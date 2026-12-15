@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mailRpc } from "./mail-gateway-emulation";
 import { POST } from "../../../../../packages/api/src/email/test-send";
 
+import {
+  resendTestSendAnswerSchema,
+  resendTestSendRefusalSchema,
+} from "../../../../../packages/api/src/email/resend-answers";
+
 const {
   getAuthContextMock,
   requireRoleMock,
@@ -247,7 +252,7 @@ describe("api/email/test-send", () => {
       }),
     );
 
-    const body = await response.json();
+    const body = resendTestSendAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({ success: true, messageId: "msg_1" });
@@ -301,7 +306,8 @@ describe("api/email/test-send", () => {
         p_request_id: "00000000-0000-4000-8000-000000001234",
       });
       expect(response.status).toBe(200);
-      expect((await response.json()).messageId).toBe(accepted.messageId);
+      const body = resendTestSendAnswerSchema.parse(await response.json());
+      expect(body.messageId).toBe(accepted.messageId);
     },
   );
 
@@ -348,7 +354,7 @@ describe("api/email/test-send", () => {
       createPostRequest({ toEmail: "recipient@example.com" }),
     );
 
-    const body = await response.json();
+    const body = resendTestSendRefusalSchema.parse(await response.json());
 
     expect(response.status).toBe(422);
     expect(body).toMatchObject({
@@ -384,7 +390,7 @@ describe("api/email/test-send", () => {
       createPostRequest({ toEmail: "recipient@example.com" }),
     );
 
-    const body = await response.json();
+    const body = resendTestSendRefusalSchema.parse(await response.json());
 
     expect(response.status).toBe(502);
     expect(body).toMatchObject({
@@ -424,7 +430,7 @@ describe("api/email/test-send", () => {
       createPostRequest({ toEmail: "recipient@example.com" }),
     );
 
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(503);
     expect(body).toMatchObject({
@@ -448,7 +454,7 @@ describe("api/email/test-send", () => {
       createPostRequest({ toEmail: "recipient@example.com" }),
     );
 
-    const body = await response.json();
+    const body = resendTestSendRefusalSchema.parse(await response.json());
 
     expect(response.status).toBe(503);
     expect(body).toMatchObject({
@@ -480,7 +486,7 @@ describe("api/email/test-send", () => {
       createPostRequest({ toEmail: "recipient@example.com" }),
     );
 
-    const body = await response.json();
+    const body = resendTestSendRefusalSchema.parse(await response.json());
 
     expect(response.status).toBe(502);
     expect(body).toMatchObject({ success: false, code: "provider_unanswered" });
@@ -515,7 +521,7 @@ describe("api/email/test-send", () => {
       createPostRequest({ toEmail: "recipient@example.com" }),
     );
 
-    const body = await response.json();
+    const body = resendTestSendRefusalSchema.parse(await response.json());
 
     expect(response.status).toBe(400);
     expect(body).toMatchObject({
@@ -537,10 +543,11 @@ describe("api/email/test-send", () => {
       }),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(400);
-    expect(body.error).toContain("Resend API key is required");
+    await expect(response.json()).resolves.toHaveProperty(
+      "error",
+      expect.stringContaining("Resend API key is required"),
+    );
     expect(rpcNames(rpc)).toEqual(["mail_read_test_sender"]);
   });
 
@@ -567,7 +574,7 @@ describe("api/email/test-send", () => {
       }),
     );
 
-    const body = await response.json();
+    const body = resendTestSendRefusalSchema.parse(await response.json());
 
     expect(response.status).toBe(422);
     expect(body.code).toBe("default_from_email_domain_not_verified");
@@ -598,7 +605,7 @@ describe("api/email/test-send", () => {
       }),
     );
 
-    const body = await response.json();
+    const body = resendTestSendRefusalSchema.parse(await response.json());
 
     expect(response.status).toBe(422);
     expect(body.code).toBe("domain_not_authenticated");

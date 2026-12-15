@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import { DONOR_CODE_ROUTE_PATHS } from "../../../../apps/donor/lib/route-policy";
 
 import {
@@ -26,14 +27,6 @@ const state = vi.hoisted(() => ({
     host: string,
     callIndex: number,
   ) => Answer,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -261,6 +254,7 @@ async function expectNotReservedMiss(path: string) {
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetOnMode(state);
 });
 

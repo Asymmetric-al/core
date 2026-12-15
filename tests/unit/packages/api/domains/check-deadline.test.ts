@@ -1,6 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { domainRecordSchema } from "../../../../../packages/api/src/domains/contract";
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
 import {
@@ -14,12 +22,14 @@ import { verifyDomainProbe } from "../../../../../packages/auth/domain-probe";
 import type {
   DomainOnboardingPorts,
   RefusalProbeAnswer,
+  SignedProbeResponse,
 } from "../../../../../packages/api/src/domains/ports";
+import type { recordDomainCheck } from "../../../../../packages/api/src/identity/domains";
 import type * as DomainProbe from "../../../../../packages/auth/domain-probe";
 
 const h = vi.hoisted(() => ({
   claim: vi.fn(),
-  record: vi.fn(),
+  record: vi.fn<typeof recordDomainCheck>(),
   issueStart: vi.fn(),
   sign: vi.fn(),
 }));
@@ -86,7 +96,59 @@ const domain = domainRecordSchema.parse({
 
 describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 N5 part 2 PR 1c fix item 6)", () => {
   let probeKey = "";
-  let ports: DomainOnboardingPorts;
+  let ports: ReturnType<typeof makePorts>;
+
+  function makePorts() {
+    return {
+      dns: {
+        resolveTxt: vi.fn<DomainOnboardingPorts["dns"]["resolveTxt"]>(
+          async () => [CONTROL_TOKEN],
+        ),
+        resolveAddress: vi.fn<DomainOnboardingPorts["dns"]["resolveAddress"]>(
+          async () => ({
+            a: ["76.76.21.21"],
+            aaaa: [],
+            cname: [],
+          }),
+        ),
+      },
+      projectReadback: {
+        readAttachment: vi.fn<
+          DomainOnboardingPorts["projectReadback"]["readAttachment"]
+        >(async () => ({
+          kind: "attached",
+          projectId: EXPECTED_PROJECT_IDS.donor,
+          verificationTxt: null,
+        })),
+      },
+      probeTransport: {
+        fetchSignedProbe: vi.fn<
+          DomainOnboardingPorts["probeTransport"]["fetchSignedProbe"]
+        >(async ({ host, probeHeader }) => {
+          const verified = await verifyDomainProbe({
+            host,
+            target: "front",
+            header: probeHeader,
+            keys: { key: probeKey },
+          });
+
+          return verified.ok
+            ? {
+                ok: true,
+                status: 200,
+                digest: verified.digest,
+                tlsValid: true,
+                tlsHostMatched: true,
+              }
+            : { ok: false, reason: "did not verify" };
+        }),
+        probeRefusal: vi.fn<
+          DomainOnboardingPorts["probeTransport"]["probeRefusal"]
+        >(async () => REFUSED),
+      },
+      authMail: { isTenantMailReady: vi.fn(async () => true) },
+    } satisfies DomainOnboardingPorts;
+  }
 
   beforeEach(async () => {
     const probe = await vi.importActual<typeof DomainProbe>(
@@ -105,45 +167,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       tenant_id: TENANT_A,
       domain: { host: HOST, state: "ready" },
     });
-    ports = {
-      dns: {
-        resolveTxt: vi.fn(async () => [CONTROL_TOKEN]),
-        resolveAddress: vi.fn(async () => ({
-          a: ["76.76.21.21"],
-          aaaa: [],
-          cname: [],
-        })),
-      },
-      projectReadback: {
-        readAttachment: vi.fn(async () => ({
-          kind: "attached" as const,
-          projectId: EXPECTED_PROJECT_IDS.donor,
-          verificationTxt: null,
-        })),
-      },
-      probeTransport: {
-        fetchSignedProbe: vi.fn(async ({ host, probeHeader }) => {
-          const verified = await verifyDomainProbe({
-            host,
-            target: "front",
-            header: probeHeader,
-            keys: { key: probeKey },
-          });
-
-          return verified.ok
-            ? {
-                ok: true as const,
-                status: 200,
-                digest: verified.digest,
-                tlsValid: true,
-                tlsHostMatched: true,
-              }
-            : { ok: false as const, reason: "did not verify" };
-        }),
-        probeRefusal: vi.fn(async () => REFUSED),
-      },
-      authMail: { isTenantMailReady: vi.fn(async () => true) },
-    };
+    ports = makePorts();
   });
 
   afterEach(() => {
@@ -169,9 +193,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
 
   async function refusalsSent() {
     for (let turn = 0; turn < 10_000; turn += 1) {
-      if (
-        vi.mocked(ports.probeTransport.probeRefusal).mock.calls.length === 4
-      ) {
+      if (ports.probeTransport.probeRefusal.mock.calls.length === 4) {
         return;
       }
 
@@ -243,7 +265,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     h.issueStart.mockImplementation(
       delayed(30_000, "2026-12-05T10:00:00.123456+00:00"),
     );
-    vi.mocked(ports.dns.resolveAddress).mockImplementation(never);
+    ports.dns.resolveAddress.mockImplementation(never);
     const outcome = await atTheDeadline(check());
     expect(outcome).toMatchObject({
       ok: false,
@@ -255,7 +277,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("an attachment read still open at the deadline answers 503 CHECK_DEADLINE_PASSED and records nothing", async () => {
-    vi.mocked(ports.projectReadback.readAttachment).mockImplementation(never);
+    ports.projectReadback.readAttachment.mockImplementation(never);
     await expect(atTheDeadline(check())).resolves.toMatchObject({
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
@@ -266,7 +288,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("activation's control TXT lookup still open at the deadline answers 503 CHECK_DEADLINE_PASSED and records nothing", async () => {
-    vi.mocked(ports.dns.resolveTxt).mockImplementation(never);
+    ports.dns.resolveTxt.mockImplementation(never);
     await expect(atTheDeadline(check(true))).resolves.toMatchObject({
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
@@ -277,7 +299,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("a signed probe still open at the deadline answers 503 CHECK_DEADLINE_PASSED and records nothing, though routing had passed", async () => {
-    vi.mocked(ports.probeTransport.fetchSignedProbe).mockImplementation(never);
+    ports.probeTransport.fetchSignedProbe.mockImplementation(never);
     await expect(atTheDeadline(check())).resolves.toMatchObject({
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
@@ -288,7 +310,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("the deadline passes while the last lookup returns: no step starts after it, so the probe is neither signed nor sent and nothing is recorded", async () => {
-    vi.mocked(ports.dns.resolveAddress).mockImplementation(async () => {
+    ports.dns.resolveAddress.mockImplementation(async () => {
       vi.advanceTimersByTime(CHECK_DEADLINE_MS);
 
       return { a: ["76.76.21.21"], aaaa: [], cname: [] };
@@ -308,7 +330,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   it("the deadline's time passes while the last lookup returns, before its timer has run: no step starts after that time, so the probe is neither signed nor sent and nothing is recorded (AL-2671 N5 part 2 PR 2 fix round, review thread 7AMCxT)", async () => {
     const start = Date.now();
     const clock = vi.spyOn(Date, "now");
-    vi.mocked(ports.dns.resolveAddress).mockImplementation(async () => {
+    ports.dns.resolveAddress.mockImplementation(async () => {
       clock.mockReturnValue(start + CHECK_DEADLINE_MS + 1000);
 
       return { a: ["76.76.21.21"], aaaa: [], cname: [] };
@@ -359,14 +381,16 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       phase: "ready",
     });
     expect(ports.probeTransport.fetchSignedProbe).toHaveBeenCalledOnce();
-    expect(
-      vi.mocked(ports.probeTransport.fetchSignedProbe).mock.calls[0]![0],
-    ).toMatchObject({ probeHeader: signed.header });
+
+    const firstCall = ports.probeTransport.fetchSignedProbe.mock.calls[0];
+
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toMatchObject({ probeHeader: signed.header });
     expect(h.record).toHaveBeenCalledOnce();
   });
 
   it("refusal requests that all refused but one still open at the deadline answer 503 CHECK_DEADLINE_PASSED and record nothing", async () => {
-    vi.mocked(ports.probeTransport.probeRefusal)
+    ports.probeTransport.probeRefusal
       .mockResolvedValueOnce(REFUSED)
       .mockResolvedValueOnce(REFUSED)
       .mockImplementationOnce(never)
@@ -382,7 +406,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("a certain refusal failure is recorded at the deadline though another refusal request is still open, and the check answers the failure, not an outage", async () => {
-    vi.mocked(ports.probeTransport.probeRefusal)
+    ports.probeTransport.probeRefusal
       .mockResolvedValueOnce({ ...REFUSED, status: 200 })
       .mockImplementationOnce(never)
       .mockResolvedValueOnce(REFUSED)
@@ -399,13 +423,16 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       missingProof: "refusals",
     });
     expect(h.record).toHaveBeenCalledOnce();
-    const [payload] = h.record.mock.calls[0]!;
+    const firstCall1 = h.record.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const [payload] = firstCall1;
 
     const refusals = payload.observations.find(
       (o: { proofStep: string }) => o.proofStep === "refusals",
     );
 
     expect(refusals).toMatchObject({ passed: false });
+    assert.isDefined(refusals);
     expect(refusals.evidence.requests).toEqual([
       expect.objectContaining({ path: "/login", passed: false, status: 200 }),
       expect.objectContaining({ path: "/auth/callback", outage: true }),
@@ -416,15 +443,13 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
 
   it("a probe or refusal still waiting at the deadline is handed the deadline's signal, which fires at the deadline, so its port starts no request after it", async () => {
     const signals: (AbortSignal | undefined)[] = [];
-    vi.mocked(ports.probeTransport.fetchSignedProbe).mockImplementation(
-      (input) => {
-        signals.push(input.signal);
+    ports.probeTransport.fetchSignedProbe.mockImplementation((input) => {
+      signals.push(input.signal);
 
-        return never();
-      },
-    );
+      return never();
+    });
     const signed = check();
-    await calledOnce(vi.mocked(ports.probeTransport.fetchSignedProbe));
+    await calledOnce(ports.probeTransport.fetchSignedProbe);
     await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1);
     expect(signals).toHaveLength(1);
     expect(signals[0]?.aborted).toBe(false);
@@ -436,8 +461,8 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     expect(signals[0]?.aborted).toBe(true);
 
     signals.length = 0;
-    vi.mocked(ports.probeTransport.fetchSignedProbe).mockRestore();
-    vi.mocked(ports.probeTransport.probeRefusal).mockImplementation((input) => {
+    ports.probeTransport.fetchSignedProbe.mockRestore();
+    ports.probeTransport.probeRefusal.mockImplementation((input) => {
       signals.push(input.signal);
 
       return never();
@@ -470,15 +495,14 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   }
 
   it("domain check: the deadline is settled before its signal fires, so a probe port that answers from its abort listener does not win the race; the check answers 503 CHECK_DEADLINE_PASSED and records no failure it did not prove (AL-2671 N5 part 2 PR 2)", async () => {
-    vi.mocked(ports.probeTransport.fetchSignedProbe).mockImplementation(
-      (input) =>
-        settlesOnAbort(input.signal, {
-          ok: false as const,
-          reason: "The probe request was aborted.",
-        }),
+    ports.probeTransport.fetchSignedProbe.mockImplementation((input) =>
+      settlesOnAbort<SignedProbeResponse>(input.signal, {
+        ok: false,
+        reason: "The probe request was aborted.",
+      }),
     );
     const run = check();
-    await calledOnce(vi.mocked(ports.probeTransport.fetchSignedProbe));
+    await calledOnce(ports.probeTransport.fetchSignedProbe);
     await expect(atTheDeadline(run)).resolves.toMatchObject({
       ok: false,
       status: 503,
@@ -489,7 +513,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("domain check: refusal ports that answer from their abort listener do not win the race either; the check answers 503 CHECK_DEADLINE_PASSED and records nothing (AL-2671 N5 part 2 PR 2)", async () => {
-    vi.mocked(ports.probeTransport.probeRefusal).mockImplementation((input) =>
+    ports.probeTransport.probeRefusal.mockImplementation((input) =>
       settlesOnAbort(input.signal, REFUSED),
     );
     const run = check();
@@ -504,9 +528,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   async function recordAskedAt(ms: number) {
-    vi.mocked(ports.probeTransport.probeRefusal).mockImplementation(
-      delayed(ms, REFUSED),
-    );
+    ports.probeTransport.probeRefusal.mockImplementation(delayed(ms, REFUSED));
     const run = check();
     await refusalsSent();
     await vi.advanceTimersByTimeAsync(ms);
@@ -540,11 +562,14 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
 
   it("a record that answers just inside its bound is kept, and the check is ready", async () => {
     h.record.mockImplementation(
-      delayed(RECORD_DEADLINE_MS - 1, {
-        recorded: true,
-        tenant_id: TENANT_A,
-        domain: { host: HOST, state: "ready" },
-      }),
+      delayed<Awaited<ReturnType<typeof recordDomainCheck>>>(
+        RECORD_DEADLINE_MS - 1,
+        {
+          recorded: true,
+          tenant_id: TENANT_A,
+          domain: { host: HOST, state: "ready" },
+        },
+      ),
     );
     const run = await recordAskedAt(30_000);
     await vi.advanceTimersByTimeAsync(RECORD_DEADLINE_MS - 1);

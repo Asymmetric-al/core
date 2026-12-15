@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 vi.mock("@asym/database/hooks", () => ({
   useDonorHistoryTransactions: () => ({ data: [], isLoading: false }),
@@ -76,7 +76,9 @@ describe("AL-2681 WP8b PR 2b Contradiction 2: only Paid (posted or legacy settle
       { date: "2026-11-07T15:00:00.000Z", amount: 30, status: "Paid" },
     ];
 
-    expect(monthlyGivingSeries(transactions, "2026")[10]!.amount).toBe(30);
+    const entry = monthlyGivingSeries(transactions, "2026")[10];
+    assert.isDefined(entry);
+    expect(entry.amount).toBe(30);
     expect(
       yearSummary(
         [

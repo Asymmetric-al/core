@@ -1,5 +1,6 @@
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { randomUUID } from "node:crypto";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
   AuthMailStoreUnavailableError,
@@ -8,7 +9,6 @@ import {
   recordInvitationFailure,
 } from "../../../../../packages/api/src/identity/auth-mail-store";
 import { MEMBER_INVITATION_EVENT } from "../../../../../packages/api/src/workflows/events";
-import type { WorkflowDispatchRequest } from "../../../../../packages/api/src/workflows/ledger";
 
 const admin = vi.hoisted(() => vi.fn());
 
@@ -58,7 +58,7 @@ test.each(["read", "claim", "send"])(
     } else {
       dispatch.mockResolvedValue({
         outcome: "failed",
-        request: {} as WorkflowDispatchRequest,
+        request: {},
         error: "private diagnostic",
       });
     }
@@ -344,37 +344,34 @@ test.each(["pending", "dispatched", "failed"] as const)(
           update: (patch: Partial<DispatchRow>) => {
             const filters: ((row: DispatchRow) => boolean)[] = [];
 
-            const query = {
-              eq: (col: keyof DispatchRow, value: unknown) => {
+            class DispatchUpdate extends SupabaseQuery<{ error: null }> {
+              eq(col: keyof DispatchRow, value: unknown) {
                 filters.push((row) => row[col] === value);
 
-                return query;
-              },
-              in: (col: keyof DispatchRow, values: readonly unknown[]) => {
+                return this;
+              }
+              in(col: keyof DispatchRow, values: readonly unknown[]) {
                 filters.push((row) => values.includes(row[col]));
 
-                return query;
-              },
-              is: (col: keyof DispatchRow, value: unknown) => {
+                return this;
+              }
+              is(col: keyof DispatchRow, value: unknown) {
                 filters.push((row) => row[col] === value);
 
-                return query;
-              },
-              then: (
-                resolve: (value: { error: null }) => unknown,
-                reject?: (reason: unknown) => unknown,
-              ) => {
+                return this;
+              }
+              protected async result() {
                 for (const row of rows) {
                   if (filters.every((keep) => keep(row))) {
                     Object.assign(row, patch);
                   }
                 }
 
-                return Promise.resolve({ error: null }).then(resolve, reject);
-              },
-            };
+                return { error: null };
+              }
+            }
 
-            return query;
+            return new DispatchUpdate();
           },
         };
       },
@@ -382,8 +379,14 @@ test.each(["pending", "dispatched", "failed"] as const)(
 
     admin.mockReturnValue({ client, error: null });
     await recordInvitationFailure(ref, "invitation_reissue_required");
-    expect(rows[0]!.last_error_code).toBe("invitation_reissue_required");
-    expect(rows[1]!.last_error_code).toBeNull();
-    expect(rows[2]!.last_error_code).toBe("invitation_sender_unready");
+    const row1 = rows[0];
+    assert.isDefined(row1);
+    expect(row1.last_error_code).toBe("invitation_reissue_required");
+    const row2 = rows[1];
+    assert.isDefined(row2);
+    expect(row2.last_error_code).toBeNull();
+    const row3 = rows[2];
+    assert.isDefined(row3);
+    expect(row3.last_error_code).toBe("invitation_sender_unready");
   },
 );

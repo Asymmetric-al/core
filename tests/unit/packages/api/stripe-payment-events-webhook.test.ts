@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { createStripeClient } from "../../../../packages/api/src/stripe/client";
 import {
@@ -325,13 +325,19 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
       provider_account_id: "acct_alpha1",
       processing_status: "received",
     });
-    expect(db.stored[0]!.payload_sha256).toMatch(/^[0-9a-f]{64}$/);
+    const stored1 = db.stored[0];
+    assert.isDefined(stored1);
+    expect(stored1.payload_sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(db.rpcCalls.map((c) => c.fn)).toEqual([
       "claim_provider_event",
       "apply_payment_outcome",
     ]);
-    expect(db.rpcCalls[1]!.args).toEqual({
-      p_event_id: db.stored[0]!.id,
+    const rpcCall = db.rpcCalls[1];
+    assert.isDefined(rpcCall);
+    const stored2 = db.stored[0];
+    assert.isDefined(stored2);
+    expect(rpcCall.args).toEqual({
+      p_event_id: stored2.id,
       p_attempt: 1,
     });
   });
@@ -409,8 +415,12 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
       "claim_provider_event",
       "claim_provider_event",
     ]);
-    expect(db.rpcCalls[1]!.args).toMatchObject({
-      p_event_id: db.stored[0]!.id,
+    const rpcCall1 = db.rpcCalls[1];
+    assert.isDefined(rpcCall1);
+    const stored3 = db.stored[0];
+    assert.isDefined(stored3);
+    expect(rpcCall1.args).toMatchObject({
+      p_event_id: stored3.id,
     });
   });
 

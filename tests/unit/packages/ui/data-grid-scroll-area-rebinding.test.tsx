@@ -2,7 +2,15 @@
 
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { installDomInfrastructure } from "./data-grid-scroll-area-infrastructure";
 import { useTable } from "../../../../packages/ui/components/data-grid-panel/data-grid-engine";
@@ -89,7 +97,9 @@ function requireElement(container: HTMLElement, selector: string) {
     `Missing public rendered element: ${selector}`,
   ).not.toBeNull();
 
-  return element!;
+  assert.isNotNull(element);
+
+  return element;
 }
 
 function readNodes(container: HTMLElement) {
@@ -358,30 +368,32 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
     const view = render(<GridFixture />);
     await infrastructure.settle();
     const nodes = readNodes(view.container);
-    const container = nodes.root.parentElement!;
+    const container = nodes.root.parentElement;
+    assert.isNotNull(container);
 
     const observer = infrastructure.mutationObservers.find((candidate) =>
       candidate.targets.has(container),
     );
 
     expect(observer).toBeDefined();
-    expect(observer!.targets.get(container)).toEqual({
+    assert.isDefined(observer);
+    expect(observer.targets.get(container)).toEqual({
       childList: true,
       subtree: true,
     });
     const executedFrames = infrastructure.audit().executedFrames;
     await act(async () => {
-      nodes.table
-        .querySelector("td")!
-        .append(document.createTextNode(" updated"));
+      const cell = nodes.table.querySelector("td");
+      assert.isNotNull(cell);
+      cell.append(document.createTextNode(" updated"));
       view.container.append(document.createElement("aside"));
       await Promise.resolve();
     });
     expect(
-      observer!.delivered.some((record) => record.type === "childList"),
+      observer.delivered.some((record) => record.type === "childList"),
     ).toBe(true);
     expect(
-      observer!.delivered.every((record) => container.contains(record.target)),
+      observer.delivered.every((record) => container.contains(record.target)),
     ).toBe(true);
     expect(infrastructure.frames.size).toBe(0);
     expect(infrastructure.audit().executedFrames).toBe(executedFrames);
@@ -432,11 +444,15 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
     const initial = readNodes(view.container);
     const owner = assertEnabled(initial, 24);
 
+    const container = initial.root.parentElement;
+    assert.isNotNull(container);
+
     const mutationOwner = infrastructure.mutationObservers.find((observer) =>
-      observer.targets.has(initial.root.parentElement!),
+      observer.targets.has(container),
     );
 
     expect(mutationOwner).toBeDefined();
+    assert.isDefined(mutationOwner);
     await act(async () => {
       infrastructure.deliverResize(initial.header);
     });
@@ -446,8 +462,8 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
     expect(infrastructure.frames.has(pendingFrame)).toBe(false);
     expect(owner.disconnectCount).toBe(1);
     expect(owner.targets.size).toBe(0);
-    expect(mutationOwner!.disconnectCount).toBe(1);
-    expect(mutationOwner!.targets.size).toBe(0);
+    expect(mutationOwner.disconnectCount).toBe(1);
+    expect(mutationOwner.targets.size).toBe(0);
     await infrastructure.settle();
     expect(
       view.container.querySelector(
@@ -515,13 +531,14 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
     );
 
     expect(discovery).toBeDefined();
+    assert.isDefined(discovery);
     view.rerender(
       <GridFixture tableKey="first-late-table" headerHeight={60} />,
     );
     await infrastructure.settle();
     assertEnabled(readNodes(view.container), 60);
     expect(
-      discovery!.delivered.some(
+      discovery.delivered.some(
         (record) => record.type === "childList" && record.addedNodes.length > 0,
       ),
     ).toBe(true);
@@ -609,11 +626,12 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
     );
 
     expect(discovery).toBeDefined();
-    expect(discovery!.targets.size).toBe(1);
+    assert.isDefined(discovery);
+    expect(discovery.targets.size).toBe(1);
     expect(infrastructure.frames.size).toBeGreaterThan(0);
     view.unmount();
-    expect(discovery!.disconnectCount).toBe(1);
-    expect(discovery!.targets.size).toBe(0);
+    expect(discovery.disconnectCount).toBe(1);
+    expect(discovery.targets.size).toBe(0);
     expect(infrastructure.frames.size).toBe(0);
   });
 });

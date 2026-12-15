@@ -9,22 +9,19 @@ import {
   planSweep,
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
+import type {
+  ClaimPlan,
+  ControlPlan,
+  Lease,
+  Run,
+  SettlementPlan,
+  WorkItem,
+  WorkItemDocument as Doc,
+} from "./archon-workitem-fixtures";
+
 // lease-control#3 / installer-ops#1: an item left `active` after its run ended
 // without a finish write (cancel-run, a failed or refused record) is
 // reconciled to `waiting` on the run's route, never while a lease is live.
-
-type Lease = { runId: string; live: boolean } | null;
-
-type Run = { id: string; head?: string | null };
-
-type WorkItemValue = Record<string, unknown> & { run: Run | null };
-
-type Doc = {
-  name: string;
-  revision: number;
-  value: WorkItemValue;
-  lease: Lease;
-};
 
 const T0 = "2026-11-11T09:00:00.000Z";
 const T1 = "2026-11-11T10:00:00.000Z";
@@ -49,11 +46,12 @@ function assign() {
   });
 }
 
-const observed = (
-  value: WorkItemValue,
-  revision = 1,
-  lease: Lease = null,
-): Doc => ({ name: "core/issues/12", revision, value, lease });
+const observed = (value: WorkItem, revision = 1, lease: Lease = null): Doc => ({
+  name: "core/issues/12",
+  revision,
+  value,
+  lease,
+});
 
 function claimedRun(document: Doc): Run {
   const { run } = document.value;
@@ -75,7 +73,7 @@ function abandoned(
   const waiting =
     base ?? observed({ ...assign(), status: "waiting", route, round: 2 }, 6);
 
-  const plan = planClaim(waiting, {
+  const plan: ClaimPlan = planClaim(waiting, {
     runId,
     assignmentId: ASSIGNMENT,
     policyRevision: POLICY,
@@ -154,7 +152,7 @@ describe("planReconcile", () => {
   it("settles an item whose run ended without recording as waiting on the run's route", () => {
     const stuck = abandoned("repair");
 
-    const plan = planReconcile(stuck, {
+    const plan: SettlementPlan = planReconcile(stuck, {
       now: T2,
       runStatus: ended(),
       limits: LIMITS,
@@ -214,7 +212,12 @@ describe("planReconcile", () => {
 
       Object.assign(stuck.value, during);
 
-      return planReconcile(stuck, { now: T2, runStatus: ended() }).value;
+      const plan: SettlementPlan = planReconcile(stuck, {
+        now: T2,
+        runStatus: ended(),
+      });
+
+      return plan.value;
     };
 
     const acceptance = (run: string) => ({ revision: "d".repeat(64), run });
@@ -292,16 +295,23 @@ describe("planReconcile", () => {
       const stuck = abandoned("initial");
       delete claimedRun(stuck).head;
       stuck.value.head = "b".repeat(40);
-      expect(
-        planReconcile(stuck, { now: T2, runStatus: ended() }).value.route,
-      ).toBe("initial");
+
+      const plan: SettlementPlan = planReconcile(stuck, {
+        now: T2,
+        runStatus: ended(),
+      });
+
+      expect(plan.value.route).toBe("initial");
     });
   });
 
   it("lets the reconciled item be claimed again under a new round", () => {
-    const plan = planReconcile(abandoned(), { now: T2, runStatus: ended() });
+    const plan: SettlementPlan = planReconcile(abandoned(), {
+      now: T2,
+      runStatus: ended(),
+    });
 
-    const claim = planClaim(
+    const claim: ClaimPlan = planClaim(
       observed(plan.value, 8, { runId: "run-3", live: false }),
       {
         runId: "run-4",
@@ -350,9 +360,8 @@ describe("planReconcile", () => {
   });
 
   it("accepts the engine's ended lease for that run when its status is unavailable", () => {
-    expect(planReconcile(abandoned(), { now: T2 }).value.status).toBe(
-      "waiting",
-    );
+    const plan: SettlementPlan = planReconcile(abandoned(), { now: T2 });
+    expect(plan.value.status).toBe("waiting");
   });
 
   it("refuses without evidence that the run ended", () => {
@@ -375,7 +384,7 @@ describe("planReconcile", () => {
     let document = abandoned("repair", "run-3");
 
     for (const next of ["run-4", "run-5"]) {
-      const plan = planReconcile(document, {
+      const plan: SettlementPlan = planReconcile(document, {
         now: T2,
         runStatus: ended(claimedRun(document).id),
         limits: LIMITS,
@@ -391,7 +400,7 @@ describe("planReconcile", () => {
       );
     }
 
-    const plan = planReconcile(document, {
+    const plan: SettlementPlan = planReconcile(document, {
       now: T2,
       runStatus: ended("run-5"),
       limits: LIMITS,
@@ -424,7 +433,11 @@ describe("planReconcile", () => {
       stuck.lease,
     );
 
-    const plan = planReconcile(stopping, { now: T2, runStatus: ended() });
+    const plan: SettlementPlan = planReconcile(stopping, {
+      now: T2,
+      runStatus: ended(),
+    });
+
     expect({ status: plan.value.status, route: plan.value.route }).toEqual({
       status: "stopped",
       route: "repair",
@@ -433,7 +446,12 @@ describe("planReconcile", () => {
 });
 
 describe("operator controls on an item whose run ended", () => {
-  const act = (document: Doc, action: string, requestId: string, extra = {}) =>
+  const act = (
+    document: Doc,
+    action: string,
+    requestId: string,
+    extra = {},
+  ): ControlPlan =>
     planControl(document, {
       action,
       requestId,

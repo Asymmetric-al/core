@@ -1,5 +1,7 @@
+import { isObjectValue } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import * as followers from "../../../../../packages/api/src/follower-requests";
 import * as follower from "../../../../../packages/api/src/follower-requests/request";
@@ -35,24 +37,20 @@ function chain(result: () => { data: unknown; error: null }) {
   return query;
 }
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: async () => ({
-      rpc: (name: string) =>
-        chain(() => ({
-          data:
-            name === "missionary_own_workspace_record"
-              ? { id: caller }
-              : name === "decide_follower_request"
-                ? fake.row
-                : fake.rows,
-          error: null,
-        })),
-    }),
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
+    rpc: (name: string) =>
+      chain(() => ({
+        data:
+          name === "missionary_own_workspace_record"
+            ? { id: caller }
+            : name === "decide_follower_request"
+              ? fake.row
+              : fake.rows,
+        error: null,
+      })),
   }),
-);
+}));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
@@ -220,7 +218,8 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
     "a donor whose fact is %s is hidden field by field; the stats stay",
     (_label, donor) => {
       const rows = build(donor);
-      const rook = rows.find((row) => row.id === ROOK)!;
+      const rook = rows.find((row) => row.id === ROOK);
+      assert.isDefined(rook);
       expect(rook).toEqual({
         id: ROOK,
         type: "Individual",
@@ -260,7 +259,8 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
   );
 
   it("a donor whose fact is false and who chose to be named is shown by name", () => {
-    const sage = build(rookDonor).find((row) => row.id === SAGE)!;
+    const sage = build(rookDonor).find((row) => row.id === SAGE);
+    assert.isDefined(sage);
     expect(sage.name).toBe("Donor Sage");
     expect(sage.email).toBe("sage@example.test");
     expect(sage.is_anonymous).toBe(false);
@@ -361,7 +361,8 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
     });
 
   it("a restricted donor's relationship is an anonymous partner; the stats stay", () => {
-    const rook = snapshot().donorRelationships.find((d) => d.id === ROOK)!;
+    const rook = snapshot().donorRelationships.find((d) => d.id === ROOK);
+    assert.isDefined(rook);
     expect(rook).toMatchObject({
       displayName: "Anonymous partner",
       email: null,
@@ -414,13 +415,13 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
 
   it("a task keeps the donor id and hides the restricted donor's name, e-mail and photo", () => {
     const tasks = snapshot().tasks;
-    expect(tasks.find((t) => t.id === "task-rook")!.donor).toEqual({
+    expect(tasks.find((t) => t.id === "task-rook")).toHaveProperty("donor", {
       id: ROOK,
       name: "Anonymous partner",
       email: null,
       avatar_url: null,
     });
-    expect(tasks.find((t) => t.id === "task-sage")!.donor).toEqual({
+    expect(tasks.find((t) => t.id === "task-sage")).toHaveProperty("donor", {
       id: SAGE,
       name: "Donor Sage",
       email: "sage@example.test",
@@ -474,7 +475,7 @@ describe("AL-2678 WP5 part 2-r2s, D7: a metrics gift keeps its donor id only for
       },
     ];
 
-    expect(redactAnonymousGiftDonors(gifts, donors as never)).toEqual([
+    expect(redactAnonymousGiftDonors(gifts, donors)).toEqual([
       { id: "g1", donor_id: null, amount: 1111 },
       { id: "g2", donor_id: SAGE, amount: 3333 },
     ]);
@@ -482,12 +483,15 @@ describe("AL-2678 WP5 part 2-r2s, D7: a metrics gift keeps its donor id only for
 
   it("a donor row read without the fact hides the gift's donor", () => {
     expect(
-      redactAnonymousGiftDonors([{ id: "g1", donor_id: SAGE }], [
-        {
-          id: SAGE,
-          named_to_worker: true,
-        },
-      ] as never),
+      redactAnonymousGiftDonors(
+        [{ id: "g1", donor_id: SAGE }],
+        [
+          {
+            id: SAGE,
+            named_to_worker: true,
+          },
+        ],
+      ),
     ).toEqual([{ id: "g1", donor_id: null }]);
   });
 });
@@ -564,12 +568,21 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
       ];
       const response = await get();
 
-      const body = (await response.json()) as {
-        requests: Record<string, unknown>[];
-      };
+      const body: unknown = await response.json();
+
+      const { requests } = z
+        .object({ requests: z.array(z.unknown()) })
+        .parse(body);
+
+      const byId = (id: string) =>
+        requests.find((request) => {
+          assert(isObjectValue(request));
+
+          return "id" in request && request.id === id;
+        });
 
       expect(response.status).toBe(200);
-      expect(body.requests.find((r) => r.id === "req-rook")).toEqual({
+      expect(byId("req-rook")).toEqual({
         id: "req-rook",
         donor_id: null,
         name: "Anonymous partner",
@@ -580,7 +593,7 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
         created_at: "2026-11-04",
         initials: "AP",
       });
-      expect(body.requests.find((r) => r.id === "req-sage")).toMatchObject({
+      expect(byId("req-sage")).toMatchObject({
         donor_id: SAGE,
         name: "Donor Sage",
         initials: "DS",
@@ -592,23 +605,20 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
   it("GET hides a donor whose row lacks the reader's flag (AL-2671 lane A4b: the follower reader decides restriction and anonymity in SQL)", async () => {
     const row = followerRow("req-sage", sageDonor, false);
 
-    const { donor_named_to_worker: _gone, ...joined } = row as Record<
-      string,
-      unknown
-    >;
+    const { donor_named_to_worker: _gone, ...joined } = row;
 
     fake.rows = [joined];
 
-    const body = (await (await get()).json()) as {
-      requests: Record<string, unknown>[];
-    };
-
-    expect(body.requests[0]).toMatchObject({
-      donor_id: null,
-      name: "Anonymous partner",
-      avatar_url: null,
-      initials: "AP",
-    });
+    const response = await get();
+    await expect(response.json()).resolves.toHaveProperty(
+      "requests.0",
+      expect.objectContaining({
+        donor_id: null,
+        name: "Anonymous partner",
+        avatar_url: null,
+        initials: "AP",
+      }),
+    );
   });
 
   it.each([
@@ -623,12 +633,10 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
       };
       const response = await approve();
 
-      const body = (await response.json()) as {
-        request: Record<string, unknown>;
-      };
+      const body: unknown = await response.json();
 
       expect(response.status).toBe(200);
-      expect(body.request).toEqual({
+      expect(body).toHaveProperty("request", {
         id: "req-rook",
         donor_id: null,
         status: "approved",
@@ -649,11 +657,9 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
       status: "approved",
     };
 
-    const body = (await (await approve()).json()) as {
-      request: Record<string, unknown>;
-    };
+    const body: unknown = await (await approve()).json();
 
-    expect(body.request).toEqual({
+    expect(body).toHaveProperty("request", {
       id: "req-sage",
       donor_id: SAGE,
       status: "approved",

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { mergeHistoryYearOptions } from "../../../../../apps/donor/app/(dashboard)/donor-dashboard/history/history-year-options";
 import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
@@ -14,7 +14,18 @@ import { PATCH } from "../../../../../packages/api/src/donor-portal";
 
 const seams = vi.hoisted(() => ({
   ctx: {} as Record<string, unknown>,
-  sessionRpc: vi.fn(),
+  sessionRpc: vi.fn<
+    (
+      name: string,
+      args: { p_profile_patch?: object },
+    ) => Promise<{
+      data:
+        | boolean
+        | { tenant_id: string; donor_id: string; profile_id: string }
+        | null;
+      error: { code: string; hint: string; message: string } | null;
+    }>
+  >(),
   profile: {
     id: "profile-1",
     first_name: "Mary Ann",
@@ -46,13 +57,9 @@ vi.mock("@asym/auth/context", () => ({
   hasContextRoleClass: () => true,
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: async () => ({ rpc: seams.sessionRpc }),
-  }),
-);
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({ rpc: seams.sessionRpc }),
+}));
 
 vi.mock(
   "../../../../../packages/api/src/donor-portal/service",
@@ -611,10 +618,7 @@ describe("Audit C1 G4: the route sends only the name parts the donor changed", (
           sent.push(
             ...seams.sessionRpc.mock.calls
               .filter(([fn]) => fn === "update_donor_portal_profile")
-              .map(
-                ([, args]) =>
-                  (args as { p_profile_patch: unknown }).p_profile_patch,
-              ),
+              .map(([, args]) => args.p_profile_patch),
           );
         }
 
@@ -704,8 +708,12 @@ describe("Audit 3 M10 + L3: currency minor-unit exponent, per-currency YTD total
     expect(jpyGift.amount).toBe(1000);
     expect(usdGift.amountCents).toBe(1050);
     expect(usdGift.amount).toBe(10.5);
-    expect(snapshot.recurringGifts[0]!.amountCents).toBe(5000);
-    expect(snapshot.recurringGifts[0]!.amount).toBe(5000);
+    const recurringGift = snapshot.recurringGifts[0];
+    assert.isDefined(recurringGift);
+    expect(recurringGift.amountCents).toBe(5000);
+    const recurringGift1 = snapshot.recurringGifts[0];
+    assert.isDefined(recurringGift1);
+    expect(recurringGift1.amount).toBe(5000);
 
     expect(snapshot.summary.yearToDateCents).toBeNull();
     expect(snapshot.summary.yearToDateByCurrency).toEqual([

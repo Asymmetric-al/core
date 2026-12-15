@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { createRef } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { useAsymForm } from "../../../../packages/ui/components/primitives/tanstack-form";
 import { Button } from "../../../../packages/ui/components/shadcn/button";
@@ -289,7 +289,8 @@ function SelectCellFixture({
     columns: planColumns,
   });
 
-  const row = table.getRowModel().rows[0]!;
+  const row = table.getRowModel().rows[0];
+  assert.isDefined(row);
   const cell = row.getAllCells()[0] as Cell<PlanRow, string | null>;
 
   return (
@@ -414,25 +415,27 @@ describe("TanStack Base UI field integration", () => {
   it("restores a required number after an empty edit and retains precise or out-of-range typed values for validation", () => {
     render(<NumberForm />);
     const input = screen.getByLabelText("Amount");
+    assert.instanceOf(input, HTMLInputElement);
     fireEvent.change(input, { target: { value: "" } });
     expect(screen.getByLabelText("Stored amount").textContent).toBe("5");
     fireEvent.blur(input);
-    expect((input as HTMLInputElement).value).toBe("5");
+    expect(input.value).toBe("5");
     fireEvent.change(input, { target: { value: "12.1234567" } });
     fireEvent.blur(input);
     expect(screen.getByLabelText("Stored amount").textContent).toBe(
       "12.1234567",
     );
-    expect((input as HTMLInputElement).value).toBe("12.1234567");
+    expect(input.value).toBe("12.1234567");
   });
 
   it("keeps optional number fields empty after blur", () => {
     render(<NumberForm allowEmpty />);
     const input = screen.getByLabelText("Amount");
+    assert.instanceOf(input, HTMLInputElement);
     fireEvent.change(input, { target: { value: "" } });
     fireEvent.blur(input);
     expect(screen.getByLabelText("Stored amount").textContent).toBe("empty");
-    expect((input as HTMLInputElement).value).toBe("");
+    expect(input.value).toBe("");
   });
 
   it("connects all control labels, descriptions and TanStack validation errors", async () => {
@@ -456,7 +459,8 @@ describe("TanStack Base UI field integration", () => {
     );
     const errorId = title.getAttribute("aria-errormessage");
     expect(errorId).toBeTruthy();
-    expect(document.getElementById(errorId!)?.textContent).toBe(
+    assert.isNotNull(errorId);
+    expect(document.getElementById(errorId)?.textContent).toBe(
       "Title is required",
     );
     expect(title.getAttribute("aria-describedby")?.split(" ")).toContain(

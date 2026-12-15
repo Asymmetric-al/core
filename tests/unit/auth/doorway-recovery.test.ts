@@ -1,10 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { recoveryProducer } from "../../../packages/api/src/auth/doorway-recovery";
 import {
   landingDigest,
   newLandingId,
   sealWithLanding,
 } from "../../../packages/api/src/auth/link-seal";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
@@ -22,14 +31,6 @@ const h = vi.hoisted(() => ({
   clear: vi.fn(),
   host: "localhost:3000",
   proto: "http",
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://doorway-fixture.supabase.co",
-    key: "fixture-anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("next/headers", () => ({
@@ -252,6 +253,11 @@ function holdSession(method: string, name = "sb-doorway-fixture-auth-token") {
 const recoverySession = () => ({ ...session(), accessToken: jwt("recovery") });
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://doorway-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   h.jar.clear();
@@ -274,6 +280,8 @@ beforeEach(() => {
   h.stash.mockResolvedValue(true);
   h.consume.mockResolvedValue(true);
   h.advance.mockResolvedValue(undefined);
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
@@ -312,7 +320,9 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
       form("a long new phrase"),
     );
 
-    const key = h.open.mock.calls[0]![0];
+    const firstCall = h.open.mock.calls[0];
+    assert.isDefined(firstCall);
+    const key = firstCall[0];
     expect(key).toMatchObject({
       selector: SELECTOR,
       surface: "staff",
@@ -755,7 +765,9 @@ describe("AL-2671 N4 2b (issue 2877 item 22): a verified session survives a fail
     expect(down.status).toBe(503);
     expect(landingCleared(down)).toBe(false);
     expect(h.stash).toHaveBeenCalledOnce();
-    const [key, kind, recipient, stashed] = h.stash.mock.calls[0]!;
+    const firstCall1 = h.stash.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const [key, kind, recipient, stashed] = firstCall1;
     expect(key.landingDigest.equals(landingDigest(landing))).toBe(true);
     expect([kind, recipient]).toEqual(["recovery", USER.id]);
     expect((stashed as Buffer).indexOf(Buffer.from("otp-refresh"))).toBe(-1);

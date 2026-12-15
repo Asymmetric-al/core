@@ -18,7 +18,7 @@ describe("Mission Control supported destinations", () => {
         tile.route,
         ...tile.quickActions.map((action) => action.href),
       ]) {
-        const pathname = href.split("?")[0]!.replace(/^\//, "");
+        const pathname = href.replace(/\?.*$/su, "").replace(/^\//, "");
 
         // Web Studio is Payload's admin, served by its catch-all route.
         const page = pathname.startsWith("web-studio")

@@ -18,6 +18,7 @@ import {
   within,
 } from "@testing-library/react";
 import {
+  assert,
   afterAll,
   afterEach,
   beforeAll,
@@ -113,7 +114,7 @@ function visibleNames(container: HTMLElement): string[] {
 }
 
 function rowByName(container: HTMLElement, name: string): HTMLElement {
-  const row = Array.from(container.querySelectorAll("tbody tr")).find((tr) =>
+  const row = [...container.querySelectorAll("tbody tr")].find((tr) =>
     tr.textContent?.includes(name),
   );
 
@@ -121,7 +122,9 @@ function rowByName(container: HTMLElement, name: string): HTMLElement {
     throw new Error(`No rendered row contains "${name}"`);
   }
 
-  return row as HTMLElement;
+  assert.instanceOf(row, HTMLElement);
+
+  return row;
 }
 
 async function chooseRowsPerPage(pageSize: string) {
@@ -276,7 +279,8 @@ describe("DataTable searching", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
 
     expect(visibleNames(container)).toEqual(namesInDataOrder);
-    expect((searchInput as HTMLInputElement).value).toBe("");
+    assert.instanceOf(searchInput, HTMLInputElement);
+    expect(searchInput.value).toBe("");
   });
 
   it("returns the user to the first page when a search filter is applied", async () => {
@@ -342,14 +346,16 @@ describe("DataTable pagination", () => {
 
     expect(screen.getByText("Page 1 of 2")).toBeTruthy();
     expect(visibleNames(container)).toEqual(namesInDataOrder.slice(0, 5));
-    expect((previousButton as HTMLButtonElement).disabled).toBe(true);
+    assert.instanceOf(previousButton, HTMLButtonElement);
+    expect(previousButton.disabled).toBe(true);
 
     fireEvent.click(nextButton);
 
     expect(screen.getByText("Page 2 of 2")).toBeTruthy();
     expect(visibleNames(container)).toEqual(namesInDataOrder.slice(5, 10));
-    expect((nextButton as HTMLButtonElement).disabled).toBe(true);
-    expect((previousButton as HTMLButtonElement).disabled).toBe(false);
+    assert.instanceOf(nextButton, HTMLButtonElement);
+    expect(nextButton.disabled).toBe(true);
+    expect(previousButton.disabled).toBe(false);
 
     fireEvent.click(previousButton);
 
@@ -416,8 +422,9 @@ describe("DataTable row selection", () => {
     const actionBar = clearSelectionButton.parentElement;
 
     expect(actionBar).toBeTruthy();
-    expect(within(actionBar as HTMLElement).getByText("5")).toBeTruthy();
-    expect(within(actionBar as HTMLElement).getByText("selected")).toBeTruthy();
+    assert.isNotNull(actionBar);
+    expect(within(actionBar).getByText("5")).toBeTruthy();
+    expect(within(actionBar).getByText("selected")).toBeTruthy();
 
     fireEvent.click(clearSelectionButton);
 

@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeEach,
   describe,
   expect,
@@ -494,8 +495,11 @@ describe("Human Eve sessions require the direct operations host and retain only 
       sessionOwnership.authorizeEveAdminRouteRequest,
     ).toHaveBeenCalledOnce();
 
-    const forwarded = sessionOwnership.authorizeEveAdminRouteRequest.mock
-      .calls[0]![0] as Request;
+    const call = sessionOwnership.authorizeEveAdminRouteRequest.mock.calls[0];
+
+    assert.isDefined(call);
+
+    const forwarded = call[0] as Request;
 
     expect(forwarded.headers.has(FRONT_ORIGIN_HEADER)).toBe(false);
     expect(forwarded.headers.has(FRONT_STAMP_HEADER)).toBe(false);

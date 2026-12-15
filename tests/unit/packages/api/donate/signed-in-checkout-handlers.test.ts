@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
 import type { GivingConfigDeps } from "../../../../../packages/api/src/donate/guest/config-handler";
@@ -256,7 +256,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         });
       }
 
-      expect(t.calls[2]!.args.p_request).toMatchObject({
+      const call = t.calls[2];
+      assert.isDefined(call);
+      expect(call.args.p_request).toMatchObject({
         repeat_check: "clear",
       });
       expect(t.sendFirst).toHaveBeenCalledWith(OPERATION);
@@ -277,7 +279,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       expect(new Set(t.calls.map((c) => c.fn))).toEqual(
         new Set(["signed_in_gift_for_worker"]),
       );
-      expect(t.calls[0]!.args.p_missionary_id).toBe(WORKER);
+      const call1 = t.calls[0];
+      assert.isDefined(call1);
+      expect(call1.args.p_missionary_id).toBe(WORKER);
     });
 
     it("AL-2681: signed-in intake passes trimmed legal first and last name to the designation wrapper, maps blank names to null, and refuses control characters with 400", async () => {
@@ -327,7 +331,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       );
 
       expect(blankRes.status).toBe(200);
-      expect(blank.calls[2]!.args.p_request).toMatchObject({
+      const call2 = blank.calls[2];
+      assert.isDefined(call2);
+      expect(call2.args.p_request).toMatchObject({
         contact: {
           email: "dana@example.test",
           first_name: null,
@@ -459,12 +465,16 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         "take_intake_attempt",
         "begin_line_gift",
       ]);
-      expect(t.calls[0]!.args).toMatchObject({
+      const call3 = t.calls[0];
+      assert.isDefined(call3);
+      expect(call3.args).toMatchObject({
         p_host: ORGANIZATION,
         p_surface: "website",
         p_user_id: null,
       });
-      expect(t.calls[1]!.args).toMatchObject({
+      const call4 = t.calls[1];
+      assert.isDefined(call4);
+      expect(call4.args).toMatchObject({
         p_host: ORGANIZATION,
         p_entry_surface: "website",
         p_actor: null,
@@ -585,7 +595,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         );
 
         expect(response.status, String(key)).toBe(200);
-        const request = (t.calls[0]!.args as { p_request: object }).p_request;
+        const call5 = t.calls[0];
+        assert.isDefined(call5);
+        const request = (call5.args as { p_request: object }).p_request;
 
         if (sent === undefined) {
           expect(request, String(key)).not.toHaveProperty("key");
@@ -647,7 +659,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         );
 
         expect(response.status, String(returnHost)).toBe(200);
-        const request = (t.calls[0]!.args as { p_request: object }).p_request;
+        const call6 = t.calls[0];
+        assert.isDefined(call6);
+        const request = (call6.args as { p_request: object }).p_request;
 
         if (sent === undefined) {
           expect(request, String(returnHost)).not.toHaveProperty("return_host");

@@ -25,16 +25,8 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: state.getAdminClient,
 }));
 
-vi.mock(
-  import("../../../../../packages/api/src/shared/request-session-client"),
-  async (original) => ({
-    ...(await original()),
-    createRequestSessionClient: state.session,
-  }),
-);
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: vi.fn(),
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: state.session,
 }));
 
 const root = fileURLToPath(new URL("../../../../../", import.meta.url));
@@ -161,19 +153,19 @@ describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error 
         .mockImplementation(() => {});
 
       try {
-        state.session.mockResolvedValue(
+        state.session.mockReturnValue(
           strictTableClient(
             {},
             { failures: { account_links: { message: lookupMessage } } },
           ),
         );
         const response = await call();
-        const body = (await response.json()) as Record<string, unknown>;
+        const body: unknown = await response.json();
 
         expect(response.status).toBe(500);
         expect(state.getAdminClient).not.toHaveBeenCalled();
-        expect(body.error).toBe("Internal error");
-        expect(body.requestId).toBeTypeOf("string");
+        expect(body).toHaveProperty("error", "Internal error");
+        expect(body).toHaveProperty("requestId", expect.any(String));
         expect(JSON.stringify(body)).not.toContain(lookupMessage);
         expect(JSON.stringify(body)).not.toContain("Unauthorized");
         expect(JSON.stringify(body)).not.toContain("Forbidden");

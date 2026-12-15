@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 import { ParkedWorkQueue } from "../../../../../apps/admin/app/(app)/contributions/parked-work-queue";
 
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: vi.fn() }));
@@ -72,15 +72,23 @@ test("offers adoption on the owning operation and independent case only", async 
   const ui = show();
   const rows = await ui.findAllByRole("listitem");
 
+  const row = rows[0];
+  assert.isDefined(row);
   expect(
-    within(rows[0]!).getByRole("button", { name: "Adopt collection" }),
+    within(row).getByRole("button", { name: "Adopt collection" }),
   ).toBeTruthy();
+  const row1 = rows[1];
+  assert.isDefined(row1);
   expect(
-    within(rows[1]!).queryByRole("button", { name: "Adopt collection" }),
+    within(row1).queryByRole("button", { name: "Adopt collection" }),
   ).toBeNull();
-  expect(within(rows[1]!).getByText(/linked.*operation/i)).toBeTruthy();
+  const row2 = rows[1];
+  assert.isDefined(row2);
+  expect(within(row2).getByText(/linked.*operation/i)).toBeTruthy();
+  const row3 = rows[2];
+  assert.isDefined(row3);
   expect(
-    within(rows[2]!).getByRole("button", { name: "Adopt collection" }),
+    within(row3).getByRole("button", { name: "Adopt collection" }),
   ).toBeTruthy();
 });
 

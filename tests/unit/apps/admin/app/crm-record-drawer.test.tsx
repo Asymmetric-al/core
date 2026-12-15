@@ -14,6 +14,7 @@ import {
 import { checkPattern } from "@ui-sdk/core/testing";
 import {
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -581,8 +582,10 @@ describe("CRM record drawer", () => {
       ];
 
       for (let index = 1; index < order.length; index += 1) {
+        const order1 = order[index - 1];
+        assert.isDefined(order1);
         expect(
-          order[index - 1]!.compareDocumentPosition(order[index]!) &
+          order1.compareDocumentPosition(order[index]!) &
             Node.DOCUMENT_POSITION_FOLLOWING,
         ).toBeTruthy();
       }
@@ -1625,7 +1628,9 @@ describe("CRM gift history rows", () => {
 
     const failedBadges = failed!.querySelectorAll('[data-slot="badge"]');
     expect(failedBadges).toHaveLength(1);
-    expect(failedBadges[0]!.textContent).toBe("Receipt failed");
+    const failedBadge = failedBadges[0];
+    assert.isDefined(failedBadge);
+    expect(failedBadge.textContent).toBe("Receipt failed");
 
     // CRM posting is retired: a stale post state is history in the gift
     // sheet, never a badge here that staff cannot act on.
@@ -1716,10 +1721,14 @@ describe("CRM gift history rows", () => {
     expect(notes).toHaveLength(1);
     // Rows read "Send receipt" or "Resend receipt" by receipt state, so
     // the note names both rather than contradicting the sent rows.
-    expect(notes[0]!.textContent).toContain("Send or resend receipt");
+    const note1 = notes[0];
+    assert.isDefined(note1);
+    expect(note1.textContent).toContain("Send or resend receipt");
     // A quiet one-line note: no tinted box or second pin glyph (each
     // pinned row action already carries one).
-    const note = notes[0]!.closest("p")!;
+    const note2 = notes[0];
+    assert.isDefined(note2);
+    const note = note2.closest("p")!;
     expect(note.className).not.toContain("bg-muted");
     expect(note.querySelector("svg")).toBeNull();
 

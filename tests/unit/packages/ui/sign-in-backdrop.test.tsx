@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { Profiler, StrictMode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { AuthShell } from "../../../../packages/ui/components/auth/auth-primitives";
 import { AuthScreenSkeleton } from "../../../../packages/ui/components/auth/AuthScreenSkeleton";
@@ -554,8 +562,10 @@ describe("SignInBackdrop", () => {
     expect((configuration?.usage ?? 0) & 0x10).toBeTruthy();
     expect((configuration?.usage ?? 0) & 0x01).toBeTruthy();
     expect((destination?.bytesPerRow ?? 0) % 256).toBe(0);
+    const callOrder = fake.probe.mapAsync.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder);
     expect(fake.device.queue.submit.mock.invocationCallOrder[0]).toBeLessThan(
-      fake.probe.mapAsync.mock.invocationCallOrder[0]!,
+      callOrder,
     );
     expect(fake.times()).toEqual([SIGN_IN_SHADER_STILL_TIME]);
     expect(backdropLayer(container).dataset.state).toBe("still");

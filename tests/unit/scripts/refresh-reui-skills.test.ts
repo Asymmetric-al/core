@@ -15,7 +15,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 
 const roots: string[] = [];
 const scriptName = "refresh-reui-skills.mjs";
@@ -169,9 +169,9 @@ describe("ReUI skill refresh staging", () => {
     expect(result.status, result.output).toBe(0);
     const stagedDirectories = await readdir(physicalTemp);
     expect(stagedDirectories).toHaveLength(1);
-    expect(result.output).toContain(
-      path.join(physicalTemp, stagedDirectories[0]!),
-    );
+    const stagedDirectory = stagedDirectories[0];
+    assert.isDefined(stagedDirectory);
+    expect(result.output).toContain(path.join(physicalTemp, stagedDirectory));
     await expect(
       readFile(path.join(f.canonical, "SKILL.md"), "utf-8"),
     ).resolves.toBe(originalSkill);

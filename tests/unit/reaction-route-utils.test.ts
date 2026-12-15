@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { membershipsForRole } from "../fixtures/auth-memberships";
 
@@ -35,7 +35,8 @@ vi.mock("next/cache", () => ({
 
 function donorIn(tenantId: string): AuthContext {
   const memberships = membershipsForRole("donor", tenantId);
-  const first = memberships[0]!;
+  const first = memberships[0];
+  assert.isDefined(first);
 
   return {
     userId: "user-1",

@@ -11,7 +11,15 @@ import {
 import { setPlatform } from "@ui-sdk/core/testing";
 import React from "react";
 import { flushSync } from "react-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   listShortcuts,
   useShortcut,
@@ -20,7 +28,7 @@ import { EditorContext } from "../../../../../../../packages/ui/components/shadc
 import { EditorToolbar } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/toolbar";
 
 const { toastError } = vi.hoisted(() => ({
-  toastError: vi.fn(),
+  toastError: vi.fn<(...args: unknown[]) => void>(),
 }));
 
 vi.mock("@tiptap/react", async (importOriginal) => {
@@ -28,13 +36,13 @@ vi.mock("@tiptap/react", async (importOriginal) => {
 
   return {
     ...mod,
-    useEditorState: ({
+    useEditorState: <Editor, Result>({
       editor,
       selector,
     }: {
-      editor: unknown;
-      selector: (arg: { editor: unknown }) => unknown;
-    }) => selector({ editor }),
+      editor: Editor;
+      selector: (arg: { editor: Editor }) => Result;
+    }): Result => selector({ editor }),
   };
 });
 
@@ -47,11 +55,6 @@ vi.mock("sonner", async (importOriginal) => {
   return actual;
 });
 
-type ChainMock = {
-  focus: () => ChainMock;
-  [key: string]: unknown;
-};
-
 function createEditorMock(overrides?: {
   isActive?: Record<string, boolean>;
   canUndo?: boolean;
@@ -62,43 +65,41 @@ function createEditorMock(overrides?: {
 }) {
   const calls: string[] = [];
 
-  const chainState: Record<string, unknown> = {
+  function recordCommand(command: string) {
+    calls.push(command);
+
+    return chain;
+  }
+
+  const chain = {
     focus: () => chain,
-    toggleBold: () => (calls.push("toggleBold"), chain),
-    toggleItalic: () => (calls.push("toggleItalic"), chain),
-    toggleUnderline: () => (calls.push("toggleUnderline"), chain),
-    toggleHeading: ({ level }: { level: number }) => (
-      calls.push(`toggleHeading:${level}`),
-      chain
-    ),
-    toggleBlockquote: () => (calls.push("toggleBlockquote"), chain),
-    toggleBulletList: () => (calls.push("toggleBulletList"), chain),
-    toggleOrderedList: () => (calls.push("toggleOrderedList"), chain),
-    extendMarkRange: () => (calls.push("extendMarkRange"), chain),
-    setLink: ({ href }: { href: string }) => (
-      calls.push(`setLink:${href}`),
-      chain
-    ),
-    unsetLink: () => (calls.push("unsetLink"), chain),
+    toggleBold: () => recordCommand("toggleBold"),
+    toggleItalic: () => recordCommand("toggleItalic"),
+    toggleUnderline: () => recordCommand("toggleUnderline"),
+    toggleHeading: ({ level }: { level: number }) =>
+      recordCommand(`toggleHeading:${level}`),
+    toggleBlockquote: () => recordCommand("toggleBlockquote"),
+    toggleBulletList: () => recordCommand("toggleBulletList"),
+    toggleOrderedList: () => recordCommand("toggleOrderedList"),
+    extendMarkRange: () => recordCommand("extendMarkRange"),
+    setLink: ({ href }: { href: string }) => recordCommand(`setLink:${href}`),
+    unsetLink: () => recordCommand("unsetLink"),
     insertContent: (content: {
       text: string;
       marks: { attrs: { href: string } }[];
-    }) => (
-      calls.push(
+    }) =>
+      recordCommand(
         `insertLinkedText:${content.text}->${content.marks[0]?.attrs.href}`,
       ),
-      chain
-    ),
-    setImage: ({ src }: { src: string }) => (
-      calls.push(`setImage:${src}`),
-      chain
-    ),
-    undo: () => (calls.push("undo"), chain),
-    redo: () => (calls.push("redo"), chain),
-    run: () => (calls.push("run"), true),
-  };
+    setImage: ({ src }: { src: string }) => recordCommand(`setImage:${src}`),
+    undo: () => recordCommand("undo"),
+    redo: () => recordCommand("redo"),
+    run: () => {
+      calls.push("run");
 
-  const chain = chainState as ChainMock;
+      return true;
+    },
+  };
 
   const isActive = overrides?.isActive ?? {};
 
@@ -177,13 +178,17 @@ describe("rich-text-editor/toolbar", () => {
         screen.getByRole("button", { name: "Italic" }),
       ),
     );
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    const italic = document.activeElement;
+    assert.isNotNull(italic);
+    fireEvent.keyDown(italic, { key: "ArrowRight" });
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole("button", { name: "Add link" }),
       ),
     );
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    const link = document.activeElement;
+    assert.isNotNull(link);
+    fireEvent.keyDown(link, { key: "ArrowRight" });
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole("button", { name: "Insert image" }),
@@ -335,18 +340,18 @@ describe("rich-text-editor/toolbar", () => {
 
     fireEvent.click(screen.getByLabelText("Add link"));
     await waitFor(() => {
-      expect(
-        (screen.getByLabelText("Link URL") as HTMLInputElement).value,
-      ).toBe("https://example.com");
+      const linkInput = screen.getByLabelText("Link URL");
+      assert.instanceOf(linkInput, HTMLInputElement);
+      expect(linkInput.value).toBe("https://example.com");
     });
     flushSync(() => {
       fireEvent.change(screen.getByLabelText("Link URL"), {
         target: { value: "javascript:alert(1)" },
       });
     });
-    fireEvent.submit(
-      screen.getByLabelText("Link URL").closest("form") as HTMLFormElement,
-    );
+    const form = screen.getByLabelText("Link URL").closest("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
 
     const error = await screen.findByRole("alert");
     expect(error.textContent).toBe(
@@ -388,9 +393,8 @@ describe("rich-text-editor/toolbar", () => {
       />,
     );
 
-    const uploadInput = container.querySelector(
-      'input[type="file"]',
-    ) as HTMLInputElement;
+    const uploadInput = container.querySelector('input[type="file"]');
+    assert.instanceOf(uploadInput, HTMLInputElement);
 
     const file = new File(["abc"], "avatar.png", { type: "image/png" });
     fireEvent.change(uploadInput, { target: { files: [file] } });
@@ -411,12 +415,11 @@ describe("rich-text-editor/toolbar", () => {
     );
 
     const file2 = new File(["xyz"], "avatar2.png", { type: "image/png" });
-    fireEvent.change(
-      container.querySelector('input[type="file"]') as HTMLInputElement,
-      {
-        target: { files: [file2] },
-      },
-    );
+    const retryInput = container.querySelector('input[type="file"]');
+    assert.instanceOf(retryInput, HTMLInputElement);
+    fireEvent.change(retryInput, {
+      target: { files: [file2] },
+    });
 
     await waitFor(() => {
       expect(failingUpload).toHaveBeenCalledWith(file2);
@@ -589,8 +592,12 @@ describe("rich-text-editor/toolbar", () => {
       <EditorToolbar editor={editor as never} tools={["bold"]} />,
     );
 
-    const bar = () =>
-      container.querySelector('[data-slot="editor-toolbar"]') as HTMLElement;
+    const bar = () => {
+      const element = container.querySelector('[data-slot="editor-toolbar"]');
+      assert.isNotNull(element);
+
+      return element;
+    };
 
     expect(bar().className.split(" ")).toEqual(
       expect.arrayContaining(["sticky", "border-b"]),
@@ -671,9 +678,8 @@ describe("rich-text-editor/toolbar", () => {
       expect(screen.queryByRole("button", { name: "Add link" })).toBeNull();
       const save = screen.getByRole("button", { name: "Save draft" });
 
-      const bar = container.querySelector(
-        '[data-slot="editor-toolbar"]',
-      ) as HTMLElement;
+      const bar = container.querySelector('[data-slot="editor-toolbar"]');
+      assert.isNotNull(bar);
 
       expect(bar.contains(save)).toBe(true);
       // One divider above the row: the bar's own, not a second one for the actions.

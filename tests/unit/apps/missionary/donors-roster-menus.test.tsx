@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import { DonorsPageViewProvider } from "../../../../apps/missionary/app/donors/use-donors-page-view";
@@ -229,8 +229,12 @@ test("keeps tags as independent checkboxes beside the single-choice filters", as
   const tagChoices = within(tags).getAllByRole("menuitemcheckbox");
   expect(tagChoices.length).toBeGreaterThan(1);
   expect(within(tags).queryAllByRole("menuitemradio")).toEqual([]);
-  fireEvent.click(tagChoices[0]!);
-  fireEvent.click(tagChoices[1]!);
+  const tagChoice = tagChoices[0];
+  assert.isDefined(tagChoice);
+  fireEvent.click(tagChoice);
+  const tagChoice1 = tagChoices[1];
+  assert.isDefined(tagChoice1);
+  fireEvent.click(tagChoice1);
   expect(
     tagChoices.slice(0, 2).map((tag) => tag.getAttribute("aria-checked")),
   ).toEqual(["true", "true"]);

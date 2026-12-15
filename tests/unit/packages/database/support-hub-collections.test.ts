@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   supportHubCollectionQueryKey,
@@ -24,17 +24,6 @@ import {
   fetchSupportSlaPolicies,
   fetchSupportTeams,
 } from "../../../../packages/database/collections/support-hub";
-
-// WP2b, AL-2675: these calls go through the own-API wrapper, whose own suite
-// (tests/unit/packages/database/own-api.test.ts) proves what it adds: the
-// document's tenant and assignment, and no HTTP cache. Here it passes each
-// call through unchanged, so the assertions below still read exactly the
-// request the caller sends.
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiFetch: (path: string, init?: RequestInit) =>
-    globalThis.fetch(path, init),
-}));
 
 const collectionsPath = fileURLToPath(
   new URL(
@@ -111,6 +100,15 @@ function conversationRow(
 }
 
 describe("Support Hub route-backed collections", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(() => {
+        throw new Error("Unexpected Support Hub request");
+      }),
+    );
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -177,8 +175,8 @@ describe("Support Hub route-backed collections", () => {
 
   it("fetches conversations from the tenant-scoped conversations route", async () => {
     const fetchMock = vi
-      .fn()
-      .mockResolvedValue(jsonResponse({ conversations: [] }));
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ conversations: [] }));
 
     vi.stubGlobal("fetch", fetchMock);
 
@@ -189,10 +187,14 @@ describe("Support Hub route-backed collections", () => {
       expect.objectContaining({
         cache: "no-store",
         credentials: "same-origin",
-        headers: { Accept: "application/json" },
         signal: expect.any(AbortSignal),
       }),
     );
+    expect(
+      Object.fromEntries(new Headers(fetchMock.mock.calls[0]?.[1]?.headers)),
+    ).toEqual({
+      accept: "application/json",
+    });
   });
 
   it.each(["a@b", "a@", "a@@b", " a@b "])(

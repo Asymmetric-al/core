@@ -8,7 +8,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import type { OnUrlUpdateFunction } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
@@ -274,8 +282,12 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
 
   it("never adds up a fund's gifts in different currencies", () => {
     const report = fundReport();
-    report.rows[0]!.metadata = {
-      ...report.rows[0]!.metadata,
+    const row = report.rows[0];
+    assert.isDefined(row);
+    const row1 = report.rows[0];
+    assert.isDefined(row1);
+    row.metadata = {
+      ...row1.metadata,
       currencies: ["eur", "usd"],
     };
 
@@ -295,7 +307,9 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
 
   function twoCurrencyReport() {
     const report = fundReport();
-    report.rows[1]!.metadata = { currencies: ["eur"] };
+    const row2 = report.rows[1];
+    assert.isDefined(row2);
+    row2.metadata = { currencies: ["eur"] };
 
     return report;
   }

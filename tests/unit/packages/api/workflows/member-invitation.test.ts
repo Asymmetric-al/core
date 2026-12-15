@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { processMemberInvitation } from "../../../../../packages/api/src/workflows/functions/member-invitation";
 
 const h = vi.hoisted(() => ({
@@ -126,7 +126,11 @@ describe("member invitation dispatch", () => {
         h.profile.mockRejectedValueOnce(new Error("temporarily unavailable"));
       }
 
-      await expect(processMemberInvitation(event, eventId)).rejects.toThrow();
+      await expect(processMemberInvitation(event, eventId)).rejects.toThrow(
+        cause === "settings"
+          ? "Invitation sender settings are unavailable"
+          : "temporarily unavailable",
+      );
       expect(h.mint).not.toHaveBeenCalled();
       expect(h.mail).not.toHaveBeenCalled();
       await expect(processMemberInvitation(event, eventId)).resolves.toBe(
@@ -134,12 +138,14 @@ describe("member invitation dispatch", () => {
       );
       expect(h.mint).toHaveBeenCalledOnce();
       expect(h.mail).toHaveBeenCalledOnce();
-      expect(h.sender.mock.invocationCallOrder.at(-1)!).toBeLessThan(
-        h.mint.mock.invocationCallOrder[0]!,
-      );
-      expect(h.profile.mock.invocationCallOrder.at(-1)!).toBeLessThan(
-        h.mint.mock.invocationCallOrder[0]!,
-      );
+      const lastSender = h.sender.mock.invocationCallOrder.at(-1);
+      const lastProfile = h.profile.mock.invocationCallOrder.at(-1);
+      const [mint] = h.mint.mock.invocationCallOrder;
+      assert.isDefined(lastSender);
+      assert.isDefined(lastProfile);
+      assert.isDefined(mint);
+      expect(lastSender).toBeLessThan(mint);
+      expect(lastProfile).toBeLessThan(mint);
     },
   );
 

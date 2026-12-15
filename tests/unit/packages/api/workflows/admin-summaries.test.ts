@@ -1,3 +1,4 @@
+import { workflowSummariesAnswerSchema } from "../../../../../packages/api/src/admin/workflows/summaries-answers";
 import { describe, expect, it, vi } from "vitest";
 import { GET } from "../../../../../packages/api/src/admin/workflows/summaries";
 
@@ -66,9 +67,7 @@ describe("workflow summary notification overrides", () => {
 
     expect(rpc).toHaveBeenCalledWith("admin_workflow_run_summaries");
 
-    const body = (await response.json()) as {
-      summaries: Record<string, unknown>[];
-    };
+    const body = workflowSummariesAnswerSchema.parse(await response.json());
 
     expect(body.summaries[0]).toMatchObject({
       dispatchRequestId: "dispatch-1",

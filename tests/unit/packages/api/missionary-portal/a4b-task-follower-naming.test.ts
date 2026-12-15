@@ -1,5 +1,7 @@
+import { isObjectValue } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import * as followers from "../../../../../packages/api/src/follower-requests";
 import * as follower from "../../../../../packages/api/src/follower-requests/request";
@@ -38,24 +40,20 @@ function chain(name: string, result: () => { data: unknown; error: null }) {
   return query;
 }
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: async () => ({
-      rpc: (name: string) =>
-        chain(name, () => ({
-          data:
-            name === "missionary_own_workspace_record"
-              ? { id: caller }
-              : name === "decide_follower_request"
-                ? fake.row
-                : fake.rows,
-          error: null,
-        })),
-    }),
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
+    rpc: (name: string) =>
+      chain(name, () => ({
+        data:
+          name === "missionary_own_workspace_record"
+            ? { id: caller }
+            : name === "decide_follower_request"
+              ? fake.row
+              : fake.rows,
+        error: null,
+      })),
   }),
-);
+}));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
@@ -137,8 +135,11 @@ const listRequests = async () => {
 
   expect(response.status).toBe(200);
 
-  return ((await response.json()) as { requests: Record<string, unknown>[] })
-    .requests;
+  const body = z
+    .object({ requests: z.array(z.unknown()) })
+    .parse(await response.json());
+
+  return body.requests;
 };
 
 const decide = async () => {
@@ -156,8 +157,12 @@ const decide = async () => {
 
   expect(response.status).toBe(200);
 
-  return ((await response.json()) as { request: Record<string, unknown> })
-    .request;
+  const body: unknown = await response.json();
+  assert(isObjectValue(body));
+  assert("request" in body);
+  assert(isObjectValue(body.request));
+
+  return body.request;
 };
 
 const listTasks = async () => {
@@ -169,8 +174,11 @@ const listTasks = async () => {
 
   expect(response.status).toBe(200);
 
-  return ((await response.json()) as { tasks: Record<string, unknown>[] })
-    .tasks;
+  const body = z
+    .object({ tasks: z.array(z.unknown()) })
+    .parse(await response.json());
+
+  return body.tasks;
 };
 
 const selectOf = (name: string) =>
@@ -282,7 +290,7 @@ describe("AL-2671 lane A4b: a task names its donor only when the reader's flag i
   it("names the donor when the flag is true and keeps the donor id", async () => {
     fake.rows = [taskRow({ donor_named_to_worker: true })];
     const [task] = await listTasks();
-    expect(task!.donor).toEqual({
+    expect(task).toHaveProperty("donor", {
       id: donorId,
       name: "Donor Wren",
       email: "wren@example.test",
@@ -295,7 +303,7 @@ describe("AL-2671 lane A4b: a task names its donor only when the reader's flag i
     async (_label, naming) => {
       fake.rows = [taskRow(naming)];
       const [task] = await listTasks();
-      expect(task!.donor).toEqual({
+      expect(task).toHaveProperty("donor", {
         id: donorId,
         name: "Anonymous partner",
         email: null,

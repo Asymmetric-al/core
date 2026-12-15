@@ -5,16 +5,9 @@ import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
 } from "../../../packages/auth/e2e-auth";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({ rpcCalls: 0 }));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
@@ -35,9 +28,13 @@ const original = {
 };
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   process.env.E2E_AUTH_BYPASS = "true";
   delete process.env.E2E_AUTH_SECRET;
   state.rpcCalls = 0;
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

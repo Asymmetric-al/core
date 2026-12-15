@@ -1,5 +1,5 @@
 import { readyMailFile } from "./receipt-files/ready-mail-file-fixture";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   defaultMailDependencies,
   deliverMail,
@@ -548,7 +548,9 @@ describe("sendStagedGiftReceipt consent gate", () => {
       sendLogId: "mail-1",
       status: "in_progress",
     });
-    admin.logs[0]!.status = "pending";
+    const log = admin.logs[0];
+    assert.isDefined(log);
+    log.status = "pending";
     donor.do_not_contact = true;
     suppressionAuditMock.mockClear();
 
@@ -617,7 +619,8 @@ describe("sendStagedGiftReceipt consent gate", () => {
       });
 
     expect((await send()).status).toBe("in_progress");
-    const row = admin.logs[0]!;
+    const row = admin.logs[0];
+    assert.isDefined(row);
     row.claimed_at = new Date(Date.now() - 11 * 60_000).toISOString();
     adjustments.push({
       status: "applied",
@@ -628,9 +631,11 @@ describe("sendStagedGiftReceipt consent gate", () => {
       receipt_decision: "not_due",
     });
     expect((await send()).status).toBe("sent");
-    expect(sendEmailMock.mock.calls[1]![1]).toEqual(
-      sendEmailMock.mock.calls[0]![1],
-    );
+    const secondCall = sendEmailMock.mock.calls[1];
+    assert.isDefined(secondCall);
+    const firstCall = sendEmailMock.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(secondCall[1]).toEqual(firstCall[1]);
     expect(admin.logs).toHaveLength(1);
   });
 
@@ -751,8 +756,12 @@ describe("sendStagedGiftReceipt consent gate", () => {
     expect(rebuiltAfter.withheld).toBeNull();
 
     for (const activeStatus of ["pending", "submitting"] as const) {
-      admin.logs[0]!.status = activeStatus;
-      admin.logs[0]!.claimed_at =
+      const log1 = admin.logs[0];
+      assert.isDefined(log1);
+      log1.status = activeStatus;
+      const log2 = admin.logs[0];
+      assert.isDefined(log2);
+      log2.claimed_at =
         activeStatus === "submitting"
           ? new Date(Date.now() - 11 * 60_000).toISOString()
           : null;
@@ -773,8 +782,12 @@ describe("sendStagedGiftReceipt consent gate", () => {
         code: "corrected_receipt_file_unavailable",
       });
 
-      admin.logs[0]!.status = activeStatus;
-      admin.logs[0]!.claimed_at =
+      const log3 = admin.logs[0];
+      assert.isDefined(log3);
+      log3.status = activeStatus;
+      const log4 = admin.logs[0];
+      assert.isDefined(log4);
+      log4.claimed_at =
         activeStatus === "submitting"
           ? new Date(Date.now() - 11 * 60_000).toISOString()
           : null;
@@ -792,7 +805,9 @@ describe("sendStagedGiftReceipt consent gate", () => {
 
     expect(sendEmailMock).not.toHaveBeenCalled();
 
-    admin.logs[0]!.status = "sent";
+    const log5 = admin.logs[0];
+    assert.isDefined(log5);
+    log5.status = "sent";
 
     const replayed = await sendStagedGiftReceipt({
       supabaseAdmin: admin.client,

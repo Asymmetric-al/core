@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 /**
  * The admin proxy as `apps/admin/proxy.ts` configures it carries Web Studio's
@@ -18,14 +19,6 @@ const state = vi.hoisted(() => ({
   userId: null as string | null,
   rows: [] as unknown[],
   rpcCalls: 0,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -62,9 +55,13 @@ function staffRow(id: string, tenantId: string) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.userId = null;
   state.rows = [];
   state.rpcCalls = 0;
+
+  return restorePublicEnv;
 });
 
 describe("the admin proxy, as proxy.ts configures it", () => {

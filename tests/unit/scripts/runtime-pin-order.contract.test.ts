@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   allSteps,
@@ -57,7 +57,8 @@ function lastIndex(
 }
 
 function stepLabel(steps: WorkflowStep[], index: number): string {
-  const step = steps[index]!;
+  const step = steps[index];
+  assert.isDefined(step);
   const name = step.name ?? step.uses ?? step.run?.split("\n")[0] ?? "";
 
   return `step ${index + 1} (${name})`;
@@ -93,7 +94,8 @@ function runtimeOrderProblems(job: WorkflowJob): string[] {
   }
 
   const guard = guards[0]!;
-  const guardStep = steps[guard]!;
+  const guardStep = steps[guard];
+  assert.isDefined(guardStep);
 
   if (guard < cli || guard < bun) {
     problems.push(

@@ -29,7 +29,7 @@ describe("DataGridCell nested interactives", () => {
 describe("DataGrid cell keyboard activation", () => {
   it("starts edit from Enter or Space on the gridcell, not an inner control", () => {
     const activate = vi.fn<() => void>();
-    const gridcell = {} as EventTarget;
+    const gridcell = new EventTarget();
 
     expect(
       activateDataGridCellFromKeyboard(
@@ -70,8 +70,8 @@ describe("DataGrid cell keyboard activation", () => {
   it("does not steal Space or Enter from nested editors", () => {
     const activate = vi.fn<() => void>();
     const preventDefault = vi.fn<() => void>();
-    const gridcell = {} as EventTarget;
-    const input = {} as EventTarget;
+    const gridcell = new EventTarget();
+    const input = new EventTarget();
 
     expect(
       activateDataGridCellFromKeyboard(

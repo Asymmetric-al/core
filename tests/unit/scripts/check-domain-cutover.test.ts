@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { expect, test, vi } from "vitest";
+import { assert, expect, test, vi } from "vitest";
 import { inspectCutover } from "../../../packages/api/src/domains/website-health";
 import { runCheckDomainCutover } from "../../../scripts/ops/check-domain-cutover.mjs";
 
@@ -42,7 +42,9 @@ test("checks a fully qualified --host against its canonical TXT record", async (
   );
 
   expect(resolveTxt).toHaveBeenCalledExactlyOnceWith(`_asym-verify.${host}`);
-  expect(JSON.parse(log.mock.calls[0]![0])).toMatchObject({
+  const firstCall = log.mock.calls[0];
+  assert.isDefined(firstCall);
+  expect(JSON.parse(firstCall[0])).toMatchObject({
     host,
     dns: true,
     ok: true,

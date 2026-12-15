@@ -10,7 +10,16 @@ import {
   within,
 } from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { SupportInbox } from "../../../../../../../apps/admin/features/support-hub/components/SupportInbox";
 import { useShortcut } from "../../../../../../../packages/ui/components/primitives/shortcut";
@@ -1008,7 +1017,9 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
 
   it("focuses the lane when the conversation leaving the list was its last", async () => {
     // Unassigned shows open and pending conversations only.
-    const me = ROWS[0]!.assignee;
+    const row1 = ROWS[0];
+    assert.isDefined(row1);
+    const me = row1.assignee;
     fixture.rows = ROWS.map((row) =>
       row.id === "one"
         ? { ...row, assignee: null }

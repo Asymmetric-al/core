@@ -8,12 +8,6 @@ import {
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const ownApi = vi.hoisted(() => ({ ownApiFetch: vi.fn() }));
-
-vi.mock("@asym/database/own-api", () => ownApi);
-
-afterEach(cleanup);
-
 const author = {
   id: null,
   first_name: "Member",
@@ -37,9 +31,25 @@ const UNDATED = {
 };
 
 beforeEach(() => {
-  ownApi.ownApiFetch.mockImplementation(async () =>
-    Response.json({ comments: [DATED, UNDATED] }),
-  );
+  const request: typeof fetch = async (path, init) => {
+    if (
+      (path !== "/api/posts/post-1/comments" &&
+        path !== "/api/posts/update-1/comments") ||
+      (init?.method ?? "GET") !== "GET" ||
+      init?.cache !== "no-store"
+    ) {
+      throw new Error("Unexpected comments request");
+    }
+
+    return Response.json({ comments: [DATED, UNDATED] });
+  };
+
+  vi.stubGlobal("fetch", request);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
 });
 
 function rowText(content: string): string {

@@ -8,53 +8,85 @@ import { buildCrmGridRow } from "../../../../../packages/api/src/admin/crm/model
 import { parseAdminCrmParams } from "../../../../../packages/api/src/admin/crm/query";
 import { listAdminCrmRecords } from "../../../../../packages/api/src/admin/crm/service";
 
-type Call = { method: string; args: unknown[] };
+import { z } from "zod";
+import type { Json } from "@asym/database/types";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 
-/** Records the filter calls the list read makes and answers with no rows. */
-function createRecordingSupabase() {
-  const calls: Call[] = [];
-  const builder: Record<string, unknown> = {};
+function createRecordingSupabase(rows: Json[] = [], summaries: Json[] = []) {
+  const calls: { method: string; args: object[] }[] = [];
+  const queries: URLSearchParams[] = [];
+  const fromTables: string[] = [];
 
-  for (const method of [
-    "select",
-    "eq",
-    "in",
-    "overlaps",
-    "not",
-    "is",
-    "or",
-    "order",
-    "lt",
-    "gt",
-  ]) {
-    builder[method] = (...args: unknown[]) => {
-      calls.push({ args, method });
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
 
-      return builder;
-    };
-  }
+    if (pathname === "/rest/v1/donors" && init?.method === "GET") {
+      fromTables.push("donors");
+    } else if (
+      pathname.startsWith("/rest/v1/rpc/") &&
+      init?.method === "POST"
+    ) {
+      const method = pathname.slice("/rest/v1/rpc/".length);
+      const args = await parsePostgrestJsonBody(init, z.looseObject({}));
+      calls.push({ method, args: [args] });
 
-  builder.limit = async () => ({ data: [], error: null });
+      if (method === "crm_donor_posted_summaries") {
+        return Response.json(summaries);
+      }
 
-  return {
-    calls,
-    client: {
-      from: () => builder,
-      rpc(method: string, args: unknown) {
-        calls.push({ method, args: [args] });
+      if (method === "crm_missionary_labels") {
+        const ids = z.array(z.string()).parse(args.p_ids);
 
-        return builder;
-      },
-    },
-  };
+        return Response.json(
+          ids.flatMap((id) =>
+            id === "assignment-a"
+              ? [
+                  {
+                    id,
+                    profile_id: "profile-p",
+                    member_profile_id: "profile-p",
+                    display_name: "Pat Worker",
+                    email: "pat@example.test",
+                  },
+                ]
+              : [],
+          ),
+        );
+      }
+
+      if (
+        ![
+          "search_crm_donors",
+          "crm_donor_text_page",
+          "crm_donors_list",
+        ].includes(method)
+      ) {
+        throw new Error(`Unexpected list RPC: ${method}`);
+      }
+    } else {
+      throw new Error(`Unexpected donor request: ${pathname}`);
+    }
+
+    queries.push(searchParams);
+
+    return Response.json(rows);
+  });
+
+  return { calls, client, queries, fromTables };
 }
 
-function inValues(calls: Call[], column: string): unknown[] {
-  const call = calls.find(
-    (entry) => entry.method === "in" && entry.args[0] === column,
-  );
+function inValues(query: URLSearchParams | undefined, column: string) {
+  const filter = query?.get(column);
 
-  return (call?.args[1] as unknown[]) ?? [];
+  if (!filter?.startsWith("in.(") || !filter.endsWith(")")) {
+    throw new Error(`Expected an in filter for ${column}`);
+  }
+
+  return filter.slice(4, -1).split(",");
 }
 
 describe("CRM stored-value spellings", () => {
@@ -84,7 +116,7 @@ describe("CRM records list filters", () => {
   it("passes the same substring wildcards and punctuation to the scoped search", async () => {
     const { calls, client } = createRecordingSupabase();
     await listAdminCrmRecords(
-      client as never,
+      client,
       "tenant-1",
       parseAdminCrmParams(new URLSearchParams({ q: "A*d_a,(b)%" })),
     );
@@ -97,7 +129,7 @@ describe("CRM records list filters", () => {
   it("bounds a first text page before merging the indexed and long-key ranges", async () => {
     const { calls, client } = createRecordingSupabase();
     await listAdminCrmRecords(
-      client as never,
+      client,
       "tenant-1",
       parseAdminCrmParams(
         new URLSearchParams({ sort: "name", dir: "asc", limit: "20" }),
@@ -125,7 +157,7 @@ describe("CRM records list filters", () => {
     ]) {
       const { calls, client } = createRecordingSupabase();
       await listAdminCrmRecords(
-        client as never,
+        client,
         "tenant-1",
         parseAdminCrmParams(new URLSearchParams(query)),
       );
@@ -134,40 +166,37 @@ describe("CRM records list filters", () => {
       );
     }
 
-    const { calls, client } = createRecordingSupabase();
+    const { calls, client, queries } = createRecordingSupabase();
     const params = parseAdminCrmParams(new URLSearchParams("sort=name"));
-    await listAdminCrmRecords(client as never, "tenant-1", {
+    await listAdminCrmRecords(client, "tenant-1", {
       ...params,
       cursor: { direction: "desc", field: "name", id: "last", value: "Smith" },
     });
     expect(calls.some((call) => call.method === "crm_donor_text_page")).toBe(
       false,
     );
-    expect(calls.some((call) => call.method === "or")).toBe(true);
+    expect(queries.some((query) => query.has("or"))).toBe(true);
   });
 
   it("matches every stored spelling of a type and status filter", async () => {
     const searchParams = new URLSearchParams();
     searchParams.append("recordType", "church");
     searchParams.append("status", "at_risk");
-    const { calls, client } = createRecordingSupabase();
+    const { queries, client } = createRecordingSupabase();
 
     await listAdminCrmRecords(
-      client as never,
+      client,
       "tenant-1",
       parseAdminCrmParams(searchParams),
     );
 
-    expect(inValues(calls, "type")).toEqual(
+    expect(inValues(queries[0], "type")).toEqual(
       expect.arrayContaining(["church", "Church"]),
     );
-    expect(inValues(calls, "status")).toEqual(
+    expect(inValues(queries[0], "status")).toEqual(
       expect.arrayContaining(["at_risk", "At Risk", "at-risk", "At risk"]),
     );
-    expect(calls).toContainEqual({
-      args: ["tenant_id", "tenant-1"],
-      method: "eq",
-    });
+    expect(queries[0]?.get("tenant_id")).toBe("eq.tenant-1");
   });
 });
 
@@ -215,52 +244,6 @@ describe("CRM grid row", () => {
 });
 
 describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
-  function listClient(rows: Record<string, unknown>[]) {
-    const calls: Call[] = [];
-    const builder: Record<string, unknown> = {};
-
-    for (const method of ["select", "eq", "order", "in", "not", "is", "or"]) {
-      builder[method] = (...args: unknown[]) => {
-        calls.push({ args, method });
-
-        return builder;
-      };
-    }
-
-    builder.limit = async () => ({ data: rows, error: null });
-
-    return {
-      calls,
-      client: {
-        from: () => builder,
-        rpc(method: string, args: Record<string, unknown>) {
-          calls.push({ method, args: [args] });
-
-          if (method === "crm_donor_posted_summaries") {
-            return Promise.resolve({ data: [], error: null });
-          }
-
-          if (method === "crm_missionary_labels") {
-            return Promise.resolve({
-              data: (args.p_ids as string[])
-                .filter((id) => id === "assignment-a")
-                .map((id) => ({
-                  id,
-                  profile_id: "profile-p",
-                  member_profile_id: "profile-p",
-                  display_name: "Pat Worker",
-                  email: "pat@example.test",
-                })),
-              error: null,
-            });
-          }
-
-          return builder;
-        },
-      },
-    };
-  }
-
   it.each([
     ["the table", ""],
     ["the search", "q=Ada"],
@@ -269,21 +252,20 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
   ])(
     "selects the worker key without the login through %s",
     async (_path, query) => {
-      const { calls, client } = listClient([]);
+      const { queries, client } = createRecordingSupabase();
       await listAdminCrmRecords(
-        client as never,
+        client,
         "tenant-1",
         parseAdminCrmParams(new URLSearchParams(query)),
       );
-      const select = calls.find((call) => call.method === "select");
-      const columns = String(select?.args[0]).split(/\s*,\s*/);
+      const columns = queries[0]?.get("select")?.split(/\s*,\s*/);
       expect(columns).toContain("ministry_assignment_id");
       expect(columns).not.toContain("missionary_id");
     },
   );
 
   it("names the owner by the assignment key through crm_missionary_labels, once per page, and emits the key only when the selected organization's labels return it", async () => {
-    const { calls, client } = listClient([
+    const { calls, client } = createRecordingSupabase([
       {
         ...donor,
         id: "donor-p",
@@ -305,7 +287,7 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
     ]);
 
     const list = await listAdminCrmRecords(
-      client as never,
+      client,
       "tenant-1",
       parseAdminCrmParams(new URLSearchParams("")),
     );
@@ -343,9 +325,9 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
   });
 
   it("reads CRM donor list and lifetimeGiving sort through crm_donors_list so posted gifts are included (R3)", async () => {
-    const { calls, client } = createRecordingSupabase();
+    const { calls, client, queries } = createRecordingSupabase();
     await listAdminCrmRecords(
-      client as never,
+      client,
       "tenant-1",
       parseAdminCrmParams(
         new URLSearchParams({ sort: "lifetimeGiving", dir: "desc" }),
@@ -355,16 +337,12 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
       method: "crm_donors_list",
       args: [{ p_tenant_id: "tenant-1" }],
     });
-    expect(calls).toContainEqual({
-      method: "order",
-      args: ["total_given", { ascending: false, nullsFirst: false }],
-    });
+    expect(queries[0]?.get("order")?.split(",")).toContain(
+      "total_given.desc.nullslast",
+    );
   });
 
   it("A8(c): non-posted sorts (updatedAt, createdAt, filtered name) read indexed donors directly and enrich only page IDs through crm_donor_posted_summaries", async () => {
-    const calls: Call[] = [];
-    const fromTables: string[] = [];
-
     const pageRows = [
       {
         ...donor,
@@ -380,51 +358,21 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
       },
     ];
 
-    const builder: Record<string, unknown> = {};
-
-    for (const method of ["select", "eq", "order", "in", "not", "is", "or"]) {
-      builder[method] = (...args: unknown[]) => {
-        calls.push({ args, method });
-
-        return builder;
-      };
-    }
-
-    builder.limit = async () => ({ data: pageRows, error: null });
-
-    const client = {
-      from(table: string) {
-        fromTables.push(table);
-
-        return builder;
+    const { client, calls, fromTables } = createRecordingSupabase(pageRows, [
+      {
+        donor_id: "donor-a",
+        posted_cents: 10_000,
+        last_posted_at: "2026-11-20T00:00:00.000Z",
       },
-      rpc(method: string, args: Record<string, unknown>) {
-        calls.push({ method, args: [args] });
-
-        if (method === "crm_donor_posted_summaries") {
-          return Promise.resolve({
-            data: [
-              {
-                donor_id: "donor-a",
-                posted_cents: 10_000,
-                last_posted_at: "2026-11-20T00:00:00.000Z",
-              },
-              {
-                donor_id: "donor-b",
-                posted_cents: 3500,
-                last_posted_at: "2026-11-18T00:00:00.000Z",
-              },
-            ],
-            error: null,
-          });
-        }
-
-        return builder;
+      {
+        donor_id: "donor-b",
+        posted_cents: 3500,
+        last_posted_at: "2026-11-18T00:00:00.000Z",
       },
-    };
+    ]);
 
     const result = await listAdminCrmRecords(
-      client as never,
+      client,
       "tenant-1",
       parseAdminCrmParams(
         new URLSearchParams({ sort: "updatedAt", dir: "desc" }),
@@ -457,9 +405,9 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
   });
 
   it("A8(b): lastGiftAt sort reads through crm_donors_list so posted gift dates determine order", async () => {
-    const { calls, client } = createRecordingSupabase();
+    const { calls, client, queries } = createRecordingSupabase();
     await listAdminCrmRecords(
-      client as never,
+      client,
       "tenant-1",
       parseAdminCrmParams(
         new URLSearchParams({ sort: "lastGiftAt", dir: "desc" }),
@@ -469,58 +417,42 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
       method: "crm_donors_list",
       args: [{ p_tenant_id: "tenant-1" }],
     });
-    expect(calls).toContainEqual({
-      method: "order",
-      args: ["last_gift_date", { ascending: false, nullsFirst: false }],
-    });
+    expect(queries[0]?.get("order")?.split(",")).toContain(
+      "last_gift_date.desc.nullslast",
+    );
   });
 
   it("throws 500 when fetchFilteredDonorRows receives a malformed donor row (#2763)", async () => {
-    const { client } = listClient([{ id: 123, name: "Bad", created_at: null }]);
+    const { client } = createRecordingSupabase([
+      { id: 123, name: "Bad", created_at: null },
+    ]);
 
     await expect(
       listAdminCrmRecords(
-        client as never,
+        client,
         "tenant-1",
         parseAdminCrmParams(new URLSearchParams("")),
       ),
-    ).rejects.toMatchObject({ status: 500 });
+    ).rejects.toMatchObject({ status: 500, message: "Invalid CRM donor row." });
   });
 
   it("throws 500 when crm_donor_posted_summaries returns a malformed summary row (#2763)", async () => {
-    const builder: Record<string, unknown> = {};
-
-    for (const method of ["select", "eq", "order", "in", "not", "is", "or"]) {
-      builder[method] = () => builder;
-    }
-
-    builder.limit = async () => ({
-      data: [{ ...donor, id: "donor-a" }],
-      error: null,
-    });
-
-    const client = {
-      from: () => builder,
-      rpc(method: string) {
-        if (method === "crm_donor_posted_summaries") {
-          return Promise.resolve({
-            data: [{ donor_id: null, posted_cents: 100, last_posted_at: null }],
-            error: null,
-          });
-        }
-
-        return builder;
-      },
-    };
+    const { client } = createRecordingSupabase(
+      [{ ...donor, id: "donor-a" }],
+      [{ donor_id: null, posted_cents: 100, last_posted_at: null }],
+    );
 
     await expect(
       listAdminCrmRecords(
-        client as never,
+        client,
         "tenant-1",
         parseAdminCrmParams(
           new URLSearchParams({ sort: "updatedAt", dir: "desc" }),
         ),
       ),
-    ).rejects.toMatchObject({ status: 500 });
+    ).rejects.toMatchObject({
+      status: 500,
+      message: "Invalid donor posted summary row.",
+    });
   });
 });

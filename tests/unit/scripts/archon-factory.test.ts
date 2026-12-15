@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { evaluateEligibility } from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import type {
@@ -293,7 +293,9 @@ describe("Archon trusted eligibility", () => {
     expect(evaluateEligibility(input([work, prerequisite])).eligible).toEqual(
       [],
     );
-    prerequisite.evidence[0]!.condition = "integrated";
+    const evidence1 = prerequisite.evidence[0];
+    assert.isDefined(evidence1);
+    evidence1.condition = "integrated";
     prerequisite.dependencies = [
       { kind: "dispatch", targetId: "core#10", requires: "dispatch-ready" },
     ];

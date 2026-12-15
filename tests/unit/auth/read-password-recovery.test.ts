@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   readPasswordRecovery,
   requireAnonymousVisitor,
@@ -70,9 +78,9 @@ describe("reading a password recovery session", () => {
     auth.getClaims.mockResolvedValue({ data: null, error: null });
     await readPasswordRecovery();
     expect(connection).toHaveBeenCalledOnce();
-    expect(connection.mock.invocationCallOrder[0]).toBeLessThan(
-      auth.getClaims.mock.invocationCallOrder[0]!,
-    );
+    const callOrder = auth.getClaims.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder);
+    expect(connection.mock.invocationCallOrder[0]).toBeLessThan(callOrder);
   });
 
   it("refuses an ordinary signed-in session, which must give its current password", async () => {
@@ -155,12 +163,12 @@ describe("requiring an anonymous visitor", () => {
     releaseConnection();
     await expect(pending).resolves.toEqual({ nextPath: null });
     expect(createClient).toHaveBeenCalledWith(null);
-    expect(connection.mock.invocationCallOrder[0]).toBeLessThan(
-      createClient.mock.invocationCallOrder[0]!,
-    );
-    expect(createClient.mock.invocationCallOrder[0]).toBeLessThan(
-      auth.getUser.mock.invocationCallOrder[0]!,
-    );
+    const callOrder1 = createClient.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder1);
+    expect(connection.mock.invocationCallOrder[0]).toBeLessThan(callOrder1);
+    const callOrder2 = auth.getUser.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder2);
+    expect(createClient.mock.invocationCallOrder[0]).toBeLessThan(callOrder2);
   });
 
   it("returns a safe next path for an anonymous visitor and drops unsafe targets", async () => {

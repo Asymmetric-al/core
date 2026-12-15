@@ -17,30 +17,22 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import type {
   ContributionBatchApiResponse,
   ContributionBatchStatus,
 } from "@asym/api/admin/contribution-batches";
 import type { ContributionGridRow as Contribution } from "@asym/api/admin/contributions/types";
-
-// WP2b, AL-2675: these calls go through the own-API wrapper, whose own suite
-// (tests/unit/packages/database/own-api.test.ts) proves what it adds: the
-// document's tenant and assignment, and no HTTP cache. Here it passes each
-// call through unchanged, so the assertions below still read exactly the
-// request the caller sends, and it records the calls, so a test can tell a
-// call made through the wrapper from one made on the raw `fetch`.
-const { ownApiFetchSpy } = vi.hoisted(() => ({
-  ownApiFetchSpy: vi.fn((path: string, init?: RequestInit) =>
-    globalThis.fetch(path, init),
-  ),
-}));
-
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiFetch: ownApiFetchSpy,
-}));
 
 const toastErrorMock = vi.fn();
 const toastSuccessMock = vi.fn();
@@ -73,7 +65,6 @@ let confirmDescriptor: PropertyDescriptor | undefined;
 let cryptoDescriptor: PropertyDescriptor | undefined;
 let customEventDescriptor: PropertyDescriptor | undefined;
 let eventTargetDescriptor: PropertyDescriptor | undefined;
-let fetchDescriptor: PropertyDescriptor | undefined;
 let windowConfirmDescriptor: PropertyDescriptor | undefined;
 
 function readRepoFile(path: string) {
@@ -236,24 +227,18 @@ function makeBatchResponse(
 function okBatchResponse(
   overrides: Parameters<typeof makeBatchResponse>[0] = {},
 ) {
-  return {
-    ok: true,
-    json: async () => makeBatchResponse(overrides),
-  };
+  return Response.json(makeBatchResponse(overrides));
 }
 
 function stubBatchFetch() {
-  const fetchMock = vi.fn().mockResolvedValue(
+  const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () =>
     okBatchResponse({
       processed: 2,
       succeeded: 2,
     }),
   );
 
-  Object.defineProperty(globalThis, "fetch", {
-    configurable: true,
-    value: fetchMock,
-  });
+  vi.stubGlobal("fetch", fetchMock);
 
   return fetchMock;
 }
@@ -271,14 +256,22 @@ beforeEach(async () => {
     globalThis,
     "EventTarget",
   );
-  fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, "fetch");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(() => {
+      throw new Error("Unexpected contribution request");
+    }),
+  );
 
-  globalThis.requestAnimationFrame = (callback) =>
-    window.setTimeout(callback, 0);
-  globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id);
-  Object.defineProperty(globalThis.window, "matchMedia", {
-    configurable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+    window.setTimeout(callback, 0),
+  );
+  vi.stubGlobal("cancelAnimationFrame", (id: number) =>
+    window.clearTimeout(id),
+  );
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn().mockImplementation((query: string) => ({
       matches: false,
       media: query,
       onchange: null,
@@ -288,12 +281,15 @@ beforeEach(async () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     })),
-  });
-  globalThis.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
+  );
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
 
   windowConfirmDescriptor =
     typeof window === "undefined"
@@ -350,11 +346,7 @@ afterEach(() => {
     Reflect.deleteProperty(globalThis, "EventTarget");
   }
 
-  if (fetchDescriptor) {
-    Object.defineProperty(globalThis, "fetch", fetchDescriptor);
-  } else {
-    Reflect.deleteProperty(globalThis, "fetch");
-  }
+  vi.unstubAllGlobals();
 
   if (typeof window !== "undefined") {
     if (windowConfirmDescriptor) {
@@ -418,6 +410,8 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       }),
     ];
 
+    const firstGift = rows[0];
+    assert.isDefined(firstGift);
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -433,19 +427,24 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
             reason: "Bulk receipt resend requested from Contribution Hub.",
             // Only gifts the server would receipt are sent; the dialog
             // already listed the rest as skipped.
-            records: [rows[0]].map((row) => ({
+            records: [firstGift].map((row) => ({
               id: row.id,
               receiptStatus: row.receiptStatus,
               stagedGiftId: row.stagedGiftId,
             })),
           }),
-          headers: {
-            "content-type": "application/json",
-          },
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: new Headers({ "content-type": "application/json" }),
           method: "POST",
           signal: expect.any(AbortSignal),
         },
       );
+    });
+    expect(
+      Object.fromEntries(new Headers(fetchMock.mock.calls[0]?.[1]?.headers)),
+    ).toEqual({
+      "content-type": "application/json",
     });
     expect(toastSuccessMock).toHaveBeenCalledWith("Sent 2 receipts.");
   });
@@ -491,12 +490,12 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       );
     });
 
-    const body = JSON.parse(
-      (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
-        .body,
-    ) as { records: { id: string }[] };
-
-    expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
+    const body = z.string().parse(fetchMock.mock.calls[0]?.[1]?.body);
+    const firstGift = rows[0];
+    assert.isDefined(firstGift);
+    expect(JSON.parse(body)).toHaveProperty("records", [
+      expect.objectContaining({ id: firstGift.id }),
+    ]);
   });
 
   it("does not resend a receipt that was already sent unless the admin opts in", async () => {
@@ -546,12 +545,12 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       );
     });
 
-    const body = JSON.parse(
-      (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
-        .body,
-    ) as { records: { id: string }[] };
-
-    expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
+    const body = z.string().parse(fetchMock.mock.calls[0]?.[1]?.body);
+    const firstGift = rows[0];
+    assert.isDefined(firstGift);
+    expect(JSON.parse(body)).toHaveProperty("records", [
+      expect.objectContaining({ id: firstGift.id }),
+    ]);
   });
 
   it("includes already-sent receipts once the admin chooses to resend them", async () => {
@@ -603,12 +602,12 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       );
     });
 
-    const body = JSON.parse(
-      (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
-        .body,
-    ) as { records: { id: string }[] };
-
-    expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
+    const body = z.string().parse(fetchMock.mock.calls[0]?.[1]?.body);
+    const firstGift = rows[0];
+    assert.isDefined(firstGift);
+    expect(JSON.parse(body)).toHaveProperty("records", [
+      expect.objectContaining({ id: firstGift.id }),
+    ]);
   });
 
   it("does not claim skipped gifts need no first receipt when only resends are possible", async () => {
@@ -658,10 +657,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         }),
     );
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -731,17 +727,17 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
   });
 
   it("does not signal bulk receipt success when the batch request fails", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 409,
-      headers: new Headers({ [ROUTE_REFUSAL_HEADER]: "1" }),
-      json: async () => ({ error: "Batch rejected." }),
-    });
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json(
+        { error: "Batch rejected." },
+        {
+          status: 409,
+          headers: { [ROUTE_REFUSAL_HEADER]: "1" },
+        },
+      ),
+    );
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -771,10 +767,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         }),
       );
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -787,23 +780,50 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock).toHaveBeenNthCalledWith(2, persistedBatchProcessHref, {
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: new Headers(),
       method: "POST",
       signal: expect.any(AbortSignal),
     });
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: new Headers(),
       method: "POST",
       signal: expect.any(AbortSignal),
     });
     expect(onBulkReceiptSuccessMock).toHaveBeenCalledOnce();
   });
 
-  it("sends every process step through the own-API wrapper, so each carries the document's scope (WP2b, AL-2675)", async () => {
+  it("sends every process step through the own-API wrapper, so each carries the document's scope (WP2b, AL-2675)", async ({
+    onTestFinished,
+  }) => {
     // The process route resolves the caller's tenant and assignment
     // (`withOperation` → `getAuthContext`). A step sent on the raw `fetch`
     // names neither, and the resolver refuses a person in two organizations
     // or with two staff rows in one: the batch would be saved, then stall.
+    const scope = {
+      userId: "00000000-0000-4000-8000-0000000000a1",
+      tenantId: "00000000-0000-4000-8000-000000000002",
+      assignmentId: "00000000-0000-4000-8000-000000000102",
+      addressPrefix: "/hope",
+    };
+
+    const originalUrl = window.location.href;
+    onTestFinished(() => {
+      window.history.replaceState(null, "", originalUrl);
+      vi.resetModules();
+    });
+
+    const { DocumentScopeProvider } =
+      await import("@asym/database/document-scope");
+
+    window.history.replaceState(null, "", scope.addressPrefix);
+    render(<DocumentScopeProvider scope={scope}>{null}</DocumentScopeProvider>);
+
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockResolvedValueOnce(
         okBatchResponse({ status: "running", includeNextAction: true }),
       )
@@ -812,10 +832,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       )
       .mockResolvedValueOnce(okBatchResponse({ processed: 30, succeeded: 30 }));
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -825,10 +842,25 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       expect(toastSuccessMock).toHaveBeenCalledWith("Sent 30 receipts.");
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(ownApiFetchSpy.mock.calls.map(([path]) => path)).toEqual([
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
       "/api/admin/contribution-batches",
       persistedBatchProcessHref,
       persistedBatchProcessHref,
+    ]);
+
+    const claims = {
+      "x-asym-tenant": scope.tenantId,
+      "x-asym-assignment": scope.assignmentId,
+    };
+
+    expect(
+      fetchMock.mock.calls.map(([, init]) =>
+        Object.fromEntries(new Headers(init?.headers)),
+      ),
+    ).toEqual([
+      { ...claims, "content-type": "application/json" },
+      claims,
+      claims,
     ]);
   });
 
@@ -841,10 +873,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -865,10 +894,16 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       expect.any(Object),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(2, persistedBatchProcessHref, {
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: new Headers(),
       method: "POST",
       signal: expect.any(AbortSignal),
     });
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: new Headers(),
       method: "POST",
       signal: expect.any(AbortSignal),
     });
@@ -885,10 +920,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -927,10 +959,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
 
     const view = renderMainBody([
       makeContribution({ receiptStatus: "sent", receiptSent: true }),
@@ -965,6 +994,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: new Headers(),
       method: "POST",
       signal: expect.any(AbortSignal),
     });
@@ -1012,10 +1044,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       fetchMock.mockResolvedValueOnce(
         okBatchResponse({ processed: 1, succeeded: 1 }),
       );
-      Object.defineProperty(globalThis, "fetch", {
-        configurable: true,
-        value: fetchMock,
-      });
+      vi.stubGlobal("fetch", fetchMock);
       const view = renderMainBody([makeContribution()]);
 
       fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -1050,10 +1079,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const rows = [makeContribution()];
     const view = renderMainBody(rows);
 
@@ -1100,10 +1126,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       )
       .mockResolvedValue(okBatchResponse({ processed: 1, succeeded: 1 }));
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const rows = [makeContribution()];
     const view = renderMainBody(rows);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -1145,10 +1168,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       )
       .mockResolvedValue(okBatchResponse({ processed: 1, succeeded: 1 }));
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const rows = [makeContribution()];
     const view = renderMainBody(rows);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -1189,10 +1209,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       )
       .mockResolvedValue(okBatchResponse({ processed: 1, succeeded: 1 }));
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const rows = [makeContribution()];
     const view = renderMainBody(rows);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -1231,18 +1248,15 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       .mockResolvedValueOnce(
         okBatchResponse({ status: "running", includeNextAction: true }),
       )
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 409,
-        headers: new Headers({ [ROUTE_REFUSAL_HEADER]: "1" }),
-        json: async () => ({ error: "The batch is busy. Try again." }),
-      })
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "The batch is busy. Try again." },
+          { status: 409, headers: { [ROUTE_REFUSAL_HEADER]: "1" } },
+        ),
+      )
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -1261,6 +1275,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
     });
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: new Headers(),
       method: "POST",
       signal: expect.any(AbortSignal),
     });
@@ -1277,10 +1294,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
@@ -1364,10 +1378,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
           okBatchResponse({ processed: count, succeeded: count }),
         );
 
-      Object.defineProperty(globalThis, "fetch", {
-        configurable: true,
-        value: fetchMock,
-      });
+      vi.stubGlobal("fetch", fetchMock);
 
       return fetchMock;
     }
@@ -1635,10 +1646,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
           }),
       );
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
 
     const rows = Array.from({ length: 30 }, (_, index) =>
       makeContribution({
@@ -1677,10 +1685,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         }),
       );
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -1711,10 +1716,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         }),
       );
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));

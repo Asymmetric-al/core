@@ -6,7 +6,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { InvitationDoorway } from "../../../packages/ui/components/auth/InvitationDoorway";
 
@@ -48,7 +56,10 @@ async function acceptedDestination() {
   fireEvent.click(screen.getByRole("button", { name: /accept invitation/i }));
   await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
 
-  return navigate.mock.calls[0]![0];
+  const firstCall = navigate.mock.calls[0];
+  assert.isDefined(firstCall);
+
+  return firstCall[0];
 }
 
 describe("the invitation doorway's fallback", () => {

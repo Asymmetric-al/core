@@ -10,7 +10,15 @@ import {
 } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { registerSessionEndCleanup } from "../../../../packages/auth/client-session";
 import {
   lastSentAt,
@@ -19,7 +27,8 @@ import {
 } from "../../../../packages/ui/components/staff-idle-limit";
 
 const h = vi.hoisted(() => ({
-  ownApiFetch: vi.fn(),
+  ownApiFetch:
+    vi.fn<(path: string, init: RequestInit) => Response | Promise<Response>>(),
   reloadDocument: vi.fn(),
   requestDocumentReload: vi.fn(),
   signOutOnServer: vi.fn(),
@@ -45,6 +54,25 @@ const MINUTE = 60_000;
 const at = (minutes: number) =>
   new Date(START + minutes * MINUTE).toISOString();
 
+function pendingResponse() {
+  let respond: (response: Response) => void;
+
+  const promise = new Promise<Response>((resolve) => {
+    respond = resolve;
+  });
+
+  return {
+    promise,
+    resolve(response: Response) {
+      respond(response);
+    },
+  };
+}
+
+function expired() {
+  return Response.json({ code: "SESSION_EXPIRED" }, { status: 401 });
+}
+
 function answer(
   idleEndsAt: string,
   endsAt: string | null = at(600),
@@ -58,10 +86,6 @@ function answer(
   }
 
   return Response.json({ idleEndsAt, endsAt, checkedAt });
-}
-
-function expired() {
-  return Response.json({ code: "SESSION_EXPIRED" }, { status: 401 });
 }
 
 function clockTime(time: number) {
@@ -83,7 +107,7 @@ async function advance(ms: number) {
   });
 }
 
-function person(type: string, init: Record<string, unknown> = {}) {
+function person(type: string, init: { key?: string; repeat?: boolean } = {}) {
   const add = vi.mocked(window.addEventListener);
   const remove = vi.mocked(window.removeEventListener);
 
@@ -226,9 +250,12 @@ describe("the staff idle limit on a page", () => {
     expect(calls("POST")).toEqual([]);
     const dialog = screen.getByRole("alertdialog");
 
-    const description = dialog.querySelector(
+    const descriptionNode = dialog.querySelector(
       "[data-slot=alert-dialog-description]",
-    )!.textContent;
+    );
+
+    assert.isNotNull(descriptionNode);
+    const description = descriptionNode.textContent;
 
     expect(description).toContain("Mission Control");
     expect(description).toContain("60 minutes without activity");
@@ -240,9 +267,13 @@ describe("the staff idle limit on a page", () => {
     expect(countdown.getAttribute("role")).toBeNull();
     await advance(MINUTE);
     expect(countdown.textContent).toBe("4 minutes left");
-    expect(
-      dialog.querySelector("[data-slot=alert-dialog-description]")!.textContent,
-    ).toBe(description);
+
+    const updatedDescription = dialog.querySelector(
+      "[data-slot=alert-dialog-description]",
+    );
+
+    assert.isNotNull(updatedDescription);
+    expect(updatedDescription.textContent).toBe(description);
   });
 
   it("does not warn when the re-read finds work in another tab moved the deadline", async () => {
@@ -277,7 +308,8 @@ describe("the staff idle limit on a page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
     await advance(1000);
     const [post] = calls("POST");
-    expect(new Headers(post![1].headers).get("x-asym-activity")).toBe("1");
+    assert.isDefined(post);
+    expect(new Headers(post[1].headers).get("x-asym-activity")).toBe("1");
     await expect(closed()).resolves.toBeNull();
     expect(document.activeElement).toBe(before);
     await advance(10 * MINUTE);
@@ -422,9 +454,9 @@ describe("what the ended session left in the browser", () => {
     expect(ended).not.toHaveBeenCalled();
     await advance(MINUTE);
     expect(ended).toHaveBeenCalledWith();
-    expect(ended.mock.invocationCallOrder[0]).toBeLessThan(
-      h.reloadDocument.mock.invocationCallOrder[0]!,
-    );
+    const callOrder = h.reloadDocument.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder);
+    expect(ended.mock.invocationCallOrder[0]).toBeLessThan(callOrder);
     stop();
   });
 
@@ -534,9 +566,9 @@ describe("a renewal", () => {
     expect(window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY)).toBeNull();
     renew(answer(at(70)));
     await advance(0);
-    expect(
-      JSON.parse(window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY)!),
-    ).toEqual({
+    const stored = window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY);
+    assert.isNotNull(stored);
+    expect(JSON.parse(stored)).toEqual({
       at: START + 10 * MINUTE,
       deadlines: { idleEndsAt: at(70), endsAt: at(600), checkedAt: at(10) },
     });
@@ -690,7 +722,7 @@ describe("confirming a staff session", () => {
     const marker = () =>
       document.querySelector("[data-staff-session-concealed]") !== null;
 
-    const pending = Promise.withResolvers<Response>();
+    const pending = pendingResponse();
     const observations: [string, boolean][] = [];
     h.ownApiFetch.mockImplementationOnce(() => {
       observations.push(["deadline GET", marker()]);
@@ -754,7 +786,7 @@ describe("confirming a staff session", () => {
 
     stay.focus();
     expect(document.activeElement).toBe(stay);
-    const renewal = Promise.withResolvers<Response>();
+    const renewal = pendingResponse();
     h.ownApiFetch.mockReturnValueOnce(renewal.promise);
     await advance(4 * MINUTE + 50_000);
     expect(calls("GET")).toHaveLength(2);
@@ -772,7 +804,7 @@ describe("confirming a staff session", () => {
   });
 
   it("says once, inside the dialog, that the session could not be verified, and leaves focus on its button through the retries", async () => {
-    const first = Promise.withResolvers<Response>();
+    const first = pendingResponse();
 
     const delayedUnavailable = () =>
       new Promise<Response>((resolve) => {
@@ -860,15 +892,16 @@ describe("confirming a staff session", () => {
       );
 
       expect(region).not.toBeNull();
-      expect(region!.textContent).toBe("");
+      assert.isNotNull(region);
+      expect(region.textContent).toBe("");
       const events: string[] = [];
 
       const observer = new MutationObserver((records) => {
         for (const record of records) {
           if (record.type === "attributes") {
             events.push("concealment lifted");
-          } else if (region!.contains(record.target) && region!.textContent) {
-            events.push(region!.textContent);
+          } else if (region.contains(record.target) && region.textContent) {
+            events.push(region.textContent);
           }
         }
       });
@@ -1098,7 +1131,9 @@ describe("closing the warning", () => {
     await advance(1000);
     const posts = calls("POST");
     expect(posts).toHaveLength(1);
-    expect(new Headers(posts[0]![1].headers).get("x-asym-activity")).toBe("1");
+    const post1 = posts[0];
+    assert.isDefined(post1);
+    expect(new Headers(post1[1].headers).get("x-asym-activity")).toBe("1");
     await expect(closed()).resolves.toBeNull();
     await advance(10 * MINUTE);
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -1530,9 +1565,13 @@ describe("a session the server has ended", () => {
 
   async function offersBothActions() {
     const dialog = endedDialog();
-    expect(
-      dialog.querySelector("[data-slot=alert-dialog-description]")!.textContent,
-    ).toBe(ENDED);
+
+    const descriptionNode = dialog.querySelector(
+      "[data-slot=alert-dialog-description]",
+    );
+
+    assert.isNotNull(descriptionNode);
+    expect(descriptionNode.textContent).toBe(ENDED);
 
     const signIn = within(dialog).getByRole("button", {
       name: "Sign in again",
@@ -1640,7 +1679,7 @@ describe("a session the server has ended", () => {
       );
       await advance(55 * MINUTE);
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-      const renewal = Promise.withResolvers<Response>();
+      const renewal = pendingResponse();
       h.ownApiFetch.mockReturnValueOnce(renewal.promise);
       await advance(5 * MINUTE);
       expect(calls("GET")).toHaveLength(2);
@@ -1721,12 +1760,15 @@ describe("a session the server has ended", () => {
   );
 
   it("hides the page while Sign out waits for the server, and shows it again with the warning when the server refuses", async () => {
-    let answer: (result: { ok: false; message: string }) => void = () => {};
+    let answerSignOut: (result: {
+      ok: false;
+      message: string;
+    }) => void = () => {};
 
     h.signOutOnServer.mockImplementation(
       () =>
         new Promise((resolve) => {
-          answer = resolve;
+          answerSignOut = resolve;
         }),
     );
     render(
@@ -1740,7 +1782,10 @@ describe("a session the server has ended", () => {
     expect(concealed()).toBe(true);
     screen.getByRole("alertdialog", { name: "Are you still there?" });
     await act(async () =>
-      answer({ ok: false, message: "Unable to sign out. Please try again." }),
+      answerSignOut({
+        ok: false,
+        message: "Unable to sign out. Please try again.",
+      }),
     );
     await advance(0);
     expect(concealed()).toBe(false);
@@ -1847,7 +1892,9 @@ describe("a session the server has ended", () => {
       async () => {
         const backdrop = document.querySelector(
           "[data-slot=alert-dialog-overlay]",
-        )!;
+        );
+
+        assert.isNotNull(backdrop);
 
         fireEvent.pointerDown(backdrop);
         fireEvent.mouseDown(backdrop);

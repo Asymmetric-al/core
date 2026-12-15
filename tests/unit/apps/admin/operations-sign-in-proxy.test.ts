@@ -2,20 +2,13 @@ import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({
   getUserCalls: 0,
   rpcCalls: [] as string[],
   user: null as { id: string } | null,
   lookups: 0,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -107,6 +100,8 @@ function expectRefused(response: Response, label: string) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.getUserCalls = 0;
   state.rpcCalls = [];
   state.user = null;
@@ -115,6 +110,8 @@ beforeEach(() => {
   vi.stubEnv("FRONT_STAMP_KEY", randomBytes(32).toString("hex").slice(0, 32));
   vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", "");
   vi.spyOn(console, "error").mockReturnValue(undefined);
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

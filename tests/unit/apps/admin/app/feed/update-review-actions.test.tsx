@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, test } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import {
   identity,
@@ -52,7 +52,9 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
 
     const submit = within(dialog).getByRole("button", {
       name: "Don’t approve",
-    }) as HTMLButtonElement;
+    });
+
+    assert.instanceOf(submit, HTMLButtonElement);
 
     const reason = within(dialog).getByRole("textbox", { name: "Reason" });
 
@@ -110,7 +112,12 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
     });
 
     const versions = () =>
-      sent.map((call) => (call.body as { version?: number }).version);
+      sent.map(({ body }) => {
+        assert(body instanceof Object && !Array.isArray(body));
+        assert("version" in body);
+
+        return body.version;
+      });
 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Don’t approve" }),
@@ -159,7 +166,12 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
       };
 
       const versions = () =>
-        server.sent.map((call) => (call.body as { version?: number }).version);
+        server.sent.map(({ body }) => {
+          assert(body instanceof Object && !Array.isArray(body));
+          assert("version" in body);
+
+          return body.version;
+        });
 
       const send = async (expected: (number | undefined)[]) => {
         fireEvent.click(
@@ -283,7 +295,9 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
       ["Withdraw Term two begins", "Withdraw update"],
       ["Publication policy for Lee", "Save policy"],
     ] as const) {
-      fireEvent.click(screen.getAllByRole("button", { name: open })[0]!);
+      const entry = screen.getAllByRole("button", { name: open })[0];
+      assert.isDefined(entry);
+      fireEvent.click(entry);
       const dialog = await screen.findByRole("dialog");
       const reason = within(dialog).getByRole("textbox", { name: "Reason" });
       fireEvent.click(within(dialog).getByRole("button", { name: send }));

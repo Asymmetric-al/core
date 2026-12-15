@@ -1,8 +1,17 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { serializePublishedPageLike } from "../../../apps/admin/src/cms/preview/serialize-published-page";
 
 import type { PublicRequestContext } from "../../../packages/api/src/cms/public/context";
+
+const mediaLayout = z.array(
+  z.looseObject({
+    media: z.looseObject({ url: z.string().nullable() }),
+  }),
+);
+
+const mediaPage = z.looseObject({ layout: mediaLayout });
 
 const context: PublicRequestContext = {
   operationalTenantId: "tenant-op-1",
@@ -142,13 +151,20 @@ describe("serializePublishedPageLike (D-18: WP6 part 2b gives pages a family ins
       fundId: null,
     };
 
-    const shipped = JSON.parse(JSON.stringify(serializePublishedPageLike(doc)));
-
-    const packaged = JSON.parse(
-      JSON.stringify(serializePublicPage(context, doc)),
+    const shipped = mediaPage.parse(
+      await Response.json(serializePublishedPageLike(doc)).json(),
     );
 
-    expect(Object.keys(shipped.layout[0].media).sort()).toEqual([
+    const packaged = mediaPage.parse(
+      await Response.json(serializePublicPage(context, doc)).json(),
+    );
+
+    const [preview] = shipped.layout;
+    const [published] = packaged.layout;
+    assert.isDefined(preview);
+    assert.isDefined(published);
+
+    expect(Object.keys(preview.media).sort()).toEqual([
       "alt",
       "cardURL",
       "height",
@@ -160,9 +176,9 @@ describe("serializePublishedPageLike (D-18: WP6 part 2b gives pages a family ins
     ]);
 
     const unaddressed = {
-      ...shipped.layout[0],
+      ...preview,
       media: {
-        ...shipped.layout[0].media,
+        ...preview.media,
         url: null,
         thumbnailURL: null,
         cardURL: null,
@@ -170,13 +186,13 @@ describe("serializePublishedPageLike (D-18: WP6 part 2b gives pages a family ins
     };
 
     expect([unaddressed]).toEqual(packaged.layout);
-    expect(packaged.layout[0].media.url).toBeNull();
-    expect(shipped.layout[0].media.url).toBe(`/api/media/${MEDIA_ID}`);
+    expect(published.media.url).toBeNull();
+    expect(preview.media.url).toBe(`/api/media/${MEDIA_ID}`);
   });
 });
 
 describe("preview media addresses (WP6 rest, pull request 2, invariant 5): a draft shows its images through /api/media/<id>", () => {
-  const page = (media: unknown) => ({
+  const page = (media: { id: string; alt: string; url?: string }) => ({
     id: PAGE_ID,
     title: "Field",
     slug: "field",
@@ -184,15 +200,19 @@ describe("preview media addresses (WP6 rest, pull request 2, invariant 5): a dra
   });
 
   it("gives a stored media record the signed-in media route's bounded variants, never a storage address: w320, which every image has, and the largest the image has for the card", () => {
-    const [block] = serializePublishedPageLike(
-      page({
-        id: MEDIA_ID.toUpperCase(),
-        alt: "Jane in field",
-        url: "https://project.supabase.co/storage/v1/object/cms-media/x.jpg",
-      }),
-    ).layout as { media: Record<string, unknown> }[];
+    const [block] = mediaLayout.parse(
+      serializePublishedPageLike(
+        page({
+          id: MEDIA_ID.toUpperCase(),
+          alt: "Jane in field",
+          url: "https://project.supabase.co/storage/v1/object/cms-media/x.jpg",
+        }),
+      ).layout,
+    );
 
-    expect(block!.media).toEqual({
+    assert.isDefined(block);
+
+    expect(block.media).toEqual({
       id: MEDIA_ID.toUpperCase(),
       alt: "Jane in field",
       url: `/api/media/${MEDIA_ID}`,
@@ -205,11 +225,14 @@ describe("preview media addresses (WP6 rest, pull request 2, invariant 5): a dra
   });
 
   it("gives no address to a media value whose id is not a hex UUID", () => {
-    const [block] = serializePublishedPageLike(
-      page({ id: "../../etc/passwd", alt: "x" }),
-    ).layout as { media: Record<string, unknown> }[];
+    const [block] = mediaLayout.parse(
+      serializePublishedPageLike(page({ id: "../../etc/passwd", alt: "x" }))
+        .layout,
+    );
 
-    expect(block!.media).toMatchObject({
+    assert.isDefined(block);
+
+    expect(block.media).toMatchObject({
       url: null,
       thumbnailURL: null,
       cardURL: null,
@@ -221,11 +244,14 @@ describe("preview media addresses (WP6 rest, pull request 2, invariant 5): a dra
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 
     try {
-      const [block] = serializePublishedPageLike(
-        page({ id: MEDIA_ID, alt: "Jane in field" }),
-      ).layout as { media: Record<string, unknown> }[];
+      const [block] = mediaLayout.parse(
+        serializePublishedPageLike(page({ id: MEDIA_ID, alt: "Jane in field" }))
+          .layout,
+      );
 
-      expect(block!.media).toMatchObject({
+      assert.isDefined(block);
+
+      expect(block.media).toMatchObject({
         url: `/admin/api/media/${MEDIA_ID}`,
         thumbnailURL: `/admin/api/media/${MEDIA_ID}?variant=w320`,
         cardURL: `/admin/api/media/${MEDIA_ID}`,

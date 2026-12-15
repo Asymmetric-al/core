@@ -2,19 +2,12 @@ import { generateKeyPairSync, sign } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../../../packages/api/src/auth/password";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const fixture = vi.hoisted(() => ({
   jar: new Map<string, string>(),
   recoveryUnused: vi.fn(),
   advanceEpoch: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://key-set-fixture.supabase.co",
-    key: "fixture-anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("next/headers", () => ({
@@ -136,11 +129,18 @@ const change = () =>
   );
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://key-set-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   fixture.jar.clear();
   kid = `fixture-signing-key-${Math.random().toString(36).slice(2)}`;
   fixture.recoveryUnused.mockReset().mockResolvedValue(true);
   fixture.advanceEpoch.mockReset().mockResolvedValue(undefined);
   vi.spyOn(console, "error").mockImplementation(() => {});
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

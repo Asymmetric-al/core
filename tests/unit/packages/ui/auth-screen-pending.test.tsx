@@ -7,7 +7,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 import { LoginScreen } from "../../../../packages/ui/components/auth/LoginScreen";
@@ -92,7 +100,9 @@ describe("auth form pending submissions", () => {
 
     const form = screen
       .getByRole("button", { name: "Create account" })
-      .closest("form")!;
+      .closest("form");
+
+    assert.isNotNull(form);
 
     for (const label of form.querySelectorAll("label")) {
       expect(form.contains(label.control), label.textContent ?? "").toBe(true);
@@ -137,12 +147,19 @@ describe("auth form pending submissions", () => {
 
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
-        String(input).endsWith("/api/auth/sign-in")
-          ? await signIn(JSON.parse(String(init?.body)))
-          : String(input).endsWith("/api/auth/session")
+      vi.fn(
+        async (
+          input: string | URL,
+          init?: { method?: string; body?: string | null },
+        ) => {
+          if (String(input).endsWith("/api/auth/sign-in")) {
+            return await signIn(JSON.parse(String(init?.body)));
+          }
+
+          return String(input).endsWith("/api/auth/session")
             ? Response.json({ user: null })
-            : Response.json({ roles: {} }),
+            : Response.json({ roles: {} });
+        },
       ),
     );
 
@@ -162,7 +179,8 @@ describe("auth form pending submissions", () => {
 
     fillCredentials();
     const button = screen.getByRole("button", { name: "Sign in" });
-    const form = view.container.querySelector("form")!;
+    const form = view.container.querySelector("form");
+    assert.isNotNull(form);
     button.focus();
     act(() => {
       form.requestSubmit();
@@ -207,7 +225,9 @@ describe("auth form pending submissions", () => {
     const button = screen.getByRole("button", { name: "Create account" });
     button.focus();
     await act(async () => {
-      view.container.querySelector("form")!.requestSubmit();
+      const form = view.container.querySelector("form");
+      assert.isNotNull(form);
+      form.requestSubmit();
     });
 
     expect(button.hasAttribute("disabled")).toBe(true);
@@ -231,9 +251,15 @@ describe("auth form pending submissions", () => {
       async () => Response.json({ ok: true }),
     ];
 
-    answerRegistration(() => answers.shift()!());
+    answerRegistration(() => {
+      const answer = answers.shift();
+      assert.isDefined(answer);
+
+      return answer();
+    });
     const view = renderRegistration();
-    const form = view.container.querySelector("form")!;
+    const form = view.container.querySelector("form");
+    assert.isNotNull(form);
     act(() => {
       form.requestSubmit();
       form.requestSubmit();

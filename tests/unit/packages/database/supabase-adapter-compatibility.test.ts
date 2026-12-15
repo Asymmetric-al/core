@@ -2,7 +2,7 @@ import {
   queryOnce,
   supabaseCollectionOptions,
 } from "@supabase-labs/tanstack-db";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 // The published adapter is ESM. A relative package-directory import bypasses
 // its exports conditions in Vitest and selects the CJS main, creating a second
@@ -425,7 +425,9 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
     await load();
     transport.rows = [row("existing", { name: "Recovered" })];
 
-    await channels[0]!.emit("INSERT", {
+    const channel1 = channels[0];
+    assert.isDefined(channel1);
+    await channel1.emit("INSERT", {
       new: { ...row("existing"), name: 42 },
     });
 
@@ -447,8 +449,10 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
     await load();
     transport.readError = true;
 
+    const channel2 = channels[0];
+    assert.isDefined(channel2);
     await expect(
-      channels[0]!.emit("UPDATE", { new: { ...row("existing"), name: 42 } }),
+      channel2.emit("UPDATE", { new: { ...row("existing"), name: 42 } }),
     ).resolves.toBeUndefined();
 
     expect(
@@ -475,7 +479,9 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
     const report = vi.spyOn(console, "error").mockImplementation(() => {});
     await load("tenant-a");
 
-    await channels[0]!.emit(
+    const channel3 = channels[0];
+    assert.isDefined(channel3);
+    await channel3.emit(
       "UPDATE",
       { new: { ...row("existing"), name: 42 } },
       true,
@@ -485,8 +491,10 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
 
     const failure = new Error("Realtime delete acceptance rejected");
     vi.spyOn(collection.utils, "writeDelete").mockRejectedValueOnce(failure);
+    const channel4 = channels[0];
+    assert.isDefined(channel4);
     await expect(
-      channels[0]!.emit("DELETE", { old: row("existing") }),
+      channel4.emit("DELETE", { old: row("existing") }),
     ).resolves.toBeUndefined();
     expect(report).toHaveBeenLastCalledWith(
       expect.stringContaining("Realtime write failed; refetching"),
@@ -519,13 +527,19 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
     const report = vi.spyOn(console, "error").mockImplementation(() => {});
     await load();
 
-    await channels[0]!.emit("INSERT", { new: row("remote") });
+    const channel5 = channels[0];
+    assert.isDefined(channel5);
+    await channel5.emit("INSERT", { new: row("remote") });
     expect(collection.get("remote")?.name).toBe("remote");
-    await channels[0]!.emit("UPDATE", {
+    const channel6 = channels[0];
+    assert.isDefined(channel6);
+    await channel6.emit("UPDATE", {
       new: row("remote", { name: "Remote update" }),
     });
     expect(collection.get("remote")?.name).toBe("Remote update");
-    await channels[0]!.emit("DELETE", { old: row("remote") });
+    const channel7 = channels[0];
+    assert.isDefined(channel7);
+    await channel7.emit("DELETE", { old: row("remote") });
     expect(collection.has("remote")).toBe(false);
     expect(report).not.toHaveBeenCalled();
   });

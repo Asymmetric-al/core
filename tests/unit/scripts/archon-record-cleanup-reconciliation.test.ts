@@ -8,7 +8,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   round: null as Record<string, unknown> | null,
@@ -87,8 +87,10 @@ afterEach(() => {
 test("binds record reconciliation to trusted executor, round identity and engine artifacts", async () => {
   await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
 
+  const root1 = roots[0];
+  assert.isDefined(root1);
   expect(state.create).toHaveBeenCalledExactlyOnceWith({
-    dockerExecutable: path.join(roots[0]!, "operator-docker"),
+    dockerExecutable: path.join(root1, "operator-docker"),
     artifactsDir: state.round!.artifacts,
     runId: "run-record-12345678",
     assignment: "assignment-12",
@@ -130,7 +132,9 @@ test.each(["unavailable", "malformed"])(
       runId: "run-record-12345678",
       outcomes,
     });
-    expect(state.settle.mock.calls[0]![0].nativeFaults).toBe(nativeFaults);
+    const firstCall = state.settle.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0].nativeFaults).toBe(nativeFaults);
   },
 );
 
@@ -153,7 +157,9 @@ test("awaits native evidence before settling while retaining cleanup reconciliat
   complete(nativeFaults);
   await recording;
 
-  expect(state.settle.mock.calls[0]![0]).toEqual(
+  const firstCall1 = state.settle.mock.calls[0];
+  assert.isDefined(firstCall1);
+  expect(firstCall1[0]).toEqual(
     expect.objectContaining({
       nativeFaults,
       reconcileCleanup: state.reconcile,
@@ -162,7 +168,9 @@ test("awaits native evidence before settling while retaining cleanup reconciliat
 });
 
 test("retains mounted views during a native hold even when cleanup is not pending", async () => {
-  const view = path.join(roots[0]!, "views", "run-record-12345678");
+  const root2 = roots[0];
+  assert.isDefined(root2);
+  const view = path.join(root2, "views", "run-record-12345678");
   mkdirSync(view, { recursive: true });
   const candidate = path.join(view, "candidate.txt");
   writeFileSync(candidate, "mounted candidate");
@@ -203,7 +211,9 @@ test.each([null, [], { nodes: null }, { nodes: {} }, { nodes: "invalid" }])(
       runId: "run-record-12345678",
       outcomes,
     });
-    expect(state.settle.mock.calls[0]![0]).toEqual(
+    const firstCall2 = state.settle.mock.calls[0];
+    assert.isDefined(firstCall2);
+    expect(firstCall2[0]).toEqual(
       expect.objectContaining({ nativeFaults, nodes: [] }),
     );
   },

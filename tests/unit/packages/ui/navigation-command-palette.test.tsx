@@ -17,7 +17,7 @@ import {
 import { setPlatform } from "@ui-sdk/core/testing";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { touchTargetSizes } from "../../helpers/coarse-touch-target";
 
@@ -167,7 +167,8 @@ test("restores the opening control and starts a fresh search after Escape", asyn
     name: "Search workspace navigation",
   });
 
-  expect((reopened as HTMLInputElement).value).toBe("");
+  assert.instanceOf(reopened, HTMLInputElement);
+  expect(reopened.value).toBe("");
   expect(view.getByRole("option", { name: "Overview" })).toBeTruthy();
 });
 

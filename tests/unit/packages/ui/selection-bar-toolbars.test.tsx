@@ -11,7 +11,15 @@ import {
 import { checkPattern } from "@ui-sdk/core/testing";
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   DataGridPanel,
@@ -64,11 +72,11 @@ const BAR_NAME = "Selected record actions";
 
 /** Every element inside `root` that Tab would stop on. */
 function tabStops(root: HTMLElement) {
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(
+  return [
+    ...root.querySelectorAll<HTMLElement>(
       "button, a[href], input, select, textarea, [tabindex]",
     ),
-  ).filter((element) => element.tabIndex >= 0 && !element.matches(":disabled"));
+  ].filter((element) => element.tabIndex >= 0 && !element.matches(":disabled"));
 }
 
 async function expectToolbarPattern(bar: HTMLElement) {
@@ -86,7 +94,9 @@ function focus(element: HTMLElement) {
 /** Base UI moves roving focus in a microtask after the key press. */
 async function press(key: string) {
   await act(async () => {
-    fireEvent.keyDown(document.activeElement!, { key });
+    const focused = document.activeElement;
+    assert.isNotNull(focused);
+    fireEvent.keyDown(focused, { key });
   });
 }
 

@@ -14,7 +14,7 @@ import {
 import { act, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   SortableList,
@@ -96,7 +96,12 @@ function Fruit({
 const handle = (fruit: string) =>
   screen.getByRole("button", { name: `Reorder ${fruit}` });
 
-const row = (fruit: string) => handle(fruit).closest("li")!;
+function row(fruit: string) {
+  const item = handle(fruit).closest("li");
+  assert.isNotNull(item);
+
+  return item;
+}
 
 const order = () =>
   screen
@@ -144,9 +149,9 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
         "true",
       );
 
-      const instructions = document.getElementById(
-        button.getAttribute("aria-describedby")!,
-      );
+      const descriptionId = button.getAttribute("aria-describedby");
+      assert.isNotNull(descriptionId);
+      const instructions = document.getElementById(descriptionId);
 
       expect(instructions?.hidden).toBe(true);
       expect(instructions?.textContent).toMatch(
@@ -264,7 +269,9 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
     handle("Apple").focus();
     press("Apple", " ", "ArrowDown", " ");
     expect(onValueChange).toHaveBeenCalledOnce();
-    expect(onValueChange.mock.calls[0]![0]).toEqual(["pear", "apple", "plum"]);
+    const firstCall = onValueChange.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toEqual(["pear", "apple", "plum"]);
   });
 
   it("leaves keys alone until a row is picked up, and never reads keys typed in a row's own controls", () => {
@@ -472,7 +479,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
 
     expect(serverHandle?.getAttribute("aria-pressed")).toBe("false");
     expect(
-      Array.from(container.querySelectorAll("li > span")).map(
+      [...container.querySelectorAll("li > span")].map(
         (label) => label.textContent,
       ),
     ).toEqual(["Apple", "Pear", "Plum"]);
@@ -519,14 +526,15 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
       serverHandle,
     );
 
-    serverHandle!.focus();
+    assert.isNotNull(serverHandle);
+    serverHandle.focus();
     await act(async () => {
-      fireEvent.keyDown(serverHandle!, { key: " " });
-      fireEvent.keyDown(serverHandle!, { key: "End" });
-      fireEvent.keyDown(serverHandle!, { key: " " });
+      fireEvent.keyDown(serverHandle, { key: " " });
+      fireEvent.keyDown(serverHandle, { key: "End" });
+      fireEvent.keyDown(serverHandle, { key: " " });
     });
     expect(
-      Array.from(container.querySelectorAll("li > span")).map(
+      [...container.querySelectorAll("li > span")].map(
         (label) => label.textContent,
       ),
     ).toEqual(["Pear", "Plum", "Apple"]);

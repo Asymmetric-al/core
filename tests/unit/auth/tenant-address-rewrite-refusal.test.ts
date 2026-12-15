@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * Council round 1, A2 (AL-2675, WP2b slice A): the proxy itself refuses a
@@ -43,13 +44,7 @@ vi.mock("../../../packages/auth/tenant-address", async (importOriginal) => {
   };
 });
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+beforeEach(() => stubSupabasePublicEnv());
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({

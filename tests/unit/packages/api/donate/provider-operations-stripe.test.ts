@@ -873,7 +873,11 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
   it("F6 (review finding 6): the SDK runs with telemetry off: the client user agent carries no platform and no telemetry header is sent", async () => {
     const { fake } = await sendOnce([succeed()]);
     const headers = fake.requests()[0]?.headers ?? {};
-    const agent = JSON.parse(headers["x-stripe-client-user-agent"] ?? "{}");
+
+    const agent: unknown = JSON.parse(
+      headers["x-stripe-client-user-agent"] ?? "{}",
+    );
+
     expect(agent).not.toHaveProperty("platform");
     expect(headers).not.toHaveProperty("x-stripe-client-telemetry");
   });

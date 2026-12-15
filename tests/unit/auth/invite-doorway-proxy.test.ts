@@ -1,18 +1,13 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({
   getUserCalls: 0,
   rpcCalls: 0,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+beforeEach(() => stubSupabasePublicEnv());
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({

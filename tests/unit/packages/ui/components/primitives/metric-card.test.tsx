@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 
 import {
   MetricCard,
@@ -18,10 +18,12 @@ describe("MetricCard", () => {
         <MetricCard label="Active rules" value="3" />
       </MetricGrid>,
     );
-    const failed = screen.getByText("2").closest("[data-slot=metric-card]")!;
+    const failed = screen.getByText("2").closest("[data-slot=metric-card]");
+    assert.isNotNull(failed);
     expect(failed.getAttribute("data-tone")).toBe("critical");
     expect(screen.getByText("Needs attention")).toBeTruthy();
-    const active = screen.getByText("3").closest("[data-slot=metric-card]")!;
+    const active = screen.getByText("3").closest("[data-slot=metric-card]");
+    assert.isNotNull(active);
     expect(active.getAttribute("data-tone")).toBe("default");
   });
 });
@@ -67,7 +69,9 @@ describe("MetricCard icon", () => {
 
     const card = screen
       .getByText("$6,320.00")
-      .closest("[data-slot=metric-card]")!;
+      .closest("[data-slot=metric-card]");
+
+    assert.isNotNull(card);
 
     // A card-action slot switches CardHeader to a two-column grid.
     expect(card.querySelector("[data-slot=card-action]")).toBeNull();
@@ -116,10 +120,15 @@ describe("MetricCard compactOnPhone", () => {
 });
 
 describe("MetricCard compactUntil", () => {
+  function compactCard(container: HTMLElement) {
+    const card = container.querySelector('[data-slot="metric-card"]');
+    assert.instanceOf(card, HTMLElement);
+
+    return card;
+  }
+
   const cardClasses = (container: HTMLElement) =>
-    container
-      .querySelector<HTMLElement>('[data-slot="metric-card"]')!
-      .className.split(" ");
+    compactCard(container).className.split(" ");
 
   it("stays compact through tablet widths and opens up at xl", () => {
     const { container } = render(
@@ -133,7 +142,9 @@ describe("MetricCard compactUntil", () => {
 
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
-    )!;
+    );
+
+    assert.isNotNull(card);
 
     expect(card.dataset.compact).toBe("until-xl");
     const classes = cardClasses(container);
@@ -142,7 +153,8 @@ describe("MetricCard compactUntil", () => {
     );
     // No sm: step, or the card would grow at 640 again.
     expect(classes.some((name) => name.startsWith("sm:"))).toBe(false);
-    const value = screen.getByText("$1,200.00").closest("[data-slot]")!;
+    const value = screen.getByText("$1,200.00").closest("[data-slot]");
+    assert.isNotNull(value);
     expect(value.className).toContain("xl:text-2xl");
     expect(value.className).not.toContain("sm:text-2xl");
     expect(container.textContent).toContain("3 completed");
@@ -158,7 +170,8 @@ describe("MetricCard compactUntil", () => {
       />,
     );
 
-    const skeleton = container.querySelector('[data-slot="skeleton"]')!;
+    const skeleton = container.querySelector('[data-slot="skeleton"]');
+    assert.isNotNull(skeleton);
     expect(skeleton.classList.contains("h-lh")).toBe(true);
   });
 
@@ -168,10 +181,9 @@ describe("MetricCard compactUntil", () => {
     cleanup();
     const sm = render(<MetricCard compactUntil="sm" label="A" value="1" />);
     expect(cardClasses(sm.container)).toEqual(phoneClasses);
-    expect(
-      sm.container.querySelector<HTMLElement>('[data-slot="metric-card"]')!
-        .dataset.compact,
-    ).toBe("phone");
+    const smCard = sm.container.querySelector('[data-slot="metric-card"]');
+    assert.instanceOf(smCard, HTMLElement);
+    expect(smCard.dataset.compact).toBe("phone");
   });
 });
 
@@ -189,7 +201,9 @@ describe("MetricCard state", () => {
 
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
-    )!;
+    );
+
+    assert.isNotNull(card);
 
     expect(card.dataset.state).toBe("loading");
     expect(card.querySelector('[data-slot="skeleton"]')).not.toBeNull();
@@ -215,7 +229,9 @@ describe("MetricCard state", () => {
 
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
-    )!;
+    );
+
+    assert.isNotNull(card);
 
     expect(card.dataset.state).toBe("unavailable");
     expect(container.textContent).not.toContain("0");
@@ -239,7 +255,9 @@ describe("MetricCard state", () => {
 
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
-    )!;
+    );
+
+    assert.isNotNull(card);
 
     expect(card.dataset.state).toBe("ready");
     expect(screen.getByText("2")).toBeTruthy();

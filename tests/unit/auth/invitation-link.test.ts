@@ -1,4 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 import {
   deliveryOf,
   mailInvitationLink,
@@ -9,13 +18,33 @@ import {
   verifierDigest,
 } from "../../../packages/api/src/auth/link-seal";
 
+import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
+import type {
+  AuthMailRequest,
+  AuthMailAnchor,
+} from "../../../packages/api/src/identity/auth-mail-store";
+import type { issueInvitationLink } from "../../../packages/api/src/identity/protected-links";
+
 const h = vi.hoisted(() => ({
-  deliver: vi.fn(),
-  refuse: vi.fn(),
+  deliver:
+    vi.fn<
+      (
+        request: AuthMailRequest,
+        mail: AuthMail,
+        anchor: AuthMailAnchor,
+      ) => Promise<{ status: string; called: boolean }>
+    >(),
+  refuse:
+    vi.fn<
+      (
+        request: AuthMailRequest,
+        anchor: AuthMailAnchor,
+      ) => Promise<ReturnType<typeof refusal> | null>
+    >(),
   token: vi.fn(),
   home: vi.fn(),
   admit: vi.fn(),
-  issue: vi.fn(),
+  issue: vi.fn<typeof issueInvitationLink>(),
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
@@ -24,7 +53,9 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<
+    typeof import("../../../packages/api/src/auth/auth-mail")
+  >()),
   readAuthSender: h.sender,
 }));
 
@@ -132,12 +163,14 @@ test("uses the dispatch identity and frozen Core invite address for queued Membe
   ).resolves.toBe("sent");
   expect(h.deliver.mock.calls[0]?.[0].requestId).toBe(id);
 
-  const url = String(h.deliver.mock.calls[0]?.[1].text).match(
-    /https?:\/\/[^\s]+/u,
-  )?.[0];
+  const delivery = h.deliver.mock.calls[0];
+  assert.isDefined(delivery);
+  const match = /https?:\/\/[^\s]+/u.exec(delivery[1].text);
+  assert.isNotNull(match);
+  const url = new URL(match[0]);
 
-  expect(new URL(url!).pathname).toMatch(/\/invite\/[A-Za-z0-9_-]{43}$/);
-  expect(new URL(url!).hash.startsWith("#v1.")).toBe(true);
+  expect(url.pathname).toMatch(/\/invite\/[A-Za-z0-9_-]{43}$/);
+  expect(url.hash.startsWith("#v1.")).toBe(true);
 });
 
 test("does not submit a dispatched invitation when its Core mapping has moved", async () => {
@@ -162,7 +195,9 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
   it("asks the store whether to refuse before anything is admitted or issued, then mails through it a doorway link sealed to the invitation, as one typed record naming the inviting staff member", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     await expect(deliver()).resolves.toBe("sent");
-    const [asked] = h.refuse.mock.calls[0]!;
+    const firstCall = h.refuse.mock.calls[0];
+    assert.isDefined(firstCall);
+    const [asked] = firstCall;
     expect(asked).toEqual({
       tenantId: TENANT,
       purpose: "auth_invitation",
@@ -171,20 +206,26 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
       ),
       recipient: { kind: "typed", id: STAFF, email: ADDRESS },
     });
-    expect(h.refuse.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.admit.mock.invocationCallOrder[0]!,
-    );
+    const callOrder = h.refuse.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder);
+    const callOrder1 = h.admit.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder1);
+    expect(callOrder).toBeLessThan(callOrder1);
     expect(h.admit).toHaveBeenCalledWith(
       { invitation: INVITATION.selector },
       "staff",
       "invitation",
       ADDRESS,
     );
-    expect(h.admit.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.token.mock.invocationCallOrder[0]!,
-    );
+    const callOrder2 = h.admit.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder2);
+    const callOrder3 = h.token.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder3);
+    expect(callOrder2).toBeLessThan(callOrder3);
     expect(h.token).toHaveBeenCalledWith("signup", ADDRESS, "198.51.100.23");
-    const issued = h.issue.mock.calls[0]![0];
+    const firstCall1 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const issued = firstCall1[0];
     expect(issued).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
       surface: "staff",
@@ -192,11 +233,15 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
       recipientEmail: ADDRESS,
       invitationSelector: INVITATION.selector,
     });
-    const [request, mail] = h.deliver.mock.calls[0]!;
+    const firstCall2 = h.deliver.mock.calls[0];
+    assert.isDefined(firstCall2);
+    const [request, mail] = firstCall2;
     expect(request).toEqual(asked);
-    expect(h.extend.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.deliver.mock.invocationCallOrder[0]!,
-    );
+    const callOrder4 = h.extend.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder4);
+    const callOrder5 = h.deliver.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder5);
+    expect(callOrder4).toBeLessThan(callOrder5);
     expect(mail.subject).toBe("You’re invited to join Give Hope");
     const url = /open this link: (\S+)/.exec(mail.text)![1]!;
     expect(mail.html).toContain(`href="${url}"`);
@@ -216,7 +261,8 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
       selector: issued.selector,
     });
 
-    expect(JSON.parse(sealed!)).toEqual({
+    assert.isNotNull(sealed);
+    expect(JSON.parse(sealed)).toEqual({
       ...INVITATION,
       email: ADDRESS,
     });
@@ -234,15 +280,18 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     h.token.mockResolvedValue(null);
     await expect(deliver({ role: "missionary" })).resolves.toBe("sent");
-    const issued = h.issue.mock.calls[0]![0];
+    const firstCall3 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall3);
+    const issued = firstCall3[0];
     expect(issued).toMatchObject({
       surface: "missionary",
       recipientUserId: null,
     });
 
-    const url = /open this link: (\S+)/.exec(
-      h.deliver.mock.calls[0]![1].text,
-    )![1]!;
+    const firstCall4 = h.deliver.mock.calls[0];
+    assert.isDefined(firstCall4);
+
+    const url = /open this link: (\S+)/.exec(firstCall4[1].text)![1]!;
 
     expect(new URL(url).pathname).toBe(
       `/missionary/auth/link/${issued.selector}`,
@@ -251,14 +300,16 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
 
   it("lives as long as its invitation, at most seven days, and is not mailed when less than a minute is left", async () => {
     await deliver({ invitation: { ...INVITATION, expiresAt: inDays(3) } });
-    expect(h.issue.mock.calls[0]![0].lifetimeSeconds).toBeGreaterThan(
-      3 * DAY - 60,
-    );
-    expect(h.issue.mock.calls[0]![0].lifetimeSeconds).toBeLessThanOrEqual(
-      3 * DAY,
-    );
+    const firstCall5 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall5);
+    expect(firstCall5[0].lifetimeSeconds).toBeGreaterThan(3 * DAY - 60);
+    const firstCall6 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall6);
+    expect(firstCall6[0].lifetimeSeconds).toBeLessThanOrEqual(3 * DAY);
     await deliver({ invitation: { ...INVITATION, expiresAt: inDays(30) } });
-    expect(h.issue.mock.calls[1]![0].lifetimeSeconds).toBe(7 * DAY);
+    const secondCall = h.issue.mock.calls[1];
+    assert.isDefined(secondCall);
+    expect(secondCall[0].lifetimeSeconds).toBe(7 * DAY);
     h.token.mockClear();
     h.refuse.mockClear();
     await expect(
@@ -365,9 +416,11 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
         h.deliver.mockResolvedValueOnce(mailed);
         await expect(deliver()).resolves.toBe(told);
         expect(h.end.mock.calls).toEqual([issuedLink()]);
-        expect(h.end.mock.invocationCallOrder[0]!).toBeGreaterThan(
-          h.deliver.mock.invocationCallOrder[0]!,
-        );
+        const callOrder6 = h.end.mock.invocationCallOrder[0];
+        assert.isDefined(callOrder6);
+        const callOrder7 = h.deliver.mock.invocationCallOrder[0];
+        assert.isDefined(callOrder7);
+        expect(callOrder6).toBeGreaterThan(callOrder7);
         expect(h.release).toHaveBeenCalledOnce();
       },
     );
@@ -498,7 +551,11 @@ describe("AL-2681 P3b-2a fix 2: an invitation is mailed to the address its login
     await expect(deliver({ email: "Invitee@Example.TEST" })).resolves.toBe(
       "sent",
     );
-    expect(h.refuse.mock.calls[0]![0].recipient.email).toBe(ADDRESS);
-    expect(h.deliver.mock.calls[0]![0].recipient.email).toBe(ADDRESS);
+    const firstCall7 = h.refuse.mock.calls[0];
+    assert.isDefined(firstCall7);
+    expect(firstCall7[0].recipient.email).toBe(ADDRESS);
+    const firstCall8 = h.deliver.mock.calls[0];
+    assert.isDefined(firstCall8);
+    expect(firstCall8[0].recipient.email).toBe(ADDRESS);
   });
 });

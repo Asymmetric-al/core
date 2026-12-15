@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 import { useTasks } from "@asym/lib/hooks/use-tasks";
 import type { Task } from "@asym/lib/hooks/use-tasks";
@@ -102,7 +102,9 @@ test("WP7 1e, issue 2835 point 2: a read that started before a refusal does not 
   });
   expect(result.current.notSetUp).toBe(true);
   await act(async () => {
-    pending[0]!();
+    const pending1 = pending[0];
+    assert.isDefined(pending1);
+    pending1();
     await new Promise((resolve) => {
       setTimeout(resolve, 0);
     });

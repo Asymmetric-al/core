@@ -1,6 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { POST } from "../../../packages/api/src/auth/password";
 import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
@@ -10,13 +19,6 @@ const fixture = vi.hoisted(() => ({
   epochs: new Map<string, number>(),
   recoveryUnused: vi.fn(),
   advanceEpoch: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://password-fixture.supabase.co",
-    key: "fixture-anon-key",
-  }),
 }));
 
 vi.mock("next/headers", () => ({
@@ -396,6 +398,11 @@ const verifications = () =>
   provider.calls.filter((call) => call.url.includes("grant_type=password"));
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://password-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   fixture.cookies.clear();
   fixture.take
     .mockReset()
@@ -421,6 +428,8 @@ beforeEach(() => {
       logged.push(args);
     });
   }
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
@@ -492,7 +501,9 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       `logout Bearer ${provider.issued[0]}`,
       `update Bearer ${personToken}`,
     ]);
-    expect(JSON.parse(updates()[0]!.body)).toMatchObject({ password: NEXT });
+    const entry = updates()[0];
+    assert.isDefined(entry);
+    expect(JSON.parse(entry.body)).toMatchObject({ password: NEXT });
     expect(fixture.settle).toHaveBeenCalledWith(
       { account: USER.email, address: "198.51.100.9", window: WINDOW },
       "accepted",

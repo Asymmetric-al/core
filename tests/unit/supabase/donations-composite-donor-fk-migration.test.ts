@@ -91,7 +91,7 @@ describe("donations composite donor FK migration (#2252)", () => {
   });
 
   it("documents the Down path, the deploy preflight and the lock window", () => {
-    const header = migrationSql.split(/^BEGIN;$/m)[0]!;
+    const header = migrationSql.replace(/^BEGIN;$.*$/msu, "");
     expect(header).toMatch(/^-- Down: .*rollback_20261025100000_/m);
     expect(header).toMatch(/quiet window/);
     expect(header).toMatch(/counts only/);

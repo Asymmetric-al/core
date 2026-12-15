@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../../../../../packages/api/src/posts/comments";
 
 const state = vi.hoisted(() => ({
@@ -60,7 +60,9 @@ async function get() {
     { params: Promise.resolve({ postId: POST }) },
   );
 
-  return { status: response.status, body: await response.json() };
+  const body: unknown = await response.json();
+
+  return { status: response.status, body };
 }
 
 const row = (
@@ -146,31 +148,33 @@ describe("GET /api/posts/[postId]/comments", () => {
 
   it("gives each comment its author in the screens' shape, by display name and never by login id, with empty names and no avatar when there is no name to show (AL-2671)", async () => {
     const { body } = await get();
-    expect(body.comments).toEqual([
-      {
-        id: "c1",
-        post_id: POST,
-        parent_id: null,
-        content: "first",
-        created_at: "2026-11-19T00:00:00Z",
-        updated_at: null,
-        user: {
-          id: null,
-          first_name: "Blair Admin",
-          last_name: "",
-          avatar_url: "https://example.org/a.png",
+    expect(body).toEqual({
+      comments: [
+        {
+          id: "c1",
+          post_id: POST,
+          parent_id: null,
+          content: "first",
+          created_at: "2026-11-19T00:00:00Z",
+          updated_at: null,
+          user: {
+            id: null,
+            first_name: "Blair Admin",
+            last_name: "",
+            avatar_url: "https://example.org/a.png",
+          },
         },
-      },
-      {
-        id: "c2",
-        post_id: POST,
-        parent_id: null,
-        content: "second",
-        created_at: "2026-11-19T00:00:00Z",
-        updated_at: null,
-        user: { id: null, first_name: "", last_name: "", avatar_url: null },
-      },
-    ]);
+        {
+          id: "c2",
+          post_id: POST,
+          parent_id: null,
+          content: "second",
+          created_at: "2026-11-19T00:00:00Z",
+          updated_at: null,
+          user: { id: null, first_name: "", last_name: "", avatar_url: null },
+        },
+      ],
+    });
   });
 
   it("answers a comment with no creation time (post_comments.created_at is nullable) with created_at null beside the others, not as a server error for the whole list (AL-2671)", async () => {
@@ -180,15 +184,12 @@ describe("GET /api/posts/[postId]/comments", () => {
     ];
     const { status, body } = await get();
     expect(status, JSON.stringify(body)).toBe(200);
-    expect(
-      body.comments.map((c: { id: string; created_at: unknown }) => [
-        c.id,
-        c.created_at,
-      ]),
-    ).toEqual([
-      ["c1", "2026-11-19T00:00:00Z"],
-      ["c2", null],
-    ]);
+    expect(body).toMatchObject({
+      comments: [
+        { id: "c1", created_at: "2026-11-19T00:00:00Z" },
+        { id: "c2", created_at: null },
+      ],
+    });
   });
 
   it("preserves a reply's parent and strips any surplus identity fields at the route boundary", async () => {
@@ -203,10 +204,15 @@ describe("GET /api/posts/[postId]/comments", () => {
     ];
     const { status, body } = await get();
     expect(status).toBe(200);
-    expect(body.comments[1]).toMatchObject({
-      id: "c2",
-      parent_id: "c1",
-      user: { id: null, first_name: "Another member" },
+    expect(body).toMatchObject({
+      comments: [
+        { id: "c1" },
+        {
+          id: "c2",
+          parent_id: "c1",
+          user: { id: null, first_name: "Another member" },
+        },
+      ],
     });
     expect(JSON.stringify(body)).not.toContain("private-login");
   });
@@ -216,7 +222,10 @@ describe("GET /api/posts/[postId]/comments", () => {
     state.commentsError = { message: "boom" };
     const { status, body } = await get();
     expect(status).toBe(500);
-    expect(body.error).toMatch(/post_comments_for_reader/);
+    expect(body).toHaveProperty(
+      "error",
+      expect.stringMatching(/post_comments_for_reader/),
+    );
   });
 
   it("rejects a missing nullable field anywhere in the thread", async () => {
@@ -225,7 +234,7 @@ describe("GET /api/posts/[postId]/comments", () => {
     state.comments = [row("c1", "first", null, null), second];
     const { status, body } = await get();
     expect(status).toBe(500);
-    expect(body.error).toMatch(/malformed/);
+    expect(body).toHaveProperty("error", expect.stringMatching(/malformed/));
     expect(body).not.toHaveProperty("comments");
   });
 
@@ -233,15 +242,17 @@ describe("GET /api/posts/[postId]/comments", () => {
     state.comments = null;
     const { status, body } = await get();
     expect(status).toBe(500);
-    expect(body.error).toMatch(/non-array/);
+    expect(body).toHaveProperty("error", expect.stringMatching(/non-array/));
   });
 
   it("fails as a server error on a malformed row, rather than passing an unchecked field to the screens", async () => {
     state.comments = [row("c1", "first", null, null)];
-    state.comments[0]!.author_name = 7;
+    const comment = state.comments[0];
+    assert.isDefined(comment);
+    comment.author_name = 7;
     const { status, body } = await get();
     expect(status).toBe(500);
-    expect(body.error).toMatch(/malformed/);
+    expect(body).toHaveProperty("error", expect.stringMatching(/malformed/));
   });
 
   it("AL-2678 r2a (F5): answers the comments with Cache-Control: private, no-store, so no proxy or browser keeps a name a restriction has since withdrawn", async () => {

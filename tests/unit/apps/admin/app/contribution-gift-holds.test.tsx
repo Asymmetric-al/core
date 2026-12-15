@@ -10,7 +10,15 @@ import {
   within,
 } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
@@ -216,7 +224,9 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
     fireEvent.click(within(card).getByRole("button", { name: "Resolve hold" }));
 
     await waitFor(() => expect(routes.resolveCalls()).toHaveLength(1));
-    const [url, init] = routes.resolveCalls()[0]!;
+    const entry = routes.resolveCalls()[0];
+    assert.isDefined(entry);
+    const [url, init] = entry;
     expect(String(url)).toContain(RESOLVE_URL);
     expect(init?.method).toBe("POST");
     expect(JSON.parse(String(init?.body))).toEqual({

@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   signWebStudioSelection,
@@ -169,7 +177,9 @@ describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the nam
   it("sends Q to /no-access on name B, never the chooser", async () => {
     onName(TB);
     state.signedIn = signedIn(Q);
-    await selectCookie(TA, Q[0]!.assignmentId);
+    const Q1 = Q[0];
+    assert.isDefined(Q1);
+    await selectCookie(TA, Q1.assignmentId);
     await expect(
       redirectOf(() => requireWebStudioAccess("/web-studio")),
     ).resolves.toBe("/no-access");
@@ -243,9 +253,9 @@ describe("on: the choice action takes the name", () => {
       name: "asym_clipboard_reset",
       value: "1",
     });
-    expect(String(state.set[0]!.value)).toContain(
-      `${TA}.${P_FIN_A.assignmentId}`,
-    );
+    const entry = state.set[0];
+    assert.isDefined(entry);
+    expect(String(entry.value)).toContain(`${TA}.${P_FIN_A.assignmentId}`);
   });
 
   it.each([
@@ -376,10 +386,12 @@ describe("on: Web Studio's scope carries the name's generation", () => {
     onName(TA);
     state.signedIn = signedIn(Q);
     const access = await requireWebStudioAccess("/web-studio");
+    const Q2 = Q[0];
+    assert.isDefined(Q2);
     expect(access.scope).toEqual({
       userId: USER,
       tenantId: TA,
-      assignmentId: Q[0]!.assignmentId,
+      assignmentId: Q2.assignmentId,
       addressPrefix: "",
       generation: 7,
     });

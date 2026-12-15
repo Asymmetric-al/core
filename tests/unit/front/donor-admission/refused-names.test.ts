@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
   D_A,
   D_B,
@@ -26,14 +27,6 @@ const state = vi.hoisted(() => ({
     host: string,
     callIndex: number,
   ) => Answer,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -98,6 +91,7 @@ vi.mock("@supabase/supabase-js", () => ({
 const donorModule = await import("../../../../apps/donor/proxy");
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetOnMode(state);
 });
 

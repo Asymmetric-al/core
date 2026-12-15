@@ -1,3 +1,5 @@
+import type { Json, JsonObject } from "@asym/database/types";
+import { z } from "zod";
 import { readFileSync } from "node:fs";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +15,7 @@ import type { MailDependencies } from "../../../../../packages/api/src/email/gat
 const sendEmailMock = vi.hoisted(() => vi.fn<MailDependencies["sendEmail"]>());
 
 vi.mock("@asym/email", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("@asym/email")>()),
   sendEmail: sendEmailMock,
 }));
 
@@ -35,11 +37,14 @@ const CHILD = "56565656-5656-4656-8656-565656565656";
 const ASSIGNMENT = "66666666-6666-4666-8666-666666666666";
 const EVENT_ID = `${CONTRIBUTION_RECEIPT_RESEND_EVENT}:${DISPATCH}`;
 
-type Row = Record<string, unknown>;
+type DispatchArgs = JsonObject & {
+  p_request_id?: string;
+  p_attempt_already_counted?: boolean;
+};
 
 const FOREIGN_DELIVERY = "58585858-5858-4858-8858-585858585858";
 
-function recordOutcome(ledger: Row[], args: Record<string, unknown>) {
+function recordOutcome(ledger: JsonObject[], args: DispatchArgs) {
   const row = ledger.find(
     (candidate) =>
       candidate.id === args.p_request_id &&
@@ -77,17 +82,17 @@ function recordOutcome(ledger: Row[], args: Record<string, unknown>) {
 }
 
 function fakeClient(
-  tables: Record<string, Row[]>,
-  answers: Record<string, unknown> = {},
+  tables: Record<string, JsonObject[]>,
+  answers: Record<string, Json> = {},
 ) {
   const strict = strictTableClient(tables);
-  const rpcs: [string, Record<string, unknown>][] = [];
+  const rpcs: [string, DispatchArgs][] = [];
   const reads: string[] = [];
 
   return {
     rpcs,
     reads,
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    rpc: vi.fn(async (fn: string, args: DispatchArgs) => {
       rpcs.push([fn, args]);
 
       if (fn === "record_workflow_dispatch_outcome") {
@@ -120,7 +125,7 @@ function fakeClient(
 
 type Fake = ReturnType<typeof fakeClient>;
 
-function ledgerRow(overrides: Row = {}): Row {
+function ledgerRow(overrides: JsonObject = {}) {
   return {
     id: DISPATCH,
     tenant_id: TENANT,
@@ -139,7 +144,7 @@ function ledgerRow(overrides: Row = {}): Row {
   };
 }
 
-function giftRow(overrides: Row = {}): Row {
+function giftRow(overrides: JsonObject = {}) {
   return {
     id: GIFT,
     tenant_id: TENANT,
@@ -153,7 +158,7 @@ function giftRow(overrides: Row = {}): Row {
   };
 }
 
-function delivery(overrides: Row = {}): Row {
+function delivery(overrides: JsonObject = {}) {
   return {
     id: PARENT,
     tenant_id: TENANT,
@@ -173,12 +178,12 @@ function delivery(overrides: Row = {}): Row {
 
 function world(
   overrides: {
-    ledger?: Row[];
-    gifts?: Row[];
-    deliveries?: Row[];
-    adjustments?: Row[];
-    donors?: Row[];
-    answers?: Record<string, unknown>;
+    ledger?: JsonObject[];
+    gifts?: JsonObject[];
+    deliveries?: JsonObject[];
+    adjustments?: JsonObject[];
+    donors?: JsonObject[];
+    answers?: Record<string, Json>;
   } = {},
 ) {
   return fakeClient(
@@ -285,7 +290,7 @@ const SENDER = {
   replyToEmail: null,
 };
 
-function envelope(overrides: Row = {}): Row {
+function envelope(overrides: JsonObject = {}) {
   return {
     tenantId: TENANT,
     workflowName: CONTRIBUTION_RECEIPT_RESEND_EVENT,
@@ -518,8 +523,9 @@ describe("the receipt resend worker refuses everything the immediate send refuse
     ["a gift with no donor", { gifts: [giftRow({ donor_id: null })] }],
   ];
 
-  for (const [name, setup] of refusals) {
-    it(`${name}: refused, with no provider call`, async () => {
+  it.each(refusals)(
+    "%s: refused, with no provider call",
+    async (_name, setup) => {
       const client = world(setup);
 
       await expect(run(client)).resolves.toBe("refused");
@@ -527,8 +533,8 @@ describe("the receipt resend worker refuses everything the immediate send refuse
         client.rpcs.filter(([fn]) => fn === "mail_delivery_claim_anchored"),
       ).toEqual([]);
       expect(providerCalls()).toBe(0);
-    });
-  }
+    },
+  );
 });
 
 describe("the receipt resend worker refuses the rest of what the immediate send refuses, with no call to the mail function", () => {
@@ -543,7 +549,7 @@ describe("the receipt resend worker refuses the rest of what the immediate send 
     created_at: "2026-12-02T10:00:00.000Z",
   };
 
-  const opened = (overrides: Row) => ({
+  const opened = (overrides: JsonObject) => ({
     mail_delivery_open_anchored: {
       id: CHILD,
       created: true,
@@ -665,8 +671,13 @@ describe("the receipt resend worker refuses the rest of what the immediate send 
     ],
   ];
 
-  for (const [name, setup, deps, outcome] of cases) {
-    it(`${name}: ${outcome}, with no call to the mail function`, async () => {
+  it.each(
+    cases.map<
+      [string, string, Parameters<typeof world>[0], Partial<MailDependencies>]
+    >(([name, setup, deps, outcome]) => [name, outcome, setup, deps]),
+  )(
+    "%s: %s, with no call to the mail function",
+    async (_name, outcome, setup, deps) => {
       const client = world(setup);
 
       await expect(run(client, envelope(), EVENT_ID, mail(deps))).resolves.toBe(
@@ -688,8 +699,8 @@ describe("the receipt resend worker refuses the rest of what the immediate send 
           p_request: { consent: SUPPRESSED_CONSENT },
         });
       }
-    });
-  }
+    },
+  );
 });
 
 describe("the mail schedule's service-role site", () => {
@@ -707,15 +718,21 @@ describe("the mail schedule's service-role site", () => {
   });
 
   it("its allowlist reason names the resend worker, the ledger table and every command the worker adds", () => {
-    const { entries } = JSON.parse(
-      readFileSync(
-        new URL(
-          "../../../../../docs/security/service-role-client-allowlist.json",
-          import.meta.url,
+    const { entries } = z
+      .object({
+        entries: z.array(z.object({ file: z.string(), reason: z.string() })),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            new URL(
+              "../../../../../docs/security/service-role-client-allowlist.json",
+              import.meta.url,
+            ),
+            "utf-8",
+          ),
         ),
-        "utf-8",
-      ),
-    ) as { entries: { file: string; reason: string }[] };
+      );
 
     const reason = entries.find(
       (entry) =>

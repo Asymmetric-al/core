@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
@@ -169,9 +169,13 @@ test("2884 F8: a delete refused as not set up leaves no stale delete error behin
   tasks.deleteTask = async () => "not_set_up";
   const view = render(<TasksPage />);
   fireEvent.click(screen.getByLabelText("List view"));
-  fireEvent.click(
-    screen.getAllByRole("button", { name: "Actions for Call partner" })[0]!,
-  );
+
+  const entry = screen.getAllByRole("button", {
+    name: "Actions for Call partner",
+  })[0];
+
+  assert.isDefined(entry);
+  fireEvent.click(entry);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete task" }));
   await screen.findByRole("alertdialog");
   fireEvent.click(screen.getByRole("button", { name: /^Delete/ }));

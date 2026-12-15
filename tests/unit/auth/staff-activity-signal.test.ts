@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const session = vi.hoisted(() => ({ rpc: vi.fn(), signOut: vi.fn() }));
 
@@ -11,13 +12,6 @@ vi.mock("@supabase/ssr", () => ({
       getUser: async () => ({ data: { user: { id: "user" } } }),
       signOut: session.signOut,
     },
-  }),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
   }),
 }));
 
@@ -38,6 +32,11 @@ const gate = createAuthMiddleware({
 });
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://local-db.example",
+    "fixture",
+  );
+
   session.rpc.mockReset().mockResolvedValue({
     data: {
       state: "active",
@@ -54,6 +53,8 @@ beforeEach(() => {
     sessionId: "session",
     proof: null,
   });
+
+  return restorePublicEnv;
 });
 
 afterEach(() => vi.unstubAllEnvs());

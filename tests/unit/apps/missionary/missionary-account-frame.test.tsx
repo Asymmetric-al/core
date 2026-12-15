@@ -3,7 +3,15 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+  vi,
+} from "vitest";
 import LoginLoading from "../../../../apps/missionary/app/(auth)/login/loading";
 import ForgotPasswordPage from "../../../../apps/missionary/app/forgot-password/page";
 import ResetPasswordLoading from "../../../../apps/missionary/app/forgot-password/reset/loading";
@@ -339,12 +347,14 @@ test.each(["palette", "sidebar"])(
   async (overlay) => {
     navigation.pathname = `${LAYOUT_PREFIX}/tasks`;
     const view = render(compose(<h1>Tasks</h1>));
-    fireEvent.click(
-      view.getAllByRole("button", {
-        name:
-          overlay === "palette" ? "Search missionary pages" : "Toggle Sidebar",
-      })[0]!,
-    );
+
+    const entry = view.getAllByRole("button", {
+      name:
+        overlay === "palette" ? "Search missionary pages" : "Toggle Sidebar",
+    })[0];
+
+    assert.isDefined(entry);
+    fireEvent.click(entry);
     await view.findByRole("dialog", {
       name: overlay === "palette" ? "Missionary navigation" : "Sidebar",
     });

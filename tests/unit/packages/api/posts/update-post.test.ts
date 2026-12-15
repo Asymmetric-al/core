@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH } from "../../../../../packages/api/src/posts/post";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
-import type * as SessionModule from "../../../../../packages/api/src/shared/request-session-client";
 import type * as AuthModule from "../../../../../packages/auth/context";
 
 const s = vi.hoisted(() => ({
@@ -27,35 +26,31 @@ vi.mock("@asym/database/supabase/admin", () => ({
   },
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof SessionModule>()),
-    createRequestSessionClient: async () => ({
-      rpc: s.rpc,
-      from: (table: string) => {
-        s.reads.push(["from", table]);
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
+    rpc: s.rpc,
+    from: (table: string) => {
+      s.reads.push(["from", table]);
 
-        const query = {
-          select: (columns: string) => {
-            s.reads.push(["select", columns]);
+      const query = {
+        select: (columns: string) => {
+          s.reads.push(["select", columns]);
 
-            return query;
-          },
-          eq: (column: string, value: unknown) => {
-            s.reads.push(["eq", column, value]);
+          return query;
+        },
+        eq: (column: string, value: unknown) => {
+          s.reads.push(["eq", column, value]);
 
-            return query;
-          },
-          maybeSingle: async () => ({ data: s.row, error: null }),
-          single: async () => ({ data: s.row, error: null }),
-        };
+          return query;
+        },
+        maybeSingle: async () => ({ data: s.row, error: null }),
+        single: async () => ({ data: s.row, error: null }),
+      };
 
-        return query;
-      },
-    }),
+      return query;
+    },
   }),
-);
+}));
 
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
@@ -142,10 +137,12 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
     expect(s.reads).toContainEqual(["from", "posts"]);
     expect(s.reads).toContainEqual(["eq", "id", postId]);
     expect(s.serviceKeyUsed).not.toHaveBeenCalled();
-    expect((await response.json()).post).toMatchObject({
-      id: postId,
-      image_url: null,
-      media: [],
+    await expect(response.json()).resolves.toMatchObject({
+      post: {
+        id: postId,
+        image_url: null,
+        media: [],
+      },
     });
   });
 
@@ -161,7 +158,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
       ["a later write", { id: postId, updated_at: "2026-11-11T12:00:09.000Z" }],
       ["no row", null],
     ] as const) {
-      s.row = row as Record<string, unknown> | null;
+      s.row = row;
 
       const log = vi.spyOn(console, "error").mockReturnValue(undefined);
 
@@ -173,13 +170,10 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
       log.mockRestore();
       expect(response.status, label).toBe(200);
 
-      const answer = (await response.json()) as {
-        post: { id: string };
-        revision: string;
-      };
+      const answer: unknown = await response.json();
 
-      expect(answer.revision, label).toBe(own);
-      expect(answer.post.id, label).toBe(postId);
+      expect(answer, label).toHaveProperty("revision", own);
+      expect(answer, label).toHaveProperty("post.id", postId);
     }
   });
 
@@ -194,9 +188,9 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
 
     log.mockRestore();
     expect(response.status).toBe(200);
-    const answer = (await response.json()) as Record<string, unknown>;
+    const answer: unknown = await response.json();
     expect(answer).not.toHaveProperty("revision");
-    expect(answer.post).toEqual({ id: postId });
+    expect(answer).toHaveProperty("post", { id: postId });
   });
 
   it("publishes an edit with no autosave precondition", async () => {
@@ -264,7 +258,8 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
     });
     const failed = await PATCH(request(body), params);
     expect(failed.status).toBe(500);
-    expect(((await failed.json()) as { error: string }).error).toBe(
+    await expect(failed.json()).resolves.toHaveProperty(
+      "error",
       "Couldn’t save that update. Nothing was changed.",
     );
     expect(log).toHaveBeenCalledWith(expect.any(String), expect.anything());
@@ -274,7 +269,8 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
   it("refuses an edit that leaves its title out, before any command, and an empty or null title still clears it (AL-2680, round 3, R2)", async () => {
     const refused = await PATCH(request({ ...body, title: undefined }), params);
     expect(refused.status).toBe(400);
-    expect(((await refused.json()) as { error: string }).error).toBe(
+    await expect(refused.json()).resolves.toHaveProperty(
+      "error",
       "Send the update’s title, words, visibility and status.",
     );
     expect(s.rpc).not.toHaveBeenCalled();

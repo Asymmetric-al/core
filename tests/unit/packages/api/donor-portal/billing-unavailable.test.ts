@@ -26,16 +26,8 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: state.getAdminClient,
 }));
 
-vi.mock(
-  import("../../../../../packages/api/src/shared/request-session-client"),
-  async (original) => ({
-    ...(await original()),
-    createRequestSessionClient: state.session,
-  }),
-);
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: vi.fn(),
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: state.session,
 }));
 
 const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
@@ -72,7 +64,7 @@ function donorAuthContext() {
 }
 
 function seed(key: string | null, owner = "user-donor") {
-  const client = strictTableClient({
+  const tables = {
     tenants: [{ id: TENANT, stripe_secret_key: key }],
     account_links: [
       { tenant_id: TENANT, user_id: owner, party_id: "party" },
@@ -87,9 +79,12 @@ function seed(key: string | null, owner = "user-donor") {
       },
       { id: "other", tenant_id: "other", party_id: "foreign" },
     ],
-  });
+  };
 
-  state.session.mockResolvedValue(client);
+  const client =
+    strictTableClient<(typeof tables)[keyof typeof tables][number]>(tables);
+
+  state.session.mockReturnValue(client);
 
   return client;
 }
@@ -127,6 +122,19 @@ describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
           : { code: "billing_unavailable" },
       );
       expect(client.calls).toEqual(["from:account_links", "from:donors"]);
+      expect(state.session).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.any(String),
+        expect.objectContaining({
+          global: {
+            headers: {
+              Authorization: "Bearer fixture",
+              "x-asym-tenant": TENANT,
+              "x-asym-assignment": "00000000-0000-4000-8000-0000000000b1",
+            },
+          },
+        }),
+      );
       expect(state.getAdminClient).not.toHaveBeenCalled();
       expect(state.provider).not.toHaveBeenCalled();
     },

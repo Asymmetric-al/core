@@ -14,6 +14,7 @@ import {
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -408,8 +409,12 @@ describe("CRM records workspace", () => {
     );
 
     expect(cells).toHaveLength(4);
-    expect(within(cells[0]!).getByText("Priya Nair")).toBeTruthy();
-    expect(within(cells[2]!).getByText("Not set")).toBeTruthy();
+    const cell1 = cells[0];
+    assert.isDefined(cell1);
+    expect(within(cell1).getByText("Priya Nair")).toBeTruthy();
+    const cell2 = cells[2];
+    assert.isDefined(cell2);
+    expect(within(cell2).getByText("Not set")).toBeTruthy();
 
     for (const cell of [cells[1]!, cells[3]!]) {
       expect(
@@ -645,11 +650,15 @@ describe("CRM records workspace", () => {
       renderWorkspace();
       const list = await screen.findByRole("list", { name: "CRM records" });
       const cards = within(list).getAllByRole("listitem");
-      expect(cards[0]!.textContent).toContain("Owner: Priya Nair");
-      expect(cards[1]!.textContent).toContain(
-        "Owner: Assigned (name unavailable)",
-      );
-      expect(cards[2]!.textContent).not.toContain("Owner:");
+      const card1 = cards[0];
+      assert.isDefined(card1);
+      expect(card1.textContent).toContain("Owner: Priya Nair");
+      const card2 = cards[1];
+      assert.isDefined(card2);
+      expect(card2.textContent).toContain("Owner: Assigned (name unavailable)");
+      const card3 = cards[2];
+      assert.isDefined(card3);
+      expect(card3.textContent).not.toContain("Owner:");
       expect(list.innerHTML).not.toContain("worker-");
     });
 
@@ -908,7 +917,9 @@ describe("CRM records workspace", () => {
           name: /Record person 03.*Owner:\s*Assigned \(name unavailable\)/,
         }),
       ).toBeTruthy();
-      expect(recordButtons()[2]!.textContent).not.toContain("Owner:");
+      const entry = recordButtons()[2];
+      assert.isDefined(entry);
+      expect(entry.textContent).not.toContain("Owner:");
     });
 
     it("moves the hidden type and owner under the record name", async () => {
@@ -1093,7 +1104,10 @@ describe("CRM records workspace", () => {
       expect(state.onFiltersChange).toHaveBeenCalledWith(expect.any(Function)),
     );
 
-    const update = state.onFiltersChange.mock.calls[0]![0] as
+    const firstCall = state.onFiltersChange.mock.calls[0];
+    assert.isDefined(firstCall);
+
+    const update = firstCall[0] as
       | unknown[]
       | ((current: unknown[]) => unknown[]);
 
@@ -1432,11 +1446,15 @@ describe("CRM records workspace", () => {
     );
     const active = await screen.findByRole("region", { name: /^Active/ });
     const cards = within(active).getAllByRole("listitem");
-    expect(within(cards[0]!).getByText("Priya Nair")).toBeTruthy();
-    expect(
-      within(cards[1]!).getByText("Assigned (name unavailable)"),
-    ).toBeTruthy();
-    expect(within(cards[2]!).getByText("No owner")).toBeTruthy();
+    const card4 = cards[0];
+    assert.isDefined(card4);
+    expect(within(card4).getByText("Priya Nair")).toBeTruthy();
+    const card5 = cards[1];
+    assert.isDefined(card5);
+    expect(within(card5).getByText("Assigned (name unavailable)")).toBeTruthy();
+    const card6 = cards[2];
+    assert.isDefined(card6);
+    expect(within(card6).getByText("No owner")).toBeTruthy();
     expect(within(active).getAllByText("No owner")).toHaveLength(1);
     expect(active.innerHTML).not.toContain("worker-");
   });

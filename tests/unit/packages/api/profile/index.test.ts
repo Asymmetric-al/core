@@ -1,6 +1,7 @@
+import { isObjectValue } from "../../../../../packages/auth/guards";
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
@@ -63,103 +64,103 @@ function profileFieldPoliciesQuery() {
   return chain;
 }
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: async () => ({
-      from: (table: string) => {
-        if (table === "field_policies") {
-          return profileFieldPoliciesQuery();
-        }
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
+    from: (table: string) => {
+      if (table === "field_policies") {
+        return profileFieldPoliciesQuery();
+      }
 
-        if (table !== "profiles") {
-          throw new Error(`Unexpected table: ${table}`);
-        }
+      if (table !== "profiles") {
+        throw new Error(`Unexpected table: ${table}`);
+      }
 
+      return {
+        select: (columns: string) => {
+          state.profileSelects.push(columns);
+
+          return {
+            eq: () => ({
+              single: async () => ({
+                data: { ...state.profileRow },
+                error: null,
+              }),
+              maybeSingle: async () => ({
+                data: { ...state.profileRow },
+                error: null,
+              }),
+            }),
+          };
+        },
+      };
+    },
+    rpc: (
+      name: string,
+      args?: {
+        p_profile_patch?: {
+          first_name?: string | null;
+          last_name?: string | null;
+        };
+        p_missionary_patch?: {
+          phone?: string | null;
+          location?: string | null;
+          mission_field?: string | null;
+          social_links?: object;
+        };
+      },
+    ) => {
+      if (name === "missionary_own_workspace_record") {
         return {
           select: (columns: string) => {
-            state.profileSelects.push(columns);
+            state.missionarySelects.push(columns);
 
             return {
-              eq: () => ({
-                single: async () => ({
-                  data: { ...state.profileRow },
-                  error: null,
-                }),
-                maybeSingle: async () => ({
-                  data: { ...state.profileRow },
-                  error: null,
-                }),
+              maybeSingle: async () => ({
+                data: state.missionaryRow ? { ...state.missionaryRow } : null,
+                error: null,
               }),
             };
           },
         };
-      },
-      rpc: (name: string, args?: Record<string, unknown>) => {
-        if (name === "missionary_own_workspace_record") {
-          return {
-            select: (columns: string) => {
-              state.missionarySelects.push(columns);
+      }
 
-              return {
-                maybeSingle: async () => ({
-                  data: state.missionaryRow ? { ...state.missionaryRow } : null,
-                  error: null,
-                }),
-              };
-            },
-          };
+      if (name === "donor_own_avatar_state") {
+        return Promise.resolve({
+          data: [{ state: "none", asset_id: null }],
+          error: null,
+        });
+      }
+
+      if (name === "update_own_profile") {
+        const profilePatch = args?.p_profile_patch ?? {};
+
+        const missionaryPatch = args?.p_missionary_patch ?? {};
+
+        if (Object.keys(profilePatch).length > 0) {
+          Object.assign(state.profileRow, profilePatch);
         }
 
-        if (name === "donor_own_avatar_state") {
-          return Promise.resolve({
-            data: [{ state: "none", asset_id: null }],
-            error: null,
-          });
-        }
+        if (Object.keys(missionaryPatch).length > 0) {
+          state.missionaryPatches.push(missionaryPatch);
 
-        if (name === "update_own_profile") {
-          const profilePatch = (args?.p_profile_patch ?? {}) as Record<
-            string,
-            unknown
-          >;
-
-          const missionaryPatch = (args?.p_missionary_patch ?? {}) as Record<
-            string,
-            unknown
-          >;
-
-          if (Object.keys(profilePatch).length > 0) {
-            Object.assign(state.profileRow, profilePatch);
+          if (state.missionaryRow) {
+            Object.assign(state.missionaryRow, missionaryPatch);
           }
-
-          if (Object.keys(missionaryPatch).length > 0) {
-            state.missionaryPatches.push(missionaryPatch);
-
-            if (state.missionaryRow) {
-              Object.assign(state.missionaryRow, missionaryPatch);
-            }
-          }
-
-          return Promise.resolve({
-            data: {
-              profile: { ...state.profileRow },
-              missionary: state.missionaryRow
-                ? { ...state.missionaryRow }
-                : null,
-            },
-            error: null,
-          });
         }
 
-        return state.sessionRpc(name, args);
-      },
-    }),
+        return Promise.resolve({
+          data: {
+            profile: { ...state.profileRow },
+            missionary: state.missionaryRow ? { ...state.missionaryRow } : null,
+          },
+          error: null,
+        });
+      }
+
+      return state.sessionRpc(name, args);
+    },
   }),
-);
+}));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContext>()),
@@ -174,7 +175,8 @@ const ASSIGNMENT_ID = "40000000-0000-4000-8000-000000000001";
 
 function setActor(role: "missionary" | "donor") {
   const memberships = membershipsForRole(role, TENANT_ID);
-  const membership = memberships[0]!;
+  const membership = memberships[0];
+  assert.isDefined(membership);
   state.auth = {
     isAuthenticated: true,
     email: "worker@example.test",
@@ -273,9 +275,10 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
       "id, bio, tagline, location, phone, cover_url, social_links",
     ]);
 
-    const body = (await response.json()) as {
-      profile: Record<string, unknown>;
-    };
+    const body: unknown = await response.json();
+    assert(isObjectValue(body));
+    assert("profile" in body);
+    assert(isObjectValue(body.profile));
 
     expect(Object.keys(body.profile).sort()).toEqual([
       "avatar_url",
@@ -286,7 +289,9 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
       "missionary",
       "public_revision",
     ]);
-    const missionary = body.profile.missionary as Record<string, unknown>;
+    assert("missionary" in body.profile);
+    const { missionary } = body.profile;
+    assert(isObjectValue(missionary));
     expect(Object.keys(missionary).sort()).toEqual([
       "bio",
       "cover_url",
@@ -296,7 +301,7 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
       "social_links",
       "tagline",
     ]);
-    expect(missionary.social_links).toEqual({
+    expect(missionary).toHaveProperty("social_links", {
       facebook: "https://facebook.com/ada",
       instagram: "https://instagram.com/ada",
       twitter: "https://twitter.com/ada",
@@ -342,9 +347,10 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
 
     expect(response.status).toBe(200);
 
-    const body = (await response.json()) as {
-      profile: Record<string, unknown>;
-    };
+    const body: unknown = await response.json();
+    assert(isObjectValue(body));
+    assert("profile" in body);
+    assert(isObjectValue(body.profile));
 
     expect(Object.keys(body.profile).sort()).toEqual([
       "avatar_url",
@@ -392,9 +398,10 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
       "id, bio, tagline, location, phone, cover_url, social_links",
     ]);
 
-    const body = (await response.json()) as {
-      profile: Record<string, unknown>;
-    };
+    const body: unknown = await response.json();
+    assert(isObjectValue(body));
+    assert("profile" in body);
+    assert(isObjectValue(body.profile));
 
     expect(Object.keys(body.profile).sort()).toEqual([
       "avatar_url",
@@ -405,7 +412,9 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
       "missionary",
       "public_revision",
     ]);
-    const missionary = body.profile.missionary as Record<string, unknown>;
+    assert("missionary" in body.profile);
+    const { missionary } = body.profile;
+    assert(isObjectValue(missionary));
     expect(Object.keys(missionary).sort()).toEqual([
       "bio",
       "cover_url",
@@ -415,8 +424,8 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
       "social_links",
       "tagline",
     ]);
-    expect(missionary.bio).toBe("Updated bio");
-    expect(missionary.social_links).toEqual({
+    expect(missionary).toHaveProperty("bio", "Updated bio");
+    expect(missionary).toHaveProperty("social_links", {
       facebook: null,
       instagram: null,
       twitter: null,
@@ -451,12 +460,10 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
 
     expect(response.status).toBe(200);
 
-    const body = (await response.json()) as {
-      profile: { avatar_url: string | null; public_revision: unknown };
-    };
+    const body: unknown = await response.json();
 
-    expect(body.profile.avatar_url).toBeNull();
-    expect(body.profile.public_revision).toEqual({
+    expect(body).toHaveProperty("profile.avatar_url", null);
+    expect(body).toHaveProperty("profile.public_revision", {
       id: "50000000-0000-4000-8000-000000000001",
       state: "withdrawn",
     });

@@ -2,7 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import {
   ACCEPTANCE_DIR,
@@ -113,7 +121,9 @@ describe("acceptance-tests runner invocation", () => {
     );
 
     expect(spawn).toHaveBeenCalledOnce();
-    const [command, args, options] = spawn.mock.calls[0]!;
+    const firstCall = spawn.mock.calls[0];
+    assert.isDefined(firstCall);
+    const [command, args, options] = firstCall;
     expect(command).toBe(process.execPath);
     expect(args[0]).toBe(cli);
     expect(options).toMatchObject({ cwd: root, shell: false });

@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   findRuntimeConnectionStrings,
@@ -685,7 +685,10 @@ process.exit(7);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatch(/^runtime-connection-strings: /);
 
-    const sanitizedMessage = errors[0]!.replace(
+    const error1 = errors[0];
+    assert.isDefined(error1);
+
+    const sanitizedMessage = error1.replace(
       /^runtime-connection-strings: /,
       "",
     );

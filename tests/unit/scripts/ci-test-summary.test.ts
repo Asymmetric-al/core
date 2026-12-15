@@ -257,7 +257,7 @@ function reporterFixture() {
 
   for (const key of Object.keys(env)) {
     if (key.startsWith("VITEST") || key === "GITHUB_STEP_SUMMARY") {
-      delete (env as NodeJS.ProcessEnv)[key];
+      Reflect.deleteProperty(env, key);
     }
   }
 
@@ -286,24 +286,30 @@ test.each(["missing", "load", "event"])(
       );
     }
 
+    const ansiSgrPattern = new RegExp(
+      `${String.fromCodePoint(0x1b)}\\[[\\d;]*m`,
+      "g",
+    );
+
     function run(summary: boolean) {
+      const childEnv: NodeJS.ProcessEnv = { ...env };
+
+      if (summary) {
+        childEnv.GITHUB_STEP_SUMMARY = path.join(root, "summary.md");
+      }
+
       const child = spawnSync(
         process.execPath,
         ["scripts/verify/acceptance-tests.mjs"],
         {
           cwd: root,
           encoding: "utf-8",
-          env: {
-            ...env,
-            ...(summary
-              ? { GITHUB_STEP_SUMMARY: path.join(root, "summary.md") }
-              : {}),
-          },
+          env: childEnv,
         },
       );
 
       const output = (child.stdout + child.stderr).replaceAll(
-        /\u001B\[[\d;]*m/g,
+        ansiSgrPattern,
         "",
       );
 
@@ -312,13 +318,13 @@ test.each(["missing", "load", "event"])(
         acceptance: output
           .split("\n")
           .filter((line) => line.startsWith("acceptance-tests:")),
-        files: output.match(/Test Files\s+[^\n]+/)?.[0],
-        tests: output.match(/Tests\s+\d+ (?:passed|failed)[^\n]*/)?.[0],
+        files: /Test Files\s+[^\n]+/.exec(output)?.[0],
+        tests: /Tests\s+\d+ (?:passed|failed)[^\n]*/.exec(output)?.[0],
         output,
       };
     }
 
-    for (const expected of [0, 1]) {
+    function verifyOutcome(expected: 0 | 1) {
       writeFileSync(
         path.join(dir, "proof.test.ts"),
         `test("fixture outcome", () => expect(0).toBe(${expected}));`,
@@ -335,10 +341,12 @@ test.each(["missing", "load", "event"])(
         /summary (?:load|event|finish) broke|Failed to load custom Reporter/,
       );
 
-      if (expected) {
-        expect(result.output).toContain("::error");
-      }
+      return result;
     }
+
+    verifyOutcome(0);
+    const failedResult = verifyOutcome(1);
+    expect(failedResult.output).toContain("::error");
   },
   60_000,
 );

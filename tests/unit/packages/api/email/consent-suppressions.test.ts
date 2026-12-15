@@ -180,7 +180,7 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
 
 describe("AL-2681 P3b-2a fix 4: a suppression read that answers no list refuses", () => {
   const answering = (data: unknown) => ({
-    rpc: async (name: string, args: Record<string, unknown>) => ({
+    rpc: async (name: string, args: { raw?: string }) => ({
       data:
         name === "normalize_email" || name === "mail_suppression_key"
           ? String(args.raw).toLowerCase()

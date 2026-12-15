@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "../../../packages/api/src/donations";
 import {
@@ -174,7 +174,10 @@ async function listedWorker() {
 
   expect(response.status, JSON.stringify(body)).toBe(200);
 
-  return body.donations[0]!.missionary;
+  const donation1 = body.donations[0];
+  assert.isDefined(donation1);
+
+  return donation1.missionary;
 }
 
 describe("AL-2678 r1 (Q4): a donor's donations responses carry none of a worker's private columns", () => {

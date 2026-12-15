@@ -6,6 +6,7 @@ import {
 } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const h = vi.hoisted(() => ({
   user: { id: "00000000-0000-4000-8000-0000000000c1" },
@@ -13,14 +14,6 @@ const h = vi.hoisted(() => ({
   proxyRead: vi.fn(),
   signOut: vi.fn(),
   handlerSignOut: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -146,6 +139,11 @@ async function throughProxy(request: NextRequest): Promise<Response> {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://local-db.example",
+    "fixture",
+  );
+
   h.rpc
     .mockReset()
     .mockImplementation(async (name: string) =>
@@ -156,6 +154,8 @@ beforeEach(() => {
   h.proxyRead.mockReset();
   h.signOut.mockReset().mockResolvedValue({ error: null });
   h.handlerSignOut.mockReset().mockResolvedValue({ error: null });
+
+  return restorePublicEnv;
 });
 
 describe.each(requests)("%s with a session cookie", (_route, send) => {

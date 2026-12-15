@@ -14,7 +14,16 @@ import {
 } from "../../../../fixtures/retained-drafts";
 import { Fragment, StrictMode } from "react";
 import { toast } from "sonner";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { useWorkerFeedPageView } from "../../../../../../apps/missionary/app/feed/use-worker-feed-page-view";
 import { normalizeStoredPostContent } from "../../../../../../packages/api/src/posts/content";
@@ -34,13 +43,52 @@ vi.mock("sonner", () => ({
 }));
 
 function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
+  return Response.json(body, { status });
 }
 
-const fetchMock = vi.fn<typeof fetch>();
+const fetchMock =
+  vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+
+function pendingResponse() {
+  let deliver: (response: Response) => void;
+
+  const promise = new Promise<Response>((resolve) => {
+    deliver = resolve;
+  });
+
+  return { promise, resolve: (response: Response) => deliver(response) };
+}
+
+function currentHandler() {
+  const handler = fetchMock.getMockImplementation();
+  assert.isDefined(handler);
+
+  return handler;
+}
+
+const postWrite = z.looseObject({
+  title: z.string().nullish(),
+  content: z.string(),
+  post_type: z.string(),
+  visibility: z.string(),
+  status: z.string(),
+  media: z
+    .array(
+      z.looseObject({
+        url: z.string(),
+        type: z.enum(["image", "video"]),
+        width: z.number().optional(),
+        height: z.number().optional(),
+      }),
+    )
+    .nullish(),
+  expected_updated_at: z.string().nullish(),
+  autosave: z.boolean().optional(),
+});
+
+function readPost(init: RequestInit | undefined) {
+  return postWrite.parse(JSON.parse(z.string().parse(init?.body)));
+}
 
 function StrictModeWrapper({ children }: { children: ReactNode }) {
   return <StrictMode>{children}</StrictMode>;
@@ -58,9 +106,7 @@ afterEach(() => {
 
 describe("useWorkerFeedPageView initial loads", () => {
   it("treats an HTTP error from /api/posts as a failed load instead of an empty feed", async () => {
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts?status=published")) {
         return jsonResponse(500, { error: "database unavailable" });
       }
@@ -89,9 +135,7 @@ describe("useWorkerFeedPageView initial loads", () => {
   });
 
   it("treats a successful empty feed as empty without feedError", async () => {
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts")) {
         return jsonResponse(200, { posts: [] });
       }
@@ -149,9 +193,7 @@ describe("useWorkerFeedPageView initial loads", () => {
   });
 
   it("uses one stable notification for concurrent post failures in StrictMode", async () => {
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts")) {
         return jsonResponse(500, { error: "database unavailable" });
       }
@@ -187,9 +229,7 @@ describe("useWorkerFeedPageView initial loads", () => {
   });
 
   it("surfaces an HTTP error from /api/follower-requests without showing failed data", async () => {
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts")) {
         return jsonResponse(200, { posts: [] });
       }
@@ -227,9 +267,7 @@ describe("useWorkerFeedPageView initial loads", () => {
   });
 
   it("keeps a successful empty follower-request response quiet", async () => {
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts")) {
         return jsonResponse(200, { posts: [] });
       }
@@ -249,13 +287,11 @@ describe("useWorkerFeedPageView initial loads", () => {
   });
 
   it("keeps published loading visible when a pending draft request finishes during reload", async () => {
-    const draft = Promise.withResolvers<Response>();
-    const publishedRetry = Promise.withResolvers<Response>();
+    const draft = pendingResponse();
+    const publishedRetry = pendingResponse();
     let publishedCalls = 0;
 
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts?status=published")) {
         publishedCalls += 1;
 
@@ -302,11 +338,9 @@ describe("useWorkerFeedPageView initial loads", () => {
   });
 
   it("does not clear published loading when the initial draft request finishes first", async () => {
-    const published = Promise.withResolvers<Response>();
+    const published = pendingResponse();
 
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts?status=published")) {
         return await published.promise;
       }
@@ -354,11 +388,9 @@ describe("useWorkerFeedPageView initial loads", () => {
 
 describe("published request ownership", () => {
   it("ignores a failed reload after the feed unmounts", async () => {
-    const reloadResponse = Promise.withResolvers<Response>();
+    const reloadResponse = pendingResponse();
     let publishedCalls = 0;
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.includes("status=published")) {
         publishedCalls += 1;
 
@@ -389,12 +421,10 @@ describe("published request ownership", () => {
   });
 
   it("ignores an older published response and its loading completion after a newer reload starts", async () => {
-    const older = Promise.withResolvers<Response>();
-    const newer = Promise.withResolvers<Response>();
+    const older = pendingResponse();
+    const newer = pendingResponse();
     let calls = 0;
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.includes("status=published")) {
         return ++calls === 1 ? await older.promise : await newer.promise;
       }
@@ -425,12 +455,10 @@ describe("published request ownership", () => {
   });
 
   it("keeps the latest successful posts when an older reload finishes afterward", async () => {
-    const older = Promise.withResolvers<Response>();
-    const newer = Promise.withResolvers<Response>();
+    const older = pendingResponse();
+    const newer = pendingResponse();
     let calls = 0;
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.includes("status=published")) {
         calls += 1;
 
@@ -487,9 +515,7 @@ describe("composer autosave", () => {
   const draft: Post = { ...published, id: "post-draft", status: "draft" };
 
   function mockFeed() {
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts?status=published")) {
         return jsonResponse(200, { posts: [published] });
       }
@@ -511,9 +537,7 @@ describe("composer autosave", () => {
   }
 
   function patchCalls() {
-    return fetchMock.mock.calls.filter(
-      ([, init]) => (init as RequestInit | undefined)?.method === "PATCH",
-    );
+    return fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
   }
 
   afterEach(() => {
@@ -530,7 +554,9 @@ describe("composer autosave", () => {
 
     act(() => result.current.handleEditDraft(published));
     act(() => result.current.setPostContent("<p>Live update, edited</p>"));
-    act(() => vi.advanceTimersByTime(31_000));
+    act(() => {
+      vi.advanceTimersByTime(31_000);
+    });
 
     expect(patchCalls()).toEqual([]);
   });
@@ -546,9 +572,11 @@ describe("composer autosave", () => {
     await act(async () => vi.advanceTimersByTime(31_000));
 
     expect(patchCalls()).toHaveLength(1);
-    const [url, init] = patchCalls()[0]!;
-    expect(String(url)).toBe("/api/posts/post-draft");
-    expect(JSON.parse(String((init as RequestInit).body)).status).toBe("draft");
+    const entry1 = patchCalls()[0];
+    assert.isDefined(entry1);
+    const [url, init] = entry1;
+    expect(url).toBe("/api/posts/post-draft");
+    expect(readPost(init).status).toBe("draft");
   });
 
   it("keeps the writer editing after an autosave", async () => {
@@ -577,12 +605,9 @@ describe("composer autosave", () => {
     const { result } = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(result.current.drafts).toHaveLength(1));
     const finish: ((response: Response) => void)[] = [];
-    const base = fetchMock.getMockImplementation()!;
+    const base = currentHandler();
     fetchMock.mockImplementation(async (input, init) => {
-      if (
-        init?.method === "PATCH" &&
-        JSON.parse(String(init.body)).status === "draft"
-      ) {
+      if (init?.method === "PATCH" && readPost(init).status === "draft") {
         return await new Promise<Response>((resolve) => {
           finish.push(resolve);
         });
@@ -606,7 +631,7 @@ describe("composer autosave", () => {
       await publishing;
     });
     expect(patchCalls()).toHaveLength(2);
-    expect(JSON.parse(String(patchCalls()[1][1]?.body))).toMatchObject({
+    expect(readPost(patchCalls()[1][1])).toMatchObject({
       status: "published",
       content: "<p>Latest edit</p>",
     });
@@ -622,17 +647,14 @@ describe("composer autosave", () => {
     };
 
     let finishAutosave!: (response: Response) => void;
-    const base = fetchMock.getMockImplementation()!;
+    const base = currentHandler();
     fetchMock.mockImplementation(async (input, init) => {
-      if (String(input).startsWith("/api/posts?status=draft")) {
+      if (input.startsWith("/api/posts?status=draft")) {
         return jsonResponse(200, { posts: [remountDraft] });
       }
 
-      if (
-        String(input) === "/api/posts/post-remount" &&
-        init?.method === "PATCH"
-      ) {
-        if (JSON.parse(String(init.body)).status === "draft") {
+      if (input === "/api/posts/post-remount" && init?.method === "PATCH") {
+        if (readPost(init).status === "draft") {
           return await new Promise<Response>((resolve) => {
             finishAutosave = resolve;
           });
@@ -673,7 +695,7 @@ describe("composer autosave", () => {
       await publishing;
     });
     expect(patchCalls()).toHaveLength(2);
-    expect(JSON.parse(String(patchCalls()[1][1]?.body))).toMatchObject({
+    expect(readPost(patchCalls()[1][1])).toMatchObject({
       status: "published",
       content: "<p>Latest editor</p>",
       expected_updated_at: "2026-11-11T12:01:00.000Z",
@@ -688,11 +710,9 @@ describe("composer autosave", () => {
     await waitFor(() => expect(result.current.drafts).toHaveLength(1));
 
     let finishAutosave = (_response: Response) => {};
-    const base = fetchMock.getMockImplementation()!;
+    const base = currentHandler();
     fetchMock.mockImplementation(async (input, init) => {
-      const body = init?.body ? JSON.parse(String(init.body)) : null;
-
-      if (init?.method === "PATCH" && body?.status === "draft") {
+      if (init?.method === "PATCH" && readPost(init).status === "draft") {
         return await new Promise<Response>((resolve) => {
           finishAutosave = resolve;
         });
@@ -725,10 +745,9 @@ describe("composer autosave", () => {
       await publishing;
     });
     expect(patchCalls()).toHaveLength(2);
-    const last = patchCalls()[1]!;
-    expect(JSON.parse(String((last[1] as RequestInit).body)).status).toBe(
-      "published",
-    );
+    const last = patchCalls()[1];
+    assert.isDefined(last);
+    expect(readPost(last[1]).status).toBe("published");
   });
 });
 
@@ -746,10 +765,8 @@ describe("saving moves a post to the list for its saved status", () => {
 
   const draft: Post = { ...live, id: "post-draft", status: "draft" };
 
-  function mockSave(saved: Record<string, unknown>) {
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+  function mockSave(saved: Post) {
+    fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts?status=published")) {
         return jsonResponse(200, { posts: [live] });
       }
@@ -812,9 +829,7 @@ describe("follower requests", () => {
   };
 
   function serve(patchStatus: number) {
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url, init) => {
       if (url.startsWith("/api/posts")) {
         return jsonResponse(200, { posts: [] });
       }
@@ -848,7 +863,7 @@ describe("follower requests", () => {
         url === "/api/follower-requests/req-1" && init?.method === "PATCH",
     );
 
-    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
+    expect(JSON.parse(z.string().parse(patch?.[1]?.body))).toEqual({
       status: "approved",
     });
     expect(result.current.pendingRequests).toHaveLength(0);
@@ -870,7 +885,7 @@ describe("follower requests", () => {
         url === "/api/follower-requests/req-1" && init?.method === "PATCH",
     );
 
-    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
+    expect(JSON.parse(z.string().parse(patch?.[1]?.body))).toEqual({
       status: "rejected",
     });
   });
@@ -893,9 +908,7 @@ describe("drafts loading", () => {
   it("reports drafts as loading until they arrive, so the tab never claims there are none", async () => {
     let releaseDrafts: (response: Response) => void = () => {};
 
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts?status=published")) {
         return jsonResponse(200, { posts: [] });
       }
@@ -926,9 +939,7 @@ describe("drafts loading", () => {
 
 describe("unsaved writing", () => {
   it("reports writing that would be lost by leaving the page", async () => {
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts")) {
         return jsonResponse(200, { posts: [] });
       }
@@ -949,9 +960,7 @@ describe("unsaved writing", () => {
 
 describe("a refused save", () => {
   function serveSave(status: number) {
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url, init) => {
       if (url === "/api/posts" && init?.method === "POST") {
         return jsonResponse(status, { error: "refused" });
       }
@@ -979,7 +988,9 @@ describe("a refused save", () => {
     expect(result.current.canWrite).toBe(false);
     expect(result.current.postContent).toBe("<p>Rainy season</p>");
     expect(toast.error).toHaveBeenCalledOnce();
-    const [message] = vi.mocked(toast.error).mock.calls[0]!;
+    const firstCall = vi.mocked(toast.error).mock.calls[0];
+    assert.isDefined(firstCall);
+    const [message] = firstCall;
     expect(message).toMatch(/read-only/);
     expect(message).toMatch(/draft is kept/);
     expect(message).not.toMatch(/Try again/);
@@ -1019,9 +1030,7 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
 
   function feed(withdraw: () => Response | Promise<Response>) {
     const stored = { ...published };
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url === "/api/posts/post-1/withdraw") {
         if (!["submitted", "approved"].includes(stored.review_state)) {
           return ALREADY_WITHDRAWN();
@@ -1055,7 +1064,7 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
   const withdrawCalls = () =>
     fetchMock.mock.calls.filter(
       ([url, init]) =>
-        String(url) === "/api/posts/post-1/withdraw" && init?.method === "POST",
+        url === "/api/posts/post-1/withdraw" && init?.method === "POST",
     );
 
   it("posts to the update's withdraw route and shows it withdrawn", async () => {
@@ -1080,15 +1089,17 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
     );
     const { result } = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(result.current.posts).toHaveLength(1));
-    let first: Promise<void> = Promise.resolve();
+    const withdrawals: Promise<void>[] = [];
     await act(async () => {
-      first = result.current.withdrawPost("post-1");
-      void result.current.withdrawPost("post-1");
-      void result.current.withdrawPost("post-1");
+      withdrawals.push(
+        result.current.withdrawPost("post-1"),
+        result.current.withdrawPost("post-1"),
+        result.current.withdrawPost("post-1"),
+      );
     });
     answer(jsonResponse(200, { success: true }));
     await act(async () => {
-      await first;
+      await Promise.all(withdrawals);
     });
     expect(withdrawCalls()).toHaveLength(1);
     expect(result.current.posts[0]?.review_state).toBe("withdrawn");
@@ -1096,11 +1107,9 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
 
   it("starts a newer read of the published list on a withdrawal, so a Retry still in flight cannot show the update published again (WP7 1b, item 13)", async () => {
     const stored = { ...published };
-    const retry = Promise.withResolvers<Response>();
+    const retry = pendingResponse();
     let reads = 0;
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url, init) => {
       if (url === "/api/posts" && init?.method === "POST") {
         return jsonResponse(201, { post: { ...stored } });
       }
@@ -1181,16 +1190,21 @@ describe("what the page says after a save (AL-2680, round 2, G2)", () => {
     "Your worker record is not linked to your sign-in yet: ask your organization’s staff.";
 
   function serve(answer: () => Response) {
-    let created: Record<string, unknown> | null = null;
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
+    let created:
+      | (ReturnType<typeof readPost> & {
+          id: string;
+          created_at: string;
+          updated_at: string;
+        })
+      | null = null;
 
+    fetchMock.mockImplementation(async (url, init) => {
       if (url === "/api/posts" && init?.method === "POST") {
         const response = answer();
 
         if (response.ok) {
           created = {
-            ...(JSON.parse(String(init.body)) as Record<string, unknown>),
+            ...readPost(init),
             id: "post-9",
             created_at: "2026-11-29T08:00:00.000Z",
             updated_at: "2026-11-29T08:00:00.000Z",
@@ -1280,8 +1294,7 @@ describe("fix round C5: the not-set-up answer anywhere on Updates switches the p
   };
 
   function serve(refused: (url: string, method: string) => boolean) {
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
+    fetchMock.mockImplementation(async (url, init) => {
       const method = init?.method ?? "GET";
 
       if (refused(url, method)) {
@@ -1372,12 +1385,12 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     review_state?: Post["review_state"];
   };
 
-  const sentStatus = (value: unknown): Row["status"] => {
+  const sentStatus = (value: string): Row["status"] => {
     if (value === "draft" || value === "published") {
       return value;
     }
 
-    throw new Error(`the page sent the status ${String(value)}`);
+    throw new Error(`the page sent the status ${value}`);
   };
 
   function server({
@@ -1406,10 +1419,18 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     refuse?: (url: string, method: string) => boolean;
   } = {}) {
     const stored = new Map(rows.map((row) => [row.id, { ...row }]));
+
+    function storedPost(id: string) {
+      const row = stored.get(id);
+      assert.isDefined(row, `Missing stored post ${id}`);
+
+      return row;
+    }
+
     const sent: unknown[] = [];
     let clock = 0;
 
-    const next = () =>
+    const nextRevision = () =>
       `2026-11-27T10:${String(++clock).padStart(2, "0")}:00.000Z`;
 
     let saves = 0;
@@ -1432,8 +1453,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         .map((row) => ({ ...row }));
     };
 
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
+    fetchMock.mockImplementation(async (url, init) => {
       const method = init?.method ?? "GET";
 
       if (refuse(url, method)) {
@@ -1445,41 +1465,40 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       }
 
       if (url === "/api/posts" && method === "POST") {
-        const body = JSON.parse(String(init!.body)) as Record<string, unknown>;
-        const stamp = next();
+        const body = readPost(init);
+        const stamp = nextRevision();
 
         const row: Row = {
           id: `new-${stored.size + 1}`,
-          post_type: String(body.post_type),
-          title: String(body.title ?? "").trim() || null,
-          content: normalizeStoredPostContent(String(body.content)),
+          post_type: body.post_type,
+          title: (body.title ?? "").trim() || null,
+          content: normalizeStoredPostContent(body.content),
           created_at: stamp,
           updated_at: stamp,
           visibility:
-            body.visibility === "partners"
-              ? "partners_only"
-              : String(body.visibility),
+            body.visibility === "partners" ? "partners_only" : body.visibility,
           status: sentStatus(body.status),
-          media: (body.media as Row["media"] | undefined) ?? [],
+          media: body.media ?? [],
         };
 
         stored.set(row.id, row);
 
         return jsonResponse(201, {
           post: bareCreate ? { id: row.id } : { ...row },
-          ...(answerRevision ? { revision: row.updated_at } : {}),
+          ...(answerRevision && { revision: row.updated_at }),
         });
       }
 
       const patched = /^\/api\/posts\/([^/?]+)$/.exec(url);
 
       if (patched && init?.method === "PATCH") {
-        const row = stored.get(patched[1]!)!;
-        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        const row = storedPost(patched[1]!);
+        const body = readPost(init);
         sent.push(body.expected_updated_at);
 
         if (
-          body.expected_updated_at != null &&
+          body.expected_updated_at !== undefined &&
+          body.expected_updated_at !== null &&
           body.expected_updated_at !== row.updated_at
         ) {
           return jsonResponse(409, { error: CHANGED });
@@ -1491,15 +1510,15 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
         saves += 1;
         Object.assign(row, {
-          title: String(body.title ?? "").trim() || null,
-          content: normalizeStoredPostContent(String(body.content)),
+          title: (body.title ?? "").trim() || null,
+          content: normalizeStoredPostContent(body.content),
           post_type: body.post_type,
           visibility:
             body.visibility === "partners" ? "partners_only" : body.visibility,
           status: body.status,
           media: body.media ?? row.media,
-          updated_at: next(),
-          ...(body.status === "published" ? { review_state: "submitted" } : {}),
+          updated_at: nextRevision(),
+          ...(body.status === "published" && { review_state: "submitted" }),
         });
         const bound = answerRevision ? { revision: row.updated_at } : {};
 
@@ -1531,7 +1550,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       const withdrawn = /^\/api\/posts\/([^/?]+)\/withdraw$/.exec(url);
 
       if (withdrawn) {
-        const row = stored.get(withdrawn[1]!)!;
+        const row = storedPost(withdrawn[1]!);
 
         if (!["submitted", "approved"].includes(row.review_state ?? "")) {
           return jsonResponse(409, {
@@ -1575,6 +1594,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     return {
       sent,
       stored,
+      storedPost,
       deferred,
       heldAnswers,
       deferNextRead: (status: string, atRelease = false) =>
@@ -1586,7 +1606,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         afterBareSave = run;
       },
       otherTab: (id: string, changes: Partial<Row>) =>
-        Object.assign(stored.get(id)!, changes, { updated_at: next() }),
+        Object.assign(storedPost(id), changes, { updated_at: nextRevision() }),
       add: (row: Row) => stored.set(row.id, { ...row }),
       remove: (id: string) => stored.delete(id),
     };
@@ -1670,7 +1690,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       expect(result.current.lastSaved).toBeNull();
       act(() => result.current.setPostContent("<p>Three</p>"));
       await act(() => result.current.handlePost("draft"));
-      expect(srv.stored.get("draft-1")!.content).toBe("<p>Other tab</p>");
+      expect(srv.storedPost("draft-1").content).toBe("<p>Other tab</p>");
       expect(srv.sent).toEqual([R1]);
       expect(result.current.postContent).toBe("<p>Three</p>");
       expect(result.current.saveHold?.message).toBe(CHANGED);
@@ -1694,11 +1714,13 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         saving = result.current.handlePost("draft");
       });
       await act(async () => {
-        srv.heldAnswers[0]!();
+        const heldAnswer = srv.heldAnswers[0];
+        assert.isDefined(heldAnswer);
+        heldAnswer();
         await saving;
       });
       expect(srv.sent).toEqual([R1, R2]);
-      expect(srv.stored.get("draft-1")!.content).toBe("<p>Three</p>");
+      expect(srv.storedPost("draft-1").content).toBe("<p>Three</p>");
       expect(toast.error).not.toHaveBeenCalled();
     });
 
@@ -1708,7 +1730,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
       for (let i = 1; i <= 10; i += 1) {
         srv.add({
-          ...srv.stored.get("draft-1")!,
+          ...srv.storedPost("draft-1"),
           id: `newer-${i}`,
           created_at: `2026-11-27T11:${String(i).padStart(2, "0")}:00.000Z`,
         });
@@ -1717,11 +1739,12 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       act(() => result.current.setPostContent("<p>Two</p>"));
       await act(() => result.current.handlePost("draft"));
       const saved = result.current.drafts.find((post) => post.id === "draft-1");
-      act(() => result.current.handleEditDraft(saved!));
+      assert.isDefined(saved);
+      act(() => result.current.handleEditDraft(saved));
       act(() => result.current.setPostContent("<p>Three</p>"));
       await act(() => result.current.handlePost("draft"));
       expect(srv.sent).toEqual([R1, R2]);
-      expect(srv.stored.get("draft-1")!.content).toBe("<p>Three</p>");
+      expect(srv.storedPost("draft-1").content).toBe("<p>Three</p>");
       expect(toast.error).not.toHaveBeenCalled();
     });
 
@@ -1737,14 +1760,16 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       await waitFor(() => expect(srv.deferred).toHaveLength(1));
       act(() => result.current.setPostContent("<p>Two, and more</p>"));
       await act(async () => {
-        srv.deferred[0]!.release();
+        const deferred1 = srv.deferred[0];
+        assert.isDefined(deferred1);
+        deferred1.release();
         await saving;
       });
       expect(result.current.postContent).toBe("<p>Two, and more</p>");
       expect(result.current.editingPostId).toBe("draft-1");
       await act(() => result.current.handlePost("draft"));
       expect(srv.sent).toEqual([R1, R2]);
-      expect(srv.stored.get("draft-1")!.content).toBe("<p>Two, and more</p>");
+      expect(srv.storedPost("draft-1").content).toBe("<p>Two, and more</p>");
     });
 
     it("keeps an update withdrawn while a read that confirms its save is still in flight", async () => {
@@ -1778,7 +1803,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       });
       expect(result.current.posts[0]?.review_state).toBe("withdrawn");
       await act(async () => {
-        srv.deferred[0]!.release();
+        const deferred2 = srv.deferred[0];
+        assert.isDefined(deferred2);
+        deferred2.release();
         await saving;
       });
       expect(
@@ -1789,10 +1816,10 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     it("holds the update's saves when its save cannot be confirmed, says so, and a refresh that finds the same words lets the next save go with that revision", async () => {
       const srv = server({ answerRevision: false });
       const { result } = await editing(srv);
-      const base = fetchMock.getMockImplementation()!;
+      const base = currentHandler();
       let failNextRead = true;
       fetchMock.mockImplementation(async (input, init) => {
-        if (failNextRead && String(input).startsWith("/api/posts?status=")) {
+        if (failNextRead && input.startsWith("/api/posts?status=")) {
           failNextRead = false;
 
           return jsonResponse(500, { error: "unavailable" });
@@ -1813,7 +1840,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       expect(result.current.postContent).toBe("<p>Three</p>");
       await act(() => result.current.handlePost("draft"));
       expect(srv.sent).toEqual([R1, R2]);
-      expect(srv.stored.get("draft-1")!.content).toBe("<p>Three</p>");
+      expect(srv.storedPost("draft-1").content).toBe("<p>Three</p>");
     });
   });
 
@@ -1829,18 +1856,16 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       "That update isn’t on your page anymore. What you wrote is still here; saving it makes a new update.";
 
     function failIdReads(count: number) {
-      const base = fetchMock.getMockImplementation()!;
+      const base = currentHandler();
       let left = count;
-      fetchMock.mockImplementation(async (input, init) => {
-        const url = String(input);
-
+      fetchMock.mockImplementation(async (url, init) => {
         if (left > 0 && url.startsWith("/api/posts?") && url.includes("&id=")) {
           left -= 1;
 
           return jsonResponse(500, { error: "unavailable" });
         }
 
-        return await base(input, init);
+        return await base(url, init);
       });
     }
 
@@ -1884,7 +1909,8 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       act(() => view.result.current.setPostContent("<p>New</p>"));
       await act(() => view.result.current.handlePost("draft"));
       expect(view.result.current.saveHold?.message).toBe(HOLD);
-      const id = view.result.current.editingPostId!;
+      const id = view.result.current.editingPostId;
+      assert.isNotNull(id);
       srv.otherTab(id, { content: "<p>Other tab</p>" });
       act(() => view.remount());
       await waitFor(() =>
@@ -1895,7 +1921,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       act(() => view.result.current.setPostContent("<p>Mine</p>"));
       await act(() => view.result.current.handlePost("draft"));
       expect(srv.sent).toEqual([]);
-      expect(srv.stored.get(id)!.content).toBe("<p>Other tab</p>");
+      expect(srv.storedPost(id).content).toBe("<p>Other tab</p>");
       expect(view.result.current.postContent).toBe("<p>Mine</p>");
     });
 
@@ -1913,7 +1939,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       act(() => view.result.current.setPostContent("<p>Three</p>"));
       await act(() => view.result.current.handlePost("draft"));
       expect(srv.sent).toEqual([R1, R2]);
-      expect(srv.stored.get("draft-1")!.content).toBe("<p>Three</p>");
+      expect(srv.storedPost("draft-1").content).toBe("<p>Three</p>");
     });
 
     it("15: a hold whose stored words changed offers the stored update; it asks before replacing unsaved writing, then loads the stored words and their revision", async () => {
@@ -1935,7 +1961,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       act(() => view.result.current.setPostContent("<p>Read it first</p>"));
       await act(() => view.result.current.handlePost("draft"));
       expect(srv.sent).toEqual([R1, R3]);
-      expect(srv.stored.get("draft-1")!.content).toBe("<p>Read it first</p>");
+      expect(srv.storedPost("draft-1").content).toBe("<p>Read it first</p>");
     });
 
     it("15: an update published elsewhere is found where it now is: Published shows the stored row, Drafts no stand-in, and the hold says it changed", async () => {
@@ -1950,7 +1976,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       expect(
         view.result.current.posts.find((post) => post.id === "draft-1")
           ?.updated_at,
-      ).toBe(srv.stored.get("draft-1")!.updated_at);
+      ).toBe(srv.storedPost("draft-1").updated_at);
       expect(view.result.current.saveHold?.message).toBe(CHANGED);
     });
 
@@ -2075,7 +2101,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         "draft-1",
       ]);
       await act(async () => {
-        srv.deferred[0]!.release();
+        const deferred3 = srv.deferred[0];
+        assert.isDefined(deferred3);
+        deferred3.release();
         await saving;
       });
       expect(view.result.current.posts.map((post) => post.id)).toEqual([
@@ -2179,12 +2207,14 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       });
 
       function otherTabAfterCreate(srv: ReturnType<typeof server>) {
-        const base = fetchMock.getMockImplementation()!;
+        const base = currentHandler();
         fetchMock.mockImplementation(async (input, init) => {
           const answer = await base(input, init);
 
-          if (String(input) === "/api/posts" && init?.method === "POST") {
-            srv.otherTab([...srv.stored.keys()].at(-1)!, {
+          if (input === "/api/posts" && init?.method === "POST") {
+            const createdId = [...srv.stored.keys()].at(-1);
+            assert.isDefined(createdId);
+            srv.otherTab(createdId, {
               content: "<p>Other tab</p>",
             });
           }
@@ -2213,7 +2243,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           expect(view.result.current.isLoadingDrafts).toBe(false),
         );
         await act(async () => {
-          srv.deferred[0]!.release();
+          const deferred4 = srv.deferred[0];
+          assert.isDefined(deferred4);
+          deferred4.release();
           await saving;
         });
         expect(view.result.current.editingPostId).toBe(id);
@@ -2221,7 +2253,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         act(() => view.result.current.setPostContent("<p>Mine</p>"));
         await act(() => view.result.current.handlePost("draft"));
         expect(srv.sent).toEqual([]);
-        expect(srv.stored.get(id)!.content).toBe("<p>Other tab</p>");
+        expect(srv.storedPost(id).content).toBe("<p>Other tab</p>");
       });
 
       it("F1: autosave in the page that replaced the one holding a create sends nothing", async () => {
@@ -2244,7 +2276,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           expect(view.result.current.drafts.map((d) => d.id)).toEqual([id]),
         );
         await act(async () => {
-          srv.deferred[0]!.release();
+          const deferred5 = srv.deferred[0];
+          assert.isDefined(deferred5);
+          deferred5.release();
           await saving;
         });
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -2259,7 +2293,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           });
         });
         expect(srv.sent).toEqual([]);
-        expect(srv.stored.get(id)!.content).toBe("<p>Other tab</p>");
+        expect(srv.storedPost(id).content).toBe("<p>Other tab</p>");
       });
 
       it("F1, since WP7 1e: an update read without a revision (none is stored since 20261129060000) is never saved without one", async () => {
@@ -2268,7 +2302,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         act(() => view.result.current.setPostContent("<p>Two</p>"));
         await act(() => view.result.current.handlePost("draft"));
         expect(srv.sent).not.toContain(null);
-        expect(srv.stored.get("draft-1")!.content).toBe("<p>One</p>");
+        expect(srv.storedPost("draft-1").content).toBe("<p>One</p>");
         expect(view.result.current.postContent).toBe("<p>Two</p>");
       });
 
@@ -2292,8 +2326,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         const srv = server();
         srv.afterBareSave(() => {
           srv.otherTab("draft-1", { content: "<p>Other tab</p>" });
-          (srv.stored.get("draft-1") as { updated_at: unknown }).updated_at =
-            null;
+          srv.storedPost("draft-1").updated_at = null;
         });
         const view = await editingDraft();
         act(() => view.result.current.setPostContent("<p>Two</p>"));
@@ -2347,7 +2380,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         await waitFor(() => expect(srv.deferred).toHaveLength(1));
         act(() => view.result.current.setPostContent("<p>Typed</p>"));
         await act(async () => {
-          srv.deferred[0]!.release();
+          const deferred6 = srv.deferred[0];
+          assert.isDefined(deferred6);
+          deferred6.release();
           await refreshing;
         });
         expect(view.result.current.saveHold).toBeNull();
@@ -2376,11 +2411,15 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
         const first = view.result.current.drafts.find(
           (d) => d.id === "draft-1",
-        )!;
+        );
+
+        assert.isDefined(first);
 
         const second = view.result.current.drafts.find(
           (d) => d.id === "draft-2",
-        )!;
+        );
+
+        assert.isDefined(second);
 
         act(() => view.result.current.handleEditDraft(first));
         act(() => view.result.current.setPostContent("<p>Two</p>"));
@@ -2392,7 +2431,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         await waitFor(() => expect(srv.deferred).toHaveLength(1));
         act(() => view.result.current.handleEditDraft(second));
         await act(async () => {
-          srv.deferred[0]!.release();
+          const deferred7 = srv.deferred[0];
+          assert.isDefined(deferred7);
+          deferred7.release();
           await saving;
         });
         expect(view.result.current.editingPostId).toBe("draft-2");
@@ -2419,7 +2460,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           saving = view.result.current.handlePost("draft");
         });
         await act(async () => {
-          srv.heldAnswers[0]!();
+          const heldAnswer1 = srv.heldAnswers[0];
+          assert.isDefined(heldAnswer1);
+          heldAnswer1();
           await saving;
         });
         expect(view.result.current.saveHold).toBeNull();
@@ -2496,7 +2539,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           vi.advanceTimersByTime(31_000);
         });
         expect(srv.sent).toHaveLength(sent);
-        expect(srv.stored.get("draft-1")!.status).toBe("published");
+        expect(srv.storedPost("draft-1").status).toBe("published");
       });
 
       it("R1: Reload update on a changed hold whose update is still a draft keeps it in Drafts, where autosave still saves it", async () => {
@@ -2583,7 +2626,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           expect(view.result.current.saveHold?.message).toBe(CHANGED),
         );
         expect(srv.sent).not.toContain(R3);
-        expect(srv.stored.get("draft-1")!.content).toBe("<p>Two</p>");
+        expect(srv.storedPost("draft-1").content).toBe("<p>Two</p>");
         expect(view.result.current.postContent).toBe("<p>Three</p>");
       });
 
@@ -2606,7 +2649,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           vi.advanceTimersByTime(31_000);
         });
         expect(srv.sent).toHaveLength(sent);
-        expect(srv.stored.get("draft-1")!.content).toBe("<p>Other tab</p>");
+        expect(srv.storedPost("draft-1").content).toBe("<p>Other tab</p>");
       });
 
       it("item 29: an autosave refused because the stored update moved puts the page in the changed state too", async () => {
@@ -2626,13 +2669,13 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           }),
         );
         expect(view.result.current.postContent).toBe("<p>Mine</p>");
-        expect(srv.stored.get("draft-1")!.content).toBe("<p>Other tab</p>");
+        expect(srv.storedPost("draft-1").content).toBe("<p>Other tab</p>");
       });
 
       it("item 29: a save whose answer never arrived is not called a failed save: it may have gone through", async () => {
         server({ bare: [] });
         const view = await editingDraft();
-        const base = fetchMock.getMockImplementation()!;
+        const base = currentHandler();
         fetchMock.mockImplementation(async (input, init) =>
           init?.method === "PATCH"
             ? await Promise.reject(new TypeError("Failed to fetch"))
@@ -2656,8 +2699,15 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         const view = remountable();
         await waitFor(() => expect(view.result.current.drafts).toHaveLength(2));
 
-        const byId = (id: string) =>
-          view.result.current.drafts.find((post) => post.id === id)!;
+        const byId = (id: string) => {
+          const found = view.result.current.drafts.find(
+            (post) => post.id === id,
+          );
+
+          assert.isDefined(found);
+
+          return found;
+        };
 
         act(() => view.result.current.handleEditDraft(byId("draft-1")));
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -2712,7 +2762,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         await waitFor(() => expect(srv.deferred).toHaveLength(1));
         act(() => view.result.current.handleEditDraft(second));
         await act(async () => {
-          srv.deferred[0]!.release();
+          const deferred8 = srv.deferred[0];
+          assert.isDefined(deferred8);
+          deferred8.release();
           await refresh;
         });
         expect(view.result.current.editingPostId).toBe("post-2");
@@ -2750,7 +2802,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
             await waitFor(() => expect(srv.heldAnswers).toHaveLength(1));
             act(() => view.result.current.setPostContent("<p>New writing</p>"));
             await act(async () => {
-              srv.heldAnswers[0]!();
+              const heldAnswer2 = srv.heldAnswers[0];
+              assert.isDefined(heldAnswer2);
+              heldAnswer2();
               await saving;
             });
             expect(view.result.current.postContent).toBe("<p>New writing</p>");
@@ -2776,17 +2830,19 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         srv.otherTab("draft-1", {});
         act(() =>
           view.result.current.handleEditDraft({
-            ...srv.stored.get("draft-1")!,
+            ...srv.storedPost("draft-1"),
           }),
         );
         await act(async () => {
-          srv.deferred[0]!.release();
+          const deferred9 = srv.deferred[0];
+          assert.isDefined(deferred9);
+          deferred9.release();
           await refreshing;
         });
         act(() => view.result.current.setPostContent("<p>Three</p>"));
         await act(() => view.result.current.handlePost("draft"));
         expect(srv.sent.at(-1)).toBe(R3);
-        expect(srv.stored.get("draft-1")!.content).toBe("<p>Three</p>");
+        expect(srv.storedPost("draft-1").content).toBe("<p>Three</p>");
       });
 
       it("fix round F1 (b): a second autosave waits for the first save to finish, so the first one's late confirmation never calls the update changed", async () => {
@@ -2806,7 +2862,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         await waitFor(() => expect(srv.deferred).toHaveLength(1));
         expect(srv.sent).toEqual([R1]);
         await act(async () => {
-          srv.deferred[0]!.release();
+          const deferred10 = srv.deferred[0];
+          assert.isDefined(deferred10);
+          deferred10.release();
           await new Promise((resolve) => {
             setTimeout(resolve, 20);
           });
@@ -2830,7 +2888,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         await act(() => view.result.current.confirmDeletePost());
         expect(view.result.current.drafts).toEqual([]);
         await act(async () => {
-          srv.deferred[0]!.release();
+          const deferred11 = srv.deferred[0];
+          assert.isDefined(deferred11);
+          deferred11.release();
           await new Promise((resolve) => {
             setTimeout(resolve, 20);
           });
@@ -2879,10 +2939,8 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
                 url.startsWith("/api/posts?status=draft")),
           });
 
-          const base = fetchMock.getMockImplementation()!;
-          fetchMock.mockImplementation(async (input, init) => {
-            const url = String(input);
-
+          const base = currentHandler();
+          fetchMock.mockImplementation(async (url, init) => {
             const gated =
               url.startsWith("/api/follower-requests") ||
               url.startsWith("/api/posts?status=draft");
@@ -2899,7 +2957,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
                 setTimeout(resolve, 15);
               });
 
-              return await base(input, init);
+              return await base(url, init);
             }
 
             if (
@@ -2910,7 +2968,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
               return jsonResponse(500, { error: "unavailable" });
             }
 
-            return await base(input, init);
+            return await base(url, init);
           });
 
           return {
@@ -2955,14 +3013,11 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
         it("item 38: an obsolete initial follower refusal cannot replace the result of Retry", async () => {
           server();
-          const base = fetchMock.getMockImplementation()!;
-          const first = Promise.withResolvers<Response>();
+          const base = currentHandler();
+          const first = pendingResponse();
           let calls = 0;
           fetchMock.mockImplementation((input, init) => {
-            if (
-              String(input).startsWith("/api/follower-requests") &&
-              ++calls === 1
-            ) {
+            if (input.startsWith("/api/follower-requests") && ++calls === 1) {
               return first.promise;
             }
 
@@ -2988,11 +3043,11 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           const { view } = watched();
           await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
           control.setMode("repaired");
-          const base = fetchMock.getMockImplementation()!;
-          const delayed = Promise.withResolvers<Response>();
+          const base = currentHandler();
+          const delayed = pendingResponse();
           let calls = 0;
           fetchMock.mockImplementation((input, init) => {
-            if (String(input).startsWith("/api/follower-requests")) {
+            if (input.startsWith("/api/follower-requests")) {
               return ++calls === 1
                 ? delayed.promise
                 : Promise.resolve(jsonResponse(500, { error: "unavailable" }));
@@ -3012,20 +3067,18 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
         it("item 39: recovery retries Published when its initial response failed during the probe", async () => {
           const control = probeServer();
-          const base = fetchMock.getMockImplementation()!;
-          const published = Promise.withResolvers<Response>();
-          const follower = Promise.withResolvers<Response>();
+          const base = currentHandler();
+          const published = pendingResponse();
+          const follower = pendingResponse();
           let publishedCalls = 0;
           let followerCalls = 0;
           fetchMock.mockImplementation((input, init) => {
-            const url = String(input);
-
-            if (url.includes("status=published") && ++publishedCalls === 1) {
+            if (input.includes("status=published") && ++publishedCalls === 1) {
               return published.promise;
             }
 
             if (
-              url.startsWith("/api/follower-requests") &&
+              input.startsWith("/api/follower-requests") &&
               ++followerCalls === 2
             ) {
               return follower.promise;
@@ -3145,12 +3198,14 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         await waitFor(() => expect(srv.heldAnswers).toHaveLength(1));
         act(() => view.result.current.setPostContent("<p>Three</p>"));
         await act(async () => {
-          srv.heldAnswers[0]!();
+          const heldAnswer3 = srv.heldAnswers[0];
+          assert.isDefined(heldAnswer3);
+          heldAnswer3();
           await new Promise((resolve) => {
             setTimeout(resolve, 20);
           });
         });
-        expect(srv.stored.get("draft-1")!.content).toBe("<p>Two</p>");
+        expect(srv.storedPost("draft-1").content).toBe("<p>Two</p>");
         expect(view.result.current.lastSaved).toBeNull();
         expect(view.result.current.hasUnsavedWriting).toBe(true);
       });
@@ -3187,7 +3242,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           vi.advanceTimersByTime(31_000);
         });
         expect(srv.sent).toHaveLength(sent);
-        expect(srv.stored.get("draft-1")!.content).toBe("<p>One</p>");
+        expect(srv.storedPost("draft-1").content).toBe("<p>One</p>");
       });
 
       it("item 34: a draft read asked before an update was published elsewhere and reloaded does not put it back among the drafts", async () => {
@@ -3202,7 +3257,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         await reload(view);
         expect(view.result.current.drafts).toEqual([]);
         await act(async () => {
-          srv.deferred[0]!.release();
+          const deferred12 = srv.deferred[0];
+          assert.isDefined(deferred12);
+          deferred12.release();
           await reading;
         });
         expect(view.result.current.drafts).toEqual([]);

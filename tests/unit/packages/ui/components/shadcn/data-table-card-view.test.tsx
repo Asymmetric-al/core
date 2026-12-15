@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   DataTableCardView,
@@ -70,9 +70,7 @@ describe("DataTableCardView row action trigger", () => {
         primaryField="name"
         enableRowSelection={false}
         rowActions={rowActions}
-        getRowActionAriaLabel={(row) =>
-          `Row actions for ${(row.original as Person).name}`
-        }
+        getRowActionAriaLabel={(row) => `Row actions for ${row.original.name}`}
       />,
     );
 
@@ -161,9 +159,7 @@ describe("DataTableCardView row action trigger", () => {
         table={table}
         primaryField="name"
         rowActions={rowActions}
-        getRowActionAriaLabel={(row) =>
-          `Row actions for ${(row.original as Person).name}`
-        }
+        getRowActionAriaLabel={(row) => `Row actions for ${row.original.name}`}
       />,
     );
 
@@ -301,7 +297,9 @@ describe("DataTableCardView clickable card", () => {
     expect(buttons).toHaveLength(1);
     expect(buttons[0]?.tagName).toBe("BUTTON");
     expect(buttons[0]?.getAttribute("aria-label")).toBe("Open row");
-    fireEvent.click(buttons[0]!);
+    const button = buttons[0];
+    assert.isDefined(button);
+    fireEvent.click(button);
     expect(onRowClick).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ id: "row-1" }),
     );
@@ -346,7 +344,9 @@ describe("DataTableCardView clickable card", () => {
     const buttons = screen.getAllByRole("button");
     expect(buttons).toHaveLength(1);
     expect(buttons[0]?.getAttribute("aria-label")).toBe("Open row");
-    fireEvent.click(buttons[0]!);
+    const button1 = buttons[0];
+    assert.isDefined(button1);
+    fireEvent.click(button1);
     expect(onRowClick).toHaveBeenCalledOnce();
   });
 
@@ -374,7 +374,9 @@ describe("DataTableCardView clickable card", () => {
     const buttons = screen.getAllByRole("button");
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).toBe(screen.getByRole("button", { name: "ada@x.org" }));
-    fireEvent.click(buttons[0]!);
+    const button2 = buttons[0];
+    assert.isDefined(button2);
+    fireEvent.click(button2);
     expect(onRowClick).toHaveBeenCalledOnce();
   });
 });

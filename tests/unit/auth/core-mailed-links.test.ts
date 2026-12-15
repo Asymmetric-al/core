@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { CORE_LINK_GENERATION } from "../../../packages/api/src/auth/link-seal";
 import {
   POST as recovery,
@@ -9,24 +17,44 @@ import {
   REGISTRATION_SENT,
 } from "../../../packages/api/src/auth/registration-request";
 
+import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
+import type {
+  AuthMailRequest,
+  authMailConsent,
+  AuthMailAnchor,
+} from "../../../packages/api/src/identity/auth-mail-store";
+import type { issueProtectedLink } from "../../../packages/api/src/identity/protected-links";
+
 const h = vi.hoisted(() => ({
-  after: [] as (() => Promise<void> | void)[],
+  after: new Array<() => Promise<void>>(),
   entry: vi.fn(),
   sole: vi.fn(),
   sender: vi.fn(),
-  deliver: vi.fn(),
+  deliver:
+    vi.fn<
+      (
+        request: AuthMailRequest,
+        mail: AuthMail,
+        anchor: AuthMailAnchor,
+      ) => Promise<{ status: string }>
+    >(),
   token: vi.fn(),
-  issue: vi.fn(),
+  issue: vi.fn<typeof issueProtectedLink>(),
   admit: vi.fn(),
   take: vi.fn(),
-  consent: vi.fn(),
+  consent:
+    vi.fn<
+      (
+        input: Parameters<typeof authMailConsent>[0],
+      ) => Promise<{ allowed: boolean }>
+    >(),
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
 }));
 
 vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<typeof import("next/server")>()),
   after: (task: () => Promise<void>) => {
     h.after.push(task);
   },
@@ -37,7 +65,9 @@ vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
 }));
 
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<
+    typeof import("../../../packages/api/src/auth/auth-mail")
+  >()),
   readAuthSender: h.sender,
 }));
 
@@ -115,8 +145,10 @@ function ask(
 }
 
 async function settle() {
-  while (h.after.length) {
-    await h.after.shift()!();
+  while (h.after.length > 0) {
+    const task = h.after.shift();
+    assert.isDefined(task);
+    await task();
   }
 }
 
@@ -129,9 +161,7 @@ async function answerOf(response: Response) {
 }
 
 function mailedUnder(): string[] {
-  return h.deliver.mock.calls.map(
-    (call) => (call[0] as { tenantId: string }).tenantId,
-  );
+  return h.deliver.mock.calls.map(([request]) => request.tenantId);
 }
 
 describe.each([
@@ -148,7 +178,7 @@ describe.each([
     h.after.length = 0;
 
     for (const fn of Object.values(h)) {
-      if (typeof fn === "function" && "mockReset" in fn) {
+      if (vi.isMockFunction(fn)) {
         fn.mockReset();
       }
     }
@@ -163,7 +193,7 @@ describe.each([
     });
     h.issue.mockImplementation(async (link: { surface: string }) => ({
       host:
-        SURFACES.find(([, , , surface]) => surface === link.surface)?.[1] ??
+        SURFACES.find((entry) => entry[3] === link.surface)?.[1] ??
         "give.asymmetric.al",
       expiresAt: "x",
     }));
@@ -203,7 +233,9 @@ describe.each([
       expect.objectContaining({ anchor: { site: SITE_A }, kind: "recovery" }),
     );
     expect(mailedUnder()).toEqual([TENANT_A]);
-    expect(h.deliver.mock.calls[0]![0]).toEqual({
+    const firstCall = h.deliver.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toEqual({
       tenantId: TENANT_A,
       purpose: "auth_recovery",
       requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
@@ -228,7 +260,9 @@ describe.each([
         "recovery",
         "person@example.test",
       );
-      const issued = h.issue.mock.calls[0]![0] as Record<string, unknown>;
+      const firstCall1 = h.issue.mock.calls[0];
+      assert.isDefined(firstCall1);
+      const issued = firstCall1[0];
       expect(issued).toMatchObject({
         anchor: { membership: MEMBERSHIP_B },
         surface,
@@ -236,7 +270,9 @@ describe.each([
       });
       expect(issued).not.toHaveProperty("nameGeneration");
       expect(mailedUnder()).toEqual([TENANT_B]);
-      const mail = h.deliver.mock.calls[0]![1] as { text: string };
+      const firstCall2 = h.deliver.mock.calls[0];
+      assert.isDefined(firstCall2);
+      const mail = firstCall2[1];
       expect(mail.text).toContain(
         `https://${host}${paths ? base : ""}/auth/link/`,
       );
@@ -323,7 +359,9 @@ describe.each([
       }),
     );
     expect(mailedUnder()).toEqual([TENANT_A]);
-    expect(h.deliver.mock.calls[0]![0]).toMatchObject({
+    const firstCall3 = h.deliver.mock.calls[0];
+    assert.isDefined(firstCall3);
+    expect(firstCall3[0]).toMatchObject({
       purpose: "auth_registration",
       recipient: { kind: "login", id: USER },
     });
@@ -353,7 +391,7 @@ describe.each([
       await settle();
     }
 
-    expect(mailedUnder()).toEqual(Array(4).fill(TENANT_B));
+    expect(mailedUnder()).toEqual([TENANT_B, TENANT_B, TENANT_B, TENANT_B]);
     expect(
       h.consent.mock.calls.every(([asked]) => asked.tenantId === TENANT_B),
     ).toBe(true);

@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "react-dom";
 
 import { EditorContext } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/editor-context";
@@ -16,7 +16,7 @@ import { bubbleMenuShouldShowResults } from "../../../../../../../tests/mocks/ti
 import { LinkBubbleMenu } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/link-bubble-menu";
 
 const { toastError } = vi.hoisted(() => ({
-  toastError: vi.fn(),
+  toastError: vi.fn<(...args: unknown[]) => void>(),
 }));
 
 vi.mock("@tiptap/react", async (importOriginal) => {
@@ -24,13 +24,13 @@ vi.mock("@tiptap/react", async (importOriginal) => {
 
   return {
     ...mod,
-    useEditorState: ({
+    useEditorState: <Editor, Result>({
       editor,
       selector,
     }: {
-      editor: unknown;
-      selector: (arg: { editor: unknown }) => unknown;
-    }) => selector({ editor }),
+      editor: Editor;
+      selector: (arg: { editor: Editor }) => Result;
+    }): Result => selector({ editor }),
   };
 });
 
@@ -50,15 +50,22 @@ function createEditor(overrides?: {
 }) {
   const calls: string[] = [];
 
+  function recordCommand(command: string) {
+    calls.push(command);
+
+    return chain;
+  }
+
   const chain = {
     focus: () => chain,
-    extendMarkRange: () => (calls.push("extendMarkRange"), chain),
-    setLink: ({ href }: { href: string }) => (
-      calls.push(`setLink:${href}`),
-      chain
-    ),
-    unsetLink: () => (calls.push("unsetLink"), chain),
-    run: () => (calls.push("run"), true),
+    extendMarkRange: () => recordCommand("extendMarkRange"),
+    setLink: ({ href }: { href: string }) => recordCommand(`setLink:${href}`),
+    unsetLink: () => recordCommand("unsetLink"),
+    run: () => {
+      calls.push("run");
+
+      return true;
+    },
   };
 
   const editor = {
@@ -127,7 +134,8 @@ describe("rich-text-editor/link-bubble-menu", () => {
 
     fireEvent.click(screen.getByLabelText("Edit link"));
     const input = screen.getByLabelText("Edit link URL");
-    expect((input as HTMLInputElement).value).toBe("example.com");
+    assert.instanceOf(input, HTMLInputElement);
+    expect(input.value).toBe("example.com");
 
     fireEvent.change(input, { target: { value: "https://new.example.com" } });
     fireEvent.click(screen.getByLabelText("Save link"));
@@ -154,7 +162,8 @@ describe("rich-text-editor/link-bubble-menu", () => {
     );
 
     fireEvent.click(screen.getByLabelText("Edit link"));
-    const input = screen.getByLabelText("Edit link URL") as HTMLInputElement;
+    const input = screen.getByLabelText("Edit link URL");
+    assert.instanceOf(input, HTMLInputElement);
     await waitFor(() => {
       expect(input.value).toBe("https://example.com");
     });

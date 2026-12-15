@@ -1,5 +1,14 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 import { POST as brandPOST } from "../../../../../packages/api/src/admin/sites/brand";
 import {
   createSitePost,
@@ -553,7 +562,9 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     );
 
     expect(response.status).toBe(label === "create" ? 201 : 200);
-    const args = rpc.mock.calls[0]![1] as Record<string, unknown>;
+    const firstCall = rpc.mock.calls[0];
+    assert.isDefined(firstCall);
+    const args = firstCall[1] as Record<string, unknown>;
     expect(args[label === "create" ? "p_name" : "p_display_name"]).toBe(value);
   });
 
@@ -621,7 +632,10 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
       if (status === 500) {
         expect(h.captureError).toHaveBeenCalledOnce();
 
-        const diagnostic = h.captureError.mock.calls[0]![1] as {
+        const firstCall1 = h.captureError.mock.calls[0];
+        assert.isDefined(firstCall1);
+
+        const diagnostic = firstCall1[1] as {
           code: string | null;
           status: number;
         };
@@ -770,7 +784,9 @@ describe("AL-2676 WP3b part 3, last round: the privacy assertions read an Error'
     const seen = serializedForLogs(logged);
     expect(seen).toContain("tenant_guard: Spanish site");
     expect(seen).toContain("Hope Givers");
-    expect(seen).toContain(planted.stack!.split("\n")[1]!.trim());
+    const entry = planted.stack!.split("\n")[1];
+    assert.isDefined(entry);
+    expect(seen).toContain(entry.trim());
     expect(() => expect(seen).not.toContain("tenant_guard:")).toThrow();
     expect(serializedForLogs({ plain: "value", count: 1 })).toBe(
       JSON.stringify({ plain: "value", count: 1 }),

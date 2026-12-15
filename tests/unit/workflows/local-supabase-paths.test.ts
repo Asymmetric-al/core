@@ -288,14 +288,23 @@ function journeyImports(entry: string): string[] {
   const seen = new Set<string>();
   const queue = [entry];
 
-  while (queue.length) {
-    const file = queue.shift()!;
+  while (true) {
+    const file = queue.shift();
+
+    if (file === undefined) {
+      break;
+    }
+
     const text = readFileSync(file, "utf-8");
 
     for (const [, specifier] of text.matchAll(
       /(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+["'](\.{1,2}\/[^"']+)["']/g,
     )) {
-      const target = resolveImport(file, specifier!);
+      if (specifier === undefined) {
+        continue;
+      }
+
+      const target = resolveImport(file, specifier);
       expect(target, `${file} imports ${specifier}`).not.toBeNull();
 
       if (!target || seen.has(target)) {

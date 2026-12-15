@@ -37,8 +37,6 @@ const mocks = vi.hoisted(() => ({
   sessionRpc: vi.fn(),
 }));
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
-
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContextModule>()),
   getAuthContext: mocks.getAuthContext,

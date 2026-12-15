@@ -10,7 +10,7 @@ import {
 import { createRef, useState } from "react";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   Accordion,
@@ -177,8 +177,9 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
     expect(editable?.textContent).toBe("Stored update");
     expect(editable?.classList.contains("sm:min-h-35")).toBe(true);
     const publish = screen.getByRole("button", { name: "Publish update" });
+    assert.isNotNull(editable);
     expect(
-      editable!.compareDocumentPosition(publish) &
+      editable.compareDocumentPosition(publish) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(changed).not.toHaveBeenCalled();

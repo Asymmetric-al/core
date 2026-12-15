@@ -5,7 +5,15 @@ import {
   signWebStudioSelection,
   WEB_STUDIO_TENANT_COOKIE,
 } from "@asym/auth/web-studio";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { createWebStudioCallerResolver } from "../../../../apps/admin/src/cms/auth/supabase-strategy";
 import {
@@ -337,9 +345,9 @@ async function expectRefusal(
     errors: { message: string }[];
   };
 
-  expect(body.errors[0]!.message, label).toBe(
-    WEB_STUDIO_REFUSAL_MESSAGES[refusal],
-  );
+  const error1 = body.errors[0];
+  assert.isDefined(error1);
+  expect(error1.message, label).toBe(WEB_STUDIO_REFUSAL_MESSAGES[refusal]);
 }
 
 describe("on: no Web Studio REST handler runs for a call the claim check refuses (invariant 8)", () => {

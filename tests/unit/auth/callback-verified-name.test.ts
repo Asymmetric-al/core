@@ -1,17 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../../../packages/api/src/auth/callback";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
   rows: [] as { tenant: string; role: string }[],
   rowReads: 0,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://callback-fixture.supabase.co",
-    key: "fixture-anon-key",
-  }),
 }));
 
 vi.mock("next/headers", () => ({
@@ -114,9 +108,16 @@ function callback(headers: Record<string, string>, next = "") {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://callback-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   fixture.cookies.clear();
   fixture.rowReads = 0;
   vi.stubGlobal("fetch", fakeAuthFetch());
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { TemplateGalleryView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/TemplateGalleryView";
 
@@ -66,8 +74,10 @@ describe("the starter gallery (D-18: WP6 part 2b replaces the page-templates col
     render(<TemplateGalleryView />);
     const cards = screen.getAllByRole("article");
     expect(cards).toHaveLength(1);
+    const card1 = cards[0];
+    assert.isDefined(card1);
     expect(
-      within(cards[0]!)
+      within(card1)
         .getByRole("link", { name: /Use template/ })
         .getAttribute("href"),
     ).toBe(

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   donorRequest,
   forwarded,
@@ -27,13 +28,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+beforeEach(() => stubSupabasePublicEnv());
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({

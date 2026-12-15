@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 afterEach(cleanup);
 
@@ -82,15 +82,23 @@ test("is one shared toggle group: a single tab stop, arrow keys, and All clearin
   ]);
   // Seven chips, one Tab stop; the arrows move between them.
   expect(chips.filter((chip) => chip.tabIndex === 0)).toEqual([chips[0]]);
-  chips[0]!.focus();
-  fireEvent.keyDown(chips[0]!, { key: "ArrowRight" });
+  const chip1 = chips[0];
+  assert.isDefined(chip1);
+  chip1.focus();
+  const chip2 = chips[0];
+  assert.isDefined(chip2);
+  fireEvent.keyDown(chip2, { key: "ArrowRight" });
   await waitFor(() => expect(document.activeElement).toBe(chips[1]));
 
   // Pressing All while it is on keeps it on and changes nothing.
-  fireEvent.click(chips[0]!);
+  const chip3 = chips[0];
+  assert.isDefined(chip3);
+  fireEvent.click(chip3);
   expect(clearDomains).not.toHaveBeenCalled();
   expect(onDomainToggle).not.toHaveBeenCalled();
-  fireEvent.click(chips[1]!);
+  const chip4 = chips[1];
+  assert.isDefined(chip4);
+  fireEvent.click(chip4);
   expect(onDomainToggle).toHaveBeenCalledExactlyOnceWith("people");
 
   view.rerender(filters(["people", "churches"]));

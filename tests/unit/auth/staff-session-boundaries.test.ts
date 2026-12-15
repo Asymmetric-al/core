@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
@@ -10,13 +11,6 @@ vi.mock("@supabase/ssr", () => ({
       getUser: async () => ({ data: { user: { id: "user" } } }),
       signOut: async () => ({ error: null }),
     },
-  }),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
   }),
 }));
 
@@ -39,7 +33,11 @@ const token = `fixture.${Buffer.from(
   JSON.stringify({ role: "authenticated" }),
 ).toString("base64url")}.signature`;
 
-beforeEach(() => bearer.mockReset());
+beforeEach(() => {
+  stubSupabasePublicEnv("http://local-db.example", "fixture");
+
+  return bearer.mockReset();
+});
 
 afterEach(() => vi.unstubAllEnvs());
 

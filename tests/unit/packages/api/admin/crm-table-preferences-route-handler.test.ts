@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { PUT } from "../../../../../packages/api/src/admin/crm/table-preferences/route";
 
 /**
@@ -207,7 +207,8 @@ describe("admin/crm/table-preferences PUT handler", () => {
     expect(response.status).toBe(200);
     expect(adminRpcCalls).toEqual([]);
     expect(rpcCalls).toHaveLength(1);
-    const call = rpcCalls[0]!;
+    const call = rpcCalls[0];
+    assert.isDefined(call);
     expect(call.name).toBe("save_crm_user_table_preference");
     expect(call.params.p_tenant_id).toBe(AUTH_TENANT_ID);
     expect(call.params.p_pinned_action_id).toBe("resend_receipt");

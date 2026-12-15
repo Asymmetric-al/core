@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
 import type { Task } from "../../../../packages/missionary/types";
 
@@ -118,9 +118,9 @@ test.each([
       path: editing ? "/api/missionary/tasks/task-1" : "/api/missionary/tasks",
       body: expect.objectContaining({ title: task.title }),
     });
-    expect(mutation.write.mock.calls[0]![0].body).not.toHaveProperty(
-      "missionary_id",
-    );
+    const firstCall = mutation.write.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0].body).not.toHaveProperty("missionary_id");
     await act(async () => {
       finish({ data: task, error: null });
     });

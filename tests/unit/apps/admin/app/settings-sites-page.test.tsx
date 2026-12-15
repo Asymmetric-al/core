@@ -7,7 +7,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import SitesPage from "../../../../../apps/admin/app/(app)/settings/sites/page-client";
 import {
@@ -17,7 +26,10 @@ import {
 
 const h = vi.hoisted(() => ({
   capabilities: ["sites.manage"],
-  fetch: vi.fn(),
+  fetch:
+    vi.fn<
+      (url: string, init?: RequestInit) => Promise<ReturnType<typeof respond>>
+    >(),
   toastSuccess: vi.fn(),
 }));
 
@@ -82,13 +94,13 @@ function settings(overrides: Partial<Settings> = {}): Settings {
 }
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
+  let settle!: (value: T) => void;
 
-  const promise = new Promise<T>((r) => {
-    resolve = r;
+  const promise = new Promise<T>((resolve) => {
+    settle = resolve;
   });
 
-  return { promise, resolve };
+  return { promise, resolve: settle };
 }
 
 const server = {
@@ -116,21 +128,26 @@ function respond(reply: Reply) {
 function posts(path?: string) {
   return h.fetch.mock.calls.filter(
     ([url, init]) =>
-      (init as RequestInit | undefined)?.method === "POST" &&
-      (path === undefined || url === path),
+      init?.method === "POST" && (path === undefined || url === path),
   );
 }
 
 function reads() {
   return h.fetch.mock.calls.filter(
     ([url, init]) =>
-      url === "/api/admin/sites" &&
-      ((init as RequestInit | undefined)?.method ?? "GET") === "GET",
+      url === "/api/admin/sites" && (init?.method ?? "GET") === "GET",
   );
 }
 
 function postBody(index = 0, path?: string) {
-  return JSON.parse(String((posts(path)[index]![1] as RequestInit).body));
+  const entry = posts(path)[index];
+  assert.isDefined(entry);
+
+  const body = entry[1]?.body;
+  const payload: unknown = JSON.parse(z.string().parse(body));
+  assert(payload instanceof Object && !Array.isArray(payload));
+
+  return payload;
 }
 
 let client: QueryClient;
@@ -215,12 +232,30 @@ async function loaded() {
   return view;
 }
 
+function nameField(view: ReturnType<typeof show>) {
+  const field = view.getByRole("textbox", { name: "Donor account name" });
+  assert.instanceOf(field, HTMLInputElement);
+
+  return field;
+}
+
+function siteButton(view: ReturnType<typeof show>, name: string) {
+  const button = view.getByRole("button", { name });
+  assert.instanceOf(button, HTMLButtonElement);
+
+  return button;
+}
+
 function rowOf(view: ReturnType<typeof show>, name: string) {
   const table = view.getByRole("table", { name: "Sites in this organization" });
 
-  return within(table)
+  const match = within(table)
     .getAllByRole("row")
-    .find((row) => row.querySelector("td")?.textContent === name)!;
+    .find((row) => row.querySelector("td")?.textContent === name);
+
+  assert.isDefined(match);
+
+  return match;
 }
 
 describe("Mission Control's Sites screen (T4)", () => {
@@ -301,15 +336,10 @@ describe("Mission Control's Sites screen (T4)", () => {
     await expect(view.findByText("No Sites yet")).resolves.toBeTruthy();
     expect(view.getByRole("button", { name: "Create Site" })).toBeTruthy();
 
-    const field = view.getByRole("textbox", {
-      name: "Donor account name",
-    }) as HTMLInputElement;
+    const field = nameField(view);
 
     expect(field.value).toBe("");
-    expect(
-      (view.getByRole("button", { name: "Save" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+    expect(siteButton(view, "Save").disabled).toBe(true);
   });
 
   it("lists every Site with its status, domain and an action named for it, none on the default", async () => {
@@ -356,9 +386,8 @@ describe("Mission Control's Sites screen (T4)", () => {
     fireEvent.click(view.getByRole("button", { name: "Create Site" }));
     const dialog = await view.findByRole("dialog", { name: "Create a Site" });
 
-    const field = within(dialog).getByLabelText(
-      "Site name",
-    ) as HTMLInputElement;
+    const field = within(dialog).getByLabelText("Site name");
+    assert.instanceOf(field, HTMLInputElement);
 
     await waitFor(() => expect(document.activeElement).toBe(field));
     fireEvent.change(field, { target: { value: "  Typed site​ " } });
@@ -385,7 +414,8 @@ describe("Mission Control's Sites screen (T4)", () => {
     expect(posts("/api/admin/sites")).toHaveLength(1);
     expect(postBody(0, "/api/admin/sites")).toEqual({ name: "Typed site" });
     expect(field.value).toBe("Typed site");
-    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    assert.instanceOf(submit, HTMLButtonElement);
+    expect(submit.disabled).toBe(true);
     await act(async () => {
       pending.resolve({
         status: 201,
@@ -420,7 +450,8 @@ describe("Mission Control's Sites screen (T4)", () => {
     fireEvent.change(field, { target: { value: "Spanish site" } });
     const pending = deferred<Reply>();
     server.posts["/api/admin/sites"] = [pending.promise];
-    const form = field.closest("form")!;
+    const form = field.closest("form");
+    assert.isNotNull(form);
     fireEvent.submit(form);
     fireEvent.submit(form);
     expect(posts("/api/admin/sites")).toHaveLength(1);
@@ -513,7 +544,8 @@ describe("Mission Control's Sites screen (T4)", () => {
     expect(
       view.getByRole("alertdialog", { name: "Deactivate Spanish site?" }),
     ).toBeTruthy();
-    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    assert.instanceOf(confirm, HTMLButtonElement);
+    expect(confirm.disabled).toBe(true);
     await act(async () => {
       pending.resolve({
         status: 200,
@@ -598,13 +630,9 @@ describe("Mission Control's Sites screen (T4)", () => {
   it("saves the donor account name once for two clicks and two Enters, enabled only when it changes", async () => {
     const view = await loaded();
 
-    const field = view.getByRole("textbox", {
-      name: "Donor account name",
-    }) as HTMLInputElement;
+    const field = nameField(view);
 
-    const save = view.getByRole("button", {
-      name: "Save",
-    }) as HTMLButtonElement;
+    const save = siteButton(view, "Save");
 
     expect(field.value).toBe("GiveHope");
     expect(save.disabled).toBe(true);
@@ -632,26 +660,19 @@ describe("Mission Control's Sites screen (T4)", () => {
       });
     });
     await waitFor(() =>
-      expect(
-        (
-          view.getByRole("textbox", {
-            name: "Donor account name",
-          }) as HTMLInputElement
-        ).value,
-      ).toBe("Hope Givers (stored)"),
+      expect(nameField(view).value).toBe("Hope Givers (stored)"),
     );
     expect(h.toastSuccess).toHaveBeenCalledWith(
       expect.stringContaining("Hope Givers (answered)"),
     );
 
-    const again = view.getByRole("textbox", {
-      name: "Donor account name",
-    }) as HTMLInputElement;
+    const again = nameField(view);
 
     fireEvent.change(again, { target: { value: "Second name" } });
     const second = deferred<Reply>();
     server.posts["/api/admin/sites/brand"] = [second.promise];
-    const form = again.closest("form")!;
+    const form = again.closest("form");
+    assert.isNotNull(form);
     fireEvent.submit(form);
     fireEvent.submit(form);
     expect(posts("/api/admin/sites/brand")).toHaveLength(2);
@@ -668,9 +689,7 @@ describe("Mission Control's Sites screen (T4)", () => {
     const field = view.getByRole("textbox", { name: "Donor account name" });
     fireEvent.change(field, { target: { value: "" } });
 
-    const save = view.getByRole("button", {
-      name: "Save",
-    }) as HTMLButtonElement;
+    const save = siteButton(view, "Save");
 
     expect(save.disabled).toBe(false);
     server.posts["/api/admin/sites/brand"] = [
@@ -696,7 +715,9 @@ describe("Mission Control's Sites screen (T4)", () => {
   it("reads under the key [admin, site-settings] through ownApiFetch only", async () => {
     await loaded();
     expect(client.getQueryData(["admin", "site-settings"])).toEqual(settings());
-    expect(h.fetch.mock.calls[0]![0]).toBe("/api/admin/sites");
+    const firstCall = h.fetch.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toBe("/api/admin/sites");
   });
 });
 
@@ -713,12 +734,6 @@ const UNAVAILABLE_TEXT =
 
 const BRAND = "/api/admin/sites/brand";
 const STATUS = "/api/admin/sites/status";
-
-function nameField(view: ReturnType<typeof show>) {
-  return view.getByRole("textbox", {
-    name: "Donor account name",
-  }) as HTMLInputElement;
-}
 
 async function refreshWithBrand(displayName: string) {
   server.reads.push({
@@ -806,7 +821,8 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
       status: 200,
       body: settings({ brand: { display_name: "Hope Givers" } }),
     });
-    const form = field.closest("form")!;
+    const form = field.closest("form");
+    assert.isNotNull(form);
     fireEvent.submit(form);
     await waitFor(() =>
       expect(h.toastSuccess).toHaveBeenCalledWith(
@@ -814,12 +830,7 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
       ),
     );
     await waitFor(() => expect(reads()).toHaveLength(2));
-    await waitFor(() =>
-      expect(
-        (view.getByRole("button", { name: "Save" }) as HTMLButtonElement)
-          .disabled,
-      ).toBe(true),
-    );
+    await waitFor(() => expect(siteButton(view, "Save").disabled).toBe(true));
     expect(nameField(view)).toBe(field);
     expect(field.value).toBe("Hope Givers");
     expect(form.contains(document.activeElement)).toBe(true);
@@ -837,7 +848,9 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     expect(posts(BRAND)).toHaveLength(1);
     await refreshWithBrand("Renamed elsewhere");
     fireEvent.change(nameField(view), { target: { value: "Third name" } });
-    fireEvent.submit(nameField(view).closest("form")!);
+    const form = nameField(view).closest("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
     fireEvent.click(view.getByRole("button", { name: "Save" }));
     expect(posts(BRAND)).toHaveLength(1);
     await act(async () => {
@@ -869,10 +882,7 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     await refreshWithBrand("Renamed elsewhere");
     expect(nameField(view)).toBe(field);
     expect(nameField(view).value).toBe("My draft");
-    expect(
-      (view.getByRole("button", { name: "Save" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false);
+    expect(siteButton(view, "Save").disabled).toBe(false);
   });
 
   it("F2: disables every Reactivate while one reactivation runs, and a click on another sends nothing", async () => {
@@ -891,9 +901,7 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     server.posts[STATUS] = [pending.promise];
     fireEvent.click(view.getByRole("button", { name: "Reactivate Old site" }));
 
-    const other = view.getByRole("button", {
-      name: "Reactivate Older site",
-    }) as HTMLButtonElement;
+    const other = siteButton(view, "Reactivate Older site");
 
     expect(other.disabled).toBe(true);
     fireEvent.click(other);
@@ -905,21 +913,9 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
       });
     });
     await waitFor(() =>
-      expect(
-        (
-          view.getByRole("button", {
-            name: "Reactivate Older site",
-          }) as HTMLButtonElement
-        ).disabled,
-      ).toBe(false),
+      expect(siteButton(view, "Reactivate Older site").disabled).toBe(false),
     );
-    expect(
-      (
-        view.getByRole("button", {
-          name: "Reactivate Old site",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(false);
+    expect(siteButton(view, "Reactivate Old site").disabled).toBe(false);
   });
 
   it("F4: moves focus to the donor account name, described by its error, when the name is refused", async () => {
@@ -941,9 +937,8 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     fireEvent.click(view.getByRole("button", { name: "Create Site" }));
     const dialog = await view.findByRole("dialog", { name: "Create a Site" });
 
-    const field = within(dialog).getByLabelText(
-      "Site name",
-    ) as HTMLInputElement;
+    const field = within(dialog).getByLabelText("Site name");
+    assert.instanceOf(field, HTMLInputElement);
 
     fireEvent.change(field, { target: { value: "a\u0001b" } });
     server.posts["/api/admin/sites"] = [INVALID_NAME_REPLY];
@@ -1075,9 +1070,7 @@ describe("Mission Control's Sites screen, the last round of pull request 2827", 
       expect(nameField(view).value).toBe("Hope Givers (saved)"),
     );
 
-    const save = view.getByRole("button", {
-      name: "Save",
-    }) as HTMLButtonElement;
+    const save = siteButton(view, "Save");
 
     await waitFor(() => expect(save.disabled).toBe(true));
 
@@ -1092,10 +1085,7 @@ describe("Mission Control's Sites screen, the last round of pull request 2827", 
         "Couldn’t refresh Sites. Showing the last loaded settings.",
       ),
     ).toBeNull();
-    expect(
-      (view.getByRole("button", { name: "Save" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+    expect(siteButton(view, "Save").disabled).toBe(true);
   });
 
   it("L1: keeps an edit typed after the committed save through the failed refresh and the next read", async () => {
@@ -1145,7 +1135,9 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
 
     const nameInput = within(dialog).getByRole("textbox", {
       name: "Site name",
-    }) as HTMLInputElement;
+    });
+
+    assert.instanceOf(nameInput, HTMLInputElement);
 
     expect(nameInput.value).toBe("GiveHope");
 
@@ -1157,7 +1149,9 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
 
     const saveBtn = within(dialog).getByRole("button", {
       name: "Save changes",
-    }) as HTMLButtonElement;
+    });
+
+    assert.instanceOf(saveBtn, HTMLButtonElement);
 
     expect(saveBtn.disabled).toBe(true);
 
@@ -1324,7 +1318,9 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
 
     const nameInput = within(dialog).getByRole("textbox", {
       name: "Site name",
-    }) as HTMLInputElement;
+    });
+
+    assert.instanceOf(nameInput, HTMLInputElement);
 
     const creditSwitch = within(dialog).getByRole("switch", {
       name: "Show Asymmetric.al credit in footer",
@@ -1393,7 +1389,9 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
 
     const nameInput = within(dialog).getByRole("textbox", {
       name: "Site name",
-    }) as HTMLInputElement;
+    });
+
+    assert.instanceOf(nameInput, HTMLInputElement);
 
     fireEvent.change(nameInput, { target: { value: "North\u202ESite" } });
 

@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { repositoryGitEnvironment } from "../../../scripts/git/environment.mjs";
 import {
@@ -321,8 +321,12 @@ function escapedColumnReads(shift: number) {
     }
 
     for (let split = 1; split < column.length; split += 1) {
-      const rest = `${E_FORMS[0]!.encode(column.charCodeAt(split) + shift)}${column.slice(split + 1)}`;
-      const unicodeRest = `${U_FORMS[0]!.encode(column.charCodeAt(split) + shift)}${column.slice(split + 1)}`;
+      const e_form = E_FORMS[0];
+      assert.isDefined(e_form);
+      const rest = `${e_form.encode(column.charCodeAt(split) + shift)}${column.slice(split + 1)}`;
+      const u_form = U_FORMS[0];
+      assert.isDefined(u_form);
+      const unicodeRest = `${u_form.encode(column.charCodeAt(split) + shift)}${column.slice(split + 1)}`;
       execute.push(
         {
           label: `${table}.${column}, E'' continued after ${split} characters, octal in the continuation`,
@@ -800,7 +804,8 @@ describe("WP5 caller check, fail closed: one lexer blanks every string form and 
   });
 
   it("does not count a call written inside a comment, and counts one inside a string literal by that literal's own text", () => {
-    const target = RETIRED_SIGNATURES[3]!;
+    const target = RETIRED_SIGNATURES[3];
+    assert.isDefined(target);
     expect(
       callArities(
         "-- PERFORM public.missionary_directory(p, p, p);\n/* public.missionary_directory(p, p, p) */",

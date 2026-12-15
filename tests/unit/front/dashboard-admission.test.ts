@@ -4,6 +4,7 @@ import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   admitFromFront,
   FRONT_ORIGIN_HEADER,
@@ -23,14 +24,6 @@ const ROW_MISS = "00000000-0000-4000-8000-000000000203";
 const state = vi.hoisted(() => ({
   userId: null as string | null,
   rows: [] as unknown[],
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -86,6 +79,7 @@ let adminKey: string;
 let missionaryKey: string;
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetFrontConfigLogForTests();
   adminKey = freshKey();
   missionaryKey = freshKey();

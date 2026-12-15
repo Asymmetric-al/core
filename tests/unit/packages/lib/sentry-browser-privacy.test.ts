@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   clearPendingInviteFragment,
@@ -200,7 +200,9 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
       "push",
     );
     expect(spy).toHaveBeenCalledOnce();
-    expect(spy.mock.calls[0]![0]).not.toContain(secret);
+    const firstCall = spy.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).not.toContain(secret);
   });
 
   it.each([

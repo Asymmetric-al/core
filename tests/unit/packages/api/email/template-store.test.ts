@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import type { Json } from "@asym/database/types";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   createEmailTemplate,
@@ -13,7 +14,7 @@ import type {
 
 type QueryResponse = {
   data?: unknown;
-  error?: { code?: string; message?: string } | null;
+  error?: { code?: string; message?: string; details?: string } | null;
 };
 
 type QueryRecord = {
@@ -30,11 +31,18 @@ class FakeQuery {
   payload?: unknown;
   selected?: string;
 
+  readonly table: string;
+  private readonly responses: QueryResponse[];
+  private readonly records: QueryRecord[];
+
   constructor(
-    readonly table: string,
-    private readonly responses: QueryResponse[],
-    private readonly records: QueryRecord[],
+    table: string,
+    responses: QueryResponse[],
+    records: QueryRecord[],
   ) {
+    this.table = table;
+    this.responses = responses;
+    this.records = records;
     this.records.push(this);
   }
 
@@ -81,13 +89,13 @@ function createFakeSupabase(
   commandResponse: QueryResponse = {},
 ) {
   const records: QueryRecord[] = [];
-  const commands: [string, Record<string, unknown>][] = [];
+  const commands: [string, Record<string, Json>][] = [];
 
   const client = {
     from(table: string) {
       return new FakeQuery(table, responses, records);
     },
-    rpc(name: string, args: Record<string, unknown>) {
+    rpc(name: string, args: Record<string, Json>) {
       commands.push([name, args]);
 
       return Promise.resolve({
@@ -184,12 +192,14 @@ describe("email template store", () => {
     expect(result).toEqual(saved);
     expect(records).toEqual([]);
     expect(commands).toHaveLength(1);
-    const [name, args] = commands[0]!;
+    const command = commands[0];
+    assert.isDefined(command);
+    const [name, args] = command;
     expect(name).toBe("create_email_template");
     expect(args).toMatchObject({
       p_tenant_id: "tenant_1",
       p_binding: null,
-      p_payload: expect.objectContaining({
+      p_payload: {
         builder: "react_email",
         builder_version: "1.3.8",
         design_json: { type: "doc", content: [] },
@@ -197,7 +207,7 @@ describe("email template store", () => {
         text_content: "Hello",
         default_subject: "May update",
         default_preheader: "A note",
-      }),
+      },
     });
     expect(args.p_payload).not.toHaveProperty("created_by");
     expect(args.p_payload).not.toHaveProperty("tenant_id");
@@ -350,7 +360,7 @@ describe("email template store", () => {
           code: "P0002",
           message: "missing",
           details: "version_not_found",
-        } as never,
+        },
       },
     );
 

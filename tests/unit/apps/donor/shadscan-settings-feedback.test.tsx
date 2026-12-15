@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
@@ -217,7 +217,9 @@ test("saves profile details once when Enter is pressed in a field", async () => 
 
   pressEnterIn(firstName);
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
-  expect(fixture.mutateAsync.mock.calls[0]![0]).toMatchObject({
+  const firstCall = fixture.mutateAsync.mock.calls[0];
+  assert.isDefined(firstCall);
+  expect(firstCall[0]).toMatchObject({
     firstName: "Entered name",
   });
 });

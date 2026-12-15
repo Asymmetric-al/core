@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
 import {
   SupportHubForbiddenError,
@@ -159,7 +159,9 @@ function seed() {
   // An admin hands the view to agent B after agent A's ownership check read
   // it, but before agent A's write lands.
   db.afterViewRead = () => {
-    db.tables.support_saved_views![0]!.owner_agent_id = "agent-b";
+    const entry = db.tables.support_saved_views![0];
+    assert.isDefined(entry);
+    entry.owner_agent_id = "agent-b";
   };
 }
 
@@ -196,7 +198,9 @@ describe("saved-view ownership is enforced by the write itself", () => {
 
     await expect(attempt).rejects.toMatchObject({ status: 403 });
     expect(db.tables.support_saved_views).toHaveLength(1);
-    expect(db.tables.support_saved_views![0]!.owner_agent_id).toBe("agent-b");
+    const entry1 = db.tables.support_saved_views![0];
+    assert.isDefined(entry1);
+    expect(entry1.owner_agent_id).toBe("agent-b");
   });
 
   it("still lets the owner edit and delete their own view", async () => {

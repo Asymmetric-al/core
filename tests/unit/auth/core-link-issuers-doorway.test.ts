@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { CSRF_COOKIE } from "../../../packages/api/src/auth/doorway-page";
 import * as doorway from "../../../packages/api/src/auth/doorway";
 import { POST as changeEmail } from "../../../packages/api/src/auth/email-change-request";
@@ -7,15 +15,32 @@ import {
   readyToInvite,
 } from "../../../packages/api/src/auth/invitation-link";
 
+import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
+import type {
+  AuthMailRequest,
+  AuthMailAnchor,
+} from "../../../packages/api/src/identity/auth-mail-store";
+import type {
+  issueInvitationLink,
+  issueAddressChange,
+} from "../../../packages/api/src/identity/protected-links";
+
 const h = vi.hoisted(() => ({
-  after: [] as (() => Promise<void> | void)[],
+  after: new Array<() => Promise<void>>(),
   sender: vi.fn(),
-  deliver: vi.fn(),
+  deliver:
+    vi.fn<
+      (
+        request: AuthMailRequest,
+        mail: AuthMail,
+        anchor: AuthMailAnchor,
+      ) => Promise<{ status: string }>
+    >(),
   refuse: vi.fn(),
   token: vi.fn(),
   admit: vi.fn(),
-  invite: vi.fn(),
-  change: vi.fn(),
+  invite: vi.fn<typeof issueInvitationLink>(),
+  change: vi.fn<typeof issueAddressChange>(),
   epoch: vi.fn(),
   take: vi.fn(),
   consent: vi.fn(),
@@ -31,14 +56,16 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<typeof import("next/server")>()),
   after: (task: () => Promise<void>) => {
     h.after.push(task);
   },
 }));
 
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<
+    typeof import("../../../packages/api/src/auth/auth-mail")
+  >()),
   readAuthSender: h.sender,
 }));
 
@@ -111,8 +138,10 @@ function request(
 }
 
 async function settle() {
-  while (h.after.length) {
-    await h.after.shift()!();
+  while (h.after.length > 0) {
+    const task = h.after.shift();
+    assert.isDefined(task);
+    await task();
   }
 }
 
@@ -125,7 +154,7 @@ describe.each([
     h.after.length = 0;
 
     for (const fn of Object.values(h)) {
-      if (typeof fn === "function" && "mockReset" in fn) {
+      if (vi.isMockFunction(fn)) {
         fn.mockReset();
       }
     }
@@ -222,13 +251,17 @@ describe.each([
         "invitation",
         "person@example.test",
       );
-      const issued = h.invite.mock.calls[0]![0] as Record<string, unknown>;
+      const firstCall = h.invite.mock.calls[0];
+      assert.isDefined(firstCall);
+      const issued = firstCall[0];
       expect(issued).toMatchObject({
         invitationSelector: "invite-selector",
         surface: "staff",
       });
       expect(issued).not.toHaveProperty("nameGeneration");
-      const mail = h.deliver.mock.calls[0]![1] as { text: string };
+      const firstCall1 = h.deliver.mock.calls[0];
+      assert.isDefined(firstCall1);
+      const mail = firstCall1[1];
       expect(mail.text).toContain(
         `https://app.asymmetric.al${paths ? "/admin" : ""}/auth/link/`,
       );
@@ -275,7 +308,9 @@ describe.each([
         "person@example.test",
       );
       expect(h.sender).toHaveBeenCalledWith(TENANT);
-      const issued = h.change.mock.calls[0]![0] as Record<string, unknown>;
+      const firstCall2 = h.change.mock.calls[0];
+      assert.isDefined(firstCall2);
+      const issued = firstCall2[0];
       expect(issued).toMatchObject({
         membershipId: ASSIGNMENT,
         surface: "staff",

@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
 import { HistoryTransactionsCard } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
@@ -64,7 +64,9 @@ afterEach(() => {
 test("writes the history column headers in sentence case like the rest of the portal", async () => {
   render(<HistoryTransactionsCard filteredTransactions={transactions} />);
   const headers = await screen.findAllByRole("columnheader");
-  const head = headers[0]!.closest("thead")!;
+  const header1 = headers[0];
+  assert.isDefined(header1);
+  const head = header1.closest("thead")!;
 
   expect(head.querySelector(".uppercase")).toBeNull();
   expect(

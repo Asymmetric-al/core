@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST } from "../../../../../packages/api/src/missionary-portal/add-partner";
 
-import type * as SessionModule from "../../../../../packages/api/src/shared/request-session-client";
 import type * as AuthModule from "../../../../../packages/auth/context";
 import type { AuthContext } from "../../../../../packages/auth/context";
 
@@ -30,13 +29,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
   },
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof SessionModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: h.session,
+}));
 
 function auth(role: "missionary" | "donor" = "missionary"): AuthContext {
   return {
@@ -65,7 +60,7 @@ function auth(role: "missionary" | "donor" = "missionary"): AuthContext {
     assignmentDenial: null,
     profileId: "00000000-0000-4000-9000-000000000001",
     isAuthenticated: true,
-  } as AuthContext;
+  };
 }
 
 const PARTNER = {
@@ -93,7 +88,7 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
   beforeEach(() => {
     vi.clearAllMocks();
     h.auth.mockResolvedValue(auth());
-    h.session.mockResolvedValue({ rpc: h.rpc });
+    h.session.mockReturnValue({ rpc: h.rpc });
   });
 
   it("calls add_partner on the caller's token with the request's tenant, the submission key and the partner (no e-mail), and answers 201 with the pair (fix round F1 rule 2; red: an e-mail is required)", async () => {
@@ -218,7 +213,7 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
       });
 
       const response = await POST(request(PARTNER));
-      const body = await response.json();
+      const body: unknown = await response.json();
 
       expect(response.status).toBe(status);
       expect(JSON.stringify(body)).not.toContain("tenant_guard");

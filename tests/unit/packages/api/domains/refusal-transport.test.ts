@@ -2,7 +2,7 @@ import { ClientRequest, IncomingMessage } from "node:http";
 import { Socket } from "node:net";
 import { PassThrough } from "node:stream";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   createDefaultProbeTransportPort,
@@ -101,7 +101,8 @@ describe("the refusal request on a website origin (AL-2671 N5 part 2 PR 1b, test
       setCookieCount: 0,
       location: null,
     });
-    const options = request.calls[0]!;
+    const options = request.calls[0];
+    assert.isDefined(options);
     expect(options.method).toBe("POST");
     expect(options.path).toBe("/api/auth/sign-in");
     expect(options.servername).toBe(HOST);

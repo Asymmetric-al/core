@@ -99,12 +99,13 @@ describe("native PDF Studio routes", () => {
       }),
     );
 
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.preview.status).toBe("success");
-    expect(body.preview.metadata.finalPdfFidelity).toBe(false);
-    expect(body.preflight.ok).toBe(true);
+    expect(body).toMatchObject({
+      preview: { status: "success", metadata: { finalPdfFidelity: false } },
+      preflight: { ok: true },
+    });
     expect(nativePreviewAnswerSchema.safeParse(body).success).toBe(true);
   });
 
@@ -119,11 +120,12 @@ describe("native PDF Studio routes", () => {
       }),
     );
 
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.render.status).toBe("error");
-    expect(body.render.errors[0].code).toBe("native_render_disabled");
+    expect(body).toMatchObject({
+      render: { status: "error", errors: [{ code: "native_render_disabled" }] },
+    });
     expect(nativeRenderAnswerSchema.safeParse(body).success).toBe(true);
     expect(JSON.stringify(body)).not.toContain("DOCRAPTOR_API_KEY");
   });
@@ -152,12 +154,15 @@ describe("native PDF Studio routes", () => {
       }),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.report.strategy).toBe("manual_rebuild_with_report");
-    expect(body.report.status).toBe("needs_manual_rebuild");
-    expect(body.report.legacyTemplate.category).toBe("donor_letter");
+    await expect(response.json()).resolves.toMatchObject({
+      success: true,
+      report: {
+        strategy: "manual_rebuild_with_report",
+        status: "needs_manual_rebuild",
+        legacyTemplate: { category: "donor_letter" },
+      },
+    });
     expect(readPdfTemplateMock).toHaveBeenCalledWith(
       sessionClient,
       "tenant_1",
@@ -186,7 +191,10 @@ describe("native PDF Studio routes", () => {
 
       expect(response.status).toBe(400);
       expect(readPdfTemplateMock).not.toHaveBeenCalled();
-      expect((await response.json()).error).toEqual(expect.any(String));
+      await expect(response.json()).resolves.toHaveProperty(
+        "error",
+        expect.any(String),
+      );
     },
   );
 });

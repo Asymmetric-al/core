@@ -2,7 +2,15 @@
 
 import { setPlatform } from "@ui-sdk/core/testing";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { MissionControlNavigationSearch } from "../../../../apps/admin/features/mission-control/components/navigation-search";
 import {
@@ -78,9 +86,12 @@ describe("Mission Control navigation search", () => {
       />,
     );
 
-    fireEvent.click(
-      view.getAllByRole("button", { name: "Open Mission Control search" })[0]!,
-    );
+    const entry = view.getAllByRole("button", {
+      name: "Open Mission Control search",
+    })[0];
+
+    assert.isDefined(entry);
+    fireEvent.click(entry);
 
     const input = await view.findByRole("combobox", {
       name: "Search Mission Control pages",
@@ -103,11 +114,12 @@ describe("Mission Control navigation search", () => {
       />,
     );
 
-    fireEvent.click(
-      restricted.getAllByRole("button", {
-        name: "Open Mission Control search",
-      })[0]!,
-    );
+    const entry1 = restricted.getAllByRole("button", {
+      name: "Open Mission Control search",
+    })[0];
+
+    assert.isDefined(entry1);
+    fireEvent.click(entry1);
     fireEvent.change(await restricted.findByRole("combobox"), {
       target: { value: "donations" },
     });
@@ -150,9 +162,12 @@ describe("Mission Control navigation search", () => {
       />,
     );
 
-    fireEvent.click(
-      view.getAllByRole("button", { name: "Open Mission Control search" })[0]!,
-    );
+    const entry2 = view.getAllByRole("button", {
+      name: "Open Mission Control search",
+    })[0];
+
+    assert.isDefined(entry2);
+    fireEvent.click(entry2);
     const close = await view.findByRole("button", { name: "Close" });
     close.focus();
     fireEvent.keyDown(close, { key: "k", ctrlKey: true });
@@ -175,7 +190,9 @@ describe("Mission Control navigation search", () => {
 
     const trigger = view.getAllByRole("button", {
       name: "Open Mission Control search",
-    })[0]!;
+    })[0];
+
+    assert.isDefined(trigger);
 
     await waitFor(() =>
       expect(trigger.getAttribute("aria-keyshortcuts")).toBe("Meta+K"),
@@ -199,7 +216,9 @@ describe("Mission Control navigation search", () => {
 
     const trigger = view.getAllByRole("button", {
       name: "Open Mission Control search",
-    })[0]!;
+    })[0];
+
+    assert.isDefined(trigger);
 
     trigger.focus();
     fireEvent.keyDown(trigger, { key: "k", ctrlKey: true });
@@ -219,7 +238,9 @@ describe("Mission Control navigation search", () => {
 
     const trigger = view.getAllByRole("button", {
       name: "Open Mission Control search",
-    })[0]!;
+    })[0];
+
+    assert.isDefined(trigger);
 
     fireEvent.click(trigger);
 
@@ -241,9 +262,12 @@ describe("Mission Control navigation search", () => {
       <MissionControlNavigationSearch role="admin" onNavigate={navigate} />,
     );
 
-    fireEvent.click(
-      view.getAllByRole("button", { name: "Open Mission Control search" })[0]!,
-    );
+    const entry3 = view.getAllByRole("button", {
+      name: "Open Mission Control search",
+    })[0];
+
+    assert.isDefined(entry3);
+    fireEvent.click(entry3);
 
     const search = await view.findByRole("combobox", {
       name: "Search Mission Control pages",

@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
 const playwrightModule = require.resolve("@playwright/test");
@@ -234,9 +234,9 @@ function expectSafeArtifacts(
   expect(bundle.tests[0].duration).toBeGreaterThan(0);
   const evidence = paths.filter((path) => path.endsWith("evidence.json"));
   expect(evidence).toHaveLength(1);
-  expect(JSON.parse(readFileSync(evidence[0]!, "utf-8"))).toEqual(
-    bundle.tests[0],
-  );
+  const evidence1 = evidence[0];
+  assert.isDefined(evidence1);
+  expect(JSON.parse(readFileSync(evidence1, "utf-8"))).toEqual(bundle.tests[0]);
 }
 
 describe("development smoke artifact output", () => {

@@ -12,7 +12,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { ContributionGridRow } from "@asym/api/admin/contributions/types";
 import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
@@ -242,7 +250,10 @@ async function copyContribution() {
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
 
-  return writeText.mock.calls[0]![0] as string;
+  const firstCall = writeText.mock.calls[0];
+  assert.isDefined(firstCall);
+
+  return firstCall[0] as string;
 }
 
 async function copySavedView() {
@@ -250,7 +261,10 @@ async function copySavedView() {
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
 
-  return writeText.mock.calls[0]![0] as string;
+  const firstCall1 = writeText.mock.calls[0];
+  assert.isDefined(firstCall1);
+
+  return firstCall1[0] as string;
 }
 
 describe("on: copied links carry no sub-role and no ID", () => {

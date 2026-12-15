@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { afterEach, describe, expect, it, test } from "vitest";
+import { afterEach, assert, describe, expect, it, test } from "vitest";
 
 import {
   loadWorkflowDocument,
@@ -177,7 +177,10 @@ test.each(installerJobs)(
       (step) => step.name === "Install dependencies",
     );
 
-    const install = steps[index]!;
+    expect(index).toBeGreaterThan(0);
+
+    const install = steps[index];
+    assert.isDefined(install);
 
     const stage = steps.find(
       (step) => step.run === "bash scripts/github/canvas-prebuild.sh stage",
@@ -189,7 +192,6 @@ test.each(installerJobs)(
       installSteps.push(steps[index + 1]!);
     }
 
-    expect(index).toBeGreaterThan(0);
     expect(stage).toBeDefined();
     expect(steps.indexOf(stage!)).toBeLessThan(index);
     expectInstallCommands(installSteps);

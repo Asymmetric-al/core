@@ -7,7 +7,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ReportsCharts } from "../../../../../../apps/admin/app/(app)/reports/reports-charts";
 
@@ -68,8 +68,11 @@ describe("Reports charts layout", () => {
     const figures = screen.getAllByRole("figure");
     expect(figures).toHaveLength(2);
 
+    const figure = figures[0];
+    assert.isDefined(figure);
+
     const summary = document.getElementById(
-      figures[0]!.getAttribute("aria-describedby")!.split(" ")[0]!,
+      figure.getAttribute("aria-describedby")!.split(" ")[0]!,
     );
 
     expect(summary?.textContent).toContain("General Fund: $48,250.00");
@@ -77,7 +80,9 @@ describe("Reports charts layout", () => {
       "Clean Water Initiative: $19,600.00",
     );
     expect(summary?.textContent).toContain("Nov 1, 2026 – Nov 11, 2026");
-    expect(figures[1]!.textContent).toContain("General Fund: 141 donors");
+    const figure1 = figures[1];
+    assert.isDefined(figure1);
+    expect(figure1.textContent).toContain("General Fund: 141 donors");
   });
 
   it("uses the shared loading and retry states without showing a chart", () => {
@@ -109,7 +114,9 @@ describe("Reports charts layout", () => {
       />,
     );
     expect(screen.queryByRole("figure")).toBeNull();
-    fireEvent.click(screen.getAllByRole("button", { name: "Try again" })[0]!);
+    const entry = screen.getAllByRole("button", { name: "Try again" })[0];
+    assert.isDefined(entry);
+    fireEvent.click(entry);
     expect(onRetry).toHaveBeenCalledOnce();
   });
 

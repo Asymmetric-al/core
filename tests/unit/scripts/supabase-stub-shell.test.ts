@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
 
 import fixtures from "../../e2e/fixtures/tenant-people.json";
 
@@ -109,9 +109,12 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
     const twoRowsToken = await signIn(fixtures.people.twoRows.userId);
     const missionaryToken = await signIn(fixtures.people.missionary.userId);
 
+    const membership = fixtures.people.demoAdmin.memberships[0];
+    assert.isDefined(membership);
+
     const ok = await callShell(adminToken, {
       "x-asym-tenant": demoTenant,
-      "x-asym-assignment": fixtures.people.demoAdmin.memberships[0]!.id,
+      "x-asym-assignment": membership.id,
     });
 
     expect(ok).toEqual({
@@ -125,9 +128,12 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
       ],
     });
 
+    const membership1 = fixtures.people.demoAdmin.memberships[0];
+    assert.isDefined(membership1);
+
     const wrongTenant = await callShell(adminToken, {
       "x-asym-tenant": secondTenant,
-      "x-asym-assignment": fixtures.people.demoAdmin.memberships[0]!.id,
+      "x-asym-assignment": membership1.id,
     });
 
     expect(wrongTenant).toEqual({ status: 200, body: [] });
@@ -141,9 +147,12 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
 
     expect(ambiguous).toEqual({ status: 200, body: [] });
 
+    const membership2 = fixtures.people.twoRows.memberships[0];
+    assert.isDefined(membership2);
+
     const disambiguated = await callShell(twoRowsToken, {
       "x-asym-tenant": demoTenant,
-      "x-asym-assignment": fixtures.people.twoRows.memberships[0]!.id,
+      "x-asym-assignment": membership2.id,
     });
 
     expect(disambiguated).toEqual({
@@ -157,9 +166,12 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
       ],
     });
 
+    const membership3 = fixtures.people.missionary.memberships[0];
+    assert.isDefined(membership3);
+
     const nonStaff = await callShell(missionaryToken, {
       "x-asym-tenant": demoTenant,
-      "x-asym-assignment": fixtures.people.missionary.memberships[0]!.id,
+      "x-asym-assignment": membership3.id,
     });
 
     expect(nonStaff).toEqual({ status: 200, body: [] });

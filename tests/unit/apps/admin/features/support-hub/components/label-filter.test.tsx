@@ -13,6 +13,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -20,25 +21,8 @@ import {
 } from "vitest";
 import { LabelFilter } from "../../../../../../../apps/admin/features/support-hub/components/toolbar/LabelFilter";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({
-    useSupportLabels: () => ({
-      data: [
-        { id: "label-a", slug: "urgent", name: "Urgent" },
-        { id: "label-b", slug: "follow-up", name: "Follow Up" },
-      ],
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/labels/LabelManagerDialog",
-  () => ({
-    LabelManagerDialog: ({ open }: { open: boolean }) =>
-      open ? <div role="dialog" aria-label="Manage labels" /> : null,
-  }),
-);
+import { supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
 function Harness() {
   const [value, onValueChange] = useState(["urgent"]);
@@ -51,12 +35,42 @@ function Harness() {
   );
 }
 
+function renderFilter() {
+  const { client, wrapper } = supportQueries();
+  client.setQueryData(keys.labels, [
+    {
+      id: "label-a",
+      slug: "urgent",
+      name: "Urgent",
+      tenantId: "tenant-1",
+      description: null,
+      tone: "rose",
+    },
+    {
+      id: "label-b",
+      slug: "follow-up",
+      name: "Follow Up",
+      tenantId: "tenant-1",
+      description: null,
+      tone: "blue",
+    },
+  ]);
+  render(<Harness />, { wrapper });
+}
+
 const scrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(
   Element.prototype,
   "scrollIntoView",
 );
 
 beforeAll(() => {
+  Object.defineProperty(Element.prototype, "scrollIntoView", {
+    configurable: true,
+    value: vi.fn(),
+  });
+});
+
+beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -65,10 +79,6 @@ beforeAll(() => {
       disconnect() {}
     },
   );
-  Object.defineProperty(Element.prototype, "scrollIntoView", {
-    configurable: true,
-    value: vi.fn(),
-  });
 });
 
 afterEach(cleanup);
@@ -89,7 +99,7 @@ afterAll(() => {
 
 describe("support label filter", () => {
   it("exposes multiple selected labels, searches display names and preserves slug callbacks", async () => {
-    render(<Harness />);
+    renderFilter();
     fireEvent.click(screen.getByRole("combobox", { name: /^Labels/ }));
     const listbox = await screen.findByRole("listbox");
     expect(listbox.getAttribute("aria-multiselectable")).toBe("true");
@@ -116,7 +126,7 @@ describe("support label filter", () => {
   });
 
   it("closes the filter before opening label management", async () => {
-    render(<Harness />);
+    renderFilter();
     fireEvent.click(screen.getByRole("combobox", { name: /^Labels/ }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Manage labels" }),
@@ -126,7 +136,7 @@ describe("support label filter", () => {
   });
 
   it("returns focus to search when clearing removes the focused button", async () => {
-    render(<Harness />);
+    renderFilter();
     fireEvent.click(screen.getByRole("combobox", { name: /^Labels/ }));
 
     const search = await screen.findByRole("combobox", {
@@ -154,7 +164,7 @@ describe("support label filter", () => {
 
 describe("support label filter trigger", () => {
   it("matches the toolbar's other controls: default size, no local overrides", () => {
-    render(<Harness />);
+    renderFilter();
     const trigger = screen.getByRole("combobox", { name: /Labels/ });
     // Same height and type size as the Status and Assignee selects beside it.
     expect(trigger.getAttribute("data-size")).toBe("default");

@@ -10,13 +10,17 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, test, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, test, vi } from "vitest";
 
 import {
   archonHomeConfig,
   controlFiles,
 } from "../../../scripts/archon-factory/installation/install-logic.mjs";
 import { StateConflict } from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
+import {
+  isRecord,
+  isText,
+} from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import { validateConfig } from "../../../scripts/archon-factory/pack/.shared/config.mjs";
 import {
   parseArgs,
@@ -69,8 +73,15 @@ function factoryRoot() {
     .join("/");
 }
 
+function ownerProfile(
+  owners: Partial<Record<string, { profile: string }>>,
+  owner: string,
+) {
+  return owners[owner]?.profile;
+}
+
 function factoryConfig(root: string) {
-  return validateConfig({
+  const config = {
     version: 1,
     root,
     repository: {
@@ -106,7 +117,11 @@ function factoryConfig(root: string) {
       sourcesFile: `${root}/control/sources.json`,
     },
     defaultEndState: "PR_READY",
-  });
+  };
+
+  assert.strictEqual(validateConfig(config), config);
+
+  return config;
 }
 
 function fakeArchon(
@@ -253,7 +268,7 @@ function harness(seed: Record<string, unknown> = {}, options = {}) {
       expectedDigest: string;
     }) => ({
       owner,
-      profile: config.owners[owner]?.profile,
+      profile: ownerProfile(config.owners, owner),
       provider: "claude",
       profileDigest: expectedDigest,
     }),
@@ -940,7 +955,12 @@ describe("issue controls", () => {
     function moved(seedPredecessor: unknown = undefined) {
       const fixture = harness({ "core/issues/12": blockedItem() });
       const { root, state } = fixture;
-      const former = state.value("core/issues/12").assignment.policyRevision;
+      const item = state.value("core/issues/12");
+      assert.isDefined(item);
+      const { assignment } = item;
+      assert(isRecord(assignment));
+      const former = assignment.policyRevision;
+      assert(isText(former));
       writeFileSync(
         `${root}/control/.archon/core-factory-release.json`,
         JSON.stringify({
@@ -976,11 +996,13 @@ describe("issue controls", () => {
       const { run, state, verifyIdentity, predecessor, config } = moved();
       verifyIdentity.mockImplementation(async ({ owner }) => ({
         owner,
-        profile: config.owners[owner]?.profile,
+        profile: ownerProfile(config.owners, owner),
         provider: "claude",
         profileDigest: hex("7"),
       }));
       const before = structuredClone(state.value("core/issues/12"));
+      assert.isDefined(before);
+      assert(isRecord(before.assignment));
       await expect(adopt(run)).resolves.toMatchObject({ ok: true });
       expect(verifyIdentity).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
@@ -1011,7 +1033,7 @@ describe("issue controls", () => {
       // The block is then retried under the adopted release and identity.
       verifyIdentity.mockImplementation(async ({ owner, expectedDigest }) => ({
         owner,
-        profile: config.owners[owner]?.profile,
+        profile: ownerProfile(config.owners, owner),
         provider: "claude",
         profileDigest: expectedDigest,
       }));

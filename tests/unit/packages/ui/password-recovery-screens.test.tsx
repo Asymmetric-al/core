@@ -9,7 +9,15 @@ import {
   within,
 } from "@testing-library/react";
 import { Activity } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { ForgotPasswordScreen } from "../../../../packages/ui/components/auth/ForgotPasswordScreen";
 import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 import { ResetPasswordScreen } from "../../../../packages/ui/components/auth/ResetPasswordScreen";
@@ -25,23 +33,28 @@ beforeEach(() => {
   passwordRoute.mockResolvedValue(Response.json({ ok: true }));
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (
-        String(input).endsWith("/api/auth/password") &&
-        init?.method === "POST"
-      ) {
-        return await passwordRoute(JSON.parse(String(init.body)));
-      }
+    vi.fn(
+      async (
+        input: string | URL,
+        init?: { method?: string; body?: string | null },
+      ) => {
+        if (
+          String(input).endsWith("/api/auth/password") &&
+          init?.method === "POST"
+        ) {
+          return await passwordRoute(JSON.parse(String(init.body)));
+        }
 
-      if (
-        String(input).endsWith("/api/auth/recovery") &&
-        init?.method === "POST"
-      ) {
-        return await recoveryRoute(JSON.parse(String(init.body)));
-      }
+        if (
+          String(input).endsWith("/api/auth/recovery") &&
+          init?.method === "POST"
+        ) {
+          return await recoveryRoute(JSON.parse(String(init.body)));
+        }
 
-      throw new Error(`Unexpected request from the screen: ${String(input)}`);
-    }),
+        throw new Error(`Unexpected request from the screen: ${String(input)}`);
+      },
+    ),
   );
 });
 
@@ -155,7 +168,9 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
 
     const form = screen
       .getByRole("button", { name: "Send reset link" })
-      .closest("form") as HTMLFormElement;
+      .closest("form");
+
+    assert.isNotNull(form);
 
     fireEvent.submit(form);
     fireEvent.submit(form);
@@ -195,10 +210,14 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
 
     const form = screen
       .getByRole("button", { name: "Send reset link" })
-      .closest("form") as HTMLFormElement;
+      .closest("form");
 
-    const label = form.querySelector("label") as HTMLLabelElement;
-    const input = form.querySelector('input[type="email"]') as HTMLInputElement;
+    assert.isNotNull(form);
+
+    const label = form.querySelector("label");
+    assert.isNotNull(label);
+    const input = form.querySelector('input[type="email"]');
+    assert.instanceOf(input, HTMLInputElement);
 
     expect(label.htmlFor).toBe(input.id);
     expect(document.querySelectorAll(`[id="${input.id}"]`)).toHaveLength(1);

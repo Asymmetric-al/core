@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
 
 import {
   buildReportSeries,
@@ -91,10 +91,11 @@ describe("support report dates use the viewer's calendar", () => {
       "2026-11-10T17:00:00.000Z",
     );
 
-    const range: SupportReportRange = {
-      from: reportRangeBoundary("from", "2026-11-01")!,
-      to: reportRangeBoundary("to", "2026-11-10")!,
-    };
+    const from = reportRangeBoundary("from", "2026-11-01");
+    const to = reportRangeBoundary("to", "2026-11-10");
+    assert.isNotNull(from);
+    assert.isNotNull(to);
+    const range: SupportReportRange = { from, to };
 
     expect(reportRangeInputValues(range)).toEqual({
       from: "2026-11-01",

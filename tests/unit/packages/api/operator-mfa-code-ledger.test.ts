@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { verifyPOST } from "../../../../packages/api/src/operator/mfa";
 
 const OPERATOR = {
@@ -202,7 +210,9 @@ describe("AL-2671 N6 PR 1 addendum 1, A6 (ruled): guessing the operator's code i
       resource_type: "operator_mfa",
       ip_address: VISITOR,
     });
-    expect(rows[0]!.created_at).toBeTypeOf("string");
+    const row1 = rows[0];
+    assert.isDefined(row1);
+    expect(row1.created_at).toBeTypeOf("string");
     expect(JSON.stringify(rows[0])).not.toContain("000000");
     expect(JSON.stringify(logged)).not.toContain("000000");
   });

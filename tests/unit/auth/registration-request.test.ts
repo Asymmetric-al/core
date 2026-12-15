@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   openWithVerifier,
   verifierDigest,
@@ -8,16 +16,36 @@ import {
   REGISTRATION_SENT,
 } from "../../../packages/api/src/auth/registration-request";
 
+import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
+import type {
+  AuthMailRequest,
+  authMailConsent,
+  AuthMailAnchor,
+} from "../../../packages/api/src/identity/auth-mail-store";
+import type { issueProtectedLink } from "../../../packages/api/src/identity/protected-links";
+
 const h = vi.hoisted(() => ({
-  after: [] as (() => Promise<void> | void)[],
+  after: new Array<() => Promise<void>>(),
   sender: vi.fn(),
-  send: vi.fn(),
+  send: vi.fn<(request: AuthMailRequest, mail: AuthMail) => Promise<boolean>>(),
   token: vi.fn(),
-  issue: vi.fn(),
+  issue: vi.fn<typeof issueProtectedLink>(),
   take: vi.fn(),
-  suppressed: vi.fn(),
-  consent: vi.fn(),
-  deliver: vi.fn(),
+  suppressed: vi.fn<(tenantId: string, email: string) => Promise<boolean>>(),
+  consent:
+    vi.fn<
+      (
+        input: Parameters<typeof authMailConsent>[0],
+      ) => Promise<{ allowed: boolean }>
+    >(),
+  deliver:
+    vi.fn<
+      (
+        request: AuthMailRequest,
+        mail: AuthMail,
+        anchor: AuthMailAnchor,
+      ) => Promise<{ status: string }>
+    >(),
   admit: vi.fn(),
   sole: vi.fn(),
   entry: vi.fn(),
@@ -27,7 +55,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<typeof import("next/server")>()),
   after: (task: () => Promise<void>) => {
     h.after.push(task);
   },
@@ -38,7 +66,9 @@ vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
 }));
 
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<
+    typeof import("../../../packages/api/src/auth/auth-mail")
+  >()),
   readAuthSender: h.sender,
 }));
 
@@ -94,8 +124,10 @@ function ask(body: unknown, headers: Record<string, string> = {}) {
 }
 
 async function settle() {
-  while (h.after.length) {
-    await h.after.shift()!();
+  while (h.after.length > 0) {
+    const task = h.after.shift();
+    assert.isDefined(task);
+    await task();
   }
 }
 
@@ -140,7 +172,7 @@ beforeEach(() => {
     }),
   );
   h.deliver.mockReset();
-  h.deliver.mockImplementation(async (request: unknown, mail: unknown) => ({
+  h.deliver.mockImplementation(async (request, mail) => ({
     status: (await h.send(request, mail)) ? "sent" : "failed",
   }));
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
@@ -227,8 +259,12 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
     }
 
     expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
-    expect(JSON.parse(answers[0]!.body)).toEqual(REGISTRATION_SENT);
-    expect(answers[0]!.status).toBe(200);
+    const answer = answers[0];
+    assert.isDefined(answer);
+    expect(JSON.parse(answer.body)).toEqual(REGISTRATION_SENT);
+    const answer1 = answers[0];
+    assert.isDefined(answer1);
+    expect(answer1.status).toBe(200);
     await settle();
     expect(h.send).toHaveBeenCalledTimes(2);
     expect(h.consent).toHaveBeenCalledWith({
@@ -260,9 +296,11 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       "new@example.test",
     );
     expect(h.sole).not.toHaveBeenCalled();
-    expect(h.admit.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.token.mock.invocationCallOrder[0]!,
-    );
+    const callOrder = h.admit.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder);
+    const callOrder1 = h.token.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder1);
+    expect(callOrder).toBeLessThan(callOrder1);
     expect(h.token).toHaveBeenCalledWith(
       "signup",
       "new@example.test",
@@ -293,7 +331,9 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
     });
     await ask({ email: "new@example.test" });
     await settle();
-    const issued = h.issue.mock.calls[0]![0];
+    const firstCall = h.issue.mock.calls[0];
+    assert.isDefined(firstCall);
+    const issued = firstCall[0];
     expect(issued).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
       anchor: { site: SITE },
@@ -303,7 +343,9 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       recipientEmail: "new@example.test",
       lifetimeSeconds: 1800,
     });
-    const [request, mail] = h.send.mock.calls[0]!;
+    const firstCall1 = h.send.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const [request, mail] = firstCall1;
     expect(request).toEqual({
       tenantId: TENANT,
       purpose: "auth_registration",

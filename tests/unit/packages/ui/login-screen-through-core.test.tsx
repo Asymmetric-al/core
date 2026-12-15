@@ -8,7 +8,15 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { startTransition } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { subscribeToClientAuthState } from "../../../../packages/auth/client-session";
 import { getQueryClient } from "../../../../packages/database/providers";
@@ -37,42 +45,55 @@ function coreRoutes(answers: {
 }) {
   const sent: Sent[] = [];
 
-  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    const method = init?.method ?? "GET";
-    sent.push({
-      url,
-      method,
-      body: init?.body ? JSON.parse(String(init.body)) : null,
-    });
+  const fetch = vi.fn(
+    async (
+      input: string | URL,
+      init?: { method?: string; body?: string | null },
+    ) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      const body = init?.body;
+      sent.push({
+        url,
+        method,
+        body:
+          body === undefined || body === null || body === ""
+            ? null
+            : JSON.parse(body),
+      });
 
-    if (url.endsWith("/api/auth/sign-in") && method === "POST") {
-      return await (answers.signIn ?? (() => Response.json({ ok: true })))();
-    }
-
-    if (url.endsWith("/api/auth/session")) {
-      return await (answers.session ?? (() => Response.json({ user: null })))();
-    }
-
-    if (url.endsWith("/api/auth/session?profile=1")) {
-      return (
-        (await answers.profile?.()) ??
-        Response.json({ user: null, profile: null })
-      );
-    }
-
-    if (url.endsWith("/api/auth/demo-account")) {
-      if (method === "POST") {
-        return Response.json({ ok: true });
+      if (url.endsWith("/api/auth/sign-in") && method === "POST") {
+        return await (answers.signIn ?? (() => Response.json({ ok: true })))();
       }
 
-      if (method === "GET") {
-        return (await answers.availability?.()) ?? Response.json({ roles: {} });
+      if (url.endsWith("/api/auth/session")) {
+        return await (
+          answers.session ?? (() => Response.json({ user: null }))
+        )();
       }
-    }
 
-    throw new Error(`Unexpected request from the sign-in screen: ${url}`);
-  });
+      if (url.endsWith("/api/auth/session?profile=1")) {
+        return (
+          (await answers.profile?.()) ??
+          Response.json({ user: null, profile: null })
+        );
+      }
+
+      if (url.endsWith("/api/auth/demo-account")) {
+        if (method === "POST") {
+          return Response.json({ ok: true });
+        }
+
+        if (method === "GET") {
+          return (
+            (await answers.availability?.()) ?? Response.json({ roles: {} })
+          );
+        }
+      }
+
+      throw new Error(`Unexpected request from the sign-in screen: ${url}`);
+    },
+  );
 
   return { fetch, sent };
 }
@@ -124,7 +145,9 @@ function signIn(view: ReturnType<typeof render>) {
     target: { value: "fixture-password" },
   });
   act(() => {
-    view.container.querySelector("form")!.requestSubmit();
+    const form = view.container.querySelector("form");
+    assert.isNotNull(form);
+    form.requestSubmit();
   });
 }
 

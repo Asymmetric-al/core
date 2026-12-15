@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { createAppHealthHandler } from "../../../../../packages/api/src/health/app";
 
 const { createClientMock } = vi.hoisted(() => ({
@@ -63,20 +64,31 @@ describe("app health handler", () => {
     const GET = createAppHealthHandler("donor");
 
     const response = await GET();
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(body.status).toBe("ok");
-    expect(body.checks.supabase).toBe("ok");
-    expect(body.observability.surface).toBe("donor");
-    expect(body.observability.release).toMatchObject({
-      commit: "commit-1",
-      ref: "production",
-      environment: "production",
-      runtime: "nodejs",
+    expect(body).toMatchObject({
+      status: "ok",
+      checks: { supabase: "ok" },
+      observability: {
+        surface: "donor",
+        release: {
+          commit: "commit-1",
+          ref: "production",
+          environment: "production",
+          runtime: "nodejs",
+        },
+      },
     });
-    expect(body.observability.supabaseLatencyMs).toBeTypeOf("number");
+
+    const { observability } = z
+      .object({
+        observability: z.object({ supabaseLatencyMs: z.number() }),
+      })
+      .parse(body);
+
+    expect(observability.supabaseLatencyMs).toBeTypeOf("number");
     expect(from).toHaveBeenCalledWith("profiles");
     expect(query.select).toHaveBeenCalledWith("id");
     expect(query.limit).toHaveBeenCalledWith(1);
@@ -130,10 +142,10 @@ describe("app health handler", () => {
     const GET = createAppHealthHandler("admin");
 
     const response = await GET();
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.observability.release.environment).toBe("core-development");
+    await expect(response.json()).resolves.toMatchObject({
+      observability: { release: { environment: "core-development" } },
+    });
     expect(createClientMock).not.toHaveBeenCalled();
   });
 
@@ -148,13 +160,18 @@ describe("app health handler", () => {
     const GET = createAppHealthHandler("admin");
 
     const response = await GET();
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(503);
-    expect(body.status).toBe("degraded");
-    expect(body.checks.supabase).toContain("error:");
-    expect(body.checks.supabase).not.toContain("postgresql://");
-    expect(body.checks.supabase).not.toContain("sk_live_123");
+    expect(body).toMatchObject({
+      status: "degraded",
+      checks: {
+        supabase:
+          "error: failed against [redacted-connection] with [redacted-token]",
+      },
+    });
+    expect(JSON.stringify(body)).not.toContain("postgresql://");
+    expect(JSON.stringify(body)).not.toContain("sk_live_123");
   });
 
   it("skips database access for CI env validation bypass", async () => {
@@ -162,11 +179,11 @@ describe("app health handler", () => {
     const GET = createAppHealthHandler("missionary");
 
     const response = await GET();
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.status).toBe("ok");
-    expect(body.observability.supabaseLatencyMs).toBeNull();
+    await expect(response.json()).resolves.toMatchObject({
+      status: "ok",
+      observability: { supabaseLatencyMs: null },
+    });
     expect(createClientMock).not.toHaveBeenCalled();
   });
 });

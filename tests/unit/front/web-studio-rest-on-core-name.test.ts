@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
@@ -50,14 +51,6 @@ vi.mock(
     REST_OPTIONS: () => payload.OPTIONS,
   }),
 );
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
 
 vi.mock("@supabase/ssr", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -167,6 +160,7 @@ async function throughProxy(
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetFrontConfigLogForTests();
   key = randomBytes(32).toString("hex").slice(0, 32);
   state.rows = [staffRow(ROW_A, TA), staffRow(ROW_B, TB)];
@@ -180,8 +174,6 @@ beforeEach(() => {
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   vi.stubEnv("FRONT_STAMP_KEY", key);
   vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", "");
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
   vi.stubEnv("PAYLOAD_SECRET", SECRET);
   vi.stubEnv("E2E_AUTH_BYPASS", undefined);
 });

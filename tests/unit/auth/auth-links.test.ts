@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "../../../packages/api/node_modules/zod/index.js";
 import * as links from "../../../packages/api/src/auth/auth-links";
 
@@ -274,7 +282,9 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     );
 
     await links.generateProviderToken("recovery", "known@example.test", null);
-    expect(calls[0]!.body).toEqual({
+    const call1 = calls[0];
+    assert.isDefined(call1);
+    expect(call1.body).toEqual({
       type: "recovery",
       email: "known@example.test",
     });
@@ -285,7 +295,9 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       refreshToken: "refresh-fixture",
       userId: USER_ID,
     });
-    expect(calls[1]!.body).toEqual({ type: "signup", token_hash: TOKEN_HASH });
+    const call2 = calls[1];
+    assert.isDefined(call2);
+    expect(call2.body).toEqual({ type: "signup", token_hash: TOKEN_HASH });
   });
 
   it("reads a provider that refuses Core's own key (401) as unavailable, never as an unknown address or a refused token (issue 2877 item 24)", async () => {
@@ -440,7 +452,8 @@ describe("AL-2671 N4 2c (rulings D2 and D3): the one address update", () => {
       links.setLoginAddress(USER_ID, "next@example.test"),
     ).resolves.toBe("changed");
     expect(calls).toHaveLength(1);
-    const call = calls[0]!;
+    const call = calls[0];
+    assert.isDefined(call);
     expect(call.method).toBe("PUT");
     expect(call.url).toBe(`${URL_BASE}/auth/v1/admin/users/${USER_ID}`);
     expect(addressBody.parse(call.body)).toEqual({

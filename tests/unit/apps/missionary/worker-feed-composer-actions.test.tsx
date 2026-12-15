@@ -9,7 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, assert, beforeAll, expect, test, vi } from "vitest";
 
 import type { PostComposerActions as PostComposerActionsComponent } from "../../../../apps/missionary/app/feed/worker-feed-page-client";
 
@@ -235,9 +235,10 @@ test("names the attached-media removal action and preserves the remaining order"
     screen.getByRole("button", { name: "Remove attached photo 1" }),
   );
 
-  const update = setSelectedMedia.mock.calls[0]![0] as (
-    items: (typeof first)[],
-  ) => (typeof first)[];
+  const firstCall = setSelectedMedia.mock.calls[0];
+  assert.isDefined(firstCall);
+
+  const update = firstCall[0] as (items: (typeof first)[]) => (typeof first)[];
 
   expect(update([first, second])).toEqual([second]);
 });

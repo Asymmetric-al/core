@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../../../packages/api/src/auth/password-recovery";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
@@ -8,13 +9,6 @@ const fixture = vi.hoisted(() => ({
     value: string;
     options?: { maxAge?: number };
   }[],
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://recovery-fixture.supabase.co",
-    key: "fixture-anon-key",
-  }),
 }));
 
 vi.mock("next/headers", () => ({
@@ -72,12 +66,19 @@ function expectPrivate(response: Response) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://recovery-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   fixture.cookies.clear();
   fixture.writes.length = 0;
   fixture.cookies.set(
     "sb-recovery-fixture-auth-token-code-verifier",
     JSON.stringify("fixture-code-verifier"),
   );
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

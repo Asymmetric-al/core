@@ -11,7 +11,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { getIcon } from "../../../../apps/admin/features/mission-control/components/icon-map";
 import { MissionControlHome } from "../../../../apps/admin/features/mission-control/components/tiles/mission-control-home";
@@ -285,8 +285,12 @@ describe("Mission Control overview", () => {
     ).toBeTruthy();
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
-    expect(alerts[0]!.textContent).toContain("Dashboard figures couldn't load");
-    expect(alerts[0]!.textContent).toContain(
+    const alert = alerts[0];
+    assert.isDefined(alert);
+    expect(alert.textContent).toContain("Dashboard figures couldn't load");
+    const alert1 = alerts[0];
+    assert.isDefined(alert1);
+    expect(alert1.textContent).toContain(
       "Net giving, gift counts, the CRM total and net giving by month",
     );
     // No row of "Couldn't load" tiles or empty chart card repeating it.

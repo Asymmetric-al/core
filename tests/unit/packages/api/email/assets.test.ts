@@ -247,10 +247,11 @@ describe("api/email/assets/upload", () => {
       ),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(415);
-    expect(body.error).toContain("Unsupported image type");
+    await expect(response.json()).resolves.toHaveProperty(
+      "error",
+      expect.stringContaining("Unsupported image type"),
+    );
     expect(uploadMock).not.toHaveBeenCalled();
   });
 
@@ -262,13 +263,12 @@ describe("api/email/assets/upload", () => {
       ),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(201);
-    expect(body.url).toBe("https://storage.example/email-assets/file.png");
-    expect(body.asset.url).toBe(
-      "https://storage.example/email-assets/file.png",
-    );
+    await expect(response.json()).resolves.toMatchObject({
+      success: true,
+      url: "https://storage.example/email-assets/file.png",
+      asset: { url: "https://storage.example/email-assets/file.png" },
+    });
     expect(storageFromMock).toHaveBeenCalledWith("email-assets");
     expect(uploadMock).toHaveBeenCalledWith(
       "email-assets/tenant_1/template_9/uuid-1234.png",
@@ -290,12 +290,10 @@ describe("api/email/assets/upload", () => {
       ),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(503);
-    expect(body.error).toBe(
-      "Cloudinary image upload is enabled but not fully configured.",
-    );
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Cloudinary image upload is enabled but not fully configured.",
+    });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(uploadMock).not.toHaveBeenCalled();
   });
@@ -342,13 +340,12 @@ describe("api/email/assets/upload", () => {
       ),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(201);
-    expect(body.url).toBe(
-      "https://res.cloudinary.com/demo/image/upload/v1/email-assets/tenant_1/template_1/uuid-1234.png",
-    );
-    expect(body.asset.provider).toBe("cloudinary");
+    await expect(response.json()).resolves.toMatchObject({
+      success: true,
+      url: "https://res.cloudinary.com/demo/image/upload/v1/email-assets/tenant_1/template_1/uuid-1234.png",
+      asset: { provider: "cloudinary" },
+    });
     expect(fetchMock).toHaveBeenCalledOnce();
 
     const [url, init] = fetchMock.mock.calls[0] ?? [];
@@ -443,9 +440,11 @@ describe("api/email/assets/upload", () => {
         ),
       );
 
-      const body = await response.json();
       expect(response.status).toBe(201);
-      expect(body.asset.contentType).toBe(expectedMime);
+      await expect(response.json()).resolves.toMatchObject({
+        success: true,
+        asset: { contentType: expectedMime },
+      });
       expect(uploadMock).toHaveBeenCalledWith(
         `email-assets/tenant_1/template_2/uuid-1234.${expectedExt}`,
         expect.any(File),

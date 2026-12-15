@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { evaluateIfCondition } from "../helpers/workflow-yaml";
 import type { WorkflowStep } from "../helpers/workflow-yaml";
@@ -163,11 +164,9 @@ describe("qa smoke preview deployment workflow", () => {
   });
 
   it("uses the shared Bun version and portable install backend", () => {
-    const packageManager = (
-      JSON.parse(readFileSync("package.json", "utf-8")) as {
-        packageManager: string;
-      }
-    ).packageManager;
+    const { packageManager } = z
+      .object({ packageManager: z.string() })
+      .parse(JSON.parse(readFileSync("package.json", "utf-8")));
 
     const bunVersion = packageManager.replace(/^bun@/, "");
     expect(workflow).toContain(`BUN_VERSION: "${bunVersion}"`);
@@ -205,7 +204,7 @@ describe("qa smoke preview deployment workflow", () => {
   });
 
   it("keeps the per-pull-request group, which cancels, for pull requests without a migration", () => {
-    const deployJobText = workflow.split("\n  preview-database:")[0]!;
+    const deployJobText = workflow.replace(/\n  preview-database:.*$/su, "");
     expect(workflow).not.toMatch(/^concurrency:/m);
     expect(deployJobText).toContain(
       `group: qa-smoke-preview-\${{ github.event.pull_request.number || inputs.pr_number }}`,
@@ -218,7 +217,8 @@ describe("qa smoke preview deployment workflow", () => {
   });
 
   it("runs a pull request that carries a migration as one never-cancelled, repository-wide job", () => {
-    const job = workflow.split("\n  preview-database:")[1]!;
+    const job = workflow.split("\n  preview-database:")[1];
+    assert.isDefined(job);
     expect(job).toContain("needs.deploy.outputs.carries_migration == 'true'");
     expect(job).toMatch(
       /concurrency:\n\s+group: preview-database\n\s+cancel-in-progress: false\n\s+queue: max/,
@@ -250,11 +250,14 @@ describe("qa smoke preview deployment workflow", () => {
   // Council round 2, A5 (record D-24) and A6a: the rebuild replaces the
   // seed's published login password, and Payload verifies the pooler.
   it("hands the preview rebuild the seeded-login password and the project's CA", () => {
-    const job = workflow.split("\n  preview-database:")[1]!;
+    const job = workflow.split("\n  preview-database:")[1];
+    assert.isDefined(job);
 
     const rebuild = job
       .split("\n      - ")
-      .find((step) => step.includes("release-database.mjs preview-rebuild"))!;
+      .find((step) => step.includes("release-database.mjs preview-rebuild"));
+
+    assert.isDefined(rebuild);
 
     expect(rebuild).toContain(
       `RELEASE_SEED_LOGIN_PASSWORD: \${{ secrets.RELEASE_SEED_LOGIN_PASSWORD }}`,
@@ -269,9 +272,11 @@ describe("qa smoke preview deployment workflow", () => {
   // repository stops on the root package.json's overrides), so the job
   // installs the wrapper's pin first.
   it("installs the wrapper's pinned Supabase CLI before the preview rebuild", () => {
-    const job = workflow
-      .split("\n  preview-database:")[1]!
-      .split(/\n  [a-z-]+:\n/)[0]!;
+    const entry = workflow.split("\n  preview-database:")[1];
+
+    assert.isDefined(entry);
+
+    const job = entry.replace(/\n {2}[a-z-]+:\n.*$/su, "");
 
     const pinned = /^const PINNED_SUPABASE_CLI_VERSION = "([0-9.]*)";$/m.exec(
       readFileSync("scripts/supabase-cli.mjs", "utf-8"),
@@ -420,37 +425,39 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
 
     expect(commentStep?.if).toBe("always()");
 
-    const expectedEnv: Record<string, string> = {
-      JOB_STATUS: `\${{ job.status }}`,
-      VERCEL_ENV_READY: `\${{ vars.${VERCEL_READY_VAR} }}`,
-      REPLAY_MIGRATIONS_OUTCOME: `\${{ steps.replay_migrations.outcome }}`,
-      REPLAY_PAYLOAD_OUTCOME: `\${{ steps.replay_payload.outcome }}`,
-      FINGERPRINT_REPLAY_OUTCOME: `\${{ steps.fingerprint_replay.outcome }}`,
-      REBUILD_OUTCOME: `\${{ steps.rebuild_database.outcome }}`,
-      GATES_OUTCOME: `\${{ steps.gates_database.outcome }}`,
-      RECORD_HEADS_OUTCOME: `\${{ steps.record_heads.outcome }}`,
-      DEPLOY_OUTCOME: `\${{ steps.deploy_database.outcome }}`,
-      SMOKE_OUTCOME: `\${{ steps.smoke_database.outcome }}`,
-      ADMIN_DEPLOYED_URL: `\${{ steps.deploy_database.outputs.admin_deployed }}`,
-      DONOR_DEPLOYED_URL: `\${{ steps.deploy_database.outputs.donor_deployed }}`,
-      MISSIONARY_DEPLOYED_URL: `\${{ steps.deploy_database.outputs.missionary_deployed }}`,
-    };
+    const expectedEnv = new Map<string, string>(
+      Object.entries({
+        JOB_STATUS: `\${{ job.status }}`,
+        VERCEL_ENV_READY: `\${{ vars.${VERCEL_READY_VAR} }}`,
+        REPLAY_MIGRATIONS_OUTCOME: `\${{ steps.replay_migrations.outcome }}`,
+        REPLAY_PAYLOAD_OUTCOME: `\${{ steps.replay_payload.outcome }}`,
+        FINGERPRINT_REPLAY_OUTCOME: `\${{ steps.fingerprint_replay.outcome }}`,
+        REBUILD_OUTCOME: `\${{ steps.rebuild_database.outcome }}`,
+        GATES_OUTCOME: `\${{ steps.gates_database.outcome }}`,
+        RECORD_HEADS_OUTCOME: `\${{ steps.record_heads.outcome }}`,
+        DEPLOY_OUTCOME: `\${{ steps.deploy_database.outcome }}`,
+        SMOKE_OUTCOME: `\${{ steps.smoke_database.outcome }}`,
+        ADMIN_DEPLOYED_URL: `\${{ steps.deploy_database.outputs.admin_deployed }}`,
+        DONOR_DEPLOYED_URL: `\${{ steps.deploy_database.outputs.donor_deployed }}`,
+        MISSIONARY_DEPLOYED_URL: `\${{ steps.deploy_database.outputs.missionary_deployed }}`,
+      }),
+    );
 
     for (const [matcher, id, envKey] of PRE_DB_SETUP_STEPS) {
       const step = previewSteps.find(
         (candidate) =>
           candidate.name === matcher ||
-          String(candidate.uses ?? "").startsWith(matcher),
+          (candidate.uses ?? "").startsWith(matcher),
       );
 
       expect(step, matcher).toBeDefined();
       expect(step?.id, matcher).toBe(id);
       expect(step?.if, matcher).toBeUndefined();
       expect(step?.["continue-on-error"], matcher).toBeUndefined();
-      expectedEnv[envKey] = `\${{ steps.${id}.outcome }}`;
+      expectedEnv.set(envKey, `\${{ steps.${id}.outcome }}`);
     }
 
-    expect(commentStep?.env).toMatchObject(expectedEnv);
+    expect(commentStep?.env).toMatchObject(Object.fromEntries(expectedEnv));
 
     const smokeStep = previewStepByName(
       "Run headless preview smoke QA on the preview database",
@@ -466,9 +473,13 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
 
   it("pins the job to release-preview and RELEASE_ENVIRONMENT=preview, never production (guard)", () => {
     expect(previewJob.environment).toBe("release-preview");
-    expect(
-      (previewJob.env as Record<string, unknown>)?.RELEASE_ENVIRONMENT,
-    ).toBe("preview");
+
+    const previewJobEnv = z
+      .object({ RELEASE_ENVIRONMENT: z.string().optional() })
+      .optional()
+      .parse(previewJob.env);
+
+    expect(previewJobEnv?.RELEASE_ENVIRONMENT).toBe("preview");
     const serialized = JSON.stringify(previewJob);
     expect(serialized).not.toContain("release-production");
     expect(serialized).not.toContain("pnmlrbgjiqzzsthsoikm");
@@ -476,11 +487,23 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
   });
 
   it("declares optional commit_sha and pr_number workflow_dispatch inputs and routes deploy and preview-database without changing the PR path", () => {
-    const on = doc.on as {
-      workflow_dispatch?: {
-        inputs?: Record<string, { required?: boolean; type?: string }>;
-      };
-    };
+    const on = z
+      .object({
+        workflow_dispatch: z
+          .object({
+            inputs: z
+              .record(
+                z.string(),
+                z.object({
+                  required: z.boolean().optional(),
+                  type: z.string().optional(),
+                }),
+              )
+              .optional(),
+          })
+          .optional(),
+      })
+      .parse(doc.on);
 
     expect(on.workflow_dispatch?.inputs?.commit_sha).toMatchObject({
       required: false,
@@ -651,7 +674,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
     );
 
     const checkoutIdx = previewSteps.findIndex((step) =>
-      String(step.uses ?? "").startsWith("actions/checkout@"),
+      (step.uses ?? "").startsWith("actions/checkout@"),
     );
 
     const verifyIdx = previewSteps.findIndex(
@@ -671,19 +694,22 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
     expect(JSON.stringify(previewSteps[targetIdx])).not.toContain("secrets.");
     expect(JSON.stringify(previewSteps[commentIdx])).not.toContain("secrets.");
 
-    const targetStep = previewSteps[targetIdx]!;
+    const targetStep = previewSteps[targetIdx];
+    assert.isDefined(targetStep);
     expect(targetStep.id).toBe("target");
     expect(targetStep.if).toBeUndefined();
     expect(targetStep["continue-on-error"]).toBeUndefined();
 
-    const checkoutStep = previewSteps[checkoutIdx]!;
+    const checkoutStep = previewSteps[checkoutIdx];
+    assert.isDefined(checkoutStep);
     expect(checkoutStep.if).toBeUndefined();
     expect(checkoutStep.with?.ref).toBe(
       `\${{ steps.target.outputs.head_sha }}`,
     );
     expect(checkoutStep.with?.["persist-credentials"]).toBe(false);
 
-    const verifyStep = previewSteps[verifyIdx]!;
+    const verifyStep = previewSteps[verifyIdx];
+    assert.isDefined(verifyStep);
     expect(verifyStep.if).toBeUndefined();
     expect(verifyStep["continue-on-error"]).toBeUndefined();
     expect(verifyStep.env).toMatchObject({
@@ -721,19 +747,19 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
 
     const checkedSteps: [string, WorkflowStep | undefined][] = [
       ["Gate PR", deployStepByName("Gate PR")],
-      ...previewSteps
-        .filter((step) => typeof step.run === "string")
-        .map((step): [string, WorkflowStep] => [
-          step.name ?? String(step.uses ?? "unnamed"),
-          step,
-        ]),
+      ...previewSteps.flatMap((step): [string, WorkflowStep][] =>
+        step.run === undefined
+          ? []
+          : [[step.name ?? step.uses ?? "unnamed", step]],
+      ),
     ];
 
     expect(checkedSteps.length).toBeGreaterThanOrEqual(5);
 
     for (const [name, step] of checkedSteps) {
       expect(step?.run, name).toBeTruthy();
-      const script = String(step!.run);
+      assert.isDefined(step?.run, name);
+      const script = step.run;
 
       for (const pattern of bash4Patterns) {
         expect(script, `${name} must not match ${pattern}`).not.toMatch(

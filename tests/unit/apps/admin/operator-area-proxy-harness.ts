@@ -3,11 +3,9 @@ import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
+
 export const state = {
-  config: {
-    url: "https://example.supabase.co" as string | null,
-    key: "anon-key" as string | null,
-  },
   clientsBuilt: 0,
   cookieReads: 0,
   getUserCalls: 0,
@@ -22,16 +20,6 @@ export const state = {
 };
 
 export let stampKey = "";
-
-export function supabaseConfigModule() {
-  return {
-    getSupabasePublicConfig: () => ({
-      url: state.config.url,
-      key: state.config.key,
-      keyType: state.config.key ? "anon" : null,
-    }),
-  };
-}
 
 export function supabaseSsrModule() {
   return {
@@ -179,10 +167,7 @@ export function expectNoAreaHeaders(response: Response) {
 
 export function installProxyHarness() {
   beforeEach(() => {
-    state.config = {
-      url: "https://example.supabase.co",
-      key: "anon-key",
-    };
+    stubSupabasePublicEnv();
     state.clientsBuilt = 0;
     state.cookieReads = 0;
     state.getUserCalls = 0;

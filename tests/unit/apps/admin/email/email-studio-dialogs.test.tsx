@@ -7,7 +7,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { EmailStudioTemplatePickerDialog } from "../../../../../apps/admin/app/(app)/email/email-studio-template-picker-dialog";
 import { EmailStudioExportDialog } from "../../../../../apps/admin/app/(app)/email/email-studio-export-dialog";
@@ -116,7 +116,9 @@ describe("Email Studio dialogs", () => {
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
     expect(Array.from(list.children)).toEqual(items);
-    const open = within(items[1]!).getByRole("button", { name: /Old receipt/ });
+    const item = items[1];
+    assert.isDefined(item);
+    const open = within(item).getByRole("button", { name: /Old receipt/ });
     fireEvent.click(open);
     expect(onSelect).toHaveBeenCalledExactlyOnceWith(templates[1]);
   });

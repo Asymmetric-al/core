@@ -116,10 +116,18 @@ describe("api/pdf-templates", () => {
       ),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.templates).toHaveLength(1);
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      templates: [
+        {
+          id: TEMPLATE_ID,
+          tenant_id: "tenant_1",
+          name: "Annual Statement",
+          status: "draft",
+        },
+      ],
+    });
     expect(listPdfTemplatesMock).toHaveBeenCalledWith(
       sessionClient,
       "tenant_1",
@@ -152,10 +160,16 @@ describe("api/pdf-templates", () => {
       }),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(201);
-    expect(body.template.id).toBe(TEMPLATE_ID);
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      template: {
+        id: TEMPLATE_ID,
+        tenant_id: "tenant_1",
+        name: "Tax Receipt",
+        status: "draft",
+      },
+    });
     expect(createPdfTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
@@ -195,10 +209,18 @@ describe("api/pdf-templates", () => {
       }),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(201);
-    expect(body.template.engine).toBe("asym_pdf_document_builder");
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      template: {
+        id: TEMPLATE_ID,
+        tenant_id: "tenant_1",
+        name: "Missionary report",
+        category: "missionary_report",
+        engine: "asym_pdf_document_builder",
+        status: "draft",
+      },
+    });
     expect(createPdfTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
@@ -218,10 +240,10 @@ describe("api/pdf-templates", () => {
       templateContext("not-a-uuid"),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(400);
-    expect(body.error).toBe("Template id must be a UUID");
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Template id must be a UUID",
+    });
     expect(readPdfTemplateMock).not.toHaveBeenCalled();
   });
 
@@ -237,10 +259,10 @@ describe("api/pdf-templates", () => {
       templateContext(),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(404);
-    expect(body.error).toBe("PDF template not found");
+    await expect(response.json()).resolves.toMatchObject({
+      error: "PDF template not found",
+    });
   });
 
   it("updates existing templates through the tenant-scoped store (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
@@ -263,10 +285,16 @@ describe("api/pdf-templates", () => {
       templateContext(),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.template.status).toBe("published");
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      template: {
+        id: TEMPLATE_ID,
+        tenant_id: "tenant_1",
+        name: "Updated receipt",
+        status: "published",
+      },
+    });
     expect(updatePdfTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",

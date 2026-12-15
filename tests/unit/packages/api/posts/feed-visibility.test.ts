@@ -84,13 +84,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: adminClient, error: null }),
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    createRequestSessionClient: async () => sessionClient,
-    requestCarriesSupabaseSession: () => true,
-  }),
-);
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => sessionClient,
+}));
 
 vi.mock("@asym/database/supabase/post-interactions", () => ({
   fetchUserPostInteractions: vi.fn(async (client: unknown) => {
@@ -106,7 +102,9 @@ vi.mock("@asym/database/supabase/post-interactions", () => ({
 }));
 
 function request(search: string) {
-  return new NextRequest(`https://donor.example.test/api/posts${search}`);
+  return new NextRequest(`https://donor.example.test/api/posts${search}`, {
+    headers: { authorization: "Bearer feed-fixture" },
+  });
 }
 
 const signedIn = (role: "donor" | "missionary" | "staff") => ({
@@ -169,9 +167,7 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
     ];
     const response = await GET(request("?status=published"));
 
-    const { posts } = (await response.json()) as {
-      posts: Record<string, unknown>[];
-    };
+    const body: unknown = await response.json();
 
     expect(s.adminCalls).toEqual([]);
     expect(s.sessionCalls).toContainEqual([
@@ -179,7 +175,7 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
       "feed_post_authors",
       { p_post_ids: ["post-1", "post-2"] },
     ]);
-    expect(posts).toEqual([
+    expect(body).toHaveProperty("posts", [
       expect.objectContaining({
         id: "post-1",
         post_author_public_name: "Cedar",
@@ -257,25 +253,26 @@ describe("AL-2680 fix round S5: the feed names its columns, and a reviewer's rea
     ];
     s.getAuthContext.mockResolvedValue(signedIn("missionary"));
 
-    const own = (await (await GET(request("?status=published"))).json()) as {
-      posts: Record<string, unknown>[];
-    };
+    const own: unknown = await (await GET(request("?status=published"))).json();
 
-    expect(own.posts[0]).toMatchObject({
-      author_user_id: "user-1",
-      review_reason: "Names a village",
-    });
-    expect(own.posts[1]).not.toHaveProperty("author_user_id");
-    expect(own.posts[1]?.review_reason).toBeNull();
+    expect(own).toHaveProperty(
+      "posts.0",
+      expect.objectContaining({
+        author_user_id: "user-1",
+        review_reason: "Names a village",
+      }),
+    );
+    expect(own).not.toHaveProperty("posts.1.author_user_id");
+    expect(own).toHaveProperty("posts.1.review_reason", null);
 
     s.getAuthContext.mockResolvedValue(signedIn("staff"));
 
-    const staff = (await (await GET(request("?status=published"))).json()) as {
-      posts: Record<string, unknown>[];
-    };
+    const staff: unknown = await (
+      await GET(request("?status=published"))
+    ).json();
 
-    expect(staff.posts[1]).not.toHaveProperty("author_user_id");
-    expect(staff.posts[1]?.review_reason).toBeNull();
+    expect(staff).not.toHaveProperty("posts.1.author_user_id");
+    expect(staff).toHaveProperty("posts.1.review_reason", null);
   });
 });
 
@@ -289,7 +286,10 @@ describe("AL-2680 fix round A1: a submitted update is created once the command r
     const response = await POST(
       new NextRequest("https://missionary.example.test/api/posts", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer feed-fixture",
+        },
         body: JSON.stringify({
           content: JSON.stringify({
             type: "doc",
@@ -302,12 +302,12 @@ describe("AL-2680 fix round A1: a submitted update is created once the command r
     );
 
     expect(response.status).toBe(201);
-    expect(
-      ((await response.json()) as { post: Record<string, unknown> }).post,
-    ).toMatchObject({
-      id: "post-new",
-      author: null,
-      post_author_public_name: null,
+    await expect(response.json()).resolves.toMatchObject({
+      post: {
+        id: "post-new",
+        author: null,
+        post_author_public_name: null,
+      },
     });
     expect(log).toHaveBeenCalledWith(expect.any(String), expect.anything());
     log.mockRestore();
@@ -331,7 +331,9 @@ describe("AL-2678 r2a (F5): no proxy or browser keeps the feed, so a restriction
     ];
     const full = await GET(request("?status=published"));
     expect(full.status).toBe(200);
-    expect(((await full.json()) as { posts: unknown[] }).posts).toHaveLength(1);
+    await expect(full.json()).resolves.toMatchObject({
+      posts: [expect.any(Object)],
+    });
     expect(full.headers.get("cache-control")).toBe("private, no-store");
   });
 });
@@ -346,7 +348,10 @@ test("stores only supported legacy formatting and applies the same policy to row
   const response = await POST(
     new NextRequest("https://missionary.example.test/api/posts", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer feed-fixture",
+      },
       body: JSON.stringify({ content }),
     }),
   );
@@ -360,7 +365,7 @@ test("stores only supported legacy formatting and applies the same policy to row
 
   s.sessionRows = [{ id: "post-1", content }];
   const feed = await GET(request("?status=published"));
-  expect((await feed.json()).posts).toEqual([
+  await expect(feed.json()).resolves.toHaveProperty("posts", [
     expect.objectContaining({ content: expected }),
   ]);
 });

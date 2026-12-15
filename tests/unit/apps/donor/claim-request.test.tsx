@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { ownApiFetch } from "@asym/database/own-api";
 import {
   act,
   cleanup,
@@ -11,13 +10,15 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { ClaimRequest } from "../../../../apps/donor/app/auth/claim/claim-request";
 
-vi.mock("@asym/database/own-api", () => ({ ownApiFetch: vi.fn() }));
-
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 test("announces a pending claim, blocks a second press and announces receipt", async () => {
   const request = Promise.withResolvers<Response>();
-  vi.mocked(ownApiFetch).mockReturnValueOnce(request.promise);
+  const send = vi.fn<typeof fetch>().mockReturnValue(request.promise);
+  vi.stubGlobal("fetch", send);
   render(<ClaimRequest />);
   const button = screen.getByRole("button", { name: "Email me a link" });
 
@@ -27,7 +28,18 @@ test("announces a pending claim, blocks a second press and announces receipt", a
   expect(status.textContent).toContain("Sending your request");
   expect(button).toHaveProperty("disabled", true);
   fireEvent.click(button);
-  expect(ownApiFetch).toHaveBeenCalledOnce();
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    "/api/account/claim",
+    expect.objectContaining({
+      method: "POST",
+      body: "{}",
+      credentials: "same-origin",
+      cache: "no-store",
+    }),
+  );
+  expect(
+    new Headers(send.mock.calls[0]?.[1]?.headers).get("content-type"),
+  ).toBe("application/json");
 
   await act(async () => request.resolve(new Response(null, { status: 200 })));
   expect(status.textContent).toContain("Request received.");

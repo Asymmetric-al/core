@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   ROUTES,
@@ -16,18 +16,20 @@ import {
   validWorkItem,
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
+import type {
+  ClaimPlan,
+  ControlPlan,
+  Lease,
+  SettlementPlan,
+  WorkItem,
+  WorkItemWrite,
+} from "./archon-workitem-fixtures";
+
 // The work item is pure: every plan is computed from an observed Archon state
 // document `{ name, revision, value, lease }`. These helpers stand in for the
 // Archon store by turning a plan's value back into the next observation.
 
-type Lease = { runId: string; live: boolean } | null;
-
-type Doc = {
-  name: string;
-  revision: unknown;
-  value: Record<string, unknown> | null | undefined;
-  lease: Lease;
-};
+type Doc = ReturnType<typeof observed<WorkItem>>;
 
 type Args = Record<string, unknown>;
 
@@ -36,7 +38,7 @@ const LATER = "2026-11-11T10:00:00.000Z";
 const ASSIGNMENT = "a42-0123456789ab";
 const POLICY = "c".repeat(64);
 
-function assign(overrides: Args = {}) {
+function assign(overrides: Args = {}): WorkItem {
   return createAssignment({
     issue: 42,
     assignmentId: ASSIGNMENT,
@@ -53,15 +55,15 @@ function assign(overrides: Args = {}) {
   });
 }
 
-function observed(
-  value: Record<string, unknown> | null | undefined,
+function observed<Value>(
+  value: Value,
   revision: unknown = 1,
   lease: Lease = null,
-): Doc {
+) {
   return { name: "core/issues/42", revision, value, lease };
 }
 
-const claimArgs = (runId: string, extra: Args = {}) => ({
+const claimArgs = (runId: string | undefined, extra: Args = {}) => ({
   runId,
   assignmentId: ASSIGNMENT,
   policyRevision: POLICY,
@@ -72,7 +74,7 @@ const claimArgs = (runId: string, extra: Args = {}) => ({
 // Claims a waiting/pending item for runId; returns the document as Archon
 // reports it after the write: the run holds a live lease.
 function claimed(document: Doc = observed(assign()), runId = "run-1"): Doc {
-  const plan = planClaim(document, claimArgs(runId));
+  const plan: ClaimPlan = planClaim(document, claimArgs(runId));
 
   return observed(plan.value, (document.revision as number) + 1, {
     runId,
@@ -82,7 +84,11 @@ function claimed(document: Doc = observed(assign()), runId = "run-1"): Doc {
 
 // Finishes the round runId holds; the lease is released (no longer live).
 function finished(document: Doc, runId: string, args: Args): Doc {
-  const plan = planFinish(document, { runId, now: LATER, ...args });
+  const plan: SettlementPlan = planFinish(document, {
+    runId,
+    now: LATER,
+    ...args,
+  });
 
   return observed(plan.value, (document.revision as number) + 1, {
     runId,
@@ -95,7 +101,11 @@ function cycle(document: Doc, runId: string, finish: Args): Doc {
   return finished(claimed(document, runId), runId, finish);
 }
 
-function control(document: Doc, action: string, requestId: string) {
+function control(
+  document: Doc,
+  action: string,
+  requestId: string,
+): ControlPlan {
   return planControl(document, {
     action,
     requestId,
@@ -305,9 +315,9 @@ describe("observing the work item document", () => {
   });
 
   it("refuses an observation that is not a document", () => {
-    expect(
-      codeOf(() => planClaim(null as unknown as Doc, claimArgs("run-1"))),
-    ).toBe("invalid-observation");
+    expect(codeOf(() => planClaim(null, claimArgs("run-1")))).toBe(
+      "invalid-observation",
+    );
   });
 
   it.each([null, undefined])(
@@ -330,7 +340,11 @@ describe("observing the work item document", () => {
 
 describe("planClaim", () => {
   it("takes the lease for a fresh round: round 1, active, run recorded on the item's route", () => {
-    const plan = planClaim(observed(assign(), 4), claimArgs("run-1"));
+    const plan: ClaimPlan = planClaim(
+      observed(assign(), 4),
+      claimArgs("run-1"),
+    );
+
     expect({
       name: plan.name,
       ifRevision: plan.ifRevision,
@@ -380,7 +394,7 @@ describe("planClaim", () => {
       route: "repair",
     });
 
-    const plan = planClaim(waiting, claimArgs("run-2"));
+    const plan: ClaimPlan = planClaim(waiting, claimArgs("run-2"));
     expect({ round: plan.value.round, run: plan.value.run }).toEqual({
       round: 2,
       run: { id: "run-2", startedAt: LATER, route: "repair", head: null },
@@ -445,7 +459,7 @@ describe("planClaim", () => {
     "refuses the run id %j",
     (runId) => {
       expect(
-        codeOf(() => planClaim(observed(assign()), claimArgs(runId as string))),
+        codeOf(() => planClaim(observed(assign()), claimArgs(runId))),
       ).toBe("invalid-run");
     },
   );
@@ -453,7 +467,7 @@ describe("planClaim", () => {
   it("lets the same run resume with its own lease, keeping round and run", () => {
     const active = claimed(observed(assign()), "run-1");
 
-    const plan = planClaim(
+    const plan: ClaimPlan = planClaim(
       active,
       claimArgs("run-1", { now: "2026-11-11T12:00:00.000Z" }),
     );
@@ -478,7 +492,7 @@ describe("planClaim", () => {
   it("lets a failed run resume after its own lease lapsed, keeping its round", () => {
     const active = claimed(observed(assign()), "run-1");
     const lapsed = { ...active, lease: { runId: "run-1", live: false } };
-    const plan = planClaim(lapsed, claimArgs("run-1"));
+    const plan: ClaimPlan = planClaim(lapsed, claimArgs("run-1"));
     expect({
       resuming: plan.resuming,
       lease: plan.lease,
@@ -536,7 +550,7 @@ describe("planCheckpoint", () => {
   it("lets the lease owner write allowed fields without touching the lease", () => {
     const active = claimed(observed(assign()), "run-1");
 
-    const plan = planCheckpoint(active, {
+    const plan: WorkItemWrite = planCheckpoint(active, {
       runId: "run-1",
       fields: { branch: "factory/42-work", base: "f".repeat(40) },
       now: "2026-11-11T10:05:00.000Z",
@@ -566,7 +580,7 @@ describe("planCheckpoint", () => {
   it("replaces a field's whole value rather than deep-merging it", () => {
     let document = claimed(observed(assign()), "run-1");
 
-    const first = planCheckpoint(document, {
+    const first: WorkItemWrite = planCheckpoint(document, {
       runId: "run-1",
       fields: { pr: { number: 7, url: "https://example.test/pull/7" } },
       now: LATER,
@@ -574,7 +588,7 @@ describe("planCheckpoint", () => {
 
     document = observed(first.value, 3, document.lease);
 
-    const second = planCheckpoint(document, {
+    const second: WorkItemWrite = planCheckpoint(document, {
       runId: "run-1",
       fields: { pr: { number: 7, head: "e".repeat(40) } },
       now: LATER,
@@ -586,7 +600,7 @@ describe("planCheckpoint", () => {
   it("treats a checkpoint without fields as a touch of updatedAt only", () => {
     const active = claimed(observed(assign()), "run-1");
 
-    const plan = planCheckpoint(active, {
+    const plan: WorkItemWrite = planCheckpoint(active, {
       runId: "run-1",
       now: "2026-11-11T10:05:00.000Z",
     });
@@ -600,7 +614,7 @@ describe("planCheckpoint", () => {
   it("clears fields set to null", () => {
     let document = claimed(observed(assign()), "run-1");
 
-    const first = planCheckpoint(document, {
+    const first: WorkItemWrite = planCheckpoint(document, {
       runId: "run-1",
       fields: { reviews: { micaiah: "pass" } },
       now: LATER,
@@ -608,7 +622,7 @@ describe("planCheckpoint", () => {
 
     document = observed(first.value, 3, document.lease);
 
-    const second = planCheckpoint(document, {
+    const second: WorkItemWrite = planCheckpoint(document, {
       runId: "run-1",
       fields: { reviews: null },
       now: LATER,
@@ -693,7 +707,12 @@ describe("planFinish", () => {
 
   it("releases the lease and clears the run", () => {
     const active = claimed(observed(assign()), "run-1");
-    const plan = planFinish(active, finishArgs({ outcome: "PR_READY" }));
+
+    const plan: SettlementPlan = planFinish(
+      active,
+      finishArgs({ outcome: "PR_READY" }),
+    );
+
     expect({
       name: plan.name,
       ifRevision: plan.ifRevision,
@@ -710,7 +729,7 @@ describe("planFinish", () => {
   it("continues on the requested route as a waiting item", () => {
     const active = claimed(observed(assign()), "run-1");
 
-    const plan = planFinish(
+    const plan: SettlementPlan = planFinish(
       active,
       finishArgs({ outcome: "continue", route: "repair" }),
     );
@@ -759,7 +778,12 @@ describe("planFinish", () => {
 
   it("records MERGED when the assignment authorizes merging", () => {
     const active = claimed(observed(assign({ endState: "MERGED" })), "run-1");
-    const plan = planFinish(active, finishArgs({ outcome: "MERGED" }));
+
+    const plan: SettlementPlan = planFinish(
+      active,
+      finishArgs({ outcome: "MERGED" }),
+    );
+
     expect({
       outcome: plan.outcome,
       status: plan.value.status,
@@ -769,7 +793,12 @@ describe("planFinish", () => {
 
   it("records PR_READY with no next route", () => {
     const active = claimed(observed(assign()), "run-1");
-    const plan = planFinish(active, finishArgs({ outcome: "PR_READY" }));
+
+    const plan: SettlementPlan = planFinish(
+      active,
+      finishArgs({ outcome: "PR_READY" }),
+    );
+
     expect({ status: plan.value.status, route: plan.value.route }).toEqual({
       status: "PR_READY",
       route: null,
@@ -785,7 +814,11 @@ describe("planFinish", () => {
       "run-1",
     );
 
-    const plan = planFinish(repairing, finishArgs({ outcome: "held" }));
+    const plan: SettlementPlan = planFinish(
+      repairing,
+      finishArgs({ outcome: "held" }),
+    );
+
     expect({
       outcome: plan.outcome,
       status: plan.value.status,
@@ -796,7 +829,12 @@ describe("planFinish", () => {
   // wiring-bugs#9: a stopped item keeps the route reopen resumes.
   it("records a stopped round as stopped, keeping the route it ran for reopen", () => {
     const active = claimed(observed(assign()), "run-1");
-    const plan = planFinish(active, finishArgs({ outcome: "stopped" }));
+
+    const plan: SettlementPlan = planFinish(
+      active,
+      finishArgs({ outcome: "stopped" }),
+    );
+
     expect({ status: plan.value.status, route: plan.value.route }).toEqual({
       status: "stopped",
       route: "initial",
@@ -806,7 +844,7 @@ describe("planFinish", () => {
   it("records the blocker of a BLOCKED round with clipped text and the finish time", () => {
     const active = claimed(observed(assign()), "run-1");
 
-    const plan = planFinish(
+    const plan: SettlementPlan = planFinish(
       active,
       finishArgs({
         outcome: "BLOCKED",
@@ -829,7 +867,12 @@ describe("planFinish", () => {
 
   it("records a generic blocker when a BLOCKED round names none", () => {
     const active = claimed(observed(assign()), "run-1");
-    const plan = planFinish(active, finishArgs({ outcome: "BLOCKED" }));
+
+    const plan: SettlementPlan = planFinish(
+      active,
+      finishArgs({ outcome: "BLOCKED" }),
+    );
+
     expect(plan.value.blocker).toEqual({
       code: "blocked",
       detail: null,
@@ -842,7 +885,7 @@ describe("planFinish", () => {
   it("drops the blocker argument unless the round is BLOCKED", () => {
     const active = claimed(observed(assign()), "run-1");
 
-    const plan = planFinish(
+    const plan: SettlementPlan = planFinish(
       active,
       finishArgs({ outcome: "PR_READY", blocker: { code: "ignored" } }),
     );
@@ -853,7 +896,7 @@ describe("planFinish", () => {
   it("appends one history entry describing the round", () => {
     const active = claimed(observed(assign()), "run-1");
 
-    const plan = planFinish(
+    const plan: SettlementPlan = planFinish(
       active,
       finishArgs({
         outcome: "continue",
@@ -886,11 +929,9 @@ describe("planFinish", () => {
       });
     }
 
-    expect(
-      (document.value!.history as { round: number }[]).map(
-        (entry) => entry.round,
-      ),
-    ).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(document.value.history.map((entry) => entry.round)).toEqual([
+      2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+    ]);
   });
 
   it("keeps continuing while a no-progress fingerprint has repeated only twice", () => {
@@ -902,7 +943,13 @@ describe("planFinish", () => {
 
     const once = cycle(observed(assign()), "run-1", repeat);
     const active = claimed(once, "run-2");
-    const plan = planFinish(active, { ...repeat, runId: "run-2", now: LATER });
+
+    const plan: SettlementPlan = planFinish(active, {
+      ...repeat,
+      runId: "run-2",
+      now: LATER,
+    });
+
     expect({
       outcome: plan.outcome,
       status: plan.value.status,
@@ -928,13 +975,19 @@ describe("planFinish", () => {
     );
 
     const active = claimed(twice, "run-3");
-    const plan = planFinish(active, { ...repeat, runId: "run-3", now: LATER });
+
+    const plan: SettlementPlan = planFinish(active, {
+      ...repeat,
+      runId: "run-3",
+      now: LATER,
+    });
+
     expect({
       outcome: plan.outcome,
       status: plan.value.status,
       route: plan.value.route,
       blocker: plan.value.blocker,
-      lastHistory: (plan.value.history as unknown[]).at(-1),
+      lastHistory: plan.value.history.at(-1),
     }).toEqual({
       outcome: "BLOCKED",
       status: "BLOCKED",
@@ -974,7 +1027,7 @@ describe("planFinish", () => {
 
     const active = claimed(twice, "run-3");
 
-    const plan = planFinish(active, {
+    const plan: SettlementPlan = planFinish(active, {
       runId: "run-3",
       now: LATER,
       outcome: "BLOCKED",
@@ -1016,8 +1069,8 @@ describe("planFinish", () => {
     }
 
     expect({
-      status: document.value!.status,
-      repeats: document.value!.repeats,
+      status: document.value.status,
+      repeats: document.value.repeats,
     }).toEqual({
       status: "waiting",
       repeats: { "fp-b": 1 },
@@ -1035,8 +1088,8 @@ describe("planFinish", () => {
     }
 
     expect({
-      status: document.value!.status,
-      repeats: document.value!.repeats,
+      status: document.value.status,
+      repeats: document.value.repeats,
     }).toEqual({
       status: "waiting",
       repeats: {},
@@ -1057,13 +1110,13 @@ describe("planFinish", () => {
       outcome: "continue",
       route: "feedback",
     });
-    expect(document.value!.feedbackRounds).toBe(2);
+    expect(document.value.feedbackRounds).toBe(2);
   });
 
   it("writes allowed fields with the finish", () => {
     const active = claimed(observed(assign()), "run-1");
 
-    const plan = planFinish(
+    const plan: SettlementPlan = planFinish(
       active,
       finishArgs({ outcome: "PR_READY", fields: { pr: { number: 7 } } }),
     );
@@ -1089,7 +1142,7 @@ describe("planFinish", () => {
       "run-1",
     );
 
-    const plan = planFinish(
+    const plan: SettlementPlan = planFinish(
       active,
       finishArgs({
         outcome: "continue",
@@ -1107,7 +1160,7 @@ describe("planFinish", () => {
       "run-1",
     );
 
-    const plan = planFinish(
+    const plan: SettlementPlan = planFinish(
       active,
       finishArgs({ outcome: "continue", route: "repair" }),
     );
@@ -1134,7 +1187,7 @@ describe("planControl", () => {
   );
 
   it("clips the control reason to 600 and the requester to 80 characters", () => {
-    const plan = planControl(observed(assign()), {
+    const plan: ControlPlan = planControl(observed(assign()), {
       action: "hold",
       requestId: "req-hold-0001",
       reason: "r".repeat(700),
@@ -1142,9 +1195,11 @@ describe("planControl", () => {
       now: LATER,
     });
 
+    const [request] = plan.value.requests;
+    assert.isDefined(request);
     expect({
       controlReason: plan.value.controlReason,
-      by: (plan.value.requests as { by: string }[])[0].by,
+      by: request.by,
     }).toEqual({ controlReason: "r".repeat(600), by: "b".repeat(80) });
   });
 
@@ -1207,9 +1262,7 @@ describe("planControl", () => {
       );
     }
 
-    const ids = (document.value!.requests as { id: string }[]).map(
-      (request) => request.id,
-    );
+    const ids = document.value.requests.map((request) => request.id);
 
     expect({ length: ids.length, first: ids[0], last: ids.at(-1) }).toEqual({
       length: 20,
@@ -1298,7 +1351,7 @@ describe("planControl", () => {
   it("lets a reopened, previously stopped item be claimed again", () => {
     const stopped = controlled(observed(assign()), "stop", "req-stop-0001");
     const reopened = controlled(stopped, "reopen", "req-reopen-0001");
-    const plan = planClaim(reopened, claimArgs("run-1"));
+    const plan: ClaimPlan = planClaim(reopened, claimArgs("run-1"));
     expect({ status: plan.value.status, round: plan.value.round }).toEqual({
       status: "active",
       round: 1,
@@ -1458,6 +1511,18 @@ describe("factoryDefaults", () => {
 });
 
 describe("planFactoryControl", () => {
+  type FactoryPlan = {
+    value: {
+      v: number;
+      mode: string;
+      intake: string;
+      mergeHold: boolean;
+      reason: string | null;
+      updatedBy: string | null;
+      requests: { id: string; by?: string | null }[];
+    };
+  };
+
   const factoryDoc = (value: Record<string, unknown> | null, revision = 1) => ({
     name: "core/factory",
     revision,
@@ -1473,7 +1538,7 @@ describe("planFactoryControl", () => {
     document: ReturnType<typeof factoryDoc>,
     action: string,
     requestId = "req-f-0001",
-  ) =>
+  ): FactoryPlan =>
     planFactoryControl(document, {
       action,
       requestId,
@@ -1623,7 +1688,7 @@ describe("planFactoryControl", () => {
   });
 
   it("clips the reason to 600 and the operator to 80 characters", () => {
-    const plan = planFactoryControl(factoryDoc(factory()), {
+    const plan: FactoryPlan = planFactoryControl(factoryDoc(factory()), {
       action: "drain",
       requestId: "req-f-0001",
       reason: "r".repeat(700),
@@ -1631,10 +1696,12 @@ describe("planFactoryControl", () => {
       now: LATER,
     });
 
+    const [request] = plan.value.requests;
+    assert.isDefined(request);
     expect({
       reason: plan.value.reason,
       updatedBy: plan.value.updatedBy,
-      requestBy: (plan.value.requests as { by: string }[])[0].by,
+      requestBy: request.by,
     }).toEqual({
       reason: "r".repeat(600),
       updatedBy: "b".repeat(80),
@@ -1654,9 +1721,7 @@ describe("planFactoryControl", () => {
       "req-new-0001",
     );
 
-    const ids = (plan.value.requests as { id: string }[]).map(
-      (request) => request.id,
-    );
+    const ids = plan.value.requests.map((request) => request.id);
 
     expect({ length: ids.length, first: ids[0], last: ids.at(-1) }).toEqual({
       length: 20,

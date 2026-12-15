@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   donorRequest,
   hostRow,
@@ -31,13 +32,7 @@ const state = vi.hoisted(() => ({
   mediaAdmissions: [] as string[],
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+beforeEach(() => stubSupabasePublicEnv());
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({

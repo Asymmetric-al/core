@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { POST } from "../../../packages/api/src/auth/doorway";
 import { ADDRESS_CHANGE_CREDENTIAL } from "../../../packages/api/src/auth/email-change-request";
 import {
@@ -8,25 +16,32 @@ import {
   sealWithVerifier,
 } from "../../../packages/api/src/auth/link-seal";
 
+import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
+import type { AuthMailRequest } from "../../../packages/api/src/identity/auth-mail-store";
+import type { pressProtectedLink } from "../../../packages/api/src/identity/protected-links";
+
 const h = vi.hoisted(() => ({
-  after: [] as (() => Promise<void> | void)[],
+  after: new Array<() => Promise<void>>(),
   person: null as { id: string; email: string } | null,
   sessionDown: false,
-  press: vi.fn(),
+  press: vi.fn<typeof pressProtectedLink>(),
   read: vi.fn(),
   record: vi.fn(),
   finish: vi.fn(),
   advance: vi.fn(),
   setAddress: vi.fn(),
   sender: vi.fn(),
-  send: vi.fn(),
-  suppressed: vi.fn(),
-  deliver: vi.fn(),
+  send: vi.fn<(request: AuthMailRequest, mail: AuthMail) => Promise<boolean>>(),
+  suppressed: vi.fn<(tenantId: string, email: string) => Promise<boolean>>(),
+  deliver:
+    vi.fn<
+      (request: AuthMailRequest, mail: AuthMail) => Promise<{ status: string }>
+    >(),
   origin: vi.fn(),
 }));
 
 vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<typeof import("next/server")>()),
   after: (task: () => Promise<void>) => {
     h.after.push(task);
   },
@@ -71,7 +86,9 @@ vi.mock("../../../packages/api/src/auth/auth-links", () => ({
 }));
 
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<
+    typeof import("../../../packages/api/src/auth/auth-mail")
+  >()),
   readAuthSender: h.sender,
 }));
 
@@ -222,14 +239,10 @@ beforeEach(() => {
   h.send.mockResolvedValue(true);
   h.suppressed.mockResolvedValue(false);
   h.deliver.mockReset();
-  h.deliver.mockImplementation(
-    async (
-      request: { tenantId: string; recipient: { email: string } },
-      mail: unknown,
-    ) =>
-      (await h.suppressed(request.tenantId, request.recipient.email))
-        ? { status: "suppressed" }
-        : { status: (await h.send(request, mail)) ? "sent" : "failed" },
+  h.deliver.mockImplementation(async (request, mail) =>
+    (await h.suppressed(request.tenantId, request.recipient.email))
+      ? { status: "suppressed" }
+      : { status: (await h.send(request, mail)) ? "sent" : "failed" },
   );
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -241,7 +254,7 @@ afterEach(() => {
 
 describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while signed out", () => {
   it.each([
-    ["signed out", () => (h.person = null)],
+    ["signed out", (): null => (h.person = null)],
     [
       "signed in as another login",
       () => (h.person = { id: OTHER, email: "other@example.test" }),
@@ -263,7 +276,9 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
       expect(html).toContain("Sign in to continue");
       expect(html).toContain('href="/admin/login"');
       expect(h.press).toHaveBeenCalledOnce();
-      expect(h.press.mock.calls[0]![0].landingSealed).toBeNull();
+      const firstCall = h.press.mock.calls[0];
+      assert.isDefined(firstCall);
+      expect(firstCall[0].landingSealed).toBeNull();
       expect(landingCookie(response)).toBeUndefined();
     },
   );
@@ -282,18 +297,20 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
     expect(html).toContain("Confirm your new sign-in e-mail");
     expect(html).toContain('name="step" value="confirm"');
     expect(h.press).toHaveBeenCalledTimes(2);
-    expect(h.press.mock.calls[1]![0].landingSealed).not.toBeNull();
+    const secondCall = h.press.mock.calls[1];
+    assert.isDefined(secondCall);
+    expect(secondCall[0].landingSealed).not.toBeNull();
     expect(landingCookie(response)).toMatch(/^asym_landing=[A-Za-z0-9_-]{43};/);
   });
 
   it.each([
-    ["signed out", () => (h.person = null), 401],
+    ["signed out", (): null => (h.person = null), 401],
     [
       "signed in as another login",
       () => (h.person = { id: OTHER, email: "other@example.test" }),
       401,
     ],
-    ["signed in as the link's login", () => undefined, 200],
+    ["signed in as the link's login", (): undefined => undefined, 200],
   ] as const)(
     "admits a press that resumes an earlier one again before it shows Confirm: %s (R6)",
     async (_who, setup, status) => {
@@ -380,14 +397,18 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       REQUEST,
       true,
     );
-    expect(h.setAddress.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.finish.mock.invocationCallOrder[0]!,
-    );
+    const callOrder = h.setAddress.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder);
+    const callOrder1 = h.finish.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder1);
+    expect(callOrder).toBeLessThan(callOrder1);
     expect(landingCleared(response)).toBe(true);
     expect(h.send).not.toHaveBeenCalled();
     await runAfter();
     expect(h.send).toHaveBeenCalledOnce();
-    const [request, mail] = h.send.mock.calls[0]!;
+    const firstCall1 = h.send.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const [request, mail] = firstCall1;
     expect(request).toEqual({
       tenantId: TENANT,
       purpose: "auth_address_changed",

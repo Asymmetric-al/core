@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   EMAIL_INBOUND_PROCESS_EVENT,
@@ -700,7 +700,9 @@ describe("workflow dispatch ledger (#288)", () => {
   it("parks a request at its tenth refusal when five other senders refuse while a sixth records its own (#3013)", async () => {
     const { table, client } = ledgerTable();
     await createOrReuseDispatchRequest(client, DISPATCH_INPUT);
-    const id = table.rows[0]!.id;
+    const row1 = table.rows[0];
+    assert.isDefined(row1);
+    const id = row1.id;
     table.refusedElsewhere(id, 4, false);
     let others = 5;
     table.beforeWrite = () => {
@@ -754,7 +756,9 @@ describe("workflow dispatch ledger (#288)", () => {
         DISPATCH_INPUT,
       );
 
-      table.refusedElsewhere(table.rows[0]!.id, 3, false);
+      const row2 = table.rows[0];
+      assert.isDefined(row2);
+      table.refusedElsewhere(row2.id, 3, false);
       expect(request.dispatchAttempts).toBe(0);
 
       const result = await dispatchLedgerRequest(
@@ -817,7 +821,9 @@ describe("workflow dispatch ledger (#288)", () => {
   it("backs a refusal off by one minute for each attempt the row has stored, from the database's clock", async () => {
     const { table, client } = ledgerTable();
     await createOrReuseDispatchRequest(client, DISPATCH_INPUT);
-    table.refusedElsewhere(table.rows[0]!.id, 2, false);
+    const row3 = table.rows[0];
+    assert.isDefined(row3);
+    table.refusedElsewhere(row3.id, 2, false);
 
     const result = await atInstant(SENT_AT, () =>
       requestWorkflowDispatch(
@@ -876,7 +882,9 @@ describe("workflow dispatch ledger (#288)", () => {
   it("leaves a request parked just before its refused send is recorded, with no thrown error and no count", async () => {
     const { table, client } = ledgerTable();
     table.beforeWrite = () => {
-      table.refusedElsewhere(table.rows[0]!.id, 1, true);
+      const row4 = table.rows[0];
+      assert.isDefined(row4);
+      table.refusedElsewhere(row4.id, 1, true);
       table.beforeWrite = null;
     };
 
@@ -901,7 +909,9 @@ describe("workflow dispatch ledger (#288)", () => {
   it("records an accepted send on a request parked just before the record, and counts it", async () => {
     const { table, client } = ledgerTable();
     table.beforeWrite = () => {
-      table.refusedElsewhere(table.rows[0]!.id, 1, true);
+      const row5 = table.rows[0];
+      assert.isDefined(row5);
+      table.refusedElsewhere(row5.id, 1, true);
       table.beforeWrite = null;
     };
 
@@ -1554,7 +1564,9 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     const blockedDispatcher = vi.fn(async () => ACCEPTED);
     table.beforeWrite = () => {
       table.beforeWrite = null;
-      table.rows[0]!.dispatch_attempts = 1;
+      const row6 = table.rows[0];
+      assert.isDefined(row6);
+      row6.dispatch_attempts = 1;
     };
 
     const fenced = await dispatchWithWorkClaim(
@@ -1566,7 +1578,9 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     expect(fenced.outcome).toBe("pending");
     expect(blockedDispatcher).not.toHaveBeenCalled();
 
-    table.rows[0]!.dispatch_attempts = 0;
+    const row7 = table.rows[0];
+    assert.isDefined(row7);
+    row7.dispatch_attempts = 0;
     const acceptedDispatcher = vi.fn(async () => ACCEPTED);
 
     const delivered = await dispatchWithWorkClaim(

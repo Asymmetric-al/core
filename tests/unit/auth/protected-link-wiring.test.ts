@@ -1,17 +1,18 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { DONOR_ACCOUNT_ROOTS } from "../../../apps/donor/lib/route-policy";
 import { scrubInviteFragmentFromUrl } from "../../../packages/lib/monitoring/sentry-policy";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({ getUserCalls: 0, rpcCalls: 0 }));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
@@ -74,8 +75,12 @@ const PROTECTED = {
 };
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.getUserCalls = 0;
   state.rpcCalls = 0;
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
@@ -143,8 +148,11 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
 
       expect(doorwayRule).toBeGreaterThanOrEqual(0);
 
+      const rule1 = rules[doorwayRule];
+      assert.isDefined(rule1);
+
       const headers = Object.fromEntries(
-        rules[doorwayRule]!.headers.map((h) => [h.key.toLowerCase(), h.value]),
+        rule1.headers.map((h) => [h.key.toLowerCase(), h.value]),
       );
 
       expect(headers).toMatchObject(PROTECTED);

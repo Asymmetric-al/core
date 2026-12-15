@@ -31,9 +31,7 @@ describe("DataTableRowActions", () => {
       <DataTableRowActions<SampleRow>
         row={mockRow}
         actions={actions}
-        getAriaLabel={(row) =>
-          `Row actions for ${(row.original as SampleRow).name}`
-        }
+        getAriaLabel={(row) => `Row actions for ${row.original.name}`}
       />,
     );
 

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import path from "node:path";
 import { expect, test } from "vitest";
 import {
   AUTOMATION_TRIGGER_LABELS,
@@ -26,12 +26,17 @@ test("uses one typed sentence-case settings vocabulary", () => {
 });
 
 test("reuses view and layout label maps at both switchers", () => {
-  for (const [path, map] of [
+  const switchers: [string, string][] = [
     ["components/tabs/ViewTabs.tsx", "INBOX_VIEW_LABELS"],
     ["components/toolbar/LayoutToggle.tsx", "INBOX_LAYOUT_LABELS"],
-  ]) {
+  ];
+
+  for (const [file, map] of switchers) {
     expect(
-      readFileSync(resolve("apps/admin/features/support-hub", path!), "utf-8"),
+      readFileSync(
+        path.resolve("apps/admin/features/support-hub", file),
+        "utf-8",
+      ),
     ).toContain(map);
   }
 });

@@ -10,6 +10,7 @@ import {
   signWebStudioSelection,
   WEB_STUDIO_TENANT_COOKIE,
 } from "../../../packages/auth/web-studio";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * Web Studio in the admin proxy (plan 5.2, "One stated exception: Web
@@ -49,14 +50,6 @@ const state = vi.hoisted(() => ({
   rows: [] as unknown[],
   rpcCalls: 0,
   refreshCookie: false,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -143,10 +136,14 @@ async function cookieFor(tenantId: string, assignmentId: string) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.userId = USER;
   state.rows = [];
   state.rpcCalls = 0;
   state.refreshCookie = false;
+
+  return restorePublicEnv;
 });
 
 describe("Payload's REST routes under /web-studio/api", () => {

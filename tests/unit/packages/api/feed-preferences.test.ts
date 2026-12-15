@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "../../../../packages/api/src/feed-preferences";
 
 /**
@@ -204,7 +204,10 @@ function mockFeedPreferencesRoute(options?: {
       };
     }
 
-    return { data: [{ donor_id: donorList[0]!.id }], error: null };
+    const donorList1 = donorList[0];
+    assert.isDefined(donorList1);
+
+    return { data: [{ donor_id: donorList1.id }], error: null };
   });
 
   createClientMock.mockResolvedValue({

@@ -1,22 +1,39 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { runJobSteps } from "../helpers/step-outcomes";
 import { allSteps, loadWorkflowJobs } from "../helpers/workflow-yaml";
 import type { WorkflowStep } from "../helpers/workflow-yaml";
 
-const steps = allSteps(
-  loadWorkflowJobs(".github/workflows/ci-integration.yml")["test-e2e"]!,
-);
+const testE2eJob = loadWorkflowJobs(".github/workflows/ci-integration.yml")[
+  "test-e2e"
+];
+
+if (!testE2eJob) {
+  throw new Error(
+    "Missing test-e2e job in .github/workflows/ci-integration.yml",
+  );
+}
+
+const steps = allSteps(testE2eJob);
 
 const names = (list: readonly WorkflowStep[]) => list.map((step) => step.name);
-const named = (name: string) => steps.find((step) => step.name === name)!;
+
+const named = (name: string) => {
+  const found = steps.find((step) => step.name === name);
+
+  if (!found) {
+    throw new Error(`Missing step "${name}"`);
+  }
+
+  return found;
+};
 
 const answered = (...servers: string[]) =>
   `\${{ !cancelled() && ${servers
     .map((server) => `steps.${server}-ready.outcome == 'success'`)
     .join(" && ")} }}`;
 
-const SERVERS: Record<string, string[]> = {
+const SERVERS = {
   "Demo auth preflight": ["donor", "admin"],
   "Run Playwright production gate": ["donor", "admin"],
   "Boneyard smoke (admin app)": ["admin"],
@@ -29,9 +46,9 @@ const SERVERS: Record<string, string[]> = {
   "Request scope (donor app)": ["donor"],
   "Run Playwright CMS E2E": ["donor", "admin"],
   "Web Studio tenant (admin app)": ["donor", "admin"],
-};
+} satisfies Record<string, string[]>;
 
-const SETUP_AND_TEARDOWN: Record<string, string | null> = {
+const SETUP_AND_TEARDOWN = {
   "Start donor app": null,
   "Wait for donor health endpoint": null,
   "Start admin app": null,
@@ -41,26 +58,35 @@ const SETUP_AND_TEARDOWN: Record<string, string | null> = {
   "Show dev server logs on failure": `\${{ failure() || cancelled() }}`,
   "Upload artifact on failure": `\${{ failure() || cancelled() }}`,
   "Upload dev server logs on failure": `\${{ failure() || cancelled() }}`,
-};
+} satisfies Record<string, string | null>;
 
-const browser = steps.find((step) => step.id === "chromium")!;
+const SERVER_MAP = new Map<string, readonly string[]>(Object.entries(SERVERS));
+
+const SETUP_AND_TEARDOWN_MAP = new Map<string, string | null>(
+  Object.entries(SETUP_AND_TEARDOWN),
+);
+
+const browser = steps.find((step) => step.id === "chromium");
 const after = browser ? steps.slice(steps.indexOf(browser) + 1) : [];
-const browserSteps = steps.filter((step) => String(step.name) in SERVERS);
+const browserSteps = steps.filter((step) => SERVER_MAP.has(step.name ?? ""));
 
 const expected = (step: WorkflowStep): string | null | undefined => {
-  const name = String(step.name ?? "");
+  const name = step.name ?? "";
+  const requiredServers = SERVER_MAP.get(name);
 
-  if (name in SERVERS) {
-    return answered(...SERVERS[name]!);
+  if (requiredServers !== undefined) {
+    return answered(...requiredServers);
   }
 
-  return name in SETUP_AND_TEARDOWN ? SETUP_AND_TEARDOWN[name] : undefined;
+  return SETUP_AND_TEARDOWN_MAP.get(name);
 };
 
 const wrong = (list: readonly WorkflowStep[]) =>
-  list
-    .filter((step) => (step.if ?? null) !== expected(step))
-    .map((step) => `${step.name}: ${JSON.stringify(step.if ?? null)}`);
+  list.flatMap((step) =>
+    (step.if ?? null) === expected(step)
+      ? []
+      : [`${step.name}: ${JSON.stringify(step.if ?? null)}`],
+  );
 
 const notSkipped = (
   run: ReturnType<typeof runJobSteps>,
@@ -165,8 +191,9 @@ describe("the full browser job: one run reports every failure (AL-2671)", () => 
     expect(
       notSkipped(run, [
         named("Wait for missionary health endpoint"),
-        ...browserSteps.filter((step) =>
-          SERVERS[String(step.name)]!.includes("missionary"),
+        ...browserSteps.filter(
+          (step) =>
+            SERVER_MAP.get(step.name ?? "")?.includes("missionary") === true,
         ),
       ]),
     ).toEqual([]);
@@ -186,14 +213,16 @@ describe("the full browser job: one run reports every failure (AL-2671)", () => 
   it.each(["donor", "admin", "missionary"])(
     "skips the browser steps that drive the %s server when it never answered, and the job fails",
     (server) => {
-      const wait = steps.find((step) => step.id === `${server}-ready`)!;
+      const wait = steps.find((step) => step.id === `${server}-ready`);
+      assert.isDefined(wait);
       const run = runJobSteps(steps, { failing: [wait] });
       expect(run.result).toBe("failure");
       expect(
         notSkipped(
           run,
-          browserSteps.filter((step) =>
-            SERVERS[String(step.name)]!.includes(server),
+          browserSteps.filter(
+            (step) =>
+              SERVER_MAP.get(step.name ?? "")?.includes(server) === true,
           ),
         ),
       ).toEqual([]);

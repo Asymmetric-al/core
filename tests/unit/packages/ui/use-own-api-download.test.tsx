@@ -7,8 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { OwnApiDownloadError } from "../../../../packages/database/own-api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Button } from "../../../../packages/ui/components/shadcn/button";
 import { useOwnApiDownload } from "../../../../packages/ui/hooks/use-own-api-download";
 
@@ -19,13 +18,8 @@ import { useOwnApiDownload } from "../../../../packages/ui/hooks/use-own-api-dow
  * words, never as the route's text or an HTTP status.
  */
 const h = vi.hoisted(() => ({
-  download: vi.fn(),
+  send: vi.fn<typeof fetch>(),
   toastError: vi.fn(),
-}));
-
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiDownload: h.download,
 }));
 
 vi.mock("sonner", () => ({ toast: { error: h.toastError } }));
@@ -43,20 +37,56 @@ function StatementButton() {
   );
 }
 
+beforeEach(() => {
+  vi.stubGlobal("fetch", h.send.mockReset());
+});
+
 afterEach(() => {
   cleanup();
-  h.download.mockReset();
+
+  if (vi.isFakeTimers()) {
+    vi.advanceTimersByTime(60_000);
+    vi.useRealTimers();
+  }
+
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   h.toastError.mockReset();
 });
 
+function expectStatementRequest() {
+  expect(h.send).toHaveBeenCalledExactlyOnceWith("/api/donor/statements/2026", {
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: new Headers(),
+    signal: undefined,
+  });
+}
+
 describe("useOwnApiDownload", () => {
   it("keeps keyboard focus on the button while the file loads, and says it is busy", async () => {
-    let finish!: () => void;
-    h.download.mockImplementation(
+    let finish!: (value: Response) => void;
+    h.send.mockImplementationOnce(
       () =>
-        new Promise<void>((resolve) => {
+        new Promise<Response>((resolve) => {
           finish = resolve;
         }),
+    );
+    const clicked = vi.fn<(href: string, filename: string) => void>();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static override createObjectURL() {
+          return "blob:download";
+        }
+        static override revokeObjectURL = vi.fn();
+      },
+    );
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      function captureDownload(this: HTMLAnchorElement) {
+        clicked(this.href, this.download);
+      },
     );
     render(<StatementButton />);
 
@@ -70,15 +100,21 @@ describe("useOwnApiDownload", () => {
 
     // A native `disabled` would drop focus to the page; the button stays
     // focusable, refuses a second press, and reports the work in progress.
-    expect(h.download).toHaveBeenCalledOnce();
+    expect(h.send).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(button);
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(button.getAttribute("aria-busy")).toBe("true");
     fireEvent.click(button);
-    expect(h.download).toHaveBeenCalledOnce();
+    expect(h.send).toHaveBeenCalledOnce();
 
-    await act(async () => finish());
+    expectStatementRequest();
+    await act(async () => finish(new Response("file")));
+    expect(clicked).toHaveBeenCalledExactlyOnceWith(
+      "blob:download",
+      "download",
+    );
+    expect(h.toastError).not.toHaveBeenCalled();
 
     expect(document.activeElement).toBe(button);
     expect(button.getAttribute("aria-busy")).toBeNull();
@@ -95,8 +131,8 @@ describe("useOwnApiDownload", () => {
   ])(
     "tells a refused download (%i) in plain words, not the route's text",
     async (status, plain) => {
-      h.download.mockRejectedValue(
-        new OwnApiDownloadError(status, "Unauthorized"),
+      h.send.mockResolvedValueOnce(
+        Response.json({ error: "Unauthorized" }, { status }),
       );
       render(<StatementButton />);
 
@@ -105,6 +141,7 @@ describe("useOwnApiDownload", () => {
       );
 
       await waitFor(() => expect(h.toastError).toHaveBeenCalledOnce());
+      expectStatementRequest();
       expect(h.toastError).toHaveBeenCalledWith("The file didn't download.", {
         description: plain,
       });
@@ -115,7 +152,7 @@ describe("useOwnApiDownload", () => {
   );
 
   it("tells a lost connection in plain words", async () => {
-    h.download.mockRejectedValue(new TypeError("Failed to fetch"));
+    h.send.mockRejectedValue(new TypeError("Failed to fetch"));
     render(<StatementButton />);
 
     fireEvent.click(
@@ -123,6 +160,7 @@ describe("useOwnApiDownload", () => {
     );
 
     await waitFor(() => expect(h.toastError).toHaveBeenCalledOnce());
+    expectStatementRequest();
     expect(h.toastError).toHaveBeenCalledWith("The file didn't download.", {
       description: "Check your connection and try again.",
     });

@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { mailedLinkBody } from "../../../packages/api/src/auth/link-request";
 import {
@@ -10,16 +18,34 @@ import {
   RECOVERY_SENT,
 } from "../../../packages/api/src/auth/recovery-request";
 
+import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
+import type {
+  AuthMailRequest,
+  authMailConsent,
+  deliverAuthMail as DeliverAuthMail,
+} from "../../../packages/api/src/identity/auth-mail-store";
+import type { issueProtectedLink } from "../../../packages/api/src/identity/protected-links";
+
 const h = vi.hoisted(() => ({
-  after: [] as (() => Promise<void> | void)[],
+  after: new Array<() => Promise<void>>(),
   sender: vi.fn(),
-  send: vi.fn(),
+  send: vi.fn<(request: AuthMailRequest, mail: AuthMail) => Promise<boolean>>(),
   token: vi.fn(),
-  issue: vi.fn(),
+  issue: vi.fn<typeof issueProtectedLink>(),
   take: vi.fn(),
-  suppressed: vi.fn(),
-  consent: vi.fn(),
-  deliver: vi.fn(),
+  suppressed: vi.fn<(tenantId: string, email: string) => Promise<boolean>>(),
+  consent:
+    vi.fn<
+      (
+        input: Parameters<typeof authMailConsent>[0],
+      ) => Promise<{ allowed: boolean }>
+    >(),
+  deliver:
+    vi.fn<
+      (
+        ...args: Parameters<typeof DeliverAuthMail>
+      ) => Promise<{ status: string }>
+    >(),
   admit: vi.fn(),
   lease: vi.fn(),
   extend: vi.fn(),
@@ -30,7 +56,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<typeof import("next/server")>()),
   after: (task: () => Promise<void>) => {
     h.after.push(task);
   },
@@ -41,7 +67,9 @@ vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
 }));
 
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<
+    typeof import("../../../packages/api/src/auth/auth-mail")
+  >()),
   readAuthSender: h.sender,
 }));
 
@@ -96,8 +124,10 @@ function ask(email: unknown, headers: Record<string, string> = {}) {
 }
 
 async function settle() {
-  while (h.after.length) {
-    await h.after.shift()!();
+  while (h.after.length > 0) {
+    const task = h.after.shift();
+    assert.isDefined(task);
+    await task();
   }
 }
 
@@ -145,7 +175,7 @@ beforeEach(() => {
     }),
   );
   h.deliver.mockReset();
-  h.deliver.mockImplementation(async (request: unknown, mail: unknown) => ({
+  h.deliver.mockImplementation(async (request, mail) => ({
     status: (await h.send(request, mail)) ? "sent" : "failed",
   }));
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
@@ -193,7 +223,9 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     }
 
     expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
-    expect(JSON.parse(answers[0]!.body)).toEqual(RECOVERY_SENT);
+    const answer = answers[0];
+    assert.isDefined(answer);
+    expect(JSON.parse(answer.body)).toEqual(RECOVERY_SENT);
     await settle();
     expect(h.token).toHaveBeenCalledTimes(3);
   });
@@ -217,7 +249,9 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     });
     await ask("Known@Example.test");
     await settle();
-    const issued = h.issue.mock.calls[0]![0];
+    const firstCall = h.issue.mock.calls[0];
+    assert.isDefined(firstCall);
+    const issued = firstCall[0];
     expect(issued).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
       anchor: { membership: MEMBERSHIP },
@@ -227,7 +261,9 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       recipientEmail: "known@example.test",
       lifetimeSeconds: 1800,
     });
-    const [request, mail] = h.send.mock.calls[0]!;
+    const firstCall1 = h.send.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const [request, mail] = firstCall1;
     expect(request).toEqual({
       tenantId: TENANT,
       purpose: "auth_recovery",
@@ -308,8 +344,12 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       }),
     );
     await settle();
-    expect(h.consent.mock.calls[0]![0].tenantId).toBe(TENANT);
-    expect(h.deliver.mock.calls[0]![0].tenantId).toBe(TENANT);
+    const firstCall2 = h.consent.mock.calls[0];
+    assert.isDefined(firstCall2);
+    expect(firstCall2[0].tenantId).toBe(TENANT);
+    const firstCall3 = h.deliver.mock.calls[0];
+    assert.isDefined(firstCall3);
+    expect(firstCall3[0].tenantId).toBe(TENANT);
     expect(JSON.stringify(h.deliver.mock.calls)).not.toContain(other);
   });
 
@@ -376,12 +416,16 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     await settle();
     expect(h.lease).toHaveBeenCalledWith("known@example.test");
     expect(h.release).toHaveBeenCalledWith("known@example.test", LEASE);
-    expect(h.lease.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.token.mock.invocationCallOrder[0]!,
-    );
-    expect(h.send.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.release.mock.invocationCallOrder[0]!,
-    );
+    const callOrder = h.lease.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder);
+    const callOrder1 = h.token.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder1);
+    expect(callOrder).toBeLessThan(callOrder1);
+    const callOrder2 = h.send.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder2);
+    const callOrder3 = h.release.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder3);
+    expect(callOrder2).toBeLessThan(callOrder3);
 
     h.token.mockReset();
     h.release.mockReset();
@@ -407,12 +451,16 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     await ask("known@example.test");
     await settle();
     expect(h.extend).toHaveBeenCalledWith("known@example.test", LEASE, 300);
-    expect(h.issue.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.extend.mock.invocationCallOrder[0]!,
-    );
-    expect(h.extend.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.send.mock.invocationCallOrder[0]!,
-    );
+    const callOrder4 = h.issue.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder4);
+    const callOrder5 = h.extend.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder5);
+    expect(callOrder4).toBeLessThan(callOrder5);
+    const callOrder6 = h.extend.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder6);
+    const callOrder7 = h.send.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder7);
+    expect(callOrder6).toBeLessThan(callOrder7);
 
     h.send.mockClear();
     h.release.mockClear();
@@ -561,9 +609,11 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
         await settle();
         await expect(response.json()).resolves.toEqual(RECOVERY_SENT);
         expect(h.end.mock.calls).toEqual([issuedLink()]);
-        expect(h.end.mock.invocationCallOrder[0]!).toBeGreaterThan(
-          h.deliver.mock.invocationCallOrder[0]!,
-        );
+        const callOrder8 = h.end.mock.invocationCallOrder[0];
+        assert.isDefined(callOrder8);
+        const callOrder9 = h.deliver.mock.invocationCallOrder[0];
+        assert.isDefined(callOrder9);
+        expect(callOrder8).toBeGreaterThan(callOrder9);
       },
     );
 

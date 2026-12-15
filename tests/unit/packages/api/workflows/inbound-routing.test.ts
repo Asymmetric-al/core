@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import type { InboundEmailRow } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
 import {
@@ -42,26 +43,36 @@ function inboundRow(overrides: Partial<InboundEmailRow> = {}): InboundEmailRow {
 
 /** Awaitable + chainable supabase query stub resolving to `result`. */
 function chain(result: { data: unknown; error: unknown }) {
-  const target: Record<string, unknown> = {};
+  const proxy = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === "then") {
+          return (resolve: (value: typeof result) => void) => resolve(result);
+        }
 
-  const proxy: Record<string, unknown> = new Proxy(target, {
-    get(_t, prop) {
-      if (prop === "then") {
-        return (resolve: (value: unknown) => unknown) => resolve(result);
-      }
+        if (prop === "maybeSingle" || prop === "single") {
+          return () => Promise.resolve(result);
+        }
 
-      if (prop === "maybeSingle" || prop === "single") {
-        return () => Promise.resolve(result);
-      }
-
-      return () => proxy;
+        return () => proxy;
+      },
     },
-  });
+  );
 
   return proxy;
 }
 
 interface RoutingTables {
+  routeInsertError?: { code: string; message: string };
+  pendingReviews?: {
+    id: string;
+    inbound_email_id: string;
+    email_inbound_messages: Pick<
+      InboundEmailRow,
+      "to_recipients" | "cc_recipients" | "bcc_recipients"
+    >;
+  }[];
   threadParent?: { conversation_id: string } | null;
   conversationInbox?: { inbox_id: string } | null;
   inboxes?: { id: string; inbound_address: string }[];
@@ -104,7 +115,9 @@ function createRoutingClientMock(tables: RoutingTables) {
         insert: (values: unknown) => {
           writes.push({ table, op: "insert", values });
 
-          return chain({ data: { id: ROUTE_ID }, error: null });
+          return tables.routeInsertError
+            ? chain({ data: null, error: tables.routeInsertError })
+            : chain({ data: { id: ROUTE_ID }, error: null });
         },
         update: (values: unknown) => {
           writes.push({ table, op: "update", values });
@@ -131,7 +144,7 @@ function createRoutingClientMock(tables: RoutingTables) {
 
           return chain({ data: null, error: null });
         },
-        select: () => chain({ data: [], error: null }),
+        select: () => chain({ data: tables.pendingReviews ?? [], error: null }),
       };
     }
 
@@ -148,28 +161,38 @@ function createRoutingClientMock(tables: RoutingTables) {
     return { select: () => chain({ data: null, error: null }) };
   });
 
-  const rpc = vi.fn((fn: string, args: Record<string, unknown> = {}) => {
-    if (fn === "inbound_email_ensure_routing_review") {
-      writes.push({
-        table: "support_inbound_routing_reviews",
-        op: "insert",
-        values: {
-          tenant_id: args.p_expected_tenant_id,
-          inbound_email_id: args.p_inbound_email_id,
-          status: "pending",
-          reason: args.p_reason,
-          candidate_inbox_ids: args.p_candidate_inbox_ids,
-        },
-      });
+  const rpc = vi.fn(
+    (
+      fn: string,
+      args: {
+        p_expected_tenant_id?: string;
+        p_inbound_email_id?: string;
+        p_reason?: string;
+        p_candidate_inbox_ids?: string[];
+      } = {},
+    ) => {
+      if (fn === "inbound_email_ensure_routing_review") {
+        writes.push({
+          table: "support_inbound_routing_reviews",
+          op: "insert",
+          values: {
+            tenant_id: args.p_expected_tenant_id,
+            inbound_email_id: args.p_inbound_email_id,
+            status: "pending",
+            reason: args.p_reason,
+            candidate_inbox_ids: args.p_candidate_inbox_ids,
+          },
+        });
 
-      return Promise.resolve({
-        data: { id: "review-1", created: true },
-        error: null,
-      });
-    }
+        return Promise.resolve({
+          data: { id: "review-1", created: true },
+          error: null,
+        });
+      }
 
-    return Promise.resolve({ data: null, error: null });
-  });
+      return Promise.resolve({ data: null, error: null });
+    },
+  );
 
   return { client: { from, rpc } as never, writes, from, rpc };
 }
@@ -277,11 +300,8 @@ describe("inbound route decision (#295)", () => {
       candidateInboxIds: [],
     });
 
-    await ensureRoutingReview(
-      mock.client,
-      row,
-      decision as Extract<typeof decision, { kind: "review" }>,
-    );
+    assert(decision.kind === "review");
+    await ensureRoutingReview(mock.client, row, decision);
 
     const reviewWrite = mock.writes.find(
       (write) => write.table === "support_inbound_routing_reviews",
@@ -363,9 +383,9 @@ describe("route save and continue (#295)", () => {
 
     expect(audit?.values).toMatchObject({
       verb: "inbound_route_confirmation_required",
-      metadata: expect.objectContaining({
+      metadata: {
         domainDefaultConfirmationAccepted: false,
-      }),
+      },
     });
   });
 
@@ -401,10 +421,10 @@ describe("route save and continue (#295)", () => {
 
     expect(audit?.values).toMatchObject({
       verb: "inbound_route_saved",
-      metadata: expect.objectContaining({
+      metadata: {
         savedScope: "domain_default",
         domainDefaultConfirmationAccepted: true,
-      }),
+      },
     });
     expect(requestDispatch).toHaveBeenCalledWith(
       expect.anything(),
@@ -476,31 +496,8 @@ describe("route save and continue (#295)", () => {
   });
 
   it("redirects an existing active route instead of failing on conflict", async () => {
-    const mock = createRoutingClientMock({});
-    const originalFrom = mock.from.getMockImplementation()!;
-    mock.from.mockImplementation((table: string) => {
-      if (table === "support_inbound_routes") {
-        const base = originalFrom(table) as Record<string, unknown>;
-
-        return {
-          ...base,
-          insert: (values: unknown) => {
-            mock.writes.push({ table, op: "insert", values });
-
-            return chain({
-              data: null,
-              error: { code: "23505", message: "duplicate key value" },
-            });
-          },
-          update: (values: unknown) => {
-            mock.writes.push({ table, op: "update", values });
-
-            return chain({ data: { id: ROUTE_ID }, error: null });
-          },
-        };
-      }
-
-      return originalFrom(table);
+    const mock = createRoutingClientMock({
+      routeInsertError: { code: "23505", message: "duplicate key value" },
     });
 
     const requestDispatch = vi.fn().mockResolvedValue({
@@ -560,34 +557,19 @@ describe("route save and continue (#295)", () => {
 describe("pending email resume (#295)", () => {
   it("resumes other pending reviews that the new route resolves", async () => {
     const secondReviewEmailId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-    const mock = createRoutingClientMock({});
-    // Override the reviews select to return one matching pending review.
-    const originalFrom = mock.from.getMockImplementation()!;
-    mock.from.mockImplementation((table: string) => {
-      if (table === "support_inbound_routing_reviews") {
-        const base = originalFrom(table) as Record<string, unknown>;
 
-        return {
-          ...base,
-          select: () =>
-            chain({
-              data: [
-                {
-                  id: "review-2",
-                  inbound_email_id: secondReviewEmailId,
-                  email_inbound_messages: {
-                    to_recipients: ["help@one.org"],
-                    cc_recipients: [],
-                    bcc_recipients: [],
-                  },
-                },
-              ],
-              error: null,
-            }),
-        };
-      }
-
-      return originalFrom(table);
+    const mock = createRoutingClientMock({
+      pendingReviews: [
+        {
+          id: "review-2",
+          inbound_email_id: secondReviewEmailId,
+          email_inbound_messages: {
+            to_recipients: ["help@one.org"],
+            cc_recipients: [],
+            bcc_recipients: [],
+          },
+        },
+      ],
     });
 
     const requestDispatch = vi.fn().mockResolvedValue({
@@ -612,7 +594,9 @@ describe("pending email resume (#295)", () => {
     expect(result.resumedPendingReviews).toBe(1);
 
     const dispatchedSubjects = requestDispatch.mock.calls.map(
-      ([, input]) => (input as { subject: { id: string } }).subject.id,
+      ([, input]) =>
+        z.object({ subject: z.object({ id: z.string() }) }).parse(input).subject
+          .id,
     );
 
     expect(dispatchedSubjects).toContain(ROW_ID);

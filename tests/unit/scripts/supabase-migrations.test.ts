@@ -13,7 +13,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { INVALID_INDEX_PROBE } from "../../../scripts/lib/invalid-indexes.mjs";
 import { psqlConnection } from "../../../scripts/lib/psql.mjs";
@@ -39,16 +40,29 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 
 // AL-2674 council round 1 (F1): the totals the gate prints come from the
 // manifest, so a package that adds or drops a classified column touches no test.
-const MANIFEST = JSON.parse(
-  readFileSync(
-    path.join(root, "docs/security/field-policies/manifest.json"),
-    "utf-8",
-  ),
-) as {
-  surfaces: string[];
-  record_types: Record<string, object>;
-  derived_record_types: Record<string, object>;
-};
+const recordTypes = z.record(
+  z.string(),
+  z.record(z.string(), z.record(z.string(), z.unknown())),
+);
+
+const fieldManifest = z.object({
+  surfaces: z.array(z.string()),
+  record_types: recordTypes,
+  derived_record_types: recordTypes,
+});
+
+function readFieldManifest() {
+  return fieldManifest.parse(
+    JSON.parse(
+      readFileSync(
+        path.join(root, "docs/security/field-policies/manifest.json"),
+        "utf-8",
+      ),
+    ),
+  );
+}
+
+const MANIFEST = readFieldManifest();
 
 const PHYSICAL_TYPES = Object.keys(MANIFEST.record_types).length;
 const DERIVED_TYPES = Object.keys(MANIFEST.derived_record_types).length;
@@ -65,17 +79,71 @@ const DERIVED_FIELDS = Object.values(MANIFEST.derived_record_types).reduce(
 
 const ROWS = (COLUMNS + DERIVED_FIELDS) * MANIFEST.surfaces.length;
 
-const LISTED = (
-  JSON.parse(
-    readFileSync(
-      path.join(root, "docs/security/rls-deny-by-default-exceptions.json"),
-      "utf-8",
+const deniedTables = z.object({
+  entries: z.array(z.object({ table: z.string() })),
+});
+
+function readDeniedTables() {
+  return deniedTables.parse(
+    JSON.parse(
+      readFileSync(
+        path.join(root, "docs/security/rls-deny-by-default-exceptions.json"),
+        "utf-8",
+      ),
     ),
-  ) as { entries: unknown[] }
-).entries.length;
+  ).entries;
+}
+
+const LISTED = readDeniedTables().length;
+
+const referenceList = z.object({
+  entries: z.array(
+    z.object({
+      child: z.string(),
+      constraint: z.string(),
+      column: z.string(),
+      parent: z.string(),
+    }),
+  ),
+});
+
+const policyList = z.object({
+  entries: z.array(
+    z.object({
+      table: z.string(),
+      policy: z.string(),
+      cmd: z.string(),
+      roles: z.array(z.string()),
+      permissive: z.boolean(),
+      using: z.string().nullable(),
+      check: z.string().nullable(),
+    }),
+  ),
+});
+
+const sessionEntry = z.object({
+  callers: z.array(z.object({ signature: z.string(), bodySha256: z.string() })),
+});
+
+const sessionReview = z.object({
+  entries: z.tuple([sessionEntry], sessionEntry),
+});
+
+function compareNames(a: string, b: string) {
+  if (a === b) {
+    return 0;
+  }
+
+  return a < b ? -1 : 1;
+}
+
+const recordedCall = z.object({
+  args: z.array(z.string()),
+  stdinSql: z.string().nullable(),
+  pg: z.record(z.string(), z.string()),
+});
 
 const roots: string[] = [];
-const itPosix = process.platform === "win32" ? it.skip : it;
 const VERIFIER_RUN_LIMIT = { timeout: 180_000 };
 const VERIFIER_CHILD_LIMIT_MS = 150_000;
 
@@ -100,29 +168,22 @@ function runVerifier(
   // which reads one marked catalog snapshot. The fake database answers it from
   // the committed manifest (the gate's own suites prove the manifest against
   // the census oracles and a real replay); the modes below mutate that answer.
-  const manifest = JSON.parse(
-    readFileSync(
-      path.join(root, "docs/security/field-policies/manifest.json"),
-      "utf-8",
-    ),
-  );
-
-  const surfaces: string[] = manifest.surfaces;
+  const manifest = readFieldManifest();
+  const { surfaces } = manifest;
 
   const entries = Object.entries({
     ...manifest.record_types,
     ...manifest.derived_record_types,
-  } as Record<string, Record<string, Record<string, unknown>>>).flatMap(
-    ([recordType, columns]) =>
-      Object.entries(columns).map(([name, entry]) => ({
-        recordType,
-        name,
-        ...entry,
-      })),
+  }).flatMap(([recordType, columns]) =>
+    Object.entries(columns).map(([name, entry]) => ({
+      recordType,
+      name,
+      entry,
+    })),
   );
 
   const catalog = {
-    relations: Object.keys(manifest.record_types).sort(),
+    relations: Object.keys(manifest.record_types).sort(compareNames),
     columns: entries
       .filter((column) =>
         Object.hasOwn(manifest.record_types, column.recordType),
@@ -130,15 +191,15 @@ function runVerifier(
       .map((column) => ({
         record_type: column.recordType,
         field_key: column.name,
-        type: column.type,
-        nullable: column.nullable,
-        generated: column.generated ?? null,
-        default: "default" in column ? column.default : null,
+        type: column.entry.type,
+        nullable: column.entry.nullable,
+        generated: column.entry.generated ?? null,
+        default: "default" in column.entry ? column.entry.default : null,
       })),
     reserved_present: [],
     rows: entries.flatMap((column) =>
       surfaces.map((surface) => {
-        const flags = String(column[surface]);
+        const flags = String(column.entry[surface]);
 
         return {
           record_type: column.recordType,
@@ -148,19 +209,14 @@ function runVerifier(
           visible: flags.startsWith("v"),
           editable: flags[1] === "e",
           exportable: flags[2] === "x",
-          sensitivity_category: column.category,
+          sensitivity_category: column.entry.category,
         };
       }),
     ),
     anon_readable: [],
   };
 
-  const listed = JSON.parse(
-    readFileSync(
-      path.join(root, "docs/security/rls-deny-by-default-exceptions.json"),
-      "utf-8",
-    ),
-  ).entries.map((entry: { table: string }) => entry.table);
+  const listed = readDeniedTables().map((entry) => entry.table);
 
   const tenantTable = (table: string, policies: number) => ({
     table,
@@ -172,16 +228,11 @@ function runVerifier(
     owner_bypass: true,
   });
 
-  const { entries: references } = JSON.parse(
-    readFileSync(path.join(root, SAME_TENANT_KEY_EXCEPTIONS_PATH), "utf-8"),
-  ) as {
-    entries: {
-      child: string;
-      constraint: string;
-      column: string;
-      parent: string;
-    }[];
-  };
+  const { entries: references } = referenceList.parse(
+    JSON.parse(
+      readFileSync(path.join(root, SAME_TENANT_KEY_EXCEPTIONS_PATH), "utf-8"),
+    ),
+  );
 
   const gate = {
     tables: [
@@ -367,42 +418,39 @@ function runVerifier(
     // signed-in policy in public, the request-tenant helpers and the published
     // tables. The fake catalog holds the reviewed exceptions as they stand and
     // the four helpers, so a clean run stays clean.
-    policies: JSON.parse(
-      readFileSync(
-        path.join(root, "docs/security/tenant-policy-exceptions.json"),
-        "utf-8",
-      ),
-    )
-      .entries.map(
-        (entry: {
-          table: string;
-          policy: string;
-          cmd: string;
-          roles: string[];
-          permissive: boolean;
-          using: string;
-          check: string;
-        }) => ({
-          table: entry.table,
-          policy: entry.policy,
-          // Council R3: each pin names its command, roles and kind.
-          cmd: entry.cmd,
-          roles: entry.roles,
-          permissive: entry.permissive,
-          using: entry.using,
-          check: entry.check,
-          // Signed-in users hold SELECT on each excepted table.
-          granted: true,
-          writable: true,
-        }),
+    policies: policyList
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(root, "docs/security/tenant-policy-exceptions.json"),
+            "utf-8",
+          ),
+        ),
       )
+      .entries.map((entry) => ({
+        table: entry.table,
+        policy: entry.policy,
+        // Council R3: each pin names its command, roles and kind.
+        cmd: entry.cmd,
+        roles: entry.roles,
+        permissive: entry.permissive,
+        using: entry.using,
+        check: entry.check,
+        // Signed-in users hold SELECT on each excepted table.
+        granted: true,
+        writable: true,
+      }))
       .concat(
         KEPT_READS.map((key) => {
           const [table, policy] = key.split("|");
 
+          if (table === undefined || policy === undefined) {
+            throw new Error(`Missing table or policy in kept read: ${key}`);
+          }
+
           return {
-            table: table!,
-            policy: policy!,
+            table,
+            policy,
             cmd: "SELECT",
             roles: ["authenticated"],
             permissive: true,
@@ -414,17 +462,19 @@ function runVerifier(
           };
         }),
       ),
-    session_reader_callers: JSON.parse(
-      readFileSync(
-        path.join(root, "docs/security/staff-session-claim-review.json"),
-        "utf-8",
-      ),
-    ).entries[0].callers.map(
-      (c: { signature: string; bodySha256: string }) => ({
+    session_reader_callers: sessionReview
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(root, "docs/security/staff-session-claim-review.json"),
+            "utf-8",
+          ),
+        ),
+      )
+      .entries[0].callers.map((c) => ({
         function: c.signature,
         bodySha256: c.bodySha256,
-      }),
-    ),
+      })),
     tenant_helpers: [
       ...[
         "current_tenant_id",
@@ -554,6 +604,15 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
     appendFileSync(path.join(repo, MIGRATION), "-");
   }
 
+  const childEnv = { ...process.env };
+
+  if (repo !== root) {
+    childEnv.GIT_DIR = spawnSync("git", ["rev-parse", "--absolute-git-dir"], {
+      cwd: root,
+      encoding: "utf-8",
+    }).stdout.trim();
+  }
+
   const result = spawnSync(
     process.execPath,
     [path.join(repo, "scripts/verify/supabase-migrations.mjs"), ...cliArgs],
@@ -563,15 +622,7 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
       timeout: childLimitMs,
       killSignal: "SIGKILL",
       env: {
-        ...process.env,
-        ...(repo === root
-          ? {}
-          : {
-              GIT_DIR: spawnSync("git", ["rev-parse", "--absolute-git-dir"], {
-                cwd: root,
-                encoding: "utf-8",
-              }).stdout.trim(),
-            }),
+        ...childEnv,
         ...ambient,
         DATABASE_URL: databaseUrl,
         ALLOW_NONLOCAL_MIGRATION_VERIFY: allowNonlocal ? "1" : "",
@@ -580,15 +631,11 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
     },
   );
 
-  const capturedCalls: {
-    args: string[];
-    stdinSql: string | null;
-    pg: Record<string, string>;
-  }[] = existsSync(calls)
+  const capturedCalls = existsSync(calls)
     ? readFileSync(calls, "utf-8")
         .trim()
         .split("\n")
-        .map((line) => JSON.parse(line))
+        .map((line) => recordedCall.parse(JSON.parse(line)))
     : [];
 
   return {
@@ -603,7 +650,7 @@ const suite =
   "supabase migrations verifier (D-18, AL-2671: the fake catalog carries the tenant references and SET NULL keys the gate now reads)";
 
 describe(suite, () => {
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "requires the reviewed census after applying the complete migration sequence (D-18, AL-2678: the fake catalog carries the two reviewed pre-membership claim commands, which the gate now requires; D-18, AL-2676: and public.resolve_home_host, the second allowlisted anonymous read since WP3b part 2; D-18, AL-2681: and public.checkout_giving_config, the third, since WP8a part 2 rest 2a; D-18, AL-2681 PR 2b: in its four-argument form; AL-2680: and the two reviewed own-ministry commands; D-18, AL-2681 WP8b PR 2a: and the posted immutability catalog lists)",
     () => {
       const result = runVerifier("clean");
@@ -675,7 +722,7 @@ describe(suite, () => {
     VERIFIER_RUN_LIMIT.timeout,
   );
 
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "refuses an index left invalid after the last migration, before the census and the catalog gate run",
     () => {
       const clean = runVerifier("clean");
@@ -706,30 +753,19 @@ describe(suite, () => {
     VERIFIER_RUN_LIMIT.timeout,
   );
 
-  itPosix.each([
-    "policy-drift",
-    "column-drift",
-    "query-failure",
-    "rls-gate-drift",
-    "rls-gate-malformed",
+  it.skipIf(process.platform === "win32").each([
+    ["policy-drift", "ROW_DRIFT donations|stripe_refund_ids|"],
+    ["column-drift", "UNCLASSIFIED donors.uncensused_test_column"],
+    ["query-failure", "Injected census query failure"],
+    ["rls-gate-drift", "FORCE_MISSING donors"],
+    ["rls-gate-malformed", "printed no snapshot"],
   ])(
     "fails normal migration verification for %s without reporting success",
-    (mode) => {
+    (mode, problem) => {
       const result = runVerifier(mode);
       expect(result.status).not.toBe(0);
       expect(result.stdout).not.toContain("forward Supabase migrations");
-
-      if (mode === "query-failure") {
-        expect(result.stderr).toContain("Injected census query failure");
-      }
-
-      if (mode === "rls-gate-drift") {
-        expect(result.stderr).toContain("FORCE_MISSING donors");
-      }
-
-      if (mode === "rls-gate-malformed") {
-        expect(result.stderr).toContain("printed no snapshot");
-      }
+      expect(result.stderr).toContain(problem);
     },
     VERIFIER_RUN_LIMIT.timeout,
   );
@@ -768,7 +804,7 @@ describe(suite, () => {
     },
   );
 
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "a verifier child that does not return is stopped by its own limit, because no Vitest timer fires while spawnSync waits (PR 3028 review, note 5)",
     () => {
       const started = Date.now();
@@ -779,7 +815,7 @@ describe(suite, () => {
     },
   );
 
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "refuses unsupported nonlocal targets before any SQL even with the old override",
     () => {
       const result = runVerifier(
@@ -796,7 +832,7 @@ describe(suite, () => {
 
   // PR #2714 review: a query key such as `host` wins over the authority, so this
   // URL names the hosted server however local its authority looks.
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "refuses a loopback-looking URL with a routing override before any SQL",
     () => {
       const result = runVerifier(
@@ -814,7 +850,7 @@ describe(suite, () => {
   // An ambient PGHOSTADDR overrides the URL's host, PGSERVICE and PGHOST fill in
   // a target and PGOPTIONS can choose a role, so none may reach psql; and the
   // password travels in PGPASSWORD, never in the argument list.
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "starts every psql with the URL alone: no ambient PG* setting and no password in its arguments",
     () => {
       const result = runVerifier(
@@ -851,7 +887,7 @@ describe(suite, () => {
   // release replay starts psql like every other step, the URL first and once,
   // the password in PGPASSWORD only, after the bootstrap and before the first
   // migration.
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "applies the hosted default privileges after the bootstrap and before the first migration, through the same psql start",
     () => {
       const result = runVerifier(
@@ -883,7 +919,8 @@ describe(suite, () => {
       expect(bootstrap).toBeGreaterThanOrEqual(0);
       expect(defaults).toBe(bootstrap + 1);
       expect(firstMigration).toBe(defaults + 1);
-      const call = result.calls[defaults]!;
+      const call = result.calls[defaults];
+      assert.isDefined(call);
       expect(call[0]).toBe(
         "host='127.0.0.1' port='5432' dbname='disposable_test' user='postgres'",
       );
@@ -896,7 +933,7 @@ describe(suite, () => {
     VERIFIER_RUN_LIMIT.timeout,
   );
 
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "accepts IPv6 loopback under the same census locality contract",
     () => {
       const result = runVerifier(
@@ -1012,8 +1049,12 @@ describe(suite, () => {
 
     expect(status).toBe(3);
     expect(calls).toHaveLength(2);
-    expect(calls[0]!.input).toContain("CREATE ROLE supabase_hosted_postgres");
-    expect(calls[1]!.input).toContain("DROP ROLE supabase_hosted_postgres;");
+    const call1 = calls[0];
+    assert.isDefined(call1);
+    expect(call1.input).toContain("CREATE ROLE supabase_hosted_postgres");
+    const call2 = calls[1];
+    assert.isDefined(call2);
+    expect(call2.input).toContain("DROP ROLE supabase_hosted_postgres;");
   });
 
   it("propagates cleanup failure with nonzero status and preserves an earlier replay failure when both fail", () => {

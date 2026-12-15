@@ -1,14 +1,24 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import type { Mock } from "vitest";
+import { z } from "zod";
 import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
 import {
   DOMAIN_PROBE_PATH,
   verifyDomainProbe,
 } from "../../../../../packages/auth/domain-probe";
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type { recordDomainCheck } from "../../../../../packages/api/src/identity/domains";
 import type * as AuthModule from "../../../../../packages/auth/context";
 import type { AuthContext } from "../../../../../packages/auth/context";
 import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
@@ -28,10 +38,8 @@ function futureIso(daysFromNow: number): string {
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
   session: vi.fn(),
-  captureError: vi.fn(),
-  auditLog: vi.fn(),
   workerClaim: vi.fn(),
-  workerRecordCheck: vi.fn(),
+  workerRecordCheck: vi.fn<typeof recordDomainCheck>(),
   workerIssueStart: vi.fn(),
 }));
 
@@ -51,21 +59,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: h.auditLog })),
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: h.session,
 }));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
 
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: h.workerClaim,
@@ -136,16 +132,25 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
   let probeKey = "";
   let ports: DomainOnboardingPorts;
-  let dnsResolveTxt: ReturnType<typeof vi.fn>;
+  let dnsResolveTxt: Mock<DomainOnboardingPorts["dns"]["resolveTxt"]>;
 
   let dnsResolveAddress: ReturnType<
     typeof vi.fn<DomainOnboardingPorts["dns"]["resolveAddress"]>
   >;
 
-  let readAttachment: ReturnType<typeof vi.fn>;
+  let readAttachment: Mock<
+    DomainOnboardingPorts["projectReadback"]["readAttachment"]
+  >;
+
   let fetchSignedProbe: ReturnType<typeof vi.fn<ProbeFixture>>;
-  let probeRefusal: ReturnType<typeof vi.fn>;
-  let isTenantMailReady: ReturnType<typeof vi.fn>;
+
+  let probeRefusal: Mock<
+    DomainOnboardingPorts["probeTransport"]["probeRefusal"]
+  >;
+
+  let isTenantMailReady: Mock<
+    DomainOnboardingPorts["authMail"]["isTenantMailReady"]
+  >;
 
   beforeEach(() => {
     probeKey = randomBytes(32).toString("hex").slice(0, 32);
@@ -156,13 +161,16 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     h.workerRecordCheck.mockReset();
     h.workerIssueStart.mockReset();
     h.workerIssueStart.mockResolvedValue(ISSUED_START);
-    h.captureError.mockReset();
 
-    dnsResolveTxt = vi.fn(async () => []);
+    dnsResolveTxt = vi.fn<DomainOnboardingPorts["dns"]["resolveTxt"]>(
+      async () => [],
+    );
     dnsResolveAddress = vi.fn<DomainOnboardingPorts["dns"]["resolveAddress"]>(
       async () => ({ a: [], aaaa: [], cname: [] }),
     );
-    readAttachment = vi.fn(async () => ({ kind: "not_attached" as const }));
+    readAttachment = vi.fn<
+      DomainOnboardingPorts["projectReadback"]["readAttachment"]
+    >(async () => ({ kind: "not_attached" }));
     fetchSignedProbe = vi.fn<ProbeFixture>(
       async ({
         url,
@@ -202,14 +210,18 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
         };
       },
     );
-    probeRefusal = vi.fn(async () => ({
-      kind: "answered" as const,
+    probeRefusal = vi.fn<
+      DomainOnboardingPorts["probeTransport"]["probeRefusal"]
+    >(async () => ({
+      kind: "answered",
       status: 404,
       cacheControl: "no-store",
       setCookieCount: 0,
       location: null,
     }));
-    isTenantMailReady = vi.fn(async () => true);
+    isTenantMailReady = vi.fn<
+      DomainOnboardingPorts["authMail"]["isTenantMailReady"]
+    >(async () => true);
 
     ports = {
       dns: {
@@ -278,28 +290,39 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
 
     const handlers = createAdminDomainRouteHandlers({ ports });
     const response = await handlers.listGET(get("/api/admin/domains"));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
 
-    const body = (await response.json()) as {
-      domains: {
-        host: string;
-        pointing: { visible: boolean; records: unknown[] };
-        reviewUrl: string | null;
-      }[];
-    };
+    const body = z
+      .object({
+        domains: z.array(
+          z.object({
+            host: z.string(),
+            pointing: z.object({
+              visible: z.boolean(),
+              records: z.array(z.unknown()),
+            }),
+            reviewUrl: z.string().nullable(),
+          }),
+        ),
+      })
+      .parse(await response.json());
 
     const claimed = body.domains.find(
       (d) => d.host === "claimed.hope-missions.org",
-    )!;
+    );
+
+    assert.isDefined(claimed);
 
     const ready = body.domains.find(
       (d) => d.host === "ready.hope-missions.org",
-    )!;
+    );
+
+    assert.isDefined(ready);
 
     expect(claimed.pointing.visible).toBe(false);
     expect(claimed.pointing.records).toEqual([]);
@@ -320,7 +343,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
 
     const handlers = createAdminDomainRouteHandlers({ ports });
 
@@ -344,7 +367,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
   it("refuses reserved hosts before any RPC on Add, and rejects non-sites.manage callers with 403", async () => {
     const rpc = vi.fn();
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
     const handlers = createAdminDomainRouteHandlers({ ports });
 
     const reservedRes = await handlers.addPOST(
@@ -400,7 +423,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
     dnsResolveAddress.mockResolvedValue({
       a: ["76.76.21.21"],
       aaaa: [],
@@ -423,15 +446,11 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(secondTxtRes.status).toBe(200);
 
-    const secondTxtBody = (await secondTxtRes.json()) as {
-      ok: boolean;
-      missingProof: string;
-      hostingProviderVerification?: { label: string; recordName: string };
-    };
-
-    expect(secondTxtBody.ok).toBe(false);
-    expect(secondTxtBody.missingProof).toBe("routing");
-    expect(secondTxtBody.hostingProviderVerification?.label).toBe(
+    const secondTxtBody: unknown = await secondTxtRes.json();
+    expect(secondTxtBody).toHaveProperty("ok", false);
+    expect(secondTxtBody).toHaveProperty("missingProof", "routing");
+    expect(secondTxtBody).toHaveProperty(
+      "hostingProviderVerification.label",
       "Verify with the hosting provider",
     );
     expect(h.workerRecordCheck).not.toHaveBeenCalled();
@@ -460,13 +479,9 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(partialRes.status).toBe(200);
 
-    const partialBody = (await partialRes.json()) as {
-      ok: boolean;
-      missingProof: string;
-    };
-
-    expect(partialBody.ok).toBe(false);
-    expect(partialBody.missingProof).toBe("https");
+    const partialBody: unknown = await partialRes.json();
+    expect(partialBody).toHaveProperty("ok", false);
+    expect(partialBody).toHaveProperty("missingProof", "https");
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -522,7 +537,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
     dnsResolveAddress.mockImplementation(async (host: string) =>
       host === "hope-missions.org"
         ? { a: ["76.76.21.21"], aaaa: [], cname: [] }
@@ -545,7 +560,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       post("/api/admin/domains/check", { host: "www.hope-missions.org" }),
     );
 
-    expect((await wwwRes.json()).ok).toBe(false);
+    await expect(wwwRes.json()).resolves.toHaveProperty("ok", false);
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -562,9 +577,11 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       post("/api/admin/domains/check", { host: "hope-missions.org" }),
     );
 
-    expect((await apexRes.json()).ok).toBe(true);
+    await expect(apexRes.json()).resolves.toHaveProperty("ok", true);
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
-    expect(h.workerRecordCheck.mock.calls[0]![0]).toMatchObject({
+    const firstCall = h.workerRecordCheck.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toMatchObject({
       generation: 30,
       observations: [
         expect.objectContaining({ proofStep: "routing", passed: true }),
@@ -630,7 +647,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: { code: "P0001" } };
     });
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
     dnsResolveTxt.mockResolvedValue([controlToken]);
     dnsResolveAddress.mockResolvedValue({
       a: ["76.76.21.21"],
@@ -656,7 +673,10 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
 
     expect(noMail.status).toBe(409);
-    expect((await noMail.json()).code).toBe("MAIL_SENDER_NOT_READY");
+    await expect(noMail.json()).resolves.toHaveProperty(
+      "code",
+      "MAIL_SENDER_NOT_READY",
+    );
     expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
     expect(h.workerRecordCheck).not.toHaveBeenCalled();
 
@@ -668,7 +688,10 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(okRes.status).toBe(200);
     expect(okRes.headers.get("cache-control")).toBe("no-store");
-    expect((await okRes.json()).domain.state).toBe("active");
+    await expect(okRes.json()).resolves.toHaveProperty(
+      "domain.state",
+      "active",
+    );
     expect(rpc).toHaveBeenCalledWith(
       "activate_domain",
       expect.objectContaining({
@@ -727,12 +750,15 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: { code: "42501" } };
     });
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
 
     const handlers = createAdminDomainRouteHandlers({ ports });
     const listRes = await handlers.listGET(get("/api/admin/domains"));
     expect(listRes.status).toBe(200);
-    expect((await listRes.json()).onboarding_enabled).toBe(false);
+    await expect(listRes.json()).resolves.toHaveProperty(
+      "onboarding_enabled",
+      false,
+    );
 
     const checkRes = await handlers.checkPOST(
       post("/api/admin/domains/check", { attemptId: ATTEMPT_A }),
@@ -740,7 +766,10 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(checkRes.status).toBe(403);
     expect(checkRes.headers.get("cache-control")).toBe("no-store");
-    expect((await checkRes.json()).code).toBe("ONBOARDING_CLOSED");
+    await expect(checkRes.json()).resolves.toHaveProperty(
+      "code",
+      "ONBOARDING_CLOSED",
+    );
     expect(dnsResolveTxt).not.toHaveBeenCalled();
     expect(fetchSignedProbe).not.toHaveBeenCalled();
 
@@ -750,7 +779,10 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(activateRes.status).toBe(403);
     expect(activateRes.headers.get("cache-control")).toBe("no-store");
-    expect((await activateRes.json()).code).toBe("ONBOARDING_CLOSED");
+    await expect(activateRes.json()).resolves.toHaveProperty(
+      "code",
+      "ONBOARDING_CLOSED",
+    );
     expect(isTenantMailReady).not.toHaveBeenCalled();
     expect(fetchSignedProbe).not.toHaveBeenCalled();
   });
@@ -762,57 +794,59 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       .update(controlToken, "utf-8")
       .digest("hex");
 
-    const rpc = vi.fn(async (fn: string) => {
-      if (fn === "read_tenant_domain_onboarding") {
-        return {
-          data: {
-            onboarding_enabled: true,
-            home_primary_domain: "hope-missions.org",
-            domains: [
-              {
+    const rpc = vi.fn(
+      async (fn: string, _args: { p_tenant_id: string; p_host?: string }) => {
+        if (fn === "read_tenant_domain_onboarding") {
+          return {
+            data: {
+              onboarding_enabled: true,
+              home_primary_domain: "hope-missions.org",
+              domains: [
+                {
+                  host: "hope-missions.org",
+                  generation: 40,
+                  site_id: SITE_A,
+                  surfaces: ["website"],
+                  expected_project: "donor",
+                  state: "ready",
+                  is_home: true,
+                  control_proved_at: "2026-12-01T00:00:00Z",
+                  attached_at: "2026-12-01T00:01:00Z",
+                  attached_by: USER_A,
+                  routing_proved_at: "2026-12-01T00:02:00Z",
+                  https_proved_at: "2026-12-01T00:03:00Z",
+                  sign_in_ready_at: "2026-12-01T00:04:00Z",
+                  activation_proved_at: null,
+                  claim_attempt_id: ATTEMPT_A,
+                  claim_challenge_record_name: "_asym-verify.hope-missions.org",
+                  claim_challenge_sha256: controlSha,
+                },
+              ],
+              attempts: [],
+            },
+            error: null,
+          };
+        }
+
+        if (fn === "activate_domain") {
+          return {
+            data: {
+              domain: {
                 host: "hope-missions.org",
                 generation: 40,
-                site_id: SITE_A,
-                surfaces: ["website"],
-                expected_project: "donor",
-                state: "ready",
-                is_home: true,
-                control_proved_at: "2026-12-01T00:00:00Z",
-                attached_at: "2026-12-01T00:01:00Z",
-                attached_by: USER_A,
-                routing_proved_at: "2026-12-01T00:02:00Z",
-                https_proved_at: "2026-12-01T00:03:00Z",
-                sign_in_ready_at: "2026-12-01T00:04:00Z",
-                activation_proved_at: null,
-                claim_attempt_id: ATTEMPT_A,
-                claim_challenge_record_name: "_asym-verify.hope-missions.org",
-                claim_challenge_sha256: controlSha,
+                state: "active",
               },
-            ],
-            attempts: [],
-          },
-          error: null,
-        };
-      }
-
-      if (fn === "activate_domain") {
-        return {
-          data: {
-            domain: {
-              host: "hope-missions.org",
-              generation: 40,
-              state: "active",
+              bound_site_primary: true,
             },
-            bound_site_primary: true,
-          },
-          error: null,
-        };
-      }
+            error: null,
+          };
+        }
 
-      return { data: null, error: { code: "P0001" } };
-    });
+        return { data: null, error: { code: "P0001" } };
+      },
+    );
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
     dnsResolveTxt.mockResolvedValue([controlToken]);
     dnsResolveAddress.mockResolvedValue({
       a: ["76.76.21.21"],
@@ -820,7 +854,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       cname: [],
     });
     readAttachment.mockResolvedValue({
-      kind: "manual_operator_record" as const,
+      kind: "manual_operator_record",
     });
     h.workerRecordCheck.mockResolvedValue({
       recorded: true,
@@ -882,7 +916,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
 
     const handlers = createAdminDomainRouteHandlers({ ports });
 
@@ -891,7 +925,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
 
     expect(res.status).toBe(400);
-    expect((await res.json()).code).toBe("RESERVED_HOST");
+    await expect(res.json()).resolves.toHaveProperty("code", "RESERVED_HOST");
     expect(dnsResolveTxt).not.toHaveBeenCalled();
     expect(h.workerClaim).not.toHaveBeenCalled();
   });
@@ -953,7 +987,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
     dnsResolveTxt.mockResolvedValue([token]);
     dnsResolveAddress.mockResolvedValue({
       a: ["76.76.21.21"],
@@ -961,7 +995,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       cname: [],
     });
     readAttachment.mockResolvedValue({
-      kind: "manual_operator_record" as const,
+      kind: "manual_operator_record",
     });
     h.workerClaim.mockResolvedValue({
       claimed: true,
@@ -995,14 +1029,10 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(proofRes.status).toBe(200);
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
 
-    const checkArg = h.workerRecordCheck.mock.calls[0]![0] as {
-      observedAt: string;
-      observations: {
-        proofStep: string;
-        passed: boolean;
-        evidence: Record<string, unknown>;
-      }[];
-    };
+    const firstCall1 = h.workerRecordCheck.mock.calls[0];
+    assert.isDefined(firstCall1);
+
+    const checkArg = firstCall1[0];
 
     expect(checkArg.observedAt).toBe(ISSUED_START);
 
@@ -1039,7 +1069,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
 
     const handlers = createAdminDomainRouteHandlers({ ports });
 
@@ -1099,7 +1129,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
     dnsResolveTxt.mockResolvedValue([]);
     h.workerRecordCheck.mockResolvedValue({
       recorded: true,
@@ -1112,7 +1142,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       cname: [],
     });
     readAttachment.mockResolvedValue({
-      kind: "manual_operator_record" as const,
+      kind: "manual_operator_record",
     });
     isTenantMailReady.mockResolvedValue(true);
 
@@ -1125,9 +1155,9 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
 
     expect(res.status).toBe(409);
-    const body = (await res.json()) as { code: string; missingProof: string };
-    expect(body.code).toBe("CONTROL_PROOF_MISSING");
-    expect(body.missingProof).toBe("control");
+    const body: unknown = await res.json();
+    expect(body).toHaveProperty("code", "CONTROL_PROOF_MISSING");
+    expect(body).toHaveProperty("missingProof", "control");
     expect(dnsResolveTxt).toHaveBeenCalledWith(
       "_asym-verify.transferred.hope-missions.org",
     );
@@ -1197,17 +1227,22 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
 
     const handlers = createAdminDomainRouteHandlers({ ports });
     const res = await handlers.listGET(get("/api/admin/domains"));
     expect(res.status).toBe(200);
 
-    const body = (await res.json()) as {
-      domains: { host: string }[];
-      attempts: { id: string }[];
-      omitted_rows?: { domains: number; attempts: number };
-    };
+    const body = z
+      .object({
+        domains: z.array(z.object({ host: z.string() })),
+        attempts: z.array(z.object({ id: z.string() })),
+        omitted_rows: z.looseObject({
+          domains: z.number(),
+          attempts: z.number(),
+        }),
+      })
+      .parse(await res.json());
 
     expect(body.domains.map((d) => d.host)).toEqual(["good.hope-missions.org"]);
     expect(body.attempts.map((a) => a.id)).toEqual([ATTEMPT_A]);
@@ -1243,9 +1278,9 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
     readAttachment.mockResolvedValue({
-      kind: "manual_operator_record" as const,
+      kind: "manual_operator_record",
     });
     h.workerRecordCheck.mockResolvedValue({
       recorded: true,
@@ -1262,7 +1297,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
 
     expect(failRoutingRes.status).toBe(200);
-    expect((await failRoutingRes.json()).ok).toBe(false);
+    await expect(failRoutingRes.json()).resolves.toHaveProperty("ok", false);
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -1294,7 +1329,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
 
     expect(failHttpsRes.status).toBe(200);
-    expect((await failHttpsRes.json()).ok).toBe(false);
+    await expect(failHttpsRes.json()).resolves.toHaveProperty("ok", false);
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -1342,7 +1377,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
 
     expect(okRes.status).toBe(200);
-    expect((await okRes.json()).ok).toBe(true);
+    await expect(okRes.json()).resolves.toHaveProperty("ok", true);
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -1401,9 +1436,9 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
     readAttachment.mockResolvedValue({
-      kind: "manual_operator_record" as const,
+      kind: "manual_operator_record",
     });
 
     const handlers = createAdminDomainRouteHandlers({ ports });
@@ -1418,11 +1453,13 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(txtFailRes.status).toBe(503);
 
-    const txtBody = (await txtFailRes.json()) as {
-      ok: boolean;
-      code: string;
-      message: string;
-    };
+    const dnsFailure = z.object({
+      ok: z.boolean(),
+      code: z.string(),
+      message: z.string(),
+    });
+
+    const txtBody = dnsFailure.parse(await txtFailRes.json());
 
     expect(txtBody.ok).toBe(false);
     expect(txtBody.code).toBe("DNS_LOOKUP_FAILED");
@@ -1438,11 +1475,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(addrFailRes.status).toBe(503);
 
-    const addrBody = (await addrFailRes.json()) as {
-      ok: boolean;
-      code: string;
-      message: string;
-    };
+    const addrBody = dnsFailure.parse(await addrFailRes.json());
 
     expect(addrBody.ok).toBe(false);
     expect(addrBody.code).toBe("DNS_LOOKUP_FAILED");
@@ -1479,9 +1512,9 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
     readAttachment.mockResolvedValue({
-      kind: "manual_operator_record" as const,
+      kind: "manual_operator_record",
     });
     dnsResolveAddress.mockResolvedValue({
       a: ["76.76.21.21"],
@@ -1633,16 +1666,23 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
 
     const handlers = createAdminDomainRouteHandlers({ ports });
     const res = await handlers.listGET(get("/api/admin/domains"));
     expect(res.status).toBe(200);
 
-    const body = (await res.json()) as {
-      domains: { host: string; expected_project: string }[];
-      omitted_rows: { domains: number; attempts: number };
-    };
+    const body = z
+      .object({
+        domains: z.array(
+          z.object({ host: z.string(), expected_project: z.string() }),
+        ),
+        omitted_rows: z.looseObject({
+          domains: z.number(),
+          attempts: z.number(),
+        }),
+      })
+      .parse(await res.json());
 
     expect(body.domains.map((d) => [d.host, d.expected_project])).toEqual([
       ["front.hope-missions.org", "donor"],

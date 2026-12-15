@@ -1,7 +1,9 @@
+import type { JsonObject } from "@asym/database/types";
+import { z } from "zod";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { runMailPart } from "../../../../../packages/api/src/email/mail-part";
 import {
   mailSchedule,
@@ -20,8 +22,13 @@ const adminClient = vi.hoisted(() => ({
   }),
 }));
 
-const admin = vi.hoisted(() => ({ client: null as unknown }));
-const sendEmailMock = vi.hoisted(() => vi.fn());
+type AdminState = { client: Recording | null };
+
+const admin = vi.hoisted((): AdminState => ({
+  client: null,
+}));
+
+const sendEmailMock = vi.hoisted(() => vi.fn<MailDependencies["sendEmail"]>());
 
 vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
   requireWorkflowAdminClient: (name: string) => {
@@ -32,20 +39,22 @@ vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
 }));
 
 vi.mock("@asym/database/supabase/admin", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("@asym/database/supabase/admin")>()),
   getAdminClient: () => ({ client: admin.client ?? adminClient, error: null }),
   createAdminClient: () => admin.client ?? adminClient,
 }));
 
 vi.mock("@asym/email", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("@asym/email")>()),
   sendEmail: sendEmailMock,
 }));
 
 vi.mock(
   "../../../../../packages/api/src/email/crypto",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/email/crypto")
+    >()),
     decryptResendApiKey: () => "fixture-not-a-key",
   }),
 );
@@ -64,7 +73,14 @@ const WRONG_SOURCE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const KEY = `donation-receipt/${TENANT}/d/${GIFT}`;
 const WRITES = new Set(["insert", "update", "upsert", "delete"]);
 
-function sweepRow(overrides: Record<string, unknown>) {
+function sweepRow(overrides: {
+  id?: string;
+  recipient_id?: string;
+  purpose?: string;
+  source_kind?: string;
+  staged_gift_id?: string | null;
+  recipient_kind?: string;
+}) {
   return {
     id: RECORD,
     tenant_id: TENANT,
@@ -82,12 +98,12 @@ function sweepRow(overrides: Record<string, unknown>) {
   };
 }
 
-function deps(): MailDependencies & { sendEmail: ReturnType<typeof vi.fn> } {
+function deps() {
   return {
-    sendEmail: vi.fn(),
+    sendEmail: vi.fn<MailDependencies["sendEmail"]>(),
     readSender: vi.fn(async () => null),
-    evaluateConsent: vi.fn(),
-  } as never;
+    evaluateConsent: vi.fn<MailDependencies["evaluateConsent"]>(),
+  } satisfies MailDependencies;
 }
 
 const FUND = "720b11ba-4287-cd78-10b8-4470f0de5ef4";
@@ -110,19 +126,24 @@ type FileCase =
   | "foreign key"
   | "missing delivery";
 
+type MailArgs = {
+  raw?: string;
+  p_expected_tenant_id?: string;
+};
+
 function recordingClient(
-  rows: unknown[],
+  rows: ReturnType<typeof sweepRow>[],
   overrides: {
     file?: FileCase;
-    tables?: Record<string, unknown>;
-    answers?: Record<string, Record<string, unknown>>;
+    tables?: JsonObject;
+    answers?: Record<string, JsonObject | string>;
   } = {},
 ) {
-  const rpcs: [string, Record<string, unknown>][] = [];
+  const rpcs: [string, MailArgs][] = [];
   const reads: { table: string; calls: [string, unknown[]][] }[] = [];
   const objectReads: [string, string, string][] = [];
 
-  const tableRows: Record<string, unknown> = {
+  const tableRows: JsonObject = {
     tenant_email_settings: {
       id: "settings",
       tenant_id: TENANT,
@@ -207,27 +228,29 @@ function recordingClient(
     ...overrides.tables,
   };
 
-  const answers: Record<string, Record<string, unknown>> = {
-    mail_delivery_sweep: { expired: 1, rows },
-    mail_delivery_open_anchored: {
-      id: RECORD,
-      status: "pending",
-      created: false,
-      requested_at: "2026-12-03T10:00:00.000Z",
-    },
-    mail_delivery_claim_anchored: {
-      id: RECORD,
-      claimed: true,
-      status: "submitting",
-      submission_key: KEY,
-    },
-    mail_delivery_settle_anchored: {
-      id: RECORD,
-      status: "sent",
-      message_id: "msg_1",
-    },
-    ...overrides.answers,
-  };
+  const answers = new Map<string, JsonObject | string>(
+    Object.entries({
+      mail_delivery_sweep: { expired: 1, rows },
+      mail_delivery_open_anchored: {
+        id: RECORD,
+        status: "pending",
+        created: false,
+        requested_at: "2026-12-03T10:00:00.000Z",
+      },
+      mail_delivery_claim_anchored: {
+        id: RECORD,
+        claimed: true,
+        status: "submitting",
+        submission_key: KEY,
+      },
+      mail_delivery_settle_anchored: {
+        id: RECORD,
+        status: "sent",
+        message_id: "msg_1",
+      },
+      ...overrides.answers,
+    }),
+  );
 
   return {
     objectReads,
@@ -258,7 +281,7 @@ function recordingClient(
     },
     rpcs,
     reads,
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    rpc: vi.fn(async (fn: string, args: MailArgs) => {
       rpcs.push([fn, args]);
 
       if (fn === "mail_suppression_key") {
@@ -273,9 +296,9 @@ function recordingClient(
         return { data: "audit", error: null };
       }
 
-      const data = answers[fn];
+      const data = answers.get(fn);
 
-      return data
+      return data !== undefined && data !== ""
         ? { data, error: null }
         : { data: null, error: { message: "unexpected" } };
     }),
@@ -284,7 +307,7 @@ function recordingClient(
       reads.push(read);
       const answer = { data: tableRows[table] ?? null, error: null };
 
-      const chain: object = new Proxy(
+      const chain = new Proxy(
         {},
         {
           get: (_target, name) => {
@@ -308,7 +331,17 @@ function recordingClient(
   };
 }
 
-const unique = (values: unknown[]) => [...new Set(values)].sort();
+const unique = (values: unknown[]) =>
+  [...new Set(values)].sort((left, right) => {
+    const a = String(left);
+    const b = String(right);
+
+    if (a === b) {
+      return 0;
+    }
+
+    return a < b ? -1 : 1;
+  });
 
 const READ_TABLES = [
   "account_links",
@@ -566,7 +599,9 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     }
 
     expect(sendEmailMock).toHaveBeenCalledOnce();
-    expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
+    const firstCall = sendEmailMock.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[1]).toMatchObject({
       idempotencyKey: KEY,
       tags: [{ name: "asym_record", value: "1" }],
     });
@@ -584,7 +619,13 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
   it("uses the numeric value of the stored BIGINT byte length", async () => {
     const { result } = await allowedRun("bigint");
     expect(result).toMatchObject({ called: 1, sent: 1, failures: 0 });
-    expect(sendEmailMock.mock.calls[0]![1].attachments[0].content).toEqual(PDF);
+    const firstCall1 = sendEmailMock.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const attachments = firstCall1[1].attachments;
+    assert.isDefined(attachments);
+    const [attachment] = attachments;
+    assert.isDefined(attachment);
+    expect(attachment.content).toEqual(PDF);
   });
 
   it("returns a first claim to pending when its deferred PDF cannot be read before the provider call", async () => {
@@ -667,12 +708,14 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
   it("W8-R42a: PDF recovery follows the stored gift, file and publication references inside the swept organization (D-18, AL-2678 WP5-Expand: and the account link on the donor's Party)", async () => {
     const { client, result } = await allowedRun("ready");
     expect(result).toMatchObject({ sent: 1, failures: 0 });
-    expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
+    const firstCall2 = sendEmailMock.mock.calls[0];
+    assert.isDefined(firstCall2);
+    expect(firstCall2[1]).toMatchObject({
       idempotencyKey: KEY,
       attachments: [{ content: PDF, contentType: "application/pdf" }],
     });
 
-    const projected: Record<string, [string, unknown[]][]> = {
+    const projected = {
       email_send_logs: [
         ["select", ["id,status,idempotency_key,metadata"]],
         ["eq", ["purpose", "receipt"]],
@@ -727,7 +770,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         ["select", ["id, do_not_publish"]],
         ["in", ["id", [PARTY]]],
       ],
-    };
+    } satisfies Record<string, [string, unknown[]][]>;
 
     expect(unique(client.reads.map((r) => r.table))).toEqual(
       unique([...READ_TABLES, ...Object.keys(projected)]),
@@ -737,7 +780,9 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       const reads = client.reads.filter((r) => r.table === table);
       expect(reads).toHaveLength(1);
       const [select, ...filters] = predicates;
-      expect(reads[0]!.calls).toEqual([
+      const read1 = reads[0];
+      assert.isDefined(read1);
+      expect(read1.calls).toEqual([
         select,
         ["eq", ["tenant_id", TENANT]],
         ...filters,
@@ -829,8 +874,8 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(read.every((r) => READ_TABLES.includes(r.table))).toBe(true);
     expect(read.every((r) => r.calls[0]?.[0] === "select")).toBe(true);
 
-    for (const r of read.filter((r) => r.table !== "profiles")) {
-      expect(r.calls).toContainEqual(["eq", ["tenant_id", TENANT]]);
+    for (const entry of read.filter((r) => r.table !== "profiles")) {
+      expect(entry.calls).toContainEqual(["eq", ["tenant_id", TENANT]]);
     }
 
     expect(
@@ -861,15 +906,21 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       ...runs.flatMap((c) => c.reads.map((read) => read.table)),
     ]);
 
-    const { entries } = JSON.parse(
-      readFileSync(
-        new URL(
-          "../../../../../docs/security/service-role-client-allowlist.json",
-          import.meta.url,
+    const { entries } = z
+      .object({
+        entries: z.array(z.object({ file: z.string(), reason: z.string() })),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            new URL(
+              "../../../../../docs/security/service-role-client-allowlist.json",
+              import.meta.url,
+            ),
+            "utf-8",
+          ),
         ),
-        "utf-8",
-      ),
-    ) as { entries: { file: string; reason: string }[] };
+      );
 
     const reason = entries.find(
       (entry) =>
@@ -930,7 +981,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     const d = deps();
 
     const result = await runMailPart({
-      supabaseAdmin: client as never,
+      supabaseAdmin: client,
       deps: d,
       limit: 10,
     });
@@ -1030,7 +1081,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     const d = deps();
 
     const result = await runMailPart({
-      supabaseAdmin: client as never,
+      supabaseAdmin: client,
       deps: d,
     });
 
@@ -1059,7 +1110,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
             { tenant_id: TENANT, staged_gift_id: GIFT, facts_id: factsId },
           ],
         },
-        mail_receipt_clock: "2026-12-03T10:00:00.000Z" as never,
+        mail_receipt_clock: "2026-12-03T10:00:00.000Z",
       },
     });
 
@@ -1104,7 +1155,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
             { tenant_id: TENANT, staged_gift_id: GIFT, facts_id: factsId },
           ],
         },
-        mail_receipt_clock: "2026-12-03T10:00:00.000Z" as never,
+        mail_receipt_clock: "2026-12-03T10:00:00.000Z",
         mail_delivery_open_anchored: {
           id: RECORD,
           status: "suppressed",

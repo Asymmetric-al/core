@@ -1,9 +1,18 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
 import {
   newLandingId,
   sealWithLanding,
 } from "../../../packages/api/src/auth/link-seal";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
@@ -15,14 +24,6 @@ const h = vi.hoisted(() => ({
   advance: vi.fn(),
   redeem: vi.fn(),
   clear: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://doorway-fixture.supabase.co",
-    key: "fixture-anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("next/headers", () => ({
@@ -221,6 +222,11 @@ const saves = (calls: Call[]) =>
     .map((call) => (JSON.parse(call.body) as { password: string }).password);
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://doorway-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "");
   h.jar.clear();
@@ -256,6 +262,8 @@ beforeEach(() => {
     refreshToken: "otp-refresh",
     userId: USER.id,
   });
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
@@ -297,7 +305,9 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
       awaitsConfirmation: true,
     });
     await producer().act(context(landing), form(WEAK));
-    const stashed = h.stash.mock.calls[0]![3] as Buffer;
+    const firstCall = h.stash.mock.calls[0];
+    assert.isDefined(firstCall);
+    const stashed = firstCall[3] as Buffer;
     h.open.mockResolvedValue({
       status: "session",
       recipientUserId: USER.id,
@@ -409,7 +419,9 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     expect(landingCleared(response)).toBe(false);
     expect(authSetCookies(response)).toEqual([]);
 
-    const stashed = h.stash.mock.calls[0]![3] as Buffer;
+    const firstCall1 = h.stash.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const stashed = firstCall1[3] as Buffer;
     h.open.mockResolvedValue({
       status: "session",
       recipientUserId: USER.id,

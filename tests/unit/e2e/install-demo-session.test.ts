@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { installDemoSessionInBrowser } from "../../e2e/helpers/install-demo-session";
 
@@ -73,7 +73,9 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
 
     expect(fixture.addCookies).not.toHaveBeenCalled();
     expect(fixture.route).toHaveBeenCalledOnce();
-    const matches = fixture.route.mock.calls[0]![0] as (url: URL) => boolean;
+    const firstCall = fixture.route.mock.calls[0];
+    assert.isDefined(firstCall);
+    const matches = firstCall[0] as (url: URL) => boolean;
     expect(matches).toBeTypeOf("function");
 
     for (const address of [
@@ -144,7 +146,9 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
     const fixture = browserPage();
     await installDemoSessionInBrowser(fixture.page, "donor");
-    const sessionRoute = fixture.route.mock.calls[0]![1];
+    const firstCall1 = fixture.route.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const sessionRoute = firstCall1[1];
     const fulfill = vi.fn().mockResolvedValue(undefined);
     const abort = vi.fn().mockResolvedValue(undefined);
 

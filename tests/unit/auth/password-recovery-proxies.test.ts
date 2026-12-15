@@ -13,16 +13,11 @@ import { PASSWORD_RECOVERY_PATHS } from "../../../packages/auth/password-recover
 const supabase = vi.hoisted(() => ({
   getUser: vi.fn(),
   createServerClient: vi.fn(),
-  getSupabasePublicConfig: vi.fn(),
   resolveUserRole: vi.fn(),
 }));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: supabase.createServerClient,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: supabase.getSupabasePublicConfig,
 }));
 
 vi.mock("@asym/auth/resolve-user-role", () => ({
@@ -70,11 +65,9 @@ async function visit(app: App, path: string, method = "GET") {
 }
 
 beforeEach(() => {
-  supabase.getSupabasePublicConfig.mockReturnValue({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  });
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
   supabase.createServerClient.mockReturnValue({
     auth: { getUser: supabase.getUser },
   });
@@ -84,6 +77,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {

@@ -3,6 +3,7 @@ import {
   authorizeEveAdminRouteRequest,
   EveRouteAuthError,
 } from "../../../../packages/api/src/eve/session-ownership/route-auth";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-4000-8000-00000000000a";
@@ -87,12 +88,9 @@ vi.mock("next/headers", () => ({
   headers: async () => ({ get: () => null }),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "unit-test-public-key",
-  }),
-}));
+beforeEach(() =>
+  stubSupabasePublicEnv("https://example.supabase.co", "unit-test-public-key"),
+);
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: null }),

@@ -1,18 +1,11 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { admitOperatorArea } from "../../../packages/auth/operator-area";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
   operator: true,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -47,9 +40,13 @@ function request(
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.user = { id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d" };
   state.operator = true;
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import {
   MONEY_SCHEDULE_PARTS,
   PROVIDER_REVERSAL_WINDOW_SECONDS,
@@ -254,7 +254,9 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
       "money_due_work",
       "claim_provider_operation",
     ]);
-    expect(calls[2]!.args).toMatchObject({ p_operation_id: OP });
+    const call1 = calls[2];
+    assert.isDefined(call1);
+    expect(call1.args).toMatchObject({ p_operation_id: OP });
     expect(result.parts[0]).toMatchObject({
       part: "worker",
       status: "done",
@@ -296,7 +298,9 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
       "apply_payment_outcome",
       "record_provider_event_failure",
     ]);
-    expect(calls[3]!.args).toEqual({ p_event_id: EVENT, p_attempt: 2 });
+    const call2 = calls[3];
+    assert.isDefined(call2);
+    expect(call2.args).toEqual({ p_event_id: EVENT, p_attempt: 2 });
     expect(
       calls.at(-1)?.args,
       "a scheduled payment event with a transient apply error must remain retryable",
@@ -331,7 +335,9 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
       "claim_provider_event",
       "apply_account_event",
     ]);
-    expect(calls[3]!.args).toEqual({
+    const call3 = calls[3];
+    assert.isDefined(call3);
+    expect(call3.args).toEqual({
       p_event_id: ACCOUNT_EVENT,
       p_attempt: 2,
       p_snapshot: { id: "acct_alpha1", livemode: false },
@@ -389,7 +395,9 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
       "money_due_work",
       "reconcile_payment_account",
     ]);
-    expect(calls[2]!.args).toEqual({
+    const call4 = calls[2];
+    assert.isDefined(call4);
+    expect(call4.args).toEqual({
       p_account_id: ACCOUNT_ROW,
       p_snapshot: { id: "acct_alpha1", livemode: false, closed: true },
     });
@@ -618,7 +626,9 @@ describe("AL-2681 part 2a fix round: the schedule tells the truth and keeps its 
       "money_due_work",
       "reconcile_payment_account",
     ]);
-    expect(calls[2]!.args).toEqual({
+    const call5 = calls[2];
+    assert.isDefined(call5);
+    expect(call5.args).toEqual({
       p_account_id: ACCOUNT_ROW,
       p_snapshot: { id: "acct_alpha1", livemode: false, read_failed: true },
     });
@@ -1096,7 +1106,9 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
       ),
     );
     expect(slowList).toHaveBeenCalledOnce();
-    expect(slowList.mock.calls[0]![1]).toMatchObject({
+    const firstCall = slowList.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[1]).toMatchObject({
       startingAfter: "pi_one",
     });
   });
@@ -1729,7 +1741,9 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     );
 
     expect(runOperation).toHaveBeenCalledOnce();
-    expect(runOperation.mock.calls[0]![0]).toMatchObject({ operationId: OP3 });
+    const firstCall1 = runOperation.mock.calls[0];
+    assert.isDefined(firstCall1);
+    expect(firstCall1[0]).toMatchObject({ operationId: OP3 });
     expect(order.indexOf(`send:${OP3}`)).toBeGreaterThan(
       order.indexOf("apply_payment_outcome"),
     );
@@ -2196,7 +2210,9 @@ describe("AL-2681 WP8b 2a-worker: the schedule posts an organization's clean gif
       "money_due_work",
       "auto_post_staged_gift",
     ]);
-    expect(calls[2]!.args).toEqual({ p_staged_gift_id: GIFTS[0] });
+    const call6 = calls[2];
+    assert.isDefined(call6);
+    expect(call6.args).toEqual({ p_staged_gift_id: GIFTS[0] });
     expect(result.parts.find((p) => p.part === "posting")).toMatchObject({
       status: "done",
       handled: 1,
@@ -2740,7 +2756,9 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     );
 
     expect(signals).toHaveLength(1);
-    expect(signals[0]!.aborted).toBe(true);
+    const signal1 = signals[0];
+    assert.isDefined(signal1);
+    expect(signal1.aborted).toBe(true);
     expect(list).toHaveBeenCalledOnce();
     expect(reconciledIds(base)).toEqual([ACCOUNT_ROW]);
     const part = result.parts.find((p) => p.part === "reconciliation")!;
@@ -2773,7 +2791,9 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     );
 
     expect(signals).toHaveLength(1);
-    expect(signals[0]!.aborted).toBe(true);
+    const signal2 = signals[0];
+    assert.isDefined(signal2);
+    expect(signal2.aborted).toBe(true);
     expect(list).not.toHaveBeenCalled();
     expect(reconciledIds(base)).toEqual([ACCOUNT_ROW]);
     const part = result.parts.find((p) => p.part === "reconciliation")!;
@@ -3302,7 +3322,9 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
 
   const abandoned = (signals: AbortSignal[]) => {
     expect(signals).toHaveLength(1);
-    expect(signals[0]!.aborted).toBe(true);
+    const signal3 = signals[0];
+    assert.isDefined(signal3);
+    expect(signal3.aborted).toBe(true);
   };
 
   it("the sweep: a slow abandon is abandoned at its bound, counted unfinished, and ends the tick, so the next intake and every later part's rows are deferred", async () => {
@@ -4389,7 +4411,9 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
       .filter((c) => c.fn === "compare_provider_reversals")
       .map((c) => c.args);
 
-    const refundGte = read.listRefunds.mock.calls[0]![1].createdGte as number;
+    const firstCall2 = read.listRefunds.mock.calls[0];
+    assert.isDefined(firstCall2);
+    const refundGte = firstCall2[1].createdGte as number;
 
     expect(refundGte).toBeGreaterThanOrEqual(
       before - PROVIDER_REVERSAL_WINDOW_SECONDS,
@@ -4962,7 +4986,9 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
 
     expect(order).toEqual(["refunds from re_page1"]);
     expect(list).toHaveBeenCalledOnce();
-    expect(listRefunds.mock.calls[1]![1]).toEqual({
+    const secondCall = listRefunds.mock.calls[1];
+    assert.isDefined(secondCall);
+    expect(secondCall[1]).toEqual({
       startingAfter: "re_page1",
       createdGte: window,
     });

@@ -1,9 +1,10 @@
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { InngestTestEngine } from "@inngest/test";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { getReceivedEmail, listReceivedEmailAttachments } from "@asym/email";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/workflows/events";
 import { createInboundEmailProcessing } from "../../../../../packages/api/src/workflows/functions/inbound-email-processing";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { POST as retryInbound } from "../../../../../packages/api/src/admin/support-hub/inbound-retry";
 import {
@@ -33,16 +34,12 @@ vi.mock("@asym/email", async (original) => ({
   listReceivedEmailAttachments: vi.fn(),
 }));
 
-vi.mock("@asym/env", async (original) => {
-  const actual = await original<typeof import("@asym/env")>();
+vi.hoisted(() => {
+  vi.stubEnv("RESEND_API_KEY", "local-fixture");
+});
 
-  return {
-    ...actual,
-    serverEnv: new Proxy(actual.serverEnv, {
-      get: (target, key) =>
-        key === "RESEND_API_KEY" ? "local-fixture" : Reflect.get(target, key),
-    }),
-  };
+afterAll(() => {
+  vi.unstubAllEnvs();
 });
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
@@ -90,11 +87,33 @@ interface InboundClientMockOptions {
   updateError?: { message: string } | null;
 }
 
+type InboundWrite = Partial<InboundEmailRow> & {
+  body_retrieval_error?: string | null;
+  attachment_retrieval_error?: string | null;
+};
+
+type InboundCommand = {
+  p_expected_tenant_id?: string;
+  p_tenant_id?: string;
+  p_inbound_email_id?: string;
+  p_status?: string;
+  p_attempts?: number;
+  p_parsed_text?: string | null;
+  p_parsed_html?: string | null;
+  p_message_id_header?: string | null;
+  p_in_reply_to_header?: string | null;
+  p_references_headers?: string[];
+  p_count?: number | null;
+  p_error?: string | null;
+  p_conversation_id?: string;
+  p_support_message_id?: string;
+};
+
 function createInboundClientMock(
   row: InboundEmailRow | null,
   options: InboundClientMockOptions = {},
 ) {
-  const updates: { values: Record<string, unknown> }[] = [];
+  const updates: { values: InboundWrite }[] = [];
 
   const tenants = strictTableClient({
     tenants: [
@@ -160,25 +179,22 @@ function createInboundClientMock(
       return read();
     });
 
-    const update = (values: Record<string, unknown>) => {
-      const write = {
+    const update = (values: InboundWrite) => {
+      class InboundUpdate extends SupabaseQuery<{
+        data: null;
+        error: { message: string } | null;
+      }> {
         eq(column: string, value: unknown) {
           query.eq(column, value);
 
-          return write;
-        },
-        in(column: string, values: readonly unknown[]) {
-          query.in(column, values);
+          return this;
+        }
+        in(column: string, choices: readonly unknown[]) {
+          query.in(column, choices);
 
-          return write;
-        },
-        then(
-          resolve: (value: {
-            data: null;
-            error: { message: string } | null;
-          }) => unknown,
-          reject: (error: unknown) => unknown,
-        ) {
+          return this;
+        }
+        protected async result() {
           if (
             !filters.mock.calls.some(
               ([column, value]) =>
@@ -188,30 +204,26 @@ function createInboundClientMock(
             throw new Error("inbound update requires the requesting tenant");
           }
 
-          return Promise.resolve(query)
-            .then(({ data }) => {
-              if (Array.isArray(data) && data.length) {
-                updates.push({ values });
-              }
+          const { data } = await query;
 
-              return { data: null, error: options.updateError ?? null };
-            })
-            .then(resolve, reject);
-        },
-      };
+          if (Array.isArray(data) && data.length > 0) {
+            updates.push({ values });
+          }
 
-      return write;
+          return { data: null, error: options.updateError ?? null };
+        }
+      }
+
+      return new InboundUpdate();
     };
 
     return { select: query.select.bind(query), update };
   });
 
-  const rpc = vi.fn((fn: string, args: Record<string, unknown> = {}) => {
-    const targetTenant =
-      (args.p_expected_tenant_id as string | undefined) ??
-      (args.p_tenant_id as string | undefined);
+  const rpc = vi.fn((fn: string, args: InboundCommand = {}) => {
+    const targetTenant = args.p_expected_tenant_id ?? args.p_tenant_id;
 
-    const targetRow = args.p_inbound_email_id as string | undefined;
+    const targetRow = args.p_inbound_email_id;
 
     const matches = Boolean(
       row && targetTenant === TENANT_ID && targetRow === row.id,
@@ -265,18 +277,20 @@ function createInboundClientMock(
 
     if (fn === "inbound_email_record_attachments") {
       if (matches) {
-        updates.push({
-          values: {
-            attachment_retrieval_status: args.p_status,
-            attachment_retrieval_attempts: args.p_attempts,
-            ...(args.p_count === null
-              ? {}
-              : { attachment_count: args.p_count }),
-            ...(args.p_error === null
-              ? {}
-              : { attachment_retrieval_error: args.p_error }),
-          },
-        });
+        const values: InboundWrite = {
+          attachment_retrieval_status: args.p_status,
+          attachment_retrieval_attempts: args.p_attempts,
+        };
+
+        if (args.p_count !== null) {
+          values.attachment_count = args.p_count;
+        }
+
+        if (args.p_error !== null) {
+          values.attachment_retrieval_error = args.p_error;
+        }
+
+        updates.push({ values });
       }
 
       return Promise.resolve({
@@ -339,75 +353,78 @@ describe.each([
   ["attachment listing", 2],
   ["Support Hub routing", 3],
 ] as const)("retrying %s after earlier steps were saved", (_, count) => {
-  it.each([false, true])(
-    "only the current handoff can continue (owns link: %s)",
-    async (ownsLink) => {
-      const mock = createInboundClientMock(inboundRow(), {
-        linkedRequestId: ownsLink
-          ? CLAIM_ID
-          : "88888888-8888-4888-8888-888888888888",
-      });
+  async function retry(ownsLink: boolean) {
+    const mock = createInboundClientMock(inboundRow(), {
+      linkedRequestId: ownsLink
+        ? CLAIM_ID
+        : "88888888-8888-4888-8888-888888888888",
+    });
 
-      vi.mocked(getAdminClient).mockReturnValue({
-        client: mock.client,
-        error: null,
-      });
+    vi.mocked(getAdminClient).mockReturnValue({
+      client: mock.client,
+      error: null,
+    });
 
-      const body = vi
-        .mocked(getReceivedEmail)
-        .mockClear()
-        .mockResolvedValue({ success: true, data: { text: "Hello" } });
+    const body = vi
+      .mocked(getReceivedEmail)
+      .mockClear()
+      .mockResolvedValue({ success: true, data: { text: "Hello" } });
 
-      const attachments = vi
-        .mocked(listReceivedEmailAttachments)
-        .mockClear()
-        .mockResolvedValue({ success: true, data: [] });
+    const attachments = vi
+      .mocked(listReceivedEmailAttachments)
+      .mockClear()
+      .mockResolvedValue({ success: true, data: [] });
 
-      const routing = vi.fn().mockResolvedValue({
-        status: "skipped",
-        conversationId: null,
-        messageId: null,
-        reason: "fixture",
-      });
+    const routing = vi.fn().mockResolvedValue({
+      status: "skipped",
+      conversationId: null,
+      messageId: null,
+      reason: "fixture",
+    });
 
-      const { result, error } = await new InngestTestEngine({
-        function: createInboundEmailProcessing({
-          routeReadyInboundEmail: routing,
-        }),
-      }).execute({
-        events: [
-          {
-            name: EMAIL_INBOUND_PROCESS_EVENT,
-            data: {
-              schemaVersion: 1,
-              workflowName: EMAIL_INBOUND_PROCESS_EVENT,
-              tenantId: TENANT_ID,
-              subject: { type: "email_inbound_message", id: ROW_ID },
-              dispatchRequestId: CLAIM_ID,
-            },
+    const { result, error } = await new InngestTestEngine({
+      function: createInboundEmailProcessing({
+        routeReadyInboundEmail: routing,
+      }),
+    }).execute({
+      events: [
+        {
+          name: EMAIL_INBOUND_PROCESS_EVENT,
+          data: {
+            schemaVersion: 1,
+            workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+            tenantId: TENANT_ID,
+            subject: { type: "email_inbound_message", id: ROW_ID },
+            dispatchRequestId: CLAIM_ID,
           },
-        ],
-        steps: completedSteps.slice(0, count),
-      });
+        },
+      ],
+      steps: completedSteps.slice(0, count),
+    });
 
-      expect(error).toBeUndefined();
+    expect(error).toBeUndefined();
 
-      if (ownsLink) {
-        expect(result).toMatchObject({ routing: { status: "skipped" } });
-        expect(body).toHaveBeenCalledTimes(count === 1 ? 1 : 0);
-        expect(attachments).toHaveBeenCalledTimes(count <= 2 ? 1 : 0);
-        expect(mock.updates).toHaveLength(3 - count);
-        expect(routing).toHaveBeenCalledOnce();
-      } else {
-        expect(result).toEqual({ superseded: true });
-        expect(mock.from).not.toHaveBeenCalledWith("tenants");
-        expect(body).not.toHaveBeenCalled();
-        expect(attachments).not.toHaveBeenCalled();
-        expect(mock.updates).toEqual([]);
-        expect(routing).not.toHaveBeenCalled();
-      }
-    },
-  );
+    return { result, body, attachments, mock, routing };
+  }
+
+  it("only the current handoff can continue (owns link: false)", async () => {
+    const { result, mock, body, attachments, routing } = await retry(false);
+    expect(result).toEqual({ superseded: true });
+    expect(mock.from).not.toHaveBeenCalledWith("tenants");
+    expect(body).not.toHaveBeenCalled();
+    expect(attachments).not.toHaveBeenCalled();
+    expect(mock.updates).toEqual([]);
+    expect(routing).not.toHaveBeenCalled();
+  });
+
+  it("only the current handoff can continue (owns link: true)", async () => {
+    const { result, mock, body, attachments, routing } = await retry(true);
+    expect(result).toMatchObject({ routing: { status: "skipped" } });
+    expect(body).toHaveBeenCalledTimes(count === 1 ? 1 : 0);
+    expect(attachments).toHaveBeenCalledTimes(count <= 2 ? 1 : 0);
+    expect(mock.updates).toHaveLength(3 - count);
+    expect(routing).toHaveBeenCalledOnce();
+  });
 });
 
 describe("inbound email workflow adapter (#294)", () => {
@@ -449,7 +466,7 @@ describe("inbound email workflow adapter (#294)", () => {
             },
           ),
         } as never,
-        {} as never,
+        {},
       );
 
       expect(response.status).toBe(404);

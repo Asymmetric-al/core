@@ -7,7 +7,15 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { renderToString } from "react-dom/server";
 
@@ -118,9 +126,10 @@ describe("Mission Control composed navigation names", () => {
       </MCShell>,
     );
 
-    fireEvent.click(
-      view.getAllByRole("button", { name: "Toggle Sidebar" })[0]!,
-    );
+    const entry = view.getAllByRole("button", { name: "Toggle Sidebar" })[0];
+
+    assert.isDefined(entry);
+    fireEvent.click(entry);
     fireEvent.click(
       view.getByRole("button", { name: "Ministry Updates pages" }),
     );
@@ -155,9 +164,10 @@ describe("Mission Control composed navigation names", () => {
       </MCShell>,
     );
 
-    fireEvent.click(
-      view.getAllByRole("button", { name: "Toggle Sidebar" })[0]!,
-    );
+    const entry1 = view.getAllByRole("button", { name: "Toggle Sidebar" })[0];
+
+    assert.isDefined(entry1);
+    fireEvent.click(entry1);
     fireEvent.click(
       view.getByRole("button", { name: "Ministry Updates pages" }),
     );

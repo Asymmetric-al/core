@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   Refusal,
@@ -9,18 +9,14 @@ import {
   planFinish,
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
-type Lease = { runId: string; live: boolean } | null;
-
-type WorkItemValue = Record<string, unknown> & {
-  assignment: { profileDigest: string; policyRevision: string };
-};
-
-type Doc = {
-  name: string;
-  revision: number;
-  value: WorkItemValue;
-  lease: Lease;
-};
+import type {
+  ClaimPlan,
+  ControlPlan,
+  Lease,
+  SettlementPlan,
+  WorkItem,
+  WorkItemDocument as Doc,
+} from "./archon-workitem-fixtures";
 
 const T0 = "2026-11-11T09:00:00.000Z";
 const T1 = "2026-11-11T10:00:00.000Z";
@@ -43,11 +39,7 @@ function assign() {
   });
 }
 
-const observed = (
-  value: WorkItemValue,
-  revision = 1,
-  lease: Lease = null,
-): Doc => ({
+const observed = (value: WorkItem, revision = 1, lease: Lease = null): Doc => ({
   name: "core/issues/12",
   revision,
   value,
@@ -55,7 +47,7 @@ const observed = (
 });
 
 function finishedAs(outcome: string, args: Record<string, unknown> = {}): Doc {
-  const claim = planClaim(observed(assign()), {
+  const claim: ClaimPlan = planClaim(observed(assign()), {
     runId: "run-1",
     assignmentId: ASSIGNMENT,
     policyRevision: OLD,
@@ -64,7 +56,7 @@ function finishedAs(outcome: string, args: Record<string, unknown> = {}): Doc {
 
   const active = observed(claim.value, 2, { runId: "run-1", live: true });
 
-  const plan = planFinish(active, {
+  const plan: SettlementPlan = planFinish(active, {
     runId: "run-1",
     now: T1,
     outcome,
@@ -78,7 +70,7 @@ const act = (
   document: Doc,
   action: string,
   extra: Record<string, unknown> = {},
-) =>
+): ControlPlan =>
   planControl(document, {
     action,
     requestId: `req-${action}-0001`,
@@ -88,7 +80,7 @@ const act = (
     ...extra,
   });
 
-function claimCode(value: WorkItemValue, policyRevision: string) {
+function claimCode(value: WorkItem, policyRevision: string) {
   try {
     planClaim(observed(value, 9, { runId: "run-1", live: false }), {
       runId: "run-2",
@@ -333,7 +325,7 @@ describe("explicit policy transition (adopt-policy)", () => {
   });
 
   it("refuses an assignment a run still owns", () => {
-    const claim = planClaim(observed(assign()), {
+    const claim: ClaimPlan = planClaim(observed(assign()), {
       runId: "run-1",
       assignmentId: ASSIGNMENT,
       policyRevision: OLD,
@@ -415,10 +407,9 @@ describe("explicit policy transition (adopt-policy)", () => {
       identity: { profileDigest: "8".repeat(64) },
     });
 
+    assert.isDefined(second.value.assignment.transitions);
     expect(
-      second.value.assignment.transitions.map(
-        ({ from, to }: { from: string; to: string }) => [from, to],
-      ),
+      second.value.assignment.transitions.map(({ from, to }) => [from, to]),
     ).toEqual([
       [OLD, NEW],
       [NEW, NEWER],

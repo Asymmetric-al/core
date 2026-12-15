@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
 
 import {
   lintSamples,
@@ -115,7 +115,9 @@ describe("an organization ID built into a path", () => {
       "packages/auth/tenant-probe.ts",
       `export const a = (tenantId: string) => \`/\${tenantId}\`;`,
     );
-    samples.set("apps/donor/components/probe.ts", BUILT_WITH_AN_ID[0]![1]);
+    const built_with_an_id = BUILT_WITH_AN_ID[0];
+    assert.isDefined(built_with_an_id);
+    samples.set("apps/donor/components/probe.ts", built_with_an_id[1]);
     findings = lintSamples(directory, samples, 1);
   }, timeout);
 
@@ -130,7 +132,9 @@ describe("an organization ID built into a path", () => {
       for (const [workspace, dir] of ID_TARGETS) {
         const messages = messagesFor(`${workspace}/${dir}/id-${index}.ts`);
         expect(messages).toHaveLength(1);
-        expect(messages[0]!.message).not.toMatch(/<tenant>|<org/);
+        const message1 = messages[0];
+        assert.isDefined(message1);
+        expect(message1.message).not.toMatch(/<tenant>|<org/);
       }
     },
   );

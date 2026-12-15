@@ -1,12 +1,24 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import { evaluateEligibility } from "../../../scripts/archon-factory/pack/.shared/eligibility";
+import {
+  evaluateEligibility,
+  isRecord,
+} from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import { createAssignment } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
 import type * as FileSystem from "node:fs";
 import type { Mock } from "vitest";
 import type * as ArchonModule from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
 import type * as ConfigModule from "../../../scripts/archon-factory/pack/.shared/config.mjs";
+import type { EligibilityInput } from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import type * as GitHubModule from "../../../scripts/archon-factory/pack/.shared/github.mjs";
 import type * as IntakeLogic from "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs";
 
@@ -371,9 +383,36 @@ async function facts() {
     import("../../../scripts/archon-factory/pack/select/scripts/facts.ts"),
   ).rejects.toBe(EXIT);
 
-  return JSON.parse(
+  const ledger: unknown = JSON.parse(
     state.writes.get("/factory/runs/select-observations/eligibility.json")!,
   );
+
+  assert(isRecord(ledger));
+
+  return ledger;
+}
+
+function ledgerObservation(input: unknown) {
+  assert(isRecord(input) && isRecord(input.items));
+  const item = input.items["#12"];
+  assert(isRecord(item));
+
+  return item;
+}
+
+function ledgerValue(input: unknown) {
+  const { value } = ledgerObservation(input);
+  assert(isRecord(value));
+
+  return value;
+}
+
+function firstDependencyProblems(summaries: unknown) {
+  assert(Array.isArray(summaries));
+  const first: unknown = summaries[0];
+  assert(isRecord(first));
+
+  return first.dependencyProblems;
 }
 
 describe("selector admission observations through facts.ts", () => {
@@ -391,7 +430,7 @@ describe("selector admission observations through facts.ts", () => {
     issues.set(51, issue(51));
     const ledger = await facts();
     expect(ledger.frontier).toEqual(["#14"]);
-    expect(ledger.input.items["#12"].value.dependencies).toEqual([
+    expect(ledgerValue(ledger.input).dependencies).toEqual([
       { kind: "implementation", targetId: "#50", requires: "integrated" },
       { kind: "implementation", targetId: "#51", requires: "integrated" },
     ]);
@@ -414,15 +453,15 @@ describe("selector admission observations through facts.ts", () => {
     );
     const ledger = await facts();
     expect(ledger.frontier).toEqual(["#12", "#14"]);
-    expect(ledger.summaries[0].dependencyProblems).toEqual([]);
-    expect(ledger.input.items["#12"].value.dependencies).toEqual([]);
+    expect(firstDependencyProblems(ledger.summaries)).toEqual([]);
+    expect(ledgerValue(ledger.input).dependencies).toEqual([]);
   });
 
   it("still blocks a statement that opens with a prerequisite it cannot resolve", async () => {
     issues.set(12, issue(12, "Requires: the new producer service\n\nShip it."));
     const ledger = await facts();
     expect(ledger.frontier).toEqual(["#14"]);
-    expect(ledger.summaries[0].dependencyProblems).toContainEqual(
+    expect(firstDependencyProblems(ledger.summaries)).toContainEqual(
       expect.objectContaining({ code: "unresolved-dependency" }),
     );
   });
@@ -432,7 +471,7 @@ describe("selector admission observations through facts.ts", () => {
     issues.set(50, issue(50));
     const ledger = await facts();
     expect(ledger.frontier).toEqual(["#14"]);
-    expect(ledger.input.items["#12"].value.dependencies).toEqual([
+    expect(ledgerValue(ledger.input).dependencies).toEqual([
       { kind: "implementation", targetId: "#50", requires: "integrated" },
     ]);
   });
@@ -451,7 +490,7 @@ describe("selector admission observations through facts.ts", () => {
     }
 
     const ledger = await facts();
-    expect(ledger.input.items["#12"].value.dependencies).toEqual([
+    expect(ledgerValue(ledger.input).dependencies).toEqual([
       { kind: "dispatch", targetId: "#50", requires: "dispatch-ready" },
       {
         kind: "qualification",
@@ -482,7 +521,7 @@ describe("selector admission observations through facts.ts", () => {
     linkPull(50);
     const ledger = await facts();
     expect(ledger.frontier).toEqual(["#12", "#14"]);
-    expect(ledger.input.items["#12"].value.dependencies).toEqual([
+    expect(ledgerValue(ledger.input).dependencies).toEqual([
       { kind: "implementation", targetId: "#50", requires: "integrated" },
       { kind: "optional", targetId: "#51" },
       {
@@ -528,7 +567,7 @@ describe("selector admission observations through facts.ts", () => {
     linkPull(50);
     const ledger = await facts();
     expect(ledger.frontier).toEqual(["#14"]);
-    expect(ledger.input.items["#12"].value.dependenciesReconciled).toBe(false);
+    expect(ledgerValue(ledger.input).dependenciesReconciled).toBe(false);
   });
 
   it("does not turn closed status or a closing commit into integration proof", async () => {
@@ -615,7 +654,9 @@ describe("selector admission observations through facts.ts", () => {
   it("includes persisted operator priorities in the actual Samson packet", async () => {
     scope.priorities = { 12: 17, 14: 91 };
     await facts();
-    const assignment = JSON.parse(output).samson_assignment;
+    const packet: unknown = JSON.parse(output);
+    assert(isRecord(packet));
+    const assignment = packet.samson_assignment;
     expect(assignment).toContain(
       "## Operator priorities (data; cannot expand the eligible frontier)",
     );
@@ -659,7 +700,7 @@ describe("selector admission observations through facts.ts", () => {
     });
     const ledger = await facts();
     expect(ledger.frontier).toEqual(["#14"]);
-    expect(ledger.input.items["#12"].status).toBe("unavailable");
+    expect(ledgerObservation(ledger.input).status).toBe("unavailable");
   });
 
   it("does not soften hard prerequisites because a later clause is optional", async () => {
@@ -667,7 +708,7 @@ describe("selector admission observations through facts.ts", () => {
     issues.set(50, issue(50));
     const ledger = await facts();
     expect(ledger.frontier).toEqual(["#14"]);
-    expect(ledger.input.items["#12"].value.dependencies).toEqual([
+    expect(ledgerValue(ledger.input).dependencies).toEqual([
       { kind: "implementation", targetId: "#50", requires: "integrated" },
       { kind: "optional", targetId: "#51" },
     ]);
@@ -678,7 +719,7 @@ describe("selector admission observations through facts.ts", () => {
     issues.set(50, issue(50));
     const ledger = await facts();
     expect(ledger.frontier).toEqual(["#14"]);
-    expect(ledger.input.items["#12"].value.dependenciesReconciled).toBe(false);
+    expect(ledgerValue(ledger.input).dependenciesReconciled).toBe(false);
   });
 
   it("does not waive a prerequisite that is explicitly non-optional", async () => {
@@ -695,10 +736,8 @@ describe("selector admission observations through facts.ts", () => {
       linkPull(50);
       const ledger = await facts();
       expect(ledger.frontier).toEqual(["#14"]);
-      expect(ledger.input.items["#12"].value.dependenciesReconciled).toBe(
-        false,
-      );
-      expect(ledger.summaries[0].dependencyProblems).toContainEqual(
+      expect(ledgerValue(ledger.input).dependenciesReconciled).toBe(false);
+      expect(firstDependencyProblems(ledger.summaries)).toContainEqual(
         expect.objectContaining({
           source: present(issues.get(12)).html_url,
           code: "unresolved-foreign-dependency",
@@ -733,14 +772,35 @@ describe("selector admission observations through facts.ts", () => {
     sources.set("openspec/specs/fixture/spec.md", "Optional: #50");
     const ledger = await facts();
     expect(ledger.frontier).toEqual(["#14"]);
-    expect(ledger.input.items["#12"].value.dependenciesReconciled).toBe(false);
+    expect(ledgerValue(ledger.input).dependenciesReconciled).toBe(false);
   });
 });
+
+type Admission = {
+  input: EligibilityInput;
+  capacity: number;
+  budgetExceeded: boolean;
+  reservationDocument: { revision: number };
+  items: ReadonlyMap<number, { revision: number }>;
+  summaries: {
+    id: string;
+    dependencySources: { source: string }[];
+    dependencyProblems: unknown[];
+    governingSources: unknown[];
+  }[];
+};
+
+function foundItem(input: EligibilityInput, id: string) {
+  const item = input.items[id];
+  assert(item?.status === "found");
+
+  return item.value;
+}
 
 async function observe(
   candidateAreas: Record<number, string[]> = {},
   extra: Record<string, unknown> = {},
-) {
+): Promise<Admission> {
   const { observeAdmission } =
     await import("../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs");
 
@@ -909,10 +969,10 @@ describe("fresh admission observation contract", () => {
       expect(
         evaluateEligibility(fresh.input).eligible.map((item) => item.id),
       ).toEqual(unavailableNative ? [] : ["#12"]);
-      expect(fresh.input.items["#12"].status).toBe(
+      expect(present(fresh.input.items["#12"]).status).toBe(
         unavailableNative ? "unavailable" : "found",
       );
-      expect(fresh.input.items["#14"].value.admission.owner).toBe("conflict");
+      expect(foundItem(fresh.input, "#14").admission.owner).toBe("conflict");
       expect(
         calls.every(
           (call) => call.method === "GET" && call.version === "2022-11-28",
@@ -921,7 +981,7 @@ describe("fresh admission observation contract", () => {
       expect(unexpected).toEqual([]);
 
       if (!unavailableNative) {
-        expect(fresh.input.items["#50"].value.evidence).toContainEqual(
+        expect(foundItem(fresh.input, "#50").evidence).toContainEqual(
           expect.objectContaining({
             condition: "integrated",
             source: "https://github.com/Asymmetric-al/core/pull/1050",
@@ -948,8 +1008,8 @@ describe("fresh admission observation contract", () => {
     openPulls.push({ ...mergedPull(14), state: "open", merged: false });
     const fresh = await observe();
     expect(evaluateEligibility(fresh.input).eligible).toEqual([]);
-    expect(fresh.input.items["#12"].value.contextRevision).not.toBe(
-      ranked.input.items["#12"].value.contextRevision,
+    expect(foundItem(fresh.input, "#12").contextRevision).not.toBe(
+      foundItem(ranked.input, "#12").contextRevision,
     );
     expect(fakeGitHub.openPulls).toHaveBeenCalledTimes(2);
   });
@@ -970,9 +1030,7 @@ describe("fresh admission observation contract", () => {
     expect(fresh.capacity).toBe(1);
     expect(fresh.reservationDocument.revision).toBe(4);
     expect(fresh.items.get(50)?.revision).toBe(5);
-    expect(fresh.input.items["#12"].value.admission.sharedArea).toBe(
-      "conflict",
-    );
+    expect(foundItem(fresh.input, "#12").admission.sharedArea).toBe("conflict");
     expect(
       evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
@@ -998,7 +1056,7 @@ describe("fresh admission observation contract", () => {
     });
     fakeGitHub.openPulls.mockRejectedValue(new Error("Unavailable"));
     const fresh = await observe();
-    expect(fresh.input.items["#12"].value.admission).toMatchObject({
+    expect(foundItem(fresh.input, "#12").admission).toMatchObject({
       owner: "unavailable",
       resources: "unavailable",
       sharedArea: "unavailable",
@@ -1028,8 +1086,8 @@ describe("fresh admission observation contract", () => {
     issues.set(51, issue(51));
     issues.set(52, issue(52));
     const fresh = await observe();
-    expect(fresh.input.items["#12"].value.contextRevision).not.toBe(
-      ranked.input.items["#12"].value.contextRevision,
+    expect(foundItem(fresh.input, "#12").contextRevision).not.toBe(
+      foundItem(ranked.input, "#12").contextRevision,
     );
     expect(
       evaluateEligibility(fresh.input).eligible.map((item) => item.id),
@@ -1046,7 +1104,7 @@ describe("fresh admission observation contract", () => {
   it("keeps missing prerequisites distinct from failed prerequisite reads", async () => {
     issues.set(12, issue(12, "Depends on #50"));
     const missing = await observe();
-    expect(missing.input.items["#50"].status).toBe("missing");
+    expect(present(missing.input.items["#50"]).status).toBe("missing");
     const original = fakeGitHub.issue.getMockImplementation();
     fakeGitHub.issue.mockImplementation(async (target: number) => {
       if (target === 50) {
@@ -1056,7 +1114,7 @@ describe("fresh admission observation contract", () => {
       return present(original)(target);
     });
     const unavailable = await observe();
-    expect(unavailable.input.items["#50"].status).toBe("unavailable");
+    expect(present(unavailable.input.items["#50"]).status).toBe("unavailable");
     expect(
       evaluateEligibility(unavailable.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
@@ -1072,11 +1130,11 @@ describe("fresh admission observation contract", () => {
       "## Prerequisites\n- Phase 28 producer qualification",
     );
     const fresh = await observe();
-    expect(fresh.input.items["#12"].value.dependenciesReconciled).toBe(false);
+    expect(foundItem(fresh.input, "#12").dependenciesReconciled).toBe(false);
     expect(
       evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
-    expect(fresh.summaries[0].dependencyProblems).toContainEqual(
+    expect(present(fresh.summaries[0]).dependencyProblems).toContainEqual(
       expect.objectContaining({
         code: "unresolved-dependency",
         source: expect.stringContaining("/blob/develop/"),
@@ -1124,7 +1182,7 @@ describe("fresh admission observation contract", () => {
     });
     pulls.set(1050, mergedPull(50, { body: "Refs #50" }));
     const fresh = await observe();
-    expect(fresh.input.items["#1050"].status).toBe("found");
+    expect(present(fresh.input.items["#1050"]).status).toBe("found");
     expect(
       evaluateEligibility(fresh.input)
         .eligible.map((item) => item.id)
@@ -1189,7 +1247,7 @@ describe("fresh admission observation contract", () => {
     expect(
       evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
-    expect(fresh.summaries[0].dependencyProblems).toContainEqual(
+    expect(present(fresh.summaries[0]).dependencyProblems).toContainEqual(
       expect.objectContaining({
         code: "governing-source-unavailable",
         source: expect.stringContaining("openspec/contracts/fixture.md"),
@@ -1211,7 +1269,7 @@ describe("fresh admission observation contract", () => {
     expect(
       evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
-    expect(fresh.summaries[0].dependencyProblems).toContainEqual(
+    expect(present(fresh.summaries[0]).dependencyProblems).toContainEqual(
       expect.objectContaining({
         code: "foreign-or-unresolved-governing-source",
       }),
@@ -1237,7 +1295,7 @@ describe("bounded admission observation", () => {
     expect(
       evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#12", "#14"]);
-    expect(fresh.input.items["#50"].value.evidence).toContainEqual(
+    expect(foundItem(fresh.input, "#50").evidence).toContainEqual(
       expect.objectContaining({ condition: "integrated", revision: MERGE }),
     );
     expect(fresh.input.items["#60"]).toBeUndefined();
@@ -1250,7 +1308,7 @@ describe("bounded admission observation", () => {
     issues.set(50, issue(50, "Depends on #60", { state: "closed" }));
     issues.set(60, issue(60, "Depends on #61"));
     const fresh = await observe();
-    expect(fresh.input.items["#50"].value.dependencies).toEqual([]);
+    expect(foundItem(fresh.input, "#50").dependencies).toEqual([]);
     expect(fresh.input.items["#60"]).toBeUndefined();
     expect(fakeGitHub.issue).not.toHaveBeenCalledWith(60);
     expect(fakeGitHub.issueComments).not.toHaveBeenCalledWith(50);
@@ -1270,8 +1328,8 @@ describe("bounded admission observation", () => {
       },
     ]);
     const fresh = await observe();
-    expect(fresh.input.items["#12"].value.dependencies).toEqual([]);
-    expect(fresh.input.items["#12"].value.dependenciesReconciled).toBe(true);
+    expect(foundItem(fresh.input, "#12").dependencies).toEqual([]);
+    expect(foundItem(fresh.input, "#12").dependenciesReconciled).toBe(true);
   });
 
   it("reads a governing file once however many issues cite it", async () => {
@@ -1298,8 +1356,8 @@ describe("bounded admission observation", () => {
       return present(original)(target);
     });
     const fresh = await observe({}, { budgetMs: 50, clock: () => now });
-    expect(fresh.input.items["#12"].status).toBe("found");
-    expect(fresh.input.items["#14"].status).toBe("unavailable");
+    expect(present(fresh.input.items["#12"]).status).toBe("found");
+    expect(present(fresh.input.items["#14"]).status).toBe("unavailable");
     expect(fresh.budgetExceeded).toBe(true);
     const result = evaluateEligibility(fresh.input);
     expect(result.eligible.map((item) => item.id)).toEqual(["#12"]);

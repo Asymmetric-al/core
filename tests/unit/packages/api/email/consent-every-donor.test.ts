@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   evaluateEmailConsent,
@@ -7,9 +7,22 @@ import {
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import type { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
-type Row = Record<string, unknown>;
+type Donor = {
+  tenant_id: string;
+  email: string | null;
+  email_normalized: string | null;
+  party_id: string | null;
+  do_not_email: boolean;
+  do_not_contact: boolean;
+};
 
-type Settled = Awaited<StrictTableQuery>;
+type AccountLink = { tenant_id: string; user_id: string; party_id: string };
+
+type ConsentRow = Donor | AccountLink;
+
+type ConsentQuery = StrictTableQuery<ConsentRow>;
+
+type Settled = Awaited<ConsentQuery>;
 
 const TYPED = "Shared@Example.org";
 const KEY = "shared@example.org";
@@ -21,14 +34,14 @@ type Hooks = {
 };
 
 type World = {
-  logins?: Row[];
-  donors?: Row[];
-  account_links?: Row[];
+  logins?: { id: string; email: string }[];
+  donors?: Donor[];
+  account_links?: AccountLink[];
 };
 
 const keyOf = (raw: unknown) => String(raw).trim().toLowerCase();
 
-function donor(fields: Row): Row {
+function donor(fields: Partial<Donor>): Donor {
   return {
     tenant_id: "tenant-1",
     email: null,
@@ -56,7 +69,7 @@ const ELSEWHERE = {
   ],
 };
 
-function afterEachRead(query: StrictTableQuery, after: () => void) {
+function afterEachRead(query: ConsentQuery, after: () => void) {
   const settle = query.then.bind(query);
   query.then = <A = Settled, B = never>(
     resolve?: ((value: Settled) => A | PromiseLike<A>) | null,
@@ -73,29 +86,30 @@ function afterEachRead(query: StrictTableQuery, after: () => void) {
 
 const RETIRED_DONOR_COLUMNS = new Set(["profile_id"]);
 
-function withoutRetiredColumns(query: StrictTableQuery, filtered: string[]) {
-  const target = query as unknown as Record<
-    string,
-    (column: string, ...rest: unknown[]) => unknown
-  >;
+function withoutRetiredColumns(query: ConsentQuery, filtered: string[]) {
+  function check(column: string) {
+    filtered.push(column);
 
-  for (const method of ["eq", "in", "is", "neq", "not", "or"]) {
-    const original = target[method];
-
-    if (typeof original !== "function") {
-      continue;
+    if (RETIRED_DONOR_COLUMNS.has(column)) {
+      throw new Error(`column donors.${column} does not exist (42703)`);
     }
+  }
 
-    target[method] = (column: string, ...rest: unknown[]) => {
-      filtered.push(column);
+  function checked<Args extends unknown[]>(
+    filter: (column: string, ...args: Args) => ConsentQuery,
+  ) {
+    return (column: string, ...args: Args) => {
+      check(column);
 
-      if (RETIRED_DONOR_COLUMNS.has(column)) {
-        throw new Error(`column donors.${column} does not exist (42703)`);
-      }
-
-      return original.call(query, column, ...rest);
+      return filter(column, ...args);
     };
   }
+
+  query.eq = checked(query.eq.bind(query));
+  query.neq = checked(query.neq.bind(query));
+  query.is = checked(query.is.bind(query));
+  query.in = checked(query.in.bind(query));
+  query.not = checked(query.not.bind(query));
 
   return query;
 }
@@ -118,7 +132,7 @@ function suppressionRead(failing: boolean) {
 const donorFilters: string[] = [];
 
 function database(world: World, hooks: Hooks) {
-  const tables = strictTableClient(
+  const tables = strictTableClient<ConsentRow>(
     {
       donors: [...ELSEWHERE.donors, ...(world.donors ?? [])],
       account_links: [
@@ -130,7 +144,7 @@ function database(world: World, hooks: Hooks) {
   );
 
   return {
-    rpc: async (name: string, args: Row) => {
+    rpc: async (name: string, args: { raw?: string; p_email?: string }) => {
       if (hooks.failing === name) {
         return { data: null, error: UNAVAILABLE };
       }
@@ -254,8 +268,12 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
         return;
       }
 
-      world.donors[0]!.email = "elsewhere@example.org";
-      world.donors[0]!.email_normalized = "elsewhere@example.org";
+      const donor1 = world.donors[0];
+      assert.isDefined(donor1);
+      donor1.email = "elsewhere@example.org";
+      const donor2 = world.donors[0];
+      assert.isDefined(donor2);
+      donor2.email_normalized = "elsewhere@example.org";
     };
 
     await expect(
@@ -292,7 +310,9 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
           return;
         }
 
-        world.donors[0]!.do_not_contact = !flaggedFirst;
+        const donor3 = world.donors[0];
+        assert.isDefined(donor3);
+        donor3.do_not_contact = !flaggedFirst;
       };
 
       await expect(
@@ -367,7 +387,7 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
         "transactional",
         { failing },
       ),
-    ).rejects.toThrow();
+    ).rejects.toThrow("unavailable");
   });
 
   it("throws, and so refuses, when the address's login names more than one donor in the organization", async () => {
@@ -379,6 +399,8 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
           donor({ party_id: "party-1", do_not_contact: true }),
         ],
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      "Failed to load donor consent flags: a login names more than one donor.",
+    );
   });
 });

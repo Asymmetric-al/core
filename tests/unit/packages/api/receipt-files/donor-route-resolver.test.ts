@@ -1,5 +1,14 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { ROLE_CLASS_HEADER } from "../../../../../packages/auth/request-headers";
@@ -34,7 +43,6 @@ const DONOR_ONLY = [row("66666666-6666-4666-8666-666666666666", "donor", null)];
 const h = vi.hoisted(() => ({
   createServerClient: vi.fn(),
   createClient: vi.fn(),
-  getSupabasePublicConfig: vi.fn(),
   adminFrom: vi.fn(),
   adminRpc: vi.fn(),
   adminStorage: vi.fn(),
@@ -45,10 +53,6 @@ vi.mock("@supabase/ssr", () => ({ createServerClient: h.createServerClient }));
 vi.mock("@supabase/supabase-js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createClient: h.createClient,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: h.getSupabasePublicConfig,
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -104,17 +108,18 @@ function adminReads() {
 async function throughDonorProxy() {
   const { proxy } = await import("../../../../../apps/donor/proxy");
 
-  const response = await proxy({
-    headers: new Headers({ authorization: `Bearer ${TOKEN}` }),
-    nextUrl: new URL(URL_OF_GIFT),
-    cookies: { getAll: () => [], set: vi.fn(), get: vi.fn() },
-  } as never);
+  const response = await proxy(
+    new NextRequest(URL_OF_GIFT, {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    }),
+  );
 
   const names = response.headers.get("x-middleware-override-headers");
   expect(names, "the donor proxy hands the request on").not.toBeNull();
+  assert.isNotNull(names);
   const forwarded = new Headers();
 
-  for (const name of names!.split(",")) {
+  for (const name of names.split(",")) {
     const value = response.headers.get(`x-middleware-request-${name}`);
 
     if (value !== null) {
@@ -140,11 +145,9 @@ async function download(caller: ReturnType<typeof callerClient>) {
 
 beforeEach(() => {
   vi.stubEnv("E2E_AUTH_BYPASS", "");
-  h.getSupabasePublicConfig.mockReturnValue({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  });
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
   h.createServerClient.mockReturnValue({
     auth: { getUser: async () => ({ data: { user: null } }) },
   });
@@ -238,6 +241,9 @@ test("refuses a bookmarked PDF of the donor's own gift while its successor is pe
   );
 
   expect(response.status).toBe(409);
-  expect((await response.json()).code).toBe("receipt_awaiting_safe_reissue");
+  await expect(response.json()).resolves.toHaveProperty(
+    "code",
+    "receipt_awaiting_safe_reissue",
+  );
   expect(h.adminStorage).not.toHaveBeenCalled();
 });

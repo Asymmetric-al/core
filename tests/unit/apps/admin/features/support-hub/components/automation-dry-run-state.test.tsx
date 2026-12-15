@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AutomationDryRunPreview } from "../../../../../../../apps/admin/features/support-hub/components/settings/automations/AutomationDryRunPreview";
 
@@ -17,24 +17,20 @@ import type {
   SupportConversation,
 } from "../../../../../../../apps/admin/features/support-hub/types";
 
-const hooks = vi.hoisted(() => ({
-  rows: [] as SupportConversation[],
-  isLoading: false,
-  isError: false,
-  refetch: vi.fn(),
-}));
+import { pendingSupportResponse, supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations",
-  () => ({
-    useSupportConversations: () => ({
-      data: hooks.rows,
-      isLoading: hooks.isLoading,
-      isError: hooks.isError,
-      refetch: hooks.refetch,
-    }),
-  }),
-);
+function previewQueries(rows: SupportConversation[]) {
+  const { client, wrapper } = supportQueries();
+
+  function setRows(next: SupportConversation[]) {
+    client.setQueryData(keys.conversations, next);
+  }
+
+  setRows(rows);
+
+  return { setRows, wrapper };
+}
 
 const rule: SupportAutomationRule = {
   id: "rule-1",
@@ -87,13 +83,6 @@ function conversation(
   };
 }
 
-beforeEach(() => {
-  hooks.rows = [];
-  hooks.isLoading = false;
-  hooks.isError = false;
-  hooks.refetch.mockReset().mockResolvedValue(undefined);
-});
-
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -103,12 +92,17 @@ describe("AutomationDryRunPreview selection", () => {
   it("keeps the initially loaded conversation when refreshed rows change order", () => {
     const receipt = conversation("conv-1", "Receipt question", "inbox-finance");
     const address = conversation("conv-2", "Address change", "inbox-general");
-    const { rerender } = render(<AutomationDryRunPreview rule={rule} />);
-    hooks.rows = [receipt, address];
+    const { wrapper, setRows } = previewQueries([]);
+
+    const { rerender } = render(<AutomationDryRunPreview rule={rule} />, {
+      wrapper,
+    });
+
+    setRows([receipt, address]);
     rerender(<AutomationDryRunPreview rule={rule} />);
     expect(screen.getByText("Rule matches")).toBeTruthy();
 
-    hooks.rows = [address, receipt];
+    setRows([address, receipt]);
     rerender(<AutomationDryRunPreview rule={rule} />);
     expect(
       screen.getByRole("combobox", { name: "Conversation to test" })
@@ -118,8 +112,13 @@ describe("AutomationDryRunPreview selection", () => {
   });
 
   it("defaults to the first loaded conversation and evaluates its actual inbox", () => {
-    const { rerender } = render(<AutomationDryRunPreview rule={rule} />);
-    hooks.rows = [conversation("conv-1", "Receipt question", "inbox-finance")];
+    const { wrapper, setRows } = previewQueries([]);
+
+    const { rerender } = render(<AutomationDryRunPreview rule={rule} />, {
+      wrapper,
+    });
+
+    setRows([conversation("conv-1", "Receipt question", "inbox-finance")]);
     rerender(<AutomationDryRunPreview rule={rule} />);
     expect(
       screen.getByRole("combobox", { name: "Conversation to test" })
@@ -138,11 +137,17 @@ describe("AutomationDryRunPreview selection", () => {
       );
 
       const address = conversation("conv-2", "Address change", "inbox-general");
-      hooks.rows = initiallyLoaded ? [receipt, address] : [];
-      const { rerender } = render(<AutomationDryRunPreview rule={rule} />);
+
+      const { wrapper, setRows } = previewQueries(
+        initiallyLoaded ? [receipt, address] : [],
+      );
+
+      const { rerender } = render(<AutomationDryRunPreview rule={rule} />, {
+        wrapper,
+      });
 
       if (!initiallyLoaded) {
-        hooks.rows = [receipt, address];
+        setRows([receipt, address]);
         rerender(<AutomationDryRunPreview rule={rule} />);
       }
 
@@ -151,7 +156,7 @@ describe("AutomationDryRunPreview selection", () => {
           .textContent,
       ).toContain("Receipt question");
 
-      hooks.rows = [address, { ...receipt, subject: "Receipt follow-up" }];
+      setRows([address, { ...receipt, subject: "Receipt follow-up" }]);
       rerender(<AutomationDryRunPreview rule={rule} />);
       expect(
         screen.getByRole("combobox", { name: "Conversation to test" })
@@ -164,8 +169,12 @@ describe("AutomationDryRunPreview selection", () => {
   it("preserves an explicit choice when rows reload and updates the evaluation when that conversation changes", async () => {
     const receipt = conversation("conv-1", "Receipt question", "inbox-finance");
     const address = conversation("conv-2", "Address change", "inbox-general");
-    hooks.rows = [receipt, address];
-    const { rerender } = render(<AutomationDryRunPreview rule={rule} />);
+    const { wrapper, setRows } = previewQueries([receipt, address]);
+
+    const { rerender } = render(<AutomationDryRunPreview rule={rule} />, {
+      wrapper,
+    });
+
     fireEvent.click(
       screen.getByRole("combobox", { name: "Conversation to test" }),
     );
@@ -174,7 +183,7 @@ describe("AutomationDryRunPreview selection", () => {
     );
     expect(screen.getByText("Rule does not match")).toBeTruthy();
 
-    hooks.rows = [{ ...address, inboxId: "inbox-finance" }, receipt];
+    setRows([{ ...address, inboxId: "inbox-finance" }, receipt]);
     rerender(<AutomationDryRunPreview rule={rule} />);
     expect(
       screen.getByRole("combobox", { name: "Conversation to test" })
@@ -184,25 +193,31 @@ describe("AutomationDryRunPreview selection", () => {
   });
 
   it("offers no random conversation picker", () => {
-    hooks.rows = [
+    const { wrapper } = previewQueries([
       conversation("conv-1", "Receipt question", "inbox-finance"),
       conversation("conv-2", "Address change", "inbox-general"),
-    ];
-    render(<AutomationDryRunPreview rule={rule} />);
+    ]);
+
+    render(<AutomationDryRunPreview rule={rule} />, { wrapper });
     expect(screen.queryByRole("button", { name: "Pick another" })).toBeNull();
   });
 });
 
 describe("AutomationDryRunPreview result", () => {
   it("keeps a visible Dry run heading that says nothing is changed", () => {
-    render(<AutomationDryRunPreview rule={rule} />);
+    render(<AutomationDryRunPreview rule={rule} />, {
+      wrapper: previewQueries([]).wrapper,
+    });
     expect(screen.getByText("Dry run")).toBeTruthy();
     expect(screen.getByText(/Nothing is changed/)).toBeTruthy();
   });
 
   it("announces the result with each reason as a list item", () => {
-    hooks.rows = [conversation("conv-1", "Receipt question", "inbox-finance")];
-    render(<AutomationDryRunPreview rule={rule} />);
+    const { wrapper } = previewQueries([
+      conversation("conv-1", "Receipt question", "inbox-finance"),
+    ]);
+
+    render(<AutomationDryRunPreview rule={rule} />, { wrapper });
     const result = screen.getByRole("status");
     expect(result.textContent).toContain("Rule matches");
     const reasons = within(result).getAllByRole("listitem");
@@ -214,7 +229,10 @@ describe("AutomationDryRunPreview result", () => {
   });
 
   it("names actions the preview doesn't simulate, apart from planned ones", () => {
-    hooks.rows = [conversation("conv-1", "Receipt question", "inbox-finance")];
+    const { wrapper } = previewQueries([
+      conversation("conv-1", "Receipt question", "inbox-finance"),
+    ]);
+
     render(
       <AutomationDryRunPreview
         rule={{
@@ -225,6 +243,7 @@ describe("AutomationDryRunPreview result", () => {
           ],
         }}
       />,
+      { wrapper },
     );
 
     const group = screen.getByRole("group", {
@@ -241,7 +260,9 @@ describe("AutomationDryRunPreview result", () => {
   });
 
   it("says plainly when there are no conversations to test against", () => {
-    render(<AutomationDryRunPreview rule={rule} />);
+    render(<AutomationDryRunPreview rule={rule} />, {
+      wrapper: previewQueries([]).wrapper,
+    });
     expect(
       screen.getByText("No conversations to test against yet."),
     ).toBeTruthy();
@@ -251,8 +272,10 @@ describe("AutomationDryRunPreview result", () => {
 
 describe("AutomationDryRunPreview load states", () => {
   it("says conversations are loading instead of asking staff to seed the inbox", () => {
-    hooks.isLoading = true;
-    render(<AutomationDryRunPreview rule={rule} />);
+    const { wrapper, fetchSupport } = supportQueries();
+    const pending = pendingSupportResponse();
+    fetchSupport.mockReturnValueOnce(pending.promise);
+    render(<AutomationDryRunPreview rule={rule} />, { wrapper });
     expect(screen.getByRole("status").textContent).toContain(
       "Loading conversations",
     );
@@ -260,13 +283,25 @@ describe("AutomationDryRunPreview load states", () => {
   });
 
   it("shows a failed conversations load with Try again", async () => {
-    hooks.isError = true;
-    render(<AutomationDryRunPreview rule={rule} />);
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Couldn’t load conversations",
-    );
+    const { wrapper, fetchSupport } = supportQueries();
+    fetchSupport
+      .mockResolvedValueOnce(
+        Response.json({ error: "Unavailable" }, { status: 500 }),
+      )
+      .mockResolvedValueOnce(Response.json({ conversations: [] }));
+    render(<AutomationDryRunPreview rule={rule} />, { wrapper });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Couldn’t load conversations");
     expect(screen.queryByText(/seed conversations/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(hooks.refetch).toHaveBeenCalledOnce());
+    await waitFor(() => expect(fetchSupport).toHaveBeenCalledTimes(2));
+    expect(fetchSupport).toHaveBeenNthCalledWith(
+      2,
+      "/api/admin/support/conversations",
+      expect.anything(),
+    );
+    await expect(
+      screen.findByText("No conversations to test against yet."),
+    ).resolves.toBeTruthy();
   });
 });

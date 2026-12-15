@@ -7,7 +7,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { ChangePasswordForm } from "../../../../packages/ui/components/auth/change-password-form";
 
@@ -17,16 +25,21 @@ beforeEach(() => {
   passwordRoute.mockResolvedValue(Response.json({ ok: true }));
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (
-        String(input).endsWith("/api/auth/password") &&
-        init?.method === "POST"
-      ) {
-        return await passwordRoute(JSON.parse(String(init.body)));
-      }
+    vi.fn(
+      async (
+        input: string | URL,
+        init?: { method?: string; body?: string | null },
+      ) => {
+        if (
+          String(input).endsWith("/api/auth/password") &&
+          init?.method === "POST"
+        ) {
+          return await passwordRoute(JSON.parse(String(init.body)));
+        }
 
-      throw new Error(`Unexpected request from the form: ${String(input)}`);
-    }),
+        throw new Error(`Unexpected request from the form: ${String(input)}`);
+      },
+    ),
   );
 });
 
@@ -64,9 +77,9 @@ describe("ChangePasswordForm", () => {
       currentPassword: "old-password",
       newPassword: "a new long phrase",
     });
-    expect(
-      (screen.getByLabelText("New password") as HTMLInputElement).value,
-    ).toBe("");
+    const password = screen.getByLabelText("New password");
+    assert.instanceOf(password, HTMLInputElement);
+    expect(password.value).toBe("");
   });
 
   it("explains what to fix before calling the server", async () => {

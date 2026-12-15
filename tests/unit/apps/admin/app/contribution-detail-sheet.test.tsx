@@ -15,6 +15,7 @@ import {
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   describe,
   expect,
@@ -334,7 +335,8 @@ describe("ContributionDetailSheet honest presentation", () => {
   ] as const)(
     "shows a %s receipt as %s, not a sent/pending boolean",
     (receiptStatus, label) => {
-      const base = boneyardContributionsFixture[0]!;
+      const base = boneyardContributionsFixture[0];
+      assert.isDefined(base);
 
       const contribution = {
         ...base,
@@ -460,7 +462,8 @@ describe("ContributionDetailSheet honest presentation", () => {
   });
 
   it("shows how much of a partially refunded gift went back to the donor", () => {
-    const base = boneyardContributionsFixture[0]!;
+    const base = boneyardContributionsFixture[0];
+    assert.isDefined(base);
 
     const contribution = {
       ...base,
@@ -506,7 +509,8 @@ describe("ContributionDetailSheet refund entry point", () => {
 
   it("enables Refund gift and reports the contribution id when refund is available", () => {
     const onRefund = vi.fn<() => void>();
-    const contribution = boneyardContributionsFixture[0]!;
+    const contribution = boneyardContributionsFixture[0];
+    assert.isDefined(contribution);
 
     const view = render(
       <ContributionDetailSheet

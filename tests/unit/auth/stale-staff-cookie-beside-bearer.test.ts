@@ -1,19 +1,12 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const h = vi.hoisted(() => ({
   cookieUser: "00000000-0000-4000-8000-0000000000c1",
   rpc: vi.fn(),
   signOut: vi.fn(),
   bearer: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -93,6 +86,11 @@ const routes = [
 ] as const;
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://local-db.example",
+    "fixture",
+  );
+
   h.rpc
     .mockReset()
     .mockImplementation(async (name: string) =>
@@ -102,6 +100,8 @@ beforeEach(() => {
     );
   h.signOut.mockReset().mockResolvedValue({ error: null });
   h.bearer.mockReset();
+
+  return restorePublicEnv;
 });
 
 const sameUser = bearers[1][1];

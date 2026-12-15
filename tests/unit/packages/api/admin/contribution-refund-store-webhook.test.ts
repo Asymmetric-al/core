@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   convergePendingContributionRefundWorkflow,
@@ -435,7 +435,9 @@ describe("webhook refund store convergence and provider status classification", 
         applied_at: correctionStatus === "applied" ? expect.any(String) : null,
         failed_at: correctionStatus === "failed" ? expect.any(String) : null,
       });
-      expect(stub.refundAttempts[0]!.provider_outcome).toMatchObject({
+      const refundAttempt = stub.refundAttempts[0];
+      assert.isDefined(refundAttempt);
+      expect(refundAttempt.provider_outcome).toMatchObject({
         status: providerStatus,
         referenceId: "re_pending_1",
       });
@@ -487,10 +489,12 @@ describe("webhook refund store convergence and provider status classification", 
     });
 
     expect(result).toEqual({ converged: false });
-    expect(stub.corrections[0]!.status).toBe("applied");
-    expect((stub.refundAttempts[0]!.provider_outcome as Row).status).toBe(
-      "succeeded",
-    );
+    const correction = stub.corrections[0];
+    assert.isDefined(correction);
+    expect(correction.status).toBe("applied");
+    const refundAttempt1 = stub.refundAttempts[0];
+    assert.isDefined(refundAttempt1);
+    expect((refundAttempt1.provider_outcome as Row).status).toBe("succeeded");
   });
 
   it("classifies provider outcome statuses three ways", () => {

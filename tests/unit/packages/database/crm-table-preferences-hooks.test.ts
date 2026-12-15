@@ -3,7 +3,7 @@
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { isCrmNamedViewsQueryEnabled } from "../../../../packages/database/hooks/admin-crm-named-views";
 import {
@@ -88,7 +88,9 @@ describe("useSaveCrmTenantDefault", () => {
       "/api/admin/crm/table-preferences/tenant-default",
       expect.objectContaining({ method: "PUT" }),
     );
-    const requestInit = fetchMock.mock.calls[0]![1] as RequestInit;
+    const firstCall = fetchMock.mock.calls[0];
+    assert.isDefined(firstCall);
+    const requestInit = firstCall[1] as RequestInit;
     expect(JSON.parse(requestInit.body as string)).toEqual({
       tableId: "crm.giftHistory",
       columns: { designation: false, statusLine: true },

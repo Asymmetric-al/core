@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   claimEveSessionFromAuthSnapshot,
   EveRouteAuthError,
@@ -16,6 +24,7 @@ import {
   clearBoundAdminSessionClientsForTest,
 } from "../../packages/eve-runtime/src/session-client-registry";
 import type { RequestSessionClient } from "../../packages/api/src/shared/request-session-client";
+import { stubSupabasePublicEnv } from "./helpers/supabase-public-env";
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
@@ -394,13 +403,6 @@ vi.mock("next/headers", () => ({
   headers: async () => ({ get: () => null }),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "unit-test-public-key",
-  }),
-}));
-
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => {
     storeState.getAdminClientCalls += 1;
@@ -670,6 +672,11 @@ async function invokeTurnStarted(
 const originalArgv = process.argv;
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://example.supabase.co",
+    "unit-test-public-key",
+  );
+
   vi.stubEnv("OPERATIONS_NAMES", "admin.example.test");
   clearBoundAdminSessionClientsForTest();
   storeState.rows.clear();
@@ -685,6 +692,8 @@ beforeEach(() => {
   ]);
   storeState.operatorCheckFailure = null;
   storeState.operatorChecks = [];
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
@@ -770,8 +779,10 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     expect(createBody.sessionId).toBe("session-1");
     expect(createFake.sendCalls).toHaveLength(1);
 
-    const sentAuth = createFake.sendCalls[0]!.options
-      .auth as EveSessionAuthSnapshot | null;
+    const sendCall = createFake.sendCalls[0];
+    assert.isDefined(sendCall);
+
+    const sentAuth = sendCall.options.auth as EveSessionAuthSnapshot | null;
 
     const firstStreamFake = createFakeArgs({
       params: { sessionId: "session-1" },
@@ -967,8 +978,10 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
       expect(createResponse.status).toBe(202);
 
-      const sentAuth = createFake.sendCalls[0]!.options
-        .auth as EveSessionAuthSnapshot | null;
+      const sendCall1 = createFake.sendCalls[0];
+      assert.isDefined(sendCall1);
+
+      const sentAuth = sendCall1.options.auth as EveSessionAuthSnapshot | null;
 
       const momentB = await probeAllUnauthorized();
 
@@ -993,8 +1006,10 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
       expect(createResponse.status).toBe(202);
 
-      const sentAuth = createFake.sendCalls[0]!.options
-        .auth as EveSessionAuthSnapshot | null;
+      const sendCall2 = createFake.sendCalls[0];
+      assert.isDefined(sendCall2);
+
+      const sentAuth = sendCall2.options.auth as EveSessionAuthSnapshot | null;
 
       await probeAllUnauthorized();
       expect(storeState.rows.get("session-1")).toMatchObject({
@@ -1134,8 +1149,10 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
       storeState.insertError = null;
 
-      const sentAuth = createFake.sendCalls[0]!.options
-        .auth as EveSessionAuthSnapshot | null;
+      const sendCall3 = createFake.sendCalls[0];
+      assert.isDefined(sendCall3);
+
+      const sentAuth = sendCall3.options.auth as EveSessionAuthSnapshot | null;
 
       await expect(
         invokeTurnStarted("session-1", sentAuth),
@@ -1186,8 +1203,10 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
       storeState.adminClientAvailable = true;
 
-      const sentAuth = createFake.sendCalls[0]!.options
-        .auth as EveSessionAuthSnapshot | null;
+      const sendCall4 = createFake.sendCalls[0];
+      assert.isDefined(sendCall4);
+
+      const sentAuth = sendCall4.options.auth as EveSessionAuthSnapshot | null;
 
       if (sentAuth) {
         bindAdminSnapshotClient(sentAuth, {
@@ -1349,7 +1368,9 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       await wrappedCreate.handler(createReq, createFake.args);
 
       expect(createHandler).toHaveBeenCalledOnce();
-      const [passedCreateReq, passedCreateArgs] = createHandler.mock.calls[0]!;
+      const firstCall = createHandler.mock.calls[0];
+      assert.isDefined(firstCall);
+      const [passedCreateReq, passedCreateArgs] = firstCall;
       expect(passedCreateReq).toBe(createReq);
       expect(passedCreateArgs.send).not.toBe(createFake.args.send);
       expect(passedCreateArgs.cancel).toBe(createFake.args.cancel);
@@ -1373,8 +1394,10 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
       expect(continueHandler).toHaveBeenCalledOnce();
 
-      const [passedContinueReq, passedContinueArgs] =
-        continueHandler.mock.calls[0]!;
+      const firstCall1 = continueHandler.mock.calls[0];
+      assert.isDefined(firstCall1);
+
+      const [passedContinueReq, passedContinueArgs] = firstCall1;
 
       expect(passedContinueReq).toBe(continueReq);
       expect(passedContinueArgs.send).not.toBe(continueFake.args.send);

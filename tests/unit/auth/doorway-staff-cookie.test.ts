@@ -1,18 +1,11 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const h = vi.hoisted(() => ({
   rpc: vi.fn(),
   getUser: vi.fn(),
   signOut: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -72,12 +65,19 @@ function staffSession(state: Record<string, unknown>) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://local-db.example",
+    "fixture",
+  );
+
   h.rpc.mockReset();
   h.getUser.mockReset().mockResolvedValue({
     data: { user: { id: "00000000-0000-4000-8000-0000000000c1" } },
     error: null,
   });
   h.signOut.mockReset().mockResolvedValue({ error: null });
+
+  return restorePublicEnv;
 });
 
 describe.each(proxies)(

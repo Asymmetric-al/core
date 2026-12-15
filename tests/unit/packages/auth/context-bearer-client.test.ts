@@ -1,7 +1,15 @@
 /**
  * #2308 spec r1 §4 C15: the bearer-scoped Supabase client factory.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createBearerSupabaseClient } from "../../../../packages/auth/context";
 
 const mocks = vi.hoisted(() => ({
@@ -42,7 +50,9 @@ describe("#2308 C15 createBearerSupabaseClient (B)", () => {
   it("sends the caller's bearer with the public key and no persisted session", () => {
     const client = createBearerSupabaseClient("caller-token");
 
-    expect(client).toBe(mocks.createClient.mock.results[0]!.value);
+    const mockResult = mocks.createClient.mock.results[0];
+    assert.isDefined(mockResult);
+    expect(client).toBe(mockResult.value);
     expect(mocks.createClient).toHaveBeenCalledExactlyOnceWith(
       "https://example.supabase.co",
       "unit-anon-key",

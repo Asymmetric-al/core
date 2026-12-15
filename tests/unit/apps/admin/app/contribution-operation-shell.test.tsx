@@ -13,7 +13,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   actionResult as wholeActionResult,
@@ -1336,8 +1344,11 @@ describe("ContributionOperationShell", () => {
 
     expect(actionCalls).toHaveLength(1);
 
+    const actionCall1 = actionCalls[0];
+    assert.isDefined(actionCall1);
+
     const retryBody = JSON.parse(
-      (actionCalls[0]![1] as RequestInit).body as string,
+      (actionCall1[1] as RequestInit).body as string,
     );
 
     expect(retryBody.expectedRevision).toBe("2026-05-02T00:00:00.000Z#1");

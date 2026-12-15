@@ -4,6 +4,7 @@ import { getRouteMatcher } from "next/dist/shared/lib/router/utils/route-matcher
 import { getRouteRegex } from "next/dist/shared/lib/router/utils/route-regex";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import { resolveDonorPath } from "../../../../apps/donor/lib/route-policy";
 import {
   donorRequest,
@@ -33,14 +34,6 @@ const state = vi.hoisted(() => ({
     callIndex: number,
   ) => Answer,
   calls: [] as Call[],
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -136,6 +129,7 @@ function rendererHeaders(request: Request, response: Response): Headers {
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetOnMode(state);
   state.calls = [];
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");

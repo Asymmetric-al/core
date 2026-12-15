@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { useState, useSyncExternalStore } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 vi.mock("react", async (importOriginal) => {
   const react = await importOriginal<typeof import("react")>();
@@ -96,7 +104,9 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
       expect(reads.at(-1)).toEqual(SCOPE);
       expect(screen.getByText("gifts of the first person")).toBeTruthy();
 
-      const [subscribe] = vi.mocked(useSyncExternalStore).mock.calls[0]!;
+      const firstCall = vi.mocked(useSyncExternalStore).mock.calls[0];
+      assert.isDefined(firstCall);
+      const [subscribe] = firstCall;
       const listener = vi.fn<() => void>();
       const unsubscribe = subscribe(listener);
       signalFor(null);

@@ -7,27 +7,34 @@ import {
   waitFor,
   fireEvent,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const ownApiFetch = vi.hoisted(() => vi.fn());
+const send = vi.fn<typeof fetch>();
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch,
-  STAFF_PROOF_EVENT: "asym-staff-proof-required",
-}));
+beforeEach(() => {
+  vi.stubGlobal("fetch", send.mockReset());
+});
 
 const credentialsModule = "../../../../apps/admin/app/staff-proof-prompt";
 
 afterEach(() => {
   cleanup();
-  ownApiFetch.mockReset();
+  vi.unstubAllGlobals();
 });
 
 test("offers proof without resending a refused work request", async () => {
   const { StaffProofPrompt } = await import(credentialsModule);
-  ownApiFetch.mockImplementation(async (path: string) =>
-    Response.json(path.endsWith("factors") ? { factors: [] } : { ok: true }),
-  );
+  send.mockImplementation(async (path) => {
+    if (path === "/api/admin/staff-session/factors") {
+      return Response.json({ factors: [] });
+    }
+
+    if (path !== "/api/admin/staff-session/password") {
+      throw new Error("Unexpected staff proof request");
+    }
+
+    return Response.json({ ok: true });
+  });
   render(<StaffProofPrompt />);
   fireEvent(window, new Event("asym-staff-proof-required"));
   const password = await screen.findByLabelText("Current password");
@@ -35,16 +42,19 @@ test("offers proof without resending a refused work request", async () => {
   expect(screen.getByText(/Forgot password/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Confirm identity" }));
   await waitFor(() =>
-    expect(ownApiFetch.mock.calls.map((c) => c[0])).toContain(
+    expect(send.mock.calls.map((c) => c[0])).toContain(
       "/api/admin/staff-session/password",
     ),
   );
   await screen.findByText(/try your action again/i);
-  expect(
-    ownApiFetch.mock.calls.every((c) =>
-      c[0].startsWith("/api/admin/staff-session/"),
-    ),
-  ).toBe(true);
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    "/api/admin/staff-session/password",
+    expect.objectContaining({
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+    }),
+  );
 });
 
 test.each([
@@ -55,7 +65,7 @@ test.each([
   "AL-2674: never says the identity is confirmed after %s, and asks again",
   async (_case, body) => {
     const { StaffProofPrompt } = await import(credentialsModule);
-    ownApiFetch.mockImplementation(async () => Response.json(body));
+    send.mockResolvedValueOnce(Response.json(body));
     render(<StaffProofPrompt />);
     fireEvent(window, new Event("asym-staff-proof-required"));
     const password = await screen.findByLabelText("Current password");

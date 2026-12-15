@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
   donorRequest,
   expectNotFoundPageRewrite,
@@ -52,14 +53,6 @@ const state = vi.hoisted(() => ({
     p_host: string;
     p_path: string | null;
   }) => Answer | Promise<Answer>,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -165,6 +158,7 @@ async function expectSiteNotFound(response: Response, label: string) {
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetOnMode(state);
   state.calls = [];
   state.admit = knownAdmission;

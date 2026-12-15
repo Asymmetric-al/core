@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import * as portal from "../../../../../packages/api/src/missionary-portal";
 import * as donors from "../../../../../packages/api/src/missionary-portal/donors";
@@ -34,15 +34,9 @@ vi.mock("../../../../../packages/api/src/profile/revisions", () => ({
   submitProfileChanges: async () => null,
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: async () => fake,
-  }),
-);
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => fake,
+}));
 
 function crmRequest(record: string) {
   return new NextRequest(`https://app.test/api/admin/crm/records/${record}`, {
@@ -455,7 +449,7 @@ describe("missionary handler delegation", () => {
         portal: { portal: { publicPage: { missionaryId: id } } },
       };
 
-      const payload = await response.json();
+      const payload: unknown = await response.json();
       expect(payload).toMatchObject(
         bodies[_name] ?? { error: expect.any(String) },
       );
@@ -487,7 +481,7 @@ describe("missionary handler delegation", () => {
         fake.role = role;
         const response = await invoke();
         expect(response.status).toBe(name === "missionary profile" ? 200 : 403);
-        const payload = await response.json();
+        const payload: unknown = await response.json();
         expect(payload).toMatchObject(
           name === "missionary profile"
             ? { profile: expectedProfile }
@@ -572,7 +566,7 @@ describe("missionary handler delegation", () => {
       }
 
       expect(response.status).toBe(403);
-      const body = await response.json();
+      const body: unknown = await response.json();
       expect(body).toMatchObject({
         error: "You do not have permission to perform this action.",
       });
@@ -717,8 +711,10 @@ describe("missionary handler delegation", () => {
       },
     };
 
-    const payload = await response.json();
-    expect(payload).toMatchObject(bodies[name]!);
+    const payload: unknown = await response.json();
+    const expectedBody = bodies[name];
+    assert(isRecord(expectedBody));
+    expect(payload).toMatchObject(expectedBody);
 
     if (name === "missionary profile update") {
       expectProjectedProfile(payload, true);

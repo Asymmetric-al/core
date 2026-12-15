@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   buildEditDonorPatch,
@@ -44,29 +45,39 @@ const NOT_MISSIONARY_EDITABLE = [
 
 function stubClient() {
   return {
-    rpc: vi.fn(async () => ({ data: TARGET.donorId, error: null })),
+    rpc: vi.fn(async (_name: string, _args: { p_patch: object }) => ({
+      data: TARGET.donorId,
+      error: null,
+    })),
   };
 }
 
 function sentPatch(client: ReturnType<typeof stubClient>) {
-  const [, args] = client.rpc.mock.calls[0] as unknown as [
-    string,
-    { p_patch: Record<string, unknown> },
-  ];
+  const call = client.rpc.mock.calls[0];
+  assert.isDefined(call);
 
-  return args.p_patch;
+  return call[1].p_patch;
 }
 
 describe("Audit C1 F1 (D-16): a missionary edits only the partner fields the field-policy manifest lets a missionary edit", () => {
   it("the manifest gives the missionary surface e on the eleven fields and on none of the seven", () => {
-    const manifest = JSON.parse(
-      readFileSync(
-        path.join(ROOT, "docs/security/field-policies/manifest.json"),
-        "utf-8",
-      ),
-    ) as {
-      record_types: { donors: Record<string, { missionary?: string }> };
-    };
+    const manifest = z
+      .object({
+        record_types: z.object({
+          donors: z.record(
+            z.string(),
+            z.object({ missionary: z.string().optional() }),
+          ),
+        }),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(ROOT, "docs/security/field-policies/manifest.json"),
+            "utf-8",
+          ),
+        ),
+      );
 
     const donors = manifest.record_types.donors;
 

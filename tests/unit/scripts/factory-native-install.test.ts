@@ -15,11 +15,9 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, expect, it, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import { installNative } from "../../../scripts/factory/install-native.mjs";
-
-const itPosix = process.platform === "win32" ? it.skip : it;
 
 const roots: string[] = [];
 
@@ -61,9 +59,7 @@ function fixture() {
   return { sourceRoot, home, codexHome, put };
 }
 
-function snapshot(
-  root: string,
-): Record<string, { bytes: string; mtime: number }> {
+function snapshot(root: string) {
   const result: Record<string, { bytes: string; mtime: number }> = {};
 
   function visit(dir: string) {
@@ -207,12 +203,13 @@ test("verifies read-only and rejects drift in owned config, role, policy and ski
         .toString()
         .replace(
           /max_threads = 3|Generic policy|Generic skill|# role/,
-          (match) =>
-            match === "max_threads = 3"
-              ? "max_threads = 4"
-              : match === "# role"
-                ? "# changed"
-                : "changed",
+          (match) => {
+            if (match === "max_threads = 3") {
+              return "max_threads = 4";
+            }
+
+            return match === "# role" ? "# changed" : "changed";
+          },
         ),
     );
     const before = snapshot(f.home);
@@ -348,18 +345,22 @@ test("provides a direct installer entry point with read-only verification and st
 });
 
 test("rejects syntactically malformed source, role and destination TOML before any writes", () => {
-  for (const location of ["source", "role", "home", "alternate"]) {
+  const locations: ("source" | "role" | "home" | "alternate")[] = [
+    "source",
+    "role",
+    "home",
+    "alternate",
+  ];
+
+  for (const location of locations) {
     const f = fixture();
 
-    const file =
-      location === "source"
-        ? path.join(f.sourceRoot, ".codex/config.toml")
-        : location === "role"
-          ? path.join(f.sourceRoot, ".codex/agents/builder.toml")
-          : path.join(
-              location === "home" ? path.join(f.home, ".codex") : f.codexHome,
-              "config.toml",
-            );
+    const file = {
+      source: path.join(f.sourceRoot, ".codex/config.toml"),
+      role: path.join(f.sourceRoot, ".codex/agents/builder.toml"),
+      home: path.join(f.home, ".codex/config.toml"),
+      alternate: path.join(f.codexHome, "config.toml"),
+    }[location];
 
     mkdirSync(path.dirname(file), { recursive: true });
 
@@ -418,6 +419,9 @@ test("keeps original bytes and cleans staging files when atomic writes or rename
     );
     const before = snapshot(f.home);
 
+    const expectedMode =
+      process.platform === "win32" ? statSync(destination).mode & 0o777 : 0o640;
+
     const atomicIO = {
       writeFileSync(file: string, bytes: Buffer) {
         if (failure === "write") {
@@ -439,9 +443,7 @@ test("keeps original bytes and cleans staging files when atomic writes or rename
     expect(() => installNative({ ...f, atomicIO })).toThrow(/Injected/);
     expect(snapshot(f.home)).toEqual(before);
 
-    if (process.platform !== "win32") {
-      expect(statSync(destination).mode & 0o777).toBe(0o640);
-    }
+    expect(statSync(destination).mode & 0o777).toBe(expectedMode);
 
     expect(readdirSync(path.dirname(destination)).sort()).toEqual([
       "AGENTS.md",
@@ -451,29 +453,32 @@ test("keeps original bytes and cleans staging files when atomic writes or rename
   }
 });
 
-itPosix("preserves existing permissions when replacing changed files", () => {
-  const f = fixture();
-  installNative(f);
-  const config = path.join(f.home, ".codex/config.toml");
-  const skill = path.join(f.home, ".agents/skills/samson-factory/SKILL.md");
-  chmodSync(config, 0o640);
-  chmodSync(skill, 0o600);
-  f.put(
-    ".codex/config.toml",
-    readFileSync(
-      path.join(f.sourceRoot, ".codex/config.toml"),
-      "utf-8",
-    ).replace("max_threads = 3", "max_threads = 4"),
-  );
-  f.put("docs/ai/skills/samson-factory/SKILL.md", "Changed skill\n");
-  installNative(f);
-  expect(readFileSync(config, "utf-8")).toContain("max_threads = 4");
-  expect(readFileSync(skill, "utf-8")).toBe("Changed skill\n");
-  expect(statSync(config).mode & 0o777).toBe(0o640);
-  expect(statSync(skill).mode & 0o777).toBe(0o600);
-});
+test.skipIf(process.platform === "win32")(
+  "preserves existing permissions when replacing changed files",
+  () => {
+    const f = fixture();
+    installNative(f);
+    const config = path.join(f.home, ".codex/config.toml");
+    const skill = path.join(f.home, ".agents/skills/samson-factory/SKILL.md");
+    chmodSync(config, 0o640);
+    chmodSync(skill, 0o600);
+    f.put(
+      ".codex/config.toml",
+      readFileSync(
+        path.join(f.sourceRoot, ".codex/config.toml"),
+        "utf-8",
+      ).replace("max_threads = 3", "max_threads = 4"),
+    );
+    f.put("docs/ai/skills/samson-factory/SKILL.md", "Changed skill\n");
+    installNative(f);
+    expect(readFileSync(config, "utf-8")).toContain("max_threads = 4");
+    expect(readFileSync(skill, "utf-8")).toBe("Changed skill\n");
+    expect(statSync(config).mode & 0o777).toBe(0o640);
+    expect(statSync(skill).mode & 0o777).toBe(0o600);
+  },
+);
 
-itPosix(
+test.skipIf(process.platform === "win32")(
   "rejects destination symlinks before writing either home and keeps the binding",
   () => {
     const f = fixture();
@@ -494,7 +499,7 @@ itPosix(
   },
 );
 
-itPosix(
+test.skipIf(process.platform === "win32")(
   "preserves parent directory symlinks while atomically installing their files",
   () => {
     const f = fixture();
@@ -521,7 +526,7 @@ itPosix(
   },
 );
 
-itPosix(
+test.skipIf(process.platform === "win32")(
   "deduplicates directory aliases so install, verify and repeat install agree without rewriting",
   () => {
     const f = fixture();
@@ -544,7 +549,7 @@ itPosix(
   },
 );
 
-itPosix(
+test.skipIf(process.platform === "win32")(
   "rejects dangling directory aliases before writes in install, plan and verify modes",
   () => {
     const f = fixture();
@@ -562,14 +567,14 @@ itPosix(
         /dangling|directory alias/i,
       );
       expect(snapshot(f.sourceRoot)).toEqual(before);
-      expect(() => statSync(f.home)).toThrow();
-      expect(() => statSync(missingTarget)).toThrow();
+      expect(() => statSync(f.home)).toThrow(/ENOENT/);
+      expect(() => statSync(missingTarget)).toThrow(/ENOENT/);
       expect(lstatSync(f.codexHome).isSymbolicLink()).toBe(true);
     }
   },
 );
 
-itPosix(
+test.skipIf(process.platform === "win32")(
   "resolves aliases through existing parents without creating a missing destination during plan or verify",
   () => {
     const f = fixture();
@@ -600,7 +605,7 @@ const linkedDirectories = [
   ["install", "plan", "verify"].map((mode) => ({ ...directory, mode })),
 );
 
-itPosix.each(linkedDirectories)(
+test.skipIf(process.platform === "win32").each(linkedDirectories)(
   "rejects linked $base/$relative directories before changes in $mode mode",
   ({ base, relative, mode }) => {
     const f = fixture();

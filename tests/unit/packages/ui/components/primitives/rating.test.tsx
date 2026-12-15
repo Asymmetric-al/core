@@ -8,7 +8,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
 import { hydrateRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { Rating } from "../../../../../../packages/ui/components/primitives/rating";
 
@@ -75,19 +75,18 @@ describe("Rating (UI SDK behavior, Maia styling)", () => {
       </form>,
     );
     const form = screen.getByRole("form", { name: "Feedback" });
+    assert.instanceOf(form, HTMLFormElement);
 
-    expect(new FormData(form as HTMLFormElement).get("visit")).toBe("2");
+    expect(new FormData(form).get("visit")).toBe("2");
     star("2 stars").focus();
     fireEvent.keyDown(star("2 stars"), { key: "ArrowRight" });
-    expect(new FormData(form as HTMLFormElement).get("visit")).toBe("3");
+    expect(new FormData(form).get("visit")).toBe("3");
   });
 
   it("marks the stars the score covers so Maia tokens can paint them", () => {
     render(<Rating aria-label="Visit quality" defaultValue={2} />);
 
-    const items = Array.from(
-      document.querySelectorAll('[data-slot="rating-item"]'),
-    );
+    const items = [...document.querySelectorAll('[data-slot="rating-item"]')];
 
     expect(items).toHaveLength(5);
     expect(items.map((item) => item.hasAttribute("data-filled"))).toEqual([
@@ -155,9 +154,10 @@ describe("Rating (UI SDK behavior, Maia styling)", () => {
     ).toEqual([]);
     expect(container.querySelector('[aria-label="3 stars"]')).toBe(serverStar);
 
-    (serverStar as HTMLElement).focus();
+    assert.instanceOf(serverStar, HTMLElement);
+    serverStar.focus();
     await act(async () => {
-      fireEvent.keyDown(serverStar!, { key: "ArrowLeft" });
+      fireEvent.keyDown(serverStar, { key: "ArrowLeft" });
     });
     expect(
       container

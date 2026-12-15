@@ -5,7 +5,10 @@ import { GET } from "../../../../../packages/api/src/donor-portal";
 const { getAdminClientMock, getAuthContextMock, buildSpy } = vi.hoisted(() => ({
   getAdminClientMock: vi.fn(),
   getAuthContextMock: vi.fn(),
-  buildSpy: vi.fn(),
+  buildSpy:
+    vi.fn<
+      typeof import("../../../../../packages/api/src/donor-portal/model").buildDonorPortalSnapshot
+    >(),
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -93,9 +96,10 @@ describe("AL-2676: the demo donor portal snapshot takes the bypass session's org
     expect(response.status).toBe(200);
     expect(buildSpy).toHaveBeenCalledOnce();
     expect(buildSpy.mock.calls[0]?.[0].donor.tenant_id).toBe(T);
-    const body = (await response.json()) as { portal: { donor: object } };
-    expect(body.portal.donor).not.toHaveProperty("tenantId");
-    expect(body.portal.donor).not.toHaveProperty("tenant_id");
+    const body: unknown = await response.json();
+    expect(body).toHaveProperty("portal.donor", expect.any(Object));
+    expect(body).not.toHaveProperty("portal.donor.tenantId");
+    expect(body).not.toHaveProperty("portal.donor.tenant_id");
   });
 
   it("guard: without a Supabase session a context that is not synthetic answers 401 SESSION_REQUIRED", async () => {

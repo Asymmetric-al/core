@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PASSWORD_RECOVERY_PATHS } from "../../../packages/auth/password-recovery";
 import { SIGN_UP_CONFIRMATION_CALLBACK_PATH } from "../../../packages/auth/sign-up-confirmation";
 import { withTenantAddress } from "../../../packages/auth/tenant-address";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * Where WP0b and WP1.4 meet the tenant in the page address (AL-2675): in each
@@ -20,14 +21,6 @@ const state = vi.hoisted(() => ({
   userId: null as string | null,
   rows: [] as unknown[],
   rpcCalls: 0,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -108,9 +101,13 @@ function location(response: Response) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.userId = null;
   state.rows = [];
   state.rpcCalls = 0;
+
+  return restorePublicEnv;
 });
 
 describe.each(APPS)("$app: account paths and the tenant address", (surface) => {

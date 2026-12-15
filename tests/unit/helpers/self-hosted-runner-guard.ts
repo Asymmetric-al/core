@@ -6,6 +6,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
+import { isObject, isString } from "./workflow-values";
 import {
   MODELED_TRIGGER_EVENTS,
   isHostedUbuntuLabels,
@@ -69,12 +70,9 @@ function parseAll(workflows: Workflows): Parsed {
 }
 
 function jobsOf(doc: WorkflowDocument): [string, WorkflowJob][] {
-  const jobs = doc.jobs && typeof doc.jobs === "object" ? doc.jobs : {};
+  const jobs = isObject(doc.jobs) ? doc.jobs : {};
 
-  return Object.entries(jobs).filter(
-    (entry): entry is [string, WorkflowJob] =>
-      !!entry[1] && typeof entry[1] === "object",
-  );
+  return Object.entries(jobs).filter(([, job]) => isObject(job));
 }
 
 function triggersOf(doc: WorkflowDocument): string[] {
@@ -87,13 +85,13 @@ function triggersOf(doc: WorkflowDocument): string[] {
 
 /** Hosted only for a literal `ubuntu-*` label (OQ-4); anything else fails closed. */
 function isHostedJob(job: WorkflowJob): boolean {
-  const runsOn = jobRunsOn(job) as unknown;
+  const runsOn = jobRunsOn(job);
   const labels = Array.isArray(runsOn) ? runsOn : [runsOn];
 
   return (
-    labels.every(
-      (label) => typeof label === "string" && !label.includes("${{"),
-    ) && isHostedUbuntuLabels(labels as string[])
+    labels.every(isString) &&
+    labels.every((label) => !label.includes("${{")) &&
+    isHostedUbuntuLabels(labels)
   );
 }
 
@@ -122,7 +120,7 @@ function reachability(parsed: Parsed): Map<string, boolean> {
       return true;
     }
 
-    return reach.get(callee)!;
+    return reach.get(callee) === true;
   };
 
   // Fixpoint over local calls, so call cycles terminate without losing reach.
@@ -147,8 +145,7 @@ export function reachableWorkflows(workflows: Workflows): string[] {
   const reach = reachability(parseAll(workflows));
 
   return [...reach]
-    .filter(([, r]) => r)
-    .map(([file]) => file)
+    .flatMap(([file, reachable]) => (reachable ? [file] : []))
     .sort();
 }
 
@@ -215,11 +212,11 @@ function r2Problems(parsed: Parsed, reach: Map<string, boolean>): string[] {
 }
 
 function expressions(text: string): string[] {
-  return [...text.matchAll(EXPRESSION)].map((match) => match[1]!);
+  return [...text.matchAll(EXPRESSION)].map((match) => match[0].slice(3, -2));
 }
 
 function strings(value: unknown): string[] {
-  if (typeof value === "string") {
+  if (isString(value)) {
     return [value];
   }
 
@@ -227,7 +224,7 @@ function strings(value: unknown): string[] {
     return value.flatMap(strings);
   }
 
-  if (value && typeof value === "object") {
+  if (isObject(value)) {
     return Object.values(value).flatMap(strings);
   }
 
@@ -242,7 +239,7 @@ function usesSecrets(value: unknown): boolean {
 }
 
 function grantsWrite(permissions: unknown): boolean {
-  if (typeof permissions === "string") {
+  if (isString(permissions)) {
     return /write/i.test(permissions);
   }
 
@@ -258,8 +255,8 @@ const UNTRUSTED_IN_RUN =
   /\bgithub\s*(?:\.\s*(?:event|head_ref)\b|\[\s*['"](?:event|head_ref)['"])|\binputs\s*[.[]|(?<![\w.'"-])(?:github|inputs)(?![\w-])(?!\s*[.[])/i;
 
 function stepProblems(step: WorkflowStep): string[] {
-  const uses = typeof step.uses === "string" ? step.uses : "";
-  const run = typeof step.run === "string" ? step.run : "";
+  const uses = isString(step.uses) ? step.uses : "";
+  const run = isString(step.run) ? step.run : "";
   const found: string[] = [];
 
   if (/^actions\/checkout(?:@|$)/.test(uses)) {
@@ -282,7 +279,7 @@ function stepProblems(step: WorkflowStep): string[] {
     found.push("(c) uses actions/cache");
   }
 
-  const cache = (step.with as Record<string, unknown> | undefined)?.cache;
+  const cache = step.with?.cache;
 
   if (
     /\/setup-[^@]+/.test(uses) &&
@@ -326,7 +323,7 @@ function jobProblems(job: WorkflowJob): string[] {
   }
 
   for (const step of Array.isArray(steps) ? steps : []) {
-    if (step && typeof step === "object") {
+    if (isObject(step)) {
       found.push(...stepProblems(step));
     }
   }

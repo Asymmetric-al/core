@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 import { HistoryTransactionsCard } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
@@ -119,8 +119,10 @@ test("keeps the receipt link bound to its paid gift and offers none for a proces
   receipt.addEventListener("click", activate);
   fireEvent.click(receipt);
   expect(activate).toHaveBeenCalledOnce();
+  const transaction = transactions[0];
+  assert.isDefined(transaction);
   expect(ownApiDownloadMock).toHaveBeenCalledWith(
-    `/api/donor/receipt-files/${transactions[0]!.id}`,
+    `/api/donor/receipt-files/${transaction.id}`,
     {},
   );
   expect(

@@ -1,5 +1,13 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { POST } from "../../../../../packages/api/src/email/webhooks/resend";
 import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";
 import type * as LedgerModule from "../../../../../packages/api/src/workflows/ledger";
@@ -266,10 +274,10 @@ describe("api/email/webhooks/resend", () => {
     serverEnvMock.RESEND_WEBHOOK_SECRET = undefined;
 
     const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
-
     expect(response.status).toBe(503);
-    expect(body.code).toBe("webhook_verification_unconfigured");
+    await expect(response.json()).resolves.toMatchObject({
+      code: "webhook_verification_unconfigured",
+    });
     expect(verifyResendWebhookSignatureMock).not.toHaveBeenCalled();
   });
 
@@ -277,10 +285,10 @@ describe("api/email/webhooks/resend", () => {
     serverEnvMock.RESEND_API_KEY = undefined;
 
     const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
-
     expect(response.status).toBe(503);
-    expect(body.code).toBe("resend_api_key_unconfigured");
+    await expect(response.json()).resolves.toMatchObject({
+      code: "resend_api_key_unconfigured",
+    });
     expect(verifyResendWebhookSignatureMock).not.toHaveBeenCalled();
   });
 
@@ -292,10 +300,10 @@ describe("api/email/webhooks/resend", () => {
     });
 
     const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
-
     expect(response.status).toBe(401);
-    expect(body.code).toBe("webhook_signature_invalid");
+    await expect(response.json()).resolves.toMatchObject({
+      code: "webhook_signature_invalid",
+    });
   });
 
   it("returns 503 when webhook persistence is unavailable", async () => {
@@ -321,11 +329,11 @@ describe("api/email/webhooks/resend", () => {
       });
 
       const response = await POST(createWebhookRequest({ hello: "world" }));
-      const body = await response.json();
-
       expect(response.status).toBe(503);
-      expect(body.code).toBe("webhook_persistence_unavailable");
-      expect(body.accepted).toBe(false);
+      await expect(response.json()).resolves.toMatchObject({
+        code: "webhook_persistence_unavailable",
+        accepted: false,
+      });
       expect(upsertEmailEventsMock).not.toHaveBeenCalled();
       expect(insertEmailEventsMock).not.toHaveBeenCalled();
     } finally {
@@ -396,10 +404,8 @@ describe("api/email/webhooks/resend", () => {
       });
 
       const response = await POST(createWebhookRequest({ hello: "world" }));
-      const body = await response.json();
-
       expect(response.status).toBe(200);
-      expect(body).toEqual({
+      await expect(response.json()).resolves.toEqual({
         accepted: true,
         held: true,
         duplicate: false,
@@ -526,10 +532,8 @@ describe("api/email/webhooks/resend", () => {
       });
 
       const response = await POST(createWebhookRequest({ hello: "world" }));
-      const body = await response.json();
-
       expect(response.status).toBe(503);
-      expect(body).toMatchObject({ accepted: false });
+      await expect(response.json()).resolves.toMatchObject({ accepted: false });
       expect(tableCalls()).toEqual([]);
     } finally {
       error.mockRestore();
@@ -777,11 +781,13 @@ describe("api/email/webhooks/resend", () => {
     });
 
     const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.tenantId).toBe("tenant_inbound");
-    expect(body.resolutionSource).toBe("inbound_recipients");
+    expect(body).toMatchObject({
+      tenantId: "tenant_inbound",
+      resolutionSource: "inbound_recipients",
+    });
     expect(tableCalls()).toEqual([
       "tenants",
       "email_inbound_messages",
@@ -827,10 +833,8 @@ describe("api/email/webhooks/resend", () => {
       });
 
       const response = await POST(createWebhookRequest({ hello: "world" }));
-      const body = await response.json();
-
       expect(response.status).toBe(200);
-      expect(body).toEqual({
+      await expect(response.json()).resolves.toEqual({
         accepted: true,
         held: true,
         duplicate: false,
@@ -874,10 +878,8 @@ describe("api/email/webhooks/resend", () => {
       });
 
       const response = await POST(createWebhookRequest({ hello: "world" }));
-      const body = await response.json();
-
       expect(response.status).toBe(200);
-      expect(body).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         accepted: true,
         held: true,
         emailId: "inbound_invalid_1",
@@ -912,11 +914,11 @@ describe("api/email/webhooks/resend", () => {
     });
 
     const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
-
     expect(response.status).toBe(503);
-    expect(body.accepted).toBe(false);
-    expect(body.code).toBe("tenant_resolution_dependency_unavailable");
+    await expect(response.json()).resolves.toMatchObject({
+      accepted: false,
+      code: "tenant_resolution_dependency_unavailable",
+    });
     expect(getReceivedEmailMock).not.toHaveBeenCalled();
     expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
     expect(storeInboundMock).toHaveBeenCalledOnce();
@@ -956,7 +958,7 @@ describe("api/email/webhooks/resend", () => {
     });
 
     const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
@@ -1018,7 +1020,7 @@ describe("api/email/webhooks/resend", () => {
       });
 
       const response = await POST(createWebhookRequest({ hello: "world" }));
-      const body = await response.json();
+      const body: unknown = await response.json();
 
       expect(response.status).toBe(503);
       expect(body).toEqual({
@@ -1055,11 +1057,11 @@ describe("api/email/webhooks/resend", () => {
     });
 
     const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.accepted).toBe(true);
-    expect(body.dispatch).toBe("dispatched");
+    await expect(response.json()).resolves.toMatchObject({
+      accepted: true,
+      dispatch: "dispatched",
+    });
 
     // The webhook never calls the provider for content; the placeholder
     // carries verified metadata only.
@@ -1120,11 +1122,11 @@ describe("api/email/webhooks/resend", () => {
     });
 
     const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.accepted).toBe(true);
-    expect(body.dispatch).toBe("failed");
+    await expect(response.json()).resolves.toMatchObject({
+      accepted: true,
+      dispatch: "failed",
+    });
   });
 
   it("stores a suspended organization's inbound event without a handoff and answers as a pending handoff", async () => {
@@ -1145,11 +1147,10 @@ describe("api/email/webhooks/resend", () => {
     });
 
     const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.accepted).toBe(true);
-    expect(body.dispatch).toBe("pending");
+    expect(body).toMatchObject({ accepted: true, dispatch: "pending" });
     expect(storeInboundMock).toHaveBeenCalledOnce();
     expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
     expect(JSON.stringify(body)).not.toMatch(/suspend|held/i);
@@ -1175,11 +1176,11 @@ describe("api/email/webhooks/resend", () => {
     });
 
     const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
-
     expect(response.status).toBe(503);
-    expect(body.accepted).toBe(false);
-    expect(body.code).toBe("workflow_dispatch_unrecorded");
+    await expect(response.json()).resolves.toMatchObject({
+      accepted: false,
+      code: "workflow_dispatch_unrecorded",
+    });
   });
 
   it("acknowledges a stored inbound event when another sender refuses the same handoff just before its own refused send is recorded, and counts both", async () => {
@@ -1208,7 +1209,9 @@ describe("api/email/webhooks/resend", () => {
           client: table.client(),
           dispatcher: async () => {
             table.beforeWrite = () => {
-              table.refusedElsewhere(table.rows[0]!.id, 1, false);
+              const row = table.rows[0];
+              assert.isDefined(row);
+              table.refusedElsewhere(row.id, 1, false);
             };
 
             return {
@@ -1237,11 +1240,11 @@ describe("api/email/webhooks/resend", () => {
     });
 
     const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.accepted).toBe(true);
-    expect(body.dispatch).toBe("failed");
+    await expect(response.json()).resolves.toMatchObject({
+      accepted: true,
+      dispatch: "failed",
+    });
     expect(table.rows).toHaveLength(1);
     expect(table.rows[0]).toMatchObject({
       status: "failed",
@@ -1282,11 +1285,12 @@ describe("api/email/webhooks/resend", () => {
 
     const first = await POST(createWebhookRequest({ hello: "world" }));
     const second = await POST(createWebhookRequest({ hello: "world" }));
-    const secondBody = await second.json();
 
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
-    expect(secondBody.dispatch).toBe("already_dispatched");
+    await expect(second.json()).resolves.toMatchObject({
+      dispatch: "already_dispatched",
+    });
 
     const idempotencyKeys = requestWorkflowDispatchMock.mock.calls.map(
       ([, input]) => (input as { idempotencyKey: string }).idempotencyKey,

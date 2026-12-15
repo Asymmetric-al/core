@@ -14,7 +14,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 import { CommentsDialog } from "../../../../packages/ui/components/ministry-update/comments-dialog";
 import type {
@@ -81,7 +81,9 @@ test("communicates pending comment submission without allowing a duplicate", asy
   );
   const submit = screen.getByRole("button", { name: "Send comment" });
   expect(submit.hasAttribute("disabled")).toBe(true);
-  fireEvent.submit(submit.closest("form")!);
+  const form = submit.closest("form");
+  assert.isNotNull(form);
+  fireEvent.submit(form);
   expect(addComment).toHaveBeenCalledOnce();
   accept({ persisted: false });
   await screen.findByText("Thanks for the update");
@@ -115,7 +117,10 @@ async function composer(addComment: EngagementTransport["addComment"]) {
     name: "Comment text",
   });
 
-  return { input, form: input.closest("form")! };
+  const form = input.closest("form");
+  assert.isNotNull(form);
+
+  return { input, form };
 }
 
 test("keeps focus in the composer while a comment posts, then returns it to the cleared input for the next one", async () => {
@@ -257,7 +262,9 @@ test("keeps focus on Try again while a refetch of loaded comments retries, then 
   await waitFor(() => expect(attempts).toHaveLength(1));
   await act(async () => attempts[0]!.resolve([]));
   await screen.findByText("No comments yet. Be the first to comment!");
-  void clients[0]!.refetchQueries();
+  const client1 = clients[0];
+  assert.isDefined(client1);
+  void client1.refetchQueries();
   await waitFor(() => expect(attempts).toHaveLength(2));
   await act(async () => attempts[1]!.reject(new Error("Offline")));
 

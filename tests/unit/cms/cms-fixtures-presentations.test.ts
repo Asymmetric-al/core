@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ ensure: vi.fn(), direct: vi.fn() }));
 
@@ -45,7 +45,9 @@ describe("AL-2679 WP6 rest: the local and CI fixtures present the seed's Sites",
     expect(h.ensure).toHaveBeenCalledTimes(2);
 
     for (const [index, site] of sites.entries()) {
-      const [given, args] = h.ensure.mock.calls[index]!;
+      const mockCall = h.ensure.mock.calls[index];
+      assert.isDefined(mockCall);
+      const [given, args] = mockCall;
       expect(given).toBe(payload);
       expect(args.siteId).toBe(site.id);
       expect(args.actingTenantId).toBeUndefined();
@@ -76,7 +78,9 @@ describe("AL-2679 WP6 rest: the local and CI fixtures present the seed's Sites",
         mediaId: NOT_A_SITE,
       },
     ]);
-    const [, args] = h.ensure.mock.calls[0]!;
+    const firstCall = h.ensure.mock.calls[0];
+    assert.isDefined(firstCall);
+    const [, args] = firstCall;
     await expect(args.readSite(SITE_1)).resolves.toEqual({
       id: SITE_1,
       tenantId: TENANT_A,

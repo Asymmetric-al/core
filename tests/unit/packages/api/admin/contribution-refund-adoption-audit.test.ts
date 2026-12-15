@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   adoptLegacyRefundForReview,
@@ -204,7 +204,9 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
       reason: expect.stringContaining("Do not resend"),
       downstream_effects: { refundAttemptId: "attempt-1", needsPerson: true },
     });
-    expect(db.attempts[0]!.recovery_context).toEqual({
+    const attempt1 = db.attempts[0];
+    assert.isDefined(attempt1);
+    expect(attempt1.recovery_context).toEqual({
       legacy: true,
       needsPerson: true,
       reason: expect.stringContaining("Do not resend"),
@@ -246,7 +248,9 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
         (audit) => read(audit, "downstream_effects->>needsPerson") === "true",
       ),
     ).toHaveLength(1);
-    expect(db.attempts[0]!.recovery_context).not.toHaveProperty("auditPending");
+    const attempt2 = db.attempts[0];
+    assert.isDefined(attempt2);
+    expect(attempt2.recovery_context).not.toHaveProperty("auditPending");
   });
 
   it("records one handoff when a relisted finisher completes before the first insertion", async () => {
@@ -281,7 +285,9 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
     expect(db.audits[0]).toMatchObject({
       downstream_effects: { refundAttemptId: row().id, needsPerson: true },
     });
-    expect(db.attempts[0]!.recovery_context).not.toHaveProperty("auditPending");
+    const attempt3 = db.attempts[0];
+    assert.isDefined(attempt3);
+    expect(attempt3.recovery_context).not.toHaveProperty("auditPending");
   });
 
   it("writes no audit event when another holder changed the attempt first", async () => {
@@ -297,7 +303,9 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
       }),
     ).resolves.toBe(false);
     expect(db.audits).toHaveLength(0);
-    expect(db.attempts[0]!.recovery_context).toEqual({ legacy: true });
+    const attempt4 = db.attempts[0];
+    assert.isDefined(attempt4);
+    expect(attempt4.recovery_context).toEqual({ legacy: true });
   });
 
   it("keeps the mark when the audit insert answers unclearly, and the next sweep finishes it without a second event", async () => {
@@ -310,7 +318,9 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
       }),
     ).rejects.toThrow();
     expect(db.audits).toHaveLength(1);
-    expect(db.attempts[0]!.recovery_context).toMatchObject({
+    const attempt5 = db.attempts[0];
+    assert.isDefined(attempt5);
+    expect(attempt5.recovery_context).toMatchObject({
       needsPerson: true,
       auditPending: true,
     });
@@ -323,7 +333,9 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
       }),
     ).resolves.toBe(true);
     expect(db.audits).toHaveLength(1);
-    expect(db.attempts[0]!.recovery_context).toEqual({
+    const attempt6 = db.attempts[0];
+    assert.isDefined(attempt6);
+    expect(attempt6.recovery_context).toEqual({
       legacy: true,
       needsPerson: true,
       reason: expect.stringContaining("Do not resend"),
@@ -340,7 +352,9 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
       }),
     ).rejects.toThrow();
     expect(db.audits).toHaveLength(0);
-    expect(db.attempts[0]!.recovery_context).toMatchObject({
+    const attempt7 = db.attempts[0];
+    assert.isDefined(attempt7);
+    expect(attempt7.recovery_context).toMatchObject({
       needsPerson: true,
       auditPending: true,
     });
@@ -358,7 +372,9 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
       donation_id: "donation-1",
       downstream_effects: { refundAttemptId: "attempt-1", needsPerson: true },
     });
-    expect(db.attempts[0]!.recovery_context).not.toHaveProperty("auditPending");
+    const attempt8 = db.attempts[0];
+    assert.isDefined(attempt8);
+    expect(attempt8.recovery_context).not.toHaveProperty("auditPending");
   });
 
   it("lists a mark that still waits for its audit event, so later sweeps do not skip it", async () => {

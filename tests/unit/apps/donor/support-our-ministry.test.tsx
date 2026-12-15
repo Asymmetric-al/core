@@ -4,7 +4,15 @@ import path from "node:path";
 
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const state = vi.hoisted(() => ({
   funds: [] as unknown[],
@@ -127,22 +135,30 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     const list = within(section).getByRole("list");
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
+    const item = items[0];
+    assert.isDefined(item);
     expect(
-      within(items[0]!).getByRole("heading", { name: "General Fund" }),
+      within(item).getByRole("heading", { name: "General Fund" }),
     ).toBeTruthy();
+    const item1 = items[0];
+    assert.isDefined(item1);
+    expect(within(item1).getByText("Where help is needed most.")).toBeTruthy();
+    const item2 = items[1];
+    assert.isDefined(item2);
     expect(
-      within(items[0]!).getByText("Where help is needed most."),
+      within(item2).getByRole("heading", { name: "Building Fund" }),
     ).toBeTruthy();
+    const item3 = items[0];
+    assert.isDefined(item3);
     expect(
-      within(items[1]!).getByRole("heading", { name: "Building Fund" }),
-    ).toBeTruthy();
-    expect(
-      within(items[0]!)
+      within(item3)
         .getByRole("link", { name: "Give to General Fund" })
         .getAttribute("href"),
     ).toBe(`/checkout?fund_id=${GENERAL}`);
+    const item4 = items[1];
+    assert.isDefined(item4);
     expect(
-      within(items[1]!)
+      within(item4)
         .getByRole("link", { name: "Give to Building Fund" })
         .getAttribute("href"),
     ).toBe(`/checkout?fund_id=${BUILDING}`);

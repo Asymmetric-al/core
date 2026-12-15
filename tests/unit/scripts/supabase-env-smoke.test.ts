@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 type QueryResult = {
   data?: { id: string }[] | null;
@@ -123,7 +131,9 @@ describe("supabase-env-smoke anon campaigns probe (#2312)", () => {
     );
     expect(logs.at(-1)).toBe("Smoke test finished.");
     expect(supabase.clients.map((c) => c.key)).toEqual([ANON_KEY]);
-    expect(supabase.clients[0]!.selects).toEqual([["campaigns", "id"]]);
+    const client1 = supabase.clients[0];
+    assert.isDefined(client1);
+    expect(client1.selects).toEqual([["campaigns", "id"]]);
   });
 
   it("fails with the exposure message when anon gets rows back", async () => {

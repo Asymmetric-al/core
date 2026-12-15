@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
@@ -21,14 +23,6 @@ const state = vi.hoisted(() => ({
       }[]
     | null,
   refreshHeaders: null as Record<string, string> | null,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -144,6 +138,7 @@ function pathOf(value: string | null) {
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   state.userId = USER;
   state.rows = [];
   state.cookieDecision = { kind: "absent" };

@@ -2,7 +2,15 @@
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   parseAdminContributionsListResponse,
@@ -396,7 +404,8 @@ describe("useAdminContributionsInfiniteGrid", () => {
     const errors: Error[] = [];
     const { result } = renderGrid(errors);
     await expectRows(() => result.current.rows, errors, ["gift-ach-1"]);
-    const loaded = result.current.rows[0]!;
+    const loaded = result.current.rows[0];
+    assert.isDefined(loaded);
     expect(loaded.status).toBe("processing");
 
     const statusLabel = (status: typeof loaded.status): string => {

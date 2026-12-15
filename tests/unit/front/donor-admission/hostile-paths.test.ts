@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
   BARE_B,
   D_A,
@@ -37,14 +38,6 @@ const state = vi.hoisted(() => ({
     host: string,
     callIndex: number,
   ) => Answer,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -112,6 +105,7 @@ const { classifyDonorPath, isDonorExemptPath, normalizeDonorPath } =
   await import("../../../../apps/donor/lib/route-policy");
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetOnMode(state);
 });
 

@@ -12,6 +12,7 @@
  * with only Supabase's client and config doubled.
  */
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ROLE_CLASS_HEADER } from "../../../packages/auth/request-headers";
@@ -19,20 +20,10 @@ import { ROLE_CLASS_HEADER } from "../../../packages/auth/request-headers";
 const supabase = vi.hoisted(() => ({
   getUser: vi.fn(),
   createServerClient: vi.fn(),
-  getSupabasePublicConfig: vi.fn(),
-  resolveUserRole: vi.fn(),
 }));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: supabase.createServerClient,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: supabase.getSupabasePublicConfig,
-}));
-
-vi.mock("@asym/auth/resolve-user-role", () => ({
-  resolveUserRoleFromDatabase: supabase.resolveUserRole,
 }));
 
 const PROXIES = {
@@ -87,20 +78,18 @@ const ASSET_PATHS: Record<App, string[]> = {
 };
 
 beforeEach(() => {
-  supabase.getSupabasePublicConfig.mockReturnValue({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  });
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
   supabase.createServerClient.mockReturnValue({
     auth: { getUser: supabase.getUser },
   });
   supabase.getUser.mockResolvedValue({ data: { user: null } });
-  supabase.resolveUserRole.mockResolvedValue(null);
 });
 
 afterEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
@@ -123,12 +112,12 @@ describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
         [ROLE_CLASS_HEADER]: FOREIGN_CLASS[app],
       });
 
-      const response = await proxy({
-        method: "GET",
-        headers,
-        nextUrl: new URL(`https://app.asymmetric.al${path}`),
-        cookies: { getAll: () => [], set: vi.fn(), get: vi.fn() },
-      } as never);
+      const response = await proxy(
+        new NextRequest(`https://app.asymmetric.al${path}`, {
+          method: "GET",
+          headers,
+        }),
+      );
 
       // NextResponse.next({ request: { headers } }) hands the request
       // headers on through these response headers.

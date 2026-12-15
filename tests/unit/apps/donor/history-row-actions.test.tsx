@@ -1,18 +1,68 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { columns } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/columns";
 import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
 
-const { ownApiDownloadMock } = vi.hoisted(() => ({
-  ownApiDownloadMock: vi.fn(async () => undefined),
-}));
+const send = vi.fn<typeof fetch>();
+const clicked = vi.fn<(href: string, filename: string) => void>();
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiDownload: ownApiDownloadMock,
-  ownApiFetch: vi.fn(),
-}));
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    send.mockReset().mockResolvedValueOnce(new Response("file")),
+  );
+});
+
+async function downloadReceipt(button: HTMLElement) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static override createObjectURL() {
+        return "blob:download";
+      }
+      static override revokeObjectURL = vi.fn();
+    },
+  );
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    function captureDownload(this: HTMLAnchorElement) {
+      clicked(this.href, this.download);
+    },
+  );
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    "/api/donor/receipt-files/gift-1",
+    {
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: new Headers(),
+      signal: undefined,
+    },
+  );
+  expect(clicked).toHaveBeenCalledExactlyOnceWith("blob:download", "download");
+}
+
+afterEach(() => {
+  cleanup();
+
+  if (vi.isFakeTimers()) {
+    vi.advanceTimersByTime(60_000);
+    vi.useRealTimers();
+  }
+
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 vi.mock("next/link", () => ({
   default: ({
@@ -25,8 +75,6 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-
-afterEach(cleanup);
 
 const monthlyGift: Transaction = {
   id: "gift-1",
@@ -76,7 +124,7 @@ describe("donor history rows", () => {
   // downloads it through the own-API wrapper (a link would be a page load
   // with no tenant header). Where this read the link's href and `download`
   // attribute, it now clicks the control and reads the address downloaded.
-  it("offers a receipt only for paid gifts", () => {
+  it("offers a receipt only for paid gifts", async () => {
     renderCell("receipt", monthlyGift);
 
     const receipt = screen.getByRole("button", {
@@ -85,11 +133,7 @@ describe("donor history rows", () => {
       name: "Download receipt for Jordan Hale, Feb 5, 2026, $30.00",
     });
 
-    fireEvent.click(receipt);
-    expect(ownApiDownloadMock).toHaveBeenCalledWith(
-      "/api/donor/receipt-files/gift-1",
-      {},
-    );
+    await downloadReceipt(receipt);
 
     for (const status of ["Processing", "Failed", "Refunded"] as const) {
       cleanup();

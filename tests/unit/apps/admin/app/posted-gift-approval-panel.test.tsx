@@ -9,7 +9,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { PostedGiftApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/posted-gift-approval-panel";
 
 const giftId = "10000000-0000-4000-8000-000000000001";
@@ -55,6 +56,14 @@ function show(write: () => Promise<Response>, read: unknown = gift) {
   render(panel(giftId));
 
   return fetcher;
+}
+
+function postedGiftBody(init: RequestInit | undefined) {
+  const body = init?.body;
+  const payload: unknown = JSON.parse(z.string().parse(body));
+  assert(payload instanceof Object && !Array.isArray(payload));
+
+  return payload;
 }
 
 function delayed() {
@@ -168,7 +177,7 @@ test.each([
     const refresh = delayed();
 
     const read = vi
-      .fn()
+      .fn<() => Promise<Response>>()
       .mockResolvedValueOnce(Response.json({ ...gift, requests: [] }))
       .mockImplementation(refresh.write);
 
@@ -209,7 +218,8 @@ test("locks the draft and sends only once until the request settles", async () =
   const gate = delayed();
   show(gate.write);
   const submit = await fillRequest();
-  const form = submit.closest("form")!;
+  const form = submit.closest("form");
+  assert.isNotNull(form);
   fireEvent.submit(form);
   await waitFor(() => expect(gate.write).toHaveBeenCalledOnce());
   const reason = screen.getByLabelText("Request reason");
@@ -281,24 +291,20 @@ test.each(["submit", "approve", "refuse"])(
     const gate = delayed();
     show(gate.write);
     let button;
+    let pending: RegExp;
 
     if (kind === "submit") {
       button = await fillRequest();
+      pending = /submitting/i;
     } else {
       await fillDecision();
+      pending = kind === "approve" ? /approving/i : /refusing/i;
       button = screen.getByRole("button", {
         name: kind === "approve" ? "Approve request" : "Refuse request",
       });
     }
 
     fireEvent.click(button);
-
-    const pending =
-      kind === "submit"
-        ? /submitting/i
-        : kind === "approve"
-          ? /approving/i
-          : /refusing/i;
 
     await waitFor(() => expect(button.textContent).toMatch(pending));
     expect(
@@ -392,7 +398,7 @@ test("preserves the newly opened gift's draft when a previous gift's send finish
 
 test("shows an actionable error when an upstream approval failure returns HTML", async () => {
   const fetchMock = vi
-    .fn()
+    .fn<typeof fetch>()
     .mockResolvedValueOnce(
       Response.json({
         giftId,
@@ -440,11 +446,11 @@ test("shows an actionable error when an upstream approval failure returns HTML",
 });
 
 test("keeps the submitted draft and server 503 error while the request is in flight", async () => {
-  const response = Promise.withResolvers<Response>();
+  const response = delayed();
 
   const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
     init?.method === "POST"
-      ? await response.promise
+      ? await response.write()
       : Response.json({
           giftId: "10000000-0000-4000-8000-000000000021",
           currency: "usd",
@@ -469,13 +475,14 @@ test("keeps the submitted draft and server 503 error while the request is in fli
   fireEvent.click(view.getByRole("button", { name: "Submit for approval" }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   expect.soft(amount.matches(":disabled")).toBe(true);
-  response.resolve(
+  response.finish(
     Response.json({ error: "Please try again" }, { status: 503 }),
   );
   expect((await view.findByRole("alert")).textContent).toContain(
     "Please try again",
   );
-  expect((amount as HTMLInputElement).value).toBe("150");
+  assert.instanceOf(amount, HTMLInputElement);
+  expect(amount.value).toBe("150");
   expect(fetchMock.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual(
     ["GET", "POST", "GET"],
   );
@@ -519,7 +526,8 @@ test("retains the draft and key when a successful execution response is indeterm
   expect((await view.findByRole("alert")).textContent).toMatch(
     /could not confirm/i,
   );
-  expect((input as HTMLInputElement).value).toBe("800");
+  assert.instanceOf(input, HTMLInputElement);
+  expect(input.value).toBe("800");
   fireEvent.click(view.getByRole("button", { name: "Apply correction" }));
   await waitFor(() =>
     expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(3),
@@ -527,7 +535,7 @@ test("retains the draft and key when a successful execution response is indeterm
 
   const posted = fetchMock.mock.calls
     .filter((call) => call[1]?.method === "POST")
-    .map((call) => JSON.parse(String(call[1]?.body)));
+    .map(([, init]) => postedGiftBody(init));
 
   expect(posted).toHaveLength(2);
   expect(posted[1]).toEqual(posted[0]);
@@ -611,7 +619,7 @@ test.each([false, true])(
     const submissions = () =>
       fetchMock.mock.calls
         .filter(([, init]) => init?.method === "POST")
-        .map(([, init]) => JSON.parse(String(init?.body)));
+        .map(([, init]) => postedGiftBody(init));
 
     if (retry) {
       fireEvent.click(submit);
@@ -624,7 +632,9 @@ test.each([false, true])(
     } else {
       expect(checkbox.getAttribute("aria-checked")).toBe("false");
       expect(submit).toHaveProperty("disabled", true);
-      fireEvent.submit(submit.closest("form")!);
+      const form = submit.closest("form");
+      assert.isNotNull(form);
+      fireEvent.submit(form);
       expect(submissions()).toEqual([]);
     }
   },
@@ -660,7 +670,7 @@ test("refreshes the CRM contribution list after applying a posted correction", a
 
 test("starts on the permitted refund and switches away when the refreshed choices remove it", async () => {
   const fetchMock = vi
-    .fn()
+    .fn<typeof fetch>()
     .mockResolvedValueOnce(
       Response.json({ ...directView, directActions: ["refund"] }),
     )
@@ -689,7 +699,9 @@ test("starts on the permitted refund and switches away when the refreshed choice
   await expect(
     view.findByRole("button", { name: "Apply correction" }),
   ).resolves.toBeTruthy();
-  expect(JSON.parse(String(fetchMock.mock.calls[1]![1]?.body))).toMatchObject({
+  const secondCall = fetchMock.mock.calls[1];
+  assert.isDefined(secondCall);
+  expect(postedGiftBody(secondCall[1])).toMatchObject({
     action: "refund",
     execute: true,
   });
@@ -699,7 +711,7 @@ test("keeps a posted conflict message, reloads the gift revision and requires a 
   const viewData = { ...directView, directActions: ["amount_correction"] };
 
   const fetchMock = vi
-    .fn()
+    .fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json(viewData))
     .mockResolvedValueOnce(
       Response.json(
@@ -736,6 +748,11 @@ test("keeps a posted conflict message, reloads the gift revision and requires a 
   expect(
     fetchMock.mock.calls
       .filter((call) => call[1]?.method === "POST")
-      .map((call) => JSON.parse(String(call[1]?.body)).revision),
+      .map(([, init]) => {
+        const body = postedGiftBody(init);
+        assert("revision" in body);
+
+        return body.revision;
+      }),
   ).toEqual([1, 2]);
 });

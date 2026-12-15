@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runEveNotificationSweep } from "../../packages/eve-runtime/src/notifications/sweep";
 
@@ -354,7 +354,9 @@ describe("Eve notification runtime sweep", () => {
     await runEveNotificationSweep();
 
     expect(mocks.deliverRecord).toHaveBeenCalledOnce();
-    expect(mocks.deliverRecord.mock.calls[0]![0]).not.toHaveProperty("now");
+    const firstCall = mocks.deliverRecord.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).not.toHaveProperty("now");
   });
 
   it.each([

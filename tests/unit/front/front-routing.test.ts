@@ -3,20 +3,13 @@ import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
   resetFrontConfigLogForTests,
   verifyFrontStamp,
 } from "../../../packages/auth/front";
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
@@ -73,6 +66,7 @@ let adminKey: string;
 let missionaryKey: string;
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetFrontConfigLogForTests();
   adminKey = freshKey();
   missionaryKey = freshKey();

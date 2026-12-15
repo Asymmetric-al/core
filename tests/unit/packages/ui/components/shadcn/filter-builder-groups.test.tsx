@@ -7,7 +7,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { FilterBuilder } from "../../../../../../packages/ui/components/shadcn/data-table/filters/filter-builder";
 import {
@@ -145,13 +145,15 @@ describe("FilterBuilder with groups", () => {
     expect(groups[0]?.getAttribute("aria-label")).toBe(
       "Condition group 1 of 2",
     );
-    expect(within(groups[0]!).getAllByLabelText("Filter field")).toHaveLength(
-      2,
-    );
-    expect(within(groups[0]!).getByText("AND")).toBeTruthy();
-    expect(within(groups[1]!).getAllByLabelText("Filter field")).toHaveLength(
-      1,
-    );
+    const group1 = groups[0];
+    assert.isDefined(group1);
+    expect(within(group1).getAllByLabelText("Filter field")).toHaveLength(2);
+    const group2 = groups[0];
+    assert.isDefined(group2);
+    expect(within(group2).getByText("AND")).toBeTruthy();
+    const group3 = groups[1];
+    assert.isDefined(group3);
+    expect(within(group3).getAllByLabelText("Filter field")).toHaveLength(1);
     expect(screen.getByText("OR")).toBeTruthy();
     expect(
       screen.getByText(
@@ -165,13 +167,16 @@ describe("FilterBuilder with groups", () => {
 
     const second = screen.getAllByRole("group", {
       name: /^Condition group/,
-    })[1]!;
+    })[1];
+
+    assert.isDefined(second);
 
     fireEvent.click(
       within(second).getByRole("button", { name: "Add condition to group 2" }),
     );
 
-    const next = onChange.mock.calls[0]?.[0] as AdvancedFilterState;
+    const next = onChange.mock.calls[0]?.[0];
+    assert.isDefined(next);
     const groups = filterGroupsOf(next);
     expect(groups.map((group) => group.conditions.length)).toEqual([2, 2]);
     expect(groups[1]?.conditions[0]).toEqual(C);
@@ -187,7 +192,8 @@ describe("FilterBuilder with groups", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Add OR group" }));
 
-    const next = onChange.mock.calls[0]?.[0] as AdvancedFilterState;
+    const next = onChange.mock.calls[0]?.[0];
+    assert.isDefined(next);
     const groups = filterGroupsOf(next);
     expect(groups.map((group) => group.conditions.length)).toEqual([2, 1]);
     expect(groups[0]?.conditions).toEqual([A, B]);
@@ -198,7 +204,9 @@ describe("FilterBuilder with groups", () => {
 
     const second = screen.getAllByRole("group", {
       name: /^Condition group/,
-    })[1]!;
+    })[1];
+
+    assert.isDefined(second);
 
     fireEvent.click(
       within(second).getByRole("button", { name: "Remove Title filter" }),
@@ -231,23 +239,32 @@ describe("FilterBuilder with groups", () => {
     renderBuilder(COMPOUND);
     const groups = screen.getAllByRole("group", { name: /^Condition group/ });
 
+    const group4 = groups[0];
+    assert.isDefined(group4);
     expect(
-      within(groups[0]!).getByRole("button", {
+      within(group4).getByRole("button", {
         name: "Add condition to group 1",
       }),
     ).toBeTruthy();
+    const group5 = groups[0];
+    assert.isDefined(group5);
     expect(
-      within(groups[0]!).queryByRole("button", { name: "Add OR group" }),
+      within(group5).queryByRole("button", { name: "Add OR group" }),
     ).toBeNull();
 
     // One OR button follows the groups (it adds a group, so it sits outside
     // them), in the same style as each group's add button.
-    const last = within(groups[1]!).getByRole("button", {
+    const group6 = groups[1];
+    assert.isDefined(group6);
+
+    const last = within(group6).getByRole("button", {
       name: "Add condition to group 2",
     });
 
     const or = screen.getByRole("button", { name: "Add OR group" });
-    expect(groups[1]!.contains(or)).toBe(false);
+    const group7 = groups[1];
+    assert.isDefined(group7);
+    expect(group7.contains(or)).toBe(false);
     expect(last.getAttribute("data-variant")).toBe(
       or.getAttribute("data-variant"),
     );

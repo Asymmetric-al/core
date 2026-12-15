@@ -1,19 +1,51 @@
 import { readdirSync, readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const workflow = readFileSync(".github/workflows/release.yml", "utf-8");
 
-const job = (name: string) =>
-  workflow.split(`\n  ${name}:\n`)[1]!.split(/\n  [a-z-]+:\n/)[0]!;
+const job = (name: string) => {
+  const afterHeader = workflow.split(`\n  ${name}:\n`)[1];
+
+  if (afterHeader === undefined) {
+    throw new Error(`Missing job "${name}" in .github/workflows/release.yml`);
+  }
+
+  const block = afterHeader.split(/\n {2}[a-z-]+:\n/)[0];
+
+  if (block === undefined) {
+    throw new Error(`Missing job body for "${name}"`);
+  }
+
+  return block;
+};
 
 const before = (text: string, first: string, second: string) =>
   text.indexOf(first) > 0 && text.indexOf(first) < text.indexOf(second);
 
+function supabaseCliInstall(jobText: string) {
+  const sed = String.raw`sed -n 's/^const PINNED_SUPABASE_CLI_VERSION = "\([0-9.]*\)";$/\1/p' scripts/supabase-cli.mjs`;
+  const wrapper = readFileSync("scripts/supabase-cli.mjs", "utf-8");
+
+  const pinned = /^const PINNED_SUPABASE_CLI_VERSION = "([0-9.]*)";$/m.exec(
+    wrapper,
+  )?.[1];
+
+  return (
+    /^\d+\.\d+\.\d+$/.test(pinned ?? "") &&
+    jobText.includes(`version="$(${sed})"`) &&
+    jobText.includes('echo "version=$version" >> "$GITHUB_OUTPUT"') &&
+    /- uses: supabase\/setup-cli@[0-9a-f]{40} # v\d+\.\d+\.\d+\n\s+with:\n\s+version: \$\{\{ steps\.supabase-pin\.outputs\.version \}\}/.test(
+      jobText,
+    ) &&
+    !/npx[^\n]*supabase@/.test(jobText)
+  );
+}
+
 describe("release workflow (plan 7.4)", () => {
   it("starts on a push to the production branch and on dispatch only", () => {
     expect(workflow).toMatch(
-      /on:\n  push:\n    branches: \[production\]\n  workflow_dispatch:/,
+      /on:\n {2}push:\n {4}branches: \[production\]\n {2}workflow_dispatch:/,
     );
     expect(workflow).not.toContain("pull_request");
     expect(workflow).toContain("permissions:\n  contents: read");
@@ -102,7 +134,14 @@ describe("release workflow (plan 7.4)", () => {
   // Council round 2, A5 and A6a.
   it("hands the steps that need them the seeded-login password and the project's CA, and no other step", () => {
     const steps = job("database").split("\n      - ");
-    const step = (name: string) => steps.find((s) => s.includes(name))!;
+
+    const step = (name: string) => {
+      const found = steps.find((s) => s.includes(name));
+      assert.isDefined(found, name);
+
+      return found;
+    };
+
     const rebuild = step("release-database.mjs first-rebuild");
     expect(rebuild).toContain(
       `RELEASE_SEED_LOGIN_PASSWORD: \${{ secrets.RELEASE_SEED_LOGIN_PASSWORD }}`,
@@ -197,7 +236,9 @@ describe("release workflow (plan 7.4)", () => {
 
     const replay = database
       .split("\n      - ")
-      .find((step) => step.includes("Replay every migration"))!;
+      .find((step) => step.includes("Replay every migration"));
+
+    assert.isDefined(replay);
 
     expect(replay).toContain(
       "run: node scripts/verify/supabase-migrations.mjs --hosted-defaults",
@@ -298,14 +339,16 @@ describe("release workflow (plan 7.4)", () => {
     );
 
     expect(dispatchInputs).toMatch(
-      /      apps:\n        description: [^\n]*release only[^\n]*\n        required: false\n        default: changed\n        type: choice\n        options: \[changed, all\]\n/,
+      / {6}apps:\n {8}description: [^\n]*release only[^\n]*\n {8}required: false\n {8}default: changed\n {8}type: choice\n {8}options: \[changed, all\]\n/,
     );
 
     const deploy = job("deploy");
 
     const planStep = deploy
       .split("\n      - ")
-      .find((step) => step.includes("vercel-release.mjs plan"))!;
+      .find((step) => step.includes("vercel-release.mjs plan"));
+
+    assert.isDefined(planStep);
 
     expect(planStep).toBeDefined();
     expect(planStep).toContain(
@@ -326,7 +369,8 @@ describe("release workflow (plan 7.4)", () => {
     const deploy = job("deploy");
     const match = /timeout-minutes:\s*(\d+)/.exec(deploy);
     expect(match).not.toBeNull();
-    expect(Number(match![1])).toBe(150);
+    assert.isNotNull(match);
+    expect(Number(match[1])).toBe(150);
   });
 
   it("counts the route probe's one time budget in the deploy job's worst case, which stays inside its limit (AL-2671 route probe R5)", async () => {
@@ -347,25 +391,6 @@ describe("release workflow (plan 7.4)", () => {
  * the workflows share, and installs exactly that version with the pinned
  * supabase/setup-cli action. The sed pattern is checked against the wrapper.
  */
-function supabaseCliInstall(jobText: string) {
-  const sed = String.raw`sed -n 's/^const PINNED_SUPABASE_CLI_VERSION = "\([0-9.]*\)";$/\1/p' scripts/supabase-cli.mjs`;
-  const wrapper = readFileSync("scripts/supabase-cli.mjs", "utf-8");
-
-  const pinned = /^const PINNED_SUPABASE_CLI_VERSION = "([0-9.]*)";$/m.exec(
-    wrapper,
-  )?.[1];
-
-  return (
-    /^\d+\.\d+\.\d+$/.test(pinned ?? "") &&
-    jobText.includes(`version="$(${sed})"`) &&
-    jobText.includes('echo "version=$version" >> "$GITHUB_OUTPUT"') &&
-    /- uses: supabase\/setup-cli@[0-9a-f]{40} # v\d+\.\d+\.\d+\n\s+with:\n\s+version: \$\{\{ steps\.supabase-pin\.outputs\.version \}\}/.test(
-      jobText,
-    ) &&
-    !/npx[^\n]*supabase@/.test(jobText)
-  );
-}
-
 // Review L6: a hosted release verifies every connection against the
 // project's CA, so every step that runs the release script holds it.
 describe("the project's CA in release.yml", () => {

@@ -11,6 +11,7 @@ import {
   vi,
 } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { expectRefused, rawPathRequest } from "./donor-admission/fixtures";
 import {
   FRONT_ORIGIN_HEADER,
@@ -31,14 +32,6 @@ const network = vi.hoisted(() => {
 
   return { reached, fetchSpy };
 });
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
@@ -133,6 +126,7 @@ function forwarded(response: Response, name: string) {
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   vi.stubGlobal("fetch", network.fetchSpy);
   resetFrontConfigLogForTests();
   adminKey = freshKey();

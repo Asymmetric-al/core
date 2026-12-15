@@ -9,7 +9,15 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { createRef, useImperativeHandle } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { DonorsPageContent } from "../../../../apps/missionary/app/donors/donors-page-content";
 import {
@@ -23,16 +31,20 @@ import {
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
-const fixture = vi.hoisted(() => ({
-  rows: [] as unknown[],
-  isLoading: false,
-  error: null as Error | null,
-  updatedAt: 1,
-  refetch: vi.fn(async () => {}),
-  refetchInBackground: vi.fn(async () => {}),
-  invalidate: vi.fn(async () => {}),
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-}));
+const fixture = vi.hoisted(() => {
+  const rows: Donor[] = [];
+
+  return {
+    rows,
+    isLoading: false,
+    error: null as Error | null,
+    updatedAt: 1,
+    refetch: vi.fn(async () => {}),
+    refetchInBackground: vi.fn(async () => {}),
+    invalidate: vi.fn(async () => {}),
+    toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  };
+});
 
 vi.mock("@asym/database/hooks", () => ({
   useMissionaryDonorRows: () => ({
@@ -56,12 +68,6 @@ vi.mock("@asym/lib/hooks", () => ({
 
 vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: fixture.invalidate,
-}));
-
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiFetch: (path: string, init?: RequestInit) =>
-    globalThis.fetch(path, init),
 }));
 
 vi.mock("sonner", () => ({ toast: fixture.toast }));
@@ -97,7 +103,7 @@ const NOT_SET_UP_BODY = {
   code: "WORKER_RECORD_NOT_SET_UP",
 };
 
-const partner = {
+const partner: Donor = {
   id: "unset-a",
   name: "Avery Stone",
   initials: "AS",
@@ -118,9 +124,16 @@ const partner = {
   activities: [],
   recurring_donations: [],
   has_active_pledge: false,
-} as unknown as Donor;
+};
 
 const seen = createRef<ReturnType<typeof useDonorsPageViewFields>>();
+
+function currentView() {
+  const view = seen.current;
+  assert.isNotNull(view);
+
+  return view;
+}
 
 function Probe() {
   const view = useDonorsPageViewFields();
@@ -177,13 +190,13 @@ afterEach(() => {
 describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 2835 items 2 and 4)", () => {
   it("a note's save turns the page to the notice with no toast, and keeps the note (red: 'Failed to add activity' and the page stays)", async () => {
     render(page(null));
-    act(() => seen.current!.donors.selectById("unset-a"));
-    act(() => seen.current!.noteComposer.open("call"));
-    act(() => seen.current!.noteComposer.setNoteInput("Called to thank"));
-    await act(() => seen.current!.noteComposer.save());
-    expect(seen.current!.status.notSetUp).toBe(true);
+    act(() => currentView().donors.selectById("unset-a"));
+    act(() => currentView().noteComposer.open("call"));
+    act(() => currentView().noteComposer.setNoteInput("Called to thank"));
+    await act(() => currentView().noteComposer.save());
+    expect(currentView().status.notSetUp).toBe(true);
     expect(fixture.toast.error).not.toHaveBeenCalled();
-    expect(seen.current!.noteComposer.noteInput).toBe("Called to thank");
+    expect(currentView().noteComposer.noteInput).toBe("Called to thank");
   });
 
   it("Add partner's refusal shows the notice in place of the page, with focus, and keeps the page and its typed partner mounted under it (red: a toast saying the form was already used)", async () => {
@@ -262,28 +275,28 @@ describe("the fix round of pull request 2884 on Partners (F5, F6)", () => {
     fixture.updatedAt = Date.now();
     view.rerender(page(<DonorsPageContent />));
     await screen.findByRole("dialog", { name: "Add partner" });
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe(
       "Typed while loading",
     );
   });
 
   it("F6: after a refusal the page asks the server again by itself and the notice offers nothing (fix round C5; the not-set-up journey); an answer older than the refusal leaves the notice, a newer one brings the page back (red: the notice stayed for the page's lifetime)", async () => {
     const view = render(page(<DonorsPageContent />));
-    act(() => seen.current!.donors.selectById("unset-a"));
-    act(() => seen.current!.noteComposer.open("call"));
-    act(() => seen.current!.noteComposer.setNoteInput("Called to thank"));
-    await act(() => seen.current!.noteComposer.save());
-    expect(seen.current!.status.notSetUp).toBe(true);
+    act(() => currentView().donors.selectById("unset-a"));
+    act(() => currentView().noteComposer.open("call"));
+    act(() => currentView().noteComposer.setNoteInput("Called to thank"));
+    await act(() => currentView().noteComposer.save());
+    expect(currentView().status.notSetUp).toBe(true);
     await waitFor(() => expect(fixture.refetch).toHaveBeenCalledOnce());
     view.rerender(page(<DonorsPageContent />));
-    expect(seen.current!.status.notSetUp).toBe(true);
+    expect(currentView().status.notSetUp).toBe(true);
     expect(screen.getByTestId("worker-record-not-set-up")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     fixture.updatedAt = Date.now() + 60_000;
     view.rerender(page(<DonorsPageContent />));
-    await waitFor(() => expect(seen.current!.status.notSetUp).toBe(false));
+    await waitFor(() => expect(currentView().status.notSetUp).toBe(false));
     expect(screen.queryByTestId("worker-record-not-set-up")).toBeNull();
-    expect(seen.current!.noteComposer.noteInput).toBe("Called to thank");
+    expect(currentView().noteComposer.noteInput).toBe("Called to thank");
   });
 });
 
@@ -311,7 +324,7 @@ describe("WP7 1e fix round: Partners after a first read met the notice (F3, F6, 
     fixture.rows = [partner];
     fixture.updatedAt = Date.now();
     view.rerender(page(<DonorsPageContent />));
-    await waitFor(() => expect(seen.current!.status.notSetUp).toBe(false));
+    await waitFor(() => expect(currentView().status.notSetUp).toBe(false));
     expect(screen.queryByTestId("worker-record-not-set-up")).toBeNull();
   });
 
@@ -323,7 +336,7 @@ describe("WP7 1e fix round: Partners after a first read met the notice (F3, F6, 
     await screen.findByTestId("worker-record-not-set-up");
     fixture.error = new Error("Fixture load failure");
     view.rerender(page(<DonorsPageContent />));
-    expect(seen.current!.status.notSetUp).toBe(true);
+    expect(currentView().status.notSetUp).toBe(true);
     expect(screen.getByTestId("worker-record-not-set-up")).toBeTruthy();
   });
 });

@@ -13,6 +13,7 @@ import {
   walkExpression,
 } from "./github-expression";
 import type { EvalContext, ExprNode, ExprValue } from "./github-expression";
+import { isBoolean, isNumber, isObject, isString } from "./workflow-values";
 import { MIGRATION_JOBS, PROGRAM_SHARDS, SEED_READY } from "./migrate-jobs";
 import { validateCiGate } from "../../../scripts/verify/ci-build-policy.mjs";
 
@@ -33,7 +34,7 @@ export type WorkflowJob = {
 export function jobTimeoutMinutes(job: WorkflowJob): number | undefined {
   const value = job["timeout-minutes"];
 
-  return typeof value === "number" ? value : undefined;
+  return isNumber(value) ? value : undefined;
 }
 
 export function jobRunsOn(job: WorkflowJob): string | string[] | undefined {
@@ -41,7 +42,7 @@ export function jobRunsOn(job: WorkflowJob): string | string[] | undefined {
 }
 
 export function jobCallsReusableWorkflow(job: WorkflowJob): boolean {
-  return typeof job.uses === "string" && job.uses.length > 0;
+  return isString(job.uses) && job.uses.length > 0;
 }
 
 export type WorkflowStep = {
@@ -57,6 +58,27 @@ export type WorkflowStep = {
 
 export const SPEC_COMMENT_URL =
   "https://github.com/Asymmetric-al/core/issues/2158#issuecomment-6269823612";
+
+export function normalizeWorkflowExpression(expression: string): string {
+  return expression.replaceAll(/\s+/g, " ").trim();
+}
+
+export function allSteps(job: WorkflowJob): WorkflowStep[] {
+  return job.steps ?? [];
+}
+
+/** `name:<name>`, else `uses:<action>` without its ref; how {@link MODELLED_KEYS_BY_JOB} keys steps. */
+export function stepIdentity(step: WorkflowStep): string {
+  if (isString(step.name)) {
+    return `name:${step.name}`;
+  }
+
+  if (isString(step.uses)) {
+    return `uses:${step.uses.split("@")[0]}`;
+  }
+
+  return "(unnamed step)";
+}
 
 /** Spec rev 3 §3 guard `G` (same-repo only on self-hosted heavy jobs). */
 export const SAME_REPO_GUARD =
@@ -77,7 +99,7 @@ export const FORK_REJECT_IF = FORK_ONLY_STEP_GUARD;
 
 export function isPinnedForkRejectIf(condition: unknown): boolean {
   return (
-    typeof condition === "string" &&
+    isString(condition) &&
     normalizeWorkflowExpression(condition) === FORK_REJECT_IF
   );
 }
@@ -116,7 +138,7 @@ function pinnedText(value: unknown): string | null {
     return null;
   }
 
-  return typeof value === "string"
+  return isString(value)
     ? normalizeWorkflowExpression(value)
     : JSON.stringify(value);
 }
@@ -319,12 +341,12 @@ export function workflowJobs(
   label = "workflow",
   databaseAction?: DatabaseAction,
 ): WorkflowJobs {
-  if (!doc?.jobs || typeof doc.jobs !== "object") {
+  if (!isObject(doc?.jobs)) {
     throw new Error(`Missing jobs map in ${label}`);
   }
 
   for (const [jobId, job] of Object.entries(doc.jobs)) {
-    if (!job || typeof job !== "object") {
+    if (!isObject(job)) {
       continue;
     }
 
@@ -340,7 +362,7 @@ export function workflowJobs(
     jobIdByJob.set(job, jobId);
 
     for (const step of job.steps ?? []) {
-      if (step && typeof step === "object") {
+      if (isObject(step)) {
         jobByStep.set(step, job);
       }
     }
@@ -658,25 +680,12 @@ export const PINNED_STEP_BODIES: Record<
   },
 };
 
-/** `name:<name>`, else `uses:<action>` without its ref; how {@link MODELLED_KEYS_BY_JOB} keys steps. */
-export function stepIdentity(step: WorkflowStep): string {
-  if (typeof step.name === "string") {
-    return `name:${step.name}`;
-  }
-
-  if (typeof step.uses === "string") {
-    return `uses:${step.uses.split("@")[0]}`;
-  }
-
-  return "(unnamed step)";
-}
-
 function assertKeysModelled(
   value: unknown,
   allowed: readonly string[],
   where: string,
 ): void {
-  if (!value || typeof value !== "object") {
+  if (!isObject(value)) {
     return;
   }
 
@@ -715,7 +724,7 @@ export function modelledKeyProblems(
     try {
       fn();
     } catch (error) {
-      problems.push((error as Error).message);
+      problems.push(error instanceof Error ? error.message : String(error));
     }
   };
 
@@ -727,6 +736,10 @@ export function modelledKeyProblems(
 
   const jobId = jobIdByJob.get(job);
   const exact = jobId === undefined ? undefined : MODELLED_KEYS_BY_JOB[jobId];
+
+  const pinnedSteps =
+    jobId === undefined ? undefined : PINNED_STEP_BODIES[jobId];
+
   check(() =>
     assertKeysModelled(
       job,
@@ -754,7 +767,7 @@ export function modelledKeyProblems(
 
       seen.add(identity);
       assertKeysModelled(step, allowed, `Step ${index} (${role})`);
-      const body = PINNED_STEP_BODIES[jobId!]?.[identity];
+      const body = pinnedSteps?.[identity];
 
       if (body && body.index !== index) {
         throw new Error(
@@ -762,10 +775,7 @@ export function modelledKeyProblems(
         );
       }
 
-      if (
-        body &&
-        (typeof step.run !== "string" || step.run.trim() !== body.run)
-      ) {
+      if (body && (!isString(step.run) || step.run.trim() !== body.run)) {
         throw new Error(
           `Step ${index} (${role}) ${JSON.stringify(identity)} of job '${jobId}' is not modelled (run differs from the pinned body ${JSON.stringify(body.run)})`,
         );
@@ -775,9 +785,7 @@ export function modelledKeyProblems(
 
   // A pinned step that is gone (deleted, or renamed away) is a problem too.
   if (exact) {
-    for (const [identity, body] of Object.entries(
-      PINNED_STEP_BODIES[jobId!] ?? {},
-    )) {
+    for (const [identity, body] of Object.entries(pinnedSteps ?? {})) {
       if (!seen.has(identity)) {
         problems.push(
           `Pinned step ${JSON.stringify(identity)} of job '${jobId}' is missing (pinned to position ${body.index})`,
@@ -812,6 +820,10 @@ export type RunSetting = {
   source: "step" | "job defaults.run" | "workflow defaults.run" | "unset";
 };
 
+function isMapping(value: unknown): value is Record<string, unknown> {
+  return isObject(value) && !Array.isArray(value);
+}
+
 function runDefaults(
   defaults: unknown,
   label: string,
@@ -820,13 +832,13 @@ function runDefaults(
     return {};
   }
 
-  if (typeof defaults !== "object" || Array.isArray(defaults)) {
+  if (!isMapping(defaults)) {
     throw new Error(
       `${label} defaults ${JSON.stringify(defaults)} is not modelled`,
     );
   }
 
-  const { run, ...rest } = defaults as Record<string, unknown>;
+  const { run, ...rest } = defaults;
 
   if (Object.keys(rest).length > 0) {
     throw new Error(
@@ -838,13 +850,13 @@ function runDefaults(
     return {};
   }
 
-  if (typeof run !== "object" || Array.isArray(run)) {
+  if (!isMapping(run)) {
     throw new Error(
       `${label} defaults.run ${JSON.stringify(run)} is not modelled`,
     );
   }
 
-  return run as Record<string, unknown>;
+  return run;
 }
 
 /**
@@ -895,11 +907,11 @@ function envLevel(level: unknown, label: string): Record<string, unknown> {
     return {};
   }
 
-  if (typeof level !== "object" || Array.isArray(level)) {
+  if (!isMapping(level)) {
     throw new Error(`${label} env is not a map: ${JSON.stringify(level)}`);
   }
 
-  return level as Record<string, unknown>;
+  return level;
 }
 
 function envValueText(key: string, value: unknown): string {
@@ -907,11 +919,11 @@ function envValueText(key: string, value: unknown): string {
     return "";
   }
 
-  if (typeof value === "string") {
+  if (isString(value)) {
     return value;
   }
 
-  if (typeof value === "number" || typeof value === "boolean") {
+  if (isNumber(value) || isBoolean(value)) {
     return String(value);
   }
 
@@ -1063,7 +1075,7 @@ export function envKeyProblems(job: WorkflowJob): string[] {
     allowed?: readonly string[],
     values?: Readonly<Record<string, string>>,
   ) => {
-    if (!env || typeof env !== "object" || Array.isArray(env)) {
+    if (!isMapping(env)) {
       return;
     }
 
@@ -1138,7 +1150,7 @@ export function loadWorkflowJobs(relativePath: string): WorkflowJobs {
 export function workflowTriggerEvents(doc: WorkflowDocument): string[] {
   const on = doc.on;
 
-  if (typeof on === "string") {
+  if (isString(on)) {
     return [on];
   }
 
@@ -1146,7 +1158,7 @@ export function workflowTriggerEvents(doc: WorkflowDocument): string[] {
     return on.map(String).sort();
   }
 
-  if (on && typeof on === "object") {
+  if (isObject(on)) {
     return Object.keys(on).sort();
   }
 
@@ -1158,10 +1170,6 @@ export function unmodeledTriggerEvents(doc: WorkflowDocument): string[] {
   const modeled = new Set(MODELED_TRIGGER_EVENTS);
 
   return workflowTriggerEvents(doc).filter((event) => !modeled.has(event));
-}
-
-export function normalizeWorkflowExpression(expression: string): string {
-  return expression.replaceAll(/\s+/g, " ").trim();
 }
 
 export function normalizeRunsOn(
@@ -1213,6 +1221,35 @@ export const RUNNER_FALLBACK_VALUES: readonly RunnerFallback[] = [
   RUNNER_FALLBACK_HOSTED,
 ];
 
+export function isHostedUbuntuLabels(labels: readonly string[]): boolean {
+  return (
+    labels.length === 1 &&
+    labels[0] !== undefined &&
+    /^ubuntu-[a-z0-9.-]+$/.test(labels[0])
+  );
+}
+
+export function evaluateRunsOn(
+  runsOn: string | string[] | undefined,
+  ctx: EvalContext,
+): string[] {
+  if (isString(runsOn) && runsOn.includes("${{")) {
+    const value = evaluateExpression(parseExpression(runsOn), ctx);
+
+    if (Array.isArray(value)) {
+      return value.map(String);
+    }
+
+    if (isString(value)) {
+      return [value];
+    }
+
+    throw new Error(`runs-on evaluated to ${JSON.stringify(value)}`);
+  }
+
+  return normalizeRunsOn(runsOn);
+}
+
 /**
  * Self-hosted runs-on: the literal proxmox labels, or an expression that sends
  * every same-repo event to exactly those labels while the fallback is unset
@@ -1221,7 +1258,7 @@ export const RUNNER_FALLBACK_VALUES: readonly RunnerFallback[] = [
 export function isSelfHostedRunsOn(
   runsOn: string | string[] | undefined,
 ): boolean {
-  if (typeof runsOn === "string" && runsOn.includes("${{")) {
+  if (isString(runsOn) && runsOn.includes("${{")) {
     try {
       return EVENT_SCENARIOS.filter((scenario) => !scenario.fork).every(
         (scenario) =>
@@ -1272,7 +1309,7 @@ export function isHostedUbuntuSlim(
 export function isForkAwareRunsOnExpression(
   runsOn: string | string[] | undefined,
 ): boolean {
-  if (typeof runsOn !== "string" || !runsOn.includes("${{")) {
+  if (!isString(runsOn) || !runsOn.includes("${{")) {
     return false;
   }
 
@@ -1294,21 +1331,21 @@ export function isForkAwareRunsOnExpression(
   }
 }
 
-/** Job `if` as expression text; YAML booleans/numbers (`if: false`) become literals, absent is "". */
-export function ifExpression(job: WorkflowJob): string {
-  return conditionText(job.if) ?? "";
-}
-
 function conditionText(value: unknown): string | undefined {
-  if (typeof value === "string") {
+  if (isString(value)) {
     return value;
   }
 
-  if (typeof value === "boolean" || typeof value === "number") {
+  if (isBoolean(value) || isNumber(value)) {
     return String(value);
   }
 
   return undefined;
+}
+
+/** Job `if` as expression text; YAML booleans/numbers (`if: false`) become literals, absent is "". */
+export function ifExpression(job: WorkflowJob): string {
+  return conditionText(job.if) ?? "";
 }
 
 export function needsList(job: WorkflowJob): string[] {
@@ -1348,7 +1385,7 @@ export function containsSameRepoGuard(expression: string): boolean {
 
 /** Structural: every conjunct of the fork-only condition is a top-level conjunct of the step `if`. */
 export function isForkOnlyStepGuard(expression: unknown): boolean {
-  if (typeof expression !== "string" || !expression) {
+  if (!isString(expression) || !expression) {
     return false;
   }
 
@@ -1367,7 +1404,7 @@ export function isForkOnlyStepGuard(expression: unknown): boolean {
 
 /** Structural: the expression is exactly `always()` (optionally `${{ }}`-wrapped). */
 export function isAlwaysExpression(expression: unknown): boolean {
-  if (typeof expression !== "string" || !expression) {
+  if (!isString(expression) || !expression) {
     return false;
   }
 
@@ -1414,7 +1451,10 @@ export type PullRequestValueSet = {
   sha: string;
 };
 
-export const PULL_REQUEST_VALUE_SETS: readonly PullRequestValueSet[] = [
+export const PULL_REQUEST_VALUE_SETS: readonly [
+  PullRequestValueSet,
+  ...PullRequestValueSet[],
+] = [
   {
     id: "A",
     number: 1,
@@ -1436,7 +1476,7 @@ export const PULL_REQUEST_VALUE_SETS: readonly PullRequestValueSet[] = [
 function pullRequestScenario(
   fork: boolean,
   baseRef: string,
-  values: PullRequestValueSet = PULL_REQUEST_VALUE_SETS[0]!,
+  values: PullRequestValueSet = PULL_REQUEST_VALUE_SETS[0],
 ): EventScenario {
   const headRepo = fork ? values.forkFullName : REPOSITORY;
 
@@ -1527,9 +1567,17 @@ export const EVENT_SCENARIOS: readonly EventScenario[] = [
  */
 export const MODELED_TRIGGER_EVENTS: readonly string[] = [
   ...new Set(
-    EVENT_SCENARIOS.map((scenario) =>
-      String((scenario.github as { event_name: string }).event_name),
-    ),
+    EVENT_SCENARIOS.map(({ github }) => {
+      if (
+        !isObject(github) ||
+        Array.isArray(github) ||
+        !isString(github.event_name)
+      ) {
+        throw new TypeError("Scenario is missing its event name");
+      }
+
+      return github.event_name;
+    }),
   ),
 ].sort();
 
@@ -1590,7 +1638,7 @@ export function scenarioContext(
   return {
     contexts: {
       github: scenario.github,
-      needs: needs as unknown as ExprValue,
+      needs,
       inputs: {},
       vars: { [RUNNER_FALLBACK_VAR]: runnerFallback },
     },
@@ -1623,31 +1671,6 @@ export function evaluateIfCondition(
   return truthy(value);
 }
 
-export function evaluateRunsOn(
-  runsOn: string | string[] | undefined,
-  ctx: EvalContext,
-): string[] {
-  if (typeof runsOn === "string" && runsOn.includes("${{")) {
-    const value = evaluateExpression(parseExpression(runsOn), ctx);
-
-    if (Array.isArray(value)) {
-      return value.map(String);
-    }
-
-    if (typeof value === "string") {
-      return [value];
-    }
-
-    throw new Error(`runs-on evaluated to ${JSON.stringify(value)}`);
-  }
-
-  return normalizeRunsOn(runsOn);
-}
-
-export function isHostedUbuntuLabels(labels: readonly string[]): boolean {
-  return labels.length === 1 && /^ubuntu-[a-z0-9.-]+$/.test(labels[0]!);
-}
-
 /**
  * A job is self-hosted when any same-repo event, under either
  * {@link RUNNER_FALLBACK_VAR} state, would put it on self-hosted labels.
@@ -1672,13 +1695,13 @@ export function isSelfHostedJob(job: WorkflowJob): boolean {
 // ---------------------------------------------------------------------------
 
 function collectStrings(value: unknown, out: string[] = []): string[] {
-  if (typeof value === "string") {
+  if (isString(value)) {
     out.push(value);
   } else if (Array.isArray(value)) {
     value.forEach((item) => {
       collectStrings(item, out);
     });
-  } else if (value && typeof value === "object") {
+  } else if (isObject(value)) {
     Object.values(value).forEach((item) => {
       collectStrings(item, out);
     });
@@ -1724,16 +1747,13 @@ function expressionUsesSecret(ast: ExprNode): boolean {
  * cannot be parsed but mentions `secrets` or `token` counts as a secret use.
  */
 export function referencesSecrets(value: unknown): boolean {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    // `secrets: inherit` on a reusable-workflow call.
-    if ((value as Record<string, unknown>).secrets !== undefined) {
-      return true;
-    }
+  if (isMapping(value) && value.secrets !== undefined) {
+    return true;
   }
 
   return collectStrings(value).some((text) => {
     for (const match of text.matchAll(/\$\{\{([\s\S]*?)\}\}/g)) {
-      const body = match[1]!;
+      const body = match[0].slice(3, -2);
       const ast = tryParse(body);
 
       if (!ast) {
@@ -1763,31 +1783,29 @@ export const PINNED_SERVICE_CREDENTIALS = {
 } as const;
 
 export function isPinnedServiceCredentials(value: unknown): boolean {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+  if (!isMapping(value)) {
     return false;
   }
 
-  const entries = value as Record<string, unknown>;
-
   return (
-    Object.keys(entries).sort().join(",") === "password,username" &&
-    entries.username === PINNED_SERVICE_CREDENTIALS.username &&
-    entries.password === PINNED_SERVICE_CREDENTIALS.password
+    Object.keys(value).sort().join(",") === "password,username" &&
+    value.username === PINNED_SERVICE_CREDENTIALS.username &&
+    value.password === PINNED_SERVICE_CREDENTIALS.password
   );
 }
 
 function withoutPinnedServiceCredentials(services: unknown): unknown {
-  if (!services || typeof services !== "object" || Array.isArray(services)) {
+  if (!isMapping(services)) {
     return services;
   }
 
   return Object.fromEntries(
     Object.entries(services).map(([id, service]) => {
-      if (!service || typeof service !== "object" || Array.isArray(service)) {
+      if (!isMapping(service)) {
         return [id, service];
       }
 
-      const { credentials, ...rest } = service as Record<string, unknown>;
+      const { credentials, ...rest } = service;
 
       return [id, isPinnedServiceCredentials(credentials) ? rest : service];
     }),
@@ -1828,7 +1846,7 @@ export function isForkRejectStep(
 ): boolean {
   const run = step.run;
 
-  if (typeof run !== "string" || step.uses !== undefined) {
+  if (!isString(run) || step.uses !== undefined) {
     return false;
   }
 
@@ -1895,15 +1913,14 @@ export function forkRejectProblems(job: WorkflowJob): string[] {
   const steps = allSteps(job);
   const rejectIndex = forkRejectStepIndex(job);
 
-  if (rejectIndex === -1) {
+  const rejectStep = steps[rejectIndex];
+
+  if (rejectIndex === -1 || !rejectStep) {
     // A job-level `${{ }}` env value also makes the reject step unprovable,
     // so report the job-level secret use alongside the missing reject step.
     // A step that prints the reject message under a different `if:` is named.
     const unpinned = steps.flatMap((step, index) => {
-      if (
-        typeof step.run !== "string" ||
-        !step.run.includes(FORK_FAIL_MESSAGE)
-      ) {
+      if (!isString(step.run) || !step.run.includes(FORK_FAIL_MESSAGE)) {
         return [];
       }
 
@@ -1912,7 +1929,9 @@ export function forkRejectProblems(job: WorkflowJob): string[] {
 
         return [];
       } catch (error) {
-        return [`step ${index}: ${(error as Error).message}`];
+        return [
+          `step ${index}: ${error instanceof Error ? error.message : String(error)}`,
+        ];
       }
     });
 
@@ -1943,8 +1962,6 @@ export function forkRejectProblems(job: WorkflowJob): string[] {
   if (jobLevelReferencesSecrets(job)) {
     problems.push("job-level keys reference secrets in a fork-reachable job");
   }
-
-  const rejectStep = steps[rejectIndex]!;
 
   for (const scenario of EVENT_SCENARIOS) {
     const runs = evaluateIfCondition(
@@ -2073,10 +2090,6 @@ export function checkoutSteps(job: WorkflowJob): WorkflowStep[] {
 
     return uses.startsWith("actions/checkout");
   });
-}
-
-export function allSteps(job: WorkflowJob): WorkflowStep[] {
-  return job.steps ?? [];
 }
 
 export function stepRunText(job: WorkflowJob): string {
@@ -2229,7 +2242,7 @@ export function findPrimaryShellGateStep(
   job: WorkflowJob,
 ): WorkflowStep | undefined {
   return allSteps(job).find(
-    (step) => typeof step.run === "string" && step.run.trim().length > 0,
+    (step) => isString(step.run) && step.run.trim().length > 0,
   );
 }
 
@@ -2238,7 +2251,9 @@ export function stripExpressionWrapper(expression: string): string {
   const compact = normalizeWorkflowExpression(expression);
   const match = /^\$\{\{\s*([\s\S]*?)\s*\}\}$/.exec(compact);
 
-  return match ? normalizeWorkflowExpression(match[1]) : compact;
+  const inner = match?.[1];
+
+  return inner === undefined ? compact : normalizeWorkflowExpression(inner);
 }
 
 export type NeedsContext = {
@@ -2259,7 +2274,7 @@ export function renderNeedsContextExpressions(
 ): string {
   const rendered = text.replaceAll(
     /\$\{\{\s*needs\.([A-Za-z0-9_-]+)\.(result|outputs\.([A-Za-z0-9_-]+))\s*\}\}/g,
-    (whole, needId: string, kind: string, outputName?: string) => {
+    (_whole, needId: string, kind: string, outputName?: string) => {
       if (kind === "result") {
         const value = context.results[needId];
 
@@ -2293,7 +2308,7 @@ export function renderNeedsContextExpressions(
 export function findCiGateResultsStep(
   job: WorkflowJob,
 ): WorkflowStep | undefined {
-  return allSteps(job).find((step) => typeof step.env?.CI_RESULTS === "string");
+  return allSteps(job).find((step) => isString(step.env?.CI_RESULTS));
 }
 
 export type GateExecution = {
@@ -2445,8 +2460,8 @@ function scanDollar(script: string, start: number, refs: Set<string>): number {
       notModelled(`with \${${body}}`);
     }
 
-    if (name) {
-      refs.add(name[1]!);
+    if (name?.[1] !== undefined) {
+      refs.add(name[1]);
     }
 
     const rest = body.slice(match[0].length);
@@ -2494,11 +2509,12 @@ function scanDollar(script: string, start: number, refs: Set<string>): number {
 function collectLocals(tokens: string[], locals: Set<string>): void {
   let i = 0;
 
-  while (i < tokens.length && SEGMENT_PREFIX_WORDS.has(tokens[i]!)) {
-    i += 1;
-  }
+  let first = tokens[i];
 
-  const first = tokens[i];
+  while (first !== undefined && SEGMENT_PREFIX_WORDS.has(first)) {
+    i += 1;
+    first = tokens[i];
+  }
 
   if (first === undefined) {
     return;
@@ -2532,22 +2548,22 @@ function collectLocals(tokens: string[], locals: Set<string>): void {
 
       const assigned = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/.exec(token);
 
-      if (assigned) {
-        locals.add(assigned[1]!);
+      if (assigned?.[1] !== undefined) {
+        locals.add(assigned[1]);
       }
     }
 
     return;
   }
 
-  while (i < tokens.length) {
-    const assigned = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/.exec(tokens[i]!);
+  for (const token of tokens.slice(i)) {
+    const assigned = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/.exec(token);
 
-    if (!assigned) {
+    if (assigned?.[1] === undefined) {
       break;
     }
 
-    locals.add(assigned[1]!);
+    locals.add(assigned[1]);
     i += 1;
   }
 
@@ -2596,7 +2612,7 @@ export function scanScriptVariables(script: string): ScriptVariables {
   let i = 0;
 
   while (i < script.length) {
-    const c = script[i]!;
+    const c = script.charAt(i);
 
     if (!inDouble) {
       if (c === "'") {
@@ -2769,13 +2785,13 @@ function readExpansion(
     /^\{([A-Za-z_][A-Za-z0-9_]*)\}/.exec(rest) ??
     /^([A-Za-z_][A-Za-z0-9_]*)/.exec(rest);
 
-  if (!name) {
+  if (name?.[1] === undefined) {
     const close = rest.startsWith("{") ? rest.indexOf("}") : -1;
     const shown = close === -1 ? rest.slice(0, 12) : rest.slice(0, close + 1);
     notAllowed(`Expansion \`$${shown}\``);
   }
 
-  word.expansions.push({ name: name[1]!, quoted });
+  word.expansions.push({ name: name[1], quoted });
   word.text += `$${name[1]}`;
 
   return start + 1 + name[0].length;
@@ -2812,7 +2828,7 @@ function tokenizeAllowedScript(script: string): ShellToken[] {
   let i = 0;
 
   while (i < script.length) {
-    const c = script[i]!;
+    const c = script.charAt(i);
 
     if (c === "\\") {
       const next = script[i + 1];
@@ -2860,7 +2876,7 @@ function tokenizeAllowedScript(script: string): ShellToken[] {
           notAllowed("An unterminated double quote");
         }
 
-        const d = script[i]!;
+        const d = script.charAt(i);
 
         if (d === '"') {
           i += 1;
@@ -3016,15 +3032,22 @@ function checkTest(inner: ShellWord[]): void {
   const operator = (word: ShellWord | undefined) =>
     word && word.expansions.length === 0 ? word.text : undefined;
 
-  if (args.length === 2 && TEST_UNARY.has(operator(args[0]) ?? "")) {
-    checkArgument(args[1]!);
+  const [first, second, third] = args;
+
+  if (args.length === 2 && second && TEST_UNARY.has(operator(first) ?? "")) {
+    checkArgument(second);
 
     return;
   }
 
-  if (args.length === 3 && TEST_BINARY.has(operator(args[1]) ?? "")) {
-    checkArgument(args[0]!);
-    checkArgument(args[2]!);
+  if (
+    args.length === 3 &&
+    first &&
+    third &&
+    TEST_BINARY.has(operator(second) ?? "")
+  ) {
+    checkArgument(first);
+    checkArgument(third);
 
     return;
   }
@@ -3035,11 +3058,15 @@ function checkTest(inner: ShellWord[]): void {
 }
 
 function checkSimpleCommand(words: ShellWord[]): void {
-  const first = words[0]!;
+  const [first, second] = words;
+
+  if (!first) {
+    notAllowed("An empty command");
+  }
 
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(first.plainPrefix)) {
-    if (words.length > 1) {
-      notAllowed(`A prefix assignment before \`${words[1]!.text}\``);
+    if (second) {
+      notAllowed(`A prefix assignment before \`${second.text}\``);
     }
 
     if (first.bracket) {
@@ -3097,14 +3124,14 @@ type BlockState = "if-cond" | "if-body" | "else-body" | "for-head" | "for-body";
 function checkSegment(words: ShellWord[], stack: BlockState[]): void {
   let rest = words;
 
+  const advance = (state: BlockState) => {
+    stack[stack.length - 1] = state;
+    rest = rest.slice(1);
+  };
+
   while (rest.length > 0) {
     const head = plainWord(rest[0]);
     const top = stack.at(-1);
-
-    const advance = (state: BlockState) => {
-      stack[stack.length - 1] = state;
-      rest = rest.slice(1);
-    };
 
     if (head === "if") {
       stack.push("if-cond");
@@ -3321,11 +3348,11 @@ export function evaluateFlag(value: unknown, ctx: EvalContext): boolean {
     return false;
   }
 
-  if (typeof value === "boolean") {
+  if (isBoolean(value)) {
     return value;
   }
 
-  if (typeof value === "string") {
+  if (isString(value)) {
     if (value.includes("${{")) {
       return truthy(evaluateExpression(parseExpression(value), ctx));
     }
@@ -3429,7 +3456,7 @@ export function executeGateJob(
     const continueOnError = evaluateFlag(step["continue-on-error"], stepCtx);
     let result: GateExecution = { status: 0, stdout: "", stderr: "" };
 
-    if (typeof step.run === "string") {
+    if (isString(step.run)) {
       const env = Object.fromEntries(
         Object.entries(
           effectiveStepEnv(workflowEnvOf(job), job.env, step.env),
@@ -3573,7 +3600,9 @@ export function gateEnforcementProblems(
         }
       }
     } catch (error) {
-      problems.push(`${scenario.label}: ${(error as Error).message}`);
+      problems.push(
+        `${scenario.label}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
@@ -3648,11 +3677,9 @@ export function assertMovedJobTimeoutMinutes(
     );
   }
 
-  if (jobId in exactMinutesByJob) {
-    if (timeout !== exactMinutesByJob[jobId]) {
-      throw new Error(
-        `${jobId} timeout-minutes must be ${exactMinutesByJob[jobId]} per spec rev 3; got ${timeout}`,
-      );
-    }
+  if (jobId in exactMinutesByJob && timeout !== exactMinutesByJob[jobId]) {
+    throw new Error(
+      `${jobId} timeout-minutes must be ${exactMinutesByJob[jobId]} per spec rev 3; got ${timeout}`,
+    );
   }
 }

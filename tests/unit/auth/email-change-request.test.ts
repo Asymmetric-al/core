@@ -1,4 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 import {
   ADDRESS_CHANGE_CREDENTIAL,
   POST,
@@ -8,20 +17,34 @@ import {
   verifierDigest,
 } from "../../../packages/api/src/auth/link-seal";
 
+import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
+import type {
+  AuthMailRequest,
+  AuthMailAnchor,
+} from "../../../packages/api/src/identity/auth-mail-store";
+import type { issueAddressChange } from "../../../packages/api/src/identity/protected-links";
+
 const h = vi.hoisted(() => ({
-  after: [] as (() => Promise<void> | void)[],
+  after: new Array<() => Promise<void>>(),
   person: null as { id: string; email: string } | null,
   check: vi.fn(),
   sender: vi.fn(),
-  send: vi.fn(),
+  send: vi.fn<(request: AuthMailRequest, mail: AuthMail) => Promise<boolean>>(),
   take: vi.fn(),
-  suppressed: vi.fn(),
+  suppressed: vi.fn<(tenantId: string, email: string) => Promise<boolean>>(),
   refuse: vi.fn(),
-  deliver: vi.fn(),
+  deliver:
+    vi.fn<
+      (
+        request: AuthMailRequest,
+        mail: AuthMail,
+        anchor: AuthMailAnchor,
+      ) => Promise<{ status: string }>
+    >(),
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
-  issue: vi.fn(),
+  issue: vi.fn<typeof issueAddressChange>(),
   admit: vi.fn(),
   epoch: vi.fn(),
   context: vi.fn(),
@@ -29,7 +52,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<typeof import("next/server")>()),
   after: (task: () => Promise<void>) => {
     h.after.push(task);
   },
@@ -54,12 +77,16 @@ vi.mock("@asym/auth/context", () => ({
 }));
 
 vi.mock("../../../packages/api/src/auth/password", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<
+    typeof import("../../../packages/api/src/auth/password")
+  >()),
   checkCurrentPassword: h.check,
 }));
 
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<
+    typeof import("../../../packages/api/src/auth/auth-mail")
+  >()),
   readAuthSender: h.sender,
 }));
 
@@ -173,14 +200,10 @@ beforeEach(() => {
         : null,
   );
   h.deliver.mockReset();
-  h.deliver.mockImplementation(
-    async (
-      request: { tenantId: string; recipient: { email: string } },
-      mail: unknown,
-    ) =>
-      (await h.suppressed(request.tenantId, request.recipient.email))
-        ? { status: "suppressed" }
-        : { status: (await h.send(request, mail)) ? "sent" : "failed" },
+  h.deliver.mockImplementation(async (request, mail) =>
+    (await h.suppressed(request.tenantId, request.recipient.email))
+      ? { status: "suppressed" }
+      : { status: (await h.send(request, mail)) ? "sent" : "failed" },
   );
   h.lease.mockResolvedValue(LEASE);
   h.extend.mockResolvedValue(true);
@@ -232,9 +255,10 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     expect(response.status).toBe(200);
     await runAfter();
 
-    const url = new URL(
-      /open this link: (\S+)/.exec(h.send.mock.calls[0]![1].text)![1]!,
-    );
+    const firstCall = h.send.mock.calls[0];
+    assert.isDefined(firstCall);
+
+    const url = new URL(/open this link: (\S+)/.exec(firstCall[1].text)![1]!);
 
     expect(url.pathname.startsWith("/auth/link/")).toBe(true);
   });
@@ -296,7 +320,8 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     });
     const wrong = await change(CURRENT);
     expect(wrong.status).toBe(403);
-    expect(((await wrong.json()) as { code: string }).code).toBe(
+    await expect(wrong.json()).resolves.toHaveProperty(
+      "code",
       "CURRENT_PASSWORD_REFUSED",
     );
   });
@@ -309,7 +334,8 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     });
     const response = await change();
     expect(response.status).toBe(403);
-    expect(((await response.json()) as { code: string }).code).toBe(
+    await expect(response.json()).resolves.toHaveProperty(
+      "code",
       "CURRENT_PASSWORD_REFUSED",
     );
     expect(h.check).toHaveBeenCalledWith(
@@ -339,7 +365,9 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     expect(order).toEqual(["epoch", "check"]);
     expect(h.epoch).toHaveBeenCalledWith(USER);
     await runAfter();
-    expect(h.issue.mock.calls[0]![0]).toMatchObject({ expectedEpoch: 4 });
+    const firstCall1 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall1);
+    expect(firstCall1[0]).toMatchObject({ expectedEpoch: 4 });
     expect(h.send).toHaveBeenCalledTimes(2);
 
     h.issue.mockResolvedValue(null);
@@ -355,7 +383,8 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     h.check.mockClear();
     const unread = await change();
     expect(unread.status).toBe(503);
-    expect(((await unread.json()) as { code: string }).code).toBe(
+    await expect(unread.json()).resolves.toHaveProperty(
+      "code",
       "EMAIL_CHANGE_UNAVAILABLE",
     );
     expect(h.check).not.toHaveBeenCalled();
@@ -380,7 +409,11 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       h.check.mockResolvedValue(refusal);
       const response = await change();
       expect(response.status, refusal.code).toBe(refusal.status);
-      const body = (await response.json()) as { code: string; error: string };
+
+      const body = z
+        .object({ code: z.string(), error: z.string() })
+        .parse(await response.json());
+
       expect(body.code, refusal.code).toMatch(/^EMAIL_CHANGE_/);
       expect(body.error, refusal.code).toMatch(/links/);
       expect(body.error, refusal.code).not.toMatch(
@@ -430,7 +463,9 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     await runAfter();
     expect(h.take).toHaveBeenCalledWith(CURRENT, "198.51.100.23");
     expect(h.issue).toHaveBeenCalledOnce();
-    const issued = h.issue.mock.calls[0]![0];
+    const firstCall2 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall2);
+    const issued = firstCall2[0];
     expect(issued).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
       membershipId: MEMBERSHIP,
@@ -450,21 +485,26 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       CURRENT,
       "next@example.test",
     ]);
-    expect(sends[0]!.request.requestId).toMatch(/^[0-9a-f-]{36}$/);
+    const send1 = sends[0];
+    assert.isDefined(send1);
+    expect(send1.request.requestId).toMatch(/^[0-9a-f-]{36}$/);
 
     for (const [index, side] of [
       [0, "current"],
       [1, "fresh"],
     ] as const) {
-      const send = sends[index]!;
+      const send = sends[index];
+      assert.isDefined(send);
       const link = issued[side];
+      const send2 = sends[0];
+      assert.isDefined(send2);
       expect(send.request).toEqual({
         tenantId: TENANT,
         purpose:
           side === "current"
             ? "auth_address_change_current"
             : "auth_address_change_new",
-        requestId: sends[0]!.request.requestId,
+        requestId: send2.request.requestId,
         recipient: {
           kind: side === "current" ? "login" : "typed",
           id: USER,
@@ -570,8 +610,12 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       expect(response.status, why).toBe(200);
       await runAfter();
       expect(h.issue, why).toHaveBeenCalledOnce();
-      expect(h.issue.mock.calls[0]![0], why).toMatchObject({ deliverNew });
-      const issued = h.issue.mock.calls[0]![0];
+      const firstCall3 = h.issue.mock.calls[0];
+      assert.isDefined(firstCall3);
+      expect(firstCall3[0], why).toMatchObject({ deliverNew });
+      const firstCall4 = h.issue.mock.calls[0];
+      assert.isDefined(firstCall4);
+      const issued = firstCall4[0];
       const sends = h.send.mock.calls;
 
       const toCurrent = sends.filter(
@@ -579,7 +623,9 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       );
 
       expect(toCurrent, why).toHaveLength(1);
-      const mail = toCurrent[0]![1] as { subject: string; text: string };
+      const toCurrent1 = toCurrent[0];
+      assert.isDefined(toCurrent1);
+      const mail = toCurrent1[1];
       currentMails.push(
         `${mail.subject}|${mail.text
           .replace(issued.current.selector, "S")
@@ -649,7 +695,8 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     h.sender.mockResolvedValue(null);
     const response = await change();
     expect(response.status).toBe(503);
-    expect(((await response.json()) as { code: string }).code).toBe(
+    await expect(response.json()).resolves.toHaveProperty(
+      "code",
       "EMAIL_CHANGE_MAIL_UNAVAILABLE",
     );
     expect(h.check).not.toHaveBeenCalled();
@@ -788,7 +835,8 @@ describe("AL-2681 P3b-2a fix 1: a new address is one bare mailbox", () => {
     ]) {
       const response = await change(newEmail);
       expect(response.status, newEmail).toBe(400);
-      expect(((await response.json()) as { code: string }).code).toBe(
+      await expect(response.json()).resolves.toHaveProperty(
+        "code",
         "EMAIL_CHANGE_INVALID",
       );
     }
@@ -813,7 +861,8 @@ describe("AL-2681 P3b-2a fix 2: the new address mailed is the address the change
     ]) {
       const response = await change(newEmail);
       expect(response.status, newEmail).toBe(400);
-      expect(((await response.json()) as { code: string }).code).toBe(
+      await expect(response.json()).resolves.toHaveProperty(
+        "code",
         "EMAIL_CHANGE_INVALID",
       );
     }
@@ -828,7 +877,9 @@ describe("AL-2681 P3b-2a fix 2: the new address mailed is the address the change
   it("issues the change and mails the new address under one string, trimmed and lower-cased, when it is typed in mixed case with spaces around it", async () => {
     expect((await change("  MiXed@Example.TEST  ")).status).toBe(200);
     await runAfter();
-    expect(h.issue.mock.calls[0]![0]).toMatchObject({
+    const firstCall5 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall5);
+    expect(firstCall5[0]).toMatchObject({
       newEmail: "mixed@example.test",
     });
     expect(

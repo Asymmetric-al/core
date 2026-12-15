@@ -11,7 +11,7 @@ import {
   QueryClientProvider as MissionaryQueryClientProvider,
 } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EngagementTransport } from "../../../../packages/ui/components/ministry-update/engagement-transport";
 
@@ -21,12 +21,6 @@ import type { EngagementTransport } from "../../../../packages/ui/components/min
  * shown with the label "Commenter" and the neutral fallback avatar, in both
  * comment screens: never a blank byline, never "?", never a crash.
  */
-
-const ownApi = vi.hoisted(() => ({ ownApiFetch: vi.fn() }));
-
-vi.mock("@asym/database/own-api", () => ownApi);
-
-afterEach(cleanup);
 
 const NAMELESS = {
   id: "c1",
@@ -60,6 +54,22 @@ function byline(content: string) {
     avatar: row.querySelector('[data-slot="avatar"]'),
   };
 }
+
+const send = vi.fn<typeof fetch>();
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    send.mockReset().mockImplementation(() => {
+      throw new Error("Unexpected network request for injected comments");
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("the Ministry Update comments dialog (@asym/ui)", () => {
   it('labels an author with no name "Commenter", with the neutral fallback avatar', async () => {
@@ -101,9 +111,17 @@ describe("the Ministry Update comments dialog (@asym/ui)", () => {
 
 describe("the missionary workspace's comments dialog", () => {
   it('labels an author with no name "Commenter", with the neutral fallback avatar', async () => {
-    ownApi.ownApiFetch.mockResolvedValue(
-      Response.json({ comments: [NAMELESS, NAMED] }),
-    );
+    send.mockImplementation(async (input, init) => {
+      if (
+        input !== "/api/posts/post-1/comments" ||
+        (init?.method ?? "GET") !== "GET" ||
+        init?.cache !== "no-store"
+      ) {
+        throw new Error("Unexpected comments request");
+      }
+
+      return Response.json({ comments: [NAMELESS, NAMED] });
+    });
 
     const { CommentsDialog } =
       await import("../../../../apps/missionary/features/feed/components/comments-dialog");

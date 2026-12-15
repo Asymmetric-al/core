@@ -8,7 +8,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import PaymentAccountsPage from "../../../../../../../apps/admin/app/(app)/settings/payments/page-client";
 import { forgetUnconfirmedWrites } from "../../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
@@ -60,7 +68,7 @@ const accounts = (legalEntities: unknown[]) => ({
 });
 
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
+  Response.json(body, {
     status,
     headers: { "content-type": "application/json" },
   });
@@ -123,7 +131,7 @@ function heldRead() {
 
 function unavailable(element: HTMLElement) {
   return (
-    (element as HTMLButtonElement).disabled ||
+    ("disabled" in element && element.disabled === true) ||
     element.getAttribute("aria-disabled") === "true"
   );
 }
@@ -144,7 +152,11 @@ const onboardingIntent = {
 
 const V2_ACCOUNT_LINK = "https://accounts.stripe.com/r/acct_test123#alu_test";
 
-const onboarding = (overrides: Record<string, unknown> = {}) => ({
+const onboarding = (
+  overrides:
+    | { onboardingUrl: string }
+    | { intent: { id: string; replayed: boolean }; expiresAt: number },
+) => ({
   intent: onboardingIntent,
   providerAccountId: "acct_test123",
   onboardingUrl: V2_ACCOUNT_LINK,
@@ -166,7 +178,7 @@ const pendingBinding = {
   updated_at: "2026-12-05T00:00:00.000Z",
 };
 
-const taxIdReceipt = (overrides: Record<string, unknown> = {}) => ({
+const taxIdReceipt = (overrides: { legal_entity_id?: string } = {}) => ({
   result: {
     tenant_id: "00000000-0000-0000-0000-000000000001",
     legal_entity_id: entity.id,
@@ -177,6 +189,13 @@ const taxIdReceipt = (overrides: Record<string, unknown> = {}) => ({
   },
   requestId: "request-3",
 });
+
+function taxIdField() {
+  const field = screen.getByLabelText("Tax identifier");
+  assert.instanceOf(field, HTMLInputElement);
+
+  return field;
+}
 
 async function saveTaxId(value: string) {
   await screen.findByText("GiveHope Organization");
@@ -404,9 +423,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
           unavailable(screen.getByRole("button", { name: "Save tax ID" })),
         ).toBe(false),
       );
-      expect(
-        (screen.getByLabelText("Tax identifier") as HTMLInputElement).value,
-      ).toBe("11-1111111");
+      expect(taxIdField().value).toBe("11-1111111");
     },
   );
 
@@ -421,11 +438,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     await saveTaxId("98-7654321 ");
 
     await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
-    await waitFor(() =>
-      expect(
-        (screen.getByLabelText("Tax identifier") as HTMLInputElement).value,
-      ).toBe("98-7654321"),
-    );
+    await waitFor(() => expect(taxIdField().value).toBe("98-7654321"));
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       "Tax identifier saved",
       expect.anything(),
@@ -444,14 +457,14 @@ describe("a payment account write whose outcome is unknown is never offered agai
     render(<PaymentAccountsPage />);
     await saveTaxId("98-7654321");
     await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
-    const field = screen.getByLabelText("Tax identifier") as HTMLInputElement;
+    const field = taxIdField();
     await waitFor(() => expect(field.disabled).toBe(false));
     fireEvent.change(field, { target: { value: "98-7654322" } });
 
     await act(async () => {
       read.answer(json(accounts([{ ...entity, tax_id: "98-7654321" }])));
-      await new Promise((settled) => {
-        setTimeout(settled, 20);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
       });
     });
 
@@ -469,7 +482,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     render(<PaymentAccountsPage />);
     await saveTaxId("98-7654321");
     await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
-    const field = screen.getByLabelText("Tax identifier") as HTMLInputElement;
+    const field = taxIdField();
     await waitFor(() => expect(field.disabled).toBe(false));
     fireEvent.change(field, { target: { value: "98-7654322" } });
 
@@ -502,15 +515,23 @@ describe("a payment account write whose outcome is unknown is never offered agai
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Canada");
     const reasons = screen.getAllByLabelText("Audit reason");
-    fireEvent.change(reasons[0]!, { target: { value: "Connect the US" } });
-    fireEvent.change(reasons[1]!, { target: { value: "Connect Canada" } });
+    const reason = reasons[0];
+    assert.isDefined(reason);
+    fireEvent.change(reason, { target: { value: "Connect the US" } });
+    const reason1 = reasons[1];
+    assert.isDefined(reason1);
+    fireEvent.change(reason1, { target: { value: "Connect Canada" } });
 
     const starts = screen.getAllByRole("button", {
       name: /start stripe onboarding/i,
     });
 
-    fireEvent.click(starts[0]!);
-    fireEvent.click(starts[1]!);
+    const start = starts[0];
+    assert.isDefined(start);
+    fireEvent.click(start);
+    const start1 = starts[1];
+    assert.isDefined(start1);
+    fireEvent.click(start1);
     await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
 
     second.answer(json({ error: "Enter a reason." }, 400));
@@ -538,14 +559,22 @@ describe("a payment account write whose outcome is unknown is never offered agai
     const saves = screen.getAllByRole("button", { name: "Save tax ID" });
 
     for (const index of [0, 1]) {
-      fireEvent.change(taxIds[index]!, { target: { value: "98-7654321" } });
-      fireEvent.change(reasons[index]!, {
+      const taxId = taxIds[index];
+      assert.isDefined(taxId);
+      fireEvent.change(taxId, { target: { value: "98-7654321" } });
+      const reason2 = reasons[index];
+      assert.isDefined(reason2);
+      fireEvent.change(reason2, {
         target: { value: "Recorded the determination letter" },
       });
     }
 
-    fireEvent.click(saves[0]!);
-    fireEvent.click(saves[1]!);
+    const save = saves[0];
+    assert.isDefined(save);
+    fireEvent.click(save);
+    const save1 = saves[1];
+    assert.isDefined(save1);
+    fireEvent.click(save1);
 
     await waitFor(() =>
       expect(mocks.toastError).toHaveBeenCalledWith(
@@ -575,26 +604,42 @@ describe("a payment account write whose outcome is unknown is never offered agai
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Canada");
 
-    const taxIds = screen.getAllByLabelText(
-      "Tax identifier",
-    ) as HTMLInputElement[];
+    const taxIds = screen.getAllByLabelText("Tax identifier").map((field) => {
+      assert.instanceOf(field, HTMLInputElement);
+
+      return field;
+    });
 
     const reasons = screen.getAllByLabelText("Tax ID audit reason");
     const saves = screen.getAllByRole("button", { name: "Save tax ID" });
 
-    fireEvent.change(taxIds[0]!, { target: { value: "98-0000001" } });
-    fireEvent.change(reasons[0]!, { target: { value: "Letter for the US" } });
-    fireEvent.click(saves[0]!);
+    const taxId1 = taxIds[0];
+    assert.isDefined(taxId1);
+    fireEvent.change(taxId1, { target: { value: "98-0000001" } });
+    const reason3 = reasons[0];
+    assert.isDefined(reason3);
+    fireEvent.change(reason3, { target: { value: "Letter for the US" } });
+    const save2 = saves[0];
+    assert.isDefined(save2);
+    fireEvent.click(save2);
     await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
-    fireEvent.change(taxIds[1]!, { target: { value: "98-0000002" } });
-    fireEvent.change(reasons[1]!, { target: { value: "Letter for Canada" } });
-    fireEvent.click(saves[1]!);
+    const taxId2 = taxIds[1];
+    assert.isDefined(taxId2);
+    fireEvent.change(taxId2, { target: { value: "98-0000002" } });
+    const reason4 = reasons[1];
+    assert.isDefined(reason4);
+    fireEvent.change(reason4, { target: { value: "Letter for Canada" } });
+    const save3 = saves[1];
+    assert.isDefined(save3);
+    fireEvent.click(save3);
     await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(5));
 
     secondRead.answer(json(stored));
 
     await waitFor(() => expect(taxIds[0]!.value).toBe("11-1111111"));
-    expect(taxIds[1]!.value).toBe("22-2222222");
+    const taxId3 = taxIds[1];
+    assert.isDefined(taxId3);
+    expect(taxId3.value).toBe("22-2222222");
     await waitFor(() => expect(unavailable(saves[0]!)).toBe(false));
     expect(unavailable(saves[1]!)).toBe(false);
   });
@@ -617,11 +662,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
 
-    await waitFor(() =>
-      expect(
-        (screen.getByLabelText("Tax identifier") as HTMLInputElement).value,
-      ).toBe("98-7654321"),
-    );
+    await waitFor(() => expect(taxIdField().value).toBe("98-7654321"));
     expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
     expect(
       unavailable(screen.getByRole("button", { name: "Save tax ID" })),
@@ -647,8 +688,8 @@ describe("a payment account write whose outcome is unknown is never offered agai
 
     await act(async () => {
       older.answer(json(accounts([{ ...entity, tax_id: "98-7654321" }])));
-      await new Promise((settled) => {
-        setTimeout(settled, 20);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
       });
     });
 
@@ -678,8 +719,8 @@ describe("a payment account write whose outcome is unknown is never offered agai
     await screen.findByText("GiveHope Organization");
     await act(async () => {
       holdsRead.answer(json(accounts([{ ...entity, tax_id: null }])));
-      await new Promise((settled) => {
-        setTimeout(settled, 20);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
       });
     });
 

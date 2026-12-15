@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   collectOverrideInventoryFindings,
@@ -9,10 +10,20 @@ import {
   runOverrideInventory,
 } from "../../../scripts/verify/cms-override-inventory.mjs";
 
+const inventoryFailures = z.array(
+  z.object({
+    line: z.number().int(),
+    rule: z.string(),
+    message: z.string(),
+  }),
+);
+
 const judge = (file: string, source: string) =>
-  judgeOverrideInventory(collectOverrideInventoryFindings(file, source), {
-    reportStale: false,
-  });
+  inventoryFailures.parse(
+    judgeOverrideInventory(collectOverrideInventoryFindings(file, source), {
+      reportStale: false,
+    }),
+  );
 
 describe("test 13: the CMS override inventory gate (plan 6.3, WP6 part 2b)", () => {
   it("fails a planted overrideAccess: true outside the service port", () => {

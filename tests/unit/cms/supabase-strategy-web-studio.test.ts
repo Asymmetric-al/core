@@ -3,7 +3,15 @@ import {
   signWebStudioSelection,
   WEB_STUDIO_TENANT_COOKIE,
 } from "@asym/auth/web-studio";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 /**
  * Payload's strategy under the Web Studio cookie (plan 5.2 and 6.5; AL-2675,
@@ -310,9 +318,12 @@ describe("the organization a Web Studio request acts in", () => {
 
     expect(none.user).toBeNull();
 
+    const membership = memberships[1];
+    assert.isDefined(membership);
+
     const chosen = await strategy.authenticate({
       headers: new Headers({
-        cookie: `${e2e}; ${await webStudioCookie(TB, memberships[1]!.id)}`,
+        cookie: `${e2e}; ${await webStudioCookie(TB, membership.id)}`,
         host,
       }),
       payload,

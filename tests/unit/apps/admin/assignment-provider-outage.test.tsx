@@ -11,6 +11,7 @@ import {
 } from "../../../../apps/admin/src/cms/web-studio-server-function";
 import { loadOrganizationChoices } from "../../../../packages/api/src/auth/organization-choices";
 import { resolveAsyncElement } from "../../helpers/resolve-async-element";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const provider = vi.hoisted(() => ({
   getUser: vi.fn(),
@@ -18,13 +19,7 @@ const provider = vi.hoisted(() => ({
   setCookie: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://localhost:54321",
-    key: "fixture",
-    keyType: "anon",
-  }),
-}));
+beforeEach(() => stubSupabasePublicEnv("http://localhost:54321", "fixture"));
 
 vi.mock("@supabase/ssr", async (original) => ({
   ...(await original()),

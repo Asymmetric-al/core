@@ -5,6 +5,7 @@ import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
 } from "../../../packages/auth/e2e-auth";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * The tenant in the page address (plan 5.2; AL-2675, WP2b). The proxy reads
@@ -42,14 +43,6 @@ const state = vi.hoisted(() => ({
   rpcError: null as unknown,
   rpcCalls: 0,
   refreshCookie: false,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -153,11 +146,15 @@ function location(response: Response) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.userId = USER;
   state.rows = [];
   state.rpcError = null;
   state.rpcCalls = 0;
   state.refreshCookie = false;
+
+  return restorePublicEnv;
 });
 
 describe("a tenant address: the membership decision before the page shell", () => {

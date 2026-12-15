@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 
 import {
   assertLoopbackDatabaseUrl,
@@ -413,7 +413,9 @@ describe("planRemoval", () => {
       "supabase_db_core",
       "xy-pg",
     ]);
-    expect(plan.skipped[0]!.reason).toMatch(/prefix/);
+    const skipped1 = plan.skipped[0];
+    assert.isDefined(skipped1);
+    expect(skipped1.reason).toMatch(/prefix/);
   });
 
   it("removes nothing it has no recorded id for (an older state file)", () => {

@@ -18,6 +18,7 @@ import path from "node:path";
 import { inspect } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   DATABASE_URL_QUERY_KEYS,
@@ -36,7 +37,20 @@ import {
   spawnPsql,
 } from "../../../scripts/lib/psql.mjs";
 
-const itPosix = process.platform === "win32" ? it.skip : it;
+function compareNames(a: string, b: string) {
+  if (a === b) {
+    return 0;
+  }
+
+  return a < b ? -1 : 1;
+}
+
+const recordedCall = z.looseObject({
+  args: z.array(z.string()),
+  password: z.string().nullable(),
+  service: z.string().nullable(),
+});
+
 const roots: string[] = [];
 
 afterEach(() => {
@@ -65,18 +79,13 @@ process.stdout.write(${JSON.stringify(out)});
 
   return {
     bin,
-    call: () =>
-      JSON.parse(readFileSync(log, "utf-8")) as {
-        args: string[];
-        password: string | null;
-        service: string | null;
-      },
+    call: () => recordedCall.parse(JSON.parse(readFileSync(log, "utf-8"))),
   };
 }
 
 describe("isLoopbackDatabaseUrl", () => {
   it("holds the one loopback list", () => {
-    expect([...LOOPBACK_HOSTS].sort()).toEqual([
+    expect([...LOOPBACK_HOSTS].sort(compareNames)).toEqual([
       "127.0.0.1",
       "[::1]",
       "localhost",
@@ -222,7 +231,11 @@ describe("psqlConnection", () => {
 
     const { env } = psqlConnection(
       "postgresql://postgres@127.0.0.1:5432/disposable_test",
-      { ...ambient, PGPASSWORD: "from-the-environment", KEEP: "1" },
+      {
+        ...ambient,
+        PGPASSWORD: "from-the-environment",
+        KEEP: "1",
+      },
     );
 
     expect(env).toEqual({ KEEP: "1", PGPASSWORD: "from-the-environment" });
@@ -282,7 +295,7 @@ describe("psqlConnection", () => {
 });
 
 describe("runPsqlQuery", () => {
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "passes the password through the environment, never the arguments",
     () => {
       const psql = fakePsql("t\n");
@@ -311,19 +324,22 @@ describe("runPsqlQuery", () => {
     },
   );
 
-  itPosix("throws psql's error output when it fails", () => {
-    const psql = fakePsql("", 2);
-    expect(() =>
-      runPsqlQuery({
-        databaseUrl: "postgresql://u:pw@127.0.0.1/d",
-        sql: "select 1",
-        psqlBin: psql.bin,
-      }),
-    ).toThrow("FATAL: injected failure");
-  });
+  it.skipIf(process.platform === "win32")(
+    "throws psql's error output when it fails",
+    () => {
+      const psql = fakePsql("", 2);
+      expect(() =>
+        runPsqlQuery({
+          databaseUrl: "postgresql://u:pw@127.0.0.1/d",
+          sql: "select 1",
+          psqlBin: psql.bin,
+        }),
+      ).toThrow("FATAL: injected failure");
+    },
+  );
 
   // H11: what psql is actually started with.
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "spawnPsql starts psql with the parsed parts, -X, and the password only in its environment",
     () => {
       const psql = fakePsql("");
@@ -350,7 +366,7 @@ describe("runPsqlQuery", () => {
     },
   );
 
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "ends a psql that runs past timeoutMs and throws with the code ETIMEDOUT as the cause, while a caller that gives none waits for psql to finish",
     () => {
       const dir = mkdtempSync(path.join(os.tmpdir(), "core-psql-stall-"));
@@ -385,7 +401,7 @@ describe("runPsqlQuery", () => {
     },
   );
 
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "ends a hosted psql --version check that runs past timeoutMs with the existing could not run psql error inside the deadline",
     () => {
       const dir = mkdtempSync(path.join(os.tmpdir(), "core-psql-ver-stall-"));
@@ -445,7 +461,7 @@ describe("runPsqlQuery", () => {
     ]);
   });
 
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "says a deadline ended the call and carries only the code ETIMEDOUT as its cause, so neither inspecting nor printing the error shows the connection or the statement",
     () => {
       const dir = mkdtempSync(path.join(os.tmpdir(), "core-psql-stall-"));
@@ -751,7 +767,7 @@ describe("the query a URL may carry (review K1)", () => {
     }
   });
 
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "starts psql for a hosted-shaped URL with sslmode=verify-full and a CA file",
     () => {
       const psql = fakePsql("");
@@ -992,8 +1008,8 @@ describe("the allowlist holds only what the repository uses (review L3)", () => 
   });
 
   it("maps every allowed key to its libpq variable, and nothing else", () => {
-    expect(Object.keys(DATABASE_URL_QUERY_ENV).sort()).toEqual(
-      Object.keys(DATABASE_URL_QUERY_KEYS).sort(),
+    expect(Object.keys(DATABASE_URL_QUERY_ENV).sort(compareNames)).toEqual(
+      Object.keys(DATABASE_URL_QUERY_KEYS).sort(compareNames),
     );
   });
 });

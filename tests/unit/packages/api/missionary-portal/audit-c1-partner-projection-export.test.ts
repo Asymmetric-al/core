@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   PARTNER_EXPORT_COLUMNS,
@@ -16,20 +17,29 @@ import {
 
 import type { Donor } from "../../../../../apps/missionary/app/donors/donor-types";
 
-const manifest = JSON.parse(
-  readFileSync(
-    path.resolve(
-      import.meta.dirname,
-      "../../../../../docs/security/field-policies/manifest.json",
+const fieldPolicies = z.record(
+  z.string(),
+  z.object({ category: z.string(), missionary: z.string() }),
+);
+
+const manifest = z
+  .object({
+    record_types: z.object({
+      donors: fieldPolicies,
+      missionaries: fieldPolicies,
+    }),
+  })
+  .parse(
+    JSON.parse(
+      readFileSync(
+        path.resolve(
+          import.meta.dirname,
+          "../../../../../docs/security/field-policies/manifest.json",
+        ),
+        "utf-8",
+      ),
     ),
-    "utf-8",
-  ),
-) as {
-  record_types: {
-    donors: Record<string, { category: string; missionary: string }>;
-    missionaries: Record<string, { category: string; missionary: string }>;
-  };
-};
+  );
 
 const DONOR_POLICIES = Object.entries(manifest.record_types.donors).map(
   ([fieldKey, entry]) => ({
@@ -214,7 +224,8 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     });
 
     expect(page.donors).toHaveLength(1);
-    const partner = page.donors[0]!;
+    const partner = page.donors[0];
+    assert.isDefined(partner);
     expect(partner.name).toBe("Grace Community");
     expect(partner.email).toBe("office@grace.example");
     expect(partner.notes).toBeUndefined();
@@ -261,8 +272,12 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     });
 
     expect(snapshot.donorRelationships).toHaveLength(1);
-    expect(snapshot.donorRelationships[0]!.status).toBe("active");
-    expect(snapshot.donorRelationships[0]!.tags).toEqual([]);
+    const donorRelationship = snapshot.donorRelationships[0];
+    assert.isDefined(donorRelationship);
+    expect(donorRelationship.status).toBe("active");
+    const donorRelationship1 = snapshot.donorRelationships[0];
+    assert.isDefined(donorRelationship1);
+    expect(donorRelationship1.tags).toEqual([]);
     expect(JSON.stringify(snapshot.donorRelationships[0])).not.toContain(
       "Lapsed",
     );

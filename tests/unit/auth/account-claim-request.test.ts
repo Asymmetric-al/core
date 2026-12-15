@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   CLAIM_RECEIVED,
   POST,
@@ -11,19 +19,34 @@ import {
   verifierDigest,
 } from "../../../packages/api/src/auth/link-seal";
 
+import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
+import type {
+  AuthMailRequest,
+  AuthMailAnchor,
+} from "../../../packages/api/src/identity/auth-mail-store";
+import type { issueAccountClaimLink } from "../../../packages/api/src/identity/protected-links";
+
 const h = vi.hoisted(() => {
   const state = {
-    after: [] as (() => Promise<void> | void)[],
+    after: new Array<() => Promise<void>>(),
     entry: vi.fn(),
     sender: vi.fn(),
     take: vi.fn(),
     lease: vi.fn(),
     extend: vi.fn(),
     release: vi.fn(),
-    issue: vi.fn(),
+    issue: vi.fn<typeof issueAccountClaimLink>(),
     end: vi.fn(),
     consent: vi.fn(),
-    deliver: vi.fn(),
+    deliver:
+      vi.fn<
+        (
+          request: AuthMailRequest,
+          mail: AuthMail,
+          anchor: AuthMailAnchor,
+          onProviderCall: () => void,
+        ) => Promise<{ status: string; called: boolean }>
+      >(),
     getUser: vi.fn(),
     answer: vi.fn(),
     calls: [] as {
@@ -62,7 +85,7 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<typeof import("next/server")>()),
   after: (task: () => Promise<void>) => {
     h.after.push(task);
   },
@@ -73,7 +96,9 @@ vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
 }));
 
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<
+    typeof import("../../../packages/api/src/auth/auth-mail")
+  >()),
   readAuthSender: h.sender,
 }));
 
@@ -89,10 +114,6 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   authMailConsent: h.consent,
   deliverAuthMail: h.deliver,
-}));
-
-vi.mock("../../../packages/api/src/shared/request-session-client", () => ({
-  createRequestSessionClient: async () => h.client(),
 }));
 
 vi.mock("@asym/database/supabase/server", () => ({
@@ -141,8 +162,10 @@ function ask(body: unknown = {}, headers: Record<string, string> = {}) {
 }
 
 async function settle() {
-  while (h.after.length) {
-    await h.after.shift()!();
+  while (h.after.length > 0) {
+    const task = h.after.shift();
+    assert.isDefined(task);
+    await task();
   }
 }
 
@@ -318,10 +341,16 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     }
 
     expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
-    expect(answers[0]!.status).toBe(200);
-    expect(JSON.parse(answers[0]!.body)).toEqual(CLAIM_RECEIVED);
+    const answer1 = answers[0];
+    assert.isDefined(answer1);
+    expect(answer1.status).toBe(200);
+    const answer2 = answers[0];
+    assert.isDefined(answer2);
+    expect(JSON.parse(answer2.body)).toEqual(CLAIM_RECEIVED);
+    const answer3 = answers[0];
+    assert.isDefined(answer3);
     expect(
-      answers[0]!.headers.find(([name]) => name === "cache-control")?.[1],
+      answer3.headers.find(([name]) => name === "cache-control")?.[1],
     ).toMatch(/no-store/);
   });
 
@@ -340,7 +369,9 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
       args: { p_tenant_id: TENANT },
       headers: { "x-asym-tenant": TENANT },
     });
-    expect(h.issue.mock.calls[0]![0]).toMatchObject({
+    const firstCall = h.issue.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toMatchObject({
       site: SITE,
       userId: USER.id,
     });
@@ -401,9 +432,13 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
   it("issues a claim link sealed to a fresh token whose SHA-256 the claim stores, and mails it from the organization's sender as auth_account_claim to the address the claim was issued for, with the verifier only in the fragment", async () => {
     await ask();
     await settle();
-    const issued = h.issue.mock.calls[0]![0];
+    const firstCall1 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const issued = firstCall1[0];
     expect(issued.selector).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    const [request, mail, anchor] = h.deliver.mock.calls[0]!;
+    const firstCall2 = h.deliver.mock.calls[0];
+    assert.isDefined(firstCall2);
+    const [request, mail, anchor] = firstCall2;
     expect(anchor).toEqual({ selector: issued.selector });
     expect(request).toEqual({
       tenantId: TENANT,
@@ -434,9 +469,10 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     });
 
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    assert.isNotNull(token);
     expect(
       issued.tokenSha256.equals(
-        createHash("sha256").update(token!, "utf-8").digest(),
+        createHash("sha256").update(token, "utf-8").digest(),
       ),
     ).toBe(true);
 
@@ -455,7 +491,9 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     h.issue.mockRejectedValueOnce(new Error("issue response lost"));
     await ask();
     await settle();
-    const issued = h.issue.mock.calls[0]![0];
+    const firstCall3 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall3);
+    const issued = firstCall3[0];
     expect(h.end).toHaveBeenCalledWith(issued.selector, issued.verifierDigest);
     expect(h.deliver).not.toHaveBeenCalled();
   });
@@ -501,7 +539,9 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     h.deliver.mockResolvedValueOnce({ status: "suppressed", called: false });
     await ask();
     await settle();
-    const issued = h.issue.mock.calls[0]![0];
+    const firstCall4 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall4);
+    const issued = firstCall4[0];
     expect(h.end).toHaveBeenCalledWith(issued.selector, issued.verifierDigest);
     expect(h.release).toHaveBeenCalledWith(USER.email, LEASE);
 

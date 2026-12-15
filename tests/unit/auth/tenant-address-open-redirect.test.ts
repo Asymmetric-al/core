@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * Council round 1, A1 (AL-2675, WP2b slice A): no address that comes from a
@@ -79,14 +80,6 @@ vi.mock("next/navigation", async (importOriginal) => ({
 // `redirectInTenant` reads the request's address prefix; these pages and
 // gates have none, so it is the plain redirect (council round 1, A10).
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
@@ -209,9 +202,13 @@ async function openChooser(
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.signedIn = null;
   state.userId = null;
   state.rows = [];
+
+  return restorePublicEnv;
 });
 
 describe("the address grammar", () => {

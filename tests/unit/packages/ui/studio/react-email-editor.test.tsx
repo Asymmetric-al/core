@@ -9,7 +9,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { EmailStudioEditorHandle } from "../../../../../packages/email/email-builder-types";
 import { ReactEmailEditor } from "../../../../../packages/ui/components/studio/ReactEmailEditor";
@@ -528,8 +536,12 @@ describe("@asym/ui ReactEmailEditor", () => {
     );
     expect(onDesignUpdate).not.toHaveBeenCalled();
     expect(placeCaretAtStartMock).toHaveBeenCalledOnce();
+
+    const callOrder = editorState.setContentMock.mock.invocationCallOrder[0];
+
+    assert.isDefined(callOrder);
     expect(placeCaretAtStartMock.mock.invocationCallOrder[0]).toBeGreaterThan(
-      editorState.setContentMock.mock.invocationCallOrder[0]!,
+      callOrder,
     );
   });
 });

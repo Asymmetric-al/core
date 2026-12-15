@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { storedTenantEmailKeys } from "../../../../../packages/api/src/email/sender-secrets";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
@@ -14,33 +14,31 @@ type Call = [string, ...unknown[]];
 function fakeClient(response: { data: unknown; error: unknown }) {
   const calls: Call[] = [];
 
-  const query = {
-    then(resolve: (value: unknown) => unknown) {
-      return Promise.resolve(response).then(resolve);
-    },
-  } as Record<string, unknown>;
+  const query = Promise.resolve(response);
 
-  for (const name of [
-    "select",
-    "update",
-    "eq",
-    "not",
-    "gt",
-    "order",
-    "limit",
-  ]) {
-    query[name] = (...args: unknown[]) => {
+  const record =
+    (name: string) =>
+    (...args: unknown[]) => {
       calls.push([name, ...args]);
 
       return query;
     };
-  }
+
+  const builder = Object.assign(query, {
+    select: record("select"),
+    update: record("update"),
+    eq: record("eq"),
+    not: record("not"),
+    gt: record("gt"),
+    order: record("order"),
+    limit: record("limit"),
+  });
 
   const client = {
     from: (table: string) => {
       calls.push(["from", table]);
 
-      return query;
+      return builder;
     },
   };
 
@@ -84,16 +82,15 @@ describe("issue 2760: the settings store's reads and compare-and-set writes of s
 
     getAdminClientMock.mockReturnValue({ client, error: null });
 
-    const refused = await storedTenantEmailKeys.list(null, 2).then(
-      (rows) => ({ rows }),
-      (error: unknown) => ({ error }),
-    );
+    const refused = await storedTenantEmailKeys
+      .list(null, 2)
+      .then((rows) => ({ rows }))
+      .catch((error: unknown) => ({ error }));
 
     expect(refused).toMatchObject({ error: { status: 500 } });
     expect(JSON.stringify(refused)).not.toContain("v2:k:i:t:p");
-    expect(String((refused as { error?: unknown }).error)).not.toContain(
-      "v2:k:i:t:p",
-    );
+    assert("error" in refused);
+    expect(String(refused.error)).not.toContain("v2:k:i:t:p");
   });
 
   it("replaces a stored key only where it still holds the value read, and changes nothing else", async () => {

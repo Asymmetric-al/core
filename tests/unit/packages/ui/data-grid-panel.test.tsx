@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   DataGridPanel,
@@ -346,7 +346,8 @@ describe("DataGridPanel", () => {
       expect(document.activeElement?.textContent).toBe("Person 99"),
     );
 
-    const last = document.activeElement as HTMLElement;
+    const last = document.activeElement;
+    assert.instanceOf(last, HTMLElement);
     scroller.scrollTop = 0;
     fireEvent.keyDown(last, { key: "Home", ctrlKey: true });
     fireEvent.scroll(scroller);
@@ -464,14 +465,17 @@ describe("DataGridPanel", () => {
     );
 
     expect(live).not.toBeNull();
-    expect(live!.textContent).toBe("");
+    assert.isNotNull(live);
+    expect(live.textContent).toBe("");
     expect(screen.queryByRole("toolbar")).toBeNull();
 
     // Inactive, the bar makes no box, so the panel's gap adds no empty band
     // above the toolbar.
     const bar = container.querySelector(
       '[data-slot="data-grid-selection-bar"]',
-    )!;
+    );
+
+    assert.isNotNull(bar);
 
     expect(bar.className.split(" ")).toContain("contents");
 
@@ -484,7 +488,8 @@ describe("DataGridPanel", () => {
     );
 
     expect(after).toBe(live);
-    expect(after!.textContent).toBe("1 person record selected");
+    assert.isNotNull(after);
+    expect(after.textContent).toBe("1 person record selected");
   });
 
   it("keeps the bulk actions in view while scrolling through selected rows", () => {
@@ -545,7 +550,9 @@ describe("DataGridPanel", () => {
 
   it("keeps the selection bar short on phones: Clear is an icon with its name", () => {
     render(<Grid namedSelection />);
-    fireEvent.click(screen.getAllByRole("checkbox")[1]!);
+    const entry = screen.getAllByRole("checkbox")[1];
+    assert.isDefined(entry);
+    fireEvent.click(entry);
 
     const bar = screen.getByRole("toolbar", {
       name: "Selected record actions",
@@ -692,9 +699,7 @@ describe("DataGridPanel", () => {
       const rows = within(list).getAllByRole("listitem");
       expect(rows).toHaveLength(count);
       expect(
-        rows.map((row) =>
-          Number(row.className.match(/xl:col-span-(\d+)/)?.[1]),
-        ),
+        rows.map((row) => Number(/xl:col-span-(\d+)/.exec(row.className)?.[1])),
       ).toEqual(spans);
       expect(
         within(list)
@@ -720,7 +725,9 @@ describe("DataGridPanel", () => {
     expect(
       rows().map((row) => row.classList.contains("md:col-span-2")),
     ).toEqual([false, false, false, false, true]);
-    expect(rows()[4]!.classList.contains("xl:col-span-3")).toBe(true);
+    const entry1 = rows()[4];
+    assert.isDefined(entry1);
+    expect(entry1.classList.contains("xl:col-span-3")).toBe(true);
 
     rerender(<Grid data={makePeople(4)} view="list" cardLayout="balanced" />);
     expect(rows().some((row) => row.classList.contains("md:col-span-2"))).toBe(
@@ -931,7 +938,8 @@ describe("DataGridViewOptions", () => {
     const trigger = screen.getByRole("button", { name: "View" });
     const wrapper = trigger.closest("[data-slot='data-grid-view-options']");
     expect(wrapper).not.toBeNull();
-    expect(wrapper!.className.split(" ")).toEqual(
+    assert.isNotNull(wrapper);
+    expect(wrapper.className.split(" ")).toEqual(
       expect.arrayContaining(["hidden", "md:flex"]),
     );
   });
@@ -1027,7 +1035,8 @@ describe("DataGridSearch", () => {
         debounceMs={250}
       />,
     );
-    expect((input as HTMLInputElement).value).toBe("reset");
+    assert.instanceOf(input, HTMLInputElement);
+    expect(input.value).toBe("reset");
     vi.useRealTimers();
   });
 

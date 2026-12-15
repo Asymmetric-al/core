@@ -7,7 +7,7 @@ import {
   deliverEveNotificationRecord,
   prepareEveNotificationEnvelope,
 } from "@asym/api/eve/notifications";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   NOW,
@@ -145,19 +145,25 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+    const firstCall = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toBe("complete_eve_notification_attempt");
+    const firstCall1 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall1);
+    expect(firstCall1[1]).toMatchObject({
       p_status: "cancelled",
       p_provider_response_class: "policy_suppressed",
       p_retry_delay_seconds: null,
     });
     expect(run.insertAudit).toHaveBeenCalledOnce();
-    expect(run.insertAudit.mock.calls[0]![0]).toEqual(
+    const firstCall2 = run.insertAudit.mock.calls[0];
+    assert.isDefined(firstCall2);
+    expect(firstCall2[0]).toEqual(
       expect.objectContaining({ action: "notification.delivery_suppressed" }),
     );
-    expect(JSON.stringify(run.insertAudit.mock.calls[0]![0])).toContain(
-      "notification_expired",
-    );
+    const firstCall3 = run.insertAudit.mock.calls[0];
+    assert.isDefined(firstCall3);
+    expect(JSON.stringify(firstCall3[0])).toContain("notification_expired");
   });
 
   it("item 5: a record whose deadline the worker's own clock would call passed is sent while the database's answer leaves time", async () => {
@@ -220,7 +226,9 @@ describe("Eve operator notification delivery: the time left and the budget windo
     expect(run.consultPolicy).toHaveBeenCalledOnce();
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+    const firstCall4 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall4);
+    expect(firstCall4[1]).toMatchObject({
       p_status: "cancelled",
       p_provider_response_class: "policy_suppressed",
       p_retry_delay_seconds: null,
@@ -276,8 +284,12 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
-    expect(run.rpc.mock.calls[0]![1]).toEqual({
+    const firstCall5 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall5);
+    expect(firstCall5[0]).toBe("defer_eve_notification_attempt");
+    const firstCall6 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall6);
+    expect(firstCall6[1]).toEqual({
       p_notification_id: "bcdefabc-defa-4bcd-8efa-bcdefabcdefa",
       p_lease_token: "55555555-5555-4555-8555-555555555555",
       p_delay_seconds: 1234,
@@ -303,8 +315,12 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+    const firstCall7 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall7);
+    expect(firstCall7[0]).toBe("complete_eve_notification_attempt");
+    const firstCall8 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall8);
+    expect(firstCall8[1]).toMatchObject({
       p_status: "suppressed",
       p_error_code: "governance_blocked",
       p_provider_response_class: "policy_denied",
@@ -328,8 +344,12 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+    const firstCall9 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall9);
+    expect(firstCall9[0]).toBe("defer_eve_notification_attempt");
+    const firstCall10 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall10);
+    expect(firstCall10[1]).toMatchObject({
       p_delay_seconds: 1,
       p_provider_response_class: "deadline_unconfirmed",
     });
@@ -368,8 +388,12 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+    const firstCall11 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall11);
+    expect(firstCall11[0]).toBe("defer_eve_notification_attempt");
+    const firstCall12 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall12);
+    expect(firstCall12[1]).toMatchObject({
       p_delay_seconds: 1,
       p_provider_response_class: "deadline_unconfirmed",
     });
@@ -467,7 +491,9 @@ describe("Eve operator notification delivery: the time left and the budget windo
     const budgetError = await budget.deliver().catch((error: unknown) => error);
     expect(budgetError).toBeInstanceOf(DeferralUnrecorded);
     expect(budget.rpc).toHaveBeenCalledOnce();
-    expect(budget.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
+    const firstCall13 = budget.rpc.mock.calls[0];
+    assert.isDefined(firstCall13);
+    expect(firstCall13[0]).toBe("defer_eve_notification_attempt");
 
     const clock = 12_000;
     const spy = vi.spyOn(performance, "now").mockReturnValue(clock);
@@ -544,7 +570,9 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     expect(run.fetchDiscord).toHaveBeenCalledOnce();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+    const firstCall14 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall14);
+    expect(firstCall14[1]).toMatchObject({
       p_status: "delivered",
     });
   });

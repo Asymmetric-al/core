@@ -52,10 +52,11 @@ async function call(
   request: Request | "none" = fromReleaseJob(),
 ) {
   const response = await handler(request === "none" ? undefined : request);
+  const body: unknown = await response.json();
 
   return {
     status: response.status,
-    body: await response.json(),
+    body,
     headers: response.headers,
   };
 }
@@ -85,9 +86,9 @@ describe("migration health route", () => {
           readBypassSecret,
         });
 
-        expect((await call(get)).body.release.serveUnderPaths).toBe(
-          value === "1",
-        );
+        expect((await call(get)).body).toMatchObject({
+          release: { serveUnderPaths: value === "1" },
+        });
         expect((await call(get, "none")).body).toEqual({ status: "ok" });
       } finally {
         vi.unstubAllEnvs();
@@ -139,8 +140,10 @@ describe("migration health route", () => {
     );
 
     expect(status).toBe(503);
-    expect(body.status).toBe("behind");
-    expect(body.migrations.supabase.state).toBe("behind");
+    expect(body).toMatchObject({
+      status: "behind",
+      migrations: { supabase: { state: "behind" } },
+    });
   });
 
   it("stays healthy when the application is rolled back behind a later migration", async () => {
@@ -159,7 +162,9 @@ describe("migration health route", () => {
     );
 
     expect(status).toBe(200);
-    expect(body.migrations.supabase.state).toBe("ahead");
+    expect(body).toMatchObject({
+      migrations: { supabase: { state: "ahead" } },
+    });
   });
 
   it("reports unknown, not ok, for a build that carries no heads", async () => {
@@ -173,7 +178,7 @@ describe("migration health route", () => {
     );
 
     expect(status).toBe(503);
-    expect(body.status).toBe("unknown");
+    expect(body).toMatchObject({ status: "unknown" });
   });
 
   it("fails closed without leaking provider detail when the function or client is missing", async () => {
@@ -206,7 +211,7 @@ describe("migration health route", () => {
     );
 
     expect(noClientResult.status).toBe(503);
-    expect(noClientResult.body.error).toEqual({
+    expect(noClientResult.body).toHaveProperty("error", {
       code: "admin_client_unavailable",
     });
 
@@ -214,9 +219,11 @@ describe("migration health route", () => {
       data: { environment: "staging", expected_heads: {} },
     });
 
-    expect(
-      (await call(createMigrationHealthHandler("admin", malformed))).body.error,
-    ).toEqual({
+    const malformedResult = await call(
+      createMigrationHealthHandler("admin", malformed),
+    );
+
+    expect(malformedResult.body).toHaveProperty("error", {
       code: "malformed_release_health",
     });
   });
@@ -322,10 +329,12 @@ describe("migration health route", () => {
 
       const authed = await call(handler, fromReleaseJob());
       expect(authed.status).toBe(200);
-      expect(authed.body.release).toMatchObject({
-        commit: "a".repeat(40),
-        deploymentId: "dpl_runtime123",
-        environment: "production",
+      expect(authed.body).toMatchObject({
+        release: {
+          commit: "a".repeat(40),
+          deploymentId: "dpl_runtime123",
+          environment: "production",
+        },
       });
 
       const unauthed = await call(
@@ -339,7 +348,7 @@ describe("migration health route", () => {
       delete process.env.VERCEL_DEPLOYMENT_ID;
       const withoutId = await call(handler, fromReleaseJob());
       expect(withoutId.status).toBe(200);
-      expect(withoutId.body.release.deploymentId).toBeNull();
+      expect(withoutId.body).toMatchObject({ release: { deploymentId: null } });
     } finally {
       if (prevId === undefined) {
         delete process.env.VERCEL_DEPLOYMENT_ID;
@@ -378,7 +387,7 @@ describe("migration health route", () => {
 
       const authed = await call(handler);
       expect(authed.status).toBe(200);
-      expect(authed.body.cmsPool).toBe("runtime");
+      expect(authed.body).toMatchObject({ cmsPool: "runtime" });
       expect(readCmsPool).toHaveBeenCalledOnce();
     });
 
@@ -390,9 +399,8 @@ describe("migration health route", () => {
           { readCmsPool: async () => verdict },
         );
 
-        expect(
-          (await call(createMigrationHealthHandler("admin", d))).body.cmsPool,
-        ).toBe(verdict);
+        const { body } = await call(createMigrationHealthHandler("admin", d));
+        expect(body).toMatchObject({ cmsPool: verdict });
       },
     );
 
@@ -411,7 +419,7 @@ describe("migration health route", () => {
         );
 
         const { body } = await call(createMigrationHealthHandler("admin", d));
-        expect(body.cmsPool).toBe("unavailable");
+        expect(body).toMatchObject({ cmsPool: "unavailable" });
         expect(JSON.stringify(body)).not.toMatch(
           /db\.internal\.example|hunter2|ECONNREFUSED/,
         );
@@ -429,7 +437,7 @@ describe("migration health route", () => {
 
         const answered = call(createMigrationHealthHandler("admin", d));
         await vi.advanceTimersByTimeAsync(CMS_POOL_CHECK_TIMEOUT_MS);
-        expect((await answered).body.cmsPool).toBe("unavailable");
+        expect((await answered).body).toMatchObject({ cmsPool: "unavailable" });
       } finally {
         vi.useRealTimers();
       }

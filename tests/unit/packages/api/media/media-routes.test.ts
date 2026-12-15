@@ -8,7 +8,15 @@ import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { SessionUnavailableError } from "@asym/auth/provider-answer";
 import { AuthApiError, AuthUnknownError } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { AuthContext, AuthenticatedContext } from "@asym/auth/context";
 
@@ -29,8 +37,6 @@ const mocks = vi.hoisted(() => ({
   getSupabasePublicConfig: vi.fn(),
 }));
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
-
 vi.mock("@asym/database/supabase/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/database/supabase/server")>()),
   createAnonymousClient: mocks.createAnonymousClient,
@@ -49,13 +55,6 @@ vi.mock("@asym/database/supabase/config", async (importOriginal) => {
     getSupabasePublicConfig: mocks.getSupabasePublicConfig,
   };
 });
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({
-    logExport: vi.fn(),
-    log: vi.fn(),
-  })),
-}));
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const original = await importOriginal<typeof import("@asym/auth/context")>();
@@ -255,8 +254,10 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
       null,
     );
 
-    const routeClient =
-      await mocks.createRequestSessionClient.mock.results[0]!.value;
+    const mockResult = mocks.createRequestSessionClient.mock.results[0];
+    assert.isDefined(mockResult);
+
+    const routeClient = await mockResult.value;
 
     expect(mocks.readMediaVariant).toHaveBeenCalledWith(authA, {
       assetId,
@@ -405,8 +406,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
     );
 
     expect(response.status).toBe(201);
-    const body = await response.json();
-    expect(body).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       assetId,
       stagingPath: `tmp/${tenantA}/${assetId}`,
       token: "signed-tok",
@@ -489,9 +489,9 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
     );
 
     expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body.asset.id).toBe(assetId);
-    expect(body.asset.status).toBe("ready");
+    const body: unknown = await response.json();
+    expect(body).toHaveProperty("asset.id", assetId);
+    expect(body).toHaveProperty("asset.status", "ready");
     expect(mocks.finalizeMediaUpload).toHaveBeenCalledWith(
       expect.objectContaining({ tenantId: tenantA }),
       { assetId, lane: "cms", signal: expect.any(AbortSignal) },
@@ -1425,7 +1425,7 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
       expect(response.status).toBe(status);
 
       if (code) {
-        expect((await response.json()).code).toBe(code);
+        await expect(response.json()).resolves.toHaveProperty("code", code);
       }
     }
 

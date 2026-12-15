@@ -2,7 +2,7 @@
 
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { ContributionNeedsAttentionPanel } from "../../../../../apps/admin/app/(app)/contributions/needs-attention-panel";
 import { ATTENTION_URGENCY } from "../../../../../apps/admin/features/mission-control/needs-attention/attention-vocabulary";
@@ -84,8 +84,12 @@ describe("Contributions needs attention panel", () => {
     // sooner.
     expect(also.className.split(" ")).toContain("lg:hidden");
     const cards = screen.getAllByRole("listitem");
-    expect(cards[0]!.className.split(" ")).toContain("flex");
-    expect(cards[1]!.className.split(" ")).toEqual(
+    const card = cards[0];
+    assert.isDefined(card);
+    expect(card.className.split(" ")).toContain("flex");
+    const card1 = cards[1];
+    assert.isDefined(card1);
+    expect(card1.className.split(" ")).toEqual(
       expect.arrayContaining(["hidden", "lg:flex"]),
     );
   });

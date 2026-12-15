@@ -7,30 +7,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { TeamForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/collaborators/TeamForm";
 import { SettingsEditorForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/SettingsEditorSheet";
 
-const hooks = vi.hoisted(() => ({ saveTeam: vi.fn() }));
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSaveSupportTeam: () => ({
-      mutateAsync: hooks.saveTeam,
-      isPending: false,
-    }),
-  }),
-);
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-}));
-
-beforeEach(() => {
-  hooks.saveTeam.mockReset().mockResolvedValue({});
-});
+import { supportQueries, supportWriteBody } from "../support-fixture";
 
 afterEach(cleanup);
 
@@ -72,7 +54,8 @@ describe("Settings editor form", () => {
     expect(save.getAttribute("type")).toBe("submit");
     expect(cancel.getAttribute("type")).toBe("button");
 
-    fireEvent.submit(field.form!);
+    assert.isNotNull(field.form);
+    fireEvent.submit(field.form);
     expect(onSave).toHaveBeenCalledOnce();
 
     fireEvent.click(save);
@@ -85,7 +68,8 @@ describe("Settings editor form", () => {
   it("does not save on Enter with nothing to save or while a save runs", () => {
     const onSave = vi.fn<() => void>();
     const { rerender } = render(<Editor canSave={false} onSave={onSave} />);
-    const form = screen.getByLabelText<HTMLInputElement>("Name").form!;
+    const form = screen.getByLabelText<HTMLInputElement>("Name").form;
+    assert.isNotNull(form);
     fireEvent.submit(form);
     rerender(<Editor isSaving onSave={onSave} />);
     fireEvent.submit(form);
@@ -111,7 +95,8 @@ describe("Settings editor form", () => {
     // Safari focuses the nearest focusable ancestor, the form, on a button click.
     const onSave = vi.fn<() => void>();
     const { rerender } = render(<Editor canSave={false} onSave={onSave} />);
-    const form = screen.getByLabelText<HTMLInputElement>("Name").form!;
+    const form = screen.getByLabelText<HTMLInputElement>("Name").form;
+    assert.isNotNull(form);
     form.focus();
 
     rerender(<Editor onSave={onSave} />);
@@ -128,7 +113,8 @@ describe("Settings editor form", () => {
     expect(document.activeElement).toBe(field.form);
 
     field.focus();
-    field.form!.focus();
+    assert.isNotNull(field.form);
+    field.form.focus();
     rerender(<Editor onSave={onSave} />);
     expect(document.activeElement).toBe(field.form);
   });
@@ -136,8 +122,10 @@ describe("Settings editor form", () => {
 
 describe("Team editor", () => {
   it("flags a missing name on Create instead of disabling Create", async () => {
+    const { wrapper, fetchSupport } = supportQueries();
     render(
       <TeamForm onSaved={vi.fn<() => void>()} onCancel={vi.fn<() => void>()} />,
+      { wrapper },
     );
     const create = screen.getByRole("button", { name: "Create team" });
     expect(create.hasAttribute("disabled")).toBe(false);
@@ -148,28 +136,43 @@ describe("Team editor", () => {
     expect(name.getAttribute("aria-invalid")).toBe("true");
     const describedBy = name.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
-    expect(document.getElementById(describedBy!)?.textContent).toBe(
+    assert.isNotNull(describedBy);
+    expect(document.querySelector(`[id="${describedBy}"]`)?.textContent).toBe(
       "Enter a name.",
     );
     await waitFor(() => expect(document.activeElement).toBe(name));
-    expect(hooks.saveTeam).not.toHaveBeenCalled();
+    expect(fetchSupport).not.toHaveBeenCalled();
   });
 
   it("creates the team when Enter is pressed in the name field", async () => {
     const onSaved = vi.fn<() => void>();
-    render(<TeamForm onSaved={onSaved} onCancel={vi.fn<() => void>()} />);
+    const { wrapper, fetchSupport } = supportQueries();
+    fetchSupport.mockImplementationOnce(async (_path, init) =>
+      Response.json({ team: { id: "team-1", ...supportWriteBody(init) } }),
+    );
+    render(<TeamForm onSaved={onSaved} onCancel={vi.fn<() => void>()} />, {
+      wrapper,
+    });
 
     const name = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Name",
     });
 
     fireEvent.change(name, { target: { value: "Receipts" } });
-    fireEvent.submit(name.form!);
+    assert.isNotNull(name.form);
+    fireEvent.submit(name.form);
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
-    expect(hooks.saveTeam).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "Receipts", slug: "receipts" }),
+    expect(fetchSupport).toHaveBeenCalledExactlyOnceWith(
+      "/api/admin/support/teams",
+      expect.objectContaining({ method: "POST" }),
     );
+    const request = fetchSupport.mock.lastCall;
+    assert.isDefined(request);
+    expect(supportWriteBody(request[1])).toMatchObject({
+      name: "Receipts",
+      slug: "receipts",
+    });
     expect(name.getAttribute("aria-invalid")).not.toBe("true");
   });
 });

@@ -8,10 +8,20 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import LocationsPage from "../../../../../../apps/admin/app/(app)/mobilize/locations/page-client";
 import { LocationEditor } from "../../../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
+import type { Location } from "../../../../../../apps/admin/features/mission-control/locations/hooks/use-locations";
 
 const upsert = vi.fn(async (_location: unknown) => ({}));
 
@@ -45,7 +55,7 @@ const LOCATIONS = [
     lng: 36.82,
     updated_at: "2026-09-15T12:00:00.000Z",
   },
-];
+] satisfies Partial<Location>[];
 
 vi.mock("@asym/database/hooks", () => ({
   useLocations: () => ({
@@ -183,12 +193,12 @@ describe("Locations page", () => {
       screen.getByRole("button", { name: "Simulated map click" }),
     );
     const editor = await screen.findByRole("dialog", { name: "Add location" });
-    expect(
-      (within(editor).getByLabelText("Latitude") as HTMLInputElement).value,
-    ).toBe("10.123457");
-    expect(
-      (within(editor).getByLabelText("Longitude") as HTMLInputElement).value,
-    ).toBe("-169.876543");
+    const lat = within(editor).getByLabelText("Latitude");
+    assert.instanceOf(lat, HTMLInputElement);
+    expect(lat.value).toBe("10.123457");
+    const lng = within(editor).getByLabelText("Longitude");
+    assert.instanceOf(lng, HTMLInputElement);
+    expect(lng.value).toBe("-169.876543");
   });
 
   it("opens the editor straight from Add location, with empty coordinate fields, so no map click is needed", async () => {
@@ -199,8 +209,10 @@ describe("Locations page", () => {
     const editor = await screen.findByRole("dialog", { name: "Add location" });
     const latitude = within(editor).getByLabelText("Latitude");
     const longitude = within(editor).getByLabelText("Longitude");
-    expect((latitude as HTMLInputElement).value).toBe("");
-    expect((longitude as HTMLInputElement).value).toBe("");
+    assert.instanceOf(latitude, HTMLInputElement);
+    expect(latitude.value).toBe("");
+    assert.instanceOf(longitude, HTMLInputElement);
+    expect(longitude.value).toBe("");
   });
 
   it("saves a location typed in by keyboard", async () => {
@@ -264,12 +276,12 @@ describe("Locations page", () => {
     );
 
     const editor = await screen.findByRole("dialog", { name: "Add location" });
-    expect(
-      (within(editor).getByLabelText("Latitude") as HTMLInputElement).value,
-    ).toBe("41.9");
-    expect(
-      (within(editor).getByLabelText("Longitude") as HTMLInputElement).value,
-    ).toBe("12.5");
+    const lat = within(editor).getByLabelText("Latitude");
+    assert.instanceOf(lat, HTMLInputElement);
+    expect(lat.value).toBe("41.9");
+    const lng = within(editor).getByLabelText("Longitude");
+    assert.instanceOf(lng, HTMLInputElement);
+    expect(lng.value).toBe("12.5");
   });
 
   it("cancels pin placement with Escape", () => {
@@ -357,7 +369,9 @@ test("shows map loading, a retryable failure and the first-location action", asy
   queryState.empty = true;
   rerender(<LocationsPage />);
   expect(screen.getByText("No locations yet")).toBeTruthy();
-  fireEvent.click(screen.getAllByRole("button", { name: "Add location" })[1]!);
+  const entry = screen.getAllByRole("button", { name: "Add location" })[1];
+  assert.isDefined(entry);
+  fireEvent.click(entry);
   await expect(
     screen.findByRole("dialog", { name: "Add location" }),
   ).resolves.toBeTruthy();
@@ -376,9 +390,9 @@ test("preserves a failed save and lets the same draft retry", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await expect(screen.findByText("Save failed")).resolves.toBeTruthy();
   expect(close).not.toHaveBeenCalled();
-  expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe(
-    "Amazon Medical Center",
-  );
+  const title = screen.getByLabelText("Title");
+  assert.instanceOf(title, HTMLInputElement);
+  expect(title.value).toBe("Amazon Medical Center");
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(close).toHaveBeenCalledWith(false));
 });

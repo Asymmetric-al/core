@@ -13,6 +13,7 @@ import React from "react";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   expect,
@@ -283,7 +284,9 @@ test("counts date-only New Year's gifts in the selected year", () => {
   });
 
   const rows = within(table).getAllByRole("row").slice(1);
-  expect(within(rows[0]!).getByRole("cell").textContent).toBe("$10.00");
+  const row1 = rows[0];
+  assert.isDefined(row1);
+  expect(within(row1).getByRole("cell").textContent).toBe("$10.00");
 });
 
 test("keeps the year summary short on phones so the records start sooner", () => {

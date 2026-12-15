@@ -5,7 +5,16 @@ import path from "node:path";
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import {
@@ -41,12 +50,11 @@ const STATE_URL = `/api/admin/contributions/${CONTRIBUTION}/receipt-file`;
 const PDF_URL = `${STATE_URL}/pdf`;
 
 function answer(status: number, body: unknown) {
-  return vi.fn(
-    async () =>
-      new Response(JSON.stringify(body), {
-        status,
-        headers: { "content-type": "application/json" },
-      }),
+  return vi.fn(async (_url: string, _init?: RequestInit) =>
+    Response.json(body, {
+      status,
+      headers: { "content-type": "application/json" },
+    }),
   );
 }
 
@@ -99,7 +107,9 @@ describe("AL-2681 P4a staff receipt-file field", () => {
       "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
     );
     expect(fetchMock).toHaveBeenCalledOnce();
-    const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const [call] = fetchMock.mock.calls;
+    assert.isDefined(call);
+    const [url] = call;
     expect(url).toBe(STATE_URL);
   });
 
@@ -174,27 +184,38 @@ describe("AL-2681 P4a staff receipt-file field", () => {
 
   it("says when the state cannot be read", async () => {
     const view = renderField(answer(500, { error: "Internal error" }));
-    await view.findByText("Couldn't check the receipt file.");
+    await expect(
+      view.findByText("Couldn't check the receipt file."),
+    ).resolves.toBeTruthy();
   });
 
   it("(bot 6) after a failed read it offers Retry, which asks again", async () => {
     const replies = [
-      new Response(JSON.stringify({ error: "Internal error" }), {
-        status: 500,
-        headers: { "content-type": "application/json" },
-      }),
-      new Response(
-        JSON.stringify({
+      Response.json(
+        { error: "Internal error" },
+        {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        },
+      ),
+      Response.json(
+        {
           state: "ready",
           receiptNumber: 1042,
           factsVersion: 1,
           byteSize: 2048,
-        }),
+        },
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     ];
 
-    const fetchMock = vi.fn(async () => replies.shift()!);
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => {
+      const reply = replies.shift();
+      assert.isDefined(reply);
+
+      return reply;
+    });
+
     const view = renderField(fetchMock);
     await view.findByText("Couldn't check the receipt file.");
 
@@ -241,15 +262,17 @@ describe("AL-2681 P4a staff receipt-file field", () => {
 
     await view.findByText(/In the queue/);
 
-    const [query] = getQueryClient()
+    const query = getQueryClient()
       .getQueryCache()
       .getAll()
-      .filter((entry) => entry.queryKey.includes("receipt-file"));
+      .find((entry) => entry.queryKey.includes("receipt-file"));
 
-    expect(query).toBeDefined();
-    expect(query!.options).toMatchObject({ refetchOnWindowFocus: false });
+    assert.isDefined(query);
+    expect(query.options).toMatchObject({ refetchOnWindowFocus: false });
     expect(
-      (query!.options as { refetchInterval?: unknown }).refetchInterval,
+      "refetchInterval" in query.options
+        ? query.options.refetchInterval
+        : undefined,
     ).toBeUndefined();
   });
 
@@ -268,18 +291,22 @@ describe("AL-2681 P4a staff receipt-file field", () => {
   it("refreshes gift detail on 409 stale-revision while keeping evidence and idempotencyKey, and renders a scrollable dialog (T2/T3)", async () => {
     const STAGED = "00000000-0000-4000-8000-000000000102";
     const PARENT = "00000000-0000-4000-8000-000000000103";
-    const postedBodies: Record<string, unknown>[] = [];
+
+    const postedBodies: {
+      expectedRevision: unknown;
+      idempotencyKey: unknown;
+    }[] = [];
 
     const replies = [
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           error:
             "This gift changed since you loaded it. Reload the latest detail, review the changes, and submit the action again.",
-        }),
+        },
         { status: 409, headers: { "content-type": "application/json" } },
       ),
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           requestId: "req-retry",
           result: {
             auditEventId: "audit-1",
@@ -294,15 +321,22 @@ describe("AL-2681 P4a staff receipt-file field", () => {
             },
             taskIds: [],
           },
-        }),
+        },
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     ];
 
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-      postedBodies.push(JSON.parse(String(init?.body ?? "{}")));
+      const text = init?.body;
+      const body: unknown = JSON.parse(z.string().parse(text));
+      assert(body instanceof Object && !Array.isArray(body));
+      assert("expectedRevision" in body && "idempotencyKey" in body);
+      postedBodies.push(body);
 
-      return replies.shift()!;
+      const reply = replies.shift();
+      assert.isDefined(reply);
+
+      return reply;
     });
 
     Object.defineProperty(globalThis, "fetch", {
@@ -352,16 +386,16 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: contributionDetailQueryKey(CONTRIBUTION),
     });
-    expect(
-      (
-        view.getByLabelText(
-          "Provider message ID or submission key",
-        ) as HTMLInputElement
-      ).value,
-    ).toBe("msg-409");
-    expect(
-      (view.getByLabelText("Evidence reference") as HTMLInputElement).value,
-    ).toBe("case-409");
+
+    const message = view.getByLabelText(
+      "Provider message ID or submission key",
+    );
+
+    assert.instanceOf(message, HTMLInputElement);
+    expect(message.value).toBe("msg-409");
+    const evidence = view.getByLabelText("Evidence reference");
+    assert.instanceOf(evidence, HTMLInputElement);
+    expect(evidence.value).toBe("case-409");
 
     view.rerender(
       <QueryProvider>

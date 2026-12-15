@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 const view = vi.hoisted(() => ({
   canWrite: true,
@@ -183,7 +183,9 @@ test("disables the type of update when write access is revoked", () => {
     expect(chip.disabled).toBe(true);
   }
 
-  fireEvent.click(chips[1]!);
+  const chip1 = chips[1];
+  assert.isDefined(chip1);
+  fireEvent.click(chip1);
   expect(view.setPostType).not.toHaveBeenCalled();
 });
 

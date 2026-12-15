@@ -1,7 +1,15 @@
 import { signSiteChromeProof } from "@asym/auth/release-admission";
 import { Suspense } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { ReactElement, ReactNode } from "react";
 
@@ -797,11 +805,15 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     );
 
     expect(anchors).toHaveLength(1);
-    const inside = elements(anchors[0]!.props.children);
+    const anchor = anchors[0];
+    assert.isDefined(anchor);
+    const inside = elements(anchor.props.children);
     const boundaries = boundaryOf(home, kinds.SupportOurMinistry);
     expect(boundaries).toHaveLength(1);
     expect(inside).toContain(boundaries[0]);
-    expect(boundaries[0]!.props.fallback).toBeNull();
+    const boundary = boundaries[0];
+    assert.isDefined(boundary);
+    expect(boundary.props.fallback).toBeNull();
     expect(
       (await tree(["about-us"])).some(
         (element) => element.props.id === "support-our-ministry",

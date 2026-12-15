@@ -8,7 +8,7 @@
  */
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "../../../packages/api/src/donations";
 import {
@@ -196,7 +196,8 @@ const profiled = { id: "donor-1", profile: profile("profile-d", "donor") };
 
 const as = (profileId: string, role: string): AuthContext => {
   const memberships = membershipsForRole(role, T);
-  const first = memberships[0]!;
+  const first = memberships[0];
+  assert.isDefined(first);
 
   return {
     userId: profileId,

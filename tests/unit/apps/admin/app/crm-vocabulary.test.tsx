@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it } from "vitest";
 
 import type { ComponentType } from "react";
 
@@ -63,7 +63,13 @@ describe("CRM vocabulary", () => {
     );
     const badges = screen.getAllByText("At risk");
     expect(badges).toHaveLength(2);
-    expect(badges[0]!.className).toBe(badges[1]!.className);
-    expect(badges[0]!.getAttribute("data-variant")).toBe("warning");
+    const badge = badges[0];
+    assert.isDefined(badge);
+    const badge1 = badges[1];
+    assert.isDefined(badge1);
+    expect(badge.className).toBe(badge1.className);
+    const badge2 = badges[0];
+    assert.isDefined(badge2);
+    expect(badge2.getAttribute("data-variant")).toBe("warning");
   });
 });

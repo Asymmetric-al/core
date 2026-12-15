@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { buildFixtureContestInput } from "./renderer-qualification-test-fixture";
 import {
@@ -72,7 +72,9 @@ describe("renderer qualification timestamp and approval contract", () => {
     if (field === "seal") {
       input.held_back_seal.sealed_at = "2026-07-22T11:00:00";
     } else {
-      input.held_back_seal.access_log[0]!.at = "2026-07-22T11:00:00";
+      const access_log1 = input.held_back_seal.access_log[0];
+      assert.isDefined(access_log1);
+      access_log1.at = "2026-07-22T11:00:00";
     }
 
     expect(issuePaths(input)).toContain(expectedPath);
@@ -83,7 +85,9 @@ describe("renderer qualification timestamp and approval contract", () => {
     input.frozen_at = "2026-07-22T19:00:00.000+07:00";
     approvalByRole(input, "final_approver").approved_at =
       "2026-07-22T14:00:00.000+02:00";
-    input.held_back_seal.access_log[0]!.at = "2026-07-22T14:00:00.000+02:00";
+    const access_log2 = input.held_back_seal.access_log[0];
+    assert.isDefined(access_log2);
+    access_log2.at = "2026-07-22T14:00:00.000+02:00";
 
     const charter = freezeRendererQualificationCharter(input);
 

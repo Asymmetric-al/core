@@ -30,8 +30,7 @@ function buildClient(handlers: Record<string, () => TableResult>) {
 
       calls[table] ??= { eq: [], ilike: [] };
 
-      const chain: Record<string, unknown> = {};
-      Object.assign(chain, {
+      const chain = {
         select: vi.fn(() => chain),
         eq: vi.fn((...args: unknown[]) => {
           calls[table].eq.push(args);
@@ -46,14 +45,9 @@ function buildClient(handlers: Record<string, () => TableResult>) {
         limit: vi.fn(() => {
           const settled = Promise.resolve(handlers[table]());
 
-          return {
-            maybeSingle: vi.fn(() => settled),
-            then: settled.then.bind(settled),
-            catch: settled.catch.bind(settled),
-            finally: settled.finally.bind(settled),
-          };
+          return Object.assign(settled, { maybeSingle: vi.fn(() => settled) });
         }),
-      });
+      };
 
       return chain;
     }),

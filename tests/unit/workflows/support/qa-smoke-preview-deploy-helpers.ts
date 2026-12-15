@@ -9,7 +9,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { expect } from "vitest";
+import { assert, expect } from "vitest";
+import { z } from "zod";
 
 import {
   evaluateExpression,
@@ -85,8 +86,13 @@ export function loadPreviewWorkflow() {
   const workflowText = readFileSync(WORKFLOW_PATH, "utf-8");
   const doc = loadWorkflowDocument(WORKFLOW_PATH);
   const jobs = workflowJobs(doc, WORKFLOW_PATH);
-  const deployJob = jobs.deploy!;
-  const previewJob = jobs["preview-database"]!;
+  const deployJob = jobs.deploy;
+  const previewJob = jobs["preview-database"];
+
+  if (!deployJob || !previewJob) {
+    throw new Error("Missing deploy or preview-database job");
+  }
+
   const deploySteps = allSteps(deployJob);
   const previewSteps = allSteps(previewJob);
 
@@ -128,11 +134,16 @@ export function requireJqOnHost(searchPath = process.env.PATH ?? ""): void {
   }
 }
 
+const workflowEnvValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+const workflowEnvSchema = z.record(z.string(), workflowEnvValueSchema);
+
+export type GithubStepOutputs = Record<string, string>;
+
 export function evaluateWorkflowEnvString(
-  expr: unknown,
+  expr: string | number | boolean | undefined,
   ctx: EvalContext,
 ): string {
-  const raw = String(expr ?? "");
+  const raw = expr === undefined ? "" : String(expr);
 
   if (!raw.includes("${{")) {
     return raw;
@@ -140,25 +151,23 @@ export function evaluateWorkflowEnvString(
 
   const value = evaluateExpression(parseExpression(raw), ctx);
 
-  if (value === null || value === undefined) {
+  if (value === null) {
     return "";
   }
 
-  return String(value);
+  return String(workflowEnvValueSchema.parse(value));
 }
 
-export function parseGithubOutputs(filePath: string): Record<string, string> {
-  const outputs: Record<string, string> = {};
+export function parseGithubOutputs(filePath: string): GithubStepOutputs {
+  return Object.fromEntries(
+    readFileSync(filePath, "utf-8")
+      .split("\n")
+      .flatMap((line) => {
+        const eq = line.indexOf("=");
 
-  for (const line of readFileSync(filePath, "utf-8").split("\n")) {
-    const eq = line.indexOf("=");
-
-    if (eq > 0) {
-      outputs[line.slice(0, eq)] = line.slice(eq + 1);
-    }
-  }
-
-  return outputs;
+        return eq > 0 ? [[line.slice(0, eq), line.slice(eq + 1)]] : [];
+      }),
+  );
 }
 
 export function runPreviewComment(env: Record<string, string>) {
@@ -191,7 +200,9 @@ export function runPreviewComment(env: Record<string, string>) {
   chmodSync(ghBin, 0o755);
 
   try {
-    const result = spawnSync("bash", ["-c", String(commentStep!.run)], {
+    assert.isDefined(commentStep?.run);
+
+    const result = spawnSync("bash", ["-c", commentStep.run], {
       encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
@@ -223,7 +234,7 @@ export function runCommitSummary(
   const { previewStepByName } = loadPreviewWorkflow();
   const step = previewStepByName("Comment preview database smoke result");
   expect(step?.run).toBeTruthy();
-  const stepEnv = (step?.env ?? {}) as Record<string, unknown>;
+  const stepEnv = workflowEnvSchema.parse(step?.env ?? {});
 
   const evaluatedEnv = evalContext
     ? {
@@ -256,7 +267,9 @@ export function runCommitSummary(
   chmodSync(ghBin, 0o755);
 
   try {
-    const result = spawnSync("bash", ["-c", String(step!.run)], {
+    assert.isDefined(step?.run);
+
+    const result = spawnSync("bash", ["-c", step.run], {
       encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
@@ -349,7 +362,9 @@ export function runTargetStep(env: Record<string, string>) {
   chmodSync(ghBin, 0o755);
 
   try {
-    const result = spawnSync("bash", ["-c", String(step!.run)], {
+    assert.isDefined(step?.run);
+
+    const result = spawnSync("bash", ["-c", step.run], {
       encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
@@ -414,7 +429,9 @@ export function runGatePrStep(
   chmodSync(ghBin, 0o755);
 
   try {
-    const result = spawnSync("bash", ["-c", String(gateStep!.run)], {
+    assert.isDefined(gateStep?.run);
+
+    const result = spawnSync("bash", ["-c", gateStep.run], {
       encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
@@ -508,7 +525,9 @@ export function runVerifyCommitStep(options: {
       }).status,
     ).toBe(0);
 
-    const result = spawnSync("bash", ["-c", String(verifyStep!.run)], {
+    assert.isDefined(verifyStep?.run);
+
+    const result = spawnSync("bash", ["-c", verifyStep.run], {
       cwd: repoDir,
       encoding: "utf-8",
       env: {
@@ -589,7 +608,9 @@ export function runDeployDatabaseStep(options: {
   chmodSync(nodeBin, 0o755);
 
   try {
-    const result = spawnSync("bash", ["-c", String(deployStep!.run)], {
+    assert.isDefined(deployStep?.run);
+
+    const result = spawnSync("bash", ["-c", deployStep.run], {
       encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,

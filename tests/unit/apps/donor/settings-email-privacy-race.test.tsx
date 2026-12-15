@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { act } from "react";
 import type { ComponentType } from "react";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, assert, beforeAll, expect, test, vi } from "vitest";
 
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 
@@ -116,12 +116,16 @@ test("serializes repeated email preference flips so the last click wins", async 
   expect(news.getAttribute("aria-checked")).toBe("true");
   await waitFor(() => expect(store.state.calls).toHaveLength(1));
   await act(async () => {
-    store.state.calls[0]!.resolve();
+    const call = store.state.calls[0];
+    assert.isDefined(call);
+    call.resolve();
   });
   await waitFor(() => expect(store.state.calls).toHaveLength(2));
   view.rerender(<DonorSettingsPage />);
   await act(async () => {
-    store.state.calls[1]!.resolve();
+    const call1 = store.state.calls[1];
+    assert.isDefined(call1);
+    call1.resolve();
   });
   view.rerender(<DonorSettingsPage />);
 
@@ -147,7 +151,9 @@ test("saves different preferences one at a time, in click order", async () => {
   fireEvent.click(showName);
 
   await waitFor(() => expect(store.state.calls).toHaveLength(1));
-  expect(store.state.calls[0]!.patch).toEqual({ doNotEmail: true });
+  const call2 = store.state.calls[0];
+  assert.isDefined(call2);
+  expect(call2.patch).toEqual({ doNotEmail: true });
   // The name save waits for the email save instead of racing it.
   await new Promise((resolve) => {
     setTimeout(resolve, 20);
@@ -155,14 +161,20 @@ test("saves different preferences one at a time, in click order", async () => {
   expect(store.state.calls).toHaveLength(1);
 
   await act(async () => {
-    store.state.calls[0]!.resolve();
+    const call3 = store.state.calls[0];
+    assert.isDefined(call3);
+    call3.resolve();
   });
   await waitFor(() => expect(store.state.calls).toHaveLength(2));
-  expect(store.state.calls[1]!.patch).toMatchObject({
+  const call4 = store.state.calls[1];
+  assert.isDefined(call4);
+  expect(call4.patch).toMatchObject({
     givingPreferences: { defaultAnonymousToRecipient: true },
   });
   await act(async () => {
-    store.state.calls[1]!.resolve();
+    const call5 = store.state.calls[1];
+    assert.isDefined(call5);
+    call5.resolve();
   });
   expect(store.state.donor).toMatchObject({
     doNotEmail: true,

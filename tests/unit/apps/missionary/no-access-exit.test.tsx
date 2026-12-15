@@ -7,7 +7,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import NoAccessPage from "../../../../apps/missionary/app/no-access/page";
 
@@ -76,9 +76,9 @@ test("keeps the exit pending, reports failure, and allows a retry", async () => 
   expect(session.signOut).toHaveBeenCalledOnce();
 
   await act(async () => {
-    session.signOut.mock.calls[0]![0]!.notify!(
-      "Unable to sign out. Try again.",
-    );
+    const firstCall = session.signOut.mock.calls[0];
+    assert.isDefined(firstCall);
+    firstCall[0]!.notify!("Unable to sign out. Try again.");
     first.resolve({
       ok: false,
       message: "Unable to sign out. Try again.",
@@ -110,7 +110,9 @@ test("leaves successful redirect and session cleanup with the existing operation
   render(<NoAccessPage />);
 
   fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
-  const options = session.signOut.mock.calls[0]![0]!;
+  const firstCall1 = session.signOut.mock.calls[0];
+  assert.isDefined(firstCall1);
+  const options = firstCall1[0]!;
   expect(options.notify).toBeTypeOf("function");
   expect(options.redirect).toBeUndefined();
   expect(options.redirectTo).toBeUndefined();

@@ -12,6 +12,7 @@ import {
 } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import { useWorkerFeedPageView } from "../../../../apps/missionary/app/feed/use-worker-feed-page-view";
 import { useProfilePageView } from "../../../../apps/missionary/app/profile/use-profile-page-view";
@@ -24,7 +25,9 @@ vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }));
 
-const fetchMock = vi.fn<typeof fetch>();
+const fetchMock =
+  vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+
 let profile: ReturnType<typeof useProfilePageView>;
 let feed: ReturnType<typeof useWorkerFeedPageView>;
 
@@ -59,10 +62,7 @@ function Composer() {
 }
 
 function response(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
+  return Response.json(body, { status });
 }
 
 beforeEach(() => {
@@ -70,7 +70,7 @@ beforeEach(() => {
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("fetch", fetchMock);
   fetchMock.mockImplementation(async (input) =>
-    String(input) === "/api/profile"
+    input === "/api/profile"
       ? response({
           profile: { first_name: "Ada", missionary: { location: "London" } },
         })
@@ -187,7 +187,7 @@ test("does not autosave on rights regain after eviction, but rearms after an exp
           post: { ...savedDraft, content: "Explicit edit", updated_at: "two" },
         })
       : response({
-          posts: String(input).includes("status=draft") ? [savedDraft] : [],
+          posts: input.includes("status=draft") ? [savedDraft] : [],
           requests: [],
         }),
   );
@@ -347,10 +347,14 @@ test("saves the retained revision when an old profile drain continues after remo
   const view = renderWithDrafts(editor);
   await waitFor(() => expect(profile.isLoading).toBe(false));
   let resolveFirst!: (value: Response) => void;
-  const patches: Record<string, unknown>[] = [];
+  const patches: { location: string }[] = [];
   fetchMock.mockImplementation(async (_input, init) => {
     if (init?.method === "PATCH") {
-      patches.push(JSON.parse(String(init.body)));
+      patches.push(
+        z
+          .looseObject({ location: z.string() })
+          .parse(JSON.parse(z.string().parse(init.body))),
+      );
 
       if (patches.length === 1) {
         return await new Promise<Response>((resolve) => {
@@ -376,15 +380,16 @@ test("saves the retained revision when an old profile drain continues after remo
     pending = profile.handleSave();
   });
   act(() => profile.updateProfile("location", "B"));
+  const queued: Promise<void>[] = [];
   act(() => {
-    void profile.handleSave();
+    queued.push(profile.handleSave());
   });
   view.rerender(<p>Away</p>);
   view.rerender(editor);
   act(() => profile.updateProfile("location", "C"));
   await act(async () => {
     resolveFirst(response({}));
-    await pending;
+    await Promise.all([pending, ...queued]);
   });
   expect(patches.map((patch) => patch.location)).toEqual(["A", "C"]);
   expect(profile.profile.location).toBe("C");
@@ -402,10 +407,14 @@ test("does not dispatch a queued publish after the composer is discarded", async
   };
 
   let resolveAutosave!: (value: Response) => void;
-  const patches: Record<string, unknown>[] = [];
+  const patches: { status: string }[] = [];
   fetchMock.mockImplementation(async (input, init) => {
     if (init?.method === "PATCH") {
-      patches.push(JSON.parse(String(init.body)));
+      patches.push(
+        z
+          .looseObject({ status: z.string() })
+          .parse(JSON.parse(z.string().parse(init.body))),
+      );
 
       return await new Promise<Response>((resolve) => {
         resolveAutosave = resolve;
@@ -413,7 +422,7 @@ test("does not dispatch a queued publish after the composer is discarded", async
     }
 
     return response({
-      posts: String(input).includes("status=draft") ? [draft] : [],
+      posts: input.includes("status=draft") ? [draft] : [],
       requests: [],
     });
   });

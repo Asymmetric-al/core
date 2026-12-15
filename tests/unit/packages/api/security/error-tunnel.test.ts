@@ -16,6 +16,7 @@ import {
   resetFrontConfigLogForTests,
   signFrontStamp,
 } from "../../../../../packages/auth/front";
+import { stubSupabasePublicEnv } from "../../../helpers/supabase-public-env";
 
 const KEY = "0123456789abcdef0123456789abcdef";
 const DSN = `https://${KEY}@o4500000000000000.ingest.us.sentry.io/4500000000000001`;
@@ -35,14 +36,6 @@ type NameState = "admitted" | "ready" | "gone" | "unavailable";
 const names = vi.hoisted(() => ({
   state: {} as Record<string, NameState>,
   asked: [] as { fn: string; host: string; path?: string | null }[],
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
@@ -102,6 +95,8 @@ let warn: ReturnType<typeof vi.spyOn>;
 let error: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   names.state = { "give.example.org": "admitted" };
   names.asked.length = 0;
   upstream.calls.length = 0;
@@ -121,6 +116,8 @@ beforeEach(() => {
   log = vi.spyOn(console, "log").mockReturnValue(undefined);
   warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
   error = vi.spyOn(console, "error").mockReturnValue(undefined);
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

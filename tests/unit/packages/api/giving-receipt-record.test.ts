@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   GIFT_RECEIPT_SNAPSHOT_VERSION,
@@ -238,7 +238,8 @@ describe("recordGiftReceipt", () => {
     expect(result.id).toBe("receipt-row-1");
     expect(result.status).toBe("paid");
     expect(mock.inserts).toHaveLength(1);
-    const inserted = mock.inserts[0]!;
+    const inserted = mock.inserts[0];
+    assert.isDefined(inserted);
     expect(inserted.table).toBe("gift_receipt_records");
     expect(inserted.values.tenant_id).toBe("tenant-1");
     expect(inserted.values.donation_id).toBe(baseInput.donationId);

@@ -6,30 +6,68 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 import { SaveViewDialog } from "../../../../../../../apps/admin/features/support-hub/components/views/SaveViewDialog";
 import { SavedViewItem } from "../../../../../../../apps/admin/features/support-hub/components/views/SavedViewItem";
 
-const mocks = vi.hoisted(() => ({ save: vi.fn().mockResolvedValue("view-1") }));
+import { supportQueries, supportWriteBody } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSaveSupportSavedView: () => ({
-      mutateAsync: mocks.save,
-      isPending: false,
-    }),
-  }),
-);
+import { DEFAULT_SUPPORT_INBOX_ROUTE_STATE } from "../../../../../../../apps/admin/features/support-hub/types/route-state";
+import type {
+  SupportSavedView,
+  SupportInboxRouteState,
+} from "../../../../../../../apps/admin/features/support-hub/types";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-saved-views",
-  () => ({
-    useSupportSavedViews: () => ({
-      access: { agentId: "agent-1", canManageAll: false },
-    }),
-  }),
-);
+const view: SupportSavedView = {
+  id: "view-1",
+  name: "Shared",
+  slug: "shared",
+  tenantId: "tenant-1",
+  ownerAgentId: null,
+  scope: "workspace",
+  filter: {
+    view: "all",
+    layout: "board",
+    status: "all",
+    q: "",
+    labelSlugs: [],
+    assignee: "",
+  },
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
+
+function renderDialog(routeState: SupportInboxRouteState) {
+  const { client, wrapper, fetchSupport } = supportQueries();
+  const access = { agentId: "agent-1", canManageAll: false };
+  client.setQueryData(keys.savedViews, { savedViews: [], access });
+  const save = vi.fn<(body: ReturnType<typeof supportWriteBody>) => void>();
+  fetchSupport.mockImplementation(async (path, init) => {
+    if (path !== "/api/admin/support/saved-views") {
+      throw new Error(`Unexpected saved views request: ${path}`);
+    }
+
+    if (init.method === "POST") {
+      const body = supportWriteBody(init);
+      save(body);
+
+      return Response.json({ savedView: { ...view, ...body } });
+    }
+
+    if (init.method !== undefined) {
+      throw new Error(`Unexpected method: ${init.method}`);
+    }
+
+    return Response.json({ savedViews: [], access });
+  });
+  render(
+    <SaveViewDialog open onOpenChange={() => {}} routeState={routeState} />,
+    { wrapper },
+  );
+
+  return { save, fetchSupport };
+}
 
 afterEach(() => {
   cleanup();
@@ -37,22 +75,7 @@ afterEach(() => {
 });
 
 test("restricts workspace scope and gives personal non-Latin views a slug and owner", async () => {
-  render(
-    <SaveViewDialog
-      open
-      onOpenChange={() => {}}
-      routeState={
-        {
-          view: "all",
-          layout: "board",
-          status: "all",
-          q: "",
-          labelSlugs: [],
-          assignee: "",
-        } as never
-      }
-    />,
-  );
+  const { save: saveView } = renderDialog(DEFAULT_SUPPORT_INBOX_ROUTE_STATE);
   const workspace = screen.getByRole("radio", { name: "Whole workspace" });
   expect(
     workspace.getAttribute("aria-disabled") === "true" ||
@@ -65,59 +88,56 @@ test("restricts workspace scope and gives personal non-Latin views a slug and ow
   ).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ไทย" } });
   fireEvent.click(screen.getByRole("button", { name: "Save view" }));
-  await waitFor(() =>
-    expect(mocks.save).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ownerAgentId: "agent-1",
-        slug: expect.stringMatching(/^view-/),
-      }),
-    ),
-  );
+  await waitFor(() => expect(saveView).toHaveBeenCalledOnce());
+  const saved = saveView.mock.lastCall;
+
+  assert.isDefined(saved);
+  expect(saved[0]).toMatchObject({ ownerAgentId: "agent-1" });
+  expect(saved[0].slug).toMatch(/^view-/);
 });
 
 test("omits unavailable saved-view actions", () => {
-  render(
-    <SavedViewItem
-      view={{ id: "view-1", name: "Shared" } as never}
-      isActive={false}
-      onSelect={() => {}}
-    />,
-  );
+  render(<SavedViewItem view={view} isActive={false} onSelect={() => {}} />);
   expect(
     screen.queryByRole("button", { name: /Saved view actions/ }),
   ).toBeNull();
 });
 
-const ROUTE_STATE = {
+const ROUTE_STATE: SupportInboxRouteState = {
+  ...DEFAULT_SUPPORT_INBOX_ROUTE_STATE,
   view: "mine",
-  layout: "board",
   status: "open",
-  q: "",
-  labelSlugs: [],
-  assignee: "",
-} as never;
+};
 
 test("submits the save view form once from the name field", async () => {
-  render(
-    <SaveViewDialog open onOpenChange={() => {}} routeState={ROUTE_STATE} />,
-  );
-  const name = screen.getByLabelText("Name") as HTMLInputElement;
+  const { save: saveView, fetchSupport } = renderDialog(ROUTE_STATE);
+  const name = screen.getByLabelText<HTMLInputElement>("Name");
   const save = screen.getByRole("button", { name: "Save view" });
   expect(name.form).not.toBeNull();
   expect(save.closest("form")).toBe(name.form);
   expect(save.getAttribute("type")).toBe("submit");
   fireEvent.change(name, { target: { value: "Mine open" } });
-  fireEvent.submit(name.form!);
-  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
-  expect(mocks.save).toHaveBeenCalledWith(
+  assert.isNotNull(name.form);
+  fireEvent.submit(name.form);
+  await waitFor(() => expect(fetchSupport).toHaveBeenCalledTimes(2));
+  expect(fetchSupport).toHaveBeenNthCalledWith(
+    1,
+    "/api/admin/support/saved-views",
+    expect.objectContaining({ method: "POST" }),
+  );
+  expect(fetchSupport).toHaveBeenNthCalledWith(
+    2,
+    "/api/admin/support/saved-views",
+    expect.anything(),
+  );
+  expect(fetchSupport.mock.lastCall?.[1].method).toBeUndefined();
+  expect(saveView).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ name: "Mine open", scope: "personal" }),
   );
 });
 
 test("keeps Save available and ties the missing name error to the field", () => {
-  render(
-    <SaveViewDialog open onOpenChange={() => {}} routeState={ROUTE_STATE} />,
-  );
+  const { save: saveView, fetchSupport } = renderDialog(ROUTE_STATE);
   const name = screen.getByLabelText("Name");
   const save = screen.getByRole("button", { name: "Save view" });
   expect(save.hasAttribute("disabled")).toBe(false);
@@ -125,11 +145,13 @@ test("keeps Save available and ties the missing name error to the field", () => 
   expect(name.getAttribute("aria-invalid")).not.toBe("true");
   save.focus();
   fireEvent.click(save);
-  expect(mocks.save).not.toHaveBeenCalled();
+  expect(saveView).not.toHaveBeenCalled();
+  expect(fetchSupport).not.toHaveBeenCalled();
   expect(name.getAttribute("aria-invalid")).toBe("true");
   const errorId = name.getAttribute("aria-describedby");
   expect(errorId).toBeTruthy();
-  expect(document.getElementById(errorId!)?.textContent).toBe(
+  assert.isNotNull(errorId);
+  expect(document.querySelector(`[id="${errorId}"]`)?.textContent).toBe(
     "Enter a view name.",
   );
   expect(document.activeElement).toBe(name);
@@ -139,9 +161,7 @@ test("keeps Save available and ties the missing name error to the field", () => 
 });
 
 test("names the scope choice once, from its visible title", () => {
-  render(
-    <SaveViewDialog open onOpenChange={() => {}} routeState={ROUTE_STATE} />,
-  );
+  renderDialog(ROUTE_STATE);
   const title = screen.getByText("Scope");
   // Not a legend that would name a wrapping group as well.
   expect(title.tagName).not.toBe("LEGEND");

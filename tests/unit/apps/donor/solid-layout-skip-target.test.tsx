@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { siteConfig } from "@asym/config/site-client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test, vi } from "vitest";
+import { assert, expect, test, vi } from "vitest";
 
 import PublicLayout from "../../../../apps/donor/app/(public)/layout";
 
@@ -60,7 +60,8 @@ test.each([
 
     const mains = container.querySelectorAll("main");
     expect(mains).toHaveLength(1);
-    const main = mains[0]!;
+    const main = mains[0];
+    assert.isDefined(main);
     expect(main.id).toBe("main-content");
     expect(main.getAttribute("tabindex")).toBe("-1");
     expect(main.querySelector('[data-testid="route-child"]')).not.toBeNull();

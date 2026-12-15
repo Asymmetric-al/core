@@ -11,9 +11,19 @@ import {
 } from "@testing-library/react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { runDetached } from "../../../../apps/admin/lib/detached";
 import SitesPage from "../../../../apps/admin/app/(app)/settings/sites/page-client";
 import {
   QueryClient,
@@ -24,6 +34,8 @@ import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-s
 import { buildNativeDocumentStateItems } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/editor-state";
 import { useDocumentReleaseHead } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head";
 import { MediaContainButton } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-library-controls";
+
+import type { JsonObject } from "../../../../apps/admin/lib/value-guards";
 
 type MockDocumentInfo = {
   id: string;
@@ -70,23 +82,67 @@ vi.mock(
   }),
 );
 
-const mocks = vi.hoisted(() => ({
-  capabilities: ["sites.manage", "safety.restrict_publication"] as string[],
-  ownApiFetch: vi.fn(),
-  toastSuccess: vi.fn(),
-}));
-
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({ role: "admin", capabilities: mocks.capabilities }),
-}));
-
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: mocks.ownApiFetch,
-}));
-
 vi.mock("sonner", () => ({
-  toast: { success: mocks.toastSuccess, error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn() },
 }));
+
+function SiteSettings({
+  canRestrictPublication = true,
+}: {
+  canRestrictPublication?: boolean;
+}) {
+  return (
+    <MCProvider
+      initialState={{
+        user: null,
+        tenant: null,
+        role: "admin",
+        capabilities: canRestrictPublication
+          ? ["sites.manage", "safety.restrict_publication"]
+          : ["sites.manage"],
+      }}
+    >
+      <SitesPage />
+    </MCProvider>
+  );
+}
+
+function jsonResponse(body: JsonObject, status: number) {
+  return Response.json(body, {
+    status,
+    headers: { "Content-Type": "text/plain;charset=UTF-8" },
+  });
+}
+
+function releaseControls(
+  releaseHead: ReturnType<typeof useDocumentReleaseHead>,
+) {
+  if (!releaseHead.data?.canPublish) {
+    return null;
+  }
+
+  if (releaseHead.documentId === null || releaseHead.siteId === null) {
+    throw new Error("Publishable document requires document and site IDs");
+  }
+
+  return (
+    <DocumentPublishControls
+      headAvailable={releaseHead.status === "ready"}
+      apiRoute={releaseHead.apiRoute}
+      docKind="page"
+      docId={releaseHead.documentId}
+      siteId={releaseHead.siteId}
+      locale={releaseHead.locale}
+      latestVersionId={releaseHead.data.latestVersionId}
+      navigationUpdatedAt={null}
+      modified={false}
+      headState={releaseHead.data}
+      onChanged={() => {
+        runDetached(releaseHead.refetch());
+      }}
+    />
+  );
+}
 
 const DOC_ID = "11111111-1111-4111-8111-111111111111";
 const SITE_ID = "22222222-2222-4222-8222-222222222222";
@@ -98,8 +154,16 @@ const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.capabilities = ["sites.manage", "safety.restrict_publication"];
-  vi.stubGlobal("fetch", fetchMock);
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
+    if (url === "/api/auth/session") {
+      return Promise.resolve(
+        Response.json({ user: { id: "staff-1", email: null } }),
+      );
+    }
+
+    return fetchMock(url, init);
+  });
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -137,6 +201,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         navigationUpdatedAt={null}
         modified={false}
         headState={{
+          siteHost: null,
           canPublish: false,
           orgDefaultReach: "listed",
           latestVersionId: VER_ID,
@@ -161,6 +226,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         navigationUpdatedAt={null}
         modified={false}
         headState={{
+          siteHost: null,
           canPublish: true,
           orgDefaultReach: "listed",
           latestVersionId: VER_ID,
@@ -172,6 +238,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             headRevision: 1,
             reach: "listed",
             sourceVersionId: VER_ID,
+            sourceUpdatedAt: null,
+            withdrawalCause: null,
             publishedAt: "2026-12-01T07:00:00.000Z",
             updatedAt: "2026-12-01T07:00:00.000Z",
           },
@@ -194,14 +262,14 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     });
 
     fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
+      jsonResponse(
+        {
           intentId: "88888888-8888-4888-8888-888888888888",
           pageReleaseId: "99999999-9999-4999-8999-999999999999",
           reach: "listed",
           path: "/about",
-        }),
-        { status: 200 },
+        },
+        200,
       ),
     );
     fireEvent.click(
@@ -231,9 +299,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.change(within(withdrawDialog).getByLabelText("Reason"), {
       target: { value: "Campaign ended" },
     });
-    fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ status: "withdrawn" }), { status: 200 }),
-    );
+    fetchMock.mockResolvedValueOnce(jsonResponse({ status: "withdrawn" }, 200));
     fireEvent.click(
       within(withdrawDialog).getByRole("button", { name: "Withdraw now" }),
     );
@@ -260,6 +326,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     const RELEASE_N1 = "78888888-8888-4888-8888-888888888888";
 
     const headAt = (releaseId: string, headRevision: number) => ({
+      siteHost: null,
       canPublish: true,
       orgDefaultReach: "listed" as const,
       latestVersionId: VER_ID,
@@ -271,6 +338,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         headRevision,
         reach: "listed" as const,
         sourceVersionId: VER_ID,
+        sourceUpdatedAt: null,
+        withdrawalCause: null,
         publishedAt: "2026-12-01T07:00:00.000Z",
         updatedAt: "2026-12-01T07:00:00.000Z",
       },
@@ -315,16 +384,16 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     const refusal =
       "This document was published again since you looked. Review the newer version before withdrawing it.";
 
-    fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: refusal }), { status: 409 }),
-    );
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: refusal }, 409));
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Withdraw now" }),
     );
     await expect(within(dialog).findByText(refusal)).resolves.toBeTruthy();
     expect(fetchMock).toHaveBeenCalledOnce();
-    const [, init] = fetchMock.mock.calls[0]!;
-    expect(JSON.parse(String(init?.body))).toMatchObject({
+    const firstCall = fetchMock.mock.calls[0];
+    assert.isDefined(firstCall);
+    const [, init] = firstCall;
+    expect(JSON.parse(z.string().parse(init?.body))).toMatchObject({
       expectedReleaseId: RELEASE_N,
     });
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
@@ -346,6 +415,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         navigationUpdatedAt={null}
         modified={false}
         headState={{
+          siteHost: null,
           canPublish: true,
           orgDefaultReach: "listed",
           latestVersionId: VER_ID,
@@ -364,7 +434,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       .filter(Boolean);
 
     const help = describedBy
-      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
       .join(" ");
 
     expect(help).toMatch(/name check/i);
@@ -401,6 +471,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         navigationUpdatedAt="2026-12-01T06:00:00.000Z"
         modified={false}
         headState={{
+          siteHost: null,
           canPublish: true,
           orgDefaultReach: null,
           latestVersionId: null,
@@ -421,14 +492,14 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(within(dialog).queryByText(/Visibility reach/i)).toBeNull();
 
     fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
+      jsonResponse(
+        {
           intentId: "88888888-8888-4888-8888-888888888888",
           navigationReleaseId: "99999999-9999-4999-8999-999999999999",
           reach: "listed",
           path: null,
-        }),
-        { status: 200 },
+        },
+        200,
       ),
     );
     fireEvent.click(
@@ -470,26 +541,26 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Contain now" }),
     );
-    expect(mocks.ownApiFetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
 
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "Safety containment" },
     });
-    mocks.ownApiFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
           assetId: ASSET_ID,
           status: "contained",
           containedAt: "2026-12-01T08:00:00.000Z",
-        }),
-        { status: 200 },
+        },
+        200,
       ),
     );
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Contain now" }),
     );
     await waitFor(() => expect(onContained).toHaveBeenCalledOnce());
-    expect(mocks.ownApiFetch).toHaveBeenCalledWith(
+    expect(fetchMock).toHaveBeenCalledWith(
       "/api/cms/media/contain",
       expect.objectContaining({
         method: "POST",
@@ -506,61 +577,59 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       defaultOptions: { queries: { retry: false } },
     });
 
-    mocks.ownApiFetch.mockImplementation(
-      async (url: string, init?: RequestInit) => {
-        if (url === "/api/admin/sites") {
-          return new Response(
-            JSON.stringify({
-              sites: [
-                {
-                  id: SITE_ID,
-                  name: "GiveHope",
-                  is_default: true,
-                  status: "active",
-                  primary_domain: "givehope.localhost",
-                  footer_credit: false,
-                },
-              ],
-              brand: { display_name: "GiveHope" },
-            }),
-            { status: 200 },
-          );
-        }
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === "/api/admin/sites") {
+        return jsonResponse(
+          {
+            sites: [
+              {
+                id: SITE_ID,
+                name: "GiveHope",
+                is_default: true,
+                status: "active",
+                primary_domain: "givehope.localhost",
+                footer_credit: false,
+              },
+            ],
+            brand: { display_name: "GiveHope" },
+          },
+          200,
+        );
+      }
 
-        if (
-          url === "/api/admin/publication-reach-default" &&
-          (!init?.method || init.method === "GET")
-        ) {
-          return new Response(
-            JSON.stringify({
-              defaultReach: "link_only",
-              reason: "Initial default",
-              setAt: "2026-12-01T07:00:00.000Z",
-            }),
-            { status: 200 },
-          );
-        }
+      if (
+        url === "/api/admin/publication-reach-default" &&
+        (!init?.method || init.method === "GET")
+      ) {
+        return jsonResponse(
+          {
+            defaultReach: "link_only",
+            reason: "Initial default",
+            setAt: "2026-12-01T07:00:00.000Z",
+          },
+          200,
+        );
+      }
 
-        if (
-          url === "/api/admin/publication-reach-default" &&
-          init?.method === "PUT"
-        ) {
-          return new Response(
-            JSON.stringify({
-              defaultReach: "listed",
-              setAt: "2026-12-01T08:30:00.000Z",
-            }),
-            { status: 200 },
-          );
-        }
+      if (
+        url === "/api/admin/publication-reach-default" &&
+        init?.method === "PUT"
+      ) {
+        return jsonResponse(
+          {
+            defaultReach: "listed",
+            setAt: "2026-12-01T08:30:00.000Z",
+          },
+          200,
+        );
+      }
 
-        return new Response("{}", { status: 404 });
-      },
-    );
+      return jsonResponse({}, 404);
+    });
 
     render(
       <QueryClientProvider client={queryClient}>
-        <SitesPage />
+        <SiteSettings />
       </QueryClientProvider>,
     );
 
@@ -588,7 +657,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       within(reachSection).getByRole("button", { name: "Set default reach" }),
     );
     await waitFor(() =>
-      expect(mocks.ownApiFetch).toHaveBeenCalledWith(
+      expect(fetchMock).toHaveBeenCalledWith(
         "/api/admin/publication-reach-default",
         expect.objectContaining({
           method: "PUT",
@@ -602,16 +671,14 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
   });
 
   it("SitesPage hides Default publication reach and makes no default-reach GET without safety.restrict_publication", async () => {
-    mocks.capabilities = ["sites.manage"];
-
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
 
-    mocks.ownApiFetch.mockImplementation(async (url: string) => {
+    fetchMock.mockImplementation(async (url) => {
       if (url === "/api/admin/sites") {
-        return new Response(
-          JSON.stringify({
+        return jsonResponse(
+          {
             sites: [
               {
                 id: SITE_ID,
@@ -623,17 +690,17 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
               },
             ],
             brand: { display_name: "GiveHope" },
-          }),
-          { status: 200 },
+          },
+          200,
         );
       }
 
-      return new Response("{}", { status: 404 });
+      return jsonResponse({}, 404);
     });
 
     render(
       <QueryClientProvider client={queryClient}>
-        <SitesPage />
+        <SiteSettings canRestrictPublication={false} />
       </QueryClientProvider>,
     );
 
@@ -641,7 +708,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(
       screen.queryByRole("region", { name: "Default publication reach" }),
     ).toBeNull();
-    expect(mocks.ownApiFetch).not.toHaveBeenCalledWith(
+    expect(fetchMock).not.toHaveBeenCalledWith(
       "/api/admin/publication-reach-default",
       expect.anything(),
     );
@@ -653,10 +720,10 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     });
 
     let reachCalls = 0;
-    mocks.ownApiFetch.mockImplementation(async (url: string) => {
+    fetchMock.mockImplementation(async (url) => {
       if (url === "/api/admin/sites") {
-        return new Response(
-          JSON.stringify({
+        return jsonResponse(
+          {
             sites: [
               {
                 id: SITE_ID,
@@ -668,8 +735,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
               },
             ],
             brand: { display_name: "GiveHope" },
-          }),
-          { status: 200 },
+          },
+          200,
         );
       }
 
@@ -677,27 +744,25 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         reachCalls += 1;
 
         if (reachCalls === 1) {
-          return new Response(JSON.stringify({ error: "Database timeout" }), {
-            status: 503,
-          });
+          return jsonResponse({ error: "Database timeout" }, 503);
         }
 
-        return new Response(
-          JSON.stringify({
+        return jsonResponse(
+          {
             defaultReach: "listed",
             reason: "Loaded on retry",
             setAt: "2026-12-01T08:00:00.000Z",
-          }),
-          { status: 200 },
+          },
+          200,
         );
       }
 
-      return new Response("{}", { status: 404 });
+      return jsonResponse({}, 404);
     });
 
     render(
       <QueryClientProvider client={queryClient}>
-        <SitesPage />
+        <SiteSettings />
       </QueryClientProvider>,
     );
 
@@ -712,15 +777,13 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(within(reachSection).getByRole("alert")).toBeTruthy();
     expect(within(reachSection).queryByText("Not set")).toBeNull();
     expect(
-      (within(reachSection).getByLabelText("Reason") as HTMLTextAreaElement)
+      within(reachSection).getByLabelText<HTMLTextAreaElement>("Reason")
         .disabled,
     ).toBe(true);
     expect(
-      (
-        within(reachSection).getByRole("button", {
-          name: "Set default reach",
-        }) as HTMLButtonElement
-      ).disabled,
+      within(reachSection).getByRole<HTMLButtonElement>("button", {
+        name: "Set default reach",
+      }).disabled,
     ).toBe(true);
 
     for (const radio of within(reachSection).getAllByRole("radio")) {
@@ -730,7 +793,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(retryButton);
     await within(reachSection).findByText("Listed");
     expect(
-      (within(reachSection).getByLabelText("Reason") as HTMLTextAreaElement)
+      within(reachSection).getByLabelText<HTMLTextAreaElement>("Reason")
         .disabled,
     ).toBe(false);
   });
@@ -757,15 +820,13 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     };
 
     function Harness({ tick }: { tick: number }) {
-      const releaseHead = useDocumentReleaseHead({
-        slug: "pages",
-      } as never) as ReturnType<typeof useDocumentReleaseHead> & {
-        status?: string;
-      };
+      const releaseHead = useDocumentReleaseHead(
+        WEB_STUDIO_COLLECTION_CONFIGS.pages,
+      );
 
       return (
         <div data-tick={tick}>
-          <span data-testid="head-status">{releaseHead.status ?? "none"}</span>
+          <span data-testid="head-status">{releaseHead.status}</span>
           <span data-testid="head-path">
             {releaseHead.data?.head?.path ?? "no-link"}
           </span>
@@ -773,29 +834,13 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             <button
               type="button"
               onClick={() => {
-                void releaseHead.refetch();
+                runDetached(releaseHead.refetch());
               }}
             >
               Retry publication state
             </button>
           ) : null}
-          {releaseHead.data?.canPublish ? (
-            <DocumentPublishControls
-              headAvailable={releaseHead.status === "ready"}
-              apiRoute={releaseHead.apiRoute}
-              docKind="page"
-              docId={releaseHead.documentId!}
-              siteId={releaseHead.siteId!}
-              locale={releaseHead.locale}
-              latestVersionId={releaseHead.data.latestVersionId}
-              navigationUpdatedAt={null}
-              modified={false}
-              headState={releaseHead.data}
-              onChanged={() => {
-                void releaseHead.refetch();
-              }}
-            />
-          ) : null}
+          {releaseControls(releaseHead)}
         </div>
       );
     }
@@ -803,15 +848,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     let resolveRefetch!: (res: Response) => void;
     let callCount = 0;
 
-    const firstErrorResponse = new Response(
-      JSON.stringify({ error: "Unavailable" }),
-      { status: 503 },
-    );
+    const firstErrorResponse = jsonResponse({ error: "Unavailable" }, 503);
 
-    const refetchErrorResponse = new Response(
-      JSON.stringify({ error: "Network blip" }),
-      { status: 503 },
-    );
+    const refetchErrorResponse = jsonResponse({ error: "Network blip" }, 503);
 
     fetchMock.mockImplementation(() => {
       callCount += 1;
@@ -822,8 +861,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
       if (callCount === 2) {
         return Promise.resolve(
-          new Response(
-            JSON.stringify({
+          jsonResponse(
+            {
               canPublish: true,
               orgDefaultReach: "listed",
               latestVersionId: VER_ID,
@@ -841,8 +880,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
                 updatedAt: "2026-12-01T07:00:00.000Z",
               },
               siteNavigations: [],
-            }),
-            { status: 200 },
+            },
+            200,
           ),
         );
       }
@@ -930,11 +969,11 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     });
 
     let resolveReach!: (response: Response) => void;
-    mocks.ownApiFetch.mockImplementation((url: string) => {
+    fetchMock.mockImplementation((url) => {
       if (url === "/api/admin/sites") {
         return Promise.resolve(
-          new Response(
-            JSON.stringify({
+          jsonResponse(
+            {
               sites: [
                 {
                   id: SITE_ID,
@@ -946,8 +985,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
                 },
               ],
               brand: { display_name: "GiveHope" },
-            }),
-            { status: 200 },
+            },
+            200,
           ),
         );
       }
@@ -958,12 +997,12 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         });
       }
 
-      return Promise.resolve(new Response("{}", { status: 404 }));
+      return Promise.resolve(jsonResponse({}, 404));
     });
 
     const first = render(
       <QueryClientProvider client={queryClient}>
-        <SitesPage />
+        <SiteSettings />
       </QueryClientProvider>,
     );
 
@@ -978,13 +1017,13 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(within(reachSection).queryByText("Not set")).toBeNull();
 
     resolveReach(
-      new Response(
-        JSON.stringify({
+      jsonResponse(
+        {
           defaultReach: "link_only",
           reason: "Safety default",
           setAt: "2026-12-01T08:00:00.000Z",
-        }),
-        { status: 200 },
+        },
+        200,
       ),
     );
 
@@ -992,7 +1031,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(within(reachSection).queryByRole("status")).toBeNull();
     expect(within(reachSection).getAllByRole("radio")).toHaveLength(2);
     expect(
-      (within(reachSection).getByLabelText("Reason") as HTMLTextAreaElement)
+      within(reachSection).getByLabelText<HTMLTextAreaElement>("Reason")
         .disabled,
     ).toBe(false);
     first.unmount();
@@ -1001,11 +1040,11 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       defaultOptions: { queries: { retry: false } },
     });
 
-    mocks.ownApiFetch.mockImplementation((url: string) => {
+    fetchMock.mockImplementation((url) => {
       if (url === "/api/admin/sites") {
         return Promise.resolve(
-          new Response(
-            JSON.stringify({
+          jsonResponse(
+            {
               sites: [
                 {
                   id: SITE_ID,
@@ -1017,26 +1056,22 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
                 },
               ],
               brand: { display_name: "GiveHope" },
-            }),
-            { status: 200 },
+            },
+            200,
           ),
         );
       }
 
       if (url === "/api/admin/publication-reach-default") {
-        return Promise.resolve(
-          new Response(JSON.stringify({ error: "Unavailable" }), {
-            status: 503,
-          }),
-        );
+        return Promise.resolve(jsonResponse({ error: "Unavailable" }, 503));
       }
 
-      return Promise.resolve(new Response("{}", { status: 404 }));
+      return Promise.resolve(jsonResponse({}, 404));
     });
 
     render(
       <QueryClientProvider client={failClient}>
-        <SitesPage />
+        <SiteSettings />
       </QueryClientProvider>,
     );
 
@@ -1071,9 +1106,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     };
 
     function N9Harness({ tick }: { tick: number }) {
-      const releaseHead = useDocumentReleaseHead({
-        slug: "pages",
-      } as never);
+      const releaseHead = useDocumentReleaseHead(
+        WEB_STUDIO_COLLECTION_CONFIGS.pages,
+      );
 
       const stateItems = buildNativeDocumentStateItems({
         backgroundProcessing: false,
@@ -1114,36 +1149,20 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             <button
               type="button"
               onClick={() => {
-                void releaseHead.refetch();
+                runDetached(releaseHead.refetch());
               }}
             >
               Retry
             </button>
           ) : null}
-          {releaseHead.data?.canPublish ? (
-            <DocumentPublishControls
-              headAvailable={releaseHead.status === "ready"}
-              apiRoute={releaseHead.apiRoute}
-              docKind="page"
-              docId={releaseHead.documentId!}
-              siteId={releaseHead.siteId!}
-              locale={releaseHead.locale}
-              latestVersionId={releaseHead.data.latestVersionId}
-              navigationUpdatedAt={null}
-              modified={false}
-              headState={releaseHead.data}
-              onChanged={() => {
-                void releaseHead.refetch();
-              }}
-            />
-          ) : null}
+          {releaseControls(releaseHead)}
         </div>
       );
     }
 
     const liveHeadPayload = (path: string) =>
-      new Response(
-        JSON.stringify({
+      jsonResponse(
+        {
           canPublish: true,
           orgDefaultReach: "listed",
           latestVersionId: VER_ID,
@@ -1161,8 +1180,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             updatedAt: "2026-12-01T07:00:00.000Z",
           },
           siteNavigations: [],
-        }),
-        { status: 200 },
+        },
+        200,
       );
 
     let callCount = 0;
@@ -1174,11 +1193,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       }
 
       if (callCount === 2) {
-        return Promise.resolve(
-          new Response(JSON.stringify({ error: "Unavailable" }), {
-            status: 503,
-          }),
-        );
+        return Promise.resolve(jsonResponse({ error: "Unavailable" }, 503));
       }
 
       return Promise.resolve(liveHeadPayload("/live-page-reconfirmed"));
@@ -1227,11 +1242,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     const openDialog = screen.getByRole("dialog", { name: /Publish page/i });
     expect(openDialog).toBeTruthy();
     expect(
-      (
-        within(openDialog).getByRole("button", {
-          name: "Publish now",
-        }) as HTMLButtonElement
-      ).disabled,
+      within(openDialog).getByRole<HTMLButtonElement>("button", {
+        name: "Publish now",
+      }).disabled,
     ).toBe(false);
 
     fireEvent.click(within(openDialog).getByRole("button", { name: "Cancel" }));
@@ -1275,9 +1288,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     };
 
     function UnconfirmedHarness({ tick }: { tick: number }) {
-      const releaseHead = useDocumentReleaseHead({
-        slug: "pages",
-      } as never);
+      const releaseHead = useDocumentReleaseHead(
+        WEB_STUDIO_COLLECTION_CONFIGS.pages,
+      );
 
       const publication = buildNativeDocumentStateItems({
         backgroundProcessing: false,
@@ -1312,36 +1325,20 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             <button
               type="button"
               onClick={() => {
-                void releaseHead.refetch();
+                runDetached(releaseHead.refetch());
               }}
             >
               Retry
             </button>
           ) : null}
-          {releaseHead.data?.canPublish ? (
-            <DocumentPublishControls
-              apiRoute={releaseHead.apiRoute}
-              docKind="page"
-              docId={releaseHead.documentId!}
-              siteId={releaseHead.siteId!}
-              locale={releaseHead.locale}
-              latestVersionId={releaseHead.data.latestVersionId}
-              navigationUpdatedAt={null}
-              modified={false}
-              headState={releaseHead.data}
-              headAvailable={releaseHead.status === "ready"}
-              onChanged={() => {
-                void releaseHead.refetch();
-              }}
-            />
-          ) : null}
+          {releaseControls(releaseHead)}
         </div>
       );
     }
 
     const liveHead = () =>
-      new Response(
-        JSON.stringify({
+      jsonResponse(
+        {
           canPublish: true,
           orgDefaultReach: "listed",
           latestVersionId: VER_ID,
@@ -1359,8 +1356,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             updatedAt: "2026-12-01T07:00:00.000Z",
           },
           siteNavigations: [],
-        }),
-        { status: 200 },
+        },
+        200,
       );
 
     let calls = 0;
@@ -1368,11 +1365,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       calls += 1;
 
       if (calls === 2) {
-        return Promise.resolve(
-          new Response(JSON.stringify({ error: "Unavailable" }), {
-            status: 503,
-          }),
-        );
+        return Promise.resolve(jsonResponse({ error: "Unavailable" }, 503));
       }
 
       return Promise.resolve(liveHead());
@@ -1422,6 +1415,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     const onChanged = vi.fn<() => void>();
 
     const liveHead = {
+      siteHost: null,
       canPublish: true,
       orgDefaultReach: "listed" as const,
       latestVersionId: VER_ID,
@@ -1490,14 +1484,14 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(editorSubmit).not.toHaveBeenCalled();
 
     fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
+      jsonResponse(
+        {
           intentId: "88888888-8888-4888-8888-888888888888",
           pageReleaseId: "99999999-9999-4999-8999-999999999999",
           reach: "listed",
           path: "/about",
-        }),
-        { status: 200 },
+        },
+        200,
       ),
     );
     fireEvent.click(
@@ -1513,17 +1507,19 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     });
 
     fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
+      jsonResponse(
+        {
           intentId: "88888888-8888-4888-8888-888888888888",
           pageReleaseId: "99999999-9999-4999-8999-999999999999",
           reach: "listed",
           path: "/about",
-        }),
-        { status: 200 },
+        },
+        200,
       ),
     );
-    fireEvent.submit(publishDialogAgain.querySelector("form")!);
+    const publishDialogAgainForm = publishDialogAgain.querySelector("form");
+    assert.isNotNull(publishDialogAgainForm);
+    fireEvent.submit(publishDialogAgainForm);
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
     expect(editorSubmit).not.toHaveBeenCalled();
 
@@ -1535,7 +1531,11 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       name: /Publish page/i,
     });
 
-    fireEvent.submit(modifiedPublishDialog.querySelector("form")!);
+    const modifiedPublishDialogForm =
+      modifiedPublishDialog.querySelector("form");
+
+    assert.isNotNull(modifiedPublishDialogForm);
+    fireEvent.submit(modifiedPublishDialogForm);
     expect(editorSubmit).not.toHaveBeenCalled();
     fireEvent.click(
       within(modifiedPublishDialog).getByRole("button", { name: "Cancel" }),
@@ -1562,9 +1562,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.change(within(withdrawDialog).getByLabelText("Reason"), {
       target: { value: "Seasonal campaign ended" },
     });
-    fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ status: "withdrawn" }), { status: 200 }),
-    );
+    fetchMock.mockResolvedValueOnce(jsonResponse({ status: "withdrawn" }, 200));
     fireEvent.click(
       within(withdrawDialog).getByRole("button", { name: "Withdraw now" }),
     );
@@ -1580,10 +1578,10 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.change(within(withdrawDialogAgain).getByLabelText("Reason"), {
       target: { value: "Submitted by Enter" },
     });
-    fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ status: "withdrawn" }), { status: 200 }),
-    );
-    fireEvent.submit(withdrawDialogAgain.querySelector("form")!);
+    fetchMock.mockResolvedValueOnce(jsonResponse({ status: "withdrawn" }, 200));
+    const withdrawDialogAgainForm = withdrawDialogAgain.querySelector("form");
+    assert.isNotNull(withdrawDialogAgainForm);
+    fireEvent.submit(withdrawDialogAgainForm);
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(4));
     expect(editorSubmit).not.toHaveBeenCalled();
   });

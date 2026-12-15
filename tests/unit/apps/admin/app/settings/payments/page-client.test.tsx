@@ -7,7 +7,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import PaymentAccountsPage from "../../../../../../../apps/admin/app/(app)/settings/payments/page-client";
 import { forgetUnconfirmedWrites } from "../../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
@@ -74,21 +82,21 @@ describe("Mission Control payment accounts screen", () => {
   it("loads legal entities, validates reason, starts onboarding, and redirects via loadDocument", async () => {
     mocks.ownApiFetch
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
+        Response.json(
+          {
             tenantId: "00000000-0000-0000-0000-000000000001",
             livemode: false,
             liveModeRefused: false,
             requestId: "req-accounts",
             configured: true,
             legalEntities: [entityA],
-          }),
+          },
           { status: 200, headers: { "content-type": "application/json" } },
         ),
       )
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
+        Response.json(
+          {
             intent: {
               intent_id: "00000000-0000-0000-0000-000000000099",
               tenant_id: "00000000-0000-0000-0000-000000000001",
@@ -106,7 +114,7 @@ describe("Mission Control payment accounts screen", () => {
             onboardingUrl: "https://connect.stripe.com/setup/test-link",
             expiresAt: "2030-01-01T00:00:00.000Z",
             requestId: "req-onboarding",
-          }),
+          },
           { status: 201, headers: { "content-type": "application/json" } },
         ),
       );
@@ -153,23 +161,23 @@ describe("Mission Control payment accounts screen", () => {
 
   it("reads an onboarding answer for another legal entity as an answer it cannot read: it opens no link, says onboarding may have started, and reads again", async () => {
     const accounts = () =>
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           tenantId: "00000000-0000-0000-0000-000000000001",
           livemode: false,
           liveModeRefused: false,
           requestId: "req-accounts",
           configured: true,
           legalEntities: [entityA],
-        }),
+        },
         { status: 200, headers: { "content-type": "application/json" } },
       );
 
     mocks.ownApiFetch
       .mockResolvedValueOnce(accounts())
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
+        Response.json(
+          {
             intent: {
               intent_id: "00000000-0000-0000-0000-000000000099",
               tenant_id: "00000000-0000-0000-0000-000000000001",
@@ -187,7 +195,7 @@ describe("Mission Control payment accounts screen", () => {
             onboardingUrl: "https://connect.stripe.com/setup/other-link",
             expiresAt: "2030-01-01T00:00:00.000Z",
             requestId: "req-onboarding",
-          }),
+          },
           { status: 201, headers: { "content-type": "application/json" } },
         ),
       )
@@ -215,8 +223,8 @@ describe("Mission Control payment accounts screen", () => {
   it("displays onboarding return notice and active binding summary without an onboarding button", async () => {
     window.history.replaceState({}, "", "/settings/payments?onboarding=return");
     mocks.ownApiFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           tenantId: "00000000-0000-0000-0000-000000000001",
           livemode: false,
           liveModeRefused: false,
@@ -239,7 +247,7 @@ describe("Mission Control payment accounts screen", () => {
               },
             },
           ],
-        }),
+        },
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     );
@@ -254,15 +262,15 @@ describe("Mission Control payment accounts screen", () => {
 
   it("shows unconfigured warning when STRIPE_SECRET_KEY is not set", async () => {
     mocks.ownApiFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           tenantId: "00000000-0000-0000-0000-000000000001",
           livemode: false,
           liveModeRefused: false,
           requestId: "req-accounts",
           configured: false,
           legalEntities: [entityA],
-        }),
+        },
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     );
@@ -277,15 +285,15 @@ describe("Mission Control payment accounts screen", () => {
 
   it("AL-2681 WP8c pull request 1, issue 2857 item 22 part 5: tells the ministry that its connected account's Radar governs direct charges", async () => {
     mocks.ownApiFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           tenantId: "00000000-0000-0000-0000-000000000001",
           livemode: false,
           liveModeRefused: false,
           requestId: "req-accounts",
           configured: true,
           legalEntities: [entityA],
-        }),
+        },
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     );
@@ -300,21 +308,21 @@ describe("Mission Control payment accounts screen", () => {
   it("validates and saves a legal entity tax identifier via PATCH /api/admin/payment-accounts/tax-id", async () => {
     mocks.ownApiFetch
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
+        Response.json(
+          {
             tenantId: "00000000-0000-0000-0000-000000000001",
             livemode: false,
             liveModeRefused: false,
             requestId: "req-accounts",
             configured: false,
             legalEntities: [{ ...entityA, tax_id: "11-1111111" }],
-          }),
+          },
           { status: 200, headers: { "content-type": "application/json" } },
         ),
       )
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
+        Response.json(
+          {
             result: {
               tenant_id: "00000000-0000-0000-0000-000000000001",
               legal_entity_id: entityA.id,
@@ -323,20 +331,20 @@ describe("Mission Control payment accounts screen", () => {
               changed: true,
             },
             requestId: "req-tax-id",
-          }),
+          },
           { status: 200, headers: { "content-type": "application/json" } },
         ),
       )
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
+        Response.json(
+          {
             tenantId: "00000000-0000-0000-0000-000000000001",
             livemode: false,
             liveModeRefused: false,
             requestId: "req-accounts-2",
             configured: false,
             legalEntities: [{ ...entityA, tax_id: "12-3456789" }],
-          }),
+          },
           { status: 200, headers: { "content-type": "application/json" } },
         ),
       );
@@ -345,13 +353,11 @@ describe("Mission Control payment accounts screen", () => {
 
     await screen.findByText("GiveHope Organization");
 
-    const taxIdInput = screen.getByLabelText(
-      "Tax identifier",
-    ) as HTMLInputElement;
+    const taxIdInput = screen.getByLabelText("Tax identifier");
+    assert.instanceOf(taxIdInput, HTMLInputElement);
 
-    const taxReasonInput = screen.getByLabelText(
-      "Tax ID audit reason",
-    ) as HTMLInputElement;
+    const taxReasonInput = screen.getByLabelText("Tax ID audit reason");
+    assert.instanceOf(taxReasonInput, HTMLInputElement);
 
     const saveButton = screen.getByRole("button", { name: "Save tax ID" });
 
@@ -403,23 +409,23 @@ describe("Mission Control payment accounts screen", () => {
   it("surfaces server errors when saving a legal entity tax identifier fails", async () => {
     mocks.ownApiFetch
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
+        Response.json(
+          {
             tenantId: "00000000-0000-0000-0000-000000000001",
             livemode: false,
             liveModeRefused: false,
             requestId: "req-accounts",
             configured: true,
             legalEntities: [entityA],
-          }),
+          },
           { status: 200, headers: { "content-type": "application/json" } },
         ),
       )
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
+        Response.json(
+          {
             error: "Forbidden: missing payments.manage_account",
-          }),
+          },
           { status: 403, headers: { "content-type": "application/json" } },
         ),
       );

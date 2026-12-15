@@ -6,7 +6,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import TeamsPage from "../../../../../apps/admin/app/(app)/settings/teams/page-client";
 import { READ_FAILED_TOO } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
@@ -38,14 +47,22 @@ vi.mock("@asym/lib/mission-control/context", () => ({
   }),
 }));
 
-const fetchMock = vi.fn();
+type MemberReply = {
+  ok: boolean;
+  status?: number;
+  json?: () => Promise<object>;
+};
+
+const fetchMock =
+  vi.fn<(url: string, init?: RequestInit) => Promise<MemberReply>>();
+
 let client: QueryClient;
 
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("fetch", fetchMock);
   fetchMock.mockReset().mockImplementation(async (url: string) => {
-    if (String(url).startsWith("/api/admin/members/invitations")) {
+    if (url.startsWith("/api/admin/members/invitations")) {
       return { ok: true, json: async () => ({ invitations: [] }) };
     }
 
@@ -93,7 +110,7 @@ function show() {
 describe("Members screen", () => {
   it("renders the Members heading, lists staff and missionaries keyed by membership_id, and never collapses multi-row people", async () => {
     fetchMock.mockImplementation(async (url: string) => {
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+      if (url.startsWith("/api/admin/members/invitations")) {
         return { ok: true, json: async () => ({ invitations: [] }) };
       }
 
@@ -192,28 +209,25 @@ describe("Members screen", () => {
     ).toBeNull();
     expect(
       fetchMock.mock.calls.some(([url]) =>
-        String(url).includes("/api/admin/members/invitations"),
+        url.includes("/api/admin/members/invitations"),
       ),
     ).toBe(false);
     expect(view.getByRole("note").textContent).toContain("Read-only directory");
   });
 
   it("ignores an invitation response that resolves after Cancel during Creating and never shows its outcome on reopen", async () => {
-    let resolveInvite!: (value: unknown) => void;
+    let resolveInvite!: (value: MemberReply) => void;
 
-    const pendingInvite = new Promise((resolve) => {
+    const pendingInvite = new Promise<MemberReply>((resolve) => {
       resolveInvite = resolve;
     });
 
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (
-        String(url) === "/api/admin/members/invitations" &&
-        init?.method === "POST"
-      ) {
+      if (url === "/api/admin/members/invitations" && init?.method === "POST") {
         return await pendingInvite;
       }
 
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+      if (url.startsWith("/api/admin/members/invitations")) {
         return { ok: true, json: async () => ({ invitations: [] }) };
       }
 
@@ -255,9 +269,8 @@ describe("Members screen", () => {
 
     fireEvent.click(view.getByRole("button", { name: /invite member/i }));
 
-    const emailInput = (await view.findByLabelText(
-      "Email address",
-    )) as HTMLInputElement;
+    const emailInput = await view.findByLabelText("Email address");
+    assert.instanceOf(emailInput, HTMLInputElement);
 
     expect(emailInput.value).toBe("");
     expect(view.queryByText("Invitation sent")).toBeNull();
@@ -288,7 +301,7 @@ describe("Members screen", () => {
       let delivery: "mailed" | "not-mailed" = "mailed";
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
-          String(url) === `${base}/api/admin/members/invitations` &&
+          url === `${base}/api/admin/members/invitations` &&
           init?.method === "POST"
         ) {
           return {
@@ -307,7 +320,7 @@ describe("Members screen", () => {
           };
         }
 
-        if (String(url).startsWith(`${base}/api/admin/members/invitations`)) {
+        if (url.startsWith(`${base}/api/admin/members/invitations`)) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
 
@@ -365,7 +378,7 @@ describe("Members screen", () => {
       let delivery: "mailed" | "not-mailed" = "mailed";
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
-          String(url) === `${base}/api/admin/members/invitations` &&
+          url === `${base}/api/admin/members/invitations` &&
           init?.method === "POST"
         ) {
           return {
@@ -384,7 +397,7 @@ describe("Members screen", () => {
           };
         }
 
-        if (String(url).startsWith(`${base}/api/admin/members/invitations`)) {
+        if (url.startsWith(`${base}/api/admin/members/invitations`)) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
 
@@ -414,15 +427,15 @@ describe("Members screen", () => {
 
       const dialog = await open();
       const region = dialog.querySelector('[role="status"]');
-      expect(region, "mounted before the submit").not.toBeNull();
-      expect(region!.textContent).toBe("");
+      assert.isNotNull(region, "mounted before the submit");
+      expect(region.textContent).toBe("");
       submit("announced@example.org");
       await waitFor(() =>
-        expect(region!.textContent).toBe(
+        expect(region.textContent).toBe(
           "We’ve emailed announced@example.org a link to accept the invitation. It works once, until the invitation expires.",
         ),
       );
-      expect(region!.isConnected).toBe(true);
+      expect(region.isConnected).toBe(true);
       fireEvent.click(view.getByRole("button", { name: "Done" }));
 
       delivery = "not-mailed";
@@ -435,7 +448,9 @@ describe("Members screen", () => {
         "We couldn’t confirm its email was sent.",
       );
       expect(failed.textContent).not.toMatch(/not sent|No email was sent/);
-      expect(failed.querySelector('[role="status"]')!.textContent).toBe("");
+      const status = failed.querySelector('[role="status"]');
+      assert.isNotNull(status);
+      expect(status.textContent).toBe("");
     },
   );
 
@@ -465,7 +480,7 @@ describe("Members screen", () => {
       vi.stubEnv("CORE_APP_BASE_PATH", "");
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
-          String(url) === "/api/admin/members/invitations" &&
+          url === "/api/admin/members/invitations" &&
           init?.method === "POST"
         ) {
           return {
@@ -485,7 +500,7 @@ describe("Members screen", () => {
           };
         }
 
-        if (String(url).startsWith("/api/admin/members/invitations")) {
+        if (url.startsWith("/api/admin/members/invitations")) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
 
@@ -509,21 +524,23 @@ describe("Members screen", () => {
       expect(dialog.textContent.includes("No email was sent.")).toBe(
         reason !== "unavailable",
       );
-      expect(dialog.querySelector('[role="status"]')!.textContent).toBe("");
+      const status = dialog.querySelector('[role="status"]');
+      assert.isNotNull(status);
+      expect(status.textContent).toBe("");
     },
   );
 
   describe("reads the route's answer with the route's own schema (review of pull request 2993)", () => {
-    function answering(post: { ok: boolean; body: unknown }) {
+    function answering(post: { ok: boolean; body: object }) {
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
-          String(url) === "/api/admin/members/invitations" &&
+          url === "/api/admin/members/invitations" &&
           init?.method === "POST"
         ) {
           return { ok: post.ok, json: async () => post.body };
         }
 
-        if (String(url).startsWith("/api/admin/members/invitations")) {
+        if (url.startsWith("/api/admin/members/invitations")) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
 
@@ -568,9 +585,8 @@ describe("Members screen", () => {
       });
       const view = await invite();
 
-      const field = await view.findByLabelText<HTMLInputElement>(
-        "Private invitation link",
-      );
+      const field = await view.findByLabelText("Private invitation link");
+      assert.instanceOf(field, HTMLInputElement);
 
       expect(field.value === handoffUrl && field.readOnly).toBe(true);
       expect(Boolean(field.closest("[data-sentry-block]"))).toBe(true);
@@ -640,7 +656,7 @@ describe("Members screen", () => {
 
     it("treats a pending-invitations answer that is not the route's list as a failed load", async () => {
       fetchMock.mockImplementation(async (url: string) => {
-        if (String(url).startsWith("/api/admin/members/invitations")) {
+        if (url.startsWith("/api/admin/members/invitations")) {
           return {
             ok: true,
             json: async () => ({ invitations: [{ id: "inv-bad", email: 7 }] }),
@@ -691,7 +707,7 @@ describe("Members screen", () => {
       fetchMock.mockImplementation(async (url: string) => ({
         ok: true,
         json: async () =>
-          String(url).includes("/invitations")
+          url.includes("/invitations")
             ? {
                 invitations: [
                   {
@@ -730,16 +746,17 @@ describe("Members screen", () => {
     const calls: { url: string; method: string; body: unknown }[] = [];
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
+      const body = init?.body;
       calls.push({
-        url: String(url),
+        url,
         method,
-        body: init?.body ? JSON.parse(String(init.body)) : null,
+        body:
+          body === undefined || body === null || body === ""
+            ? null
+            : JSON.parse(z.string().parse(body)),
       });
 
-      if (
-        String(url) === "/api/admin/members/invitations" &&
-        method === "GET"
-      ) {
+      if (url === "/api/admin/members/invitations" && method === "GET") {
         return {
           ok: true,
           json: async () => ({
@@ -763,7 +780,7 @@ describe("Members screen", () => {
       }
 
       if (
-        String(url) === "/api/admin/members/invitations/inv-pending-1/revoke" &&
+        url === "/api/admin/members/invitations/inv-pending-1/revoke" &&
         method === "POST"
       ) {
         return {
@@ -779,7 +796,7 @@ describe("Members screen", () => {
         };
       }
 
-      if (String(url) === "/api/admin/members/role" && method === "POST") {
+      if (url === "/api/admin/members/role" && method === "POST") {
         return {
           ok: true,
           json: async () => ({
@@ -867,7 +884,7 @@ describe("Members screen", () => {
 
   it("offers no Change role or Revoke on any row of the signed-in person, and Give up admin only on the current administrator row", async () => {
     fetchMock.mockImplementation(async (url: string) => {
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+      if (url.startsWith("/api/admin/members/invitations")) {
         return { ok: true, json: async () => ({ invitations: [] }) };
       }
 
@@ -956,7 +973,9 @@ describe("Members screen", () => {
       ok: true,
       json: async () => ({ users: [] }),
     });
-    fireEvent.click(view.getAllByRole("button", { name: "Retry" })[0]!);
+    const entry = view.getAllByRole("button", { name: "Retry" })[0];
+    assert.isDefined(entry);
+    fireEvent.click(entry);
     await view.findByText("No members found");
   });
 
@@ -967,7 +986,7 @@ describe("Members screen", () => {
     "says members couldn't be read when a person carries %s this screen does not know, never hiding that person or guessing their subrole",
     async (_, values) => {
       fetchMock.mockImplementation(async (url: string) => {
-        if (String(url).startsWith("/api/admin/members/invitations")) {
+        if (url.startsWith("/api/admin/members/invitations")) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
 
@@ -1002,14 +1021,14 @@ describe("Members screen", () => {
 
   it("reads beyond the first 100-member page", async () => {
     fetchMock.mockImplementation(async (url: string) => {
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+      if (url.startsWith("/api/admin/members/invitations")) {
         return { ok: true, json: async () => ({ invitations: [] }) };
       }
 
       return {
         ok: true,
         json: async () => ({
-          users: String(url).includes("offset=0")
+          users: url.includes("offset=0")
             ? Array.from({ length: 100 }, (_, i) => ({
                 id: `s${i}`,
                 membership_id: `m${i}`,
@@ -1042,20 +1061,15 @@ describe("Members screen", () => {
     show();
     await waitFor(() =>
       expect(
-        fetchMock.mock.calls.some(([url]) =>
-          String(url).includes("offset=100"),
-        ),
+        fetchMock.mock.calls.some(([url]) => url.includes("offset=100")),
       ).toBe(true),
     );
   });
 
   describe("a refused role change is read through the members routes' refusal envelope (CodeRabbit on pull request 3015, discussion r4812343470)", () => {
-    function refusingRoleChange(answer: { status: number; body: unknown }) {
+    function refusingRoleChange(answer: { status: number; body: object }) {
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-        if (
-          String(url) === "/api/admin/members/role" &&
-          init?.method === "POST"
-        ) {
+        if (url === "/api/admin/members/role" && init?.method === "POST") {
           return {
             ok: false,
             status: answer.status,
@@ -1063,7 +1077,7 @@ describe("Members screen", () => {
           };
         }
 
-        if (String(url).startsWith("/api/admin/members/invitations")) {
+        if (url.startsWith("/api/admin/members/invitations")) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
 
@@ -1191,26 +1205,26 @@ describe("a members write whose outcome is unknown is never offered again until 
 
   function unavailable(element: HTMLElement) {
     return (
-      (element as HTMLButtonElement).disabled ||
+      ("disabled" in element && element.disabled === true) ||
       element.getAttribute("aria-disabled") === "true"
     );
   }
 
   function serving(write: {
     url: string;
-    answer: () => Promise<unknown>;
-    secondUsers?: Promise<unknown>;
-    secondInvitations?: Promise<unknown>;
+    answer: () => Promise<MemberReply>;
+    secondUsers?: Promise<MemberReply>;
+    secondInvitations?: Promise<MemberReply>;
   }) {
     const reads = { users: 0, invitations: 0 };
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
 
-      if (String(url) === write.url && method === "POST") {
+      if (url === write.url && method === "POST") {
         return await write.answer();
       }
 
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+      if (url.startsWith("/api/admin/members/invitations")) {
         reads.invitations += 1;
 
         if (reads.invitations > 1 && write.secondInvitations) {
@@ -1242,12 +1256,26 @@ describe("a members write whose outcome is unknown is never offered again until 
     });
   }
 
-  function thrown(): Promise<unknown> {
+  function thrown(): Promise<never> {
     return Promise.reject(new TypeError("Failed to fetch"));
   }
 
-  function unanswered(): Promise<unknown> {
+  function unanswered(): Promise<never> {
     return new Promise(() => {});
+  }
+
+  function rolePosts() {
+    return fetchMock.mock.calls
+      .filter(
+        ([url, init]) =>
+          url === "/api/admin/members/role" && init?.method === "POST",
+      )
+      .map(([, init]) => {
+        const body = init?.body;
+        const post: unknown = JSON.parse(z.string().parse(body));
+
+        return z.record(z.string(), z.unknown()).parse(post);
+      });
   }
 
   async function changeRole() {
@@ -1264,7 +1292,7 @@ describe("a members write whose outcome is unknown is never offered again until 
   }
 
   it("keeps the role change open and unavailable after a cut-off answer, reads the list again at once, then offers it once the read succeeds, and the next save sends the same change against the version the read showed", async () => {
-    let answerUsers: (value: unknown) => void = () => {};
+    let answerUsers: (value: MemberReply) => void = () => {};
 
     const reads = serving({
       url: "/api/admin/members/role",
@@ -1340,11 +1368,11 @@ describe("a members write whose outcome is unknown is never offered again until 
     async ({ url, list, start, action }) => {
       const reads = { users: 0, invitations: 0 };
       fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
-        if (String(path) === url && init?.method === "POST") {
+        if (path === url && init?.method === "POST") {
           return await cutOff();
         }
 
-        const read = String(path).startsWith("/api/admin/members/invitations")
+        const read = path.startsWith("/api/admin/members/invitations")
           ? "invitations"
           : "users";
 
@@ -1599,18 +1627,8 @@ describe("a members write whose outcome is unknown is never offered again until 
 
   const CHANGED_AT = "2026-12-06T08:00:00.000000+00:00";
 
-  function rolePosts() {
-    return fetchMock.mock.calls
-      .filter(
-        ([url, init]) =>
-          String(url) === "/api/admin/members/role" &&
-          (init as RequestInit | undefined)?.method === "POST",
-      )
-      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
-  }
-
   it("never shows the member's old role or offers their row while the change is unconfirmed (note 4)", async () => {
-    let answerUsers: (value: unknown) => void = () => {};
+    let answerUsers: (value: MemberReply) => void = () => {};
 
     const reads = serving({
       url: "/api/admin/members/role",
@@ -1650,7 +1668,7 @@ describe("a members write whose outcome is unknown is never offered again until 
   });
 
   it("keeps the open editor on the row the read returned, so a save after it is checked against what is stored (note 4)", async () => {
-    let answerUsers: (value: unknown) => void = () => {};
+    let answerUsers: (value: MemberReply) => void = () => {};
 
     const reads = serving({
       url: "/api/admin/members/role",
@@ -1687,7 +1705,7 @@ describe("a members write whose outcome is unknown is never offered again until 
   it("keeps an invitation unconfirmed when its dialog was cancelled while the request was in flight, and Create invitation stays unavailable on reopen (note 9)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
-    let answerInvite: (value: unknown) => void = () => {};
+    let answerInvite: (value: MemberReply) => void = () => {};
 
     const reads = serving({
       url: "/api/admin/members/invitations",
@@ -1734,7 +1752,7 @@ describe("a members write whose outcome is unknown is never offered again until 
 describe("AL-2676: Members screen displays revoked invitations and their revocation reason", () => {
   it("shows revoked invitations with Revoked status and revocation_reason alongside pending invitations, with no revoke action button on revoked rows", async () => {
     fetchMock.mockImplementation(async (url: string) => {
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+      if (url.startsWith("/api/admin/members/invitations")) {
         return {
           ok: true,
           json: async () => ({
@@ -1788,8 +1806,8 @@ describe("AL-2676: Members screen displays revoked invitations and their revocat
     });
 
     const revokedSection = revokedHeading.closest("section");
-    expect(revokedSection).not.toBeNull();
-    const scoped = within(revokedSection!);
+    assert.isNotNull(revokedSection);
+    const scoped = within(revokedSection);
     expect(scoped.getByText("blocked-admin@example.org")).toBeTruthy();
     expect(scoped.getByText("Revoked")).toBeTruthy();
     expect(
@@ -1802,7 +1820,7 @@ describe("AL-2676: Members screen displays revoked invitations and their revocat
 
   it("shows No pending invitations while still displaying revoked invitations and handles null revocation_reason cleanly", async () => {
     fetchMock.mockImplementation(async (url: string) => {
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+      if (url.startsWith("/api/admin/members/invitations")) {
         return {
           ok: true,
           json: async () => ({

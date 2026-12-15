@@ -11,7 +11,7 @@ import {
   resolveEveNotificationAttemptState,
   sendEveNotificationEmail,
 } from "@asym/api/eve/notifications";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { mailRpc } from "./email/mail-gateway-emulation";
 import {
@@ -286,8 +286,12 @@ describe("Eve operator notifications", () => {
     expect(fetchDiscord).not.toHaveBeenCalled();
     expect(consultPolicy).not.toHaveBeenCalled();
     expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
-    expect(rpc.mock.calls[0]![1]).toMatchObject({
+    const firstCall = rpc.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toBe("complete_eve_notification_attempt");
+    const firstCall1 = rpc.mock.calls[0];
+    assert.isDefined(firstCall1);
+    expect(firstCall1[1]).toMatchObject({
       p_notification_id: recordId,
       p_status: "terminal_failed",
       p_error_code: "discord_channel_of_another_organization",
@@ -295,7 +299,9 @@ describe("Eve operator notifications", () => {
       p_provider_message_id: null,
     });
     expect(insertAudit).toHaveBeenCalledOnce();
-    const [auditRow] = insertAudit.mock.calls[0]!;
+    const firstCall2 = insertAudit.mock.calls[0];
+    assert.isDefined(firstCall2);
+    const [auditRow] = firstCall2;
     expect(auditRow).toEqual(
       expect.objectContaining({
         action: "notification.delivery_failed",
@@ -673,7 +679,9 @@ describe("Eve operator notifications by email go through the mail gateway", () =
 
     expect(second).toMatchObject({ success: true, messageId: "msg_retry" });
     expect(sendEmail).toHaveBeenCalledTimes(2);
-    expect(sendEmail.mock.calls[1]![1]).toMatchObject({ idempotencyKey: key });
+    const secondCall = sendEmail.mock.calls[1];
+    assert.isDefined(secondCall);
+    expect(secondCall[1]).toMatchObject({ idempotencyKey: key });
     expect(mail.logs).toEqual([
       expect.objectContaining({ status: "sent", retry_count: 1 }),
     ]);
@@ -917,7 +925,9 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     await run.deliver(run.record(later, "e", 1), unanswered);
 
     expect(unanswered).toHaveBeenCalledTimes(2);
-    expect(unanswered.mock.calls[1]![1]).toMatchObject({
+    const secondCall1 = unanswered.mock.calls[1];
+    assert.isDefined(secondCall1);
+    expect(secondCall1[1]).toMatchObject({
       idempotencyKey: `eve-notification/${"e".repeat(64)}`,
     });
     expect(
@@ -943,7 +953,9 @@ describe("Eve operator notifications by email wait out the mail claim's window",
       ["complete_eve_notification_attempt", "retryable_failed"],
       ["defer_eve_notification_attempt", undefined],
     ]);
-    const deferred = run.attempts[1]![1];
+    const attempt1 = run.attempts[1];
+    assert.isDefined(attempt1);
+    const deferred = attempt1[1];
     expect(deferred).toEqual({
       p_notification_id: later,
       p_lease_token: lease,

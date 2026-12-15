@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, expect, test, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * The admin proxy on a Web Studio REST call refreshes the Supabase session
@@ -39,18 +40,18 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://127.0.0.1:54321",
-    key: "anon-key",
-  }),
-}));
-
 const { refreshWebStudioApiSession } =
   await import("../../../packages/auth/web-studio-proxy");
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://127.0.0.1:54321",
+    "anon-key",
+  );
+
   ssr.writes = [];
+
+  return restorePublicEnv;
 });
 
 test("keeps every cache header and cookie Supabase asked for when it writes the session twice", async () => {

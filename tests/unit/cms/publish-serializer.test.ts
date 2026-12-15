@@ -5,7 +5,7 @@ import {
   CORE_SHARED_HOSTS,
   extractCoreAddressReferences,
 } from "@asym/lib/payments/checkout-designations";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { CORE_LINK_CASES } from "../acceptance/issue-2680/core-link-cases";
 import { readCheckoutLink } from "../../../apps/donor/app/(public)/(solid)/checkout/checkout-targets";
@@ -1010,7 +1010,11 @@ describe("AL-2680 publish serializer", () => {
       };
     }[];
 
-    const paragraphChildren = blocks[0]!.body.root.children[0]!.children;
+    const block = blocks[0];
+    assert.isDefined(block);
+    const children1 = block.body.root.children[0];
+    assert.isDefined(children1);
+    const paragraphChildren = children1.children;
     expect(paragraphChildren.map((node) => node.type)).toEqual([
       "text",
       "text",

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -421,7 +421,9 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     const party = "00000000-0000-4000-8000-000000000779";
     const fund = "00000000-0000-4000-8000-000000000778";
     tables.funds = [{ tenant_id: TENANT_A, id: fund, missionary_id: worker }];
-    tables.gift_receipt_facts![0]!.lines_snapshot = [
+    const entry1 = tables.gift_receipt_facts![0];
+    assert.isDefined(entry1);
+    entry1.lines_snapshot = [
       {
         line_number: 1,
         fund_id: fund,

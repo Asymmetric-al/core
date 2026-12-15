@@ -2,14 +2,7 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { admitOperatorArea } from "../../../packages/auth/operator-area";
 import { isLoopbackHost } from "../../../packages/database/session-cookie";
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
@@ -19,7 +12,11 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

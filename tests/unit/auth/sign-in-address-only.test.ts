@@ -1,16 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../../../packages/api/src/auth/sign-in";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const fixture = vi.hoisted(() => ({
   take: vi.fn(),
   settle: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://sign-in-fixture.supabase.co",
-    key: "fixture-anon-key",
-  }),
 }));
 
 vi.mock("next/headers", () => ({
@@ -44,12 +38,19 @@ function signIn(email: string) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://sign-in-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   fixture.take
     .mockReset()
     .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
   fixture.settle.mockReset().mockResolvedValue(undefined);
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

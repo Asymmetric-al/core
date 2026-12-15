@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
 
 import { sourceHash } from "../../../scripts/verify/shadcn-diff.mjs";
 import {
@@ -51,8 +51,12 @@ describe("targeted shadcn review refresh", () => {
       entry.sha256 = hash(entry.path);
     }
 
-    input.baseline.protectedSources[0]!.localSha256 = hash(support);
-    input.baseline.localOnly[0]!.localSha256 = hash(`packages/ui/${adapter}`);
+    const protectedSource = input.baseline.protectedSources[0];
+    assert.isDefined(protectedSource);
+    protectedSource.localSha256 = hash(support);
+    const localOnly1 = input.baseline.localOnly[0];
+    assert.isDefined(localOnly1);
+    localOnly1.localSha256 = hash(`packages/ui/${adapter}`);
     input.baseline.files.find((entry) => entry.path === registry)!.localSha256 =
       hash(implementation);
     expect(JSON.parse(input.read())).toEqual(input.baseline);

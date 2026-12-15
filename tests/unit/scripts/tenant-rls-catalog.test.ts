@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 
-import { describe, expect, it, test } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import keyExceptions from "../../../docs/security/tenant-key-exceptions.json";
 import { CAPABILITY_REGISTRY } from "../../../packages/auth/capabilities/registry";
@@ -38,6 +39,23 @@ import {
 } from "../../fixtures/own-ministry-commands";
 import { preMembershipCommandRows } from "../../fixtures/pre-membership-commands";
 
+const catalogFailures = z.array(
+  z.looseObject({
+    code: z.string(),
+    table: z.string().optional(),
+    function: z.string().optional(),
+    detail: z.string(),
+  }),
+);
+
+function compareNames(a: string, b: string) {
+  if (a === b) {
+    return 0;
+  }
+
+  return a < b ? -1 : 1;
+}
+
 test("allows the reviewed CMS tenant-key debt to shrink, never to grow", () => {
   const original = new Set([
     "cms.cms_users",
@@ -59,8 +77,14 @@ test("allows the reviewed CMS tenant-key debt to shrink, never to grow", () => {
 });
 
 const table = (name: string, over: Record<string, unknown> = {}) => ({
-  ...{ table: name, tenant: true, rls: true, force: true, policies: 1 },
-  ...{ owner: "postgres", owner_bypass: true, ...over },
+  table: name,
+  tenant: true,
+  rls: true,
+  force: true,
+  policies: 1,
+  owner: "postgres",
+  owner_bypass: true,
+  ...over,
 });
 
 /** A compliant SECURITY DEFINER row: fixed empty search path, no PUBLIC or anon EXECUTE. */
@@ -70,9 +94,15 @@ const definer = (
   bypass = true,
   over: Record<string, unknown> = {},
 ) => ({
-  ...{ function: fn, schema: fn.split(".")[0], owner, owner_bypass: bypass },
-  ...{ search_path: '""', volatility: "v" },
-  ...{ public_execute: false, anon_execute: false, ...over },
+  function: fn,
+  schema: fn.split(".")[0],
+  owner,
+  owner_bypass: bypass,
+  search_path: '""',
+  volatility: "v",
+  public_execute: false,
+  anon_execute: false,
+  ...over,
 });
 
 /** The body of a human entry point that follows the convention. */
@@ -96,10 +126,17 @@ END;
 
 /** A command-schema function row; compliant worker entry point by default. */
 const command = (fn: string, over: Record<string, unknown> = {}) => ({
-  ...{ function: fn, schema: fn.split(".")[0], owner: "tenant_guard" },
-  ...{ definer: true, authenticated: false, service_role: true },
-  ...{ anon: false, public_execute: false, language: "plpgsql" },
-  ...{ body: "BEGIN PERFORM tenant_guard.enter(p_tenant_id); END;", ...over },
+  function: fn,
+  schema: fn.split(".")[0],
+  owner: "tenant_guard",
+  definer: true,
+  authenticated: false,
+  service_role: true,
+  anon: false,
+  public_execute: false,
+  language: "plpgsql",
+  body: "BEGIN PERFORM tenant_guard.enter(p_tenant_id); END;",
+  ...over,
 });
 
 /** A compliant human entry point row. */
@@ -127,9 +164,16 @@ const wrapper = (
   body: string,
   over: Record<string, unknown> = {},
 ) => ({
-  ...{ function: fn, schema: fn.split(".")[0], definer: false },
-  ...{ search_path: '""', body, authenticated: false, anon: false },
-  ...{ public_execute: false, service_role: false, ...over },
+  function: fn,
+  schema: fn.split(".")[0],
+  definer: false,
+  search_path: '""',
+  body,
+  authenticated: false,
+  anon: false,
+  public_execute: false,
+  service_role: false,
+  ...over,
 });
 
 /** A table or column grant row as the catalog query reports one that no policy admits. */
@@ -206,13 +250,12 @@ describe("WP4 command boundaries", () => {
     );
 
     expect(res.allowed.has(plantedName)).toBe(false);
-    expect(
-      res.failures.some(
-        (f) =>
-          f.code === "COMMAND_EXCEPTION_UNREVIEWED" &&
-          f.function === plantedName,
-      ),
-    ).toBe(true);
+    expect(res.failures).toContainEqual(
+      expect.objectContaining({
+        code: "COMMAND_EXCEPTION_UNREVIEWED",
+        function: plantedName,
+      }),
+    );
     expect(
       codes(
         evaluateTenantRlsCatalog(
@@ -237,7 +280,7 @@ describe("WP4 command boundaries", () => {
   });
 
   it("uses exactly the capability registry's sorted keys", () =>
-    expect(keys).toEqual(Object.keys(CAPABILITY_REGISTRY).sort()));
+    expect(keys).toEqual(Object.keys(CAPABILITY_REGISTRY).sort(compareNames)));
 
   it("admits only reviewed exceptions with matching names, reasons, bodies and lane", () => {
     const name = "tenant_guard.example(p_tenant_id uuid)";
@@ -410,7 +453,7 @@ describe("WP4 command boundaries", () => {
           undefined,
           [],
         ),
-      ).sort(),
+      ).sort(compareNames),
     ).toEqual(
       [
         ...preMembershipEntries.map((entry) => entry.function),
@@ -418,7 +461,7 @@ describe("WP4 command boundaries", () => {
         ...OWN_MINISTRY_HELPERS,
       ]
         .map((fn) => `COMMAND_EXCEPTION_UNREVIEWED ${fn}`)
-        .sort(),
+        .sort(compareNames),
     );
     expect(
       evaluateTenantRlsCatalog(
@@ -461,7 +504,7 @@ const evaluate = (
     ownMinistry?: unknown;
     anchorFunctions?: object[];
     authenticatedDefiners?: string[];
-    appliedThrough?: string;
+    appliedThrough?: string | number;
   } = {},
 ) =>
   evaluateTenantRlsCatalog(
@@ -534,9 +577,17 @@ describe("evaluateTenantRlsCatalog", () => {
     // the summary line says what the new rules hold. Every count asserted
     // before is still asserted, with the same value.
     expect(result.counts).toEqual({
-      ...{ tenant: 2, withPolicy: 1, listed: 1, stale: 0, definers: 1 },
-      ...{ anonAllowed: 0, humanEntryPoints: 1, platformCommands: 0 },
-      ...{ wrappers: 2, tenantPolicies: 0, policyExceptions: 0 },
+      tenant: 2,
+      withPolicy: 1,
+      listed: 1,
+      stale: 0,
+      definers: 1,
+      anonAllowed: 0,
+      humanEntryPoints: 1,
+      platformCommands: 0,
+      wrappers: 2,
+      tenantPolicies: 0,
+      policyExceptions: 0,
     });
     expect(formatTenantRlsCatalogSummary(result)).toBe(
       "PASS: tenant RLS catalog gate: 2 tenant tables enabled and forced (1 with policies, 1 listed deny-by-default, 0 stale), 1 SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (0 anon-allowlisted); command lanes: 1 human entry points, 0 platform commands, 2 wrappers; no table grant in public outside a policy; 0 signed-in policies of tenant tables carry the request's tenant with each lookup once a statement (0 reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.",
@@ -544,14 +595,20 @@ describe("evaluateTenantRlsCatalog", () => {
   });
 
   it("names a forced zero-policy tenant table whose entry is removed from the real exceptions file (D-18: AL-2671 ruling-pin-tax Q2: the unlisted check replaces the list's floor)", () => {
-    const real = JSON.parse(
-      readFileSync(
-        "docs/security/rls-deny-by-default-exceptions.json",
-        "utf-8",
-      ),
-    ) as { entries: { table: string }[] };
+    const real = z
+      .looseObject({ entries: z.array(z.looseObject({ table: z.string() })) })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            "docs/security/rls-deny-by-default-exceptions.json",
+            "utf-8",
+          ),
+        ),
+      );
 
-    const removed = real.entries[0]!.table;
+    const entry1 = real.entries[0];
+    assert.isDefined(entry1);
+    const removed = entry1.table;
 
     const result = evaluate(
       real.entries.map((entry) => table(entry.table, { policies: 0 })),
@@ -694,7 +751,7 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
       at("private.j()", 'public, "$user"'),
     ];
 
-    const through = (appliedThrough?: string) =>
+    const through = (appliedThrough?: string | number) =>
       evaluate([], listed(), fns, [], allow(), { appliedThrough });
 
     const earlier = through("20270141010000");
@@ -705,9 +762,10 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
       "DEFINER_SEARCH_PATH_UNSAFE private.j()",
     ]);
     expect(
-      earlier.failures.find(
-        (f: { function?: string }) => f.function === "tenant_guard.b()",
-      )?.detail,
+      catalogFailures
+        .parse(earlier.failures)
+        .find((f: { function?: string }) => f.function === "tenant_guard.b()")
+        ?.detail,
     ).toBe(
       "search_path public, not empty: use SET search_path = '' (required in tenant_guard and platform)",
     );
@@ -726,7 +784,7 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
     }
 
     for (const bad of ["2027014201", "latest", "", 20_270_142_010_000]) {
-      expect(() => through(bad as string), String(bad)).toThrow(
+      expect(() => through(bad), String(bad)).toThrow(
         /14-digit migration version/,
       );
     }
@@ -745,7 +803,11 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
 
         return "";
       } catch (error) {
-        return (error as Error).message;
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+
+        return error.message;
       }
     };
 
@@ -878,7 +940,7 @@ describe("evaluateTenantRlsCatalog: definers authenticated may execute outside t
       "DEFINER_AUTHENTICATED_UNREVIEWED public.leaky_donors(p_tenant uuid)",
       "DEFINER_AUTHENTICATED_UNREVIEWED authz.f()",
     ]);
-    expect(result.failures[0]?.detail).toContain(
+    expect(catalogFailures.parse(result.failures)[0]?.detail).toContain(
       "AUTHENTICATED_DEFINERS (scripts/verify/tenant-rls-catalog.mjs) does not list it",
     );
   });
@@ -934,14 +996,21 @@ describe("evaluateTenantRlsCatalog: definers authenticated may execute outside t
     ).toContain("authenticatedDefiners: AUTHENTICATED_DEFINERS");
     const inventory: string[] = [...tenantRlsCatalog.AUTHENTICATED_DEFINERS];
 
-    const anon = JSON.parse(
-      readFileSync("docs/security/anon-definer-allowlist.json", "utf-8"),
-    ).entries.map((e: { function: string }) => e.function);
+    const anon = new Set(
+      z
+        .object({ entries: z.array(z.object({ function: z.string() })) })
+        .parse(
+          JSON.parse(
+            readFileSync("docs/security/anon-definer-allowlist.json", "utf-8"),
+          ),
+        )
+        .entries.map((e) => e.function),
+    );
 
     expect(new Set(inventory).size).toBe(inventory.length);
     expect(
       inventory.filter(
-        (fn) => /^(tenant_guard|platform)\./.test(fn) || anon.includes(fn),
+        (fn) => /^(tenant_guard|platform)\./.test(fn) || anon.has(fn),
       ),
     ).toEqual([]);
   });
@@ -1126,7 +1195,10 @@ describe("evaluateTenantRlsCatalog: wrappers of the command lanes (AL-2674 counc
       wrapper(
         "public.claim_for_anyone(uuid)",
         "SELECT tenant_guard.acquire_claim(p);",
-        { definer: true, authenticated: true },
+        {
+          definer: true,
+          authenticated: true,
+        },
       ),
     ]);
 
@@ -1166,7 +1238,9 @@ describe("evaluateTenantRlsCatalog: wrappers of the command lanes (AL-2674 counc
       wrapper(
         "public.enter_any(uuid)",
         "BEGIN PERFORM tenant_guard.enter(p); END;",
-        { authenticated: true },
+        {
+          authenticated: true,
+        },
       ),
       wrapper(
         "public.two(uuid)",
@@ -1770,7 +1844,10 @@ describe("evaluateTenantRlsCatalog: council round 3 (lens 1 I2)", () => {
           wrapper(
             "public.comment_dot(uuid)",
             "SELECT tenant_guard/**/.acquire_claim(p);",
-            { definer: true, authenticated: true },
+            {
+              definer: true,
+              authenticated: true,
+            },
           ),
         ]),
       ),
@@ -1962,9 +2039,15 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
     using: string | null,
     over: Record<string, unknown> = {},
   ) => ({
-    ...{ table: tableName, policy: `${tableName} read`, cmd: "SELECT" },
-    ...{ roles: ["authenticated"], using, check: null, granted: true },
-    ...{ permissive: true, writable: true },
+    table: tableName,
+    policy: `${tableName} read`,
+    cmd: "SELECT",
+    roles: ["authenticated"],
+    using,
+    check: null,
+    granted: true,
+    permissive: true,
+    writable: true,
     ...over,
   });
 
@@ -2022,9 +2105,15 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
   }) => ({
     entries: [
       {
-        ...{ table: p.table, policy: p.policy, using: p.using, check: null },
-        ...{ cmd: p.cmd ?? "SELECT", roles: p.roles ?? ["authenticated"] },
-        ...{ permissive: true, reason: "fixture", ends: "WP7" },
+        table: p.table,
+        policy: p.policy,
+        using: p.using,
+        check: null,
+        cmd: p.cmd ?? "SELECT",
+        roles: p.roles ?? ["authenticated"],
+        permissive: true,
+        reason: "fixture",
+        ends: "WP7",
       },
     ],
   });
@@ -2338,9 +2427,14 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
       ).toEqual(["POLICY_EXCEPTION_CHANGED posts"]);
     }
 
+    const [pinnedPolicy] = pinned.entries;
+    assert.isDefined(pinnedPolicy);
+
     for (const field of ["cmd", "roles", "permissive"]) {
-      const entry: Record<string, unknown> = { ...pinned.entries[0] };
-      delete entry[field];
+      const entry = Object.fromEntries(
+        Object.entries(pinnedPolicy).filter(([key]) => key !== field),
+      );
+
       expect(
         codes(run([posts], { policyExceptions: { entries: [entry] } })),
         field,
@@ -2546,7 +2640,7 @@ describe("tenant keys", () => {
     );
 
   const cms = (keyed: (table: string) => boolean) =>
-    keyExceptions.tables.map((table) => ({ table, keyed: keyed(table) }));
+    keyExceptions.tables.map((name) => ({ table: name, keyed: keyed(name) }));
 
   it("admits the listed CMS selectors and fails an unlisted table without a key", () => {
     expect(
@@ -2606,7 +2700,9 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
       wrapper(
         "public.apply_account_event(p_event_id uuid, p_attempt integer)",
         body,
-        { service_role: true },
+        {
+          service_role: true,
+        },
       ),
     ]);
 
@@ -2617,7 +2713,7 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
     const fn =
       "public.check_event(p_expected_tenant_id uuid, p_event_id uuid, p_attempt integer)";
 
-    const evaluate = (predicate: string, tenant = "v_t") =>
+    const judgePredicate = (predicate: string, tenant = "v_t") =>
       judge([
         wrapper(
           fn,
@@ -2630,7 +2726,7 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
       ]);
 
     const expected = "e.tenant_id = p_expected_tenant_id AND e.id = p_event_id";
-    expect(evaluate(expected).failures).toEqual([]);
+    expect(judgePredicate(expected).failures).toEqual([]);
 
     for (const predicate of [
       "e.id = p_event_id",
@@ -2640,12 +2736,12 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
       "e.tenant_id = p_expected_tenant_id AND e.tenant_id = p_event_id",
       `${expected} OR e.id = p_event_id`,
     ]) {
-      expect(codes(evaluate(predicate))).toContain(
+      expect(codes(judgePredicate(predicate))).toContain(
         `WORKER_WRAPPER_TENANT_ARGUMENT ${fn}`,
       );
     }
 
-    expect(codes(evaluate(expected, "p_expected_tenant_id"))).toContain(
+    expect(codes(judgePredicate(expected, "p_expected_tenant_id"))).toContain(
       `WORKER_WRAPPER_TENANT_ARGUMENT ${fn}`,
     );
   });
@@ -2703,11 +2799,11 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
        WHERE e.tenant_id = p_expected_tenant_id AND e.id = v_key;
       RETURN tenant_guard.apply_account_event(v_t,p_event_id,p_attempt); END;`;
 
-    const evaluate = (sql: string) =>
+    const judgeSql = (sql: string) =>
       judge([wrapper(fn, sql, { service_role: true, language: "plpgsql" })]);
 
-    expect(evaluate(body).failures).toEqual([]);
-    expect(codes(evaluate(change(body)))).toContain(
+    expect(judgeSql(body).failures).toEqual([]);
+    expect(codes(judgeSql(change(body)))).toContain(
       `WORKER_WRAPPER_TENANT_ARGUMENT ${fn}`,
     );
   });
@@ -3116,7 +3212,10 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
       wrapper(
         "public.e7_empty_path(p_event_id uuid, p_attempt integer)",
         lowerBody("lower"),
-        { service_role: true, language: "plpgsql" },
+        {
+          service_role: true,
+          language: "plpgsql",
+        },
       ),
       wrapper(
         "public.e7_qualified(p_event_id uuid, p_attempt integer)",
@@ -3238,7 +3337,7 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
   it.each<[string, string, string]>([
     [
       'L1: two quoted names that are not plain identifiers, of equal length, as qualifier and alias ("e-1" a row-typed parameter)',
-      'public.l1_equal(\"e-1\" public.stripe_connect_events, p_event_id uuid, p_attempt integer)',
+      'public.l1_equal("e-1" public.stripe_connect_events, p_event_id uuid, p_attempt integer)',
       `DECLARE v_t uuid; BEGIN SELECT "e-1".tenant_id INTO v_t FROM public.stripe_connect_events AS "x-1" WHERE "x-1".id = p_event_id; ${forward} END;`,
     ],
     [
@@ -3357,9 +3456,9 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
       ),
     ]);
 
-    const failure = (
-      result.failures as { code: string; detail: string }[]
-    ).find((f) => f.code === "WORKER_WRAPPER_TENANT_ARGUMENT");
+    const failure = catalogFailures
+      .parse(result.failures)
+      .find((f) => f.code === "WORKER_WRAPPER_TENANT_ARGUMENT");
 
     expect(failure?.detail).toContain(
       "SELECT <qualifier>.<column> INTO <variable> FROM <schema>.<relation> [[AS] <alias>] WHERE <predicate> [row lock]",
@@ -3489,9 +3588,9 @@ END;
   });
 
   it("keeps every shipped entry reviewed: same names, reasons and one entry each", () => {
-    expect(ownMinistryEntries.map((e) => e.function).sort()).toEqual(
-      Object.keys(reviewedOwnMinistry).sort(),
-    );
+    expect(
+      ownMinistryEntries.map((e) => e.function).sort(compareNames),
+    ).toEqual(Object.keys(reviewedOwnMinistry).sort(compareNames));
 
     for (const e of ownMinistryEntries) {
       expect(reviewedOwnMinistry[e.function]?.reason).toBe(e.reason);
@@ -3727,7 +3826,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     ]);
 
   it("refuses Data API access to private receipt-reissue work and staff evidence", () => {
-    const grant = {
+    const receiptGrant = {
       table: "private.receipt_resend_authorizations",
       grantee: "authenticated",
     };
@@ -3739,7 +3838,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
         commands: [],
         wrappers: [],
         grants: [],
-        receipt_reissue_exposures: [grant],
+        receipt_reissue_exposures: [receiptGrant],
       },
       { entries: [] },
     );
@@ -3747,7 +3846,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     expect(result.failures).toContainEqual(
       expect.objectContaining({
         code: "RECEIPT_REISSUE_EXPOSED",
-        table: grant.table,
+        table: receiptGrant.table,
       }),
     );
   });
@@ -3824,7 +3923,10 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
         [],
         { entries: [] },
         [],
-        { entries: [], reviewed: {} },
+        {
+          entries: [],
+          reviewed: {},
+        },
       ).failures.map((f: { code: string; table?: string }) =>
         `${f.code} ${f.table ?? ""}`.trim(),
       );
@@ -4011,11 +4113,10 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
   });
 
   it("exports the migrate-job runtime owner immutability probe and plainly documents the dynamic-SQL scan limit (R1c/d)", () => {
-    const buildProbe = (tenantRlsCatalog as Record<string, unknown>)
-      .buildPostedImmutabilityProbe as (() => string) | undefined;
+    const buildProbe = tenantRlsCatalog.buildPostedImmutabilityProbe;
 
     expect(buildProbe).toBeTypeOf("function");
-    const sql = buildProbe!();
+    const sql = buildProbe();
 
     for (const t of POSTED_IMMUTABLE_TABLES) {
       expect(sql).toContain(t);
@@ -4036,19 +4137,20 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     expect(migrateScript).toContain("buildPostedImmutabilityProbe");
     expect(migrateScript).toContain("POSTED_IMMUTABILITY_SCAN_LIMIT");
 
-    const scanLimit = (tenantRlsCatalog as Record<string, unknown>)
-      .POSTED_IMMUTABILITY_SCAN_LIMIT as string | undefined;
+    const scanLimit = tenantRlsCatalog.POSTED_IMMUTABILITY_SCAN_LIMIT;
 
     expect(scanLimit).toBeTypeOf("string");
     expect(scanLimit).toMatch(/dynamic SQL|EXECUTE/i);
     expect(scanLimit).toMatch(/reviewer/i);
 
-    const failureDetail = evaluatePostedMigrationSources([
-      {
-        file: "20261201000000_bad_disable.sql",
-        sql: "ALTER TABLE public.posted_gifts DISABLE TRIGGER posted_gifts_no_mutate;",
-      },
-    ])[0]?.detail;
+    const failureDetail = catalogFailures.parse(
+      evaluatePostedMigrationSources([
+        {
+          file: "20261201000000_bad_disable.sql",
+          sql: "ALTER TABLE public.posted_gifts DISABLE TRIGGER posted_gifts_no_mutate;",
+        },
+      ]),
+    )[0]?.detail;
 
     expect(failureDetail).toMatch(/dynamic SQL|EXECUTE/i);
 
@@ -4267,10 +4369,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
   });
 
   it("A2 Part 3: states truthfully in gate limit and tenant-guard.md what no layer can see (row edit leaving catalog as found, by any spelling)", () => {
-    const scanLimit = String(
-      (tenantRlsCatalog as Record<string, unknown>)
-        .POSTED_IMMUTABILITY_SCAN_LIMIT ?? "",
-    );
+    const scanLimit = tenantRlsCatalog.POSTED_IMMUTABILITY_SCAN_LIMIT;
 
     expect(scanLimit).toMatch(/posted rows/i);
     expect(scanLimit).toMatch(/leaves the catalog as it found it/i);
@@ -4319,7 +4418,10 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
         [],
         { entries: [] },
         [],
-        { entries: [], reviewed: {} },
+        {
+          entries: [],
+          reviewed: {},
+        },
       ).failures.map((f: { code: string; table?: string }) =>
         `${f.code} ${f.table ?? ""}`.trim(),
       );
@@ -4359,15 +4461,11 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       "eve_retention_lifecycle_events",
     ];
 
-    const entries = (
-      tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS as readonly {
-        table: string;
-        closedByMigration: string;
-        closedMarkerSql: string;
-      }[]
-    ).filter((e) => lane.includes(e.table));
+    const entries = tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS.filter((e) =>
+      lane.includes(e.table),
+    );
 
-    expect(entries.map((e) => e.table).sort()).toEqual(lane);
+    expect(entries.map((e) => e.table).sort(compareNames)).toEqual(lane);
 
     for (const entry of entries) {
       expect(entry).toEqual({
@@ -4394,7 +4492,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       posted_mutation_grants: [],
     });
 
-    const codes = (s: Record<string, unknown>, exc = listed()) =>
+    const retirementCodes = (s: Record<string, unknown>, exc = listed()) =>
       evaluateTenantRlsCatalog(
         s,
         exc,
@@ -4403,17 +4501,20 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
         [],
         { entries: [] },
         [],
-        { entries: [], reviewed: {} },
+        {
+          entries: [],
+          reviewed: {},
+        },
       ).failures.map((f: { code: string; table?: string }) =>
         `${f.code} ${f.table ?? ""}`.trim(),
       );
 
-    expect(codes(snap(lane, 0))).toEqual([]);
-    expect(codes(snap([], 0)).sort()).toEqual(
+    expect(retirementCodes(snap(lane, 0))).toEqual([]);
+    expect(retirementCodes(snap([], 0)).sort(compareNames)).toEqual(
       lane.map((name) => `NO_POLICY_UNLISTED ${name}`),
     );
-    expect(codes(snap([], 1))).toEqual([]);
-    expect(codes(snap(lane.slice(1), 0))).toEqual([
+    expect(retirementCodes(snap([], 1))).toEqual([]);
+    expect(retirementCodes(snap(lane.slice(1), 0))).toEqual([
       `NO_POLICY_UNLISTED ${lane[0]}`,
     ]);
   });
@@ -4437,15 +4538,13 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       },
     ];
 
-    const retired = tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS as readonly {
-      table: string;
-      closedByMigration: string;
-      closedMarkerSql: string;
-    }[];
+    const retired = tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS;
 
     for (const group of groups) {
       const entries = retired.filter((e) => group.tables.includes(e.table));
-      expect(entries.map((e) => e.table).sort()).toEqual(group.tables);
+      expect(entries.map((e) => e.table).sort(compareNames)).toEqual(
+        group.tables,
+      );
 
       for (const entry of entries) {
         expect(entry).toEqual({
@@ -4476,7 +4575,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       posted_mutation_grants: [],
     });
 
-    const codes = (s: Record<string, unknown>) =>
+    const groupCodes = (s: Record<string, unknown>) =>
       evaluateTenantRlsCatalog(
         s,
         listed(),
@@ -4485,16 +4584,19 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
         [],
         { entries: [] },
         [],
-        { entries: [], reviewed: {} },
+        {
+          entries: [],
+          reviewed: {},
+        },
       ).failures.map((f: { code: string; table?: string }) =>
         `${f.code} ${f.table ?? ""}`.trim(),
       );
 
-    expect(codes(snap(lane, 0))).toEqual([]);
-    expect(codes(snap([], 0)).sort()).toEqual(
-      [...lane].sort().map((name) => `NO_POLICY_UNLISTED ${name}`),
+    expect(groupCodes(snap(lane, 0))).toEqual([]);
+    expect(groupCodes(snap([], 0)).sort(compareNames)).toEqual(
+      [...lane].sort(compareNames).map((name) => `NO_POLICY_UNLISTED ${name}`),
     );
-    expect(codes(snap([], 1))).toEqual([]);
+    expect(groupCodes(snap([], 1))).toEqual([]);
   });
 
   it("T6: posted_triggers renders trigger function identity schema-qualified regardless of search_path", () => {
@@ -4522,14 +4624,7 @@ describe("AL-2910 under ADR-0241:23-24: an Eve human command opens with tenant_g
       migration,
     )?.[1] ?? "";
 
-  const reviewed = (
-    entryBoundaries as {
-      reviewedEveOperatorOpening?: Record<
-        string,
-        { reason: string; digest: string }
-      >;
-    }
-  ).reviewedEveOperatorOpening;
+  const reviewed = entryBoundaries.reviewedEveOperatorOpening;
 
   const opening = (over: Record<string, unknown> = {}) =>
     command(OPENING, {
@@ -4562,7 +4657,7 @@ END;
       /FROM authz\.memberships AS member[\s\S]*FOR SHARE;/,
     );
     expect(OPENING_BODY).toContain("v_assignment.is_tenant_admin");
-    const pin = reviewed?.[OPENING];
+    const pin = reviewed[OPENING];
     expect(pin?.digest).toBe(
       createHash("sha256").update(OPENING_BODY.trim()).digest("hex"),
     );
@@ -4573,7 +4668,7 @@ END;
     expect(pin?.reason).toContain(
       "private.lock_platform_operator_row(tenant_guard.caller_id()), which reads the caller's row in authz.platform_operators FOR KEY SHARE",
     );
-    expect(Object.keys(reviewed ?? {})).toEqual([OPENING]);
+    expect(Object.keys(reviewed)).toEqual([OPENING]);
   });
 
   it("admits an Eve command whose first statement is the reviewed opening for its tenant argument", () => {
@@ -4733,18 +4828,24 @@ describe("same-tenant keys validation (AL-2671)", () => {
   it("fails an unvalidated (convalidated: false) composite same-tenant FK and passes when convalidated: true", () => {
     const emptyExceptions = { description: "none", reasons: {}, entries: [] };
 
-    const unvalidatedFailures = tenantRlsCatalog.evaluateSameTenantKeys(
-      { tenant_references: [compositeRef(false)], set_null_keys: [] },
-      emptyExceptions,
-    ) as { code: string; table: string; detail: string }[];
+    const unvalidatedFailures = catalogFailures.parse(
+      tenantRlsCatalog.evaluateSameTenantKeys(
+        { tenant_references: [compositeRef(false)], set_null_keys: [] },
+        emptyExceptions,
+      ),
+    );
 
     expect(unvalidatedFailures.map((f) => `${f.code} ${f.table}`)).toEqual([
       "SAME_TENANT_KEY_UNVALIDATED public.follower_requests",
     ]);
-    expect(unvalidatedFailures[0]!.detail).toContain(
+    const unvalidatedFailure = unvalidatedFailures[0];
+    assert.isDefined(unvalidatedFailure);
+    expect(unvalidatedFailure.detail).toContain(
       "follower_requests_donor_id_fkey",
     );
-    expect(unvalidatedFailures[0]!.detail).toContain("VALIDATE CONSTRAINT");
+    const unvalidatedFailure1 = unvalidatedFailures[0];
+    assert.isDefined(unvalidatedFailure1);
+    expect(unvalidatedFailure1.detail).toContain("VALIDATE CONSTRAINT");
 
     const validatedFailures = tenantRlsCatalog.evaluateSameTenantKeys(
       { tenant_references: [compositeRef(true)], set_null_keys: [] },
@@ -4757,13 +4858,15 @@ describe("same-tenant keys validation (AL-2671)", () => {
   it("refuses to let an unvalidated composite FK cover an unscoped FK on the same table and parent", () => {
     const emptyExceptions = { description: "none", reasons: {}, entries: [] };
 
-    const unvalidatedCovering = tenantRlsCatalog.evaluateSameTenantKeys(
-      {
-        tenant_references: [singleColumnRef, compositeRef(false)],
-        set_null_keys: [],
-      },
-      emptyExceptions,
-    ) as { code: string; table: string; detail: string }[];
+    const unvalidatedCovering = catalogFailures.parse(
+      tenantRlsCatalog.evaluateSameTenantKeys(
+        {
+          tenant_references: [singleColumnRef, compositeRef(false)],
+          set_null_keys: [],
+        },
+        emptyExceptions,
+      ),
+    );
 
     expect(unvalidatedCovering.map((f) => f.code)).toEqual([
       "SAME_TENANT_KEY_UNSCOPED",
@@ -4794,10 +4897,12 @@ describe("same-tenant keys validation (AL-2671)", () => {
       undefined,
       undefined,
       "20270152010000",
-    ) as { failures: { code: string; table?: string }[] };
+    );
 
     expect(
-      atSwap.failures.filter((f) => f.code === "SAME_TENANT_KEY_UNVALIDATED"),
+      catalogFailures
+        .parse(atSwap.failures)
+        .filter((f) => f.code === "SAME_TENANT_KEY_UNVALIDATED"),
     ).toEqual([]);
 
     for (const appliedThrough of ["20270152020000", undefined]) {
@@ -4813,10 +4918,12 @@ describe("same-tenant keys validation (AL-2671)", () => {
         undefined,
         undefined,
         appliedThrough,
-      ) as { failures: { code: string; table?: string }[] };
+      );
 
       expect(
-        result.failures.filter((f) => f.code === "SAME_TENANT_KEY_UNVALIDATED"),
+        catalogFailures
+          .parse(result.failures)
+          .filter((f) => f.code === "SAME_TENANT_KEY_UNVALIDATED"),
         String(appliedThrough),
       ).toHaveLength(1);
     }

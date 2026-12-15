@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { runProviderOperation } from "../../../../../packages/api/src/donate/provider-operations/run";
 import type { ProviderOperationRpc } from "../../../../../packages/api/src/donate/provider-operations/run";
@@ -86,7 +86,9 @@ describe("connected refund dispatch", () => {
       key: claim.idempotency_key,
       body: { payment_intent: pi, amount: "7000", metadata },
     });
-    expect(requests[0]!.timeout).toBeLessThan(45_000);
+    const request1 = requests[0];
+    assert.isDefined(request1);
+    expect(request1.timeout).toBeLessThan(45_000);
     expect(rpc).toHaveBeenLastCalledWith("record_provider_operation_result", {
       p_operation_id: operation,
       p_attempt: 1,

@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 import { evaluateEmailConsentRecord } from "../../../../../packages/api/src/email/consent";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
-type Row = Record<string, unknown>;
-
 const ADDRESS = "giver@example.org";
 
 const link = (tenant_id: string, user_id: string, party_id: string) => ({
@@ -32,15 +30,20 @@ const ELSEWHERE = {
   donors: [donor("donor-elsewhere", "tenant-2", "party-elsewhere", true)],
 };
 
-function database(links: Row[], donors: Row[]) {
-  const tables = strictTableClient({
+function database(
+  links: ReturnType<typeof link>[],
+  donors: ReturnType<typeof donor>[],
+) {
+  const tables = strictTableClient<
+    ReturnType<typeof link> | ReturnType<typeof donor>
+  >({
     account_links: [...ELSEWHERE.links, ...links],
     donors: [...ELSEWHERE.donors, ...donors],
     email_suppressions: [],
   });
 
   return {
-    rpc: async (name: string, args: Row) => {
+    rpc: async (name: string, args: { raw?: string; p_email?: string }) => {
       if (name === "normalize_email" || name === "mail_suppression_key") {
         return { data: String(args.raw).trim().toLowerCase(), error: null };
       }
@@ -54,11 +57,14 @@ function database(links: Row[], donors: Row[]) {
 
       return { data: null, error: { message: `unexpected ${name}` } };
     },
-    from: tables.from,
+    from: (table: string) => tables.from(table),
   };
 }
 
-const consent = (links: Row[], donors: Row[]) =>
+const consent = (
+  links: ReturnType<typeof link>[],
+  donors: ReturnType<typeof donor>[],
+) =>
   evaluateEmailConsentRecord({
     supabaseAdmin: database(links, donors) as never,
     tenantId: "tenant-1",

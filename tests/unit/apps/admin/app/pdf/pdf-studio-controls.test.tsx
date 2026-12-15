@@ -25,6 +25,7 @@ import {
 import { setPlatform } from "@ui-sdk/core/testing";
 import {
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -364,7 +365,9 @@ describe("PDF Studio controls", () => {
       { pressSave = true } = {},
     ) => {
       const dialog = await screen.findByRole(role, { name });
-      within(dialog).getAllByRole("button")[0]!.focus();
+      const entry = within(dialog).getAllByRole("button")[0];
+      assert.isDefined(entry);
+      entry.focus();
       expect(press({ key: "z", ctrlKey: true }).defaultPrevented).toBe(false);
       expect(editor.undo).not.toHaveBeenCalled();
 

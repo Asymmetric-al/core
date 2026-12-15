@@ -27,8 +27,6 @@ const state = vi.hoisted(() => ({
   anonymousRpc: vi.fn(),
 }));
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
-
 vi.mock("@asym/database/supabase/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/database/supabase/server")>()),
   createAnonymousClient: () => ({ rpc: state.anonymousRpc }),

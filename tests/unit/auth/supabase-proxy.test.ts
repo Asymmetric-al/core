@@ -1,15 +1,9 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { updateSession } from "@asym/database/supabase/proxy";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://127.0.0.1:54321",
-    key: "test-anon-key",
-  }),
-}));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
@@ -27,7 +21,14 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://127.0.0.1:54321",
+    "test-anon-key",
+  );
+
   refresh.mockReset();
+
+  return restorePublicEnv;
 });
 
 describe("legacy Supabase session refresh", () => {

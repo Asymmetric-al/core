@@ -19,7 +19,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { discoverSuites } from "../../../scripts/github/run-local-stack-suites.mjs";
 import {
@@ -69,13 +70,17 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     expect(run).toBeDefined();
     expect(run).toContain("steps.chromium.outcome == 'success'");
     expect(run).not.toMatch(/STRIPE_SECRET_KEY|GIVING_STRIPE_TEST_PROOF/);
-    expect(
-      workflowJobs(
-        loadWorkflowDocument(".github/workflows/local-supabase.yml"),
-      )["local-supabase"]!.steps!.some((s) => s.run === command),
-    ).toBe(true);
 
-    for (const path of [
+    const localSupabaseJob = workflowJobs(
+      loadWorkflowDocument(".github/workflows/local-supabase.yml"),
+    )["local-supabase"];
+
+    assert.isDefined(localSupabaseJob);
+    expect((localSupabaseJob.steps ?? []).some((s) => s.run === command)).toBe(
+      true,
+    );
+
+    for (const filePath of [
       "playwright.guest-giving.config.ts",
       "tests/e2e/guest-giving.spec.ts",
       "tests/e2e/helpers/guest-giving.ts",
@@ -84,7 +89,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "apps/donor/lib/route-policy.ts",
       "packages/api/src/donate/**",
     ]) {
-      expect(localSupabaseStarts(path), path).toBe(true);
+      expect(localSupabaseStarts(filePath), filePath).toBe(true);
     }
 
     expect(workflow).toContain("test-results/guest-giving/");
@@ -99,16 +104,20 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     expect(run).toBeDefined();
     expect(run).toContain("steps.chromium.outcome == 'success'");
     expect(run).not.toMatch(/PUBLIC_RELEASES_ENABLED/);
-    expect(
-      workflowJobs(
-        loadWorkflowDocument(".github/workflows/local-supabase.yml"),
-      )["local-supabase"]!.steps!.some((s) => s.run === command),
-    ).toBe(true);
+
+    const localSupabaseJob = workflowJobs(
+      loadWorkflowDocument(".github/workflows/local-supabase.yml"),
+    )["local-supabase"];
+
+    assert.isDefined(localSupabaseJob);
+    expect((localSupabaseJob.steps ?? []).some((s) => s.run === command)).toBe(
+      true,
+    );
     expect(at("schema-fingerprint.mjs compare")).toBeLessThan(
       at(`run: ${command}`),
     );
 
-    for (const path of [
+    for (const filePath of [
       "playwright.public-release.config.ts",
       "tests/e2e/public-release.spec.ts",
       "tests/e2e/public-site-frames.spec.ts",
@@ -123,7 +132,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "packages/lib/cms/**",
       "packages/ui/components/public/**",
     ]) {
-      expect(localSupabaseStarts(path), path).toBe(true);
+      expect(localSupabaseStarts(filePath), filePath).toBe(true);
     }
 
     expect(workflow).toContain("test-results/public-release/");
@@ -195,7 +204,8 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
 
   // Review H8: nothing may skip the comparison or excuse its failure.
   it("gives the comparison step no condition and no continue-on-error, and the job no continue-on-error", () => {
-    const compare = step("schema-fingerprint.mjs compare")!;
+    const compare = step("schema-fingerprint.mjs compare");
+    assert.isDefined(compare);
     expect(compare).not.toMatch(/^\s*if:/m);
     expect(compare).not.toMatch(/continue-on-error/);
 
@@ -240,13 +250,13 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       `if: ${SETUP_READY}`,
     );
 
-    for (const path of [
+    for (const filePath of [
       "packages/api/src/shared/request-session-client.ts",
       "scripts/lib/psql.mjs",
       "scripts/release/lib/database-target.mjs",
       "packages/env/src/database-url.mjs",
     ]) {
-      expect(localSupabaseStarts(path), path).toBe(true);
+      expect(localSupabaseStarts(filePath), filePath).toBe(true);
     }
   });
 
@@ -533,7 +543,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       ),
     ).toBe("missionary");
 
-    for (const path of [
+    for (const filePath of [
       "packages/api/src/missionary-portal/**",
       "packages/api/src/follower-requests/**",
       "packages/api/src/missionaries/**",
@@ -555,11 +565,14 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "tests/unit/acceptance/issue-2675/missionary-handler-authority.postgrest.acceptance.test.ts",
       "tests/unit/workflows/local-supabase.test.ts",
     ]) {
-      expect(localSupabaseStarts(path), path).toBe(true);
+      expect(localSupabaseStarts(filePath), filePath).toBe(true);
     }
 
-    const pullRequest = workflowTriggers(LOCAL_SUPABASE_WORKFLOW)
-      .pull_request as { paths?: string[] } | null;
+    const pullRequest = z
+      .object({ paths: z.array(z.string()).optional() })
+      .nullable()
+      .optional()
+      .parse(workflowTriggers(LOCAL_SUPABASE_WORKFLOW).pull_request);
 
     for (const glob of ["packages/api/src/shared/**", "packages/database/**"]) {
       expect(pullRequest?.paths ?? []).not.toContain(glob);
@@ -588,7 +601,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const suite =
       "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts";
 
-    for (const path of [
+    for (const filePath of [
       "packages/api/src/reads/member-care.ts",
       "packages/api/src/admin/member-care/**",
       "apps/admin/app/api/admin/member-care/**",
@@ -597,7 +610,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       suite,
       "tests/e2e/auth-member-care.spec.ts",
     ]) {
-      expect(localSupabaseStarts(path), path).toBe(true);
+      expect(localSupabaseStarts(filePath), filePath).toBe(true);
     }
   });
 
@@ -611,8 +624,12 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const suite =
       "tests/unit/acceptance/issue-2677/demo-care-person.postgrest.acceptance.test.ts";
 
-    for (const path of [suite, "supabase/seed.sql", "supabase/migrations/**"]) {
-      expect(localSupabaseStarts(path), path).toBe(true);
+    for (const filePath of [
+      suite,
+      "supabase/seed.sql",
+      "supabase/migrations/**",
+    ]) {
+      expect(localSupabaseStarts(filePath), filePath).toBe(true);
     }
   });
 
@@ -661,14 +678,14 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
   });
 
   it("runs when the defaults, the replay or the fingerprint change", () => {
-    for (const path of [
+    for (const filePath of [
       "scripts/sql/hosted-default-privileges.sql",
       "scripts/verify/supabase-migrations.mjs",
       "scripts/verify/tenant-rls-catalog.mjs",
       "docs/security/*.json",
       "scripts/release/schema-fingerprint.mjs",
     ]) {
-      expect(localSupabaseStarts(path), path).toBe(true);
+      expect(localSupabaseStarts(filePath), filePath).toBe(true);
     }
   });
 
@@ -696,7 +713,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const suite =
       "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts";
 
-    for (const path of [
+    for (const filePath of [
       "packages/api/src/storage/**",
       "packages/api/src/media/**",
       "packages/api/src/cms/media/**",
@@ -704,7 +721,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "apps/admin/app/api/cms/media/**",
       suite,
     ]) {
-      expect(localSupabaseStarts(path), path).toBe(true);
+      expect(localSupabaseStarts(filePath), filePath).toBe(true);
     }
   });
 });
@@ -712,7 +729,13 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
 describe("Local Supabase Stack workflow: bounded cleanup retry on transient stack start failure (#2851)", () => {
   const workflowPath = ".github/workflows/local-supabase.yml";
   const doc = loadWorkflowDocument(workflowPath);
-  const localJob = workflowJobs(doc, workflowPath)["local-supabase"]!;
+  const loadedLocalJob = workflowJobs(doc, workflowPath)["local-supabase"];
+
+  if (!loadedLocalJob) {
+    throw new Error("Missing local-supabase job");
+  }
+
+  const localJob = loadedLocalJob;
 
   const startStep = allSteps(localJob).find(
     (s) => s.name === "Start the local Supabase stack",
@@ -776,7 +799,9 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
     }
 
     try {
-      const result = spawnSync("bash", ["-c", String(startStep!.run)], {
+      assert.isDefined(startStep?.run);
+
+      const result = spawnSync("bash", ["-c", startStep.run], {
         encoding: "utf-8",
         env: {
           PATH: `${dir}:${process.env.PATH ?? ""}`,

@@ -1,13 +1,21 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import type { Mock } from "vitest";
 import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
 import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
 import { verifyDomainProbe } from "../../../../../packages/auth/domain-probe";
 import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
 import type * as AuthModule from "../../../../../packages/auth/context";
 import type { AuthContext } from "../../../../../packages/auth/context";
 
@@ -55,21 +63,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: h.session,
 }));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: vi.fn(),
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
 
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: h.workerClaim,
@@ -243,8 +239,8 @@ function operatorPost(path: string, body: unknown) {
 }
 
 let ports: DomainOnboardingPorts;
-let resolveTxt: ReturnType<typeof vi.fn>;
-let resolveAddress: ReturnType<typeof vi.fn>;
+let resolveTxt: Mock<DomainOnboardingPorts["dns"]["resolveTxt"]>;
+let resolveAddress: Mock<DomainOnboardingPorts["dns"]["resolveAddress"]>;
 
 beforeEach(() => {
   const probeKey = randomBytes(32).toString("hex").slice(0, 32);
@@ -265,12 +261,16 @@ beforeEach(() => {
   });
   h.workerIssueStart.mockReset().mockResolvedValue(ISSUED_START);
 
-  resolveTxt = vi.fn(async () => []);
-  resolveAddress = vi.fn(async () => ({
-    a: ["76.76.21.21"],
-    aaaa: [],
-    cname: [],
-  }));
+  resolveTxt = vi.fn<DomainOnboardingPorts["dns"]["resolveTxt"]>(
+    async () => [],
+  );
+  resolveAddress = vi.fn<DomainOnboardingPorts["dns"]["resolveAddress"]>(
+    async () => ({
+      a: ["76.76.21.21"],
+      aaaa: [],
+      cname: [],
+    }),
+  );
   ports = {
     dns: { resolveTxt, resolveAddress },
     projectReadback: {
@@ -353,7 +353,7 @@ describe.each(claimSurfaces)(
       "answers CONTROL_PROOF_MISSING and claims nothing when DNS holds %s",
       async (_label, answer) => {
         const rpc = makeRpc();
-        h.session.mockResolvedValue({
+        h.session.mockReturnValue({
           auth: {
             getUser: async () => ({
               data: { user: { id: OP_USER } },
@@ -382,7 +382,7 @@ describe.each(claimSurfaces)(
 
     it("claims the name when DNS holds the attempt's own token beside other values", async () => {
       const rpc = makeRpc();
-      h.session.mockResolvedValue({
+      h.session.mockReturnValue({
         auth: {
           getUser: async () => ({
             data: { user: { id: OP_USER } },
@@ -417,7 +417,7 @@ describe("AL-2671 A-G2: activation re-checks the claim's own TXT token", () => {
     "refuses CONTROL_PROOF_MISSING, records the failed control proof and activates nothing when DNS holds %s",
     async (_label, answer) => {
       const rpc = adminRpc();
-      h.session.mockResolvedValue({ rpc });
+      h.session.mockReturnValue({ rpc });
       resolveTxt.mockResolvedValue([...answer]);
 
       const response = await activate();
@@ -429,7 +429,9 @@ describe("AL-2671 A-G2: activation re-checks the claim's own TXT token", () => {
       });
       expect(resolveTxt).toHaveBeenCalledWith("_asym-verify.hope-missions.org");
       expect(h.workerRecordCheck).toHaveBeenCalledOnce();
-      expect(h.workerRecordCheck.mock.calls[0]![0]).toMatchObject({
+      const firstCall = h.workerRecordCheck.mock.calls[0];
+      assert.isDefined(firstCall);
+      expect(firstCall[0]).toMatchObject({
         observations: [
           {
             proofStep: "control",
@@ -448,7 +450,7 @@ describe("AL-2671 A-G2: activation re-checks the claim's own TXT token", () => {
 
   it("activates when DNS still holds the claim's own token", async () => {
     const rpc = adminRpc();
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockReturnValue({ rpc });
     resolveTxt.mockResolvedValue(["x", OWN_TOKEN]);
 
     const response = await activate();

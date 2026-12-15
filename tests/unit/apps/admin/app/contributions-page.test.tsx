@@ -15,7 +15,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { actionAnswer } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
@@ -763,7 +771,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const view = renderContributionsPage();
 
-    expect(view.getByText(rows[0]!.donorName)).toBeTruthy();
+    const row1 = rows[0];
+    assert.isDefined(row1);
+    expect(view.getByText(row1.donorName)).toBeTruthy();
     expect(
       view.queryByRole("heading", { name: "Couldn't load contributions" }),
     ).toBeNull();
@@ -777,7 +787,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const view = renderContributionsPage();
 
-    expect(view.getByText(rows[0]!.donorName)).toBeTruthy();
+    const row2 = rows[0];
+    assert.isDefined(row2);
+    expect(view.getByText(row2.donorName)).toBeTruthy();
     expect(view.getByText(/loading all gifts/i)).toBeTruthy();
   });
 
@@ -794,7 +806,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const view = renderContributionsPage();
 
     expect(view.getByTestId("mc-contributions-live")).toBeTruthy();
-    expect(view.getByText(rows[0]!.donorName)).toBeTruthy();
+    const row3 = rows[0];
+    assert.isDefined(row3);
+    expect(view.getByText(row3.donorName)).toBeTruthy();
     expect(
       view.queryByRole("heading", { name: "Couldn't load contributions" }),
     ).toBeNull();
@@ -817,6 +831,10 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         error: null,
       }),
     );
+    const row4 = rows[0];
+    assert.isDefined(row4);
+    const row5 = rows[0];
+    assert.isDefined(row5);
     useMissionControlNeedsAttentionMock.mockReturnValue(
       mockQuery({
         data: {
@@ -835,8 +853,8 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
                   urgency: "critical",
                   status: "open",
                   summary: "Donor correction email failed",
-                  contributionId: rows[0]!.id,
-                  donorId: rows[0]!.donorId,
+                  contributionId: row4.id,
+                  donorId: row5.donorId,
                   firstSeenAt: "2026-05-26T00:00:00.000Z",
                   lastSeenAt: "2026-05-26T01:00:00.000Z",
                 },
@@ -880,6 +898,10 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     useAdminContributionsMock.mockReturnValue(
       mockQuery({ isError: false, isPending: false, data: rows, error: null }),
     );
+    const row6 = rows[0];
+    assert.isDefined(row6);
+    const row7 = rows[0];
+    assert.isDefined(row7);
     useMissionControlNeedsAttentionMock.mockReturnValue(
       mockQuery({
         data: {
@@ -898,8 +920,8 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
                   urgency: "critical",
                   status: "open",
                   summary: "Donor correction email failed",
-                  contributionId: rows[0]!.id,
-                  donorId: rows[0]!.donorId,
+                  contributionId: row6.id,
+                  donorId: row7.donorId,
                   firstSeenAt: "2026-05-26T00:00:00.000Z",
                   lastSeenAt: "2026-05-26T01:00:00.000Z",
                 },

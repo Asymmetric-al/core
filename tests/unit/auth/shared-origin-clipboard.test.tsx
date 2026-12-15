@@ -3,6 +3,7 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PayloadClipboardGuard } from "../../../apps/admin/src/cms-ui/web-studio/shell/payload-clipboard";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const auth = vi.hoisted(() => ({
   exchangeCodeForSession: async () => ({ error: null }),
@@ -18,13 +19,6 @@ vi.mock("@asym/database/supabase/server", () => ({
 vi.mock("@supabase/ssr", async (original) => ({
   ...(await original<typeof import("@supabase/ssr")>()),
   createServerClient: () => ({ auth }),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "fixture",
-  }),
 }));
 
 vi.mock("@asym/env", async (original) => ({
@@ -57,9 +51,16 @@ const mounts = {
 };
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://example.supabase.co",
+    "fixture",
+  );
+
   localStorage.setItem("_payloadClipboard", "first person's copied block");
   document.cookie = "asym_clipboard_reset=; Path=/; Max-Age=0";
   vi.stubEnv("E2E_AUTH_BYPASS", "false");
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

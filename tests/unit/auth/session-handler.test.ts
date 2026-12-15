@@ -1,15 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../../../packages/api/src/auth/session";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://session-fixture.supabase.co",
-    key: "fixture-anon-key",
-  }),
 }));
 
 vi.mock("next/headers", () => ({
@@ -68,8 +62,15 @@ function fakeProvider(options: { down?: boolean } = {}) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://session-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   fixture.cookies.clear();
   vi.stubGlobal("fetch", fakeProvider());
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

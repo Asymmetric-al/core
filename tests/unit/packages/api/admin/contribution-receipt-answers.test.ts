@@ -1,5 +1,5 @@
 import { readyMailFile } from "../receipt-files/ready-mail-file-fixture";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { executeContributionActionFromBag as executeContributionAction } from "./contribution-operations-test-helpers";
 import {
   DONATION_ID,
@@ -267,7 +267,9 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
     });
     expect(sendEmailMock).not.toHaveBeenCalled();
     expect(appendAuditEvent).toHaveBeenCalledOnce();
-    expect(appendAuditEvent.mock.calls[0]![0]).toMatchObject({
+    const firstCall = appendAuditEvent.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toMatchObject({
       providerOutcome: { status: "already_sent" },
       downstreamEffects: { receiptStatus: "already_sent" },
     });
@@ -300,7 +302,9 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
       resend_of: "send-log-1",
       idempotency_key: `${RECEIPT_KEY}/after/send-log-1`,
     });
-    expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
+    const firstCall1 = sendEmailMock.mock.calls[0];
+    assert.isDefined(firstCall1);
+    expect(firstCall1[1]).toMatchObject({
       idempotencyKey: `${RECEIPT_KEY}/after/send-log-1`,
     });
     expect(state.stagedGift).toMatchObject({
@@ -631,7 +635,9 @@ describe("AL-2681 A2 fix round Z4: a failed attempt's answer names no other atte
       status: "failed",
       referenceId: "mail-2",
     });
-    expect(appendAuditEvent.mock.calls[0]![0]).toMatchObject({
+    const firstCall2 = appendAuditEvent.mock.calls[0];
+    assert.isDefined(firstCall2);
+    expect(firstCall2[0]).toMatchObject({
       providerOutcome: { status: "failed", referenceId: "mail-2" },
     });
     expect(state.emailSendLogs.map((row) => row.status)).toEqual([

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { parseWorkflowEnvelopeOrThrow } from "../../../../../packages/api/src/workflows/envelope-guard";
 
@@ -34,9 +34,9 @@ describe("workflow envelope guard", () => {
 
     // NonRetriableError cannot be imported here (inngest is a packages/api
     // dependency, not a test-root one) — assert on the error name instead.
-    expect(thrown).toBeInstanceOf(Error);
-    expect((thrown as Error).name).toBe("NonRetriableError");
-    const message = (thrown as Error).message;
+    assert.instanceOf(thrown, Error);
+    expect(thrown.name).toBe("NonRetriableError");
+    const message = thrown.message;
     expect(message).toContain("workflow_envelope_invalid");
     expect(message).toContain("tenantId");
     // Issue paths only — never the rejected values themselves.

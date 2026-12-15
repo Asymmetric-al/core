@@ -11,7 +11,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { resolveCmsMigrationDatabaseUrl } from "../../../../scripts/cms/lib/migration-connection.mjs";
 import { assertCmsMigrationTarget } from "../../../../scripts/cms/lib/migration-target.mjs";
@@ -272,9 +272,10 @@ function fakeDatabase(state: {
       }
 
       if (sql.includes("current_user")) {
-        const user = decodeURIComponent(new URL(databaseUrl).username).split(
-          ".",
-        )[0]!;
+        const user = decodeURIComponent(new URL(databaseUrl).username).replace(
+          /\..*$/su,
+          "",
+        );
 
         if (
           user.startsWith("cms_") &&
@@ -942,7 +943,9 @@ describe("release database steps", () => {
       );
 
       expect(applied).toHaveLength(1);
-      expect(applied[0]![0]).toMatchObject({ databaseUrl });
+      const applied1 = applied[0];
+      assert.isDefined(applied1);
+      expect(applied1[0]).toMatchObject({ databaseUrl });
       const sql = applied[0]![0].sql ?? "";
       expect(sql.match(/\bCOMMIT\s*;/gi)).toHaveLength(1);
       expect(sql.match(/^(?:BEGIN|ROLLBACK|COMMIT);$/gm)).toEqual([
@@ -2511,7 +2514,10 @@ describe("CMS role passwords through a hosted pooler", () => {
       call(h);
       expect(h.run).toHaveBeenCalledOnce();
 
-      const set = h.run.mock.calls[0]![0] as {
+      const firstCall = h.run.mock.calls[0];
+      assert.isDefined(firstCall);
+
+      const set = firstCall[0] as {
         label: string;
         sql: string;
         variables: Record<string, string>;
@@ -3223,9 +3229,9 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
     const again = fakeDatabase({ sites: [{ id: S1, tenantId: T1 }] });
     const second = sweeping(again);
     migrateWith(again, second.runCommand);
-    expect(second.children[0]!.env.PAYLOAD_SECRET).not.toBe(
-      child!.env.PAYLOAD_SECRET,
-    );
+    const children1 = second.children[0];
+    assert.isDefined(children1);
+    expect(children1.env.PAYLOAD_SECRET).not.toBe(child!.env.PAYLOAD_SECRET);
   });
 
   it("starts no sweep when every Site has its presentation", () => {
@@ -3873,7 +3879,9 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     );
 
     expect(writes).toHaveLength(1);
-    const [write] = writes[0]!;
+    const write1 = writes[0];
+    assert.isDefined(write1);
+    const [write] = write1;
     expect(write.variables).toEqual({
       RELEASE_CORE_HOST_DONOR_ACCOUNT: "donor.asymmetric.al",
       RELEASE_CORE_HOST_MISSIONARY: "missionary.asymmetric.al",

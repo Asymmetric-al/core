@@ -9,7 +9,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { EveAdminMemoryPanel } from "../../../../../apps/admin/app/(app)/settings/eve/admin-memory-panel";
 import { EveApprovalBudgetPanel } from "../../../../../apps/admin/app/(app)/settings/eve/approval-budget-panel";
@@ -38,7 +47,7 @@ const documentScope = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/database/document-scope", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("@asym/database/document-scope")>()),
   getDocumentScope: () => documentScope.current,
   useDocumentScope: () => documentScope.current,
 }));
@@ -69,7 +78,7 @@ function held() {
     held: new Promise<Response>((resolve) => {
       answer = (body) =>
         resolve(
-          new Response(JSON.stringify(body), {
+          Response.json(body, {
             status: 200,
             headers: { "content-type": "application/json" },
           }),
@@ -78,6 +87,21 @@ function held() {
   };
 
   return { reply, answer: (body: unknown) => answer(body) };
+}
+
+function answerWith(reply: Reply): Promise<Response> {
+  if ("held" in reply) {
+    return reply.held.then((response) => response.clone());
+  }
+
+  const status = reply.status ?? 200;
+
+  return Promise.resolve(
+    new Response("raw" in reply ? reply.raw : JSON.stringify(reply.body), {
+      status,
+      headers: { "content-type": "application/json" },
+    }),
+  );
 }
 
 function serving(path: string, replies: Record<string, Reply[]>) {
@@ -109,21 +133,6 @@ function serving(path: string, replies: Record<string, Reply[]>) {
   return calls;
 }
 
-function answerWith(reply: Reply): Promise<Response> {
-  if ("held" in reply) {
-    return reply.held.then((response) => response.clone());
-  }
-
-  const status = reply.status ?? 200;
-
-  return Promise.resolve(
-    new Response("raw" in reply ? reply.raw : JSON.stringify(reply.body), {
-      status,
-      headers: { "content-type": "application/json" },
-    }),
-  );
-}
-
 function show(Screen: ComponentType) {
   return render(
     <QueryProvider>
@@ -134,7 +143,7 @@ function show(Screen: ComponentType) {
 
 function unavailable(element: HTMLElement) {
   return (
-    (element as HTMLButtonElement).disabled ||
+    ("disabled" in element && element.disabled === true) ||
     element.getAttribute("aria-disabled") === "true"
   );
 }
@@ -240,12 +249,13 @@ describe("a budget grant whose answer cannot be read is never offered again unti
 
     const fetchMock = vi.mocked(fetch);
     const answer = fetchMock.getMockImplementation();
+    assert.isDefined(answer);
     fetchMock.mockImplementation(async (input, init) => {
       if ((init?.method ?? "GET") === "POST") {
         throw new TypeError("Failed to fetch");
       }
 
-      return await answer!(input, init);
+      return await answer(input, init);
     });
     show(EveApprovalBudgetPanel);
     fireEvent.click(await screen.findByRole("button", { name: GRANT }));
@@ -415,11 +425,19 @@ const CUT_OFF: Reply = { raw: '{"approvals":[' };
 const NOT_CONFIRMED = "Earlier allowance not confirmed";
 const START_NEW = /^Start a new allowance instead/;
 
-type Sent = Record<string, unknown>;
+type Sent = { overrideId: unknown; reason: unknown };
+
+function postedBody(init: RequestInit | undefined) {
+  const text = init?.body;
+  const body: unknown = JSON.parse(z.string().parse(text));
+  assert(body instanceof Object && !Array.isArray(body));
+
+  return body;
+}
 
 function grantRoute(
   path: string,
-  read: (sent: Sent[]) => unknown,
+  read: (sent: Sent[]) => { requestId: string },
   write: (body: Sent, sent: Sent[]) => Reply,
 ) {
   const sent: Sent[] = [];
@@ -436,7 +454,8 @@ function grantRoute(
         return await answerWith({ body: read(sent) });
       }
 
-      const body = JSON.parse(String(init?.body)) as Sent;
+      const body = postedBody(init);
+      assert("overrideId" in body && "reason" in body);
       sent.push(body);
 
       return await answerWith(write(body, sent));
@@ -729,9 +748,9 @@ describe("a grant asked for once is applied at most once: until a read shows it 
 
       show(EveModelPolicyPanel);
       await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
-      expect((screen.getByLabelText("Reason") as HTMLInputElement).value).toBe(
-        "",
-      );
+      const reason = screen.getByLabelText("Reason");
+      assert.instanceOf(reason, HTMLInputElement);
+      expect(reason.value).toBe("");
       await waitFor(() =>
         expect(
           unavailable(
@@ -1307,7 +1326,16 @@ const panelWrites: {
 describe("launch, notifications and memory never offer a write again until what is stored has been read (rule A)", () => {
   describe.each(panelWrites)(
     "$name",
-    ({ Screen, path, method, before, after, act, button, afterButton }) => {
+    ({
+      Screen,
+      path,
+      method,
+      before,
+      after,
+      act: submit,
+      button,
+      afterButton,
+    }) => {
       it("keeps the act unavailable after a cut-off answer, reads again at once, then offers it once the read succeeds", async () => {
         const reread = held();
 
@@ -1317,7 +1345,7 @@ describe("launch, notifications and memory never offer a write again until what 
         });
 
         show(Screen);
-        await act();
+        await submit();
 
         await waitFor(() =>
           expect(calls.filter((call) => call === "GET")).toHaveLength(2),
@@ -1385,7 +1413,7 @@ describe("an unconfirmed launch write holds what it wrote, not Emergency off (it
     const sentBodies = vi
       .mocked(fetch)
       .mock.calls.filter(([, init]) => init?.method === "POST")
-      .map(([, init]) => JSON.parse(String(init?.body)) as Sent);
+      .map(([, init]) => postedBody(init));
 
     expect(sentBodies[1]).toMatchObject({
       kind: "safety_control",
@@ -1419,12 +1447,13 @@ const retentionView = (holdStatus: "active" | "cleared") => ({
 function throwingOn(method: string) {
   const fetchMock = vi.mocked(fetch);
   const answer = fetchMock.getMockImplementation();
+  assert.isDefined(answer);
   fetchMock.mockImplementation(async (input, init) => {
     if ((init?.method ?? "GET") === method) {
       throw new TypeError("Failed to fetch");
     }
 
-    return await answer!(input, init);
+    return await answer(input, init);
   });
 }
 
@@ -1444,10 +1473,12 @@ describe("a retention write whose outcome is unknown is never offered again unti
     async (_, answer) => {
       const reread = held();
 
-      const calls = serving(RETENTION, {
-        GET: [{ body: retentionView("active") }, reread.reply],
-        ...(answer === "throws" ? {} : { POST: [answer] }),
-      });
+      const reads = [{ body: retentionView("active") }, reread.reply];
+
+      const calls = serving(
+        RETENTION,
+        answer === "throws" ? { GET: reads } : { GET: reads, POST: [answer] },
+      );
 
       if (answer === "throws") {
         throwingOn("POST");
@@ -1774,7 +1805,10 @@ const storedMemory = {
   settings: [{ autoSaveEnabled: false, category: "preference", updatedAt: AT }],
 };
 
-const memoryEntry = storedMemory.entries[0]!;
+const [memoryEntry] = storedMemory.entries;
+
+assert.isDefined(memoryEntry);
+
 const memoryAnswering = (mutation: unknown) => ({ ...storedMemory, mutation });
 
 const pendingApproval = {
@@ -2043,14 +2077,14 @@ const otherReceipts: {
 describe("a write counts as made only on its own method's receipt, never on another write's or on the list alone (notes 2 and 10)", () => {
   it.each(otherReceipts)(
     "$name: says the change may have been made and reads again at once",
-    async ({ Screen, path, method, view, answer, act, claims }) => {
+    async ({ Screen, path, method, view, answer, act: submit, claims }) => {
       const calls = serving(path, {
         GET: [{ body: view }, held().reply],
         [method]: [answer],
       });
 
       show(Screen);
-      await act();
+      await submit();
 
       await waitFor(() =>
         expect(calls.filter((call) => call === "GET")).toHaveLength(2),
@@ -2076,10 +2110,9 @@ describe("a write counts as made only on its own method's receipt, never on anot
     await expect(
       screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
     ).resolves.not.toHaveLength(0);
-    expect(
-      (screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement)
-        .value,
-    ).toBe("Release notes");
+    const title = screen.getByRole("textbox", { name: "Title" });
+    assert.instanceOf(title, HTMLInputElement);
+    expect(title.value).toBe("Release notes");
   });
 
   describe("after an unknown memory edit, the open editor compares its version with the read's (item 27)", () => {
@@ -2090,9 +2123,8 @@ describe("a write counts as made only on its own method's receipt, never on anot
         await screen.findByRole("button", { name: "Edit: Release notes" }),
       );
 
-      const title = document.getElementById(
-        "memory-title-entry-1",
-      ) as HTMLInputElement;
+      const title = document.querySelector("#memory-title-entry-1");
+      assert.instanceOf(title, HTMLInputElement);
 
       fireEvent.change(title, { target: { value: typed } });
       fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
@@ -2102,7 +2134,7 @@ describe("a write counts as made only on its own method's receipt, never on anot
       return vi
         .mocked(fetch)
         .mock.calls.filter(([, init]) => init?.method === "PATCH")
-        .map(([, init]) => JSON.parse(String(init?.body)) as unknown);
+        .map(([, init]) => postedBody(init));
     }
 
     async function saveAgain() {
@@ -2133,7 +2165,7 @@ describe("a write counts as made only on its own method's receipt, never on anot
       );
 
       await waitFor(() =>
-        expect(document.getElementById("memory-title-entry-1")).toBeNull(),
+        expect(document.querySelector("#memory-title-entry-1")).toBeNull(),
       );
       const edit = screen.getByRole("button", { name: `Edit: ${typed}` });
       expect(screen.getByText(/^Version 2 ·/)).toBeTruthy();
@@ -2162,10 +2194,9 @@ describe("a write counts as made only on its own method's receipt, never on anot
       );
       await saveAgain();
 
-      expect(
-        (document.getElementById("memory-title-entry-1") as HTMLInputElement)
-          .value,
-      ).toBe(typed);
+      const title = document.querySelector("#memory-title-entry-1");
+      assert.instanceOf(title, HTMLInputElement);
+      expect(title.value).toBe(typed);
       expect(patchBodies()[1]).toMatchObject({
         entryId: "entry-1",
         expectedVersion: 1,

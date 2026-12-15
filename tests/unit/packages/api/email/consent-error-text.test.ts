@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { evaluateEmailConsentRecord } from "../../../../../packages/api/src/email/consent";
 
@@ -18,7 +18,7 @@ function failingAt(failing: Read) {
   };
 
   return {
-    rpc: async (name: string, args: Record<string, unknown>) =>
+    rpc: async (name: string, args: { raw?: string }) =>
       name === failing
         ? { data: null, error: echo }
         : {
@@ -34,18 +34,15 @@ function failingAt(failing: Read) {
           ? { data: null, error: echo }
           : { data: [], error: null };
 
-      const chain: Record<string, unknown> = {
-        then: (
-          resolve: (value: unknown) => unknown,
-          reject?: (reason: unknown) => unknown,
-        ) => Promise.resolve(result).then(resolve, reject),
+      const chain = Object.assign(Promise.resolve(result), {
+        select: () => chain,
+        eq: () => chain,
+        ilike: () => chain,
+        in: () => chain,
+        limit: () => chain,
         maybeSingle: async () =>
           table === failing ? result : { data: null, error: null },
-      };
-
-      for (const method of ["select", "eq", "ilike", "in", "limit"]) {
-        chain[method] = () => chain;
-      }
+      });
 
       return chain;
     },
@@ -88,14 +85,13 @@ describe("AL-2681 P3b-2a fix 3: a consent read that fails throws no address", ()
         donorId: null,
         messageType: "transactional",
         ...options,
-      }).then(
-        () => null,
-        (error: unknown) => error,
-      );
+      })
+        .then(() => null)
+        .catch((error: unknown) => error);
 
-      expect(thrown).toBeInstanceOf(Error);
-      expect((thrown as Error).message).toContain("[address]");
-      expect((thrown as Error).message).not.toMatch(/@|example\.com|brien/);
+      assert.instanceOf(thrown, Error);
+      expect(thrown.message).toContain("[address]");
+      expect(thrown.message).not.toMatch(/@|example\.com|brien/);
     },
   );
 });

@@ -28,7 +28,9 @@ vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
 vi.mock(
   "../../../../../packages/api/src/pdf-templates/docraptor",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/pdf-templates/docraptor")
+    >()),
     resolvePdfStudioDocRaptorRuntime: () => ({
       configured: false,
       mode: "test",
@@ -76,7 +78,7 @@ describe("AL-2681 WP8b P4a: the receipt-file schedule", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: unknown, init?: RequestInit) => {
-        captured.push(JSON.parse(String(init?.body)));
+        captured.push(await new Response(init?.body).json());
 
         return Response.json({ ok: true, modified: true });
       }),

@@ -2,7 +2,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../../..");
 const databaseManifest = path.join(repoRoot, "packages/database/package.json");
@@ -28,7 +28,9 @@ describe("installed TanStack DB cohort", () => {
     expect(new Set(physicalRuntimes).size).toBe(1);
 
     const manifest = JSON.parse(readFileSync(databaseManifest, "utf-8"));
-    const installed = JSON.parse(readFileSync(physicalRuntimes[0]!, "utf-8"));
+    const physicalRuntime = physicalRuntimes[0];
+    assert.isDefined(physicalRuntime);
+    const installed = JSON.parse(readFileSync(physicalRuntime, "utf-8"));
     expect(installed.version).toBe(
       manifest.dependencies["@tanstack/db"].replace(/^\^/, ""),
     );

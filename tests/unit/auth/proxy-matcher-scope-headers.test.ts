@@ -20,6 +20,7 @@ import {
   ROLE_CLASS_HEADER,
   TENANT_HEADER,
 } from "../../../packages/auth/request-headers";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * Council round 1, A3 (AL-2675, WP2b slice A): every path an app can answer
@@ -63,6 +64,8 @@ const state = vi.hoisted(() => ({
 
 beforeEach(() => {
   vi.stubGlobal("fetch", network.fetchSpy);
+
+  return stubSupabasePublicEnv();
 });
 
 afterEach(() => {
@@ -72,14 +75,6 @@ afterEach(() => {
 afterAll(() => {
   vi.unstubAllGlobals();
 });
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({

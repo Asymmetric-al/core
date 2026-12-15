@@ -10,20 +10,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as SupabaseSsr from "@supabase/ssr";
 import type * as SupabaseJs from "@supabase/supabase-js";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const h = vi.hoisted(() => ({
   read: vi.fn(),
   signOut: vi.fn(),
   rpc: vi.fn(),
   handler: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -162,12 +155,19 @@ const route = (headers: Record<string, string>) =>
 let quiet: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://local-db.example",
+    "fixture",
+  );
+
   h.read.mockReset();
   h.rpc
     .mockReset()
     .mockResolvedValue({ data: null, error: { message: "not in this test" } });
   h.handler.mockReset().mockResolvedValue(NextResponse.json({ ok: true }));
   quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

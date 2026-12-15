@@ -8,7 +8,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import WalletPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client";
 
@@ -288,7 +296,9 @@ describe("WalletPage", () => {
     );
 
     expect(sentence).toHaveLength(1);
-    const region = sentence[0]!.closest('[role="status"]');
+    const sentence1 = sentence[0];
+    assert.isDefined(sentence1);
+    const region = sentence1.closest('[role="status"]');
     expect(region).not.toBeNull();
     expect(regionsBefore).toContain(region);
   });

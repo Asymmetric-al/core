@@ -7,40 +7,35 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-const MODULE =
-  "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-turnstile";
-
-type Fake = {
-  render: ReturnType<typeof vi.fn>;
-  reset: ReturnType<typeof vi.fn>;
-  remove: ReturnType<typeof vi.fn>;
-};
+type Turnstile = NonNullable<Window["turnstile"]>;
 
 const RETRY_MS = 2000;
 
-const fakeTurnstile = (): Fake => ({
-  render: vi.fn(() => "widget-1"),
-  reset: vi.fn(),
-  remove: vi.fn(),
+const fakeTurnstile = () => ({
+  render: vi.fn<Turnstile["render"]>(() => "widget-1"),
+  reset: vi.fn<Turnstile["reset"]>(),
+  remove: vi.fn<Turnstile["remove"]>(),
 });
 
-const scripts = () => Array.from(document.head.querySelectorAll("script"));
+const scripts = () => [...document.head.querySelectorAll("script")];
 
-function install(api: Fake | undefined) {
-  (window as unknown as { turnstile?: Fake }).turnstile = api;
+function install(api: Window["turnstile"]) {
+  window.turnstile = api;
 }
 
 async function mount(onToken = vi.fn<(token: string | null) => void>()) {
-  const { CheckoutTurnstile } = (await import(MODULE)) as {
-    CheckoutTurnstile: (props: {
-      siteKey: string;
-      onToken: (token: string | null) => void;
-      resetSignal: number;
-    }) => React.ReactElement;
-  };
+  const { CheckoutTurnstile } =
+    await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-turnstile");
 
   await act(async () => {
     render(
@@ -72,7 +67,9 @@ describe("AL-2681 B fix round X2: the challenge recovers by itself", () => {
     await mount();
     expect(scripts()).toHaveLength(1);
     await act(async () => {
-      scripts()[0]!.dispatchEvent(new Event("error"));
+      const entry = scripts()[0];
+      assert.isDefined(entry);
+      entry.dispatchEvent(new Event("error"));
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(RETRY_MS);
@@ -82,7 +79,9 @@ describe("AL-2681 B fix round X2: the challenge recovers by itself", () => {
     const turnstile = fakeTurnstile();
     install(turnstile);
     await act(async () => {
-      retried[0]!.dispatchEvent(new Event("load"));
+      const retried1 = retried[0];
+      assert.isDefined(retried1);
+      retried1.dispatchEvent(new Event("load"));
     });
     expect(turnstile.render).toHaveBeenCalledOnce();
   });
@@ -92,13 +91,13 @@ describe("AL-2681 B fix round X2: the challenge recovers by itself", () => {
     install(turnstile);
     const onToken = await mount();
 
-    const options = turnstile.render.mock.calls[0]![1] as Record<
-      string,
-      () => unknown
-    >;
+    const firstCall = turnstile.render.mock.calls[0];
+    assert.isDefined(firstCall);
+
+    const options = firstCall[1];
 
     await act(async () => {
-      options["error-callback"]!();
+      options["error-callback"]();
     });
     expect(onToken).toHaveBeenLastCalledWith(null);
     await act(async () => {
@@ -114,7 +113,9 @@ describe("AL-2681 part C item 53: a security check that could not load offers a 
       const current = scripts();
       expect(current).toHaveLength(1);
       await act(async () => {
-        current[0]!.dispatchEvent(new Event("error"));
+        const current1 = current[0];
+        assert.isDefined(current1);
+        current1.dispatchEvent(new Event("error"));
       });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(RETRY_MS);
@@ -151,7 +152,9 @@ describe("AL-2681 part C item 53: a security check that could not load offers a 
     const turnstile = fakeTurnstile();
     install(turnstile);
     await act(async () => {
-      again[0]!.dispatchEvent(new Event("load"));
+      const again1 = again[0];
+      assert.isDefined(again1);
+      again1.dispatchEvent(new Event("load"));
     });
     expect(turnstile.render).toHaveBeenCalledOnce();
     expect(
@@ -165,7 +168,9 @@ describe("AL-2681 part C fix round F5: 'Try the security check again' really tri
     const current = scripts();
     expect(current).toHaveLength(1);
     await act(async () => {
-      current[0]!.dispatchEvent(new Event("load"));
+      const current2 = current[0];
+      assert.isDefined(current2);
+      current2.dispatchEvent(new Event("load"));
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(RETRY_MS);
@@ -198,7 +203,9 @@ describe("AL-2681 part C fix round F5: 'Try the security check again' really tri
     const turnstile = fakeTurnstile();
     install(turnstile);
     await act(async () => {
-      scripts()[0]!.dispatchEvent(new Event("load"));
+      const entry1 = scripts()[0];
+      assert.isDefined(entry1);
+      entry1.dispatchEvent(new Event("load"));
     });
     expect(turnstile.render).toHaveBeenCalledOnce();
   });
@@ -211,7 +218,9 @@ describe("AL-2681 part C fix round F5: 'Try the security check again' really tri
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const current = scripts();
       await act(async () => {
-        current[0]!.dispatchEvent(new Event("error"));
+        const current3 = current[0];
+        assert.isDefined(current3);
+        current3.dispatchEvent(new Event("error"));
       });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(RETRY_MS);

@@ -1,23 +1,21 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   GET as getDonorPortal,
   PATCH as patchDonorPortal,
 } from "../../../../../packages/api/src/donor-portal";
 
-const { createRequestSessionClientMock, getAuthContextMock, requireRoleMock } =
+const { createServerClientMock, getAuthContextMock, requireRoleMock } =
   vi.hoisted(() => ({
-    createRequestSessionClientMock: vi.fn(),
+    createServerClientMock: vi.fn(),
     getAuthContextMock: vi.fn(),
     requireRoleMock: vi.fn(),
   }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: createRequestSessionClientMock,
-  }),
-);
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: createServerClientMock,
+}));
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: getAuthContextMock,
@@ -81,16 +79,16 @@ function createQueryMock<T>(result: QueryResult<T>) {
 }
 
 function request(path = "/api/donor/portal") {
-  return new Request(`https://donor.example.test${path}`, {
+  return new NextRequest(`https://donor.example.test${path}`, {
     headers: { authorization: "Bearer test-token" },
-  }) as never;
+  });
 }
 
 describe("donor portal auth and ownership", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     requireRoleMock.mockReturnValue(undefined);
-    createRequestSessionClientMock.mockResolvedValue({
+    createServerClientMock.mockReturnValue({
       from: vi.fn(),
       rpc: vi.fn(),
     });
@@ -136,21 +134,23 @@ describe("donor portal auth and ownership", () => {
     try {
       const response = await getDonorPortal(request());
 
-      const payload = (await response.json()) as {
-        portal?: {
-          profile?: { id: string; displayName: string };
-          donations?: unknown[];
-          recurringGifts?: unknown[];
-        };
-      };
+      const payload = z
+        .object({
+          portal: z.object({
+            profile: z.object({ id: z.string(), displayName: z.string() }),
+            donations: z.array(z.unknown()),
+            recurringGifts: z.array(z.unknown()),
+          }),
+        })
+        .parse(await response.json());
 
       expect(response.status).toBe(200);
-      expect(payload.portal?.profile).toMatchObject({
+      expect(payload.portal.profile).toMatchObject({
         id: "11111111-1111-1111-1111-111111111111",
         displayName: "Jordan Hale",
       });
-      expect(payload.portal?.donations?.length).toBeGreaterThan(0);
-      expect(payload.portal?.recurringGifts?.length).toBeGreaterThan(0);
+      expect(payload.portal.donations.length).toBeGreaterThan(0);
+      expect(payload.portal.recurringGifts.length).toBeGreaterThan(0);
     } finally {
       process.env.E2E_AUTH_BYPASS = originalBypass;
     }
@@ -205,17 +205,17 @@ describe("donor portal auth and ownership", () => {
       }),
     };
 
-    createRequestSessionClientMock.mockResolvedValue(supabase);
+    createServerClientMock.mockReturnValue(supabase);
 
     const response = await patchDonorPortal(
-      new Request("https://donor.example.test/api/donor/portal", {
+      new NextRequest("https://donor.example.test/api/donor/portal", {
         body: JSON.stringify({ firstName: "Ada" }),
         headers: {
           "Content-Type": "application/json",
           authorization: "Bearer test-token",
         },
         method: "PATCH",
-      }) as never,
+      }),
     );
 
     expect(response.status).toBe(500);

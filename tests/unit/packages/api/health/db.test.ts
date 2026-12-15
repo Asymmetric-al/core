@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   GET,
   createMigrationHealthRoute,
@@ -65,14 +66,25 @@ describe("api/health/db", () => {
     });
 
     const response = await GET(createRequest());
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(body.status).toBe("healthy");
-    expect(body.checks.admin_client.status).toBe("ok");
-    expect(body.checks.admin_client.latency_ms).toBeTypeOf("number");
-    expect(body.checks.admin_client.latency_ms).toBeGreaterThanOrEqual(0);
+    expect(body).toMatchObject({
+      status: "healthy",
+      checks: { admin_client: { status: "ok" } },
+    });
+
+    const { checks } = z
+      .object({
+        checks: z.object({
+          admin_client: z.object({ latency_ms: z.number() }),
+        }),
+      })
+      .parse(body);
+
+    expect(checks.admin_client.latency_ms).toBeTypeOf("number");
+    expect(checks.admin_client.latency_ms).toBeGreaterThanOrEqual(0);
     expect(JSON.stringify(body)).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
     expect(from).toHaveBeenCalledWith("tenants");
     expect(query.select).toHaveBeenCalledWith("id");
@@ -86,15 +98,14 @@ describe("api/health/db", () => {
     });
 
     const response = await GET(createRequest());
-    const body = await response.json();
-
     expect(response.status).toBe(503);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(body.status).toBe("unhealthy");
-    expect(body.checks.admin_client.status).toBe("error");
-    expect(body.checks.admin_client.error).toContain(
-      "Admin client unavailable",
-    );
+    await expect(response.json()).resolves.toMatchObject({
+      status: "unhealthy",
+      checks: {
+        admin_client: { status: "error", error: "Admin client unavailable" },
+      },
+    });
   });
 
   it("returns unhealthy when the health query fails", async () => {
@@ -107,16 +118,20 @@ describe("api/health/db", () => {
     });
 
     const response = await GET(createRequest());
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(503);
-    expect(body.status).toBe("unhealthy");
-    expect(body.checks.admin_client.status).toBe("error");
-    expect(body.checks.admin_client.error).toBeTruthy();
-    expect(body.checks.admin_client.error).not.toContain("sk_live_123456789");
-    expect(body.checks.admin_client.error).not.toContain(
-      "https://secret.example.com",
-    );
+    expect(body).toMatchObject({
+      status: "unhealthy",
+      checks: {
+        admin_client: {
+          status: "error",
+          error: "query failed for [redacted-token] and [redacted-url]",
+        },
+      },
+    });
+    expect(JSON.stringify(body)).not.toContain("sk_live_123456789");
+    expect(JSON.stringify(body)).not.toContain("https://secret.example.com");
   });
 
   it("returns 401 when CRON_SECRET is set and token is missing", async () => {
@@ -194,7 +209,6 @@ describe("api/health/migrations", () => {
     expect(getAdminClientMock).toHaveBeenCalledWith();
     expect(rpc).toHaveBeenCalledWith("platform_health");
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    const body = (await response.json()) as { surface: string };
-    expect(body.surface).toBe("donor");
+    await expect(response.json()).resolves.toMatchObject({ surface: "donor" });
   });
 });

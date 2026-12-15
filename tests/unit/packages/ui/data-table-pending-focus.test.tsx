@@ -9,7 +9,16 @@ import {
   within,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { DataTablePagination } from "../../../../packages/ui/components/shadcn/data-table/data-table-pagination";
 import { DataTableToolbar } from "../../../../packages/ui/components/shadcn/data-table/data-table-toolbar";
@@ -287,7 +296,9 @@ describe("table chrome pending focus ownership", () => {
       expect(control.isConnected).toBe(false);
       expect(document.activeElement).toBe(target);
       expect(
-        inputs.every((input) => (input as HTMLInputElement).value === ""),
+        inputs.every(
+          (input) => input instanceof HTMLInputElement && input.value === "",
+        ),
       ).toBe(true);
     },
   );
@@ -575,7 +586,8 @@ test("names standard table search and retains pending protection while filtering
   const search = screen.getByRole("textbox", { name: "Search partners" });
   fireEvent.change(search, { target: { value: "Ada 1" } });
   expect(onAction).toHaveBeenCalledOnce();
-  expect((search as HTMLInputElement).value).toBe("Ada 1");
+  assert.instanceOf(search, HTMLInputElement);
+  expect(search.value).toBe("Ada 1");
   expect(search.hasAttribute("disabled")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Finish" }));
   expect(search.hasAttribute("disabled")).toBe(false);

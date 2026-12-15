@@ -11,7 +11,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const WORKFLOW = ".github/workflows/api-contract.yml";
@@ -39,7 +39,9 @@ export function checkoutOptions(
     throw new Error(`job ${job} has no actions/checkout step`);
   }
 
-  const stepIndent = body[at]!.indexOf("-");
+  const body1 = body[at];
+  assert.isDefined(body1);
+  const stepIndent = body1.indexOf("-");
   const options: Record<string, string> = {};
 
   for (const line of body.slice(at + 1)) {

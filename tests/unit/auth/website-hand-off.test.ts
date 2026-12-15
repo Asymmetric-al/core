@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, test, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   calls: [] as { fn: string; args: Record<string, unknown> }[],
@@ -255,9 +255,9 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     await expect(
       handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
     ).resolves.toEqual({ siteId: SITE_A, tenantId: TENANT_A });
-    expect(
-      Buffer.from(pair.split(".")[2]!, "base64url").toString("utf-8"),
-    ).toBe("");
+    const entry = pair.split(".")[2];
+    assert.isDefined(entry);
+    expect(Buffer.from(entry, "base64url").toString("utf-8")).toBe("");
   });
 });
 

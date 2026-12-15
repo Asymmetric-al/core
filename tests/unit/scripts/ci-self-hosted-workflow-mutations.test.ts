@@ -16,7 +16,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   MIGRATION_JOBS,
@@ -84,6 +85,7 @@ import {
   workflowTriggerEvents,
   loadDatabaseAction,
 } from "../helpers/workflow-yaml";
+import type { ExprValue } from "../helpers/github-expression";
 import type {
   EventScenario,
   WorkflowJob,
@@ -98,6 +100,130 @@ const CI_INTEGRATION = ".github/workflows/ci-integration.yml";
 const WORKFLOWS = [CI, CI_INTEGRATION] as const;
 
 type WorkflowPath = (typeof WORKFLOWS)[number];
+
+const exprValueSchema: z.ZodType<ExprValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(exprValueSchema),
+    z.record(z.string(), exprValueSchema),
+  ]),
+);
+
+const githubScenarioSchema = z
+  .object({
+    event_name: z.string(),
+    base_ref: z.string(),
+    ref: z.string(),
+  })
+  .catchall(exprValueSchema);
+
+const prGithubScenarioSchema = z
+  .object({
+    event_name: z.string(),
+    base_ref: z.string(),
+    ref: z.string(),
+    event: z
+      .object({
+        pull_request: z
+          .object({
+            base: z.object({ ref: z.string() }).catchall(exprValueSchema),
+          })
+          .catchall(exprValueSchema),
+      })
+      .catchall(exprValueSchema),
+  })
+  .catchall(exprValueSchema);
+
+const workflowOnSchema = z.object({
+  push: z
+    .object({
+      branches: z.array(z.string()).optional(),
+    })
+    .optional(),
+});
+
+const workflowEnvSchema = z.record(z.string(), exprValueSchema);
+
+function requireJob(jobs: WorkflowJobs, id: string): WorkflowJob {
+  const job = jobs[id];
+
+  if (!job) {
+    throw new Error(`Missing workflow job "${id}"`);
+  }
+
+  return job;
+}
+
+function requireJobSteps(job: WorkflowJob, label = "job"): WorkflowStep[] {
+  if (!job.steps) {
+    throw new Error(`Missing steps on ${label}`);
+  }
+
+  return job.steps;
+}
+
+function requireStepRun(
+  step: WorkflowStep | undefined,
+  label = "step",
+): string {
+  if (!step || step.run === undefined) {
+    throw new Error(`Missing run script on ${label}`);
+  }
+
+  return step.run;
+}
+
+function requirePinnedBodies(jobId: string) {
+  const bodies = PINNED_STEP_BODIES[jobId];
+
+  if (!bodies) {
+    throw new Error(`Missing PINNED_STEP_BODIES entry for "${jobId}"`);
+  }
+
+  return bodies;
+}
+
+function requireModelledEnvKeys(jobId: string) {
+  const entry = MODELLED_ENV_KEYS_BY_JOB[jobId];
+
+  if (!entry) {
+    throw new Error(`Missing MODELLED_ENV_KEYS_BY_JOB entry for "${jobId}"`);
+  }
+
+  return entry;
+}
+
+function expectedHostedJobRuns(
+  id: string,
+  fork: boolean,
+  github: { event_name: string; base_ref: string; ref: string },
+  production: boolean,
+): boolean {
+  if (MIGRATION_JOBS.includes(id) || id === "smoke") {
+    return true;
+  }
+
+  if (fork) {
+    return false;
+  }
+
+  if (id === "test-e2e") {
+    return github.event_name !== "merge_group";
+  }
+
+  if (id === "instant-nav") {
+    return (
+      github.event_name === "workflow_dispatch" ||
+      production ||
+      (github.event_name === "pull_request" && github.base_ref === "develop")
+    );
+  }
+
+  return true;
+}
 
 /** The only triggers allowed on workflows that host self-hosted jobs. */
 const PINNED_TRIGGERS = [
@@ -135,17 +261,22 @@ function mutate(
 
 /** Reintroduce a routing expression in the fork-rejecting jobs. */
 function mutateRejectRunsOn(text: string, expression: string): string {
+  let updated = text;
+
   for (const id of REJECT_JOBS) {
     const pattern = new RegExp(
       `(^  ${id}:\\n[\\s\\S]*?    runs-on:) ubuntu-latest\\n`,
       "m",
     );
 
-    expect(text.match(pattern), `${id} literal hosted runner`).not.toBeNull();
-    text = text.replace(pattern, `$1 >-\n      ${expression}\n`);
+    expect(
+      updated.match(pattern),
+      `${id} literal hosted runner`,
+    ).not.toBeNull();
+    updated = updated.replace(pattern, `$1 >-\n      ${expression}\n`);
   }
 
-  return text;
+  return updated;
 }
 
 /** Add a step-level key line right after the step's `- name:` line. */
@@ -212,24 +343,30 @@ const ENFORCING_STEPS: readonly EnforcingStep[] = [
   },
 ];
 
+function requireEnforcingStep(jobId: string): EnforcingStep {
+  const entry = ENFORCING_STEPS.find((candidate) => candidate.job === jobId);
+
+  if (!entry) {
+    throw new Error(`Missing ENFORCING_STEPS entry for "${jobId}"`);
+  }
+
+  return entry;
+}
+
 function enforcementProblems(text: string, gate: EnforcingStep): string[] {
   const job = jobsOf(text, gate.file)[gate.job];
   expect(job, `${gate.file} ${gate.job}`).toBeDefined();
-  const scenarios = eventsWhereJobRuns(job!);
+  assert.isDefined(job, `${gate.file} ${gate.job}`);
+  const scenarios = eventsWhereJobRuns(job);
   expect(scenarios.length, `${gate.job} runs for some event`).toBeGreaterThan(
     0,
   );
 
-  return gateEnforcementProblems(
-    job!,
-    gate.heavyNeeds,
-    scenarios,
-    gate.outputs,
-  );
+  return gateEnforcementProblems(job, gate.heavyNeeds, scenarios, gate.outputs);
 }
 
 const ciGateRun = (jobs: WorkflowJobs, overrides: Record<string, string>) =>
-  executeCiGateResultsStep(jobs["ci-gate"]!, {
+  executeCiGateResultsStep(requireJob(jobs, "ci-gate"), {
     results: {
       "compilation-plan": "success",
       format: "success",
@@ -265,7 +402,9 @@ describe("hosted-only CI routing", () => {
 
       for (const id of HOSTED_CI_JOBS[file]) {
         expect(jobs[id], `${file} ${id} exists`).toBeDefined();
-        expect(jobs[id]!["runs-on"], `${file} ${id}`).toBe("ubuntu-latest");
+        expect(requireJob(jobs, id)["runs-on"], `${file} ${id}`).toBe(
+          "ubuntu-latest",
+        );
         count += 1;
       }
     }
@@ -276,12 +415,11 @@ describe("hosted-only CI routing", () => {
   const stacked = EVENT_SCENARIOS.filter(
     (scenario) =>
       scenario.label.startsWith("pull_request") &&
-      (scenario.github as { base_ref: string }).base_ref === "develop",
+      githubScenarioSchema.parse(scenario.github).base_ref === "develop",
   ).map((scenario): EventScenario => {
-    const github = structuredClone(scenario.github) as {
-      base_ref: string;
-      event: { pull_request: { base: { ref: string } } };
-    };
+    const github = prGithubScenarioSchema.parse(
+      structuredClone(scenario.github),
+    );
 
     github.base_ref = "feature/stacked-base";
     github.event.pull_request.base.ref = "feature/stacked-base";
@@ -301,31 +439,29 @@ describe("hosted-only CI routing", () => {
     "proxmox",
   ];
 
-  const expectedNeeds: Record<string, string[]> = {
-    build: ["compilation-plan"],
-    "test-unit": [],
-    ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, []])),
-    smoke: ["migrate"],
-    "test-e2e-smoke": [],
-    "test-e2e": ["test-e2e-smoke"],
-    "instant-nav": [],
-  };
+  const expectedNeeds = new Map<string, readonly string[]>(
+    Object.entries({
+      build: ["compilation-plan"],
+      "test-unit": [],
+      ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, []])),
+      smoke: ["migrate"],
+      "test-e2e-smoke": [],
+      "test-e2e": ["test-e2e-smoke"],
+      "instant-nav": [],
+    }),
+  );
 
   describe.each(WORKFLOWS)("%s", (file) => {
     describe.each(HOSTED_CI_JOBS[file])("%s", (id) => {
       it(`${id}: retains event, trust and dependency behavior for every fallback value`, () => {
-        const job = jobsOf(source(file), file)[id]!;
-        expect(needsList(job), id).toEqual(expectedNeeds[id]);
+        const job = requireJob(jobsOf(source(file), file), id);
+        expect(needsList(job), id).toEqual(expectedNeeds.get(id));
         // Existing execution budgets exceed five minutes; no admission/recovery
         // timer or routing prerequisite interrupts a normally running job.
         expect(job["timeout-minutes"], id).toBeGreaterThan(5);
 
         for (const scenario of scenarios) {
-          const github = scenario.github as {
-            event_name: string;
-            base_ref: string;
-            ref: string;
-          };
+          const github = githubScenarioSchema.parse(scenario.github);
 
           const production =
             github.base_ref === "production" ||
@@ -337,18 +473,12 @@ describe("hosted-only CI routing", () => {
             (github.event_name === "push" &&
               github.ref === "refs/heads/develop");
 
-          const expectedRuns =
-            MIGRATION_JOBS.includes(id) || id === "smoke"
-              ? true
-              : !scenario.fork &&
-                (id === "test-e2e"
-                  ? github.event_name !== "merge_group"
-                  : id === "instant-nav"
-                    ? github.event_name === "workflow_dispatch" ||
-                      production ||
-                      (github.event_name === "pull_request" &&
-                        github.base_ref === "develop")
-                    : true);
+          const expectedRuns = expectedHostedJobRuns(
+            id,
+            scenario.fork,
+            github,
+            production,
+          );
 
           for (const fallback of fallbackValues) {
             const needs = Object.fromEntries(
@@ -394,7 +524,9 @@ describe("MAJOR-4: CI trigger coverage stays pinned after hosted migration", () 
 
       for (const id of HOSTED_CI_JOBS[file]) {
         expect(jobs[id], `${file} ${id}`).toBeDefined();
-        expect(isHostedUbuntuLatest(jobs[id]!["runs-on"])).toBe(true);
+        expect(isHostedUbuntuLatest(requireJob(jobs, id)["runs-on"])).toBe(
+          true,
+        );
       }
 
       expect(Object.values(jobs).some(isSelfHostedJob)).toBe(false);
@@ -403,9 +535,9 @@ describe("MAJOR-4: CI trigger coverage stays pinned after hosted migration", () 
     it("triggers on exactly merge_group, pull_request, push and workflow_dispatch", () => {
       expect(workflowTriggerEvents(doc)).toEqual(PINNED_TRIGGERS);
       expect(unmodeledTriggerEvents(doc)).toEqual([]);
-      expect(
-        (doc.on as { push?: { branches?: string[] } }).push?.branches,
-      ).toEqual(PINNED_PUSH_BRANCHES);
+      expect(workflowOnSchema.parse(doc.on).push?.branches).toEqual(
+        PINNED_PUSH_BRANCHES,
+      );
     });
 
     it.each(["pull_request_target", "workflow_run", "issue_comment"])(
@@ -445,13 +577,17 @@ describe("MAJOR-1: fork-aware runs-on is evaluated with GitHub string comparison
 
   describe.each(REJECT_JOBS)("%s", (jobId) => {
     it(`${jobId}: literal hosted runs-on retains fail-closed fork rejection`, () => {
-      const job = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION)[jobId]!;
+      const job = requireJob(
+        jobsOf(source(CI_INTEGRATION), CI_INTEGRATION),
+        jobId,
+      );
+
       expect(isHostedUbuntuLatest(job["runs-on"])).toBe(true);
       expect(requiredJobFailsClosedOnFork(job)).toBe(true);
     });
 
     it(`${jobId}: ('a' < 'z' && proxmox || 'ubuntu-latest') sends forks to self-hosted (mutation M1)`, () => {
-      const job = jobsOf(mutated(), "M1")[jobId]!;
+      const job = requireJob(jobsOf(mutated(), "M1"), jobId);
       expect(isForkAwareRunsOnExpression(job["runs-on"])).toBe(false);
       expect(requiredJobFailsClosedOnFork(job)).toBe(false);
       expect(analyzeSelfHostedForkSafety(job).problems.join("\n")).toMatch(
@@ -480,9 +616,10 @@ describe("MAJOR-2: enforcing gate steps honor step if and continue-on-error", ()
       const mutated = addStepKey(source(gate.file), gate.step, keyLine);
       const key = keyLine.slice(0, keyLine.indexOf(":"));
 
-      const index = jobsOf(source(gate.file), gate.file)[
-        gate.job
-      ]!.steps!.findIndex((step) => step.name === gate.step);
+      const index = requireJobSteps(
+        requireJob(jobsOf(source(gate.file), gate.file), gate.job),
+        gate.job,
+      ).findIndex((step) => step.name === gate.step);
 
       // Step `if` and `continue-on-error` are outside the gate step allowlist.
       expect(enforcementProblems(mutated, gate).join("\n")).toContain(
@@ -523,13 +660,13 @@ describe("MAJOR-2: enforcing gate steps honor step if and continue-on-error", ()
 
       expect(
         hostedGateFailsClosedWhenHeavyNeedsSkipped(
-          integration["e2e-smoke-gate"]!,
+          requireJob(integration, "e2e-smoke-gate"),
           ["test-e2e-smoke"],
         ),
       ).toBe(false);
       expect(
         hostedGateFailsClosedWhenHeavyNeedsSkipped(
-          integration["integration-gate"]!,
+          requireJob(integration, "integration-gate"),
           ["migrate", "smoke", "e2e-smoke-gate"],
         ),
       ).toBe(false);
@@ -622,13 +759,17 @@ describe("MAJOR-3: fork-reject steps are matched by executing them", () => {
 
   describe.each(REJECT_JOBS)("%s", (jobId) => {
     it(`${jobId}: real reject step is step 0`, () => {
-      const job = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION)[jobId]!;
+      const job = requireJob(
+        jobsOf(source(CI_INTEGRATION), CI_INTEGRATION),
+        jobId,
+      );
+
       expect(forkRejectStepIndex(job)).toBe(0);
       expect(requiredJobFailsClosedOnFork(job)).toBe(true);
     });
 
     it(`${jobId}: exit 0 before exit 1 no longer fails closed (mutation M3)`, () => {
-      const job = jobsOf(mutated(), "M3")[jobId]!;
+      const job = requireJob(jobsOf(mutated(), "M3"), jobId);
       expect(forkRejectStepIndex(job)).toBe(-1);
       expect(requiredJobFailsClosedOnFork(job)).toBe(false);
     });
@@ -654,7 +795,7 @@ function mutateJob(
   expect(start, `job ${jobId}`).toBeGreaterThanOrEqual(0);
   expect(text.indexOf(header, start + 1), `job ${jobId} is unique`).toBe(-1);
   const bodyStart = start + header.length;
-  const next = text.slice(bodyStart).search(/\n  [A-Za-z0-9_-]+:\n/);
+  const next = text.slice(bodyStart).search(/\n {2}[A-Za-z0-9_-]+:\n/);
   const end = next === -1 ? text.length : bodyStart + next;
 
   return (
@@ -703,8 +844,11 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
     );
 
     for (const jobId of REJECT_JOBS) {
-      expect(forkRejectStepIndex(jobs[jobId]!), jobId).toBe(-1);
-      expect(forkRejectProblems(jobs[jobId]!).join("\n"), jobId).toContain(
+      expect(forkRejectStepIndex(requireJob(jobs, jobId)), jobId).toBe(-1);
+      expect(
+        forkRejectProblems(requireJob(jobs, jobId)).join("\n"),
+        jobId,
+      ).toContain(
         "env key not allowed: REVIEW_ALLOW at workflow env (not in the pinned set)",
       );
     }
@@ -714,7 +858,7 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
     const jobs = jobsOf(guarded(), "guard only");
 
     for (const jobId of REJECT_JOBS) {
-      expect(forkRejectStepIndex(jobs[jobId]!), jobId).toBe(-1);
+      expect(forkRejectStepIndex(requireJob(jobs, jobId)), jobId).toBe(-1);
     }
   });
 
@@ -722,11 +866,15 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
     ["workflow env", () => addWorkflowEnv(guarded(), REVIEW_ALLOW)],
     [
       "job env",
-      () =>
-        REJECT_JOBS.reduce(
-          (text, id) => mutateJob(text, id, addToJobEnv(REVIEW_ALLOW)),
-          guarded(),
-        ),
+      () => {
+        let updated = guarded();
+
+        for (const id of REJECT_JOBS) {
+          updated = mutateJob(updated, id, addToJobEnv(REVIEW_ALLOW));
+        }
+
+        return updated;
+      },
     ],
     [
       "step env",
@@ -744,7 +892,7 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
       const jobs = jobsOf(mutated(), "env mutation");
 
       for (const jobId of REJECT_JOBS) {
-        const job = jobs[jobId]!;
+        const job = requireJob(jobs, jobId);
         expect(forkRejectStepIndex(job), jobId).toBe(-1);
         expect(requiredJobFailsClosedOnFork(job), jobId).toBe(false);
         expect(
@@ -817,13 +965,13 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
     "fails closed when a %s env value is an unrendered expression",
     (_level, mutated) => {
       const jobs = jobsOf(mutated(), "expr env");
-      expect(forkRejectStepIndex(jobs.migrate!)).toBe(-1);
+      expect(forkRejectStepIndex(requireJob(jobs, "migrate"))).toBe(-1);
     },
   );
 });
 
 describe("MAJOR-6: gate jobs run with the runner's workflow -> job -> step env", () => {
-  const gate = ENFORCING_STEPS.find((entry) => entry.job === "e2e-smoke-gate")!;
+  const gate = requireEnforcingStep("e2e-smoke-gate");
 
   const echoLine = `          echo "test-e2e-smoke: \${{ needs['test-e2e-smoke'].result }}"\n`;
 
@@ -836,7 +984,8 @@ describe("MAJOR-6: gate jobs run with the runner's workflow -> job -> step env",
       1,
     );
 
-  const gateJob = (text: string) => jobsOf(text, "gate")["e2e-smoke-gate"]!;
+  const gateJob = (text: string) =>
+    requireJob(jobsOf(text, "gate"), "e2e-smoke-gate");
 
   it("control: the guard with workflow env REVIEW_ALLOW=no fails closed on the env key name", () => {
     // Value precedence for gates is covered by the synthetic precedence test.
@@ -914,7 +1063,7 @@ describe("MAJOR-6: gate jobs run with the runner's workflow -> job -> step env",
 
     const problems = (stepEnv: boolean) =>
       gateEnforcementProblems(
-        jobsOf(yaml(stepEnv), "precedence")["precedence-gate"]!,
+        requireJob(jobsOf(yaml(stepEnv), "precedence"), "precedence-gate"),
         ["heavy"],
       );
 
@@ -979,10 +1128,13 @@ describe("MINOR-7: non-ASCII literals cannot fake a fork-aware runs-on", () => {
 
       for (const jobId of REJECT_JOBS) {
         expect(
-          isForkAwareRunsOnExpression(jobs[jobId]!["runs-on"]),
+          isForkAwareRunsOnExpression(requireJob(jobs, jobId)["runs-on"]),
           jobId,
         ).toBe(false);
-        expect(requiredJobFailsClosedOnFork(jobs[jobId]!), jobId).toBe(false);
+        expect(
+          requiredJobFailsClosedOnFork(requireJob(jobs, jobId)),
+          jobId,
+        ).toBe(false);
       }
     });
   });
@@ -1001,7 +1153,7 @@ function withProcessEnv<T>(overrides: Record<string, string>, fn: () => T): T {
   } finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) {
-        delete process.env[key];
+        Reflect.deleteProperty(process.env, key);
       } else {
         process.env[key] = value;
       }
@@ -1028,9 +1180,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
   const n2 = () =>
     mutate(source(CI_INTEGRATION), gateEcho, `          ${N2}\n${gateEcho}`, 1);
 
-  const smokeGate = ENFORCING_STEPS.find(
-    (entry) => entry.job === "e2e-smoke-gate",
-  )!;
+  const smokeGate = requireEnforcingStep("e2e-smoke-gate");
 
   // As on a GitHub-hosted runner, where the unit tests themselves run in a job.
   const runnerEnv = {
@@ -1044,7 +1194,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
         const jobs = jobsOf(n1(), "N1");
 
         for (const jobId of REJECT_JOBS) {
-          const job = jobs[jobId]!;
+          const job = requireJob(jobs, jobId);
           expect(forkRejectStepIndex(job), jobId).toBe(-1);
           expect(requiredJobFailsClosedOnFork(job), jobId).toBe(false);
           expect(
@@ -1066,7 +1216,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
         const problems = enforcementProblems(text, smokeGate);
         expect(problems).not.toEqual([]);
         expect(problems.join("\n")).toMatch(/\$GITHUB_JOB.*not modelled/);
-        const job = jobsOf(text, "N2")["e2e-smoke-gate"]!;
+        const job = requireJob(jobsOf(text, "N2"), "e2e-smoke-gate");
         expect(
           hostedGateFailsClosedWhenHeavyNeedsSkipped(job, [
             "migrate",
@@ -1157,11 +1307,15 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
   });
 
   it("the real integration-gate script only reads its own locals", () => {
-    const job = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION)[
-      "integration-gate"
-    ]!;
+    const job = requireJob(
+      jobsOf(source(CI_INTEGRATION), CI_INTEGRATION),
+      "integration-gate",
+    );
 
-    const script = renderStepText(job.steps![0]!.run!, {
+    const entry1 = job.steps![0];
+    assert.isDefined(entry1);
+
+    const script = renderStepText(entry1.run!, {
       results: {
         ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, "success"])),
         migrate: "success",
@@ -1195,18 +1349,24 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
       ["e2e-smoke-gate", 0],
       ["e2e-gate", 0],
     ] as const) {
-      const script = renderStepText(integration[jobId]!.steps![index]!.run!, {
+      const entry2 = integration[jobId]!.steps![index];
+      assert.isDefined(entry2);
+
+      const script = renderStepText(entry2.run!, {
         results,
       });
 
       expect(scanScriptVariables(script).references, jobId).toEqual([]);
     }
 
-    const ciGate = jobsOf(source(CI), CI)["ci-gate"]!.steps!.find(
-      (step) => step.env?.CI_RESULTS !== undefined,
-    )!;
+    const ciGate = requireJobSteps(
+      requireJob(jobsOf(source(CI), CI), "ci-gate"),
+      "ci-gate",
+    ).find((step) => step.env?.CI_RESULTS !== undefined);
 
-    expect(scanScriptVariables(ciGate.run!).references).toEqual([]);
+    expect(
+      scanScriptVariables(requireStepRun(ciGate, "ci-gate")).references,
+    ).toEqual([]);
   });
 
   it("scriptSpawnEnv is exactly PATH, the given env and the modelled runner values", () => {
@@ -1278,9 +1438,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
 
   const gateEcho = `          echo "test-e2e-smoke: \${{ needs['test-e2e-smoke'].result }}"\n`;
 
-  const smokeGate = ENFORCING_STEPS.find(
-    (entry) => entry.job === "e2e-smoke-gate",
-  )!;
+  const smokeGate = requireEnforcingStep("e2e-smoke-gate");
 
   describe.each(BYPASSES)("%s", (label, line) => {
     it(`${label} early exit in both reject steps is not a reject step: ${line}`, () => {
@@ -1294,7 +1452,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
       const jobs = jobsOf(text, label);
 
       for (const jobId of REJECT_JOBS) {
-        const job = jobs[jobId]!;
+        const job = requireJob(jobs, jobId);
         expect(forkRejectStepIndex(job), jobId).toBe(-1);
         expect(requiredJobFailsClosedOnFork(job), jobId).toBe(false);
         expect(
@@ -1320,7 +1478,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
       expect(problems.join("\n")).toMatch(/not allowed/);
       expect(
         hostedGateFailsClosedWhenHeavyNeedsSkipped(
-          jobsOf(text, label)["e2e-smoke-gate"]!,
+          requireJob(jobsOf(text, label), "e2e-smoke-gate"),
           ["test-e2e-smoke"],
         ),
       ).toBe(false);
@@ -1416,7 +1574,10 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
       "integration-gate",
       "e2e-gate",
     ]) {
-      const script = renderStepText(integration[jobId]!.steps![0]!.run!, {
+      const entry3 = integration[jobId]!.steps![0];
+      assert.isDefined(entry3);
+
+      const script = renderStepText(entry3.run!, {
         results,
       });
 
@@ -1425,12 +1586,15 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
   });
 
   it("the ci.yml ci-gate body is exactly the pinned body and passes", () => {
-    const ciGate = jobsOf(source(CI), CI)["ci-gate"]!.steps!.find(
-      (step) => step.env?.CI_RESULTS !== undefined,
-    )!;
+    const ciGate = requireJobSteps(
+      requireJob(jobsOf(source(CI), CI), "ci-gate"),
+      "ci-gate",
+    ).find((step) => step.env?.CI_RESULTS !== undefined);
 
-    expect(ciGate.run!.trim()).toBe(PINNED_CI_GATE_BODY);
-    expect(() => assertScriptAllowed(ciGate.run!)).not.toThrow();
+    const ciGateRunBody = requireStepRun(ciGate, "ci-gate");
+
+    expect(ciGateRunBody.trim()).toBe(PINNED_CI_GATE_BODY);
+    expect(() => assertScriptAllowed(ciGateRunBody)).not.toThrow();
     expect(() =>
       assertScriptAllowed(`\n  ${PINNED_CI_GATE_BODY}\n`),
     ).not.toThrow();
@@ -1472,7 +1636,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
 /** True when `fn` fails closed: returns false or throws (never a pass). */
 function failsClosed(fn: () => boolean): boolean {
   try {
-    return fn() === false;
+    return !fn();
   } catch {
     return true;
   }
@@ -1502,10 +1666,11 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
     const jobs = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION);
 
     for (const jobId of REJECT_JOBS) {
-      const step = jobs[jobId]!.steps![0]!;
+      const step = jobs[jobId]!.steps![0];
+      assert.isDefined(step);
       expect(step.if, jobId).toBe(FORK_REJECT_IF);
       expect(() => assertPinnedForkRejectIf(step)).not.toThrow();
-      expect(forkRejectProblems(jobs[jobId]!), jobId).toEqual([]);
+      expect(forkRejectProblems(requireJob(jobs, jobId)), jobId).toEqual([]);
     }
   });
 
@@ -1521,10 +1686,11 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
       `${label} on the %s reject step if: ${clause}`,
       (jobId) => {
         const job = () =>
-          jobsOf(appendToRejectIf(jobId, clause), label)[jobId]!;
+          requireJob(jobsOf(appendToRejectIf(jobId, clause), label), jobId);
 
         it("is rejected by the pinned if (no reject step, named in the problems)", () => {
-          const step = job().steps![0]!;
+          const step = job().steps![0];
+          assert.isDefined(step);
           expect(String(step.if)).toContain(clause);
           expect(isForkRejectStep(step)).toBe(false);
           expect(forkRejectStepIndex(job())).toBe(-1);
@@ -1571,9 +1737,12 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
     (_label, condition) => {
       const step: WorkflowStep = {
         name: "Reject fork pull requests",
-        ...(condition === undefined ? {} : { if: condition }),
         run: `echo "${FORK_FAIL_MESSAGE}"\nexit 1\n`,
       };
+
+      if (condition !== undefined) {
+        step.if = condition;
+      }
 
       expect(isPinnedForkRejectIf(step.if)).toBe(false);
       expect(isForkRejectStep(step)).toBe(false);
@@ -1631,7 +1800,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
       1,
     );
 
-    const job = jobsOf(text, "gate if")["e2e-smoke-gate"]!;
+    const job = requireJob(jobsOf(text, "gate if"), "e2e-smoke-gate");
     // Rejected by the gate job if pin before evaluation.
     expect(
       gateEnforcementProblems(job, ["test-e2e-smoke"]).join("\n"),
@@ -1650,7 +1819,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
       "if: github.job != 'e2e-gate'",
     );
 
-    const job = jobsOf(text, "gate step if")["e2e-gate"]!;
+    const job = requireJob(jobsOf(text, "gate step if"), "e2e-gate");
 
     const production = EVENT_SCENARIOS.filter(
       (scenario) =>
@@ -1676,11 +1845,14 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
     const jobs = jobsOf(text, "runs-on");
 
     for (const jobId of REJECT_JOBS) {
-      expect(isForkAwareRunsOnExpression(jobs[jobId]!["runs-on"]), jobId).toBe(
-        false,
-      );
       expect(
-        failsClosed(() => requiredJobFailsClosedOnFork(jobs[jobId]!)),
+        isForkAwareRunsOnExpression(requireJob(jobs, jobId)["runs-on"]),
+        jobId,
+      ).toBe(false);
+      expect(
+        failsClosed(() =>
+          requiredJobFailsClosedOnFork(requireJob(jobs, jobId)),
+        ),
       ).toBe(true);
     }
   });
@@ -1695,16 +1867,14 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
   const defaultsBlock = (indent: string, shell: string) =>
     `${indent}defaults:\n${indent}  run:\n${indent}    shell: ${JSON.stringify(shell)}\n`;
 
-  const GATE_JOBS: [string, string][] = [
+  const GATE_JOBS: [WorkflowPath, string][] = [
     [CI_INTEGRATION, "e2e-smoke-gate"],
     [CI_INTEGRATION, "integration-gate"],
     [CI_INTEGRATION, "e2e-gate"],
     [CI, "ci-gate"],
   ];
 
-  const smokeGate = ENFORCING_STEPS.find(
-    (entry) => entry.job === "e2e-smoke-gate",
-  )!;
+  const smokeGate = requireEnforcingStep("e2e-smoke-gate");
 
   describe.each(SHELLS)("shell %s", (shell) => {
     const b2 = () =>
@@ -1735,11 +1905,13 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
       const jobs = jobsOf(b2(), "B2");
 
       for (const jobId of REJECT_JOBS) {
-        expect(forkRejectStepIndex(jobs[jobId]!), jobId).toBe(-1);
+        expect(forkRejectStepIndex(requireJob(jobs, jobId)), jobId).toBe(-1);
         expect(
-          failsClosed(() => requiredJobFailsClosedOnFork(jobs[jobId]!)),
+          failsClosed(() =>
+            requiredJobFailsClosedOnFork(requireJob(jobs, jobId)),
+          ),
         ).toBe(true);
-        expect(forkRejectProblems(jobs[jobId]!).join("\n")).toMatch(
+        expect(forkRejectProblems(requireJob(jobs, jobId)).join("\n")).toMatch(
           /'defaults' is not modelled/,
         );
       }
@@ -1748,16 +1920,15 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
         /not modelled/,
       );
       expect(
-        hostedGateFailsClosedWhenHeavyNeedsSkipped(jobs["e2e-smoke-gate"]!, [
-          "migrate",
-          "smoke",
-          "test-e2e-smoke",
-        ]),
+        hostedGateFailsClosedWhenHeavyNeedsSkipped(
+          requireJob(jobs, "e2e-smoke-gate"),
+          ["migrate", "smoke", "test-e2e-smoke"],
+        ),
       ).toBe(false);
     });
 
     it("B3 (migrate job defaults.run.shell): the migrate reject step fails closed", () => {
-      const job = jobsOf(b3(), "B3").migrate!;
+      const job = requireJob(jobsOf(b3(), "B3"), "migrate");
       expect(forkRejectStepIndex(job)).toBe(-1);
       expect(failsClosed(() => requiredJobFailsClosedOnFork(job))).toBe(true);
       expect(forkRejectProblems(job).join("\n")).toMatch(
@@ -1771,7 +1942,7 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
       expect(problems.join("\n")).toMatch(/not modelled/);
       expect(
         hostedGateFailsClosedWhenHeavyNeedsSkipped(
-          jobsOf(b4(), "B4")["e2e-smoke-gate"]!,
+          requireJob(jobsOf(b4(), "B4"), "e2e-smoke-gate"),
           ["test-e2e-smoke"],
         ),
       ).toBe(false);
@@ -1782,12 +1953,16 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
         assertWorkflowKeysModelled(parseWorkflowSource(b2())),
       ).toThrow(/Workflow key 'defaults' is not modelled/);
       expect(
-        modelledKeyProblems(jobsOf(b3(), "B3").migrate!, "reject").join("\n"),
+        modelledKeyProblems(
+          requireJob(jobsOf(b3(), "B3"), "migrate"),
+          "reject",
+        ).join("\n"),
       ).toMatch(/Job \(reject\) key 'defaults' is not modelled/);
       expect(
-        modelledKeyProblems(jobsOf(b4(), "B4")["e2e-smoke-gate"]!, "gate").join(
-          "\n",
-        ),
+        modelledKeyProblems(
+          requireJob(jobsOf(b4(), "B4"), "e2e-smoke-gate"),
+          "gate",
+        ).join("\n"),
       ).toMatch(/Job \(gate\) key 'defaults' is not modelled/);
     });
 
@@ -1825,19 +2000,22 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
     const integration = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION);
 
     for (const jobId of REJECT_JOBS) {
-      expect(modelledKeyProblems(integration[jobId]!, "reject"), jobId).toEqual(
-        [],
-      );
+      expect(
+        modelledKeyProblems(requireJob(integration, jobId), "reject"),
+        jobId,
+      ).toEqual([]);
     }
 
     for (const [file, jobId] of GATE_JOBS) {
-      const job = jobsOf(source(file as WorkflowPath), file)[jobId]!;
+      const job = requireJob(jobsOf(source(file), file), jobId);
       expect(modelledKeyProblems(job, "gate"), jobId).toEqual([]);
 
-      for (const step of job.steps ?? []) {
-        if (typeof step.run === "string") {
-          expect(runStepShellArgv(step), jobId).toEqual(RUNNER_ARGV);
-        }
+      const runSteps = (job.steps ?? []).filter(
+        (step) => step.run !== undefined,
+      );
+
+      for (const step of runSteps) {
+        expect(runStepShellArgv(step), jobId).toEqual(RUNNER_ARGV);
       }
     }
 
@@ -1871,13 +2049,16 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
 
     const integration = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION);
     const ci = jobsOf(source(CI), CI);
-    const reject = used(REJECT_JOBS.map((jobId) => integration[jobId]!));
+
+    const reject = used(
+      REJECT_JOBS.map((jobId) => requireJob(integration, jobId)),
+    );
 
     const gate = used([
-      integration["e2e-smoke-gate"]!,
-      integration["integration-gate"]!,
-      integration["e2e-gate"]!,
-      ci["ci-gate"]!,
+      requireJob(integration, "e2e-smoke-gate"),
+      requireJob(integration, "integration-gate"),
+      requireJob(integration, "e2e-gate"),
+      requireJob(ci, "ci-gate"),
     ]);
 
     expect([...MODELLED_JOB_KEYS.reject].sort()).toEqual(reject.job);
@@ -1894,7 +2075,7 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
     );
     expect(
       REJECT_JOBS.flatMap((jobId) =>
-        (integration[jobId]!.steps ?? [])
+        (requireJob(integration, jobId).steps ?? [])
           .filter((step) => step.env !== undefined)
           .map((step) => `${jobId} ${stepIdentity(step)}`),
       ),
@@ -1919,8 +2100,11 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
 
   const realJob = (role: "reject" | "gate"): WorkflowJob =>
     role === "reject"
-      ? jobsOf(source(CI_INTEGRATION), CI_INTEGRATION).migrate!
-      : jobsOf(source(CI_INTEGRATION), CI_INTEGRATION)["e2e-smoke-gate"]!;
+      ? requireJob(jobsOf(source(CI_INTEGRATION), CI_INTEGRATION), "migrate")
+      : requireJob(
+          jobsOf(source(CI_INTEGRATION), CI_INTEGRATION),
+          "e2e-smoke-gate",
+        );
 
   it.each([
     ["reject", "defaults", { run: { shell: "bash" } }],
@@ -1970,8 +2154,8 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
     );
 
     const jobs = jobsOf(text, "run-name");
-    expect(forkRejectStepIndex(jobs.migrate!)).toBe(-1);
-    expect(forkRejectProblems(jobs.migrate!).join("\n")).toMatch(
+    expect(forkRejectStepIndex(requireJob(jobs, "migrate"))).toBe(-1);
+    expect(forkRejectProblems(requireJob(jobs, "migrate")).join("\n")).toMatch(
       /Workflow key 'run-name' is not modelled/,
     );
     expect(enforcementProblems(text, smokeGate).join("\n")).toMatch(
@@ -2059,7 +2243,7 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
       1,
     );
 
-    const job = jobsOf(text, "wd").smoke!;
+    const job = requireJob(jobsOf(text, "wd"), "smoke");
     expect(() => runStepShellArgv(job.steps![0]!)).toThrow(
       /working-directory "apps" \(from job defaults\.run\) is not modelled/,
     );
@@ -2124,7 +2308,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
       ["the migrate job if", onMigrateIf, "migrate"],
       ["appended to the smoke job if", onSmokeIf, "smoke"],
     ] as const)(`${id} %s: ${probe}`, (_where, build, jobId) => {
-      const job = () => jobsOf(build(probe), id)[jobId]!;
+      const job = () => requireJob(jobsOf(build(probe), id), jobId);
       const needs = jobId === "smoke" ? smokeNeeds : {};
 
       it("the required job fails closed end to end", () => {
@@ -2174,7 +2358,8 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
     describe.runIf(kind === "whole")(
       `${id} inside the e2e-smoke-gate job if`,
       () => {
-        const gate = () => jobsOf(onGateIf(probe), id)["e2e-smoke-gate"]!;
+        const gate = () =>
+          requireJob(jobsOf(onGateIf(probe), id), "e2e-smoke-gate");
 
         it("the gate is reported, not fail-closed", () => {
           expect(
@@ -2213,18 +2398,22 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
     const ci = jobsOf(source(CI), CI);
 
     for (const jobId of Object.keys(PINNED_JOB_IFS)) {
-      const job = (jobId === "ci-gate" ? ci : integration)[jobId]!;
+      const job = requireJob(jobId === "ci-gate" ? ci : integration, jobId);
       expect(pinnedIfProblems(job), jobId).toEqual([]);
     }
 
-    expect(PINNED_JOB_IFS.migrate!.jobIf).toBeNull();
+    expect(PINNED_JOB_IFS.migrate?.jobIf).toBeNull();
   });
 
   const withJob = (
     file: WorkflowPath,
     jobId: string,
     fn: (block: string) => string,
-  ) => jobsOf(mutateJob(source(file), jobId, fn), `${jobId} pin`)[jobId]!;
+  ) =>
+    requireJob(
+      jobsOf(mutateJob(source(file), jobId, fn), `${jobId} pin`),
+      jobId,
+    );
 
   it.each([
     [
@@ -2236,7 +2425,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
       "reject job: smoke's if removed",
       () =>
         withJob(CI_INTEGRATION, "smoke", (b) =>
-          b.replace(/    if: >-\n(?: {6,}.*\n)+/, ""),
+          b.replace(/ {4}if: >-\n(?: {6,}.*\n)+/, ""),
         ),
       /Job 'smoke' if "absent" is not allowed: pinned to "always\(\) &&/,
     ],
@@ -2257,7 +2446,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
       "reject step: step 0 if removed",
       () =>
         withJob(CI_INTEGRATION, "migrate", (b) =>
-          b.replace(/        if: >-\n(?: {10,}.*\n)+/, ""),
+          b.replace(/ {8}if: >-\n(?: {10,}.*\n)+/, ""),
         ),
       /Job 'migrate' step 0 if "absent" is not allowed: pinned to "github\.event_name/,
     ],
@@ -2278,7 +2467,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
       "gate job: e2e-gate's if removed",
       () =>
         withJob(CI_INTEGRATION, "e2e-gate", (b) =>
-          b.replace(/    if: >\n(?: {6,}.*\n)+/, ""),
+          b.replace(/ {4}if: >\n(?: {6,}.*\n)+/, ""),
         ),
       /Job 'e2e-gate' if "absent" is not allowed: pinned to "always\(\) && \(/,
     ],
@@ -2342,6 +2531,8 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
 
   it("the two pull-request value sets differ in every varied field", () => {
     const [a, b] = PULL_REQUEST_VALUE_SETS;
+    assert.isDefined(a);
+    assert.isDefined(b);
 
     for (const key of [
       "number",
@@ -2350,21 +2541,25 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
       "mergeRef",
       "sha",
     ] as const) {
-      expect(a![key], key).not.toEqual(b![key]);
+      expect(a[key], key).not.toEqual(b[key]);
     }
 
-    const byLabel = (label: string) =>
-      EVENT_SCENARIOS.find((s) => s.label === label)!;
+    const byLabel = (label: string) => {
+      const found = EVENT_SCENARIOS.find((s) => s.label === label);
+      assert.isDefined(found, label);
+
+      return found;
+    };
 
     expect(
       byLabel("pull_request fork -> develop [values B]").github,
     ).toMatchObject({
-      ref: b!.mergeRef,
-      head_ref: b!.headRef,
+      ref: b.mergeRef,
+      head_ref: b.headRef,
       event: {
         pull_request: {
-          number: b!.number,
-          head: { repo: { full_name: b!.forkFullName } },
+          number: b.number,
+          head: { repo: { full_name: b.forkFullName } },
         },
       },
     });
@@ -2379,7 +2574,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
       expect(prs).toHaveLength(4);
 
       for (const jobId of REJECT_JOBS) {
-        const job = integration[jobId]!;
+        const job = requireJob(integration, jobId);
 
         for (const scenario of prs) {
           const ctx = scenarioContext(
@@ -2398,18 +2593,24 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
             status: { success: true, failure: false, cancelled: false },
           };
 
-          expect(
-            evaluateIfCondition(job.steps![0]!.if, stepCtx),
-            scenario.label,
-          ).toBe(scenario.fork);
+          const entry4 = requireJobSteps(job)[0];
+          assert.isDefined(entry4);
+          expect(evaluateIfCondition(entry4.if, stepCtx), scenario.label).toBe(
+            scenario.fork,
+          );
+        }
 
-          if (scenario.fork) {
-            expect(evaluateIfCondition(job.if, ctx), scenario.label).toBe(true);
-          }
+        for (const scenario of prs.filter((entry) => entry.fork)) {
+          const ctx = scenarioContext(
+            scenario,
+            jobId === "smoke" ? smokeNeeds : {},
+          );
+
+          expect(evaluateIfCondition(job.if, ctx), scenario.label).toBe(true);
         }
       }
 
-      const gate = integration["e2e-smoke-gate"]!;
+      const gate = requireJob(integration, "e2e-smoke-gate");
       expect(
         gateEnforcementProblems(gate, ["test-e2e-smoke"], prs),
         set,
@@ -2419,6 +2620,10 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
 });
 
 describe("repair 7: per-job and per-step key allowlists (no union per role)", () => {
+  function buildResults(job: WorkflowJob) {
+    return Object.fromEntries(needsList(job).map((id) => [id, "success"]));
+  }
+
   const integration = () => jobsOf(source(CI_INTEGRATION), CI_INTEGRATION);
   const ciJobs = () => jobsOf(source(CI), CI);
 
@@ -2426,14 +2631,22 @@ describe("repair 7: per-job and per-step key allowlists (no union per role)", ()
     file: WorkflowPath,
     jobId: string,
     fn: (block: string) => string,
-  ) => jobsOf(mutateJob(source(file), jobId, fn), `${jobId} keys`)[jobId]!;
+  ) =>
+    requireJob(
+      jobsOf(mutateJob(source(file), jobId, fn), `${jobId} keys`),
+      jobId,
+    );
 
   const addEnvAfter = (line: string) => (block: string) =>
     mutate(block, line, `${line}        env:\n          X: y\n`, 1);
 
   it("the per-job and per-step tables are exactly the real yml", () => {
     for (const [jobId, table] of Object.entries(MODELLED_KEYS_BY_JOB)) {
-      const job = (jobId === "ci-gate" ? ciJobs() : integration())[jobId]!;
+      const job = requireJob(
+        jobId === "ci-gate" ? ciJobs() : integration(),
+        jobId,
+      );
+
       expect([...table.job].sort(), jobId).toEqual(Object.keys(job).sort());
 
       const steps = Object.fromEntries(
@@ -2481,7 +2694,9 @@ describe("repair 7: per-job and per-step key allowlists (no union per role)", ()
   });
 
   it("the real ci-gate policy step env is modelled", () => {
-    expect(modelledKeyProblems(ciJobs()["ci-gate"]!, "gate")).toEqual([]);
+    expect(
+      modelledKeyProblems(requireJob(ciJobs(), "ci-gate"), "gate"),
+    ).toEqual([]);
   });
 
   it.each([
@@ -2558,7 +2773,7 @@ describe("repair 7: per-job and per-step key allowlists (no union per role)", ()
     );
   });
 
-  it.each([
+  const rejectKeyCases: [string, () => WorkflowJob, string][] = [
     [
       "needs on migrate (only smoke has it)",
       () => withJob(CI_INTEGRATION, "migrate", (b) => `    needs: smoke\n${b}`),
@@ -2595,29 +2810,32 @@ describe("repair 7: per-job and per-step key allowlists (no union per role)", ()
           "Step 5 (reject) key 'if' is not modelled",
         ],
       ] as const
-    ).map(
-      ([label, change, message]) =>
-        [
-          label,
-          () => {
-            const action = loadDatabaseAction();
-            Object.assign(
-              action.runs.steps.find(
-                (step) => step.name === "Install dependencies",
-              )!,
-              change,
-            );
+    ).map(([label, change, message]): [string, () => WorkflowJob, string] => [
+      label,
+      () => {
+        const action = loadDatabaseAction();
 
-            return workflowJobs(
-              parseWorkflowSource(source(CI_INTEGRATION)),
-              CI_INTEGRATION,
-              action,
-            ).migrate!;
-          },
-          message,
-        ] as const,
-    ),
-  ])(
+        const installStep = action.runs.steps.find(
+          (step) => step.name === "Install dependencies",
+        );
+
+        assert.isDefined(installStep, "Install dependencies step");
+        Object.assign(installStep, change);
+
+        return requireJob(
+          workflowJobs(
+            parseWorkflowSource(source(CI_INTEGRATION)),
+            CI_INTEGRATION,
+            action,
+          ),
+          "migrate",
+        );
+      },
+      message,
+    ]),
+  ];
+
+  it.each(rejectKeyCases)(
     "reject %s fails closed with the exact message",
     (_label, build, message) => {
       const job = build();
@@ -2626,10 +2844,6 @@ describe("repair 7: per-job and per-step key allowlists (no union per role)", ()
       expect(requiredJobFailsClosedOnFork(job)).toBe(false);
     },
   );
-
-  function buildResults(job: WorkflowJob) {
-    return Object.fromEntries(needsList(job).map((id) => [id, "success"]));
-  }
 });
 
 describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () => {
@@ -2647,13 +2861,9 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
   const notPinned = (key: string, level: string) =>
     `env key not allowed: ${key} at ${level} (not in the pinned set)`;
 
-  const smokeGate = ENFORCING_STEPS.find((e) => e.job === "e2e-smoke-gate")!;
-
-  const integrationGate = ENFORCING_STEPS.find(
-    (e) => e.job === "integration-gate",
-  )!;
-
-  const ciGateEntry = ENFORCING_STEPS.find((e) => e.job === "ci-gate")!;
+  const smokeGate = requireEnforcingStep("e2e-smoke-gate");
+  const integrationGate = requireEnforcingStep("integration-gate");
+  const ciGateEntry = requireEnforcingStep("ci-gate");
 
   const addCiGateStepEnv = (keyLine: string) =>
     mutate(
@@ -2663,7 +2873,8 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
       1,
     );
 
-  const ciGateOf = (text: string) => jobsOf(text, "ci-gate env")["ci-gate"]!;
+  const ciGateOf = (text: string) =>
+    requireJob(jobsOf(text, "ci-gate env"), "ci-gate");
 
   const runCiGate = (job: WorkflowJob) =>
     executeCiGateResultsStep(job, {
@@ -2715,9 +2926,11 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
       const jobs = jobsOf(build(), id);
 
       for (const jobId of jobIds) {
-        expect(forkRejectStepIndex(jobs[jobId]!), jobId).toBe(-1);
+        expect(forkRejectStepIndex(requireJob(jobs, jobId)), jobId).toBe(-1);
         expect(
-          failsClosed(() => requiredJobFailsClosedOnFork(jobs[jobId]!)),
+          failsClosed(() =>
+            requiredJobFailsClosedOnFork(requireJob(jobs, jobId)),
+          ),
           jobId,
         ).toBe(true);
       }
@@ -2727,9 +2940,10 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
       const jobs = jobsOf(build(), id);
 
       for (const jobId of jobIds) {
-        expect(forkRejectProblems(jobs[jobId]!).join("\n"), jobId).toContain(
-          denied("BASH_ENV", level),
-        );
+        expect(
+          forkRejectProblems(requireJob(jobs, jobId)).join("\n"),
+          jobId,
+        ).toContain(denied("BASH_ENV", level));
       }
     });
   });
@@ -2862,7 +3076,7 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
   ] as const)(
     "a name outside the pinned set at %s is not allowed",
     (_label, build, _file, jobId, level) => {
-      const job = jobsOf(build(), "pinned env")[jobId]!;
+      const job = requireJob(jobsOf(build(), "pinned env"), jobId);
       expect(envKeyProblems(job)).toEqual([notPinned("FOO", level)]);
       const role = jobId === "ci-gate" ? "gate" : "reject";
       expect(modelledKeyProblems(job, role).join("\n")).toContain(
@@ -2874,15 +3088,17 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
   it("the real workflows' env key names are exactly the pinned sets", () => {
     for (const file of WORKFLOWS) {
       expect(
-        Object.keys(parseWorkflowSource(source(file)).env as object).sort(),
+        Object.keys(
+          workflowEnvSchema.parse(parseWorkflowSource(source(file)).env),
+        ).sort(),
       ).toEqual([...MODELLED_WORKFLOW_ENV_KEYS].sort());
     }
 
     for (const [jobId, pin] of Object.entries(MODELLED_ENV_KEYS_BY_JOB)) {
-      const job = jobsOf(
-        source(jobId === "ci-gate" ? CI : CI_INTEGRATION),
-        "env pins",
-      )[jobId]!;
+      const job = requireJob(
+        jobsOf(source(jobId === "ci-gate" ? CI : CI_INTEGRATION), "env pins"),
+        jobId,
+      );
 
       expect(envKeyProblems(job), jobId).toEqual([]);
       expect(Object.keys(job.env ?? {}).sort(), jobId).toEqual(
@@ -2890,9 +3106,11 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
       );
 
       const stepEnvs = Object.fromEntries(
-        (job.steps ?? [])
-          .filter((step) => step.env !== undefined)
-          .map((step) => [stepIdentity(step), Object.keys(step.env!).sort()]),
+        (job.steps ?? []).flatMap((step) =>
+          step.env === undefined
+            ? []
+            : [[stepIdentity(step), Object.keys(step.env).sort()]],
+        ),
       );
 
       expect(
@@ -2915,9 +3133,10 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
   });
 
   it("a shell that cannot start is reported, not read as a gate verdict", () => {
-    const gate = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION)[
-      "e2e-smoke-gate"
-    ]!;
+    const gate = requireJob(
+      jobsOf(source(CI_INTEGRATION), CI_INTEGRATION),
+      "e2e-smoke-gate",
+    );
 
     const results = Object.fromEntries(
       needsList(gate).map((id) => [id, "success"]),
@@ -2972,7 +3191,9 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     "bun x vitest run tests/unit/acceptance/issue-2067/reader-role.integration.acceptance.test.ts";
 
   const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
-  const migrateOf = (text: string) => jobsOf(text, "repair 9").migrate!;
+
+  const migrateOf = (text: string) =>
+    requireJob(jobsOf(text, "repair 9"), "migrate");
 
   const editMigrate = (fn: (block: string) => string) =>
     migrateOf(mutateJob(source(CI_INTEGRATION), "migrate", fn));
@@ -2984,17 +3205,22 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
 
   it("the real step is pinned exactly: name, position 14, run, env, seed condition", () => {
     const job = migrateOf(source(CI_INTEGRATION));
-    const index = job.steps!.findIndex((step) => step.name === NAME);
+
+    const index = requireJobSteps(job, "migrate").findIndex(
+      (step) => step.name === NAME,
+    );
+
     expect(index).toBe(14);
-    const step = job.steps![index]!;
-    expect(PINNED_STEP_BODIES.migrate![ID]).toEqual({
+    const step = requireJobSteps(job, "migrate")[index];
+    assert.isDefined(step);
+    expect(requirePinnedBodies("migrate")[ID]).toEqual({
       index,
-      run: step.run!.trim(),
+      run: requireStepRun(step).trim(),
       env: step.env,
     });
     expect(step.env).toEqual({ [KEY]: `\${{ env.DATABASE_URL }}` });
     expect(step.if).toBe(SEED_READY);
-    expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
+    expect(requireModelledEnvKeys("migrate").steps[ID]).toEqual([KEY]);
   });
 
   it("the real migrate job passes every check with the step modelled", () => {
@@ -3037,17 +3263,20 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     (jobId, stepName, index) => {
       const line = `      - name: ${stepName}\n`;
 
-      const job = jobsOf(
-        mutateJob(source(CI_INTEGRATION), jobId, (block) =>
-          mutate(
-            block,
-            line,
-            `${line}        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n`,
-            1,
+      const job = requireJob(
+        jobsOf(
+          mutateJob(source(CI_INTEGRATION), jobId, (block) =>
+            mutate(
+              block,
+              line,
+              `${line}        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n`,
+              1,
+            ),
           ),
+          "key elsewhere",
         ),
-        "key elsewhere",
-      )[jobId]!;
+        jobId,
+      );
 
       const problems = modelledKeyProblems(job, "reject").join("\n");
       expect(problems).toContain(
@@ -3138,7 +3367,9 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     "weakening the step's fork guard with if: %s fails closed (pinned to the seed condition)",
     (_label, yaml, parsed) => {
       const job = editStep(STEP_TEXT.replace(SEED_READY, yaml));
-      expect(job.steps![14]!.if).toBe(parsed);
+      const entry5 = job.steps![14];
+      assert.isDefined(entry5);
+      expect(entry5.if).toBe(parsed);
       expect(pinnedIfProblems(job)).toEqual([
         `Job 'migrate' step 14 if ${JSON.stringify(parsed)} is not allowed: pinned to ${JSON.stringify(SEED_READY)}`,
       ]);
@@ -3148,7 +3379,9 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
 
   it("an unquoted if: !cancelled() (a YAML tag, parsed as null) fails the if-pin itself, by its pinned value", () => {
     const job = editStep(STEP_TEXT.replace(SEED_READY, "!cancelled()"));
-    expect(job.steps![14]!.if).toBeNull();
+    const entry6 = job.steps![14];
+    assert.isDefined(entry6);
+    expect(entry6.if).toBeNull();
     expect(pinnedIfProblems(job)).toEqual([
       `Job 'migrate' step 14 if key is present with a null value (not absent) and is not allowed: pinned to ${JSON.stringify(SEED_READY)}`,
     ]);
@@ -3183,12 +3416,15 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
       // General, not only step 14: a gate step (pinned to the seed condition).
       const gateLine = "      - name: Fail if E2E smoke failed\n";
 
-      const gate = jobsOf(
-        mutateJob(source(CI_INTEGRATION), "e2e-smoke-gate", (block) =>
-          mutate(block, gateLine, `${gateLine}        ${line}\n`, 1),
+      const gate = requireJob(
+        jobsOf(
+          mutateJob(source(CI_INTEGRATION), "e2e-smoke-gate", (block) =>
+            mutate(block, gateLine, `${gateLine}        ${line}\n`, 1),
+          ),
+          "null if gate",
         ),
-        "null if gate",
-      )["e2e-smoke-gate"]!;
+        "e2e-smoke-gate",
+      );
 
       expect(pinnedIfProblems(gate)).toEqual([
         nullMessage("Job 'e2e-smoke-gate' step 0", "absent"),
@@ -3208,8 +3444,8 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
       /env\.DATABASE_URL/,
     );
 
-    const siblings = job
-      .steps!.map((step, index) => ({ step, index }))
+    const siblings = requireJobSteps(job, "migrate")
+      .map((step, index) => ({ step, index }))
       .filter(
         ({ step }) =>
           /\$DATABASE_URL|env\.DATABASE_URL/.test(
@@ -3222,13 +3458,17 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     expect(job.if).toBeUndefined();
 
     for (const index of siblings) {
-      expect(job.steps![index]!.if, `step ${index}`).toBe(
+      const entry7 = job.steps![index];
+      assert.isDefined(entry7);
+      expect(entry7.if, `step ${index}`).toBe(
         index < 12 ? undefined : SEED_READY,
       );
     }
 
     for (const index of siblings) {
-      const name = job.steps![index]!.name!;
+      const entry8 = job.steps![index];
+      assert.isDefined(entry8);
+      const name = entry8.name!;
       const line = `      - name: ${name}\n`;
       const setup = loadDatabaseAction();
       const inner = setup.runs.steps.find((step) => step.name === name);
@@ -3236,11 +3476,14 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
 
       if (inner) {
         inner.if = "always()";
-        edited = workflowJobs(
-          parseWorkflowSource(source(CI_INTEGRATION)),
-          CI_INTEGRATION,
-          setup,
-        ).migrate!;
+        edited = requireJob(
+          workflowJobs(
+            parseWorkflowSource(source(CI_INTEGRATION)),
+            CI_INTEGRATION,
+            setup,
+          ),
+          "migrate",
+        );
       } else {
         edited = editMigrate((block) =>
           mutate(
@@ -3268,7 +3511,9 @@ describe("#2251: the migrate 'Verify tenant table RLS posture (real stack)' step
     "bun x vitest run tests/unit/acceptance/issue-2251/rls-posture.realstack.acceptance.test.ts";
 
   const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
-  const migrateOf = (text: string) => jobsOf(text, "#2251").migrate!;
+
+  const migrateOf = (text: string) =>
+    requireJob(jobsOf(text, "#2251"), "migrate");
 
   const editStep = (replacement: string) =>
     migrateOf(
@@ -3279,17 +3524,22 @@ describe("#2251: the migrate 'Verify tenant table RLS posture (real stack)' step
 
   it("the real step is pinned exactly: name, position 18, run, env, seed condition", () => {
     const job = migrateOf(source(CI_INTEGRATION));
-    const index = job.steps!.findIndex((step) => step.name === NAME);
+
+    const index = requireJobSteps(job, "migrate").findIndex(
+      (step) => step.name === NAME,
+    );
+
     expect(index).toBe(18);
-    const step = job.steps![index]!;
-    expect(PINNED_STEP_BODIES.migrate![ID]).toEqual({
+    const step = requireJobSteps(job, "migrate")[index];
+    assert.isDefined(step);
+    expect(requirePinnedBodies("migrate")[ID]).toEqual({
       index,
-      run: step.run!.trim(),
+      run: requireStepRun(step).trim(),
       env: step.env,
     });
     expect(step.env).toEqual({ [KEY]: `\${{ env.DATABASE_URL }}` });
     expect(step.if).toBe(SEED_READY);
-    expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
+    expect(requireModelledEnvKeys("migrate").steps[ID]).toEqual([KEY]);
     expect(modelledKeyProblems(job, "reject")).toEqual([]);
     expect(envKeyProblems(job)).toEqual([]);
     expect(pinnedIfProblems(job)).toEqual([]);
@@ -3327,7 +3577,9 @@ describe("#2251: the migrate 'Verify tenant table RLS posture (real stack)' step
 
   it("removing the step is not modelled", () => {
     const job = editStep("");
-    expect(job.steps!.some((step) => step.name === NAME)).toBe(false);
+    expect(
+      requireJobSteps(job, "migrate").some((step) => step.name === NAME),
+    ).toBe(false);
     expect(modelledKeyProblems(job, "reject")).toEqual([
       // #2255's, #2252's and #2253's steps move up into the gap, off their own
       // pinned positions.
@@ -3349,7 +3601,9 @@ describe("#2255: the migrate 'Verify claim tables (real stack)' step", () => {
     "bun x vitest run tests/unit/acceptance/issue-2255/claim-tables.realstack.acceptance.test.ts";
 
   const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
-  const migrateOf = (text: string) => jobsOf(text, "#2255").migrate!;
+
+  const migrateOf = (text: string) =>
+    requireJob(jobsOf(text, "#2255"), "migrate");
 
   const editStep = (replacement: string) =>
     migrateOf(
@@ -3360,17 +3614,22 @@ describe("#2255: the migrate 'Verify claim tables (real stack)' step", () => {
 
   it("the real step is pinned exactly: name, position 19, run, env, seed condition", () => {
     const job = migrateOf(source(CI_INTEGRATION));
-    const index = job.steps!.findIndex((step) => step.name === NAME);
+
+    const index = requireJobSteps(job, "migrate").findIndex(
+      (step) => step.name === NAME,
+    );
+
     expect(index).toBe(19);
-    const step = job.steps![index]!;
-    expect(PINNED_STEP_BODIES.migrate![ID]).toEqual({
+    const step = requireJobSteps(job, "migrate")[index];
+    assert.isDefined(step);
+    expect(requirePinnedBodies("migrate")[ID]).toEqual({
       index,
-      run: step.run!.trim(),
+      run: requireStepRun(step).trim(),
       env: step.env,
     });
     expect(step.env).toEqual({ [KEY]: `\${{ env.DATABASE_URL }}` });
     expect(step.if).toBe(SEED_READY);
-    expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
+    expect(requireModelledEnvKeys("migrate").steps[ID]).toEqual([KEY]);
     expect(modelledKeyProblems(job, "reject")).toEqual([]);
     expect(envKeyProblems(job)).toEqual([]);
     expect(pinnedIfProblems(job)).toEqual([]);
@@ -3408,7 +3667,9 @@ describe("#2255: the migrate 'Verify claim tables (real stack)' step", () => {
 
   it("removing the step is not modelled", () => {
     const job = editStep("");
-    expect(job.steps!.some((step) => step.name === NAME)).toBe(false);
+    expect(
+      requireJobSteps(job, "migrate").some((step) => step.name === NAME),
+    ).toBe(false);
     expect(modelledKeyProblems(job, "reject")).toEqual([
       // #2252's and #2253's steps move up into the gap, off their own pinned
       // positions.
@@ -3429,7 +3690,9 @@ describe("#2252: the migrate 'Verify donor spine composite FKs (real stack)' ste
     "bun x vitest run tests/unit/acceptance/issue-2252/donor-spine-fk.realstack.acceptance.test.ts";
 
   const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
-  const migrateOf = (text: string) => jobsOf(text, "#2252").migrate!;
+
+  const migrateOf = (text: string) =>
+    requireJob(jobsOf(text, "#2252"), "migrate");
 
   const editStep = (replacement: string) =>
     migrateOf(
@@ -3440,17 +3703,22 @@ describe("#2252: the migrate 'Verify donor spine composite FKs (real stack)' ste
 
   it("the real step is pinned exactly: name, position 20, run, env, seed condition", () => {
     const job = migrateOf(source(CI_INTEGRATION));
-    const index = job.steps!.findIndex((step) => step.name === NAME);
+
+    const index = requireJobSteps(job, "migrate").findIndex(
+      (step) => step.name === NAME,
+    );
+
     expect(index).toBe(20);
-    const step = job.steps![index]!;
-    expect(PINNED_STEP_BODIES.migrate![ID]).toEqual({
+    const step = requireJobSteps(job, "migrate")[index];
+    assert.isDefined(step);
+    expect(requirePinnedBodies("migrate")[ID]).toEqual({
       index,
-      run: step.run!.trim(),
+      run: requireStepRun(step).trim(),
       env: step.env,
     });
     expect(step.env).toEqual({ [KEY]: `\${{ env.DATABASE_URL }}` });
     expect(step.if).toBe(SEED_READY);
-    expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
+    expect(requireModelledEnvKeys("migrate").steps[ID]).toEqual([KEY]);
     expect(modelledKeyProblems(job, "reject")).toEqual([]);
     expect(envKeyProblems(job)).toEqual([]);
     expect(pinnedIfProblems(job)).toEqual([]);
@@ -3488,7 +3756,9 @@ describe("#2252: the migrate 'Verify donor spine composite FKs (real stack)' ste
 
   it("removing the step is not modelled", () => {
     const job = editStep("");
-    expect(job.steps!.some((step) => step.name === NAME)).toBe(false);
+    expect(
+      requireJobSteps(job, "migrate").some((step) => step.name === NAME),
+    ).toBe(false);
     expect(modelledKeyProblems(job, "reject")).toEqual([
       // #2253's step moves up into the gap, off its own pinned position.
       `Step 20 (reject) "name:Verify RLS catalog gate (real stack)" of job 'migrate' is not modelled (pinned to position 21)`,
@@ -3507,7 +3777,9 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
     "bun x vitest run tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts";
 
   const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
-  const migrateOf = (text: string) => jobsOf(text, "#2253").migrate!;
+
+  const migrateOf = (text: string) =>
+    requireJob(jobsOf(text, "#2253"), "migrate");
 
   const editStep = (replacement: string) =>
     migrateOf(
@@ -3518,18 +3790,23 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
 
   it("keeps the RLS catalog proof last in migrate", () => {
     const job = migrateOf(source(CI_INTEGRATION));
-    const index = job.steps!.findIndex((step) => step.name === NAME);
+
+    const index = requireJobSteps(job, "migrate").findIndex(
+      (step) => step.name === NAME,
+    );
+
     expect(index).toBe(21);
-    expect(job.steps!.slice(index + 1)).toEqual([]);
-    const step = job.steps![index]!;
-    expect(PINNED_STEP_BODIES.migrate![ID]).toEqual({
+    expect(requireJobSteps(job, "migrate").slice(index + 1)).toEqual([]);
+    const step = requireJobSteps(job, "migrate")[index];
+    assert.isDefined(step);
+    expect(requirePinnedBodies("migrate")[ID]).toEqual({
       index,
-      run: step.run!.trim(),
+      run: requireStepRun(step).trim(),
       env: step.env,
     });
     expect(step.env).toEqual({ [KEY]: `\${{ env.DATABASE_URL }}` });
     expect(step.if).toBe(SEED_READY);
-    expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
+    expect(requireModelledEnvKeys("migrate").steps[ID]).toEqual([KEY]);
     expect(modelledKeyProblems(job, "reject")).toEqual([]);
     expect(envKeyProblems(job)).toEqual([]);
     expect(pinnedIfProblems(job)).toEqual([]);
@@ -3567,7 +3844,9 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
 
   it("removing the step is not modelled", () => {
     const job = editStep("");
-    expect(job.steps!.some((step) => step.name === NAME)).toBe(false);
+    expect(
+      requireJobSteps(job, "migrate").some((step) => step.name === NAME),
+    ).toBe(false);
     expect(modelledKeyProblems(job, "reject")).toEqual([
       // The AL-2674 steps move up into the gap, off their pinned positions.
 
@@ -3617,7 +3896,9 @@ describe.each([
       `          ${key}: ${value}\n`;
 
     const STEP_TEXT = `      - name: ${name}\n        if: ${SEED_READY}\n        env:\n${keys.map((key) => envLine(key)).join("")}        run: ${run}\n`;
-    const migrateOf = (text: string) => jobsOf(text, "AL-2674")[jobId]!;
+
+    const migrateOf = (text: string) =>
+      requireJob(jobsOf(text, "AL-2674"), jobId);
 
     const editStep = (replacement: string) =>
       migrateOf(
@@ -3628,20 +3909,25 @@ describe.each([
 
     it("the real step is pinned exactly: name, position, run, env, seed condition", () => {
       const job = migrateOf(source(CI_INTEGRATION));
-      const index = job.steps!.findIndex((step) => step.name === name);
+
+      const index = requireJobSteps(job, jobId).findIndex(
+        (step) => step.name === name,
+      );
+
       expect(index).toBe(position);
-      const step = job.steps![index]!;
-      expect(PINNED_STEP_BODIES[jobId]![ID]).toEqual({
+      const step = requireJobSteps(job, jobId)[index];
+      assert.isDefined(step);
+      expect(requirePinnedBodies(jobId)[ID]).toEqual({
         index,
-        run: step.run!.trim(),
+        run: requireStepRun(step).trim(),
         env: step.env,
       });
-      expect(step.run!.trim()).toBe(run);
+      expect(requireStepRun(step).trim()).toBe(run);
       expect(step.env).toEqual(
         Object.fromEntries(keys.map((key) => [key, AL2674_DATABASE_URL])),
       );
       expect(step.if).toBe(SEED_READY);
-      expect(MODELLED_ENV_KEYS_BY_JOB[jobId]!.steps[ID]).toEqual(keys);
+      expect(requireModelledEnvKeys(jobId).steps[ID]).toEqual(keys);
       expect(modelledKeyProblems(job, "reject")).toEqual([]);
       expect(envKeyProblems(job)).toEqual([]);
       expect(pinnedIfProblems(job)).toEqual([]);
@@ -3684,7 +3970,9 @@ describe.each([
 
     it("removing the step is not modelled", () => {
       const job = editStep("");
-      expect(job.steps!.some((step) => step.name === name)).toBe(false);
+      expect(
+        requireJobSteps(job, jobId).some((step) => step.name === name),
+      ).toBe(false);
       const problems = modelledKeyProblems(job, "reject");
       expect(problems).toContain(
         `Pinned step "${ID}" of job '${jobId}' is missing (pinned to position ${position})`,
@@ -3698,21 +3986,30 @@ describe.each(PROGRAM_SHARDS)(
   ({ range, pattern }) => {
     const jobId = `migrate-program-${range}`;
 
-    const RUN =
-      PINNED_STEP_BODIES[jobId]![
+    const pinnedStep =
+      requirePinnedBodies(jobId)[
         `name:Verify AL-2671 program suites, issues ${range} (real stack)`
-      ]!.run;
+      ];
+
+    if (!pinnedStep) {
+      throw new Error(`Missing pinned step body for ${jobId}`);
+    }
+
+    const RUN = pinnedStep.run;
 
     it("the same glob run in parallel is not modelled", () => {
       const parallel = RUN.replace(" --no-file-parallelism ", " ");
       expect(parallel).not.toBe(RUN);
 
-      const job = jobsOf(
-        mutateJob(source(CI_INTEGRATION), jobId, (block) =>
-          mutate(block, `run: ${RUN}\n`, `run: ${parallel}\n`, 1),
+      const job = requireJob(
+        jobsOf(
+          mutateJob(source(CI_INTEGRATION), jobId, (block) =>
+            mutate(block, `run: ${RUN}\n`, `run: ${parallel}\n`, 1),
+          ),
+          "AL-2674",
         ),
-        "AL-2674",
-      )[jobId]!;
+        jobId,
+      );
 
       expect(modelledKeyProblems(job, "reject").join("\n")).toContain(
         "run differs from the pinned body",
@@ -3771,7 +4068,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
   const problemsAfter = (text: string) => {
     const jobs = jobsOf(text, "mutated ci-integration.yml");
 
-    return REJECT_JOBS.map((id) => forkRejectProblems(jobs[id]!));
+    return REJECT_JOBS.map((id) => forkRejectProblems(requireJob(jobs, id)));
   };
 
   it("accepts the pinned credentials in every fork-rejecting job", () => {

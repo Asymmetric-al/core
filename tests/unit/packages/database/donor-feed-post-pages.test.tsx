@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   DONOR_FEED_PAGE_SIZE,
@@ -67,7 +67,9 @@ describe("useDonorFeedPostPages", () => {
     expect(result.current.data).toHaveLength(DONOR_FEED_PAGE_SIZE);
     // A full page may not be the end.
     expect(result.current.hasMore).toBe(true);
-    const first = new URL(fetchMock.mock.calls[0]![0], "http://local");
+    const firstCall = fetchMock.mock.calls[0];
+    assert.isDefined(firstCall);
+    const first = new URL(firstCall[0], "http://local");
     expect(first.searchParams.get("limit")).toBe(String(DONOR_FEED_PAGE_SIZE));
     expect(first.searchParams.get("offset")).toBeNull();
 
@@ -75,7 +77,9 @@ describe("useDonorFeedPostPages", () => {
     await waitFor(() =>
       expect(result.current.data).toHaveLength(DONOR_FEED_PAGE_SIZE + 2),
     );
-    const second = new URL(fetchMock.mock.calls[1]![0], "http://local");
+    const secondCall = fetchMock.mock.calls[1];
+    assert.isDefined(secondCall);
+    const second = new URL(secondCall[0], "http://local");
     expect(second.searchParams.get("offset")).toBe(
       String(DONOR_FEED_PAGE_SIZE),
     );

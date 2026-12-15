@@ -1,4 +1,4 @@
-import { describe, expect, it, test } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 
 import { runJobSteps } from "../helpers/step-outcomes";
 import {
@@ -8,7 +8,6 @@ import {
   loadWorkflowJobs,
   needsList,
 } from "../helpers/workflow-yaml";
-import type { WorkflowStep } from "../helpers/workflow-yaml";
 
 const jobs = loadWorkflowJobs(".github/workflows/ci-integration.yml");
 
@@ -23,26 +22,34 @@ const ids = [
 const condition = `\${{ !cancelled() && steps.seed.outcome == 'success' }}`;
 
 test("requires every database job to succeed before e2e-smoke-gate can pass", () => {
-  const gate = jobs["e2e-smoke-gate"]!;
+  const gate = jobs["e2e-smoke-gate"];
+  assert.isDefined(gate);
   expect(needsList(gate)).toEqual([...ids, "smoke", "test-e2e-smoke"]);
   expect(gateEnforcementProblems(gate, ids)).toEqual([]);
 });
 
 describe.each(ids)("%s", (id) => {
   it("builds and seeds its own database before proving anything", () => {
-    const job = jobs[id]!;
+    const job = jobs[id];
     expect(job, id).toBeDefined();
+    assert.isDefined(job, id);
+    const migrateJob = jobs.migrate;
+    assert.isDefined(migrateJob);
+    assert.isDefined(migrateJob.steps);
     expect(job.needs).toBeUndefined();
     expect(job.strategy).toBeUndefined();
     expect(job["continue-on-error"]).toBeUndefined();
-    expect(job.env).toEqual(jobs.migrate!.env);
-    expect(job.services).toEqual(jobs.migrate!.services);
-    const steps = job.steps!;
+    expect(job.env).toEqual(migrateJob.env);
+    expect(job.services).toEqual(migrateJob.services);
+    const steps = job.steps;
+    assert.isDefined(steps);
     const seed = steps.findIndex((step) => step.name === "Apply demo seed");
     expect(seed).toBeGreaterThan(0);
-    expect(steps[seed]!.id).toBe("seed");
+    const step1 = steps[seed];
+    assert.isDefined(step1);
+    expect(step1.id).toBe("seed");
     expect(steps.slice(0, seed + 1)).toEqual(
-      jobs.migrate!.steps!.slice(0, seed + 1),
+      migrateJob.steps.slice(0, seed + 1),
     );
     const proofs = steps.slice(seed + 1);
     expect(proofs.length).toBeGreaterThan(0);
@@ -82,35 +89,51 @@ const workflow = ".github/workflows/ci-integration.yml";
 test.each(ids)(
   "%s keeps fork rejection, checkout and seed around the shared setup",
   (id) => {
-    const raw = loadWorkflowDocument(workflow).jobs![id]!.steps!;
+    const rawJobs = loadWorkflowDocument(workflow).jobs;
+    assert.isDefined(rawJobs);
+    const rawJob = rawJobs[id];
+    assert.isDefined(rawJob);
+    const raw = rawJob.steps;
+    assert.isDefined(raw);
     expect(raw.slice(0, 4).map((s) => s.uses ?? s.name)).toEqual([
       "Reject fork pull requests",
       expect.stringMatching(/^actions\/checkout@/),
       action,
       "Apply demo seed",
     ]);
-    expect(raw[3]!.id).toBe("seed");
+    const raw1 = raw[3];
+    assert.isDefined(raw1);
+    expect(raw1.id).toBe("seed");
   },
 );
 
 test.each(["removed", "reordered"])(
   "rejects a %s setup step inside the composite",
   (change) => {
-    const setup = jobs
-      .migrate!.steps!.slice(
+    const migrateJob = jobs.migrate;
+    assert.isDefined(migrateJob?.steps);
+    const migrateSteps = migrateJob.steps;
+
+    const setup = migrateSteps
+      .slice(
         2,
-        jobs.migrate!.steps!.findIndex((s) => s.id === "seed"),
+        migrateSteps.findIndex((s) => s.id === "seed"),
       )
       .map((step) => (step.run ? { ...step, shell: "bash" } : step));
 
     if (change === "removed") {
       setup.splice(0, 1);
     } else {
-      [setup[0], setup[1]] = [setup[1]!, setup[0]!];
+      const first = setup[0];
+      const second = setup[1];
+      assert.isDefined(first);
+      assert.isDefined(second);
+      setup[0] = second;
+      setup[1] = first;
     }
 
     const mutated = {
-      runs: { using: "composite", steps: setup as WorkflowStep[] },
+      runs: { using: "composite", steps: setup },
     };
 
     expect(() =>

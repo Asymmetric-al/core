@@ -3,6 +3,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import {
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -108,7 +109,9 @@ describe("saved filter persistence", () => {
         updatedAt: expect.any(String),
       },
     ]);
-    const id = result.current.first.savedFilters[0]!.id;
+    const savedFilter = result.current.first.savedFilters[0];
+    assert.isDefined(savedFilter);
+    const id = savedFilter.id;
     act(() => result.current.second.setDefault(id));
     expect(result.current.first.defaultFilter).toEqual(filter);
     act(() =>

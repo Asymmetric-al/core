@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { renderDocumentScope } from "./scope-fixture";
 
@@ -36,7 +44,10 @@ afterEach(() => {
 });
 
 function sentHeaders(call = 0): Headers {
-  return fetchMock.mock.calls[call]![1].headers as Headers;
+  const mockCall = fetchMock.mock.calls[call];
+  assert.isDefined(mockCall);
+
+  return mockCall[1].headers as Headers;
 }
 
 describe("ownApiFetch", () => {
@@ -49,7 +60,9 @@ describe("ownApiFetch", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(fetchMock.mock.calls[0]![0]).toBe("/api/admin/funds?limit=200");
+    const firstCall = fetchMock.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toBe("/api/admin/funds?limit=200");
     const headers = sentHeaders();
     expect(headers.get("x-asym-tenant")).toBe(SCOPE.tenantId);
     expect(headers.get("x-asym-assignment")).toBe(SCOPE.assignmentId);
@@ -70,7 +83,9 @@ describe("ownApiFetch", () => {
 
     expect(sentHeaders().get("x-asym-tenant")).toBe(SCOPE.tenantId);
     expect(sentHeaders().get("x-asym-assignment")).toBe(SCOPE.assignmentId);
-    expect(fetchMock.mock.calls[0]![1].method).toBe("POST");
+    const firstCall1 = fetchMock.mock.calls[0];
+    assert.isDefined(firstCall1);
+    expect(firstCall1[1].method).toBe("POST");
   });
 
   it("sends neither header from a document with no scope, and drops a caller's copy", async () => {
@@ -90,7 +105,9 @@ describe("ownApiFetch", () => {
 
     await ownApiFetch("/api/admin/crm/records", { cache: "force-cache" });
 
-    expect(fetchMock.mock.calls[0]![1].cache).toBe("no-store");
+    const firstCall2 = fetchMock.mock.calls[0];
+    assert.isDefined(firstCall2);
+    expect(firstCall2[1].cache).toBe("no-store");
   });
 
   it.each([

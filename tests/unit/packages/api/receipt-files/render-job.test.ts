@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import {
   RECEIPT_FILE_JOB_BUDGET_MS,
   receiptFileRenderingOn,
@@ -242,7 +242,9 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
           resolveRenderer: async () => renderer,
         }),
       ).resolves.toMatchObject({ ready: 1 });
-      expect(calls[0]!.html).toContain(expected);
+      const call1 = calls[0];
+      assert.isDefined(call1);
+      expect(call1.html).toContain(expected);
     },
   );
 
@@ -276,8 +278,12 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       skipped: 0,
     });
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.fileId).toBe(FILE);
-    expect(calls[0]!.html).toContain("Project");
+    const call2 = calls[0];
+    assert.isDefined(call2);
+    expect(call2.fileId).toBe(FILE);
+    const call3 = calls[0];
+    assert.isDefined(call3);
+    expect(call3.html).toContain("Project");
     expect(fake.rpcCalls[0]).toEqual({
       fn: "gift_receipt_file_claim",
       args: { p_limit: 1, p_max_template: 2 },

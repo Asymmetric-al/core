@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { GET, HEAD, POST } from "../../../packages/api/src/auth/doorway";
 import {
   landingDigest,
@@ -10,9 +18,23 @@ import {
 } from "../../../packages/api/src/auth/link-seal";
 import type { LinkContext } from "../../../packages/api/src/auth/link-seal";
 
+import type {
+  pressProtectedLink,
+  readProtectedLanding,
+  Press,
+} from "../../../packages/api/src/identity/protected-links";
+
+type PressResult =
+  | Omit<Extract<Press, { status: "sealable" }>, "recipientUserId">
+  | Omit<Extract<Press, { status: "resumed" }>, "recipientUserId">
+  | Extract<Press, { status: "redeemed" | "replayed" | "refused" }>;
+
 const store = vi.hoisted(() => ({
-  press: vi.fn(),
-  read: vi.fn(),
+  press:
+    vi.fn<
+      (link: Parameters<typeof pressProtectedLink>[0]) => Promise<PressResult>
+    >(),
+  read: vi.fn<typeof readProtectedLanding>(),
   open: vi.fn(),
   confirm: vi.fn(),
   consume: vi.fn(),
@@ -47,9 +69,10 @@ const probe = vi.hoisted(() => {
 vi.mock(
   "../../../packages/api/src/auth/doorway-producers",
   async (importActual) => {
-    const actual = await importActual<{
-      doorwayProducer: (kind: string) => unknown;
-    }>();
+    const actual =
+      await importActual<
+        typeof import("../../../packages/api/src/auth/doorway-producers")
+      >();
 
     const page = await import("../../../packages/api/src/auth/doorway-page");
     const seal = await import("../../../packages/api/src/auth/link-seal");
@@ -206,7 +229,8 @@ function cookieValue(response: Response, name: string): string | null {
 
 async function opened(selector: string) {
   const page = await GET(request(selector), route(selector));
-  const csrf = cookieValue(page, "asym_doorway_csrf")!;
+  const csrf = cookieValue(page, "asym_doorway_csrf");
+  assert.isNotNull(csrf);
 
   return { page, csrf };
 }
@@ -276,7 +300,8 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     const second = await GET(request(newLinkSecrets().selector), route("x"));
     expect(first.status).toBe(200);
     expectProtectedHeaders(first);
-    const policy = first.headers.get("content-security-policy")!;
+    const policy = first.headers.get("content-security-policy");
+    assert.isNotNull(policy);
     const nonce = POLICY.exec(policy)?.[1];
     expect(nonce).toBeTruthy();
     expect(policy).not.toContain(`\${nonce}`);
@@ -290,9 +315,9 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     expect(html).not.toMatch(/\sstyle=|<link|\ssrc=|https?:\/\//);
     expect(html).toContain(`action="/admin/auth/link/${selector}"`);
 
-    const otherNonce = POLICY.exec(
-      second.headers.get("content-security-policy")!,
-    )?.[1];
+    const otherPolicy = second.headers.get("content-security-policy");
+    assert.isNotNull(otherPolicy);
+    const otherNonce = POLICY.exec(otherPolicy)?.[1];
 
     expect(otherNonce).not.toBe(nonce);
     expect(store.press).not.toHaveBeenCalled();
@@ -487,7 +512,9 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
 
     expect(response.status).toBe(200);
     expectProtectedHeaders(response);
-    const call = store.press.mock.calls[0]![0];
+    const firstCall = store.press.mock.calls[0];
+    assert.isDefined(firstCall);
+    const call = firstCall[0];
     expect(call).toMatchObject({
       selector,
       surface: "staff",
@@ -498,7 +525,8 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       true,
     );
     expect(JSON.stringify(call)).not.toContain(verifier);
-    const landing = cookieValue(response, "asym_landing")!;
+    const landing = cookieValue(response, "asym_landing");
+    assert.isNotNull(landing);
     expect(call.newLandingDigest.equals(landingDigest(landing))).toBe(true);
     expect(
       setCookies(response).find((c) => c.startsWith("asym_landing=")),
@@ -508,7 +536,9 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       ),
     );
     expect(call.landingSealed).toBeNull();
-    const sealing = store.press.mock.calls[1]![0];
+    const secondCall = store.press.mock.calls[1];
+    assert.isDefined(secondCall);
+    const sealing = secondCall[0];
     expect(sealing).toMatchObject({
       selector,
       surface: "staff",
@@ -516,7 +546,8 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       existingLandingDigest: null,
     });
     expect(sealing.newLandingDigest.equals(landingDigest(landing))).toBe(true);
-    const resealed = sealing.landingSealed as Buffer;
+    const resealed = sealing.landingSealed;
+    assert.isNotNull(resealed);
     expect(store.press).toHaveBeenCalledTimes(2);
     expect(openWithLanding(resealed, landing, linkContext(selector))).toBe(
       TOKEN_HASH,
@@ -544,11 +575,11 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     );
 
     expect(mine.status).toBe(200);
-    expect(
-      store.press.mock.calls[0]![0].existingLandingDigest.equals(
-        landingDigest(landing),
-      ),
-    ).toBe(true);
+    const firstCall1 = store.press.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const { existingLandingDigest } = firstCall1[0];
+    assert.isNotNull(existingLandingDigest);
+    expect(existingLandingDigest.equals(landingDigest(landing))).toBe(true);
     expect(cookieValue(mine, "asym_landing")).toBe(landing);
     expect(store.press).toHaveBeenCalledOnce();
     store.press.mockResolvedValueOnce({ status: "replayed" });
@@ -586,17 +617,24 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     );
 
     expect(response.status).toBe(200);
-    const call = store.press.mock.calls[0]![0];
+    const firstCall2 = store.press.mock.calls[0];
+    assert.isDefined(firstCall2);
+    const call = firstCall2[0];
+    assert.isNotNull(call.existingLandingDigest);
     expect(call.existingLandingDigest.equals(landingDigest(planted))).toBe(
       true,
     );
     expect(call.newLandingDigest.equals(landingDigest(planted))).toBe(false);
-    const landing = cookieValue(response, "asym_landing")!;
+    const landing = cookieValue(response, "asym_landing");
+    assert.isNotNull(landing);
     expect(landing).not.toBe(planted);
     expect(call.newLandingDigest.equals(landingDigest(landing))).toBe(true);
-    const sealing = store.press.mock.calls[1]![0];
+    const secondCall1 = store.press.mock.calls[1];
+    assert.isDefined(secondCall1);
+    const sealing = secondCall1[0];
     expect(sealing.newLandingDigest.equals(landingDigest(landing))).toBe(true);
-    const resealed = sealing.landingSealed as Buffer;
+    const resealed = sealing.landingSealed;
+    assert.isNotNull(resealed);
     expect(
       openWithLanding(resealed, planted, linkContext(selector)),
     ).toBeNull();
@@ -623,7 +661,9 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
         { csrf, step: "redeem", verifier },
         { asym_doorway_csrf: csrf },
       );
-      expect(store.press.mock.calls[0]![0]).toMatchObject({
+      const firstCall3 = store.press.mock.calls[0];
+      assert.isDefined(firstCall3);
+      expect(firstCall3[0]).toMatchObject({
         selector,
         surface,
       });
@@ -641,7 +681,9 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       expect(
         setCookies(elsewhere).find((c) => c.startsWith("asym_landing=;")),
       ).toContain("Max-Age=0");
-      const key = store.read.mock.calls[0]![0];
+      const firstCall4 = store.read.mock.calls[0];
+      assert.isDefined(firstCall4);
+      const key = firstCall4[0];
       expect(key).toMatchObject({
         selector: other,
         surface,
@@ -799,8 +841,12 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
 
     expect(landed.status).toBe(200);
     await expect(landed.text()).resolves.toContain('value="claim"');
-    const landing = cookieValue(landed, "asym_landing")!;
-    const resealed = store.press.mock.calls[1]![0].landingSealed as Buffer;
+    const landing = cookieValue(landed, "asym_landing");
+    assert.isNotNull(landing);
+    const secondCall2 = store.press.mock.calls[1];
+    assert.isDefined(secondCall2);
+    const resealed = secondCall2[0].landingSealed;
+    assert.isNotNull(resealed);
     store.read.mockResolvedValue({
       status: "live",
       state: "redeemed",

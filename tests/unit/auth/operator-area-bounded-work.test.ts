@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as TenantAddress from "../../../packages/auth/tenant-address";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const work = vi.hoisted(() => ({
   forms: 0,
@@ -38,14 +39,6 @@ vi.mock("../../../packages/auth/tenant-address", async (importOriginal) => {
     ]),
   );
 });
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
@@ -158,8 +151,12 @@ async function measure(base: string, path: string) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   vi.stubEnv("OPERATIONS_NAMES", OPS);
   vi.spyOn(console, "error").mockReturnValue(undefined);
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

@@ -5,33 +5,37 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DonorPortalSnapshot } from "../../../../packages/database/hooks/donor-portal";
 
-const answers = vi.hoisted(() => ({
-  body: {} as unknown,
-  getStatus: 200,
-  getBody: {} as unknown,
-  getCalls: 0,
-  getHandler: null as
-    | ((init?: RequestInit) => Promise<Response> | Response)
-    | null,
-}));
+const answers: {
+  body: unknown;
+  getStatus: number;
+  getBody: unknown;
+  getCalls: number;
+  getHandler: ((init?: RequestInit) => Promise<Response> | Response) | null;
+} = { body: {}, getStatus: 200, getBody: {}, getCalls: 0, getHandler: null };
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: async (_input: unknown, init?: RequestInit) => {
-    if ((init?.method ?? "GET") === "GET") {
-      answers.getCalls += 1;
+const respond: typeof fetch = async (path, init) => {
+  if (path !== "/api/donor/portal") {
+    throw new Error("Unexpected donor route");
+  }
 
-      if (answers.getHandler) {
-        return await answers.getHandler(init);
-      }
+  if ((init?.method ?? "GET") === "GET") {
+    answers.getCalls += 1;
 
-      return new Response(JSON.stringify(answers.getBody), {
-        status: answers.getStatus,
-      });
+    if (answers.getHandler) {
+      return await answers.getHandler(init);
     }
 
-    return new Response(JSON.stringify(answers.body), { status: 200 });
-  },
-}));
+    return new Response(JSON.stringify(answers.getBody), {
+      status: answers.getStatus,
+    });
+  }
+
+  if (init?.method !== "PATCH") {
+    throw new Error("Unexpected portal request");
+  }
+
+  return new Response(JSON.stringify(answers.body), { status: 200 });
+};
 
 const { useDonorPortalSnapshot, useUpdateDonorPortal } =
   await import("../../../../packages/database/hooks/donor-portal");
@@ -107,6 +111,8 @@ function Wrapper({ children }: { children: React.ReactNode }) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", respond);
+  answers.body = {};
   answers.getStatus = 200;
   answers.getBody = {};
   answers.getCalls = 0;
@@ -134,6 +140,7 @@ function deferredResponse() {
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
+  vi.unstubAllGlobals();
 });
 
 describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 Piece 7b)", () => {

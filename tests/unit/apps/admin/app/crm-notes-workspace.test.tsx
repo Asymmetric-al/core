@@ -11,6 +11,7 @@ import {
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -527,8 +528,12 @@ describe("CRM notes workspace", () => {
     render(<NotesPage />);
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
-    expect(alerts[0]!.textContent).toContain("Access required");
-    expect(alerts[0]!.textContent).toContain(
+    const alert = alerts[0];
+    assert.isDefined(alert);
+    expect(alert.textContent).toContain("Access required");
+    const alert1 = alerts[0];
+    assert.isDefined(alert1);
+    expect(alert1.textContent).toContain(
       "Your account doesn't have staff access to this organization's CRM. Ask an administrator for access.",
     );
     expect(screen.queryByText("Couldn't load CRM notes")).toBeNull();

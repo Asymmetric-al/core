@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyRefundedChargeToDonation,
@@ -201,7 +201,9 @@ describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to th
       },
     ]);
     expect(db.updates).toHaveLength(1);
-    expect(db.updates[0]!.filters).toEqual({
+    const update1 = db.updates[0];
+    assert.isDefined(update1);
+    expect(update1.filters).toEqual({
       id: "don_b",
       tenant_id: TENANT_B,
     });
@@ -245,7 +247,9 @@ describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to th
     await applyRefundedChargeToDonation(db.client, charge("pi_shared"), {
       tenantId: TENANT_A,
     });
-    expect(db.updates[0]!.values).toMatchObject({
+    const update2 = db.updates[0];
+    assert.isDefined(update2);
+    expect(update2.values).toMatchObject({
       refund_amount: 5000,
       refunded_at: expect.any(String),
       status: "refunded",
@@ -270,7 +274,9 @@ describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to th
       }),
       { tenantId: TENANT_A, knownRefundIds: ["re_known"] },
     );
-    expect(union.updates[0]!.values.stripe_refund_ids).toEqual([
+    const update3 = union.updates[0];
+    assert.isDefined(update3);
+    expect(update3.values.stripe_refund_ids).toEqual([
       "re_existing",
       "re_new",
       "re_known",
@@ -282,7 +288,9 @@ describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to th
       charge("pi_kept", { amount_refunded: 2000, refunds: undefined }),
       { tenantId: TENANT_A },
     );
-    expect(partial.updates[0]!.values).toMatchObject({
+    const update4 = partial.updates[0];
+    assert.isDefined(update4);
+    expect(update4.values).toMatchObject({
       refund_amount: 2000,
       status: "completed",
       stripe_refund_ids: ["re_existing"],

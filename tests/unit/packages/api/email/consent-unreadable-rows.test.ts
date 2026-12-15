@@ -1,12 +1,13 @@
+import type { Json } from "@asym/database/types";
 import { describe, expect, it } from "vitest";
 
 import { evaluateEmailConsentRecord } from "../../../../../packages/api/src/email/consent";
 
-type Answers = Partial<Record<"donors" | "email_suppressions", unknown>>;
+type Answers = Partial<Record<"donors" | "email_suppressions", Json>>;
 
 function database(answers: Answers) {
   return {
-    rpc: async (name: string, args: Record<string, unknown>) => {
+    rpc: async (name: string, args: { raw?: string }) => {
       if (name === "normalize_email" || name === "mail_suppression_key") {
         return { data: String(args.raw).trim().toLowerCase(), error: null };
       }
@@ -23,17 +24,15 @@ function database(answers: Answers) {
         error: null,
       };
 
-      const chain: Record<string, unknown> = {};
-
-      for (const method of ["select", "eq", "ilike", "in", "limit", "order"]) {
-        chain[method] = () => chain;
-      }
-
-      chain.maybeSingle = () => Promise.resolve(answer);
-      chain.then = (
-        resolve: (value: unknown) => unknown,
-        reject?: (reason: unknown) => unknown,
-      ) => Promise.resolve(answer).then(resolve, reject);
+      const chain = Object.assign(Promise.resolve(answer), {
+        select: () => chain,
+        eq: () => chain,
+        ilike: () => chain,
+        in: () => chain,
+        limit: () => chain,
+        order: () => chain,
+        maybeSingle: () => Promise.resolve(answer),
+      });
 
       return chain;
     },

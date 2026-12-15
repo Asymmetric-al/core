@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { createGuestIntakeHandler } from "../../../../../packages/api/src/donate/guest/intake-handler";
 import type { GuestIntakeDeps } from "../../../../../packages/api/src/donate/guest/intake-handler";
@@ -205,7 +205,9 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
       bucket: "address",
     });
     expect(s.calls.map((c) => c.fn)).toEqual(["take_intake_attempt"]);
-    expect(s.calls[0]!.args).toMatchObject({ p_address: "198.51.100.4" });
+    const call1 = s.calls[0];
+    assert.isDefined(call1);
+    expect(call1.args).toMatchObject({ p_address: "198.51.100.4" });
     expect(s.sendFirst).not.toHaveBeenCalled();
   });
 
@@ -214,7 +216,9 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     await s.handler(
       request(body(), { "x-forwarded-for": "203.0.113.9, 10.0.0.1" }),
     );
-    expect(s.calls[0]!.args).toMatchObject({ p_address: "203.0.113.9" });
+    const call2 = s.calls[0];
+    assert.isDefined(call2);
+    expect(call2.args).toMatchObject({ p_address: "203.0.113.9" });
   });
 
   it("ignores a browser total and a browser fee: the command gets the lines, the fee ADR-0118 states for a $100 card gift (330 cents: $103.30 charged), the host from the request, and no total (D-18, AL-2681 lane T-B2: a fixed figure, no longer read back from the fee policy under test; tests/docs/adr/0010)", async () => {
@@ -629,9 +633,12 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     const res = await s.handler(request(body()));
     expect(res.status).toBe(200);
     const text = await res.text();
-    expect(Object.keys(JSON.parse(text)).sort()).toEqual(
-      ["amountCents", "clientSecret", "connectedAccountId", "intakeId"].sort(),
-    );
+    expect(JSON.parse(text)).toEqual({
+      intakeId: INTAKE,
+      clientSecret: "pi_first1_secret_abc",
+      connectedAccountId: "acct_alpha1",
+      amountCents: 10_330,
+    });
     expect(text).not.toMatch(/8888|9999|matched|party|donor|tenant/i);
   });
 
@@ -1236,7 +1243,9 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       "begin_checked_line_gift",
       "check_signed_in_repeat_gift",
     ]);
-    expect((await res.json()).repeatCheck.state).toBe("unavailable");
+    await expect(res.json()).resolves.toMatchObject({
+      repeatCheck: { state: "unavailable" },
+    });
   });
 
   it("a check the database cannot answer is a retryable 503 payment_not_started, and nothing is begun", async () => {

@@ -7,63 +7,94 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CannedResponseForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/canned-responses/CannedResponseForm";
 import { SlaPolicyForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/sla/SlaPolicyForm";
 import { SignatureForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/signatures/SignatureForm";
 
-const hooks = vi.hoisted(() => ({
-  save: vi.fn(),
-  rows: [] as {
-    id: string;
-    shortCode: string;
-    ownerAgentId: string | null;
-  }[],
-}));
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+import { supportQueries, supportWriteBody } from "../support-fixture";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSaveSupportCannedResponse: () => ({
-      mutateAsync: hooks.save,
-      isPending: false,
-    }),
-    useSaveSupportSlaPolicy: () => ({
-      mutateAsync: hooks.save,
-      isPending: false,
-    }),
-    useSaveSupportSignature: () => ({
-      mutateAsync: hooks.save,
-      isPending: false,
-    }),
-  }),
-);
+import type { ReactElement } from "react";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
-  () => ({ useSupportCannedResponses: () => ({ data: hooks.rows }) }),
-);
+function renderEditor(element: ReactElement, existingCode?: string) {
+  const { client, wrapper, fetchSupport } = supportQueries();
+  const saved = vi.fn<(body: ReturnType<typeof supportWriteBody>) => void>();
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({ useSupportAgents: () => ({ data: [] }) }),
-);
+  const record = {
+    id: "other",
+    tenantId: "tenant-1",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
 
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-}));
+  const existing =
+    existingCode === undefined
+      ? []
+      : [
+          {
+            ...record,
+            title: "Thanks",
+            shortCode: existingCode,
+            ownerAgentId: null,
+            bodyHtml: null,
+            bodyText: "Thank you",
+          },
+        ];
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
-  () => ({ useSupportBusinessHours: () => ({ data: [] }) }),
-);
+  client.setQueryData(keys.cannedResponses, existing);
+  client.setQueryData(keys.businessHours, []);
+  client.setQueryData(keys.agents, []);
+
+  fetchSupport.mockImplementation(async (path, init) => {
+    if (init.method === "POST") {
+      const body = supportWriteBody(init);
+      saved(body);
+      const row = { ...record, id: "created", ...body };
+
+      switch (path) {
+        case "/api/admin/support/canned-responses": {
+          return Response.json({ cannedResponse: row });
+        }
+
+        case "/api/admin/support/sla-policies": {
+          return Response.json({ slaPolicy: row });
+        }
+
+        case "/api/admin/support/signatures": {
+          return Response.json({ signature: row });
+        }
+
+        default: {
+          throw new Error(`Unexpected editor write: ${path}`);
+        }
+      }
+    }
+
+    switch (path) {
+      case "/api/admin/support/canned-responses": {
+        return Response.json({ cannedResponses: existing });
+      }
+
+      case "/api/admin/support/business-hours": {
+        return Response.json({ businessHours: [] });
+      }
+
+      case "/api/admin/support/agents": {
+        return Response.json({ agents: [] });
+      }
+
+      default: {
+        throw new Error(`Unexpected editor read: ${path}`);
+      }
+    }
+  });
+  render(element, { wrapper });
+
+  return saved;
+}
 
 afterEach(cleanup);
-
-beforeEach(() => {
-  hooks.save.mockReset().mockResolvedValue({});
-  hooks.rows = [];
-});
 
 function fillResponse() {
   fireEvent.change(screen.getByLabelText("Title"), {
@@ -79,12 +110,13 @@ function fillResponse() {
 
 describe("Response editors", () => {
   it("saves duration units as whole minutes and focuses an invalid amount", async () => {
-    render(
+    const save = renderEditor(
       <SlaPolicyForm
         onSaved={vi.fn<() => void>()}
         onCancel={vi.fn<() => void>()}
       />,
     );
+
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Standard" },
     });
@@ -100,25 +132,26 @@ describe("Response editors", () => {
         screen.getByLabelText("First reply amount"),
       ),
     );
-    expect(hooks.save).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("First reply amount"), {
       target: { value: "2" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Create policy" }));
     await waitFor(() =>
-      expect(hooks.save).toHaveBeenCalledWith(
+      expect(save).toHaveBeenCalledWith(
         expect.objectContaining({ firstResponseMinutes: 120 }),
       ),
     );
   });
 
   it("saves escaped plain text and inserts merge variables at the selection", async () => {
-    render(
+    const save = renderEditor(
       <CannedResponseForm
         onSaved={vi.fn<() => void>()}
         onCancel={vi.fn<() => void>()}
       />,
     );
+
     fillResponse();
     const body = screen.getByLabelText<HTMLTextAreaElement>("Response text");
     body.focus();
@@ -127,7 +160,7 @@ describe("Response editors", () => {
     expect(body.value).toMatch(/^\{\{donor.name\}\}/);
     fireEvent.click(screen.getByRole("button", { name: "Create response" }));
     await waitFor(() =>
-      expect(hooks.save).toHaveBeenCalledWith(
+      expect(save).toHaveBeenCalledWith(
         expect.objectContaining({
           shortCode: "thanks",
           bodyHtml:
@@ -138,19 +171,20 @@ describe("Response editors", () => {
   });
 
   it("blocks malformed and duplicate shortcodes inline", async () => {
-    hooks.rows = [{ id: "other", shortCode: "THANKS", ownerAgentId: null }];
-    render(
+    const save = renderEditor(
       <CannedResponseForm
         onSaved={vi.fn<() => void>()}
         onCancel={vi.fn<() => void>()}
       />,
+      "THANKS",
     );
+
     fillResponse();
     fireEvent.click(screen.getByRole("button", { name: "Create response" }));
     await expect(
       screen.findByText("This shortcode is already in use."),
     ).resolves.toBeTruthy();
-    expect(hooks.save).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Shortcode"), {
       target: { value: "bad_code" },
     });
@@ -161,12 +195,13 @@ describe("Response editors", () => {
   });
 
   it("keeps signature text plain when it becomes HTML", async () => {
-    render(
+    const save = renderEditor(
       <SignatureForm
         onSaved={vi.fn<() => void>()}
         onCancel={vi.fn<() => void>()}
       />,
     );
+
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Staff" },
     });
@@ -175,7 +210,7 @@ describe("Response editors", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Create signature" }));
     await waitFor(() =>
-      expect(hooks.save).toHaveBeenCalledWith(
+      expect(save).toHaveBeenCalledWith(
         expect.objectContaining({
           bodyHtml: "<p>&lt;b&gt;Staff&lt;/b&gt; &amp; team</p>",
         }),

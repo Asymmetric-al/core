@@ -1,11 +1,12 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   readWebStudioCookie,
   signWebStudioSelection,
   WEB_STUDIO_TENANT_COOKIE,
 } from "../../../packages/auth/web-studio";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -46,14 +47,6 @@ const state = vi.hoisted(() => ({
   userId: null as string | null,
   rows: [] as unknown[],
   sessionReads: 0,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -151,9 +144,13 @@ async function studioCookie(tenantId: string, assignmentId: string) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.userId = USER;
   state.rows = P;
   state.sessionReads = 0;
+
+  return restorePublicEnv;
 });
 
 describe("on: which organization a page acts in", () => {
@@ -274,10 +271,12 @@ describe("on: Web Studio's gate takes the name", () => {
 
   it("sends Q to /no-access on name B, never the chooser", async () => {
     state.rows = Q;
+    const Q1 = Q[0];
+    assert.isDefined(Q1);
     expect(
       location(
         await adminProxy(
-          request("/web-studio", { cookie: await studioCookie(TA, Q[0]!.id) }),
+          request("/web-studio", { cookie: await studioCookie(TA, Q1.id) }),
           { nameTenantId: TB },
         ),
       ),

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   archivePdfTemplate,
@@ -241,7 +241,9 @@ describe("pdf template store", () => {
 
     expect(result).toEqual(row);
     expect(records).toEqual([]);
-    const [name, args] = commands[0]!;
+    const command = commands[0];
+    assert.isDefined(command);
+    const [name, args] = command;
     expect(name).toBe("create_pdf_template");
     expect(args.p_tenant_id).toBe("tenant_1");
     expect(args.p_payload).toMatchObject({

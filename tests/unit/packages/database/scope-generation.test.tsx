@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const reloadDocument = vi.hoisted(() => vi.fn());
 
@@ -54,7 +62,10 @@ async function fix(scope: Scope) {
 }
 
 function sent(call = 0): Headers {
-  return fetchMock.mock.calls[call]![1].headers as Headers;
+  const mockCall = fetchMock.mock.calls[call];
+  assert.isDefined(mockCall);
+
+  return mockCall[1].headers as Headers;
 }
 
 beforeEach(() => {

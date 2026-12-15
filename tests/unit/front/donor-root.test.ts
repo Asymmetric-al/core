@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   D_A,
   donorRequest,
@@ -19,23 +20,13 @@ const state = vi.hoisted(() => ({
   lookups: [] as string[],
   lookupClients: 0,
   offMode: false,
-  configured: true,
   answer: (() => ({ data: [], error: null })) as (
     host: string,
     callIndex: number,
   ) => Answer,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () =>
-    state.configured
-      ? {
-          url: "https://example.supabase.co",
-          key: "anon-key",
-          keyType: "anon",
-        }
-      : { url: "", key: "", keyType: "anon" },
-}));
+beforeEach(() => stubSupabasePublicEnv());
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
@@ -97,7 +88,6 @@ function reset(mode: "off" | "on") {
   }
 
   state.userId = null;
-  state.configured = true;
   state.rows = [];
   state.refreshCookie = false;
   state.sessionReads = 0;
@@ -128,7 +118,8 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
   beforeEach(() => reset(mode));
 
   it("Core's donor root never renders, even with no identity-provider address or key: it answers the signed-out redirect with no session read", async () => {
-    state.configured = false;
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
 
     for (const host of ["localhost:25160", "give.asymmetric.al"]) {
       expectRootRedirect(

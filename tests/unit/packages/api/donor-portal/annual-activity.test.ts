@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { GET } from "../../../../../packages/api/src/donor-portal/statements";
 
@@ -16,10 +16,7 @@ vi.mock("@asym/auth/context", async (original) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({ createRequestSessionClient: h.session }),
-);
+vi.mock("@supabase/ssr", () => ({ createServerClient: h.session }));
 
 vi.mock("@asym/email", () => ({ sendEmail: h.send }));
 
@@ -30,6 +27,7 @@ const download = () =>
   GET(
     new NextRequest(
       "http://localhost/api/donor/statements/2024?donorId=elsewhere&tenantId=elsewhere",
+      { headers: { authorization: "Bearer statement-fixture" } },
     ),
     { params: Promise.resolve({ year: "2024" }) },
   );
@@ -74,7 +72,7 @@ function context(role: "donor" | "staff" | "missionary") {
 beforeEach(() => {
   vi.clearAllMocks();
   h.auth.mockResolvedValue(context("donor"));
-  h.session.mockResolvedValue({ rpc: h.rpc });
+  h.session.mockReturnValue({ rpc: h.rpc });
   h.rpc.mockReturnValue({ order: h.order });
   h.order.mockResolvedValue({ data: pages(), count: 3, error: null });
 });
@@ -144,15 +142,29 @@ describe("annual giving activity download", () => {
     }
 
     if (fault === "short page") {
-      rows[0]!.gifts.pop();
+      const row = rows[0];
+      assert.isDefined(row);
+      row.gifts.pop();
     }
 
     if (fault === "duplicate gift") {
-      rows[2]!.gifts[0]!.id = rows[0]!.gifts[0]!.id;
+      const row1 = rows[2];
+      assert.isDefined(row1);
+      const gift1 = row1.gifts[0];
+      assert.isDefined(gift1);
+      const row2 = rows[0];
+      assert.isDefined(row2);
+      const gift2 = row2.gifts[0];
+      assert.isDefined(gift2);
+      gift1.id = gift2.id;
     }
 
     if (fault === "invalid amount") {
-      rows[0]!.gifts[0]!.gross = Number.MAX_SAFE_INTEGER + 1;
+      const row3 = rows[0];
+      assert.isDefined(row3);
+      const gift3 = row3.gifts[0];
+      assert.isDefined(gift3);
+      gift3.gross = Number.MAX_SAFE_INTEGER + 1;
     }
 
     h.order.mockResolvedValue({

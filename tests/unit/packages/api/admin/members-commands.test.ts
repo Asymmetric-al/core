@@ -1,6 +1,8 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  membershipInvitationListSchema,
   membershipInvitationSummarySchema,
   readableCreatedMembershipInvitationSchema,
 } from "../../../../../packages/api/src/admin/members/invitation-answer";
@@ -22,11 +24,19 @@ const STAFF_ROW = "00000000-0000-4000-8000-00000000a0a2";
 const TARGET_ROW = "00000000-0000-4000-8000-00000000a0a3";
 const INV_ID = "00000000-0000-4000-8000-00000000b0b1";
 
+const queuedAnswer = z.object({
+  delivery: z.string(),
+  invitePath: z.unknown().optional(),
+});
+
+const handoffAnswer = z.object({ handoffUrl: z.string() });
+
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
   session: vi.fn(),
   serviceKeyUsed: vi.fn(),
-  captureError: vi.fn(),
+  captureError:
+    vi.fn<typeof import("@asym/lib/monitoring/sentry").captureError>(),
   auditLog: vi.fn(),
   dispatch: vi.fn(),
 }));
@@ -72,8 +82,8 @@ vi.mock("@asym/lib/monitoring/sentry", () => ({
 
 vi.mock("next/server", async (original) => ({
   ...(await original<typeof import("next/server")>()),
-  after: (callback: () => unknown) => {
-    void callback();
+  after: (work: () => void) => {
+    work();
   },
 }));
 
@@ -129,7 +139,7 @@ function makeAuth(
     assignmentDenial: null,
     profileId: "00000000-0000-4000-8000-000000000001",
     isAuthenticated: true,
-  } as AuthContext;
+  };
 }
 
 function jsonRequest(path: string, body: unknown) {
@@ -141,7 +151,7 @@ function jsonRequest(path: string, body: unknown) {
     },
     body: JSON.stringify(
       path === "/api/admin/members/invitations" &&
-        body &&
+        body !== null &&
         typeof body === "object"
         ? { issuanceKey: ADMIN_ROW, ...body }
         : body,
@@ -369,7 +379,9 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     );
 
     expect(listRes.status).toBe(200);
-    expect((await listRes.json()).invitations).toHaveLength(1);
+    expect(
+      membershipInvitationListSchema.parse(await listRes.json()).invitations,
+    ).toHaveLength(1);
 
     const inviteRes = await invitationsPOST(
       jsonRequest("/api/admin/members/invitations", {
@@ -388,10 +400,11 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     expect(inviteRes.headers.get("cdn-cache-control")).toBe("no-store");
     expect(inviteRes.headers.get("vercel-cdn-cache-control")).toBe("no-store");
     expect(inviteRes.headers.get("referrer-policy")).toBe("no-referrer");
-    const invited = await inviteRes.json();
+    const invitedBody: unknown = await inviteRes.json();
+    const invited = queuedAnswer.parse(invitedBody);
     expect(invited).toMatchObject({ delivery: "queued" });
     expect(invited.invitePath).toBeUndefined();
-    expect(JSON.stringify(invited)).not.toContain("b".repeat(43));
+    expect(JSON.stringify(invitedBody)).not.toContain("b".repeat(43));
 
     const revInvRes = await revokeInvitationPOST(
       jsonRequest(`/api/admin/members/invitations/${INV_ID}/revoke`, {
@@ -534,10 +547,11 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
       expect(okRes.headers.get("cdn-cache-control")).toBe("no-store");
       expect(okRes.headers.get("vercel-cdn-cache-control")).toBe("no-store");
       expect(okRes.headers.get("referrer-policy")).toBe("no-referrer");
-      const okPayload = await okRes.json();
+      const okPayloadBody: unknown = await okRes.json();
+      const okPayload = queuedAnswer.parse(okPayloadBody);
       expect(okPayload.invitePath).toBeUndefined();
       expect(okPayload.delivery).toBe("queued");
-      expect(JSON.stringify(okPayload)).not.toContain(sentinelVerifier);
+      expect(JSON.stringify(okPayloadBody)).not.toContain(sentinelVerifier);
 
       h.session.mockResolvedValue({
         rpc: vi
@@ -694,7 +708,7 @@ describe.each([
         });
       const first = await invite();
       expect(first.headers.get("cache-control")).toContain("no-store");
-      const copy = await first.json();
+      const copy = handoffAnswer.parse(await first.json());
       expect(copy.handoffUrl).toBe(
         `https://staff.asymmetric.al${value ? "/admin" : ""}/invite/${selector}#${verifier}`,
       );
@@ -714,11 +728,15 @@ describe.each([
         });
         const answer = await invite();
         expect(answer.status).toBeGreaterThanOrEqual(400);
-        await expect(answer.json()).resolves.toEqual({
-          requestId: expect.any(String),
-          error:
-            "Could not create the invitation. Check pending invitations before trying again.",
-        });
+
+        const failure = z
+          .strictObject({ requestId: z.unknown(), error: z.unknown() })
+          .parse(await answer.json());
+
+        expect(failure.requestId).toBeTypeOf("string");
+        expect(failure.error).toBe(
+          "Could not create the invitation. Check pending invitations before trying again.",
+        );
         expect(h.dispatch).not.toHaveBeenCalled();
       },
     );
@@ -903,7 +921,9 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
       expect(rpc).toHaveBeenNthCalledWith(2, "tenant_membership_invitations", {
         p_tenant_id: TENANT,
       });
-      expect((await res.json()).invitations).toHaveLength(1);
+      expect(
+        membershipInvitationListSchema.parse(await res.json()).invitations,
+      ).toHaveLength(1);
     },
   );
 
@@ -1000,8 +1020,8 @@ describe("readableCreatedMembershipInvitationSchema handoffUrl host rules", () =
     );
 
     expect(response.status).toBe(201);
-    const body = await response.json();
-    expect(body.handoffUrl).toBe(
+    const body: unknown = await response.json();
+    expect(handoffAnswer.parse(body).handoffUrl).toBe(
       `http://[::1]:3000/invite/${selector}#${verifier}`,
     );
     expect(

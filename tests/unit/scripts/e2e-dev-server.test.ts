@@ -11,7 +11,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { runJobSteps } from "../helpers/step-outcomes";
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
@@ -576,7 +576,8 @@ describe("e2e-dev-server.sh", () => {
       );
 
       expect(reportUploadIndex).toBeGreaterThan(-1);
-      const reportUpload = steps[reportUploadIndex]!;
+      const reportUpload = steps[reportUploadIndex];
+      assert.isDefined(reportUpload);
       expect(reportUpload.if).toBe(`\${{ failure() || cancelled() }}`);
 
       const reportPaths = String(reportUpload.with?.path ?? "")
@@ -598,7 +599,8 @@ describe("e2e-dev-server.sh", () => {
         logsUploadIndex,
         "test-e2e has an Upload dev server logs on failure step",
       ).toBeGreaterThan(-1);
-      const logsUpload = steps[logsUploadIndex]!;
+      const logsUpload = steps[logsUploadIndex];
+      assert.isDefined(logsUpload);
       expect(logsUpload.if).toBe(`\${{ failure() || cancelled() }}`);
       expect(logsUpload.uses).toBe(reportUpload.uses);
       expect(logsUpload.with?.name).toBe("test-e2e-dev-logs");

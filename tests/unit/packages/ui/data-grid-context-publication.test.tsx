@@ -17,7 +17,7 @@ import {
   useLayoutEffect,
   useState,
 } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { useTable } from "../../../../packages/ui/components/data-grid-panel/data-grid-engine";
 import {
@@ -359,7 +359,9 @@ describe("DataGrid context publication", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Read committed context" }),
       );
-      const committed = onRead.mock.calls[0]![0];
+      const firstCall = onRead.mock.calls[0];
+      assert.isDefined(firstCall);
+      const committed = firstCall[0];
       onCommittedRowClick.mockClear();
 
       await act(async () => {
@@ -377,7 +379,9 @@ describe("DataGrid context publication", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Read committed context" }),
       );
-      const suspended = onRead.mock.calls[1]![0];
+      const secondCall = onRead.mock.calls[1];
+      assert.isDefined(secondCall);
+      const suspended = secondCall[0];
       expect({
         person: suspended.table.options.data[0]?.name,
         message: suspended.props.emptyMessage,
@@ -408,7 +412,9 @@ describe("DataGrid context publication", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Read committed context" }),
       );
-      const resumed = onRead.mock.calls[2]![0];
+      const mockCall = onRead.mock.calls[2];
+      assert.isDefined(mockCall);
+      const resumed = mockCall[0];
       expect(resumed.context).not.toBe(committed.context);
       expect(resumed.table.options.data).toBe(PENDING_ROWS);
       expect(resumed.props.emptyMessage).toBe("Pending prop");
@@ -438,7 +444,9 @@ describe("DataGrid context publication", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const committed = onRead.mock.calls[0]![0];
+    const firstCall1 = onRead.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const committed = firstCall1[0];
     await act(async () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Prepare pending grid" }),
@@ -452,7 +460,9 @@ describe("DataGrid context publication", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const discarded = onRead.mock.calls[1]![0];
+    const secondCall1 = onRead.mock.calls[1];
+    assert.isDefined(secondCall1);
+    const discarded = secondCall1[0];
     expect(discarded.context).toBe(committed.context);
     expect(discarded.table.options.data).toBe(COMMITTED_ROWS);
     expect(discarded.props.emptyMessage).toBe("Committed prop");
@@ -479,7 +489,9 @@ describe("DataGrid context publication", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Read committed context" }),
       );
-      const committed = onRead.mock.calls[0]![0];
+      const firstCall2 = onRead.mock.calls[0];
+      assert.isDefined(firstCall2);
+      const committed = firstCall2[0];
       await act(async () => {
         fireEvent.click(
           screen.getByRole("button", { name: "Change callback" }),
@@ -488,7 +500,9 @@ describe("DataGrid context publication", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Read committed context" }),
       );
-      const updated = onRead.mock.calls[1]![0];
+      const secondCall2 = onRead.mock.calls[1];
+      assert.isDefined(secondCall2);
+      const updated = secondCall2[0];
       expect(updated.context === committed.context).toBe(!memoizedOptions);
       expect(onCommit).toHaveBeenCalledTimes(memoizedOptions ? 2 : 1);
       expect(onRowClick).toHaveBeenLastCalledWith(1, COMMITTED_ROWS[0]);
@@ -514,7 +528,9 @@ describe("DataGrid context publication", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const committed = onRead.mock.calls[0]![0];
+    const firstCall3 = onRead.mock.calls[0];
+    assert.isDefined(firstCall3);
+    const committed = firstCall3[0];
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Change callback" }));
     });
@@ -522,13 +538,17 @@ describe("DataGrid context publication", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    expect(onRead.mock.calls[1]![0].props).toBe(committed.props);
+    const secondCall3 = onRead.mock.calls[1];
+    assert.isDefined(secondCall3);
+    expect(secondCall3[0].props).toBe(committed.props);
     expect(onRowClick).toHaveBeenLastCalledWith(0, COMMITTED_ROWS[0]);
     await act(async () => work.resolve());
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    expect(onRead.mock.calls[2]![0].context).toBe(committed.context);
+    const mockCall1 = onRead.mock.calls[2];
+    assert.isDefined(mockCall1);
+    expect(mockCall1[0].context).toBe(committed.context);
     expect(onRowClick).toHaveBeenLastCalledWith(1, COMMITTED_ROWS[0]);
     expect(onCommit).toHaveBeenCalledOnce();
   });
@@ -546,13 +566,17 @@ describe("DataGrid context publication", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const committed = onRead.mock.calls[0]![0];
+    const firstCall4 = onRead.mock.calls[0];
+    assert.isDefined(firstCall4);
+    const committed = firstCall4[0];
     fireEvent.click(screen.getByRole("button", { name: "Begin resize" }));
     fireEvent.click(screen.getByRole("button", { name: "Resize column" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const resizing = onRead.mock.calls[1]![0];
+    const secondCall4 = onRead.mock.calls[1];
+    assert.isDefined(secondCall4);
+    const resizing = secondCall4[0];
     expect(resizing.context).toBe(committed.context);
     expect(resizing.table.state.columnSizing.name).toBe(240);
     expect(
@@ -563,7 +587,9 @@ describe("DataGrid context publication", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const finished = onRead.mock.calls[2]![0];
+    const mockCall2 = onRead.mock.calls[2];
+    assert.isDefined(mockCall2);
+    const finished = mockCall2[0];
     expect(finished.context).not.toBe(committed.context);
     expect(finished.table.state.columnSizing.name).toBe(240);
     expect(finished.context.gridId).toBe(committed.context.gridId);
@@ -577,7 +603,9 @@ describe("DataGrid context publication", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const committed = onRead.mock.calls[0]![0];
+    const firstCall5 = onRead.mock.calls[0];
+    assert.isDefined(firstCall5);
+    const committed = firstCall5[0];
     expect(committed.table.atoms.columnSizing.get()).toEqual({
       committed: 200,
     });
@@ -587,7 +615,9 @@ describe("DataGrid context publication", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const replaced = onRead.mock.calls[1]![0];
+    const secondCall5 = onRead.mock.calls[1];
+    assert.isDefined(secondCall5);
+    const replaced = secondCall5[0];
     expect(replaced.table.atoms.columnSizing.get()).toEqual({ pending: 200 });
     expect(committed.table.atoms.columnSizing.get()).toEqual({
       committed: 200,

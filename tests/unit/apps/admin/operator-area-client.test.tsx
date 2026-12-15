@@ -11,7 +11,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const mfa = vi.hoisted(() => ({
   readFactorState: vi.fn(),
@@ -70,7 +78,8 @@ function factorRow(id: string, name: string) {
 }
 
 async function typeCode(field: HTMLElement, code: string) {
-  const first = within(field).getAllByRole("textbox")[0]!;
+  const first = within(field).getAllByRole("textbox")[0];
+  assert.isDefined(first);
   fireEvent.paste(first, { clipboardData: { getData: () => code } });
 }
 
@@ -242,11 +251,11 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     expect(within(field as HTMLElement).getAllByRole("textbox")).toHaveLength(
       6,
     );
-    expect(
-      within(field as HTMLElement)
-        .getAllByRole("textbox")[0]!
-        .getAttribute("autocomplete"),
-    ).toBe("one-time-code");
+
+    const entry = within(field as HTMLElement).getAllByRole("textbox")[0];
+
+    assert.isDefined(entry);
+    expect(entry.getAttribute("autocomplete")).toBe("one-time-code");
     expect(
       screen.getByText("Enter the 6-digit code from the app"),
     ).toBeTruthy();

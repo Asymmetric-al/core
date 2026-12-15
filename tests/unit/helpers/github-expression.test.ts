@@ -7,13 +7,13 @@ import {
   parseExpression,
   usesStatusFunction,
 } from "./github-expression";
-import type { EvalContext } from "./github-expression";
+import type { EvalContext, ExprValue } from "./github-expression";
 
-const ctx = (github: Record<string, unknown>): EvalContext => ({
-  contexts: { github: github as never, needs: {} },
+const ctx = (github: Record<string, ExprValue>): EvalContext => ({
+  contexts: { github, needs: {} },
 });
 
-const evalIn = (expr: string, github: Record<string, unknown>) =>
+const evalIn = (expr: string, github: Record<string, ExprValue>) =>
   evaluateExpression(parseExpression(expr), ctx(github));
 
 describe("github-expression parser/evaluator", () => {
@@ -249,9 +249,15 @@ describe("github-expression parser/evaluator", () => {
   });
 
   it("throws on malformed expressions", () => {
-    expect(() => parseExpression("a ==")).toThrow();
-    expect(() => parseExpression("(a")).toThrow();
-    expect(() => parseExpression("a b")).toThrow();
+    expect(() => parseExpression("a ==")).toThrow(
+      "Unexpected token in expression: a ==",
+    );
+    expect(() => parseExpression("(a")).toThrow(
+      "Expected ')' in expression: (a",
+    );
+    expect(() => parseExpression("a b")).toThrow(
+      "Trailing tokens in expression: a b",
+    );
   });
 
   it("structural equality ignores parentheses and == operand order", () => {

@@ -9,7 +9,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
 import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contributions/main-body";
@@ -211,7 +219,9 @@ describe("Contributions hub grid", () => {
     }
 
     // At 1024 the four metrics sit in one row instead of two.
-    expect(cards[0]!.parentElement!.className.split(" ")).toEqual(
+    const card1 = cards[0];
+    assert.isDefined(card1);
+    expect(card1.parentElement!.className.split(" ")).toEqual(
       expect.arrayContaining(["grid-cols-2", "lg:grid-cols-4"]),
     );
   });
@@ -627,9 +637,9 @@ describe("Contributions hub grid", () => {
       await screen.findByRole("menuitem", { name: "View details" }),
     );
     expect(onSelectContribution).toHaveBeenCalledOnce();
-    expect(onSelectContribution.mock.calls[0]![0].donorName).toBe(
-      "Kenji Nakamura",
-    );
+    const firstCall = onSelectContribution.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0].donorName).toBe("Kenji Nakamura");
   });
 
   it("sends receipts only for selected gifts the current filters still show", async () => {
@@ -853,7 +863,10 @@ describe("Contributions hub grid column fit", () => {
         (th) => th.getAttribute("data-col-id") === columnId,
       );
 
-      return row.querySelectorAll("td")[index]!.textContent;
+      const entry = row.querySelectorAll("td")[index];
+      assert.isDefined(entry);
+
+      return entry.textContent;
     };
 
     expect(cellFor("Priscilla Adeyemi", "donorType")).toBe("—");
@@ -947,6 +960,11 @@ describe("Contributions hub grid pagination", () => {
 });
 
 describe("Contributions hub needs-attention filter", () => {
+  const row1 = rows[0];
+  assert.isDefined(row1);
+  const row2 = rows[1];
+  assert.isDefined(row2);
+
   const groups = [
     {
       key: "critical:receipt_failed",
@@ -962,7 +980,7 @@ describe("Contributions hub needs-attention filter", () => {
           urgency: "critical" as const,
           status: "open",
           summary: "Receipt email bounced for Priscilla Adeyemi.",
-          contributionId: rows[0]!.id,
+          contributionId: row1.id,
           donorId: null,
           firstSeenAt: "2026-10-21T12:00:00.000Z",
           lastSeenAt: "2026-10-31T08:00:00.000Z",
@@ -996,7 +1014,7 @@ describe("Contributions hub needs-attention filter", () => {
           urgency: "high" as const,
           status: "open",
           summary: "CRM posting timed out for Kenji Nakamura.",
-          contributionId: rows[1]!.id,
+          contributionId: row2.id,
           donorId: null,
           firstSeenAt: "2026-10-21T12:00:00.000Z",
           lastSeenAt: "2026-10-31T08:00:00.000Z",
@@ -1079,8 +1097,12 @@ describe("Contributions hub needs-attention filter", () => {
     const cards = within(panel).getAllByRole("listitem");
     expect(cards).toHaveLength(2);
     // Later groups step aside below the lg breakpoint (phones and tablets)...
-    expect(cards[0]!.className.split(" ")).not.toContain("hidden");
-    expect(cards[1]!.className.split(" ")).toContain("hidden");
+    const card2 = cards[0];
+    assert.isDefined(card2);
+    expect(card2.className.split(" ")).not.toContain("hidden");
+    const card3 = cards[1];
+    assert.isDefined(card3);
+    expect(card3.className.split(" ")).toContain("hidden");
 
     // ...so there Show all stays even though the cards reach every item at
     // lg widths.

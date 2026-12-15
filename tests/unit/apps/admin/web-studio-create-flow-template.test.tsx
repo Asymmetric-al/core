@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   QueryClient,
@@ -147,7 +147,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       fireEvent.submit(form());
     });
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    expect(JSON.parse(String(create.mock.calls[0]![1]!.body))).toEqual({
+    const firstCall = create.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(JSON.parse(String(firstCall[1]!.body))).toEqual({
       starterKey: "standard",
       site: SITE,
       title: "Spring Gala",
@@ -198,7 +200,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       fireEvent.submit(form());
     });
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    expect(JSON.parse(String(create.mock.calls[0]![1]!.body))).toEqual({
+    const firstCall1 = create.mock.calls[0];
+    assert.isDefined(firstCall1);
+    expect(JSON.parse(String(firstCall1[1]!.body))).toEqual({
       starterKey: "missionary-giving",
       site: SITE,
       missionaryId: "m-201",

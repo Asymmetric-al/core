@@ -7,7 +7,7 @@ import {
   screen,
 } from "@testing-library/react";
 import React, { useState } from "react";
-import { afterEach, expect, test } from "vitest";
+import { assert, afterEach, expect, test } from "vitest";
 
 import { FilterBar } from "../../../../packages/ui/components/primitives/filter-bar";
 
@@ -57,7 +57,9 @@ test("keeps keyboard focus in the filter bar when chips are removed", () => {
     screen.getByRole("button", { name: "Remove Priority: High filter" }),
   );
 
-  fireEvent.click(document.activeElement as HTMLElement);
+  const focused = document.activeElement;
+  assert.instanceOf(focused, HTMLElement);
+  fireEvent.click(focused);
   expect(document.activeElement).toBe(
     screen.getByRole("textbox", { name: "Search tasks" }),
   );

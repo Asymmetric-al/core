@@ -5,7 +5,6 @@ import { decorateDomainView } from "../../../../../packages/api/src/domains/cont
 import type { DomainRecord } from "../../../../../packages/api/src/domains/contract";
 import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
 import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
 import type * as AuthModule from "../../../../../packages/auth/context";
 import type { AuthContext } from "../../../../../packages/auth/context";
 
@@ -37,21 +36,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: h.session,
 }));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: vi.fn(),
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
 
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: vi.fn(),
@@ -165,7 +152,7 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
 
       return { data: { attempt: { id: "x" } }, error: null };
     });
-    h.session.mockResolvedValue({
+    h.session.mockReturnValue({
       rpc,
       auth: {
         getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
@@ -315,7 +302,10 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
       );
 
       expect(res.status).toBe(409);
-      expect((await res.json()).code).toBe("PROOF_RECORD_FAILED");
+      await expect(res.json()).resolves.toHaveProperty(
+        "code",
+        "PROOF_RECORD_FAILED",
+      );
       expect(rpc).not.toHaveBeenCalledWith(
         "activate_domain",
         expect.anything(),
@@ -352,7 +342,10 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
 
     expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toContain("no-store");
-    expect((await res.json()).code).toBe("HOME_DESIGNATION_CLOSED");
+    await expect(res.json()).resolves.toHaveProperty(
+      "code",
+      "HOME_DESIGNATION_CLOSED",
+    );
     expect(rpc).not.toHaveBeenCalledWith("designate_home", expect.anything());
   });
 
@@ -369,7 +362,10 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
 
     expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toContain("no-store");
-    expect((await res.json()).code).toBe("HOME_DESIGNATION_CLOSED");
+    await expect(res.json()).resolves.toHaveProperty(
+      "code",
+      "HOME_DESIGNATION_CLOSED",
+    );
     expect(rpc).not.toHaveBeenCalledWith(
       "designate_first_home",
       expect.anything(),

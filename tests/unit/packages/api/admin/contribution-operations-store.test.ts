@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { memberRow } from "../../../../fixtures/fake-service-client";
 
@@ -254,9 +254,9 @@ describe("contribution operations store", () => {
 
     expect(queriedMissionaryIds).toEqual([[missionaryId]]);
     expect(detail.designations.lines).toHaveLength(1);
-    expect(detail.designations.lines[0]!.missionaryName).toBe(
-      "worker@example.com",
-    );
+    const line = detail.designations.lines[0];
+    assert.isDefined(line);
+    expect(line.missionaryName).toBe("worker@example.com");
     expect(detail.shared.designationSummary.missionaryName).toBe(
       "worker@example.com",
     );
@@ -812,9 +812,9 @@ describe("contribution operations store", () => {
     expect(queriedMissionaryIds).toEqual([[effectiveMissionaryId]]);
     expect(detail.original.missionaryId).toBe(originalMissionaryId);
     expect(detail.effective.missionaryId).toBe(effectiveMissionaryId);
-    expect(detail.designations.lines[0]!.missionaryId).toBe(
-      effectiveMissionaryId,
-    );
+    const line1 = detail.designations.lines[0];
+    assert.isDefined(line1);
+    expect(line1.missionaryId).toBe(effectiveMissionaryId);
     expect(detail.shared.designationSummary.missionaryName).toBe(
       "Correct Worker",
     );
@@ -957,11 +957,17 @@ describe("the detail's history on the caller's session", () => {
     });
 
     expect(auditReads).toHaveLength(1);
-    expect(auditReads[0]!.eqFilters.get("tenant_id")).toBe(tenantId);
-    expect(new Set(auditReads[0]!.inFilters.get("resource_id"))).toEqual(
+    const auditRead = auditReads[0];
+    assert.isDefined(auditRead);
+    expect(auditRead.eqFilters.get("tenant_id")).toBe(tenantId);
+    const auditRead1 = auditReads[0];
+    assert.isDefined(auditRead1);
+    expect(new Set(auditRead1.inFilters.get("resource_id"))).toEqual(
       new Set([stagedGiftId, postedGiftId]),
     );
-    expect(new Set(auditReads[0]!.inFilters.get("action"))).toEqual(
+    const auditRead2 = auditReads[0];
+    assert.isDefined(auditRead2);
+    expect(new Set(auditRead2.inFilters.get("action"))).toEqual(
       new Set([
         "staged_gift_posted",
         "staged_gift_donor_relinked",

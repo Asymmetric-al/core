@@ -17,7 +17,13 @@ const m = vi.hoisted(() => ({
 /** Reads return m.rows[table]; updates are recorded in m.writes. */
 function fakeSession() {
   return {
-    rpc(name: string, args: Row = {}) {
+    rpc(
+      name: string,
+      args: {
+        p_profile_patch?: Row | null;
+        p_missionary_patch?: Row | null;
+      } = {},
+    ) {
       if (name === "missionary_own_workspace_record") {
         return {
           select: () => ({
@@ -37,8 +43,8 @@ function fakeSession() {
       }
 
       if (name === "update_own_profile") {
-        const profilePatch = (args.p_profile_patch ?? {}) as Row;
-        const missionaryPatch = (args.p_missionary_patch ?? {}) as Row;
+        const profilePatch = args.p_profile_patch ?? {};
+        const missionaryPatch = args.p_missionary_patch ?? {};
 
         if (Object.keys(profilePatch).length > 0) {
           m.writes.push({ table: "profiles", values: profilePatch });
@@ -136,7 +142,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: async () => fakeSession(),
   }),
 );
@@ -196,7 +204,9 @@ async function patch(body: Row, role = "missionary") {
     }),
   );
 
-  return { status: res.status, body: (await res.json()) as Row };
+  const payload: unknown = await res.json();
+
+  return { status: res.status, body: payload };
 }
 
 const written = (table: string) =>
@@ -261,7 +271,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
     );
 
     expect(donorBad.status).toBe(400);
-    expect(donorBad.body.error).toBeTypeOf("string");
+    expect(donorBad.body).toHaveProperty("error", expect.any(String));
     expect(m.sessionRpc).not.toHaveBeenCalled();
     expect(m.writes).toEqual([]);
 
@@ -275,7 +285,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
     );
 
     expect(staffBad.status).toBe(400);
-    expect(staffBad.body.error).toBeTypeOf("string");
+    expect(staffBad.body).toHaveProperty("error", expect.any(String));
     expect(checkProfileImageUrl).toHaveBeenCalledWith(
       "https://evil.example/x.webp",
       {

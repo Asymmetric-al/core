@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const routerMock = vi.hoisted(() => ({
   push: vi.fn(),
@@ -138,10 +146,18 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
     });
 
     expect(sent).toHaveLength(2);
-    expect(sent[0]!.headers.get("x-asym-tenant")).toBe(TA);
-    expect(sent[0]!.headers.get("x-asym-assignment")).toBe(ASSIGN);
-    expect(sent[1]!.headers.get("x-asym-web-studio-tenant")).toBe(TA);
-    expect(sent[1]!.headers.get("x-asym-web-studio-assignment")).toBe(ASSIGN);
+    const sent1 = sent[0];
+    assert.isDefined(sent1);
+    expect(sent1.headers.get("x-asym-tenant")).toBe(TA);
+    const sent2 = sent[0];
+    assert.isDefined(sent2);
+    expect(sent2.headers.get("x-asym-assignment")).toBe(ASSIGN);
+    const sent3 = sent[1];
+    assert.isDefined(sent3);
+    expect(sent3.headers.get("x-asym-web-studio-tenant")).toBe(TA);
+    const sent4 = sent[1];
+    assert.isDefined(sent4);
+    expect(sent4.headers.get("x-asym-web-studio-assignment")).toBe(ASSIGN);
 
     sent.length = 0;
     retireDocumentScope();

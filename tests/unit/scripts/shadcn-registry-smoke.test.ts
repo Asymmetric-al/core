@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   buildRegistrySmokePlan,
@@ -8,14 +9,31 @@ import {
   shadcnViewSpawnSpec,
 } from "../../../scripts/verify/shadcn-registry-smoke.mjs";
 
-describe("shadcn registry smoke helpers", () => {
-  it("previews UI Kit with the API key forwarded by the private launcher", () => {
-    const config = JSON.parse(
+const registryEntry = z.looseObject({ url: z.string() });
+
+const registryConfig = z.object({
+  registries: z.object({
+    "@shadcnuikit": registryEntry,
+    "@reui": registryEntry,
+    "@shadcnblocks": registryEntry,
+    "@ss-blocks": registryEntry,
+  }),
+});
+
+function readRegistryConfig() {
+  return registryConfig.parse(
+    JSON.parse(
       readFileSync(
         new URL("../../../packages/ui/components.json", import.meta.url),
         "utf-8",
       ),
-    );
+    ),
+  );
+}
+
+describe("shadcn registry smoke helpers", () => {
+  it("previews UI Kit with the API key forwarded by the private launcher", () => {
+    const config = readRegistryConfig();
 
     expect(
       buildRegistrySmokePlan({
@@ -33,12 +51,7 @@ describe("shadcn registry smoke helpers", () => {
   });
 
   it("requires the ReUI license before previewing a paid block", () => {
-    const config = JSON.parse(
-      readFileSync(
-        new URL("../../../packages/ui/components.json", import.meta.url),
-        "utf-8",
-      ),
-    );
+    const config = readRegistryConfig();
 
     const input = {
       registries: { "@reui": config.registries["@reui"] },
@@ -69,12 +82,7 @@ describe("shadcn registry smoke helpers", () => {
   });
 
   it("can preview Blocks with the supplied credential and Base UI style URL", () => {
-    const config = JSON.parse(
-      readFileSync(
-        new URL("../../../packages/ui/components.json", import.meta.url),
-        "utf-8",
-      ),
-    );
+    const config = readRegistryConfig();
 
     const registry = config.registries["@shadcnblocks"];
     expect(registry).toBeDefined();
@@ -96,12 +104,7 @@ describe("shadcn registry smoke helpers", () => {
   });
 
   it("uses the private launcher's Studio credential names for a paid preview", () => {
-    const config = JSON.parse(
-      readFileSync(
-        new URL("../../../packages/ui/components.json", import.meta.url),
-        "utf-8",
-      ),
-    );
+    const config = readRegistryConfig();
 
     const plan = buildRegistrySmokePlan({
       registries: { "@ss-blocks": config.registries["@ss-blocks"] },

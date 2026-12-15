@@ -2,7 +2,15 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Component } from "react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type * as DocumentReload from "../../../packages/database/document-reload";
 import type * as FormatUrl from "next/dist/shared/lib/router/utils/format-url";
@@ -347,13 +355,18 @@ describe("each branch of the document's address prefix, a link's segment and a c
     const soft = nav.push.mock.calls;
 
     if (loads.length === 1 && soft.length === 0) {
-      const [address, options] = loads[0]!;
+      const load1 = loads[0];
+      assert.isDefined(load1);
+      const [address, options] = load1;
 
       return `load ${address}${options?.replace ? " replacing" : ""}`;
     }
 
     if (loads.length === 0 && soft.length === 1) {
-      return `soft ${soft[0]!.slice(0, 1).join(" ")}${soft[0]!.length > 1 ? " with options" : ""}`;
+      const soft1 = soft[0];
+      assert.isDefined(soft1);
+
+      return `soft ${soft1.slice(0, 1).join(" ")}${soft[0]!.length > 1 ? " with options" : ""}`;
     }
 
     return `loads ${loads.length}, soft ${soft.length}`;

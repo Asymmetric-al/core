@@ -6,12 +6,14 @@ import type { ComponentProps } from "react";
 import { ReportLineChart } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportLineChart";
 import { ReportBarChart } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportBarChart";
 
+const day = { key: "day", label: "Day", value: 0, secondaryValue: null };
+
 const series = {
   slice: "volume",
   generatedAt: "2026-11-11T00:00:00.000Z",
   unit: "count",
   total: 0,
-  buckets: [{ key: "day", label: "Day", value: 0, secondaryValue: null }],
+  buckets: [day],
 } satisfies ComponentProps<typeof ReportLineChart>["series"];
 
 afterEach(cleanup);
@@ -33,7 +35,7 @@ test.each([ReportLineChart, ReportBarChart])(
         series={{
           ...series,
           total: 3,
-          buckets: [{ ...series.buckets[0]!, value: 3 }],
+          buckets: [{ ...day, value: 3 }],
         }}
         note="Counts conversations created in this range."
       />,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   evaluateExpression,
@@ -243,7 +243,8 @@ describe("Shadscan reporting workflow", () => {
     );
 
     expect(checkouts).toHaveLength(1);
-    const checkout = checkouts[0]!;
+    const checkout = checkouts[0];
+    assert.isDefined(checkout);
     const options = checkout.with as Record<string, unknown>;
     // A second checkout inside the workspace would add duplicate projects.
     expect(options.path).toBeUndefined();

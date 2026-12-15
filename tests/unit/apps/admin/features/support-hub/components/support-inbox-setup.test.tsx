@@ -8,32 +8,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import {
-  afterEach,
-  beforeEach,
-  expect,
-  test,
-  onTestFinished,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { SupportInbox } from "../../../../../../../apps/admin/features/support-hub/components/SupportInbox";
-import {
-  onlineManager,
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { onlineManager } from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 
-const ownApiFetch = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<Response>>(),
-);
-
-vi.mock("@asym/database/own-api", () => ({ ownApiFetch }));
-
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({ user: { id: "staff-user", email: "staff@example.test" } }),
-}));
+import { pendingSupportResponse, supportQueries } from "../support-fixture";
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", (media: string) => ({
@@ -47,25 +28,23 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   onlineManager.setOnline(true);
-  ownApiFetch.mockReset();
   vi.unstubAllGlobals();
 });
 
-function renderInbox() {
-  const client = new QueryClient();
-  onTestFinished(() => client.clear());
+function renderInbox(
+  wrapper: ReturnType<typeof supportQueries>["staffWrapper"],
+) {
   render(
-    <QueryClientProvider client={client}>
-      <NuqsTestingAdapter>
-        <SupportInbox />
-      </NuqsTestingAdapter>
-    </QueryClientProvider>,
+    <NuqsTestingAdapter>
+      <SupportInbox />
+    </NuqsTestingAdapter>,
+    { wrapper },
   );
 }
 
 const access = { agentId: null, canManageAll: true };
 
-const inboxResponses: Record<string, unknown> = {
+const inboxResponses = {
   agents: { agents: [] },
   "saved-views": { savedViews: [], access },
   conversations: { conversations: [] },
@@ -75,11 +54,20 @@ const inboxResponses: Record<string, unknown> = {
   "notification-preferences": { preferences: [], access },
 };
 
+function inboxResponse(path: string) {
+  for (const [read, answer] of Object.entries(inboxResponses)) {
+    if (path === `/api/admin/support/${read}`) {
+      return Response.json(answer);
+    }
+  }
+
+  throw new Error(`Unexpected inbox request: ${path}`);
+}
+
 test("renders the agent setup notice above the summary when setup reads succeed on first load", async () => {
-  ownApiFetch.mockImplementation(async (path) =>
-    Response.json(inboxResponses[path.split("/").at(-1) ?? ""]),
-  );
-  renderInbox();
+  const { fetchSupport, staffWrapper } = supportQueries();
+  fetchSupport.mockImplementation(async (path) => inboxResponse(path));
+  renderInbox(staffWrapper);
 
   const notice = await screen.findByText("Support agent setup");
   const summary = screen.getByRole("region", { name: "Inbox summary" });
@@ -91,12 +79,11 @@ test("renders the agent setup notice above the summary when setup reads succeed 
 test.each(["agents", "saved-views"])(
   "keeps the inbox available when a failed %s read retries and recovers",
   async (failedRead) => {
-    const response = Promise.withResolvers<Response>();
+    const response = pendingSupportResponse();
     let attempts = 0;
-    ownApiFetch.mockImplementation(async (path) => {
-      const read = path.split("/").at(-1) ?? "";
-
-      if (read === failedRead) {
+    const { fetchSupport, staffWrapper } = supportQueries();
+    fetchSupport.mockImplementation(async (path) => {
+      if (path === `/api/admin/support/${failedRead}`) {
         attempts += 1;
 
         return attempts === 1
@@ -104,10 +91,10 @@ test.each(["agents", "saved-views"])(
           : await response.promise;
       }
 
-      return Response.json(inboxResponses[read]);
+      return inboxResponse(path);
     });
 
-    renderInbox();
+    renderInbox(staffWrapper);
 
     expect(screen.getByRole("status", { name: "Loading inbox" })).toBeTruthy();
     await waitFor(() => expect(attempts).toBe(2));
@@ -121,7 +108,7 @@ test.each(["agents", "saved-views"])(
     act(() => statusFilter.focus());
 
     await act(async () => {
-      response.resolve(Response.json(inboxResponses[failedRead]));
+      response.resolve(inboxResponse(`/api/admin/support/${failedRead}`));
     });
     const notice = await screen.findByText("Support agent setup");
     const emptyState = await screen.findByText("No conversations yet");
@@ -150,23 +137,22 @@ test.each(["agents", "saved-views"])(
 
 test("keeps the inbox mounted when initially paused setup reads start on reconnect", async () => {
   onlineManager.setOnline(false);
-  const agents = Promise.withResolvers<Response>();
-  ownApiFetch.mockImplementation(async (path) => {
-    const read = path.split("/").at(-1) ?? "";
-
-    return read === "agents"
+  const agents = pendingSupportResponse();
+  const { fetchSupport, staffWrapper } = supportQueries();
+  fetchSupport.mockImplementation(async (path) =>
+    path === "/api/admin/support/agents"
       ? await agents.promise
-      : Response.json(inboxResponses[read]);
-  });
-  renderInbox();
+      : inboxResponse(path),
+  );
+  renderInbox(staffWrapper);
 
   const statusFilter = screen.getByRole("combobox", { name: "Status filter" });
-  expect(ownApiFetch).not.toHaveBeenCalled();
+  expect(fetchSupport).not.toHaveBeenCalled();
   act(() => statusFilter.focus());
 
   act(() => onlineManager.setOnline(true));
   await waitFor(() =>
-    expect(ownApiFetch).toHaveBeenCalledWith(
+    expect(fetchSupport).toHaveBeenCalledWith(
       "/api/admin/support/agents",
       expect.anything(),
     ),

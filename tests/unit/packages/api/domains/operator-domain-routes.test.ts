@@ -393,8 +393,8 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     );
 
     expect(checked.status).toBe(200);
-    const checkedBody = (await checked.json()) as { ok: boolean };
-    expect(checkedBody.ok).toBe(true);
+    const checkedBody: unknown = await checked.json();
+    expect(checkedBody).toMatchObject({ ok: true });
     expect(domainCheckAnswerSchema.safeParse(checkedBody).success).toBe(true);
     expect(
       probeRefusal.mock.calls.map(([input]) => [input.method, input.url]),
@@ -471,7 +471,9 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       );
 
       expect(res.status).toBe(409);
-      expect((await res.json()).code).toBe("PROOF_RECORD_FAILED");
+      await expect(res.json()).resolves.toMatchObject({
+        code: "PROOF_RECORD_FAILED",
+      });
 
       for (const fn of [
         dnsResolveTxt,
@@ -634,7 +636,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     );
 
     expect(res.status).toBe(400);
-    expect((await res.json()).code).toBe("RESERVED_HOST");
+    await expect(res.json()).resolves.toMatchObject({ code: "RESERVED_HOST" });
     expect(dnsResolveTxt).not.toHaveBeenCalled();
     expect(h.workerClaim).not.toHaveBeenCalled();
   });
@@ -751,18 +753,17 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
 
     expect(res.status).toBe(200);
 
-    const body = (await res.json()) as {
-      ok: boolean;
-      code: string;
-      attemptStatus?: string;
-      message: string;
-    };
-
-    expect(body.ok).toBe(false);
-    expect(body.attemptStatus).toBe("pending");
-    expect(body.code).toBe("CHALLENGE_PENDING_UNAVAILABLE_TO_OPERATOR");
-    expect(body.message).toMatch(/pending/i);
-    expect(body.message).not.toMatch(/no longer pending/i);
+    const body: unknown = await res.json();
+    expect(body).toMatchObject({
+      ok: false,
+      attemptStatus: "pending",
+      code: "CHALLENGE_PENDING_UNAVAILABLE_TO_OPERATOR",
+    });
+    expect(body).toHaveProperty("message", expect.stringMatching(/pending/i));
+    expect(body).not.toHaveProperty(
+      "message",
+      expect.stringMatching(/no longer pending/i),
+    );
     expect(dnsResolveTxt).not.toHaveBeenCalled();
   });
 
@@ -825,7 +826,9 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     );
 
     expect(readRes.status).toBe(200);
-    expect((await readRes.json()).onboarding_enabled).toBe(false);
+    await expect(readRes.json()).resolves.toMatchObject({
+      onboarding_enabled: false,
+    });
 
     const checkRes = await handlers.checkPOST(
       opRequest("/api/operator/domains/check", {
@@ -836,7 +839,9 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
 
     expect(checkRes.status).toBe(403);
     expect(checkRes.headers.get("cache-control")).toContain("no-store");
-    expect((await checkRes.json()).code).toBe("ONBOARDING_CLOSED");
+    await expect(checkRes.json()).resolves.toMatchObject({
+      code: "ONBOARDING_CLOSED",
+    });
     expect(dnsResolveTxt).not.toHaveBeenCalled();
     expect(fetchSignedProbe).not.toHaveBeenCalled();
 
@@ -854,7 +859,9 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     );
 
     expect(startRes.status).toBe(403);
-    expect((await startRes.json()).code).toBe("ONBOARDING_CLOSED");
+    await expect(startRes.json()).resolves.toMatchObject({
+      code: "ONBOARDING_CLOSED",
+    });
   });
 
   it("A8: operator readGET omits an unparseable stored attempt row and reports omission instead of failing 500", async () => {
@@ -924,13 +931,9 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
 
     expect(res.status).toBe(200);
 
-    const body = (await res.json()) as {
-      attempts: { id: string }[];
-      omitted_rows?: { domains: number; attempts: number };
-    };
-
-    expect(body.attempts.map((a) => a.id)).toEqual([ATTEMPT_A]);
-    expect(body.omitted_rows).toEqual({ domains: 0, attempts: 1 });
+    const body: unknown = await res.json();
+    expect(body).toMatchObject({ attempts: [{ id: ATTEMPT_A }] });
+    expect(body).toHaveProperty("omitted_rows", { domains: 0, attempts: 1 });
   });
 
   it("G4: operator readGET returns valid admin-project and missionary-project domains and omits only constraint-breaking rows", async () => {
@@ -1020,16 +1023,14 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
 
     expect(res.status).toBe(200);
 
-    const body = (await res.json()) as {
-      domains: { host: string; expected_project: string }[];
-      omitted_rows: { domains: number; attempts: number };
-    };
-
-    expect(body.domains.map((d) => [d.host, d.expected_project])).toEqual([
-      ["staff.hope-missions.org", "admin"],
-      ["field.hope-missions.org", "missionary"],
-    ]);
-    expect(body.omitted_rows).toEqual({ domains: 1, attempts: 0 });
+    const body: unknown = await res.json();
+    expect(body).toMatchObject({
+      domains: [
+        { host: "staff.hope-missions.org", expected_project: "admin" },
+        { host: "field.hope-missions.org", expected_project: "missionary" },
+      ],
+    });
+    expect(body).toHaveProperty("omitted_rows", { domains: 1, attempts: 0 });
     expect(operatorDomainsAnswerSchema.safeParse(body).success).toBe(true);
   });
 });

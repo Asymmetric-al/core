@@ -2,7 +2,15 @@
 
 import { setPlatform } from "@ui-sdk/core/testing";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type {
   OrganizationFundSummary,
@@ -170,9 +178,12 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
       />,
     );
 
-    fireEvent.click(
-      view.getAllByRole("button", { name: "Open Mission Control search" })[0]!,
-    );
+    const entry = view.getAllByRole("button", {
+      name: "Open Mission Control search",
+    })[0];
+
+    assert.isDefined(entry);
+    fireEvent.click(entry);
 
     const input = await view.findByRole("combobox", {
       name: "Search Mission Control pages",
@@ -193,7 +204,9 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     expect(names[0]).toContain("Purpose-restricted");
     expect(names[0]).toContain("$10,000.00");
 
-    fireEvent.click(options[0]!);
+    const option1 = options[0];
+    assert.isDefined(option1);
+    fireEvent.click(option1);
     expect(navigate).toHaveBeenCalledWith("/contributions?fundId=building");
   });
 

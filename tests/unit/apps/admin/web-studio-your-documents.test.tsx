@@ -9,8 +9,12 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, assert, beforeAll, expect, test, vi } from "vitest";
 
+import {
+  holdDocumentUpdate,
+  readPinnedPost,
+} from "./web-studio-pinned-preference";
 import {
   QueryClient,
   QueryClientProvider,
@@ -18,11 +22,26 @@ import {
 import { WebStudioDashboardView } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/WebStudioDashboardView";
 import { YourDocuments } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/your-documents";
 
-import type { DashboardDocument } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/dashboard-documents";
+import { dashboardRequest } from "./web-studio-dashboard-payload";
+import { createClientConfig } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import type {
+  DashboardDocument,
+  DashboardDocumentsPage,
+  DocumentsTab,
+} from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/dashboard-documents";
 
 const fixture = vi.hoisted(() => ({
-  initialDocuments: vi.fn(),
-  serverFunction: vi.fn(),
+  initialDocuments:
+    vi.fn<(input: { type: DocumentsTab }) => Promise<DashboardDocumentsPage>>(),
+  serverFunction:
+    vi.fn<
+      (call: {
+        name: string;
+        args: { type: DocumentsTab; page: number; limit: number };
+      }) => Promise<DashboardDocumentsPage>
+    >(),
+  getPreference: vi.fn(async () => undefined),
+  setPreference: vi.fn(async () => undefined),
 }));
 
 vi.mock(
@@ -35,23 +54,20 @@ vi.mock(
 );
 
 vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data",
-  () => ({ loadWebStudioDashboardData: async () => ({}) }),
-);
-
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/dashboard/web-studio-dashboard",
-  () => ({
-    WebStudioDashboard: (props: React.ComponentProps<typeof YourDocuments>) => (
-      <YourDocuments {...props} />
-    ),
-  }),
-);
-
-vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
+    >()),
+    Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    ),
+    usePreferences: () => ({
+      getPreference: fixture.getPreference,
+      setPreference: fixture.setPreference,
+    }),
     useServerFunctions: () => ({ serverFunction: fixture.serverFunction }),
     useAuth: () => ({
       user: { id: 1 },
@@ -66,6 +82,7 @@ vi.mock(
     }),
     useConfig: () => ({
       config: {
+        admin: { routes: { account: "/account" } },
         routes: { api: "/api/cms", admin: "/web-studio" },
         serverURL: "",
         collections: [
@@ -79,20 +96,12 @@ vi.mock(
   }),
 );
 
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
     disconnect() {}
-  } as unknown as typeof ResizeObserver;
+  };
 });
 
 afterEach(() => {
@@ -180,8 +189,7 @@ function setup({
 
     if (init?.method === "POST") {
       await savePin;
-      stored = (JSON.parse(String(init.body)) as { value: { items: [] } }).value
-        .items;
+      stored = readPinnedPost(init).value.items;
 
       return Response.json({});
     }
@@ -215,9 +223,15 @@ test("lists pinned documents with Studio names and the lists' status words (D-18
   const page = within(list).getByRole("link", { name: "Year-End Giving" });
   expect(page.getAttribute("href")).toBe("/web-studio/collections/pages/7");
   const rows = within(list).getAllByRole("listitem");
-  expect(within(rows[0]!).getByText("Changed")).toBeTruthy();
-  expect(within(rows[1]!).getByText("Navigation")).toBeTruthy();
-  expect(within(rows[1]!).getByText("Published")).toBeTruthy();
+  const row = rows[0];
+  assert.isDefined(row);
+  expect(within(row).getByText("Changed")).toBeTruthy();
+  const row1 = rows[1];
+  assert.isDefined(row1);
+  expect(within(row1).getByText("Navigation")).toBeTruthy();
+  const row2 = rows[1];
+  assert.isDefined(row2);
+  expect(within(row2).getByText("Published")).toBeTruthy();
   expect(fixture.serverFunction).toHaveBeenCalledWith({
     name: "get-activity-widget-docs",
     args: { limit: 5, page: 1, type: "pinned" },
@@ -241,14 +255,14 @@ test("unpins through Payload's pinned-documents preference and refreshes", async
   await waitFor(() =>
     expect(
       fixture.serverFunction.mock.calls.filter(
-        ([call]) => (call as { args: { type: string } }).args.type === "pinned",
+        ([call]) => call.args.type === "pinned",
       ).length,
     ).toBeGreaterThan(1),
   );
 });
 
 test("keeps focus on Unpin while it saves, then hands it to the next row", async () => {
-  const save = Promise.withResolvers<void>();
+  const save = holdDocumentUpdate();
   setup({ savePin: save.promise });
 
   const unpin = await screen.findByRole("button", {
@@ -319,19 +333,54 @@ test("switches to the user's recently viewed documents", async () => {
 });
 
 test("shows the two access-checked initial pages while browser reads are pending", async () => {
-  const pendingRead = Promise.withResolvers<unknown>();
-  fixture.serverFunction.mockReturnValue(pendingRead.promise);
+  fixture.serverFunction.mockReturnValue(
+    new Promise<DashboardDocumentsPage>(() => {}),
+  );
   fixture.initialDocuments.mockImplementation(async ({ type }) => {
     const items = type === "pinned" ? PINNED : VIEWED;
 
     return { items, page: 1, totalDocs: items.length };
   });
-  const req = { user: { id: 1 } };
+  const req = await dashboardRequest();
+  const { payload, i18n } = req;
+
+  const unexpected = (): never => {
+    throw new Error("Unexpected dashboard server operation");
+  };
 
   const page = await WebStudioDashboardView({
-    initPageResult: { req, cookies: new Map(), permissions: {} },
+    clientConfig: createClientConfig({
+      config: payload.config,
+      i18n,
+      importMap: {},
+      user: true,
+    }),
+    viewType: "dashboard",
+    payload,
+    i18n,
+    server: {
+      forbidden: unexpected,
+      getCookies: unexpected,
+      getHeaders: () => req.headers,
+      notFound: unexpected,
+      permanentRedirect: unexpected,
+      redirect: unexpected,
+      setCookie: unexpected,
+      unauthorized: unexpected,
+    },
+    initPageResult: {
+      req,
+      cookies: new Map(),
+      permissions: {},
+      translations: i18n.translations,
+      languageOptions: [],
+      visibleEntities: {
+        collections: ["pages", "navigation", "media"],
+        globals: [],
+      },
+    },
     importMap: {},
-  } as never);
+  });
 
   const client = new QueryClient();
   render(<QueryClientProvider client={client}>{page}</QueryClientProvider>);
@@ -348,7 +397,8 @@ test("shows the two access-checked initial pages while browser reads are pending
   expect(screen.queryByRole("link", { name: "Year-End Giving" })).toBeNull();
 
   client.removeQueries({
-    predicate: (query) => query.queryKey.includes("pinned"),
+    predicate: (query: { queryKey: readonly unknown[] }) =>
+      query.queryKey.includes("pinned"),
   });
   fireEvent.click(screen.getByRole("tab", { name: "Pinned" }));
   expect(screen.queryByRole("link", { name: "Year-End Giving" })).toBeNull();
@@ -363,7 +413,8 @@ test("explains where pinning happens when nothing is pinned", async () => {
   // One short line, so an empty list never pushes Collections down.
   const note = title.closest('[data-slot="your-documents-empty"]');
   expect(note).not.toBeNull();
-  expect(note!.querySelector('[data-slot="empty"]')).toBeNull();
+  assert.isNotNull(note);
+  expect(note.querySelector('[data-slot="empty"]')).toBeNull();
   // No picker button that could fail: pins are made from each document.
   expect(screen.queryByRole("button", { name: /Pin documents/ })).toBeNull();
 });
@@ -417,13 +468,15 @@ async function pressRetryAfterFailedLoad() {
   const alert = await screen.findByRole("alert");
   const retry = within(alert).getByRole("button", { name: "Retry" });
 
-  const retried = Promise.withResolvers<{
-    items: DashboardDocument[];
-    page: number;
-    totalDocs: number;
-  }>();
+  let deliver: (page: DashboardDocumentsPage) => void;
+  let fail: (error: Error) => void;
 
-  fixture.serverFunction.mockReturnValueOnce(retried.promise);
+  const pending = new Promise<DashboardDocumentsPage>((resolve, reject) => {
+    deliver = resolve;
+    fail = reject;
+  });
+
+  fixture.serverFunction.mockReturnValueOnce(pending);
   retry.focus();
   fireEvent.click(retry);
   // Busy but still on screen, so focus stays on the button just pressed.
@@ -431,7 +484,13 @@ async function pressRetryAfterFailedLoad() {
   expect(retry.isConnected).toBe(true);
   expect(document.activeElement).toBe(retry);
 
-  return { retry, retried };
+  return {
+    retry,
+    retried: {
+      resolve: (page: DashboardDocumentsPage) => deliver(page),
+      reject: (error: Error) => fail(error),
+    },
+  };
 }
 
 test("keeps focus on Retry while a failed load retries, then hands it to the documents", async () => {
@@ -487,9 +546,7 @@ test("moves back to the last page when unpinning empties the current one", async
     "fetch",
     vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
-        stored = (
-          JSON.parse(String(init.body)) as { value: { items: typeof stored } }
-        ).value.items;
+        stored = readPinnedPost(init).value.items;
         pinned = pinned.filter((doc) =>
           stored.some((pin) => pin.id === doc.id),
         );
@@ -650,7 +707,7 @@ function renderPages({
 }
 
 test("keeps the page, pager and focus on screen while the next page loads", async () => {
-  const pageTwo = Promise.withResolvers<void>();
+  const pageTwo = holdDocumentUpdate();
   renderPages({ total: 7, loadPage: () => pageTwo.promise });
   const status = await screen.findByText("Page 1 of 2");
   const next = screen.getByRole("button", { name: "Next page" });
@@ -681,7 +738,7 @@ test("keeps the page, pager and focus on screen while the next page loads", asyn
 });
 
 test("never shows one tab's documents under the other while it loads", async () => {
-  const recents = Promise.withResolvers<void>();
+  const recents = holdDocumentUpdate();
   renderPages({ total: 2, loadPage: () => recents.promise });
   await screen.findByRole("link", { name: "Doc 1" });
   fireEvent.click(screen.getByRole("tab", { name: "Recently viewed" }));

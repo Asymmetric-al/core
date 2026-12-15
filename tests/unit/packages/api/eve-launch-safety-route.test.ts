@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
 import {
@@ -422,24 +422,34 @@ describe("the launch steps of the platform need the shared operator check", () =
           },
         );
         expect(sessionRpc).toHaveBeenCalledOnce();
-        expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
-        expect(sessionRpc.mock.calls[0]![1]).toMatchObject({
+        const firstCall = sessionRpc.mock.calls[0];
+        assert.isDefined(firstCall);
+        expect(firstCall[0]).toBe(fn);
+        const firstCall1 = sessionRpc.mock.calls[0];
+        assert.isDefined(firstCall1);
+        expect(firstCall1[1]).toMatchObject({
           p_attestation_id: ATTESTATION,
         });
-        expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(
-          "p_deployment_id",
-        );
+        const firstCall2 = sessionRpc.mock.calls[0];
+        assert.isDefined(firstCall2);
+        expect(firstCall2[1]).not.toHaveProperty("p_deployment_id");
 
         for (const key of NO_ORGANIZATION_OR_ACTOR) {
-          expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+          const firstCall3 = sessionRpc.mock.calls[0];
+          assert.isDefined(firstCall3);
+          expect(firstCall3[1]).not.toHaveProperty(key);
         }
       } else {
         expect(rpc).not.toHaveBeenCalled();
         expect(sessionRpc).toHaveBeenCalledOnce();
-        expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
+        const firstCall4 = sessionRpc.mock.calls[0];
+        assert.isDefined(firstCall4);
+        expect(firstCall4[0]).toBe(fn);
 
         for (const key of NO_ORGANIZATION_OR_ACTOR) {
-          expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+          const firstCall5 = sessionRpc.mock.calls[0];
+          assert.isDefined(firstCall5);
+          expect(firstCall5[1]).not.toHaveProperty(key);
         }
       }
     },
@@ -451,7 +461,9 @@ describe("the launch steps of the platform need the shared operator check", () =
       data: null,
       error: { message: "refused" },
     });
-    const response = await post(steps[2]![1]);
+    const step = steps[2];
+    assert.isDefined(step);
+    const response = await post(step[1]);
     expect(response.status).toBe(500);
     expect(rpc).toHaveBeenCalledExactlyOnceWith(
       "attest_eve_launch_runtime",
@@ -480,7 +492,9 @@ describe("the launch steps of the platform need the shared operator check", () =
         message: "Staff verification required.",
       },
     });
-    const response = await post(steps[0]![1]);
+    const step1 = steps[0];
+    assert.isDefined(step1);
+    const response = await post(step1[1]);
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({
       code: "SESSION_EXPIRED",
@@ -525,7 +539,9 @@ describe("the launch steps of the platform need the shared operator check", () =
     );
 
     for (const key of NO_ORGANIZATION_OR_ACTOR) {
-      expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+      const firstCall6 = sessionRpc.mock.calls[0];
+      assert.isDefined(firstCall6);
+      expect(firstCall6[1]).not.toHaveProperty(key);
     }
 
     const engaged = await post({

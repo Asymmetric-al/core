@@ -4,7 +4,15 @@ import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
 import {
@@ -71,7 +79,10 @@ function renderListHook() {
 }
 
 function requestedUrl(callIndex: number) {
-  return new URL(String(fetchMock.mock.calls[callIndex]![0]), "http://x");
+  const mockCall = fetchMock.mock.calls[callIndex];
+  assert.isDefined(mockCall);
+
+  return new URL(String(mockCall[0]), "http://x");
 }
 
 describe("useAdminContributions", () => {

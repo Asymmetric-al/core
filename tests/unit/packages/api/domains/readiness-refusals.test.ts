@@ -1,7 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
 import {
   createDefaultProbeTransportPort,
@@ -272,9 +280,11 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       post("/api/admin/domains/check", { host: HOST }),
     );
 
-    expect((await res.json()).ok).toBe(true);
+    await expect(res.json()).resolves.toMatchObject({ ok: true });
     expect(fetchSignedProbe).toHaveBeenCalledOnce();
-    expect(fetchSignedProbe.mock.calls[0]![0].url).toBe(
+    const firstCall = fetchSignedProbe.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0].url).toBe(
       `https://${HOST}${domainProbe.DOMAIN_PROBE_PATH}`,
     );
     expect(
@@ -292,7 +302,9 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
 
     expect("ADMIN_DOMAIN_PROBE_PATH" in domainProbe).toBe(false);
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
-    const payload = h.workerRecordCheck.mock.calls[0]![0];
+    const firstCall1 = h.workerRecordCheck.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const payload = firstCall1[0];
     expect(
       payload.observations.map((o: { proofStep: string }) => o.proofStep),
     ).toEqual(["routing", "https", "refusals"]);
@@ -323,10 +335,13 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
         post("/api/admin/domains/check", { host: HOST }),
       );
 
-      const body = await res.json();
-      expect(body.ok).toBe(false);
-      expect(body.missingProof).toBe("refusals");
-      const payload = h.workerRecordCheck.mock.calls[0]![0];
+      await expect(res.json()).resolves.toMatchObject({
+        ok: false,
+        missingProof: "refusals",
+      });
+      const firstCall2 = h.workerRecordCheck.mock.calls[0];
+      assert.isDefined(firstCall2);
+      const payload = firstCall2[0];
       expect(payload.observations.at(-1)).toMatchObject({
         proofStep: "refusals",
         passed: false,
@@ -355,7 +370,9 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     }
 
     expect((await answer).status).toBe(200);
-    const refusals = h.workerRecordCheck.mock.calls[0]![0].observations.at(-1);
+    const firstCall3 = h.workerRecordCheck.mock.calls[0];
+    assert.isDefined(firstCall3);
+    const refusals = firstCall3[0].observations.at(-1);
     expect(refusals).toMatchObject({ proofStep: "refusals", passed: true });
     expect(
       refusals.evidence.requests.map(
@@ -425,8 +442,10 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       });
       expect(h.workerRecordCheck).toHaveBeenCalledOnce();
 
-      const refusals =
-        h.workerRecordCheck.mock.calls[0]![0].observations.at(-1);
+      const firstCall4 = h.workerRecordCheck.mock.calls[0];
+      assert.isDefined(firstCall4);
+
+      const refusals = firstCall4[0].observations.at(-1);
 
       expect(refusals).toMatchObject({ proofStep: "refusals", passed: false });
       expect(refusals.evidence.requests).toContainEqual(
@@ -491,9 +510,11 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     );
 
     expect(res.status).not.toBe(503);
-    expect((await res.json()).ok).toBe(false);
+    await expect(res.json()).resolves.toMatchObject({ ok: false });
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
-    const payload = h.workerRecordCheck.mock.calls[0]![0];
+    const firstCall5 = h.workerRecordCheck.mock.calls[0];
+    assert.isDefined(firstCall5);
+    const payload = firstCall5[0];
     expect(
       payload.observations.some((o: { passed: boolean }) => !o.passed),
     ).toBe(true);
@@ -572,14 +593,18 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       );
 
       expect(res.status).toBe(409);
-      expect((await res.json()).code).toBe("PROOF_RECORD_FAILED");
+      await expect(res.json()).resolves.toMatchObject({
+        code: "PROOF_RECORD_FAILED",
+      });
 
       const activate = await handlers.activatePOST(
         post("/api/admin/domains/activate", { host: HOST }),
       );
 
       expect(activate.status).toBe(409);
-      expect((await activate.json()).code).toBe("PROOF_RECORD_FAILED");
+      await expect(activate.json()).resolves.toMatchObject({
+        code: "PROOF_RECORD_FAILED",
+      });
       expect(outboundCalls()).toBe(0);
       expect(h.workerRecordCheck).not.toHaveBeenCalled();
       expect(rpc).not.toHaveBeenCalledWith(
@@ -601,7 +626,8 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
 
   function expectAskedBeforeEveryPort() {
     expect(h.workerIssueStart).toHaveBeenCalledOnce();
-    const asked = h.workerIssueStart.mock.invocationCallOrder[0]!;
+    const asked = h.workerIssueStart.mock.invocationCallOrder[0];
+    assert.isDefined(asked);
 
     const portCalls = outboundPorts().flatMap(
       (port) => port.mock.invocationCallOrder,
@@ -621,10 +647,12 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       post("/api/admin/domains/check", { host: HOST }),
     );
 
-    expect((await res.json()).ok).toBe(true);
+    await expect(res.json()).resolves.toMatchObject({ ok: true });
     expectAskedBeforeEveryPort();
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
-    expect(h.workerRecordCheck.mock.calls[0]![0].observedAt).toBe(ISSUED_START);
+    const firstCall6 = h.workerRecordCheck.mock.calls[0];
+    assert.isDefined(firstCall6);
+    expect(firstCall6[0].observedAt).toBe(ISSUED_START);
   });
 
   it("activation asks the database for its start before its TXT request and every other request, and records its check with that one value", async () => {
@@ -638,7 +666,9 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     expect(ports.dns.resolveTxt).toHaveBeenCalledOnce();
     expectAskedBeforeEveryPort();
     expect(h.workerRecordCheck).toHaveBeenCalledOnce();
-    expect(h.workerRecordCheck.mock.calls[0]![0].observedAt).toBe(ISSUED_START);
+    const firstCall7 = h.workerRecordCheck.mock.calls[0];
+    assert.isDefined(firstCall7);
+    expect(firstCall7[0].observedAt).toBe(ISSUED_START);
   });
 
   it("when the database cannot be asked for the start, the check and activation answer 503 and send no request", async () => {
@@ -650,14 +680,18 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     );
 
     expect(res.status).toBe(503);
-    expect((await res.json()).code).toBe("CHECK_START_UNAVAILABLE");
+    await expect(res.json()).resolves.toMatchObject({
+      code: "CHECK_START_UNAVAILABLE",
+    });
 
     const activate = await handlers.activatePOST(
       post("/api/admin/domains/activate", { host: HOST }),
     );
 
     expect(activate.status).toBe(503);
-    expect((await activate.json()).code).toBe("CHECK_START_UNAVAILABLE");
+    await expect(activate.json()).resolves.toMatchObject({
+      code: "CHECK_START_UNAVAILABLE",
+    });
     expect(outboundCalls()).toBe(0);
     expect(h.workerRecordCheck).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());

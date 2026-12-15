@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { OperatorDomainsPanel } from "../../../../apps/admin/app/(operator)/operator/operator-domains-panel";
 import {
   NOT_CONFIRMED,
@@ -14,38 +15,45 @@ import {
 } from "../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
-const h = vi.hoisted(() => ({
-  fetch: vi.fn(),
-}));
-
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: h.fetch,
-}));
+const send = vi.fn<(path: string, init: RequestInit) => Promise<Response>>();
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const SITE_A = "00000000-0000-4000-8000-00000000c0c1";
 const ATTEMPT_A = "00000000-0000-4000-8000-00000000d0d1";
 
 function jsonResponse(body: unknown, status = 200) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-  };
+  return Response.json(body, { status });
 }
 
-describe("N5 PR 1 operator domain onboarding panel", () => {
-  beforeEach(() => {
-    h.fetch.mockReset();
-  });
+beforeEach(() => {
+  send.mockReset();
 
+  const request: typeof fetch = (input, init) => {
+    const path = z.string().parse(input);
+
+    if (
+      !/^\/api\/operator\/domains(?:\?|\/(?:attach|check)$|$)/.test(path) ||
+      init?.cache !== "no-store"
+    ) {
+      throw new Error("Unexpected domain request");
+    }
+
+    return send(path, init);
+  };
+
+  vi.stubGlobal("fetch", request);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("N5 PR 1 operator domain onboarding panel", () => {
   afterEach(() => {
     cleanup();
     forgetUnconfirmedWrites();
   });
 
   it("loads an organization on demand and invokes /api/operator/domains endpoints without unsolicited mount fetches", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -115,7 +123,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     });
 
     const view = render(<OperatorDomainsPanel />);
-    expect(h.fetch).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
 
     fireEvent.change(view.getByLabelText(/organization id/i), {
       target: { value: TENANT_A },
@@ -133,7 +141,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     );
 
     await waitFor(() => {
-      expect(h.fetch).toHaveBeenCalledWith(
+      expect(send).toHaveBeenCalledWith(
         "/api/operator/domains/attach",
         expect.objectContaining({ method: "POST" }),
       );
@@ -141,7 +149,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
   });
 
   it("A5: shows only the plain closed notice with zero onboarding action controls when onboarding_enabled is false", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -193,7 +201,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
   });
 
   it("A8: shows an omission notice when operator read omits unparseable stored rows", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -225,7 +233,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
 
   it("B2: clears the previously loaded organization immediately when loading a different organization fails so actions cannot target the wrong org", async () => {
     const TENANT_B = "00000000-0000-4000-8000-0000000000b2";
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -282,7 +290,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
 
   it("B3: keeps the action result alert visible after the reload that follows Check proofs", async () => {
     let getCount = 0;
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -353,7 +361,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
   });
 
   it("B6(T34): renders no first-home designation, even for a ready name that serves every surface, because Core never makes an organization's name its home", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -423,7 +431,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
 
   it("G3: hides loaded organization actions immediately when the Organization ID input is edited without loading", async () => {
     const TENANT_B = "00000000-0000-4000-8000-0000000000b2";
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -486,7 +494,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
   });
 
   it("G4: renders valid admin and missionary project domains read-only without operator action buttons", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -644,7 +652,7 @@ describe("the operator domains panel reads its routes' answers through their sch
 
   function serve(reads: Reply[], writes: Record<string, Reply> = {}) {
     let read = 0;
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       const reply =
         (init?.method ?? "GET") === "GET"
           ? reads[Math.min(read++, reads.length - 1)]
@@ -659,9 +667,8 @@ describe("the operator domains panel reads its routes' answers through their sch
   }
 
   function readsSent() {
-    return h.fetch.mock.calls.filter(
-      ([, init]) =>
-        ((init as RequestInit | undefined)?.method ?? "GET") === "GET",
+    return send.mock.calls.filter(
+      ([, init]) => (init.method ?? "GET") === "GET",
     ).length;
   }
 
@@ -692,10 +699,6 @@ describe("the operator domains panel reads its routes' answers through their sch
       view.getByRole("button", { name: /start first challenge/i }),
     );
   }
-
-  beforeEach(() => {
-    h.fetch.mockReset();
-  });
 
   afterEach(() => {
     cleanup();
@@ -974,7 +977,7 @@ describe("the operator domains panel reads its routes' answers through their sch
 
   function readsHeldAfterTheFirst() {
     const answers: ((body: unknown) => void)[] = [];
-    h.fetch.mockImplementation(async (_url: string, init?: RequestInit) => {
+    send.mockImplementation(async (_url: string, init?: RequestInit) => {
       if ((init?.method ?? "GET") !== "GET") {
         throw new TypeError("Failed to fetch");
       }

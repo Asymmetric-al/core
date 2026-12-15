@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
 
 import { AuthButton } from "../../../../packages/ui/components/auth/auth-primitives";
 import { Button } from "../../../../packages/ui/components/shadcn/button";
@@ -29,7 +29,8 @@ test("retains focus and changing names while an auth action is loading, without 
   expect(button.hasAttribute("disabled")).toBe(false);
   const id = button.getAttribute("aria-labelledby");
   expect(id).not.toBeNull();
-  expect(document.getElementById(id!)?.textContent).toBe("Signing in");
+  assert.isNotNull(id);
+  expect(document.getElementById(id)?.textContent).toBe("Signing in");
   fireEvent.click(button);
   expect(click).toHaveBeenCalledOnce();
 });

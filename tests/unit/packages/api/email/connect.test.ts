@@ -10,6 +10,13 @@ import {
   verifiedResendValidationResult,
 } from "./resend-validation-fixtures";
 
+import {
+  resendConnectAnswerSchema,
+  resendConnectRefusalSchema,
+  resendConnectionStateAnswerSchema,
+  resendDisconnectAnswerSchema,
+} from "../../../../../packages/api/src/email/resend-answers";
+
 const {
   getAuthContextMock,
   requireRoleMock,
@@ -146,7 +153,7 @@ describe("api/email/connect", () => {
       }),
     );
 
-    const body = await response.json();
+    const body = resendConnectAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
@@ -258,7 +265,7 @@ describe("api/email/connect", () => {
     readTenantEmailSettingsMock.mockResolvedValueOnce(null);
 
     const response = await GET(sessionRequest());
-    const body = await response.json();
+    const body = resendConnectionStateAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
@@ -279,7 +286,7 @@ describe("api/email/connect", () => {
     });
 
     const response = await GET(sessionRequest());
-    const body = await response.json();
+    const body = resendConnectionStateAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
@@ -338,7 +345,7 @@ describe("api/email/connect", () => {
     });
 
     const response = await GET(sessionRequest());
-    const body = await response.json();
+    const body = resendConnectionStateAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
@@ -381,7 +388,7 @@ describe("api/email/connect", () => {
     });
 
     const response = await GET(sessionRequest());
-    const body = await response.json();
+    const body = resendConnectionStateAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
@@ -404,7 +411,7 @@ describe("api/email/connect", () => {
     disconnectTenantEmailSettingsMock.mockResolvedValueOnce({});
 
     const response = await DELETE(sessionRequest("DELETE"));
-    const body = await response.json();
+    const body = resendDisconnectAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.connected).toBe(false);
@@ -421,7 +428,7 @@ describe("api/email/connect", () => {
     );
 
     const response = await GET(sessionRequest());
-    const body = await response.json();
+    const body = resendConnectionStateAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.connected).toBe(false);
@@ -464,7 +471,7 @@ describe("api/email/connect", () => {
       }),
     );
 
-    const body = await response.json();
+    const body = resendConnectAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
@@ -505,7 +512,7 @@ describe("api/email/connect", () => {
       }),
     );
 
-    const body = await response.json();
+    const body = resendConnectRefusalSchema.parse(await response.json());
 
     expect(response.status).toBe(422);
     expect(body.success).toBe(false);

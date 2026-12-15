@@ -16,10 +16,6 @@ import {
   USER,
 } from "./operator-area-proxy-harness";
 
-vi.mock("@asym/database/supabase/config", async () =>
-  (await import("./operator-area-proxy-harness")).supabaseConfigModule(),
-);
-
 vi.mock("@supabase/ssr", async () =>
   (await import("./operator-area-proxy-harness")).supabaseSsrModule(),
 );

@@ -12,7 +12,7 @@ import {
   loadEveLaunchAdminView,
   resolveEveLaunchRuntimeTarget,
 } from "@asym/api/eve/launch-readiness";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
@@ -153,8 +153,12 @@ describe("Eve final launch readiness", () => {
 
   it("rejects stale evidence and evidence for a different deployment", () => {
     const document = validManifest();
-    document.composition[0]!.evidence.expiresAt = "2026-07-18T10:10:00.000Z";
-    document.reversal[0]!.evidence.target = {
+    const composition1 = document.composition[0];
+    assert.isDefined(composition1);
+    composition1.evidence.expiresAt = "2026-07-18T10:10:00.000Z";
+    const reversal1 = document.reversal[0];
+    assert.isDefined(reversal1);
+    reversal1.evidence.target = {
       ...target,
       deploymentId: "dpl_other",
     };
@@ -165,35 +169,49 @@ describe("Eve final launch readiness", () => {
     });
 
     expect(result.ready).toBe(false);
+    const composition2 = document.composition[0];
+    assert.isDefined(composition2);
     expect(result.blockers).toContain(
-      `composition:${document.composition[0]!.checkId}_stale`,
+      `composition:${composition2.checkId}_stale`,
     );
+    const reversal2 = document.reversal[0];
+    assert.isDefined(reversal2);
     expect(result.blockers).toContain(
-      `reversal:${document.reversal[0]!.checkId}_target_mismatch`,
+      `reversal:${reversal2.checkId}_target_mismatch`,
     );
   });
 
   it("rejects operator-defined evidence freshness that is too permissive", () => {
     const document = validManifest();
-    document.composition[0]!.evidence.observedAt = "2026-07-16T10:00:00.000Z";
+    const composition3 = document.composition[0];
+    assert.isDefined(composition3);
+    composition3.evidence.observedAt = "2026-07-16T10:00:00.000Z";
 
     const result = evaluateEveLaunchReadiness({
       document,
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
 
+    const composition4 = document.composition[0];
+    assert.isDefined(composition4);
     expect(result.blockers).toContain(
-      `composition:${document.composition[0]!.checkId}_observation_stale`,
+      `composition:${composition4.checkId}_observation_stale`,
     );
+    const composition5 = document.composition[0];
+    assert.isDefined(composition5);
     expect(result.blockers).toContain(
-      `composition:${document.composition[0]!.checkId}_freshness_window_too_long`,
+      `composition:${composition5.checkId}_freshness_window_too_long`,
     );
   });
 
   it("rejects draft-only work and revision drift", () => {
     const document = validManifest();
-    document.slices[0]!.status = "draft_only";
-    document.slices[1]!.implementationRevision = "c".repeat(40);
+    const slice1 = document.slices[0];
+    assert.isDefined(slice1);
+    slice1.status = "draft_only";
+    const slice2 = document.slices[1];
+    assert.isDefined(slice2);
+    slice2.implementationRevision = "c".repeat(40);
 
     const result = evaluateEveLaunchReadiness({
       document,
@@ -248,7 +266,9 @@ describe("Eve final launch readiness", () => {
       p_document: document,
       p_manifest_id: expect.any(String),
     });
-    expect(rpc.mock.calls[0]![1]).not.toHaveProperty("p_evaluation");
+    const firstCall = rpc.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[1]).not.toHaveProperty("p_evaluation");
   });
 
   it("expires each due canary through the worker command of its own launch, and counts only what the database expired in the listed organization", async () => {
@@ -394,7 +414,9 @@ describe("Eve final launch readiness", () => {
     });
 
     const legacy = validManifest();
-    legacy.runbooks[0]!.path = `docs/guides/operations/eve-launch.md?t=${token}`;
+    const runbook = legacy.runbooks[0];
+    assert.isDefined(runbook);
+    runbook.path = `docs/guides/operations/eve-launch.md?t=${token}`;
     const valid = validManifest();
 
     const view = await loadEveLaunchAdminView({
@@ -432,15 +454,18 @@ describe("Eve final launch readiness", () => {
 
   it("allows safe control descriptions but rejects embedded credential values", () => {
     const safeDocument = validManifest();
-    safeDocument.composition[0]!.evidence.summary =
+    const composition6 = safeDocument.composition[0];
+    assert.isDefined(composition6);
+    composition6.evidence.summary =
       "Secret scanning passed without retaining any matched value.";
     expect(
       eveLaunchManifestDocumentSchema.safeParse(safeDocument).success,
     ).toBe(true);
 
     const unsafeDocument = validManifest();
-    unsafeDocument.composition[0]!.evidence.summary =
-      "api_key=example-sensitive-value";
+    const composition7 = unsafeDocument.composition[0];
+    assert.isDefined(composition7);
+    composition7.evidence.summary = "api_key=example-sensitive-value";
     expect(
       eveLaunchManifestDocumentSchema.safeParse(unsafeDocument).success,
     ).toBe(false);
@@ -450,7 +475,9 @@ describe("Eve final launch readiness", () => {
     "rejects a whitespace-only runbook path at submission (%j)",
     (path) => {
       const document = validManifest();
-      document.runbooks[0]!.path = path;
+      const runbook1 = document.runbooks[0];
+      assert.isDefined(runbook1);
+      runbook1.path = path;
       const result = eveLaunchManifestDocumentSchema.safeParse(document);
       expect(result.success).toBe(false);
 
@@ -472,7 +499,9 @@ describe("Eve final launch readiness", () => {
 
   it("rejects a runbook path that carries a compact token", () => {
     const tokenPath = validManifest();
-    tokenPath.runbooks[0]!.path = `docs/guides/operations/eve-launch.md?t=${[
+    const runbook2 = tokenPath.runbooks[0];
+    assert.isDefined(runbook2);
+    runbook2.path = `docs/guides/operations/eve-launch.md?t=${[
       `eyJ${"a".repeat(12)}`,
       "b".repeat(12),
       "c".repeat(12),

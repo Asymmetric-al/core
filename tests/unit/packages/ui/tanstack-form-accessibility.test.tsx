@@ -10,7 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 function FormExample() {
   const form = useAsymForm({
@@ -191,12 +191,15 @@ describe("shared form accessible relationships", () => {
 
   it("links visible validation errors and descriptions, then removes resolved errors", async () => {
     const { container } = render(<FormExample />);
-    const input = container.querySelector('input[name="name"]')!;
+    const input = container.querySelector('input[name="name"]');
+    assert.instanceOf(input, HTMLInputElement);
     fireEvent.blur(input);
     const error = await screen.findByRole("alert");
     expect(error.textContent).toBe("Name is required");
     expect(error.id).toBe(input.getAttribute("aria-errormessage"));
-    const descriptionIds = input.getAttribute("aria-describedby")!.split(" ");
+    const describedBy = input.getAttribute("aria-describedby");
+    assert.isNotNull(describedBy);
+    const descriptionIds = describedBy.split(" ");
     expect(
       descriptionIds.map((id) => document.getElementById(id)?.textContent),
     ).toEqual(["Enter your full name", "Name is required"]);
@@ -207,10 +210,11 @@ describe("shared form accessible relationships", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(input.hasAttribute("aria-errormessage")).toBe(false);
     expect(input.getAttribute("aria-invalid")).toBe("false");
-    expect(
-      document.getElementById(input.getAttribute("aria-describedby")!)
-        ?.textContent,
-    ).toBe("Enter your full name");
+    const descriptionId = input.getAttribute("aria-describedby");
+    assert.isNotNull(descriptionId);
+    expect(document.getElementById(descriptionId)?.textContent).toBe(
+      "Enter your full name",
+    );
   });
 
   it("names the select and its open listbox after the field label, not the selected value", async () => {

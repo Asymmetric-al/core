@@ -5,7 +5,7 @@ import "./ui-sdk-strict";
 import { act } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ShortcutHint,
@@ -63,15 +63,20 @@ describe("useShortcutHint and ShortcutHint", () => {
     });
     expect(errors).toEqual([]);
 
-    const text = (testId: string) =>
-      plain(container.querySelector(`[data-testid="${testId}"]`)!.textContent);
+    const text = (testId: string) => {
+      const element = container.querySelector(`[data-testid="${testId}"]`);
+      assert.isNotNull(element);
 
-    expect(
-      container.querySelector("button")!.getAttribute("aria-keyshortcuts"),
-    ).toBe("Meta+K");
+      return plain(element.textContent);
+    };
+
+    const button = container.querySelector("button");
+    assert.isNotNull(button);
+    expect(button.getAttribute("aria-keyshortcuts")).toBe("Meta+K");
     expect(text("text")).toBe("⌘K");
     expect(text("platform-known")).toBe("true");
-    const kbd = container.querySelector("kbd")!;
+    const kbd = container.querySelector("kbd");
+    assert.isNotNull(kbd);
     expect(plain(kbd.textContent)).toBe("⌘K");
     expect(kbd.getAttribute("aria-hidden")).toBe("true");
     await act(async () => root?.unmount());

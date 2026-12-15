@@ -21,6 +21,7 @@ import {
   getSignedInAssignments,
   requireAuth,
 } from "../../../packages/auth/context";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const mockCreateServerClient = vi.hoisted(() => vi.fn());
 const mockGetUser = vi.fn();
@@ -44,13 +45,7 @@ vi.mock("next/headers", () => ({
     }),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon",
-    keyType: "anon" as const,
-  }),
-}));
+beforeEach(() => stubSupabasePublicEnv("https://example.supabase.co", "anon"));
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: mockCreateServerClient,

@@ -1,22 +1,13 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import { fetchStudioMissionaries } from "../../../../apps/admin/src/cms-ui/web-studio/flows/studio-missionaries";
-
-// WP2b, AL-2675: these calls go through the own-API wrapper, whose own suite
-// (tests/unit/packages/database/own-api.test.ts) proves what it adds: the
-// document's tenant and assignment, and no HTTP cache. Here it passes each
-// call through unchanged, so the assertions below still read exactly the
-// request the caller sends.
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiFetch: (path: string, init?: RequestInit) =>
-    globalThis.fetch(path, init),
-}));
 
 afterEach(() => vi.unstubAllGlobals());
 
 test("reads every offset, including the empty page after an exact multiple", async () => {
-  const fetchMock = vi.fn(async (url: string) => {
+  const fetchMock = vi.fn<typeof fetch>(async (input) => {
+    const url = z.string().parse(input);
     const offset = Number(new URLSearchParams(url.split("?")[1]).get("offset"));
 
     return Response.json({
@@ -38,6 +29,8 @@ test("reads every offset, including the empty page after an exact multiple", asy
     "/api/admin/missionaries?limit=200&offset=400",
   ]);
   expect(fetchMock).toHaveBeenCalledWith(expect.any(String), {
+    cache: "no-store",
+    headers: new Headers(),
     credentials: "include",
     signal,
   });
@@ -49,7 +42,7 @@ test.each(["http", "missing rows"])(
     vi.stubGlobal(
       "fetch",
       vi
-        .fn()
+        .fn<typeof fetch>()
         .mockResolvedValueOnce(
           Response.json({
             missionaries: Array.from({ length: 200 }, (_, i) => ({

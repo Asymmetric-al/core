@@ -4,16 +4,30 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   extractDefinedFunctionNames,
-  findDestructiveStatements,
+  findDestructiveStatements as scanDestructiveStatements,
   hasExpandOnlyAnnotation,
   verifyMigrationExpandOnly,
 } from "../../../scripts/verify/migration-expand-only.mjs";
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 import type { WorkflowStep } from "../helpers/workflow-yaml";
+
+const destructiveFindings = z.array(
+  z.looseObject({
+    kind: z.string(),
+    line: z.number().int(),
+  }),
+);
+
+function findDestructiveStatements(
+  ...args: Parameters<typeof scanDestructiveStatements>
+) {
+  return destructiveFindings.parse(scanDestructiveStatements(...args));
+}
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const tempDirs: string[] = [];
@@ -932,9 +946,7 @@ describe("objects and privileges used by the running release", () => {
   it("honors each earlier column and grant option independently on a replacement", () => {
     const create = "CREATE VIEW app.v AS SELECT 1 AS id, 2 AS n;";
 
-    const prior = `${
-      create
-    }GRANT SELECT (id, n) ON app.v TO authenticated WITH GRANT OPTION;`;
+    const prior = `${create}GRANT SELECT (id, n) ON app.v TO authenticated WITH GRANT OPTION;`;
 
     const sql = `DROP VIEW app.v;${
       create
@@ -1333,10 +1345,14 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       );
 
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.env?.MIGRATION_EXPAND_ONLY_PUSHED_FROM).toBe(
+    const step1 = steps[0];
+    assert.isDefined(step1);
+    expect(step1.env?.MIGRATION_EXPAND_ONLY_PUSHED_FROM).toBe(
       `\${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && (github.event.before || 'missing-before') || '' }}`,
     );
-    expect(steps[0]!.run).toBe(
+    const step2 = steps[0];
+    assert.isDefined(step2);
+    expect(step2.run).toBe(
       "bun run verify:migration-expand-only -- --require-base",
     );
   });

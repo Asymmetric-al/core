@@ -16,7 +16,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, test } from "vitest";
+import { afterEach, assert, describe, expect, it, test } from "vitest";
 
 const repoRoot = process.cwd();
 const roots: string[] = [];
@@ -870,8 +870,10 @@ ${copy}`,
         );
 
         expect(backups, name).toHaveLength(1);
+        const backup = backups[0];
+        assert.isDefined(backup);
         await expect(
-          readFile(path.join(folder, backups[0]!), "utf-8"),
+          readFile(path.join(folder, backup), "utf-8"),
         ).resolves.toBe(`old ${name}\n`);
       }
 

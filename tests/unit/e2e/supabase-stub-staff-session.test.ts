@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   afterAll,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -80,8 +81,11 @@ afterAll(async () => {
 });
 
 function claimsOf(token: string): Record<string, unknown> {
+  const entry = token.split(".")[1];
+  assert.isDefined(entry);
+
   return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
+    Buffer.from(entry, "base64url").toString("utf-8"),
   ) as Record<string, unknown>;
 }
 

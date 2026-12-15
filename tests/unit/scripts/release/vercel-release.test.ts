@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   PRODUCTION_HOSTS,
@@ -1061,7 +1061,9 @@ describe("AL-2671 route probe fix round: the release job", () => {
       headers: (init as RequestInit).headers,
     }));
 
-    expect(calls[0]!.url.pathname).toBe("/api/health/migrations");
+    const call1 = calls[0];
+    assert.isDefined(call1);
+    expect(call1.url.pathname).toBe("/api/health/migrations");
     const asked = calls.slice(1);
     expect(asked.map((c) => c.url.href).sort()).toEqual([
       "https://donor-dev.vercel.app/api/health",

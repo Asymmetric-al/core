@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
@@ -39,7 +39,8 @@ describe("GET /api/missionaries care-excluding projection (W4b-R11)", () => {
   beforeEach(() => {
     state.rpcCalls = [];
     const memberships = membershipsForRole("missionary", TENANT_ID);
-    const membership = memberships[0]!;
+    const membership = memberships[0];
+    assert.isDefined(membership);
     state.auth = {
       isAuthenticated: true,
       email: "m@example.test",
@@ -123,14 +124,13 @@ describe("GET /api/missionaries care-excluding projection (W4b-R11)", () => {
         profile: { id: PROFILE_ID },
       },
     ]);
-    expect(Object.keys(body.missionaries[0]!).sort()).toEqual([
-      "id",
-      "profile",
-    ]);
+    const missionary = body.missionaries[0];
+    assert.isDefined(missionary);
+    expect(Object.keys(missionary).sort()).toEqual(["id", "profile"]);
+    const missionary1 = body.missionaries[0];
+    assert.isDefined(missionary1);
     expect(
-      Object.keys(
-        body.missionaries[0]!.profile as Record<string, unknown>,
-      ).sort(),
+      Object.keys(missionary1.profile as Record<string, unknown>).sort(),
     ).toEqual(["id"]);
   });
 });

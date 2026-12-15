@@ -1,19 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../../../packages/api/src/auth/sign-in";
 import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
   writes: [] as { name: string; value: string }[],
   take: vi.fn(),
   settle: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://sign-in-fixture.supabase.co",
-    key: "fixture-anon-key",
-  }),
 }));
 
 vi.mock("next/headers", () => ({
@@ -135,6 +129,11 @@ let provider: ReturnType<typeof fakeInstalledPasswordGrant>;
 const logged: unknown[][] = [];
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://sign-in-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   fixture.cookies.clear();
   fixture.writes.length = 0;
   fixture.take
@@ -150,6 +149,8 @@ beforeEach(() => {
       logged.push(args);
     });
   }
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

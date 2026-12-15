@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../../../packages/api/src/auth/session";
 
 const USER = {
@@ -61,7 +61,10 @@ describe("AL-2671 N6 PR 1 fix round 1, R4: the session route names the profile f
     await GET(new Request("http://localhost:3000/api/auth/session?profile=1"));
     expect(h.select).toHaveBeenCalledOnce();
 
-    const columns = String(h.select.mock.calls[0]![0])
+    const firstCall = h.select.mock.calls[0];
+    assert.isDefined(firstCall);
+
+    const columns = String(firstCall[0])
       .split(",")
       .map((column) => column.trim())
       .sort();

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   admitLinkRecipient,
   confirmProtectedLanding,
@@ -484,8 +484,12 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
       host: "a.example.test",
       expiresAt: "2026-12-01T00:00:00Z",
     });
-    expect(admin.calls[0]![0]).toBe("issue_invitation_link");
-    expect(admin.calls[0]![1]).toMatchObject({
+    const call = admin.calls[0];
+    assert.isDefined(call);
+    expect(call[0]).toBe("issue_invitation_link");
+    const call1 = admin.calls[0];
+    assert.isDefined(call1);
+    expect(call1[1]).toMatchObject({
       p_invitation_selector: "i".repeat(43),
       p_recipient_user_id: null,
       p_lifetime_seconds: 86_400,
@@ -578,7 +582,9 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
       deliver_new: false,
     };
     await expect(change(false)).resolves.toMatchObject({ deliverNew: false });
-    expect(admin.calls[1]![1]).toMatchObject({ p_deliver_new: false });
+    const call2 = admin.calls[1];
+    assert.isDefined(call2);
+    expect(call2[1]).toMatchObject({ p_deliver_new: false });
     admin.answer = {
       issued: true,
       host: "a.example.test",

@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { StripeLiveModeRefusedError } from "../../../packages/api/src/stripe/test-mode-key";
@@ -550,7 +550,10 @@ function harness(
   const runDir = () => {
     const base = path.join(evidenceRoot, ".e2e-logs", "giving-stripe-test");
 
-    return path.join(base, readdirSync(base)[0]!);
+    const entry1 = readdirSync(base)[0];
+    assert.isDefined(entry1);
+
+    return path.join(base, entry1);
   };
 
   const manifest = () =>

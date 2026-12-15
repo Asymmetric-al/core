@@ -2,16 +2,9 @@ import { generateKeyPairSync, sign } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readPasswordRecovery } from "../../../packages/auth/auth-screen";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const jar = vi.hoisted(() => new Map<string, string>());
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://recovery-fixture.supabase.co",
-    key: "fixture-anon-key",
-    keyType: "anon",
-  }),
-}));
 
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
@@ -100,8 +93,15 @@ const jwks = (key: Record<string, unknown>) =>
   Response.json({ keys: [{ kid, alg: "ES256", use: "sig", ...key }] });
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://recovery-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   jar.clear();
   kid = `fixture-signing-key-${Math.random().toString(36).slice(2)}`;
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

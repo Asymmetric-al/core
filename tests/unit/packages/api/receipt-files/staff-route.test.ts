@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { receiptFileStateSchema } from "../../../../../packages/api/src/receipt-files/staff-state";
@@ -256,9 +256,9 @@ describe("AL-2681 P4a staff receipt-file route", () => {
         fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
       ]);
 
-      tables.gift_receipt_facts![0]!.lines_snapshot = [
-        { line_number: 1, [field]: id },
-      ];
+      const entry1 = tables.gift_receipt_facts![0];
+      assert.isDefined(entry1);
+      entry1.lines_snapshot = [{ line_number: 1, [field]: id }];
       tables.funds = [{ tenant_id: TENANT_A, id, missionary_id: null }];
       tables.missionaries = [
         { tenant_id: TENANT_A, id, party_id: null, worker_public_name: null },
@@ -291,7 +291,9 @@ describe("AL-2681 P4a staff receipt-file route", () => {
       fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
     ]);
 
-    tables.gift_receipt_facts![0]!.lines_snapshot = [
+    const entry2 = tables.gift_receipt_facts![0];
+    assert.isDefined(entry2);
+    entry2.lines_snapshot = [
       { line_number: 1, fund_id: fund, label: "Historical private name" },
     ];
     tables.funds = [{ tenant_id: TENANT_A, id: fund, missionary_id: worker }];
@@ -331,7 +333,9 @@ describe("AL-2681 P4a staff receipt-file route", () => {
         fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
       ]);
 
-      tables.gift_receipt_facts![0]!.lines_snapshot = [
+      const entry3 = tables.gift_receipt_facts![0];
+      assert.isDefined(entry3);
+      entry3.lines_snapshot = [
         { line_number: 1, fund_id: fund, restriction_class: "unrestricted" },
       ];
       tables.funds = [{ tenant_id: TENANT_A, id: fund, missionary_id: null }];
@@ -361,9 +365,9 @@ describe("AL-2681 P4a staff receipt-file route", () => {
       fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
     ]);
 
-    tables.gift_receipt_facts![0]!.lines_snapshot = [
-      { line_number: 1, missionary_id: worker },
-    ];
+    const entry4 = tables.gift_receipt_facts![0];
+    assert.isDefined(entry4);
+    entry4.lines_snapshot = [{ line_number: 1, missionary_id: worker }];
     tables.missionaries = [
       {
         tenant_id: TENANT_A,
@@ -391,7 +395,9 @@ describe("AL-2681 P4a staff receipt-file route", () => {
         })
       ).status,
     ).toBe(200);
-    tables.parties[0]!.do_not_publish = true;
+    const party1 = tables.parties[0];
+    assert.isDefined(party1);
+    party1.do_not_publish = true;
     const denied = fakeClient(opts);
     expect(
       (
@@ -583,9 +589,12 @@ describe("AL-2681 P4a staff receipt-file route", () => {
       });
 
       expect(pdf.status).toBe(409);
-      const body = (await pdf.json()) as { code?: string; error?: string };
-      expect(body.code).toBe(reason);
-      expect(body.error).toMatch(/receipt file/i);
+      const body: unknown = await pdf.json();
+      expect(body).toHaveProperty("code", reason);
+      expect(body).toHaveProperty(
+        "error",
+        expect.stringMatching(/receipt file/i),
+      );
       expect(client.downloads).toEqual([]);
     },
   );

@@ -24,7 +24,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@asym/ui/components/shadcn/dropdown-menu";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   RetainedDraftProvider,
@@ -216,7 +216,8 @@ describe("provider-owned retained drafts", () => {
       expect(save!.canDispatch()).toBe(false);
       act(() => {
         old.update({ text: "late" });
-        expect(old.finishSave(save!, true)).toBe(false);
+        assert.isNotNull(save);
+        expect(old.finishSave(save, true)).toBe(false);
       });
       expect(draft.read()).toBeNull();
       expect(draft.active).toBe(next !== null);
@@ -274,7 +275,10 @@ describe("provider-owned retained drafts", () => {
     });
     view.rerender(<View hidden />);
     expect(beforeUnload()).toBe(true);
-    act(() => draft.finishSave(save!, false));
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, false);
+    });
     expect(beforeUnload()).toBe(false);
   });
 
@@ -292,7 +296,8 @@ describe("provider-owned retained drafts", () => {
       act(() => draft.update({ text: "New owner" }));
       act(() => {
         oldDraft.update({ text: "Late" });
-        oldDraft.finishSave(save!, true);
+        assert.isNotNull(save);
+        oldDraft.finishSave(save, true);
       });
       expect(screen.getByLabelText("Draft")).toHaveProperty(
         "value",
@@ -327,7 +332,10 @@ describe("provider-owned retained drafts", () => {
       save = draft.beginSave({ automatic: true });
     });
     expect(save).not.toBeNull();
-    act(() => draft.finishSave(save!, true, undefined, { retain: true }));
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, true, undefined, { retain: true });
+    });
     expect(draft.value).toEqual({ text: "Explicit edit" });
     expect(draft.dirty).toBe(false);
     expect(beforeUnload()).toBe(false);
@@ -344,7 +352,10 @@ describe("provider-owned retained drafts", () => {
     expect(draft.canRead).toBe(false);
     expect(draft.value).toBeNull();
     expect(save!.isCurrent()).toBe(false);
-    act(() => draft.finishSave(save!, true));
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, true);
+    });
     expect(beforeUnload()).toBe(false);
   });
 
@@ -390,8 +401,10 @@ describe("provider-owned retained drafts", () => {
     view.rerender(<View />);
     expect(draft.beginSave()).toBeNull();
     act(() => {
-      draft.finishSave(autosave!, false);
-      draft.finishSave(manual!, false);
+      assert.isNotNull(autosave);
+      draft.finishSave(autosave, false);
+      assert.isNotNull(manual);
+      draft.finishSave(manual, false);
     });
   });
 
@@ -402,7 +415,10 @@ describe("provider-owned retained drafts", () => {
     act(() => {
       save = draft.beginSave();
     });
-    act(() => draft.finishSave(save!, false));
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, false);
+    });
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Conflict");
     expect(beforeUnload()).toBe(true);
   });
@@ -415,11 +431,15 @@ describe("provider-owned retained drafts", () => {
       save = draft.beginSave();
       draft.update({ text: "Two" });
     });
-    act(() => draft.finishSave(save!, true));
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, true);
+    });
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Two");
     act(() => {
       const latest = draft.beginSave();
-      draft.finishSave(latest!, true);
+      assert.isNotNull(latest);
+      draft.finishSave(latest, true);
     });
     expect(beforeUnload()).toBe(false);
   });
@@ -432,7 +452,10 @@ describe("provider-owned retained drafts", () => {
       save = draft.beginSave();
       draft.update({ text: "Original" }, { dirty: false });
     });
-    act(() => draft.finishSave(save!, true));
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, true);
+    });
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Original");
     expect(draft.dirty).toBe(true);
     expect(beforeUnload()).toBe(true);
@@ -448,7 +471,10 @@ describe("provider-owned retained drafts", () => {
       draft.update({ text: "Replacement" });
     });
     expect(save!.isCurrent()).toBe(false);
-    act(() => draft.finishSave(save!, true));
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, true);
+    });
     expect(screen.getByLabelText("Draft")).toHaveProperty(
       "value",
       "Replacement",

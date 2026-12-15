@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const USER = "00000000-0000-4000-8000-0000000000e1";
 const PROFILE = "00000000-0000-4000-8000-0000000000e2";
@@ -67,13 +68,6 @@ vi.mock("next/headers", () => ({
   },
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://project.supabase.co",
-    key: "public-key",
-  }),
-}));
-
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => sessionClient(),
   parseCookieHeader: (header: string) =>
@@ -125,8 +119,15 @@ function eveRequest(
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://project.supabase.co",
+    "public-key",
+  );
+
   state.rows = [ROW_A];
   state.headersCalls = 0;
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {

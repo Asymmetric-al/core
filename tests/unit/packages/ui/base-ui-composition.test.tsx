@@ -49,7 +49,12 @@ import {
 
 import type { CarouselApi } from "../../../../packages/ui/components/shadcn/carousel";
 
-vi.mock("@asym/ui/hooks", () => ({ useIsMobile: () => false }));
+function desktopSidebar() {
+  vi.stubGlobal("innerWidth", 1024);
+  vi.stubGlobal("matchMedia", (media: string) =>
+    Object.assign(new EventTarget(), { media, matches: false }),
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -174,7 +179,14 @@ describe("shared Base UI composition", () => {
   it("preserves sidebar render state and refs through tooltip composition", () => {
     const ref = createRef<HTMLButtonElement>();
 
-    const renderTarget = vi.fn((props, state) => (
+    desktopSidebar();
+
+    type SidebarRender = Exclude<
+      NonNullable<React.ComponentProps<typeof SidebarMenuButton>["render"]>,
+      React.ReactElement
+    >;
+
+    const renderTarget = vi.fn<SidebarRender>((props, state) => (
       <button type="button" {...props} data-render-size={state.size} />
     ));
 
@@ -211,6 +223,8 @@ describe("shared Base UI composition", () => {
   ] as const)(
     "the sidebar %s does not accidentally submit its containing form",
     (_, Component) => {
+      desktopSidebar();
+
       const submit = vi.fn((event: React.SubmitEvent<HTMLFormElement>) =>
         event.preventDefault(),
       );
@@ -228,6 +242,7 @@ describe("shared Base UI composition", () => {
   );
 
   it("lets callers cancel sidebar toggling through the Base UI event contract", () => {
+    desktopSidebar();
     const change = vi.fn<() => void>();
     render(
       <SidebarProvider onOpenChange={change}>
@@ -318,6 +333,7 @@ describe("shared Base UI composition", () => {
   });
 
   it("preserves disabled state classes through sidebar and carousel compositions", () => {
+    desktopSidebar();
     render(
       <>
         <SidebarProvider>

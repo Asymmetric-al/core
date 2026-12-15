@@ -17,10 +17,6 @@ import {
 } from "./operator-area-proxy-harness";
 import { isCoreName } from "../../../../packages/auth/core-names";
 
-vi.mock("@asym/database/supabase/config", async () =>
-  (await import("./operator-area-proxy-harness")).supabaseConfigModule(),
-);
-
 vi.mock("@supabase/ssr", async () =>
   (await import("./operator-area-proxy-harness")).supabaseSsrModule(),
 );
@@ -157,12 +153,13 @@ describe.each(MODES)(
     );
 
     it("answers 503, empty and no-store, when the Supabase configuration is missing, building no client", async () => {
-      state.config = { url: null, key: "anon-key" };
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
       let response = await proxy(request(mode, "/operator"));
       expect(response.status).toBe(503);
       expect(response.headers.get("cache-control")).toBe("no-store");
       await expect(response.text()).resolves.toBe("");
-      state.config = { url: "https://example.supabase.co", key: null };
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
       response = await proxy(request(mode, "/operator"));
       expect(response.status).toBe(503);
       expectNoSessionRead();

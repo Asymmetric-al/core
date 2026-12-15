@@ -8,8 +8,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
+import {
+  holdDocumentUpdate,
+  readPinnedPost,
+} from "./web-studio-pinned-preference";
 import {
   QueryClient,
   QueryClientProvider,
@@ -45,8 +49,7 @@ function setup(
 
     if (init?.method === "POST") {
       await save;
-      items = (JSON.parse(String(init.body)) as { value: { items: [] } }).value
-        .items;
+      items = readPinnedPost(init).value.items;
 
       return Response.json({});
     }
@@ -99,7 +102,7 @@ test("unpins a document that is already pinned", async () => {
 });
 
 test("keeps focus on the toggle while the pin saves", async () => {
-  const save = Promise.withResolvers<void>();
+  const save = holdDocumentUpdate();
   const { fetchMock, items } = setup([], save.promise);
   const toggle = screen.getByRole("button", { name: "Pin to Studio home" });
   await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));
@@ -136,9 +139,13 @@ test("sends Payload only each pinned document's id and collection", async () => 
 
   expect(posts).toHaveLength(1);
 
-  const body = JSON.parse(String(posts[0]![1]!.body)) as {
-    value: { items: Record<string, unknown>[] };
-  };
+  const post = posts[0];
+  assert.isDefined(post);
+
+  const init = post[1];
+  assert.isDefined(init);
+
+  const body = readPinnedPost(init);
 
   expect(Object.keys(body)).toEqual(["value"]);
   expect(Object.keys(body.value)).toEqual(["items"]);

@@ -14,7 +14,15 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   IN_MIGRATE_JOB,
@@ -239,10 +247,15 @@ describe.skipIf(!adminDatabaseUrl)(
           return db;
         });
 
-        psql(pair[1]!.url, plant);
+        const pair1 = pair[1];
+        assert.isDefined(pair1);
+        psql(pair1.url, plant);
+
+        const pair2 = pair[0];
+        assert.isDefined(pair2);
 
         const diff = diffFingerprints(
-          captureFingerprint({ databaseUrl: pair[0]!.url }),
+          captureFingerprint({ databaseUrl: pair2.url }),
           captureFingerprint({ databaseUrl: pair[1]!.url }),
         );
 
@@ -264,13 +277,18 @@ describe.skipIf(!adminDatabaseUrl)(
         return db;
       });
 
+      const pair3 = pair[1];
+      assert.isDefined(pair3);
       psql(
-        pair[1]!.url,
+        pair3.url,
         "ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT SELECT ON TABLES TO anon;",
       );
 
+      const pair4 = pair[0];
+      assert.isDefined(pair4);
+
       const diff = diffFingerprints(
-        captureFingerprint({ databaseUrl: pair[0]!.url }),
+        captureFingerprint({ databaseUrl: pair4.url }),
         captureFingerprint({ databaseUrl: pair[1]!.url }),
       );
 

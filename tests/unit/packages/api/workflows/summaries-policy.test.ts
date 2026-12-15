@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import type { Json } from "@asym/database/types";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   countWorkflowNotifications,
@@ -8,7 +9,7 @@ import { summarizeWorkflowRuns } from "../../../../../packages/api/src/workflows
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 
-function ledgerRow(overrides: Record<string, unknown> = {}) {
+function ledgerRow(overrides: Record<string, Json> = {}) {
   return {
     id: "req-1",
     tenant_id: TENANT_ID,
@@ -61,33 +62,42 @@ function createSummariesClientMock(options: {
 
   const from = vi.fn((table: string) => ({
     select: () => {
-      const builder = {
-        eq: (column: string, value: unknown) => {
+      class SummaryQuery extends SupabaseQuery<{
+        data: unknown[] | null;
+        error: { message: string } | null;
+      }> {
+        eq(column: string, value: unknown) {
           if (column === "tenant_id") {
             tenantFilters.push({ table, tenantId: value });
           }
 
-          return builder;
-        },
-        in: () => builder,
-        order: () => builder,
-        limit: () =>
-          Promise.resolve({
+          return this;
+        }
+        in() {
+          return this;
+        }
+        order() {
+          return this;
+        }
+        async limit() {
+          return {
             data:
               table === "workflow_dispatch_requests" ? options.ledgerRows : [],
             error: null,
-          }),
-        then: (resolve: (value: unknown) => unknown) =>
-          resolve({
+          };
+        }
+        protected async result() {
+          return {
             data: options.errorTable === table ? null : resolveTableData(table),
             error:
               options.errorTable === table
                 ? { message: "private database details" }
                 : null,
-          }),
-      };
+          };
+        }
+      }
 
-      return builder;
+      return new SummaryQuery();
     },
   }));
 
@@ -161,7 +171,9 @@ describe("workflow run summaries (#298)", () => {
       /sk_live|signed\.example|last_error_message/,
     );
     expect(serialized).not.toMatch(/raw_payload|parsed_text|step|stack/i);
-    expect(Object.keys(summaries[0]!).sort()).toEqual(
+    const summary1 = summaries[0];
+    assert.isDefined(summary1);
+    expect(Object.keys(summary1).sort()).toEqual(
       [
         "attempts",
         "createdAt",

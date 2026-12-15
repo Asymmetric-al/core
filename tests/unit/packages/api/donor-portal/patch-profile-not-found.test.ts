@@ -27,13 +27,9 @@ function fakeSession() {
   };
 }
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: async () => fakeSession(),
-  }),
-);
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: fakeSession,
+}));
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: async () => m.ctx,
@@ -46,10 +42,6 @@ vi.mock("@asym/auth/context", () => ({
   requireCapability: () => undefined,
   requireTenantAdministrator: () => undefined,
   requireRoleClass: () => undefined,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({ log: async () => undefined }),
 }));
 
 vi.mock("../../../../../packages/api/src/cms/public/site", () => ({
@@ -81,7 +73,9 @@ async function patch(body: Row) {
     }),
   );
 
-  return { status: res.status, body: (await res.json()) as Row };
+  const payload: unknown = await res.json();
+
+  return { status: res.status, body: payload };
 }
 
 beforeEach(() => {

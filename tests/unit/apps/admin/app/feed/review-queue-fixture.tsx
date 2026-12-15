@@ -72,7 +72,10 @@ type Fault =
   | "lost"
   | "dropped"
   | "forbidden"
-  | { wait: Promise<void>; then?: "fail" | "lost" | "dropped" | "forbidden" };
+  | {
+      wait: Promise<void>;
+      outcome?: "fail" | "lost" | "dropped" | "forbidden";
+    };
 
 export const NOTHING_CHANGED = "Something went wrong. Nothing was changed.";
 
@@ -108,7 +111,7 @@ export function stubServer(
 
     await fault.wait;
 
-    return fault.then;
+    return fault.outcome;
   };
 
   const policies = new Map([
@@ -136,7 +139,9 @@ export function stubServer(
     };
 
     if (
-      !["approve", "reject", "withdraw"].includes(decision ?? "") ||
+      (decision !== "approve" &&
+        decision !== "reject" &&
+        decision !== "withdraw") ||
       (reason !== undefined &&
         (typeof reason !== "string" || reason.length > 500)) ||
       (version !== undefined &&
@@ -180,13 +185,14 @@ export function stubServer(
       return refuse(409, "The update changed since it was read");
     }
 
+    const states = {
+      approve: "approved",
+      reject: "rejected",
+      withdraw: "withdrawn",
+    };
+
     Object.assign(post, {
-      review_state:
-        decision === "approve"
-          ? "approved"
-          : decision === "reject"
-            ? "rejected"
-            : "withdrawn",
+      review_state: states[decision],
       review_reason: decision === "approve" ? null : reason,
     });
 

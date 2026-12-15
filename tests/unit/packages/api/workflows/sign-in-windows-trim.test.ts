@@ -5,7 +5,7 @@ import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/
 const state = vi.hoisted(() => ({
   trim: vi.fn(),
   scan: vi.fn(),
-  client: vi.fn(),
+  client: vi.fn<() => object>(),
 }));
 
 vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
@@ -85,9 +85,7 @@ describe("the sign-in limits' ended windows go on a schedule that already runs (
       failScan();
       const { error } = await oneTick();
       expect(state.trim).toHaveBeenCalledWith();
-      expect(String((error as Error | undefined)?.message ?? error)).toContain(
-        message,
-      );
+      expect(error).toHaveProperty("message", expect.stringContaining(message));
     },
   );
 });

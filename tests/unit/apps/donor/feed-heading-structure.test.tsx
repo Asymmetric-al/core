@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import type * as RealFeedPostsModule from "../../../../packages/database/hooks/donor-feed-posts";
 import type * as EngagementModule from "@asym/ui/components/ministry-update";
@@ -45,10 +45,12 @@ vi.mock("@asym/database/hooks", async () => ({
       "../../../../packages/database/hooks/donor-feed-posts",
     );
 
-    return (post: { author_name?: string }) =>
-      feed.realNames
-        ? real.postAuthorName(post as never)
-        : (post.author_name ?? "Anna");
+    return (
+      post: Parameters<typeof real.postAuthorName>[0] & {
+        author_name?: string;
+      },
+    ) =>
+      feed.realNames ? real.postAuthorName(post) : (post.author_name ?? "Anna");
   })(),
   formatPostRelativeTime: () => "Today",
   postTitle: (post: { title: string }) => post.title,
@@ -67,12 +69,13 @@ const engagement = vi.hoisted(() => ({
 // seam so these page tests never contact a service.
 vi.mock("@asym/ui/components/ministry-update", async (importOriginal) => {
   const actual = await importOriginal<typeof EngagementModule>();
-  engagement.transport = actual.createMemoryEngagementTransport();
+  const transport = actual.createMemoryEngagementTransport();
+  engagement.transport = transport;
 
   return {
     ...actual,
     ReactionBar: (props: EngagementModule.ReactionBarProps) => (
-      <actual.ReactionBar {...props} transport={engagement.transport!} />
+      <actual.ReactionBar {...props} transport={transport} />
     ),
   };
 });
@@ -114,6 +117,14 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+/** What the page's polite live regions currently say. */
+function announced() {
+  return screen
+    .queryAllByRole("status")
+    .map((status) => status.textContent?.trim() ?? "")
+    .filter(Boolean);
+}
 
 test.each(["error", "empty", "post"])(
   "keeps a coherent rendered heading outline in the %s state",
@@ -265,11 +276,11 @@ test("keeps the type chips on one row that scrolls sideways, so none sits alone"
   expect(group.className).not.toMatch(/\bflex-wrap\b/);
   expect(group.className).toMatch(/\bw-max\b/);
   const scrollArea = group.closest<HTMLElement>('[data-slot="scroll-area"]');
-  expect(scrollArea).not.toBeNull();
+  assert.isNotNull(scrollArea);
   // Room inside the scroller for the focus ring, offset outside it so the
   // chips stay aligned with the page column.
   expect(group.className).toMatch(/\bp-1\b/);
-  expect(scrollArea!.className).toMatch(/(^|\s)-m-1(\s|$)/);
+  expect(scrollArea.className).toMatch(/(^|\s)-m-1(\s|$)/);
 });
 
 test("scrolls a focused chip clear of the faded edge so its focus ring shows", () => {
@@ -277,9 +288,8 @@ test("scrolls a focused chip clear of the faded edge so its focus ring shows", (
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
 
-  const rail = group.closest<HTMLElement>(
-    '[data-slot="scroll-area-viewport"]',
-  )!;
+  const rail = group.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+  assert.isNotNull(rail);
 
   let scrollLeft = 0;
   Object.defineProperty(rail, "scrollLeft", {
@@ -291,7 +301,7 @@ test("scrolls a focused chip clear of the faded edge so its focus ring shows", (
   });
 
   const bounds = (left: number, right: number) =>
-    ({ left, right, top: 0, bottom: 32, width: right - left }) as DOMRect;
+    new DOMRect(left, 0, right - left, 32);
 
   rail.getBoundingClientRect = () => bounds(0, 300);
 
@@ -391,7 +401,7 @@ test("WP7 2a: loads an update's custody photo from its own address, unoptimized,
   const address = "/api/media/0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
   feed.data = [{ ...anna, images: [address] }];
   render(<DonorFeedPage />);
-  expect((screen.getByAltText("Field update") as HTMLImageElement).src).toBe(
+  expect(screen.getByAltText<HTMLImageElement>("Field update").src).toBe(
     new URL(address, document.baseURI).href,
   );
 });
@@ -410,9 +420,11 @@ test("retains the real reaction bar and targets the selected post relationship",
   expect(
     within(cards[0]).getByRole("button", { name: "Comments 4" }),
   ).toBeTruthy();
+  const { transport } = engagement;
+  assert.isNotNull(transport);
   await waitFor(() =>
     expect(
-      engagement.transport!.calls.some(
+      transport.calls.some(
         (call) =>
           call.method === "setReaction" &&
           call.args[0] === "reaction-capability-anna" &&
@@ -430,7 +442,7 @@ test("opens on the update a link points to", async () => {
   Element.prototype.scrollIntoView = scrolled;
   render(<DonorFeedPage />);
 
-  const target = document.getElementById("update-capability-ben");
+  const target = document.querySelector("#update-capability-ben");
   await waitFor(() => expect(document.activeElement).toBe(target));
   expect(scrolled).toHaveBeenCalledWith(
     expect.objectContaining({ block: "start" }),
@@ -495,10 +507,16 @@ test("offers the update types as one group with a single tab stop and arrow keys
   const group = screen.getByRole("group", { name: "Type of update" });
   const chips = within(group).getAllByRole("button");
   expect(group.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
-  expect(chips[0]!.tabIndex).toBe(0);
+  const chip1 = chips[0];
+  assert.isDefined(chip1);
+  expect(chip1.tabIndex).toBe(0);
 
-  chips[0]!.focus();
-  fireEvent.keyDown(chips[0]!, { key: "ArrowRight" });
+  const chip2 = chips[0];
+  assert.isDefined(chip2);
+  chip2.focus();
+  const chip3 = chips[0];
+  assert.isDefined(chip3);
+  fireEvent.keyDown(chip3, { key: "ArrowRight" });
   await waitFor(() => expect(document.activeElement).toBe(chips[1]));
   // Moving focus does not filter; pressing a chip does.
   expect(screen.getAllByRole("article")).toHaveLength(3);
@@ -532,10 +550,12 @@ test("keeps the filled and outline button look on the update type chips", () => 
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
   const [all, other] = within(group).getAllByRole("button");
-  expect(all!.className).toMatch(/\bbg-primary\b/);
-  expect(other!.className).toMatch(/\bbg-background\b/);
+  assert.isDefined(all);
+  assert.isDefined(other);
+  expect(all.className).toMatch(/\bbg-primary\b/);
+  expect(other.className).toMatch(/\bbg-background\b/);
 
-  for (const chip of [all!, other!]) {
+  for (const chip of [all, other]) {
     expect(chip.className).not.toMatch(/data-pressed:|hover:bg-muted/);
     expect(chip.className).toMatch(/\bh-8\b/);
   }
@@ -573,21 +593,24 @@ test("ties each update's reaction buttons to that update", () => {
   ];
   render(<DonorFeedPage />);
   const [first, second, untitled] = screen.getAllByRole("article");
+  assert.isDefined(first);
+  assert.isDefined(second);
+  assert.isDefined(untitled);
 
   for (const name of ["Love 2", "Pray 3", "Comments 4"]) {
     expect(
-      within(first!).getByRole("button", { name, description: "Field update" }),
+      within(first).getByRole("button", { name, description: "Field update" }),
     ).toBeTruthy();
   }
 
   expect(
-    within(second!).getByRole("button", {
+    within(second).getByRole("button", {
       name: "Love 9",
       description: "Second update",
     }),
   ).toBeTruthy();
   expect(
-    within(untitled!).getByRole("button", {
+    within(untitled).getByRole("button", {
       name: "Love 2",
       description: "Ben 1 min read · Today",
     }),
@@ -1336,14 +1359,6 @@ test("keeps the chosen type's chip pressed once a refresh takes its updates away
   expect(chip.getAttribute("aria-pressed")).toBe("true");
 });
 
-/** What the page's polite live regions currently say. */
-function announced() {
-  return screen
-    .queryAllByRole("status")
-    .map((status) => status.textContent?.trim() ?? "")
-    .filter(Boolean);
-}
-
 test("says how many updates match while a filter narrows the feed, from one region present from the start", async () => {
   feed.data = mixedPosts();
   const view = render(<DonorFeedPage />);
@@ -1367,6 +1382,7 @@ test("says how many updates match while a filter narrows the feed, from one regi
         "1 update matches: Prayer request, out of 3 loaded",
     );
 
+  assert.isDefined(region);
   expect(atFirstPaint).toContain(region);
 
   fireEvent.click(
@@ -1382,7 +1398,7 @@ test("says how many updates match while a filter narrows the feed, from one regi
     screen.getByRole("heading", { name: "No updates match" }),
   ).toBeTruthy();
   expect(announced()).toEqual(["No updates match: Story, out of 1 loaded"]);
-  expect(region!.textContent).toBe("No updates match: Story, out of 1 loaded");
+  expect(region.textContent).toBe("No updates match: Story, out of 1 loaded");
 
   fireEvent.click(screen.getByRole("button", { name: "Show all updates" }));
   expect(announced()).toEqual([]);

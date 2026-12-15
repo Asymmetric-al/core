@@ -10,6 +10,7 @@ import {
 import * as React from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../../../packages/database/providers/query-provider";
@@ -32,22 +33,14 @@ type ProfileData = ReturnType<typeof useProfilePageView>["profile"];
 const fetchMock = vi.fn<typeof fetch>();
 
 function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
+  return Response.json(body, { status });
 }
 
 function patchInits(): RequestInit[] {
   return fetchMock.mock.calls.flatMap((call) => {
     const init = call[1];
 
-    if (
-      typeof init === "object" &&
-      init !== null &&
-      "method" in init &&
-      init.method === "PATCH"
-    ) {
+    if (init?.method === "PATCH") {
       return [init];
     }
 
@@ -56,7 +49,11 @@ function patchInits(): RequestInit[] {
 }
 
 function patchBodies(): unknown[] {
-  return patchInits().map((init) => JSON.parse(String(init.body)));
+  return patchInits().map((init) => {
+    const body: unknown = JSON.parse(z.string().parse(init.body));
+
+    return body;
+  });
 }
 
 const apiProfile = {
@@ -211,7 +208,7 @@ describe("useProfilePageView", () => {
     );
 
     expect(timeoutIndex).toBeGreaterThanOrEqual(0);
-    const timeoutHandle = schedule.mock.results[timeoutIndex]?.value;
+    const timeoutHandle: unknown = schedule.mock.results[timeoutIndex]?.value;
 
     unmount();
 
@@ -235,9 +232,13 @@ describe("useProfilePageView", () => {
       await result.current.handleSave();
     });
 
-    act(() => vi.advanceTimersByTime(1999));
+    act(() => {
+      vi.advanceTimersByTime(1999);
+    });
     expect(result.current.saveSuccess).toBe(true);
-    act(() => vi.advanceTimersByTime(1));
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
     expect(result.current.saveSuccess).toBe(false);
   });
 
@@ -258,16 +259,22 @@ describe("useProfilePageView", () => {
     await act(async () => {
       await result.current.handleSave();
     });
-    act(() => vi.advanceTimersByTime(1000));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
     act(() => result.current.updateProfile("location", "Berlin"));
     expect(result.current.saveSuccess).toBe(false);
     await act(async () => {
       await result.current.handleSave();
     });
 
-    act(() => vi.advanceTimersByTime(1000));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
     expect(result.current.saveSuccess).toBe(true);
-    act(() => vi.advanceTimersByTime(1000));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
     expect(result.current.saveSuccess).toBe(false);
   });
 
@@ -405,13 +412,8 @@ describe("useProfilePageView", () => {
     const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
     const displayName = "New name";
     const patchResolvers: ((value: Response) => void)[] = [];
-    fetchMock.mockImplementation((input, init) => {
-      if (
-        typeof init === "object" &&
-        init !== null &&
-        "method" in init &&
-        init.method === "PATCH"
-      ) {
+    fetchMock.mockImplementation((_input, init) => {
+      if (init?.method === "PATCH") {
         return new Promise<Response>((resolve) => {
           patchResolvers.push(resolve);
         });
@@ -420,15 +422,15 @@ describe("useProfilePageView", () => {
       return Promise.resolve(jsonResponse(200, apiProfile));
     });
 
-    let olderSave!: Promise<void>;
+    const saves: Promise<void>[] = [];
     act(() => {
       result.current.updateProfile("avatarUrl", avatarUrl);
-      olderSave = result.current.handleSave();
+      saves.push(result.current.handleSave());
     });
 
     act(() => {
       result.current.updateProfile("displayName", displayName);
-      void result.current.handleSave();
+      saves.push(result.current.handleSave());
     });
 
     expect(patchResolvers).toHaveLength(1);
@@ -451,7 +453,7 @@ describe("useProfilePageView", () => {
 
     await act(async () => {
       patchResolvers[1](jsonResponse(200, { ok: true }));
-      await olderSave;
+      await Promise.all(saves);
     });
 
     const cached = getQueryClient().getQueryData<ProfileData>(["profile"]);
@@ -536,13 +538,8 @@ describe("useProfilePageView", () => {
     const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
     const displayName = "New name";
     const patchResolvers: ((value: Response) => void)[] = [];
-    fetchMock.mockImplementation((input, init) => {
-      if (
-        typeof init === "object" &&
-        init !== null &&
-        "method" in init &&
-        init.method === "PATCH"
-      ) {
+    fetchMock.mockImplementation((_input, init) => {
+      if (init?.method === "PATCH") {
         return new Promise<Response>((resolve) => {
           patchResolvers.push(resolve);
         });
@@ -551,15 +548,15 @@ describe("useProfilePageView", () => {
       return Promise.resolve(jsonResponse(200, apiProfile));
     });
 
-    let drainSave!: Promise<void>;
+    const saves: Promise<void>[] = [];
     act(() => {
       result.current.updateProfile("avatarUrl", avatarUrl);
-      drainSave = result.current.handleSave();
+      saves.push(result.current.handleSave());
     });
 
     act(() => {
       result.current.updateProfile("displayName", displayName);
-      void result.current.handleSave();
+      saves.push(result.current.handleSave());
     });
 
     await act(async () => {
@@ -577,7 +574,7 @@ describe("useProfilePageView", () => {
 
     await act(async () => {
       patchResolvers[1](jsonResponse(200, { ok: true }));
-      await drainSave;
+      await Promise.all(saves);
     });
 
     expect(patchResolvers).toHaveLength(2);
@@ -608,13 +605,8 @@ describe("useProfilePageView", () => {
     const firstAvatar = "/api/media/11111111-1111-4111-8111-111111111112";
     const secondAvatar = "/api/media/11111111-1111-4111-8111-111111111113";
     const patchResolvers: ((value: Response) => void)[] = [];
-    fetchMock.mockImplementation((input, init) => {
-      if (
-        typeof init === "object" &&
-        init !== null &&
-        "method" in init &&
-        init.method === "PATCH"
-      ) {
+    fetchMock.mockImplementation((_input, init) => {
+      if (init?.method === "PATCH") {
         return new Promise<Response>((resolve) => {
           patchResolvers.push(resolve);
         });
@@ -623,21 +615,21 @@ describe("useProfilePageView", () => {
       return Promise.resolve(jsonResponse(200, apiProfile));
     });
 
-    let drainSave!: Promise<void>;
+    const saves: Promise<void>[] = [];
     act(() => {
       result.current.updateProfile("avatarUrl", firstAvatar);
-      drainSave = result.current.handleSave();
+      saves.push(result.current.handleSave());
     });
 
     act(() => {
       result.current.handleDiscard();
       result.current.updateProfile("avatarUrl", secondAvatar);
-      void result.current.handleSave();
+      saves.push(result.current.handleSave());
     });
 
     await act(async () => {
       patchResolvers[0](jsonResponse(200, { ok: true }));
-      await drainSave;
+      await saves[0];
       await waitFor(() =>
         expect(patchResolvers.length).toBeGreaterThanOrEqual(2),
       );
@@ -648,6 +640,7 @@ describe("useProfilePageView", () => {
 
     await act(async () => {
       patchResolvers[1](jsonResponse(200, { ok: true }));
+      await Promise.all(saves);
       await waitFor(() => expect(result.current.isSaving).toBe(false));
     });
 
@@ -676,13 +669,8 @@ describe("useProfilePageView", () => {
     const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
     const displayName = "New name";
     const patchResolvers: ((value: Response) => void)[] = [];
-    fetchMock.mockImplementation((input, init) => {
-      if (
-        typeof init === "object" &&
-        init !== null &&
-        "method" in init &&
-        init.method === "PATCH"
-      ) {
+    fetchMock.mockImplementation((_input, init) => {
+      if (init?.method === "PATCH") {
         return new Promise<Response>((resolve) => {
           patchResolvers.push(resolve);
         });
@@ -695,15 +683,15 @@ describe("useProfilePageView", () => {
       .spyOn(console, "error")
       .mockImplementation(() => {});
 
-    let olderSave!: Promise<void>;
+    const saves: Promise<void>[] = [];
     act(() => {
       result.current.updateProfile("avatarUrl", avatarUrl);
-      olderSave = result.current.handleSave();
+      saves.push(result.current.handleSave());
     });
 
     act(() => {
       result.current.updateProfile("displayName", displayName);
-      void result.current.handleSave();
+      saves.push(result.current.handleSave());
     });
 
     expect(patchResolvers).toHaveLength(1);
@@ -721,7 +709,7 @@ describe("useProfilePageView", () => {
 
     await act(async () => {
       patchResolvers[1](jsonResponse(200, { ok: true }));
-      await olderSave;
+      await Promise.all(saves);
     });
 
     const cached = getQueryClient().getQueryData<ProfileData>(["profile"]);
@@ -793,22 +781,22 @@ describe("useProfilePageView", () => {
         }),
     );
 
-    let pendingSave!: Promise<void>;
+    const saves: Promise<void>[] = [];
     act(() => {
       result.current.updateProfile("location", "Paris");
-      pendingSave = result.current.handleSave();
+      saves.push(result.current.handleSave());
     });
 
     // A photo upload queues a follow-up save after an invalid edit.
     act(() => {
       result.current.updateProfile("phone", "call me");
-      void result.current.handleSave();
+      saves.push(result.current.handleSave());
     });
     expect(result.current.rejectedSaveCount).toBe(0);
 
     await act(async () => {
       resolveSave(jsonResponse(200, { ok: true }));
-      await pendingSave;
+      await Promise.all(saves);
     });
 
     expect(patchBodies()).toHaveLength(1);

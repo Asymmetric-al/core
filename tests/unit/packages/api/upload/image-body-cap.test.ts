@@ -1,7 +1,15 @@
 /**
  * #2308 r1 (PR #2415 review): the request body is capped before it is buffered.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type * as AuthModule from "@asym/auth/context";
 
@@ -232,7 +240,9 @@ describe("#2308 upload body cap", () => {
 
       expect(response.status).toBe(201);
       expect(h.upload).toHaveBeenCalledOnce();
-      const stored = h.upload.mock.calls[0]![2] as File;
+      const firstCall = h.upload.mock.calls[0];
+      assert.isDefined(firstCall);
+      const stored = firstCall[2] as File;
       expect(stored.size).toBe(MAX_PROFILE_IMAGE_BYTES);
     },
   );

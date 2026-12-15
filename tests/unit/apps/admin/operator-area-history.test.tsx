@@ -9,7 +9,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const mfa = vi.hoisted(() => ({
   readFactorState: vi.fn(),
@@ -131,11 +139,21 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
     const list = await screen.findByRole("list", { name: HISTORY_TITLE });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
-    expect(items[0]!.textContent).toContain("kill_switch.global.set");
-    expect(items[0]!.textContent).toContain("kill_switch.global.set changed");
-    expect(items[0]!.textContent).toContain("operator:wren");
-    expect(items[1]!.textContent).toContain("model_policy.global.update");
-    expect(within(items[0]!).getByText(/2026/).tagName).toBe("TIME");
+    const item = items[0];
+    assert.isDefined(item);
+    expect(item.textContent).toContain("kill_switch.global.set");
+    const item1 = items[0];
+    assert.isDefined(item1);
+    expect(item1.textContent).toContain("kill_switch.global.set changed");
+    const item2 = items[0];
+    assert.isDefined(item2);
+    expect(item2.textContent).toContain("operator:wren");
+    const item3 = items[1];
+    assert.isDefined(item3);
+    expect(item3.textContent).toContain("model_policy.global.update");
+    const item4 = items[0];
+    assert.isDefined(item4);
+    expect(within(item4).getByText(/2026/).tagName).toBe("TIME");
     expect(heading).toBeTruthy();
     expect(mfa.readPlatformHistory).toHaveBeenCalledOnce();
     expect(screen.queryByText(HISTORY_EMPTY)).toBeNull();

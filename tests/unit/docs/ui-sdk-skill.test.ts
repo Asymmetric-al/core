@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
 const skillDir = "docs/ai/skills/ui-sdk";
@@ -156,7 +156,8 @@ describe("ui-sdk agent skill", () => {
 
   it("resolves every relative link in the skill", () => {
     for (const [, target] of skill.matchAll(/\]\(((?!https?:|#)[^)\s]+)\)/g)) {
-      const file = target!.split("#")[0]!;
+      assert.isString(target);
+      const file = target.replace(/#.*$/su, "");
       expect(existsSync(path.join(repoRoot, skillDir, file)), target).toBe(
         true,
       );

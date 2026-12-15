@@ -13,7 +13,15 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import CareProfilePage from "../../../../../../apps/admin/app/(app)/care/directory/[id]/page-client";
 import CareDirectoryPage from "../../../../../../apps/admin/app/(app)/care/directory/page-client";
@@ -173,11 +181,12 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
       />,
     );
 
-    fireEvent.click(
-      adminView.getAllByRole("button", {
-        name: "Open Mission Control search",
-      })[0]!,
-    );
+    const entry = adminView.getAllByRole("button", {
+      name: "Open Mission Control search",
+    })[0];
+
+    assert.isDefined(entry);
+    fireEvent.click(entry);
 
     const adminInput = await adminView.findByRole("combobox", {
       name: "Search Mission Control pages",
@@ -195,11 +204,12 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
       />,
     );
 
-    fireEvent.click(
-      careView.getAllByRole("button", {
-        name: "Open Mission Control search",
-      })[0]!,
-    );
+    const entry1 = careView.getAllByRole("button", {
+      name: "Open Mission Control search",
+    })[0];
+
+    assert.isDefined(entry1);
+    fireEvent.click(entry1);
 
     const careInput = await careView.findByRole("combobox", {
       name: "Search Mission Control pages",

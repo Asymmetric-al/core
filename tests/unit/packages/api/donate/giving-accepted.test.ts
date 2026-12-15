@@ -1,5 +1,5 @@
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
 import type {
@@ -122,7 +122,9 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     const accepted = await acceptedGivingTargets(HOST, targets, s.deps);
     expect([...accepted]).toEqual(targets.slice(0, 12).map((t) => t.fund_id));
     expect(s.rpc).toHaveBeenCalledTimes(13);
-    expect(s.rpc.mock.calls[0]![1].p_targets).toHaveLength(12);
+    const firstCall = s.rpc.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[1].p_targets).toHaveLength(12);
   });
 
   it("offers no Give when checkout's read does not answer within the public read deadline, and aborts it", async () => {
@@ -140,7 +142,9 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
     await expect(outcome).resolves.toEqual(new Set());
     expect(signals).toHaveLength(1);
-    expect(signals[0]!.aborted).toBe(true);
+    const signal1 = signals[0];
+    assert.isDefined(signal1);
+    expect(signal1.aborted).toBe(true);
   });
 
   it("offers no Give, and asks about no target alone, when checkout's read of several targets together does not answer within the public read deadline", async () => {

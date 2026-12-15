@@ -1,18 +1,19 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 const ROOT = path.resolve(__dirname, "../../../..");
 const read = (file: string) => readFileSync(path.join(ROOT, file), "utf-8");
 
-const h = vi.hoisted(() => ({ ownApiFetch: vi.fn() }));
-
-vi.mock("@asym/database/own-api", () => ({ ownApiFetch: h.ownApiFetch }));
+const send = vi.fn<typeof fetch>();
 
 beforeEach(() => {
-  h.ownApiFetch.mockReset();
+  vi.stubGlobal("fetch", send.mockReset());
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes", () => {
   it.each([
@@ -60,11 +61,20 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
       ["/api/operator/history", { kind: "rows", rows: [] }],
       ["/api/operator/mfa", { kind: "enrol" }],
       ["/api/operator/mfa/enrol", enrolment],
+      ["/api/operator/mfa/verify", { ok: true }],
+      ["/api/operator/mfa/remove", { ok: true }],
     ]);
 
-    h.ownApiFetch.mockImplementation(async (url: string) =>
-      Response.json(answers.get(url) ?? { ok: true }),
-    );
+    send.mockImplementation(async (input) => {
+      const url = z.string().parse(input);
+      const answer = answers.get(url);
+
+      if (!answer) {
+        throw new Error("Unexpected operator route");
+      }
+
+      return Response.json(answer);
+    });
     await expect(routes.readFactorState()).resolves.toEqual({ kind: "enrol" });
     await expect(routes.startEnrolment()).resolves.toEqual(enrolment);
     await expect(routes.verifyCode("f-1", "492039")).resolves.toEqual({
@@ -76,15 +86,25 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
       rows: [],
     });
     const json = { "content-type": "application/json" };
-    expect(h.ownApiFetch.mock.calls).toEqual([
-      ["/api/operator/mfa", { method: "GET" }],
+    const defaults = { credentials: "same-origin", cache: "no-store" };
+    expect(
+      send.mock.calls.map(([url, init]) => [
+        url,
+        {
+          ...init,
+          headers: Object.fromEntries(new Headers(init?.headers)),
+        },
+      ]),
+    ).toEqual([
+      ["/api/operator/mfa", { ...defaults, method: "GET", headers: {} }],
       [
         "/api/operator/mfa/enrol",
-        { method: "POST", headers: json, body: "{}" },
+        { ...defaults, method: "POST", headers: json, body: "{}" },
       ],
       [
         "/api/operator/mfa/verify",
         {
+          ...defaults,
           method: "POST",
           headers: json,
           body: JSON.stringify({ factorId: "f-1", code: "492039" }),
@@ -93,12 +113,13 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
       [
         "/api/operator/mfa/remove",
         {
+          ...defaults,
           method: "POST",
           headers: json,
           body: JSON.stringify({ factorId: "f-3" }),
         },
       ],
-      ["/api/operator/history", { method: "GET" }],
+      ["/api/operator/history", { ...defaults, method: "GET", headers: {} }],
     ]);
   });
 
@@ -106,7 +127,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
     const routes =
       await import("../../../../packages/auth/operator-mfa-client");
 
-    h.ownApiFetch.mockRejectedValue(new TypeError("offline"));
+    send.mockRejectedValue(new TypeError("offline"));
     await expect(routes.readFactorState()).resolves.toEqual({
       kind: "failed",
       message: "Something went wrong. Try again.",
@@ -120,7 +141,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
     await expect(routes.readPlatformHistory()).resolves.toEqual({
       kind: "failed",
     });
-    h.ownApiFetch.mockResolvedValue(new Response("<html>", { status: 502 }));
+    send.mockResolvedValue(new Response("<html>", { status: 502 }));
     await expect(routes.removeFactor("f-3")).resolves.toMatchObject({
       ok: false,
     });

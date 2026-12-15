@@ -3,6 +3,7 @@ import {
   authorizeEveAdminRouteRequest,
   EveRouteAuthError,
 } from "../../../../packages/api/src/eve/session-ownership/route-auth";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const h = vi.hoisted(() => ({
   bearer: vi.fn(),
@@ -15,12 +16,9 @@ vi.mock("../../../../packages/auth/staff-bearer-session", () => ({
 
 vi.mock("@asym/auth/context", () => ({ getAuthContext: h.auth }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://project.supabase.co",
-    key: "public-key",
-  }),
-}));
+beforeEach(() =>
+  stubSupabasePublicEnv("https://project.supabase.co", "public-key"),
+);
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const TENANT_B = "00000000-0000-4000-8000-0000000000b1";

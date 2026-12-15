@@ -3,6 +3,7 @@
 import { act, cleanup, waitFor } from "@testing-library/react";
 import { renderDraftHook as renderHook } from "../../../../fixtures/retained-drafts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { useWorkerFeedPageView } from "../../../../../../apps/missionary/app/feed/use-worker-feed-page-view";
 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn() }));
@@ -28,20 +29,17 @@ const published = {
 };
 
 function json(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
+  return Response.json(body, { status });
 }
 
-const fetchMock = vi.fn<typeof fetch>();
+const fetchMock =
+  vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("scrollTo", vi.fn());
-  fetchMock.mockImplementation(async (input, init) => {
-    const url = String(input);
+  fetchMock.mockImplementation(async (url, init) => {
     const method = init?.method ?? "GET";
 
     if (url.startsWith("/api/posts?status=published")) {
@@ -113,7 +111,7 @@ describe("worker feed actions", () => {
       ([url, init]) => url === "/api/posts" && init?.method === "POST",
     );
 
-    expect(JSON.parse(String(call![1]!.body))).toMatchObject({
+    expect(JSON.parse(z.string().parse(call?.[1]?.body))).toMatchObject({
       title: "Water for every school",
       post_type: "Milestone",
       visibility: "partners",
@@ -165,10 +163,12 @@ describe("worker feed actions", () => {
         }),
     );
     act(() => result.current.requestDeletePost("post-1"));
-    let deleting: Promise<void> = Promise.resolve();
+    const deleting: Promise<void>[] = [];
     act(() => {
-      deleting = result.current.confirmDeletePost();
-      void result.current.confirmDeletePost();
+      deleting.push(
+        result.current.confirmDeletePost(),
+        result.current.confirmDeletePost(),
+      );
     });
     expect(result.current.isDeleting).toBe(true);
     expect(deleteCalls()).toHaveLength(1);
@@ -179,7 +179,7 @@ describe("worker feed actions", () => {
 
     await act(async () => {
       respond(json(500, {}));
-      await deleting;
+      await Promise.all(deleting);
     });
     expect(result.current.isDeleting).toBe(false);
     expect(result.current.pendingDelete?.id).toBe("post-1");
@@ -225,9 +225,7 @@ describe("worker feed actions", () => {
   });
 
   it("keeps failed draft and request loads distinct from empty lists", async () => {
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts?status=published")) {
         return json(200, { posts: [] });
       }

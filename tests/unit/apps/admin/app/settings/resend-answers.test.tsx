@@ -10,16 +10,13 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import ResendSettingsPage from "../../../../../../apps/admin/app/(app)/settings/integrations/resend/page-client";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const mocks = vi.hoisted(() => ({
-  ownApiFetch: vi.fn(),
+  fetch: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() },
-}));
-
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: mocks.ownApiFetch,
 }));
 
 vi.mock("sonner", () => ({ toast: mocks.toast }));
@@ -35,30 +32,41 @@ const json = (body: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.ownApiFetch.mockReset();
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: (query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener() {},
-      removeListener() {},
-      addEventListener() {},
-      removeEventListener() {},
-      dispatchEvent: () => false,
-    }),
-  });
+  mocks.fetch.mockReset();
+
+  const request: typeof fetch = (path, init) => {
+    if (
+      (path !== "/api/email/connect" && path !== "/api/email/test-send") ||
+      init?.cache !== "no-store"
+    ) {
+      throw new Error("Unexpected email settings request");
+    }
+
+    return mocks.fetch(path, init);
+  };
+
+  vi.stubGlobal("fetch", request);
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: () => false,
+  }));
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   forgetUnconfirmedWrites();
 });
 
 describe("The email delivery screen reads the connection route's answer through the route's schema (review of pull request 2993, the same class)", () => {
   it("says an answer of the wrong shape couldn't be read", async () => {
-    mocks.ownApiFetch.mockResolvedValueOnce(
+    mocks.fetch.mockResolvedValueOnce(
       json({ success: true, connected: "yes", sendReady: true }),
     );
     render(<ResendSettingsPage />);
@@ -66,7 +74,7 @@ describe("The email delivery screen reads the connection route's answer through 
   });
 
   it("says the same of a warning severity this screen does not know", async () => {
-    mocks.ownApiFetch.mockResolvedValueOnce(
+    mocks.fetch.mockResolvedValueOnce(
       json({
         success: true,
         connected: false,
@@ -81,7 +89,7 @@ describe("The email delivery screen reads the connection route's answer through 
   });
 
   it("says the same of a connection read that does not say it succeeded", async () => {
-    mocks.ownApiFetch.mockResolvedValueOnce(
+    mocks.fetch.mockResolvedValueOnce(
       json({ success: false, connected: false, sendReady: false }),
     );
     render(<ResendSettingsPage />);
@@ -128,13 +136,17 @@ function heldRead() {
 
 function serve(replies: Record<string, Answer[]>) {
   const calls: string[] = [];
-  mocks.ownApiFetch.mockImplementation((path: string, init?: RequestInit) => {
+  mocks.fetch.mockImplementation((path: string, init?: RequestInit) => {
     const key = `${init?.method ?? "GET"} ${path}`;
     calls.push(key);
     const queue = replies[key] ?? [];
     const next = queue.length > 1 ? queue.shift() : queue[0];
 
-    return next ? next() : new Promise<Response>(() => {});
+    if (!next) {
+      throw new Error(`Unexpected request: ${key}`);
+    }
+
+    return next();
   });
 
   return calls;
@@ -293,7 +305,9 @@ describe("an email delivery write whose outcome is unknown is never offered agai
   });
 
   it("once the read after an unknown connect shows a stored connection, a test send uses what is stored, never the key and sender typed before (claim 6)", async () => {
+    const sending = heldRead();
     serve({
+      "POST /api/email/test-send": [() => sending.promise],
       [READ]: [
         async () => answerOf(disconnectedState),
         async () =>
@@ -312,18 +326,22 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     await sendTest();
 
     const sent = () =>
-      mocks.ownApiFetch.mock.calls
+      mocks.fetch.mock.calls
         .filter(
           ([path, init]) =>
             path === "/api/email/test-send" && init?.method === "POST",
         )
-        .map(([, init]) => JSON.parse(String(init.body)));
+        .map(([, init]) => {
+          const body: unknown = JSON.parse(z.string().parse(init.body));
+
+          return body;
+        });
 
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0]).toMatchObject({ toEmail: "me@example.org" });
-    expect(sent()[0].apiKey).toBeUndefined();
-    expect(sent()[0].fromEmail).not.toBe("giving@example.org");
-    expect(sent()[0].fromName).not.toBe("Giving");
+    expect(sent()[0]).not.toHaveProperty("apiKey");
+    expect(sent()[0]).not.toHaveProperty("fromEmail", "giving@example.org");
+    expect(sent()[0]).not.toHaveProperty("fromName", "Giving");
   });
 
   it("keeps Connect unavailable when the read after an unknown connect fails, and never says the connection failed", async () => {
@@ -799,7 +817,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
 
 describe("a warning code is looked up by the screen's own keys only (item 14)", () => {
   it("names a warning whose code is an inherited key as a general notice", async () => {
-    mocks.ownApiFetch.mockResolvedValueOnce(
+    mocks.fetch.mockResolvedValueOnce(
       json({
         ...connectedState,
         warnings: [

@@ -11,6 +11,11 @@ import {
 } from "../../../../../packages/api/src/email/template-test-send";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
+import {
+  resendTestSendAnswerSchema,
+  resendTestSendRefusalSchema,
+} from "../../../../../packages/api/src/email/resend-answers";
+
 const {
   getAuthContextMock,
   requireRoleMock,
@@ -327,7 +332,7 @@ describe("api/email/templates/test-send", () => {
       }),
     );
 
-    const body = await response.json();
+    const body = resendTestSendAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
@@ -399,7 +404,7 @@ describe("api/email/templates/test-send", () => {
       }),
     );
 
-    const body = await response.json();
+    const body = resendTestSendRefusalSchema.parse(await response.json());
 
     expect(response.status).toBe(422);
     expect(body.code).toBe("consent_do_not_contact");
@@ -432,7 +437,9 @@ describe("api/email/templates/test-send", () => {
 
     for (const response of [draft, stored]) {
       expect(response.status).toBe(500);
-      expect((await response.json()).success).not.toBe(true);
+      const body: unknown = await response.json();
+      expect(body).toMatchObject({ error: "Internal error" });
+      expect(body).not.toHaveProperty("success");
     }
 
     expect(sendEmailMock).not.toHaveBeenCalled();
@@ -451,7 +458,7 @@ describe("api/email/templates/test-send", () => {
       }),
     );
 
-    const body = await response.json();
+    const body = resendTestSendRefusalSchema.parse(await response.json());
 
     expect(response.status).toBe(422);
     expect(body.success).toBe(false);

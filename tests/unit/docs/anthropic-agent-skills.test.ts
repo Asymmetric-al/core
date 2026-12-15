@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
 const canonicalRoot = "docs/ai/skills";
@@ -343,7 +343,9 @@ describe("Anthropic agent-development skills", () => {
   it("keeps session-report output out of the repository and off fixed temp paths", () => {
     const overlay = read(`${canonicalRoot}/session-report/SKILL.md`).split(
       "<!-- CORE-OVERLAY-START -->",
-    )[1]!;
+    )[1];
+
+    assert.isDefined(overlay);
 
     expect(overlay).toContain("CLAUDE_CONFIG_DIR");
     expect(overlay).toContain("scratch");
@@ -353,7 +355,9 @@ describe("Anthropic agent-development skills", () => {
   it("escapes the report JSON before it goes inside the template script element", () => {
     const overlay = read(`${canonicalRoot}/session-report/SKILL.md`).split(
       "<!-- CORE-OVERLAY-START -->",
-    )[1]!;
+    )[1];
+
+    assert.isDefined(overlay);
 
     expect(overlay).toContain("</script>");
     expect(overlay).toContain("\\u003c");

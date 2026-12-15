@@ -1,5 +1,6 @@
+import { isObjectValue } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   WORKER_RECORD_CHANGED,
@@ -29,7 +30,7 @@ const fake = vi.hoisted(() => ({
   role: "missionary" as string,
   changed: false,
   answer: null as string | null,
-  rpc: vi.fn(),
+  rpc: vi.fn<(name: string, args?: unknown) => ReturnType<typeof query>>(),
   from: vi.fn(),
   update: vi.fn(),
   filters: [] as [string, string, string, unknown][],
@@ -51,16 +52,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: fake, error: null }),
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: async () => fake,
-    createBearerSessionClient: () => fake,
-  }),
-);
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => fake,
+}));
 
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
@@ -195,7 +189,7 @@ function fieldPolicyQuery() {
     ],
   };
 
-  const chain: Record<string, unknown> = {
+  const chain = {
     select: () => chain,
     eq: (column: string, value: string) => {
       filters[column] = value;
@@ -238,7 +232,7 @@ function query(
     error,
   };
 
-  const chain: Record<string, unknown> = {
+  const chain = {
     select: () => chain,
     update: (value: unknown) => {
       fake.update(table, value);
@@ -519,17 +513,14 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     async (_name, invoke) => {
       const response = await invoke();
       expect(response.status, await response.clone().text()).toBeLessThan(300);
-      const called = fake.rpc.mock.calls.map(([fn]) => fn as string);
+      const called = fake.rpc.mock.calls.map(([fn]) => fn);
 
       for (const fn of RELEASED) {
         expect(called).not.toContain(fn);
       }
 
-      for (const [fn, callArgs] of fake.rpc.mock.calls as [
-        string,
-        Record<string, unknown> | undefined,
-      ][]) {
-        if (!callArgs || typeof callArgs !== "object") {
+      for (const [fn, callArgs] of fake.rpc.mock.calls) {
+        if (!isObjectValue(callArgs)) {
           continue;
         }
 
@@ -566,7 +557,8 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
   });
 
   it("the partner list reads partners through missionary_own_partners and pledges by the worker row (never-1)", async () => {
-    const baseRpc = fake.rpc.getMockImplementation()!;
+    const baseRpc = fake.rpc.getMockImplementation();
+    assert.isDefined(baseRpc);
     fake.rpc.mockImplementation((fn: string, callArgs?: unknown) =>
       fn === "missionary_own_partners"
         ? query(fn, [{ id: ID, ministry_assignment_id: WORKER, name: "Pat" }])
@@ -574,9 +566,9 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     );
     const response = await donors.GET(request("GET"));
     expect(response.status).toBe(200);
-    expect(
-      (await response.json()).donors.map((d: { id: string }) => d.id),
-    ).toEqual([ID]);
+    await expect(response.json()).resolves.toMatchObject({
+      donors: [{ id: ID }],
+    });
 
     const by = (table: string) =>
       fake.filters
@@ -904,8 +896,8 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     );
     const response = await followers.GET(request("GET"));
     expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body.requests).toEqual([
+    const body: unknown = await response.json();
+    expect(body).toHaveProperty("requests", [
       expect.objectContaining({
         name: "Anonymous partner",
         donor_id: null,
