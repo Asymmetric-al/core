@@ -1,5 +1,6 @@
 import { requestScopeOf } from "@asym/auth/context";
 import type { AuthenticatedContext } from "@asym/auth/context";
+import { mutationMediaType } from "@asym/auth/request-headers";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -421,6 +422,10 @@ export const receiptResendPOST = withPlatformOperation(
 );
 
 async function namesReceiptResend(request: NextRequest): Promise<boolean> {
+  if (mutationMediaType(request) !== "application/json") {
+    return false;
+  }
+
   try {
     const body = await ensureJsonBody(request.clone());
 
