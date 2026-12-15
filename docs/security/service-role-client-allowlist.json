@@ -165,7 +165,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        106
+        110
       ],
       "path_ref": "identity module",
       "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the domain worker calls issue_domain_check_start, record_domain_check and claim_verified_domain. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",

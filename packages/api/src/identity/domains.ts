@@ -1,13 +1,17 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import type { JsonObject } from "@asym/database/types";
+import type { JsonObject, NullableRpcArgs } from "@asym/database/types";
 import { rpcArgs, toJson } from "@asym/database/types";
 import { z } from "zod";
 
 export interface DomainWorkerRpcClient {
   rpc: (
     fn: string,
-    args?: JsonObject,
+    args?: JsonObject &
+      Partial<
+        NullableRpcArgs<"record_domain_check"> &
+          NullableRpcArgs<"claim_verified_domain">
+      >,
   ) => PromiseLike<{
     data: unknown;
     error: { code?: string; message?: string } | null;
