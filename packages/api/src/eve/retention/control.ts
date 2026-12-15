@@ -7,6 +7,7 @@ import { commandClient } from "../../posts/command-client";
 import type { CommandRefusal } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 import {
+  parseBoundedReplayJson,
   redactEveArtifactText,
   redactEveReplayValue,
   summarizeEveAuditValue,
@@ -94,7 +95,7 @@ function redactArtifactContent(kind: EveArtifactKind, content: string): string {
 
   try {
     return JSON.stringify(
-      redactEveReplayValue(z.json().parse(JSON.parse(content))),
+      redactEveReplayValue(parseBoundedReplayJson(content)),
     );
   } catch {
     throw new ApiHttpError(

@@ -279,4 +279,14 @@ describe("Eve strict auto-merge policy", () => {
     expect(merge).not.toHaveBeenCalled();
     expect(audit.at(-1)?.result).toBe("blocked");
   });
+
+  it.each([undefined, 0, Number.NaN])(
+    "blocks auto-merge with unverified_issue_provenance when issueNumber is %s",
+    (issueNumber) => {
+      const verdict = evaluateEveStrictAutoMerge(evidence({ issueNumber }));
+
+      expect(verdict.outcome).not.toBe("merge");
+      expect(verdict.reasons).toContain("unverified_issue_provenance");
+    },
+  );
 });

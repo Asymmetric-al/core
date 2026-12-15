@@ -3,9 +3,9 @@ import type {
   EveAuditJsonValue,
   EveAuditRedactedMetadata,
 } from "./types";
-import { isBoolean, isNumber, isString } from "../value-guards";
+import { isBoolean, isNumber, isPlainObject, isString } from "../value-guards";
 
-import type { Json, JsonObject } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 
 const REDACTION_VERSION = "eve-audit-v1" as const;
 const REDACTED = "[redacted]";
@@ -151,10 +151,9 @@ function redactEveValue(
   const messageObject =
     redactMessageBodies && (insideMessages || Object.hasOwn(value, "role"));
 
-  const redacted: JsonObject = {};
-
-  for (const [key, childValue] of entries) {
-    redacted[key] =
+  return Object.fromEntries(
+    entries.map(([key, childValue]): [string, Json] => [
+      key,
       SENSITIVE_KEY_PATTERN.test(key) ||
       AUTHORITATIVE_KEY_PATTERN.test(key) ||
       (messageObject && /^content$/i.test(key))
@@ -164,10 +163,9 @@ function redactEveValue(
             depth + 1,
             redactMessageBodies,
             /^messages$/i.test(key),
-          );
-  }
-
-  return redacted;
+          ),
+    ]),
+  );
 }
 
 export function redactEveAuditValue(value: string, depth?: number): string;
@@ -182,19 +180,125 @@ export function redactEveAuditValue(value: EveAuditJsonValue, depth = 0): Json {
 export function redactEveAuditObject(
   value: EveAuditDebugMetadata,
 ): EveAuditRedactedMetadata {
-  const redacted: EveAuditRedactedMetadata = {};
+  return Object.fromEntries(
+    Object.entries(value)
+      .slice(0, MAX_OBJECT_KEYS)
+      .map(([key, childValue]): [string, Json] => [
+        key,
+        SENSITIVE_KEY_PATTERN.test(key) || AUTHORITATIVE_KEY_PATTERN.test(key)
+          ? REDACTED
+          : redactEveValue(childValue, 1, false, /^messages$/i.test(key)),
+      ]),
+  );
+}
 
-  for (const [key, childValue] of Object.entries(value).slice(
-    0,
-    MAX_OBJECT_KEYS,
-  )) {
-    redacted[key] =
-      SENSITIVE_KEY_PATTERN.test(key) || AUTHORITATIVE_KEY_PATTERN.test(key)
-        ? REDACTED
-        : redactEveValue(childValue, 1, false, /^messages$/i.test(key));
+export function parseBoundedReplayJson(rawJson: string): EveAuditJsonValue {
+  const root: unknown = JSON.parse(rawJson);
+
+  interface ArrayFrame {
+    kind: "array";
+    items: readonly unknown[];
+    index: number;
+    depth: number;
+    out: EveAuditJsonValue[];
   }
 
-  return redacted;
+  interface ObjectFrame {
+    kind: "object";
+    entries: readonly [string, unknown][];
+    index: number;
+    depth: number;
+    out: [string, EveAuditJsonValue][];
+  }
+
+  const stack: (ArrayFrame | ObjectFrame)[] = [];
+  let current: unknown = root;
+  let currentDepth = 0;
+  let hasResolved = false;
+  let resolved: EveAuditJsonValue = null;
+
+  for (;;) {
+    if (!hasResolved) {
+      if (currentDepth > MAX_DEPTH) {
+        resolved = "[depth-limited]";
+        hasResolved = true;
+      } else if (
+        current === null ||
+        isString(current) ||
+        isNumber(current) ||
+        isBoolean(current)
+      ) {
+        resolved = current;
+        hasResolved = true;
+      } else if (Array.isArray(current)) {
+        stack.push({
+          kind: "array",
+          items: current.slice(0, MAX_ARRAY_ITEMS),
+          index: 0,
+          depth: currentDepth,
+          out: [],
+        });
+      } else if (isPlainObject(current)) {
+        stack.push({
+          kind: "object",
+          entries: Object.entries(current).slice(0, MAX_OBJECT_KEYS),
+          index: 0,
+          depth: currentDepth,
+          out: [],
+        });
+      } else {
+        resolved = undefined;
+        hasResolved = true;
+      }
+    }
+
+    if (hasResolved) {
+      const parent = stack.at(-1);
+
+      if (!parent) {
+        return resolved;
+      }
+
+      if (parent.kind === "array") {
+        parent.out.push(resolved);
+      } else {
+        const entry = parent.entries[parent.index - 1];
+
+        if (entry) {
+          parent.out.push([entry[0], resolved]);
+        }
+      }
+
+      hasResolved = false;
+    }
+
+    const top = stack.at(-1);
+
+    if (!top) {
+      return resolved;
+    }
+
+    if (top.kind === "array") {
+      if (top.index < top.items.length) {
+        current = top.items[top.index];
+        top.index += 1;
+        currentDepth = top.depth + 1;
+      } else {
+        stack.pop();
+        resolved = top.out;
+        hasResolved = true;
+      }
+    } else if (top.index < top.entries.length) {
+      const entry = top.entries[top.index];
+      top.index += 1;
+      current = entry ? entry[1] : undefined;
+      currentDepth = top.depth + 1;
+    } else {
+      stack.pop();
+      resolved = Object.fromEntries(top.out);
+      hasResolved = true;
+    }
+  }
 }
 
 /** Redact audit-sensitive fields plus bodies in message-shaped replay JSON. */

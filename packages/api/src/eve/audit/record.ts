@@ -9,7 +9,6 @@ import type {
   EveAuditEventRecord,
   EveAuditStore,
 } from "./types";
-import { toJson } from "@asym/database/types";
 
 function buildDecisionSummary(input: EveAuditEventInput): string {
   const clauses = [
@@ -69,8 +68,8 @@ export function buildEveAuditEvent(
     modelRole: input.modelRole
       ? summarizeEveAuditValue(input.modelRole)
       : "not_used",
-    evidenceSummary: summarizeEveAuditValue(toJson(input.evidence)),
-    changeSummary: summarizeEveAuditValue(toJson(input.change)),
+    evidenceSummary: summarizeEveAuditValue(input.evidence),
+    changeSummary: summarizeEveAuditValue(input.change),
     decisionSummary: buildDecisionSummary(input),
     debugMetadata,
     redactionVersion: getEveAuditRedactionVersion(),

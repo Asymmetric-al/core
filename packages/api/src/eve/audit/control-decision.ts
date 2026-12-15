@@ -25,7 +25,7 @@ export interface EveControlDecisionInput {
   action: string;
   target?: string;
   result: EveAuditResult;
-  evidence: unknown;
+  evidence: EveAuditJsonValue;
   decision: EveAuditDecisionSummaryInput;
   debug: EveControlDecisionDebug;
 }

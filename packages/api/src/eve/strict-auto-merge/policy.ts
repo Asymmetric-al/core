@@ -1,5 +1,6 @@
-import { isString } from "../value-guards";
+import { isNumber, isString } from "../value-guards";
 import { EVE_STRICT_AUTO_MERGE_BLOCK_REASONS } from "./types";
+
 import type {
   EveGithubObservedCheck,
   EveGithubObservedReview,
@@ -149,7 +150,7 @@ export function evaluateEveStrictAutoMerge(
   if (
     !evidence.issueBranchVerified ||
     !evidence.issueLinkVerified ||
-    evidence.issueNumber === undefined ||
+    !isNumber(evidence.issueNumber) ||
     evidence.issueNumber === 0 ||
     Number.isNaN(evidence.issueNumber)
   ) {

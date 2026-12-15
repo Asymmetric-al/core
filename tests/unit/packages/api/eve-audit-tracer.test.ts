@@ -9,7 +9,12 @@ import {
   buildEveAuditEvent,
   traceEveAuditEvent,
 } from "../../../../packages/api/src/eve/audit/record";
-import { redactEveAuditValue } from "../../../../packages/api/src/eve/audit/redaction";
+import {
+  parseBoundedReplayJson,
+  redactEveAuditObject,
+  redactEveAuditValue,
+  redactEveReplayValue,
+} from "../../../../packages/api/src/eve/audit/redaction";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 
@@ -248,5 +253,70 @@ describe("Eve audit tracer", () => {
       evidenceSummary: '{"releaseEnabled":false}',
       changeSummary: '{"stateChanged":false}',
     });
+  });
+
+  it("preserves undefined-valued keys and top-level undefined in persisted audit summaries", async () => {
+    const append = vi.fn().mockResolvedValue(undefined);
+
+    const record = await traceEveAuditEvent({
+      store: { append },
+      event: {
+        identity: createAdminEveAuditIdentity(ADMIN_AUTH),
+        policy: { id: "sandbox", status: "enabled" },
+        action: "sandbox.inspect",
+        result: "succeeded",
+        evidence: { commandFingerprint: undefined, fileCount: 2 },
+        change: undefined,
+        decision: {
+          rationale: "Preserves exact audit summary serialization.",
+        },
+      },
+    });
+
+    expect(record.evidenceSummary).toBe(
+      '{"commandFingerprint":"undefined","fileCount":2}',
+    );
+    expect(record.changeSummary).toBe("undefined");
+  });
+
+  it("preserves own __proto__ keys as redacted own properties without mutating prototypes", () => {
+    const payload = parseBoundedReplayJson(
+      '{"__proto__":{"token":"secret-value"},"safe":"ok"}',
+    );
+
+    const redactedValue = redactEveAuditValue(payload);
+
+    if (
+      typeof redactedValue !== "object" ||
+      redactedValue === null ||
+      Array.isArray(redactedValue)
+    ) {
+      throw new Error("Expected redacted object value");
+    }
+
+    expect(Object.hasOwn(redactedValue, "__proto__")).toBe(true);
+    expect(Object.getPrototypeOf(redactedValue)).toBe(Object.prototype);
+    expect(
+      Object.getOwnPropertyDescriptor(redactedValue, "__proto__")?.value,
+    ).toEqual({ token: "[redacted]" });
+
+    const objectInput = JSON.parse(
+      '{"__proto__":{"token":"secret-value"},"safe":"ok"}',
+    );
+
+    const redactedObject = redactEveAuditObject(objectInput);
+
+    expect(Object.hasOwn(redactedObject, "__proto__")).toBe(true);
+    expect(Object.getPrototypeOf(redactedObject)).toBe(Object.prototype);
+    expect(
+      Object.getOwnPropertyDescriptor(redactedObject, "__proto__")?.value,
+    ).toEqual({ token: "[redacted]" });
+  });
+
+  it("handles deeply nested replay JSON without overflowing the stack", () => {
+    const deeplyNested = `${"[".repeat(2000)}0${"]".repeat(2000)}`;
+    const redacted = redactEveReplayValue(parseBoundedReplayJson(deeplyNested));
+
+    expect(JSON.stringify(redacted)).toContain("[depth-limited]");
   });
 });

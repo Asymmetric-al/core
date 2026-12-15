@@ -2016,7 +2016,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/route.ts",
     "scope": "production",
-    "line": 185,
+    "line": 180,
     "column": 35,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -2169,7 +2169,7 @@
   {
     "file": "packages/api/src/eve/retention/control.ts",
     "scope": "production",
-    "line": 193,
+    "line": 194,
     "column": 18,
     "kind": "call",
     "name": "commandClient",
@@ -2178,7 +2178,7 @@
   {
     "file": "packages/api/src/eve/retention/control.ts",
     "scope": "production",
-    "line": 355,
+    "line": 356,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -2187,7 +2187,7 @@
   {
     "file": "packages/api/src/eve/retention/control.ts",
     "scope": "production",
-    "line": 379,
+    "line": 380,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -4066,7 +4066,7 @@
   {
     "file": "packages/eve-runtime/agent/tools/workflow_guard.ts",
     "scope": "production",
-    "line": 64,
+    "line": 65,
     "column": 24,
     "kind": "call",
     "name": "resolveEveRuntimeDbAccess",
@@ -4075,7 +4075,7 @@
   {
     "file": "packages/eve-runtime/agent/tools/workflow_guard.ts",
     "scope": "production",
-    "line": 164,
+    "line": 165,
     "column": 24,
     "kind": "call",
     "name": "resolveEveRuntimeDbAccess",

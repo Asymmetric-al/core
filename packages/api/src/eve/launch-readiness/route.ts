@@ -23,6 +23,7 @@ import {
   loadActiveEveModelPolicyBinding,
   loadEveLaunchAdminView,
 } from "./store";
+import { EVE_LAUNCH_CANARY_IDS } from "./types";
 import { readJsonBodyOrNull, toErrorResponse } from "../../shared/http-errors";
 import {
   createRequestSessionClient,
@@ -37,16 +38,10 @@ import { loadEveGovernanceSnapshot } from "../governance";
 
 const safeReason = eveLaunchSafeTextSchema;
 
-const canaryResultsSchema = z
-  .object({
-    audit_recorded: z.boolean(),
-    budget_enforced: z.boolean(),
-    non_destructive_canary: z.boolean(),
-    notification_safe: z.boolean(),
-    state_visible: z.boolean(),
-    trigger_gate_current: z.boolean(),
-  })
-  .strict();
+const canaryResultsSchema = z.record(
+  z.enum(EVE_LAUNCH_CANARY_IDS),
+  z.boolean(),
+);
 
 const mutationSchema = z.discriminatedUnion("kind", [
   z

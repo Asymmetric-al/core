@@ -74,8 +74,8 @@ export interface EveAuditEventInput {
   toolName?: string;
   subagentName?: string;
   modelRole?: string;
-  evidence: unknown;
-  change: unknown;
+  evidence: EveAuditJsonValue;
+  change: EveAuditJsonValue;
   decision: EveAuditDecisionSummaryInput;
   debug?: EveAuditDebugMetadata;
 }

@@ -39,6 +39,7 @@ export type {
   EveAuditEventInput,
   EveAuditEventRecord,
   EveAuditIdentityMode,
+  EveAuditJsonValue,
   EveAuditPolicySnapshot,
   EveAuditResult,
   EveAuditStore,
