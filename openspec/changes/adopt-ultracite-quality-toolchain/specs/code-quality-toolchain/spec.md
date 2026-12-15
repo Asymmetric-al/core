@@ -216,3 +216,30 @@ not stage. It SHALL apply no format and no lint fix.
 
 - **WHEN** a staged file has a lint finding
 - **THEN** the commit fails, the hook names the fix command, and nothing is rewritten
+
+### Requirement: Developer Feedback Reports Its Scope
+
+The contributor guide and the canonical Ultracite skill SHALL direct authors to
+the repository commands. They SHALL distinguish fast, untyped feedback from
+the typed repository lint gate and its Query, shadcn and residual ESLint
+checks. The agent edit hook SHALL use installed tools, apply formatting only,
+report lint findings and leave an edit available when a tool fails.
+
+#### Scenario: An agent edits an eligible source file
+
+- **WHEN** the harness invokes the registered edit hook for an eligible file
+- **THEN** it runs the formatter once and reports any rewrite
+- **AND** untyped lint feedback leaves the lint repair to the author
+- **AND** an unavailable tool is reported without blocking the edit
+
+#### Scenario: An editor reports no findings
+
+- **WHEN** an author needs to verify the complete repository policy
+- **THEN** the contributor guidance directs them to the root `bun run lint` command
+- **AND** the root command runs typed Oxlint and all three ESLint bridges
+
+#### Scenario: A contributor saves a file
+
+- **WHEN** a contributor saves a file with the checked-in editor settings
+- **THEN** the editor leaves formatting and lint fixes to explicit commands
+- **AND** the workspace offers Oxc for formatting and the root classic TypeScript SDK for the language service
