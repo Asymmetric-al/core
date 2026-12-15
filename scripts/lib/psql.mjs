@@ -155,6 +155,8 @@ export function psqlConnection(databaseUrl, baseEnv = process.env) {
 /** Reviews M3 and N6: the oldest psql whose libpq honours PGREQUIREAUTH. */
 export const MIN_PSQL_MAJOR = 16;
 
+const PSQL_VERSION_TIMEOUT_MS = 10_000;
+
 /**
  * Throws unless `psqlBin --version` reports 16 or later (reviews M3 and N6).
  * PGREQUIREAUTH, which every hosted libpq connection takes
@@ -170,12 +172,20 @@ export function requirePsqlHonoursRequireAuth({
   run = spawnSync,
   env = keptAmbientLibpqEnv(process.env, []),
   cwd,
+  timeoutMs = 0,
 } = {}) {
+  const timeout =
+    timeoutMs > 0 && timeoutMs < PSQL_VERSION_TIMEOUT_MS
+      ? timeoutMs
+      : PSQL_VERSION_TIMEOUT_MS;
+
   const result = run(psqlBin, ["--version"], {
     cwd,
     encoding: "utf-8",
     shell: false,
     env,
+    timeout,
+    killSignal: "SIGTERM",
   });
 
   if (result.error) {
@@ -297,6 +307,7 @@ export function runPsqlQuery({
       psqlBin,
       cwd,
       env: keptAmbientLibpqEnv(env, []),
+      timeoutMs,
     });
   }
 

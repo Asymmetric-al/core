@@ -182,7 +182,12 @@ function isCursorValue(
 ): value is ContributionCursor["value"] {
   switch (field) {
     case "amount": {
-      return typeof value === "number" && Number.isFinite(value);
+      return (
+        typeof value === "number" &&
+        Number.isSafeInteger(value) &&
+        value >= 0 &&
+        !Object.is(value, -0)
+      );
     }
 
     case "giftDate": {

@@ -416,6 +416,26 @@ function mapCrmLinks(rows: unknown): CrmPostLinkInput[] {
 
 const HISTORY_LIMIT = 50;
 
+function compareHistoryEventsNewestFirst(
+  left: { id: string; createdAt: string },
+  right: { id: string; createdAt: string },
+): number {
+  const leftTime = Date.parse(left.createdAt);
+  const rightTime = Date.parse(right.createdAt);
+  const leftValid = Number.isFinite(leftTime);
+  const rightValid = Number.isFinite(rightTime);
+
+  if (leftValid !== rightValid) {
+    return leftValid ? -1 : 1;
+  }
+
+  if (leftValid && rightValid && leftTime !== rightTime) {
+    return rightTime - leftTime;
+  }
+
+  return left.id.localeCompare(right.id);
+}
+
 const COMMAND_HISTORY_ACTIONS: Readonly<Record<string, string>> = {
   staged_gift_posted: "approve_staged_gift",
   staged_gift_donor_relinked: "donor_relink",
@@ -811,7 +831,7 @@ async function loadContributionOperationDetail(
       : [];
 
   const auditEvents = [...commandEvents, ...operationEvents]
-    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+    .sort(compareHistoryEventsNewestFirst)
     .slice(0, HISTORY_LIMIT);
 
   return buildContributionDetail({
@@ -847,6 +867,7 @@ async function loadContributionOperationDetail(
       : null,
     stagedGift,
     auditEvents,
+    revisionAuditEvents: operationEvents,
     corrections: ((correctionResult.data ?? []) as JsonRecord[]).map(
       (correction) => ({
         id: asString(correction.id) ?? "",

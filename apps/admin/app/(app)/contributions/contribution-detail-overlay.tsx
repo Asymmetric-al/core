@@ -254,9 +254,7 @@ function useContributionDetailOverlayActions({
       isStaleContributionErrorMessage(error.message) &&
       donationId
     ) {
-      void queryClient.invalidateQueries({
-        queryKey: contributionDetailQueryKey(donationId),
-      });
+      void invalidateContributionOperationQueries(queryClient);
     }
   };
 
