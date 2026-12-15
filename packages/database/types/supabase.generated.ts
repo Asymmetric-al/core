@@ -19707,6 +19707,44 @@ export type Database = {
           is_anonymous_to_recipient: boolean;
         }[];
       };
+      staff_filtered_contributions: {
+        Args: {
+          p_fund_ids?: string[] | null;
+          p_missionary_ids?: string[] | null;
+          p_receipt_statuses?: string[] | null;
+        };
+        Returns: {
+          amount: number;
+          campaign_id: string | null;
+          completed_at: string | null;
+          created_at: string;
+          currency: string;
+          donation_type: string | null;
+          donor_id: string | null;
+          error_code: string | null;
+          error_message: string | null;
+          failed_at: string | null;
+          fund_id: string | null;
+          gift_date: string;
+          id: string;
+          intake_format: string;
+          is_recurring: boolean | null;
+          missionary_id: string | null;
+          notes: string | null;
+          payment_method: string | null;
+          pledge_id: string | null;
+          processed_at: string | null;
+          recurring_interval: string | null;
+          refund_amount: number;
+          refunded_at: string | null;
+          source: string | null;
+          status: string | null;
+          stripe_charge_id: string | null;
+          stripe_payment_intent_id: string | null;
+          tenant_id: string | null;
+          updated_at: string;
+        }[];
+      };
       staff_giving_report: {
         Args: {
           p_after_key?: string;
