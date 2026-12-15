@@ -3282,10 +3282,14 @@ the months backfill has ended with coverage complete after the release. That
 operator step does not exist yet: the `--months` mode of this script, with
 `--after-bucket` to resume, is the next change of AL-2681 (the monthly giving
 backfill), and no reader of the month table ships before it. A ledger write
-after the release fills only the bucket it touches (one currency, one month,
-one of the 16 shards) from the whole ledger at that write; the other shards of
-that month stay missing until a write touches them or the months backfill
-runs, so the backfill can start at any time after the release. After
+after the release touches only its own bucket (one currency, one month, one of
+the 16 shards). A bucket that is missing or not ready is filled from the whole
+ledger at that write. A bucket that is ready moves by the amounts of the write
+from then on; the upkeep computes it again from the ledger only for a change
+it marks inexact. A write therefore does not repair a wrong figure in a ready
+bucket: the owner-only rebuild does. The other shards of that month stay
+missing until a write touches them or the months backfill runs, so the
+backfill can start at any time after the release. After
 any Down and a second apply of `20270211010000` or `20270187010000`, the month
 table starts empty again and the months backfill runs again; it never overlaps
 a Down or an apply. Roll `20270211010000` back before `20270187010000`, and
@@ -3296,10 +3300,10 @@ type private.donor_giving_change because other objects depend on it") and
 changes nothing, and the month Up applied first stops with `42704` (the type
 does not exist). Applying `20270187010000` again creates that row type with
 `USAGE` for `PUBLIC` until `20270196010000`, which takes it away, is applied
-again too. The month Up waits at most 2 seconds for ledger writes that are
-already open (it locks the four ledger tables before it replaces the
-maintainer) and, on a busy database, stops with `55P03` and changes nothing;
-it is run again.
+again too. The month Up waits for ledger writes that are already open, at most
+2 seconds at each lock it takes (the four ledger tables, then
+`private.donor_giving`, before it replaces the maintainer) and, on a busy
+database, stops with `55P03` and changes nothing; it is run again.
 
 ### The database's certificate
 
