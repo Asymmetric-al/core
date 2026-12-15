@@ -195,15 +195,37 @@ describe("run-with-ci-env sets E2E_AUTH_TENANT_ID beside E2E_AUTH_BYPASS (AL-267
 
     expect(result.status, result.stderr).toBe(0);
 
-    return JSON.parse(result.stdout) as [string, string];
+    return JSON.parse(result.stdout) as [string | null, string | null];
   }
 
-  it("defaults the launched command to the seed's organization", () => {
-    expect(launchedTenant({})).toEqual([
-      "true",
-      "00000000-0000-0000-0000-000000000001",
-    ]);
+  it.each<Record<string, string>>([
+    { VERCEL_ENV: "production" },
+    { VERCEL_TARGET_ENV: "production" },
+    { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "core-development" },
+    { VERCEL_TARGET_ENV: " Staging " },
+  ])("omits both bypass defaults for protected deployments %o", (env) => {
+    expect(launchedTenant(env)).toEqual([null, null]);
   });
+
+  it("passes an explicit bypass through to the production guard", () => {
+    expect(
+      launchedTenant({ VERCEL_ENV: "production", E2E_AUTH_BYPASS: "true" }),
+    ).toEqual(["true", null]);
+  });
+
+  it.each<Record<string, string>>([
+    {},
+    { CI: "true", NODE_ENV: "production" },
+    { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "preview" },
+  ])(
+    "defaults the launched command to the seed's organization for %o",
+    (env) => {
+      expect(launchedTenant(env)).toEqual([
+        "true",
+        "00000000-0000-0000-0000-000000000001",
+      ]);
+    },
+  );
 
   it("keeps an E2E_AUTH_TENANT_ID the caller set", () => {
     expect(
