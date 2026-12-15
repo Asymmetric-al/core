@@ -52,7 +52,7 @@
 --          SELECT pg_catalog.count(*) FROM pg_catalog.pg_trigger AS t
 --           WHERE t.tgname LIKE 'import\_person\_touch\_%'
 --             AND NOT t.tgisinternal
---        ) = 61
+--        ) = 59
 --    AND (
 --          SELECT pg_catalog.strpos(p.prosrc, 'import_archived_at') FROM pg_catalog.pg_proc AS p
 --           WHERE p.oid = 'public.unreviewed_worker_security_levels()'::regprocedure
@@ -93,8 +93,6 @@
 -- DROP TRIGGER IF EXISTS import_person_touch_missionary_id ON public.donations;
 -- DROP TRIGGER IF EXISTS import_person_touch_missionary_id ON public.donation_saga_outbox;
 -- DROP TRIGGER IF EXISTS import_person_touch_missionary_id ON public.posted_gift_lines;
--- DROP TRIGGER IF EXISTS import_person_touch_donor_id ON public.account_claim_requests;
--- DROP TRIGGER IF EXISTS import_person_touch_donor_id ON public.legacy_account_invitations;
 -- DROP TRIGGER IF EXISTS import_person_touch_donor_id ON public.donations;
 -- DROP TRIGGER IF EXISTS import_person_touch_donor_id ON public.follows;
 -- DROP TRIGGER IF EXISTS import_person_touch_donor_id ON public.donor_feed_preferences;
@@ -995,16 +993,6 @@ CREATE OR REPLACE TRIGGER import_person_touch_missionary_id
   AFTER INSERT OR DELETE OR UPDATE OF missionary_id ON public.donation_saga_outbox
   FOR EACH ROW
   EXECUTE FUNCTION private.import_person_touch('worker', 'missionary_id', 'latch');
-
-CREATE OR REPLACE TRIGGER import_person_touch_donor_id
-  AFTER INSERT OR DELETE OR UPDATE OF donor_id ON public.account_claim_requests
-  FOR EACH ROW
-  EXECUTE FUNCTION private.import_person_touch('donor', 'donor_id', 'refuse');
-
-CREATE OR REPLACE TRIGGER import_person_touch_donor_id
-  AFTER INSERT OR DELETE OR UPDATE OF donor_id ON public.legacy_account_invitations
-  FOR EACH ROW
-  EXECUTE FUNCTION private.import_person_touch('donor', 'donor_id', 'refuse');
 
 CREATE OR REPLACE TRIGGER import_person_touch_donor_id
   AFTER INSERT OR DELETE OR UPDATE OF donor_id ON public.donations
