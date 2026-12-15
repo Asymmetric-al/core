@@ -639,7 +639,7 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const before = await countRuns();
 
-        const pages = await Promise.all(
+        const settled = await Promise.allSettled(
           [db, second].map(async (client) => {
             await client.query("BEGIN");
 
@@ -650,6 +650,7 @@ describe.skipIf(!ADMIN_URL)(
 
               expect(page.ok).toBe(true);
               await client.query("COMMIT");
+              runIds.push(page.rows[0]!.page.runId);
 
               return page.rows;
             } catch (error) {
@@ -659,10 +660,19 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
 
+        for (const result of settled) {
+          if (result.status === "rejected") {
+            throw result.reason;
+          }
+        }
+
+        const pages = settled.flatMap((result) =>
+          result.status === "fulfilled" ? [result.value] : [],
+        );
+
         const [first, other] = pages.map((rows) => rows[0]!.page);
         const { runId: firstRun, ...firstPage } = first;
         const { runId: otherRun, ...otherPage } = other;
-        runIds.push(firstRun, otherRun);
 
         expect(firstPage).toEqual(otherPage);
         expect(firstRun).not.toBe(otherRun);

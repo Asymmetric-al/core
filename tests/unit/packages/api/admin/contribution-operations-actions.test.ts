@@ -87,79 +87,44 @@ describe("contribution operations action executor", () => {
     });
   });
 
-  it("passes contribution identity to staged gift approval adapters", async () => {
-    const approveStagedGift = vi.fn().mockResolvedValue(undefined);
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi
-      .fn()
-      .mockResolvedValue(makeCanonicalContribution());
-
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.apply_corrections"],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "approve_staged_gift",
-      reason: "Reviewed staging failure",
+  it.each([
+    {
+      label: "payload",
+      stagedGiftId: undefined,
       payload: { stagedGiftId: " staged_1 " },
-      dependencies: {
-        approveStagedGift,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
+    },
+    { label: "top-level", stagedGiftId: " staged_1 ", payload: {} },
+  ])(
+    "refuses approve_staged_gift with the gift named in the $label field before reading or writing anything (D-18, AL-2681: approval runs only on the caller's session in the single gift route, whose test pins the identity it passes to approve_and_post_staged_gift)",
+    async ({ stagedGiftId, payload }) => {
+      const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
 
-    expect(approveStagedGift).toHaveBeenCalledWith({
-      tenantId: "tenant_1",
-      contributionId: "donation_1",
-      stagedGiftId: "staged_1",
-      actorProfileId: "profile_1",
-      note: "Reviewed staging failure",
-    });
-    expect(result.auditEventId).toBe("audit_1");
-  });
+      const loadContributionDetail = vi
+        .fn()
+        .mockResolvedValue(makeCanonicalContribution());
 
-  it("normalizes top-level staged gift IDs before calling staged adapters", async () => {
-    const approveStagedGift = vi.fn().mockResolvedValue(undefined);
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi
-      .fn()
-      .mockResolvedValue(makeCanonicalContribution());
-
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.apply_corrections"],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      stagedGiftId: " staged_1 ",
-      actionType: "approve_staged_gift",
-      reason: "Reviewed staging failure",
-      payload: {},
-      dependencies: {
-        approveStagedGift,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(approveStagedGift).toHaveBeenCalledWith(
-      expect.objectContaining({
-        contributionId: "donation_1",
-        stagedGiftId: "staged_1",
-      }),
-    );
-    expect(appendAuditEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        stagedGiftId: "staged_1",
-      }),
-    );
-  });
+      await expect(
+        executeContributionAction({
+          tenantId: "tenant_1",
+          actorProfileId: "profile_1",
+          actorPermissions: [],
+          actorCapabilities: ["contributions.apply_corrections"],
+          sourceSurface: "donor_crm_record",
+          contributionId: "donation_1",
+          ...(stagedGiftId ? { stagedGiftId } : {}),
+          actionType: "approve_staged_gift",
+          reason: "Reviewed staging failure",
+          payload,
+          dependencies: { appendAuditEvent, loadContributionDetail },
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: "Unsupported contribution action: approve_staged_gift",
+      });
+      expect(loadContributionDetail).not.toHaveBeenCalled();
+      expect(appendAuditEvent).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects a stale expectedRevision before resending a receipt", async () => {
     const sendReceipt = vi.fn();
@@ -192,8 +157,7 @@ describe("contribution operations action executor", () => {
     expect(appendAuditEvent).not.toHaveBeenCalled();
   });
 
-  it("rejects a stale expectedRevision before approving a staged gift", async () => {
-    const approveStagedGift = vi.fn();
+  it("refuses a stale approve_staged_gift in the shared executor before any write (D-18, AL-2681: the stale-revision 409 for approval is now pinned on the single gift route on the caller's session)", async () => {
     const appendAuditEvent = vi.fn();
 
     const loadContributionDetail = vi.fn().mockResolvedValue({
@@ -214,13 +178,12 @@ describe("contribution operations action executor", () => {
         expectedRevision: "rev-stale",
         payload: { stagedGiftId: "staged_1" },
         dependencies: {
-          approveStagedGift,
           appendAuditEvent,
           loadContributionDetail,
         },
       }),
-    ).rejects.toThrow(/changed since you loaded it/i);
-    expect(approveStagedGift).not.toHaveBeenCalled();
+    ).rejects.toMatchObject({ status: 400 });
+    expect(loadContributionDetail).not.toHaveBeenCalled();
     expect(appendAuditEvent).not.toHaveBeenCalled();
   });
 
@@ -384,24 +347,9 @@ describe("contribution operations action executor", () => {
         appendAuditEvent: vi.fn(),
       },
     },
-    {
-      actionType: "approve_staged_gift" as const,
-      actorCapabilities: ["contributions.apply_corrections"],
-      dependencies: {
-        approveStagedGift: vi.fn(),
-        appendAuditEvent: vi.fn(),
-      },
-      reason: "Reviewed staging failure",
-    },
   ])(
-    "rejects $actionType when the staged gift does not belong to the contribution",
-    async ({
-      actionType,
-      actorCapabilities,
-      dependencies,
-      payload,
-      reason,
-    }) => {
+    "rejects $actionType when the staged gift does not belong to the contribution (D-18, AL-2681: the approve_staged_gift row moved to the single gift route's foreign staged gift 404 on the caller's session)",
+    async ({ actionType, actorCapabilities, dependencies }) => {
       const loadContributionDetail = vi
         .fn()
         .mockResolvedValue(makeCanonicalContribution("staged_expected"));
@@ -420,8 +368,7 @@ describe("contribution operations action executor", () => {
           sourceSurface: "donor_crm_record",
           contributionId: "donation_1",
           actionType,
-          reason,
-          payload: payload ?? { stagedGiftId: "staged_other" },
+          payload: { stagedGiftId: "staged_other" },
           dependencies: actionDependencies,
         }),
       ).rejects.toThrow(/staged gift not found for contribution/i);
@@ -432,7 +379,7 @@ describe("contribution operations action executor", () => {
       });
       expect(actionDependencies.appendAuditEvent).not.toHaveBeenCalled();
 
-      for (const adapterKey of ["sendReceipt", "approveStagedGift"] as const) {
+      for (const adapterKey of ["sendReceipt"] as const) {
         const adapter = (
           actionDependencies as Record<typeof adapterKey, unknown>
         )[adapterKey];

@@ -2081,7 +2081,7 @@ describe.skipIf(!ADMIN_URL)(
                  LEFT JOIN public.posted_gift_lines l ON l.id = e.posted_gift_line_id
                 WHERE e.tenant_id = ANY($1::uuid[])
                UNION ALL
-               SELECT 'successor ' || (to_jsonb(s) - ARRAY['id','previous_id','created_at'])::text
+               SELECT 'successor ' || s.revision::text || ' ' || (to_jsonb(s) - 'created_at')::text
                  FROM public.posted_gift_successors s WHERE s.tenant_id = ANY($1::uuid[])
                ORDER BY 1`,
               [[w.A.tenant, w.B.tenant]],
@@ -2089,11 +2089,16 @@ describe.skipIf(!ADMIN_URL)(
           ).rows.map((r) => r.x as string);
 
           const names = new Map<string, string>();
+          const supplied = new Set([amountKey, anonymityKey]);
 
           return text.map((x) =>
             x.replaceAll(
               /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
               (id) => {
+                if (supplied.has(id)) {
+                  return id;
+                }
+
                 if (!names.has(id)) {
                   names.set(id, `id${names.size}`);
                 }
@@ -2144,9 +2149,32 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           found.on!.filter((x) => x.startsWith("entry ")).length,
         ).toBeGreaterThan(0);
+        const booked = found.on;
+
+        if (booked === undefined) {
+          throw new Error(
+            "the books with the upkeep on were not read, so their successors cannot be compared",
+          );
+        }
+
+        const successors = booked.filter((x) => x.startsWith("successor "));
+
+        expect(successors).toHaveLength(2);
         expect(
-          found.on!.filter((x) => x.startsWith("successor ")),
-        ).toHaveLength(2);
+          successors.map((x) => x.match(/"command_id": "([^"]+)"/)?.[1]),
+          "the command ids the test supplies stay literal, so a successor booked under another command id fails",
+        ).toEqual([amountKey, anonymityKey]);
+
+        const ownName = (x: string | undefined) =>
+          x?.match(/"id": "(id\d+)"/)?.[1];
+
+        const previousName = (x: string | undefined) =>
+          x?.match(/"previous_id": (null|"id\d+")/)?.[1];
+
+        expect(
+          previousName(successors[1]),
+          "the second successor's predecessor link is compared, normalized as the id of the first successor it points to",
+        ).toBe(`"${ownName(successors[0])}"`);
         expect(found.on).toEqual(found.off);
       }));
 

@@ -359,7 +359,6 @@ describe.skipIf(!ready)(
         ids.beeDeclined = (await declinedBy(beeActor)).donationId;
         const processing = await giftIntake(db, fx.A, { actor: beeActor });
         ids.beeProcessing = processing.donationId;
-        amounts.beeProcessing = processing.amount;
         const processingPi = paymentIntent();
         await recordReference(db, processing.donationId, processingPi);
         await work(
@@ -435,6 +434,7 @@ describe.skipIf(!ready)(
         });
 
         await pay(db, carolLine);
+        ids.carolLine = carolLine.donationId;
         amounts.carolLine = carolLine.amount;
 
         ids.feeFund = await feeFund(db, fx.A);
@@ -447,6 +447,7 @@ describe.skipIf(!ready)(
         });
 
         await pay(db, feeCovered);
+        ids.feeCovered = feeCovered.donationId;
         ids.feeGift = (await giftOf(db, feeCovered.donationId))!.id as string;
       });
       await commit(async () => {
@@ -795,36 +796,41 @@ describe.skipIf(!ready)(
 
       await role(db, null);
 
-      const awaitingPost = (
+      const awaitingIds = (
         await db.query(
-          `SELECT d.id, d.amount::bigint AS amount
+          `SELECT d.id
              FROM public.donations AS d
              JOIN public.staged_gifts AS sg
                ON sg.tenant_id = d.tenant_id AND sg.donation_id = d.id
             WHERE d.tenant_id = $1
               AND d.intake_format = 'line_based'
-              AND d.status = 'completed'
-              AND sg.status IN ('received', 'needs_review', 'ready_to_post')
               AND NOT EXISTS (
                 SELECT 1 FROM public.posted_gifts AS p
                  WHERE p.tenant_id = d.tenant_id AND p.donation_id = d.id
               )`,
           [fx.A.tenant],
         )
-      ).rows as { id: string; amount: string }[];
+      ).rows.map((row: { id: string }) => row.id);
 
-      const awaitingIds = awaitingPost.map((row) => row.id);
+      expect(
+        awaitingIds.toSorted(),
+        "the seven paid line-based gifts of organization A are staged and none is posted",
+      ).toEqual(
+        [
+          ids.paid,
+          ids.retried,
+          ids.held,
+          ids.attributed,
+          ids.relinked,
+          ids.carolLine,
+          ids.feeCovered,
+        ].toSorted(),
+      );
 
-      expect(awaitingIds).not.toContain(ids.pending);
-      expect(awaitingIds).not.toContain(ids.abandoned);
-      expect(awaitingIds).not.toContain(ids.beeProcessing);
-
-      expect(summary).toMatchObject({
-        pendingCount: 1 + awaitingPost.length,
-        pendingAmount:
-          amounts.beeProcessing! +
-          awaitingPost.reduce((sum, row) => sum + Number(row.amount), 0),
-      });
+      expect(
+        summary,
+        "pending is the processing gift (10,300) and the seven awaiting posting: 10,000 + 4,000 + five of 10,300",
+      ).toMatchObject({ pendingCount: 8, pendingAmount: 75_800 });
     });
 
     it("F7: finance reviews a fee-covered line-based gift through POST /api/admin/contributions/review (D-18 WP8b 2b: legacy staged-gifts PATCH retired): keeping the fee-cover line as stored is admitted, its fund named in any letter case (issue 2857 item 10); changing it or leaving it out is refused 409 with no allocation, metadata or audit event written (item 12)", async () => {

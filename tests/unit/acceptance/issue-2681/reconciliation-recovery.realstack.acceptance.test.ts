@@ -1296,12 +1296,15 @@ describe.skipIf(!ADMIN_URL)(
     it("a snapshot adoption waits for an uncommitted event write of the same account and then refuses for signed evidence, an event write waits for an open adoption and then applies without a second staged gift, and the other organization's writes never wait", async () => {
       const s1 = new pg.Client({ connectionString: ADMIN_URL });
       const s2 = new pg.Client({ connectionString: ADMIN_URL });
-      await s1.connect();
-      await s2.connect();
+      const connected: pg.Client[] = [];
       let fx: Awaited<ReturnType<typeof seedTwoTenants>> | undefined;
       let adminUser: string | undefined;
 
       try {
+        await s1.connect();
+        connected.push(s1);
+        await s2.connect();
+        connected.push(s2);
         const world = await committedCases();
         fx = world.fx;
         adminUser = world.admin.user;
@@ -1326,6 +1329,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
+        void waitingAdopt.catch(() => undefined);
         const adoptWaited = await blockedBy(db, s2Pid);
         await s1.query("COMMIT");
         const refused = await waitingAdopt;
@@ -1359,6 +1363,7 @@ describe.skipIf(!ADMIN_URL)(
           amount: 10_300,
         });
 
+        void waitingWrite.catch(() => undefined);
         const writeWaited = await blockedBy(db, s1Pid);
 
         await db.query("BEGIN");
@@ -1394,10 +1399,8 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("ROLLBACK");
         }
       } finally {
-        await s1.query("ROLLBACK").catch(() => undefined);
-        await s2.query("ROLLBACK").catch(() => undefined);
         await Promise.all(
-          [s1, s2].map((client) => client.end().catch(() => undefined)),
+          connected.map((client) => client.end().catch(() => undefined)),
         );
 
         if (fx) {

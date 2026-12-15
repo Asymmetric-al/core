@@ -52,7 +52,6 @@ import {
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
-import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
@@ -269,6 +268,36 @@ function makeAdminStub(options: {
   return { client, auditInserts, correctionInserts, requestInserts };
 }
 
+function useSession(
+  tables: AdminSupabaseClient,
+  rpc: ReturnType<typeof vi.fn>,
+) {
+  mocks.createRequestSessionClient.mockResolvedValue({
+    from: tables.from,
+    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) =>
+      fn === "approve_and_post_staged_gift" || fn === "relink_staged_gift_donor"
+        ? rpc(fn, args)
+        : { data: [], error: null },
+    ),
+  });
+}
+
+function postAction(body: Record<string, unknown>) {
+  return POST(
+    new NextRequest(
+      "http://localhost/api/admin/contribution-operations/actions",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer caller-jwt",
+        },
+        body: JSON.stringify(body),
+      },
+    ),
+  );
+}
+
 describe("WP8b PR 2b contribution operations posting and relink commands", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -323,108 +352,59 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     );
   });
 
-  it("wires approveStagedGift and relinkDonor only when a caller sessionClient is supplied and maps RPC SQLSTATEs", async () => {
-    const { client: admin } = makeAdminStub({});
-    const withoutSession = createContributionActionDependencies(admin);
-    expect(withoutSession.approveStagedGift).toBeUndefined();
-    expect(withoutSession.relinkDonor).toBeUndefined();
+  it("leaves approval and relink out of the shared action dependencies and maps their SQLSTATEs on the caller's session (D-18, AL-2681: the single gift route calls approve_and_post_staged_gift and the six-argument relink_staged_gift_donor itself, so the dependency factory no longer takes a session)", async () => {
+    const { client: admin } = makeAdminStub({
+      approvalMode: "no_approval_required",
+    });
+
+    const shared = createContributionActionDependencies(admin);
+    expect("approveStagedGift" in shared).toBe(false);
+    expect("relinkDonor" in shared).toBe(false);
 
     const rpc = vi
       .fn()
       .mockResolvedValueOnce({
-        data: { posted_gift_id: "posted-1", duplicate: false },
-        error: null,
-      })
-      .mockResolvedValueOnce({
         data: null,
         error: { code: "23514", message: "staged_gift_held" },
-      })
-      .mockResolvedValueOnce({
-        data: { staged_gift_id: STAGED_GIFT_ID, donor_id: NEW_DONOR_ID },
-        error: null,
       })
       .mockResolvedValueOnce({
         data: null,
         error: { code: "42501", message: "forbidden" },
       });
 
-    const sessionClient = { rpc } as unknown as RequestSessionClient;
+    useSession(admin, rpc);
 
-    const withSession = createContributionActionDependencies(admin, {
-      sessionClient,
-    });
-
-    expect(withSession.approveStagedGift).toBeDefined();
-    expect(withSession.relinkDonor).toBeDefined();
-
-    await withSession.approveStagedGift!({
-      tenantId: TENANT_ID,
+    const held = await postAction({
       contributionId: DONATION_ID,
       stagedGiftId: STAGED_GIFT_ID,
-      actorProfileId: PROFILE_ID,
-      note: "Verified split lines",
+      actionType: "approve_staged_gift",
+      sourceSurface: "contribution_hub",
       expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
       idempotencyKey: IDEMPOTENCY_KEY,
-    });
-    expect(rpc).toHaveBeenNthCalledWith(1, "approve_and_post_staged_gift", {
-      p_tenant_id: TENANT_ID,
-      p_staged_gift_id: STAGED_GIFT_ID,
-      p_expected_updated_at: STAGED_UPDATED_AT,
-      p_idempotency_key: IDEMPOTENCY_KEY,
-      p_reason: "Verified split lines",
+      reason: "Held gift attempt",
+      payload: {},
     });
 
-    await expect(
-      withSession.approveStagedGift!({
-        tenantId: TENANT_ID,
-        contributionId: DONATION_ID,
-        stagedGiftId: STAGED_GIFT_ID,
-        actorProfileId: PROFILE_ID,
-        note: "Held gift attempt",
-        expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
-        idempotencyKey: IDEMPOTENCY_KEY,
-      }),
-    ).rejects.toMatchObject({
-      status: 409,
-      message:
-        "This gift has an open hold that blocks posting. Resolve the hold before approving and posting.",
-    });
+    expect(held.status).toBe(409);
+    expect(((await held.json()) as { error?: string }).error).toBe(
+      "This gift has an open hold that blocks posting. Resolve the hold before approving and posting.",
+    );
 
-    const relinkResult = await withSession.relinkDonor!({
-      tenantId: TENANT_ID,
+    const forbidden = await postAction({
       contributionId: DONATION_ID,
-      donorId: NEW_DONOR_ID,
+      actionType: "donor_relink",
+      sourceSurface: "contribution_hub",
       expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
-      idempotencyKey: "relink-key",
-      reason: "Merged duplicate donor record",
+      reason: "Unauthorized relink attempt",
+      confirmationToken: "confirm-forbidden",
+      payload: { donorId: NEW_DONOR_ID },
     });
 
-    expect(rpc).toHaveBeenNthCalledWith(3, "relink_staged_gift_donor", {
-      p_tenant_id: TENANT_ID,
-      p_staged_gift_id: STAGED_GIFT_ID,
-      p_donor_id: NEW_DONOR_ID,
-      p_expected_updated_at: STAGED_UPDATED_AT,
-      p_reason: "Merged duplicate donor record",
-    });
-    expect(relinkResult).toEqual({
-      before: { donorId: OLD_DONOR_ID },
-      after: { donorId: NEW_DONOR_ID },
-    });
-
-    await expect(
-      withSession.relinkDonor!({
-        tenantId: TENANT_ID,
-        contributionId: DONATION_ID,
-        donorId: NEW_DONOR_ID,
-        expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
-        idempotencyKey: "relink-key-2",
-        reason: "Unauthorized relink attempt",
-      }),
-    ).rejects.toMatchObject({
-      status: 403,
-      message:
-        "You no longer have permission to run this action for this organization. Refresh the page or ask an administrator to check your access.",
-    });
+    expect(forbidden.status).toBe(403);
+    expect(((await forbidden.json()) as { error?: string }).error).toBe(
+      "You no longer have permission to run this action for this organization. Refresh the page or ask an administrator to check your access.",
+    );
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
   });
 
   it("refuses approve_staged_gift and donor_relink with 401 SESSION_REQUIRED when the request carries no Supabase session", async () => {
@@ -469,7 +449,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     }
   });
 
-  it("executes POST approve_staged_gift via caller session RPC and records posted audit status", async () => {
+  it("executes POST approve_staged_gift via caller session RPC and answers with the posted gift as its audit reference (D-18, AL-2681: approve_and_post_staged_gift writes the staged_gift_posted audit row itself, so the route writes no service-role operation audit row)", async () => {
     const { client: admin, auditInserts } = makeAdminStub({});
 
     const rpc = vi.fn().mockResolvedValue({
@@ -477,33 +457,23 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       error: null,
     });
 
-    mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
-    mocks.createRequestSessionClient.mockResolvedValue({ rpc });
+    useSession(admin, rpc);
 
-    const response = await POST(
-      new NextRequest(
-        "http://localhost/api/admin/contribution-operations/actions",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: "Bearer caller-jwt",
-          },
-          body: JSON.stringify({
-            contributionId: DONATION_ID,
-            stagedGiftId: STAGED_GIFT_ID,
-            actionType: "approve_staged_gift",
-            sourceSurface: "contribution_hub",
-            expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
-            idempotencyKey: IDEMPOTENCY_KEY,
-            reason: "Checked allocations",
-            payload: {},
-          }),
-        },
-      ),
-    );
+    const response = await postAction({
+      contributionId: DONATION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "approve_staged_gift",
+      sourceSurface: "contribution_hub",
+      expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
+      idempotencyKey: IDEMPOTENCY_KEY,
+      reason: "Checked allocations",
+      payload: {},
+    });
 
-    const body = await response.json();
+    const body = (await response.json()) as {
+      result?: { auditEventId?: string; idempotentReplay?: boolean };
+    };
+
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("approve_and_post_staged_gift", {
@@ -513,99 +483,36 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       p_idempotency_key: IDEMPOTENCY_KEY,
       p_reason: "Checked allocations",
     });
-    expect(auditInserts[0]?.downstream_effects).toEqual({
-      stagedGiftStatus: "posted",
-    });
+    expect(body.result?.auditEventId).toBe("posted-1");
+    expect(body.result?.idempotentReplay).toBe(false);
+    expect(auditInserts).toHaveLength(0);
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
   });
 
-  it("executes POST donor_relink via caller session RPC when direct apply is permitted", async () => {
+  it("executes POST donor_relink via caller session RPC when direct apply is permitted (D-18, AL-2681: the route calls the six-argument relink_staged_gift_donor with the screen's source surface and answers with the correction the command wrote)", async () => {
     const { client: admin } = makeAdminStub({
       approvalMode: "no_approval_required",
     });
 
     const rpc = vi.fn().mockResolvedValue({
-      data: { staged_gift_id: STAGED_GIFT_ID, donor_id: NEW_DONOR_ID },
+      data: { correction_id: "corr-1", updated_at: STAGED_UPDATED_AT },
       error: null,
     });
 
-    mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
-    mocks.createRequestSessionClient.mockResolvedValue({ rpc });
+    useSession(admin, rpc);
 
-    const response = await POST(
-      new NextRequest(
-        "http://localhost/api/admin/contribution-operations/actions",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: "Bearer caller-jwt",
-          },
-          body: JSON.stringify({
-            contributionId: DONATION_ID,
-            actionType: "donor_relink",
-            sourceSurface: "contribution_hub",
-            expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
-            reason: "Merged duplicate donor",
-            confirmationToken: "confirm-relink",
-            payload: { donorId: NEW_DONOR_ID },
-          }),
-        },
-      ),
-    );
-
-    const body = await response.json();
-    expect(response.status, JSON.stringify(body)).toBe(200);
-    expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith("relink_staged_gift_donor", {
-      p_tenant_id: TENANT_ID,
-      p_staged_gift_id: STAGED_GIFT_ID,
-      p_donor_id: NEW_DONOR_ID,
-      p_expected_updated_at: STAGED_UPDATED_AT,
-      p_reason: "Merged duplicate donor",
+    const response = await postAction({
+      contributionId: DONATION_ID,
+      actionType: "donor_relink",
+      sourceSurface: "contribution_hub",
+      expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
+      reason: "Merged duplicate donor",
+      confirmationToken: "confirm-relink",
+      payload: { donorId: NEW_DONOR_ID },
     });
-  });
-
-  it("executes POST donor_relink directly via caller session RPC under default separation_of_duties policy without filing a correction request", async () => {
-    const {
-      client: admin,
-      correctionInserts,
-      requestInserts,
-    } = makeAdminStub({
-      approvalMode: "separation_of_duties",
-    });
-
-    const rpc = vi.fn().mockResolvedValue({
-      data: { staged_gift_id: STAGED_GIFT_ID, donor_id: NEW_DONOR_ID },
-      error: null,
-    });
-
-    mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
-    mocks.createRequestSessionClient.mockResolvedValue({ rpc });
-
-    const response = await POST(
-      new NextRequest(
-        "http://localhost/api/admin/contribution-operations/actions",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: "Bearer caller-jwt",
-          },
-          body: JSON.stringify({
-            contributionId: DONATION_ID,
-            actionType: "donor_relink",
-            sourceSurface: "contribution_hub",
-            expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
-            reason: "Merged duplicate donor",
-            confirmationToken: "confirm-relink-sod",
-            payload: { donorId: NEW_DONOR_ID },
-          }),
-        },
-      ),
-    );
 
     const body = (await response.json()) as {
-      result?: { approvalStatus?: string; correctionRequestId?: string };
+      result?: { correctionId?: string };
     };
 
     expect(response.status, JSON.stringify(body)).toBe(200);
@@ -616,9 +523,59 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       p_donor_id: NEW_DONOR_ID,
       p_expected_updated_at: STAGED_UPDATED_AT,
       p_reason: "Merged duplicate donor",
+      p_source_surface: "contribution_hub",
+    });
+    expect(body.result?.correctionId).toBe("corr-1");
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("executes POST donor_relink directly via caller session RPC under default separation_of_duties policy without filing a correction request (D-18, AL-2681: relink_staged_gift_donor inserts the contribution_corrections row itself, so the route inserts none and returns the command's correction id)", async () => {
+    const {
+      client: admin,
+      correctionInserts,
+      requestInserts,
+    } = makeAdminStub({
+      approvalMode: "separation_of_duties",
+    });
+
+    const rpc = vi.fn().mockResolvedValue({
+      data: { correction_id: "corr-1", updated_at: STAGED_UPDATED_AT },
+      error: null,
+    });
+
+    useSession(admin, rpc);
+
+    const response = await postAction({
+      contributionId: DONATION_ID,
+      actionType: "donor_relink",
+      sourceSurface: "donor_crm_record",
+      expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
+      reason: "Merged duplicate donor",
+      confirmationToken: "confirm-relink-sod",
+      payload: { donorId: NEW_DONOR_ID },
+    });
+
+    const body = (await response.json()) as {
+      result?: {
+        approvalStatus?: string;
+        correctionId?: string;
+        correctionRequestId?: string;
+      };
+    };
+
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
+    expect(rpc).toHaveBeenCalledWith("relink_staged_gift_donor", {
+      p_tenant_id: TENANT_ID,
+      p_staged_gift_id: STAGED_GIFT_ID,
+      p_donor_id: NEW_DONOR_ID,
+      p_expected_updated_at: STAGED_UPDATED_AT,
+      p_reason: "Merged duplicate donor",
+      p_source_surface: "donor_crm_record",
     });
     expect(requestInserts).toHaveLength(0);
-    expect(correctionInserts).toHaveLength(1);
+    expect(correctionInserts).toHaveLength(0);
+    expect(body.result?.correctionId).toBe("corr-1");
     expect(body.result?.correctionRequestId).toBeUndefined();
     expect(body.result?.approvalStatus).not.toBe("pending_approval");
   });

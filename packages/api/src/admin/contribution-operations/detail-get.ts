@@ -17,6 +17,8 @@ import { ApiHttpError, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import type { OperationRouteContext } from "../../shared/with-operation";
 
+const CLOSED_STAGED_GIFT_STATUSES = new Set(["refunded", "voided", "failed"]);
+
 async function contributionIdOf(
   routeContext: OperationRouteContext | undefined,
 ): Promise<string> {
@@ -127,6 +129,7 @@ export const GET = withOperation(
           ),
         canResolveHolds:
           Boolean(detail.stagedGift) &&
+          !CLOSED_STAGED_GIFT_STATUSES.has(detail.stagedGift?.status ?? "") &&
           viewerCapabilities.includes("contributions.apply_corrections"),
         receiptDelivery: null,
         correctedReceiptPending: detail.isLineBasedGift && needsCorrectedFile,

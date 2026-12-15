@@ -3,8 +3,14 @@
 -- platform.set_tenant_status, tenant_guard.reduce_deferred_dispute,
 -- tenant_guard.resolve_gift_hold and tenant_guard.auto_post_staged_gift by the
 -- same exactly-once proof, then drops the staff command and the four helpers.
--- Every closed or reopened gift keeps its status and its audit_logs entries.
--- Run as the migrating postgres role.
+-- Run rollback_20270210010000_al2681_returned_gift_closing_follow_up.sql
+-- first. An unposted line-based gift voided for a lost dispute goes back to
+-- 'needs_review' with the reason 'held', the state the previous release
+-- left it in, with one audit_logs entry (trigger 'rollback', no actor), so a
+-- dispute won afterwards can still be posted: nothing before this migration
+-- wrote 'voided' on such a gift, and the restored bodies never reopen it.
+-- Every other closed or reopened gift keeps its status, and every gift keeps
+-- its audit_logs entries. Run as the migrating postgres role.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
@@ -180,6 +186,59 @@ DROP FUNCTION private.returned_staged_gift_closed(uuid, uuid);
 DROP FUNCTION private.receipt_resend_has_source(uuid, uuid);
 DROP FUNCTION private.lock_staged_gift_payment(uuid, uuid);
 DROP FUNCTION private.settle_returned_staged_gift(uuid, uuid, text, uuid);
+
+WITH reopened AS (
+  UPDATE public.staged_gifts AS sg
+     SET status = 'needs_review',
+         review_reason = 'held',
+         updated_at = pg_catalog.now()
+   WHERE sg.intake_format = 'line_based'
+     AND sg.status = 'voided'
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.posted_gifts AS pg
+        WHERE pg.tenant_id = sg.tenant_id
+          AND (pg.staged_gift_id = sg.id OR pg.donation_id = sg.donation_id)
+     )
+     AND EXISTS (
+       SELECT 1
+         FROM public.gift_disputes AS gd
+        WHERE gd.tenant_id = sg.tenant_id
+          AND gd.donation_id = sg.donation_id
+          AND gd.status = 'lost'
+          AND NOT gd.loss_posted
+     )
+  RETURNING sg.tenant_id, sg.id, sg.donation_id
+)
+INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+SELECT r.tenant_id,
+       NULL,
+       'staged_gift_reopened_after_reversal',
+       'staged_gift',
+       r.id::text,
+       pg_catalog.jsonb_build_object(
+         'donation_id', r.donation_id,
+         'previous_status', 'voided',
+         'status', 'needs_review',
+         'refunded_cents', (
+           SELECT COALESCE(pg_catalog.sum(gf.amount), 0)::bigint
+             FROM private.gift_refunds AS gf
+            WHERE gf.tenant_id = r.tenant_id
+              AND gf.donation_id = r.donation_id
+              AND gf.state = 'confirmed'
+              AND NOT gf.posted
+         ),
+         'disputed_cents', (
+           SELECT COALESCE(pg_catalog.sum(gd.amount_cents), 0)::bigint
+             FROM public.gift_disputes AS gd
+            WHERE gd.tenant_id = r.tenant_id
+              AND gd.donation_id = r.donation_id
+              AND gd.status = 'lost'
+              AND NOT gd.loss_posted
+         ),
+         'trigger', 'rollback'
+       )
+  FROM reopened AS r;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

@@ -9,6 +9,9 @@ export const WORKFLOW_SMOKE_EVENT = "workflows/smoke.requested";
 
 export const MEMBER_INVITATION_EVENT = "membership/invitation.requested";
 
+export const CONTRIBUTION_RECEIPT_RESEND_EVENT =
+  "contributions/receipt-resend.requested";
+
 export const EMAIL_INBOUND_PROCESS_EVENT =
   "email/inbound-email.process.requested";
 
@@ -122,6 +125,26 @@ export const memberInvitationEvent = z
       .strict(),
     dispatchRequestId: z.guid(),
     context: z.object({}).strict().optional(),
+  })
+  .strict();
+
+export const receiptResendEvent = z
+  .object({
+    tenantId: z.guid(),
+    workflowName: z.literal(CONTRIBUTION_RECEIPT_RESEND_EVENT),
+    schemaVersion: z.literal(1),
+    subject: z
+      .object({ type: z.literal("staged_gift"), id: z.guid() })
+      .strict(),
+    dispatchRequestId: z.guid(),
+    context: z
+      .object({
+        donationId: z.guid(),
+        resendOf: z.guid().nullable(),
+        requestedBy: z.string().max(128).nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
