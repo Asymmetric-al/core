@@ -76,7 +76,8 @@ Use this decision flow when placing code:
 1. Is it deployable app routing/UI/runtime behavior for one surface? -> `apps/*`
 2. Is it shared runtime code used by two or more apps? -> `packages/*`
 3. Is it environment schema/config contract code? -> `packages/env`
-4. Is it build/lint/type/tooling configuration? -> `tooling/*`
+4. Is it shared build or type tooling? -> `tooling/*`. The root
+   `oxlint.config.mts` and `oxfmt.config.mts` own lint and format policy.
 
 Quick rules:
 
@@ -137,8 +138,8 @@ Minimal app `package.json`:
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "lint": "node ../../tooling/quality/lint.mts --typed .",
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@asym/ui": "workspace:*"
