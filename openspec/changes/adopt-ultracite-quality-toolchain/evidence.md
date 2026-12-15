@@ -3318,3 +3318,118 @@ and zero respectively, with no increase in any workspace, scope and rule
 combination. The only pending entry removed here is the one for
 `vitest/valid-expect` in `tests`. All measurements in this section ran on
 Ubuntu 24.04.
+
+## E123. Integrated repair history through the Vitest assertions [I, X]
+
+These are snapshots of the records on `develop`. The third column counts the
+entries of `tooling/quality/pending.json` at each merge. The fourth sums
+`counts[].count` from `lint-counts.json`. The last column gives that file's
+`revision`. Counts on adjacent lines can include work from other changes.
+For a regression check, compare the two actual source trees with the same
+typed command and group by workspace, scope and rule.
+
+| Pull request | Merge        | Pending entries | Recorded findings | Measured revision |
+| ------------ | ------------ | --------------: | ----------------: | ----------------- |
+| #3238        | `1a96826290` |             421 |            63,246 | `c329a1ddcc`      |
+| #3239        | `05edd020f4` |             395 |            62,439 | `5ba6a113df`      |
+| #3242        | `fe23666244` |             366 |            61,776 | `f23ab44ca6`      |
+| #3243        | `46219d3ac3` |             364 |            59,946 | `15078a56f9`      |
+| #3240        | `032fe8f4d8` |             363 |            60,345 | `6e760b85b5`      |
+| #3245        | `5eec16a643` |             346 |            60,211 | `33f3d798b4`      |
+| #3248        | `5e2818ccf4` |             336 |            60,048 | `7f4a6b786c`      |
+| #3247        | `a26828ce6c` |             319 |            58,367 | `013514dc86`      |
+| #3253        | `91e2a4d207` |             314 |            57,756 | `ad98d9d374`      |
+| #3254        | `9c56b1ed75` |             292 |            57,428 | `d3c5bdff24`      |
+| #3251        | `eff4ee350f` |             266 |            56,811 | `6fdde580e3`      |
+| #3265        | `690fb2f80f` |             246 |            54,926 | `6847cc8ee2`      |
+| #3261        | `79c39422cf` |             238 |            54,005 | `dd37be6a6f`      |
+| #3249        | `dbca54c6fa` |             231 |            49,411 | `38db0eab09`      |
+
+For each row, `git rev-parse <merge>^{tree}` equalled
+`git rev-parse <merge>^2^{tree}`. The combined Admin and API changes in #3265
+include #3255, #3256, #3258 and #3257. Five contribution pages and the
+automation evaluator were kept at their integrated versions to preserve
+concurrent work. The merge kept the independent CRM changes in #3259 and #3262.
+Both #3265 and #3261 passed all eight required checks, the full browser job
+and the integration gate on the submitted head.
+
+#3240 introduced the generated database contract into the production clients.
+At `79c39422cf` the source inventory recorded 351 production calls, 58 wrappers
+and 21 factories with generated typing, plus 25 structural assertions.
+The latter still need a typed projection or validated boundary and a
+discriminating control for each read. The source check is
+`node scripts/verify/supabase-client-inventory.mts --check`.
+
+The [oracle gap job](https://github.com/Asymmetric-al/core/actions/runs/49489626026/job/152352802397)
+on #3261 accepted the restored distinction between an omitted optional error
+and a malformed result. The three allowed alternatives for a silent successful
+result already existed in the ledger. Its contents did not change. The strict
+trace decoder still rejects a non-string error and extra result fields. The
+merged tree passed the 78 focused tests and all 1,329 API oracle cases on
+Ubuntu 24.04. The module inventory on that tree records 2,585 mocks and
+zero namespace spies. The removal of eleven mocks leaves the remaining
+internal mock repairs and external boundary reviews open.
+
+The [CI gate for #3249](https://github.com/Asymmetric-al/core/actions/runs/49497480623/job/152386383715)
+and the [full browser job](https://github.com/Asymmetric-al/core/actions/runs/49497480630/job/152382455863)
+passed for `a51401a27e`. The integrated Vitest change retained all 15
+overlapping giving tests byte for byte. It removed seven pending entries
+and narrowed `prefer-called-with` to the central tests. The typed comparison
+with `79c39422cf` found no growth in any workspace, scope and rule combination.
+The merge `dbca54c6fa` has tree `9da7e9c7acded083d0f226fd5ee7fdb564c8a143`.
+On that tree the named test run passed 7,650 tests with 1,160 gated skips
+and the isolated local API contract passed all 11 tenant isolation cases.
+After the merge `bunx vitest run tests/unit/scripts/quality-tk1-scopes.test.ts tests/unit/scripts/quality-lint-launcher.test.ts tests/unit/packages/api/donate/provider-operations-refund.test.ts tests/unit/scripts/release/database-target.test.ts`
+passed 155 tests. The public launcher rejects malformed diagnostic text and
+accepts the exact Oxlint skipped-line marker inside a source frame.
+
+## E124. Contributor tooling and editor observations [X]
+
+At `f7a176d674`, the canonical Ultracite skill follows the Core rulebook and
+routes contributors to the repository commands. Its upstream reference is
+[the Ultracite 8.3.2 skill](https://github.com/haydenbleasel/ultracite/tree/c90eb9794b55e03ed3c37b17748bbf5abb203fdf/skills/ultracite).
+The six upstream files matched the locked npm distribution. The raw entrypoint
+SHA-256 was `0a89fadb555389710ee0a756591b93e9c657f8fa8aa12a6506a13a9e936516f3`
+and the raw tree SHA-256 was `81d797c091a0b8b73b8950326fda98fd9b85c9d1d70c623ee43d83d8855fd5bf`.
+The adapted skill retains the MIT notice. The inventory test rejected the
+unregistered skill. After `bun run skills:sync` and
+`node scripts/update-skill-audit-hashes.mjs --skill ultracite` the inventory
+contained 203 canonical skills and 282 skills per runtime. The source branch
+passed `bun run skills:verify` and the 364 documentation tests.
+
+A native Windows frozen install of `690fb2f80f` used Bun 1.4.3 and Node
+24.22.3. The two VS Code 1.140.0 extension tests used separate temporary
+user-data and extension directories, a disposable checkout and the
+`--disable-workspace-trust` flag scoped to those test launches. No personal
+workspace trust or settings were changed. The first run offered TypeScript
+through the older `typescript.tsdk` key. Selecting the workspace version added
+`js/ts.tsdk.path` to the working tree. The installed VS Code and Cursor
+extensions both declare the latter key. VS Code marks the older key deprecated.
+
+The second profile used the exact settings blob `831f2cbb3e` from
+`0a2c048c7a`. Selecting the workspace SDK left the file unchanged. The
+TypeScript server log named `node_modules/typescript/lib/tsserver.js` under
+the checkout and reported version 6.0.3. Oxc 1.64.2 used the local Oxlint
+1.96.0 and Oxfmt 0.81.0 binaries. The probe reported eight diagnostics
+including the Core spacing rule. One save preserved the edited bytes.
+Format Document changed the file, and `bun run format:check` accepted the
+saved result. Both extension test processes reported success. The outer
+window launcher reached its shutdown deadline on each run. The second
+launcher also reported a Windows error while attempting to close its process.
+The test evidence comes from the extension results, saved bytes and server
+logs.
+
+The T3 probes ran in a detached Windows worktree at `eff4ee350f` using the
+same project hook files as `690fb2f80f`. Claude Code 2.1.347, Agent SDK
+0.3.321, read `.claude/settings.json` under the project profile. A Write
+returned one formatter report and three lint diagnostics to the model.
+The clean follow-up Edit returned no diagnostic. Under the T3 Codex profile,
+two actual patch edits produced neither a byte change by the formatter nor
+a model report. The untyped CLI found three violations in the same probe.
+Cursor's T3 profile stopped at its usage limit before an edit. These
+observations leave WF-7 open. A scripted hook invocation alone cannot show
+what a model received.
+
+The integrated documentation and editor changes at `0a2c048c7a` passed
+`node scripts/verify/tests-naming-changes.mjs --run --base a51401a27e`
+on Ubuntu 24.04 with 1,733 passing tests and six skips in 59 files.
