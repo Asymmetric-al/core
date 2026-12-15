@@ -240,7 +240,12 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         setupIntentId: setup.setupIntentId,
       };
 
-      await portal().confirm(group, card);
+      const queued = await portal().confirm(group, card);
+
+      expect(await portal().confirm(group, card)).toMatchObject({
+        op_id: queued.op_id,
+      });
+
       const cancel = { revision: 3, key: randomUUID() };
       await portal().cancel(group, cancel);
       await portal().cancel(group, cancel);

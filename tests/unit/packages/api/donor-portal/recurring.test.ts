@@ -170,8 +170,7 @@ it("retrieves with a params argument before the connected account options", asyn
 });
 
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: vi.fn(),
-  withPlatformOperation: (_handler: unknown, options: unknown) => options,
+  withOperation: (_handler: unknown, options: unknown) => options,
 }));
 
 it("requires a donor session on every recurring portal endpoint before service access", () => {

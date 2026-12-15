@@ -1,0 +1,538 @@
+"use client";
+
+import {
+  quoteGiftProcessingFee,
+  USD_GIFT_BOUNDS_CENTS,
+} from "@asym/api/donate/fee-policy";
+import { DonorCommitment } from "@asym/api/donate/recurring-contract";
+import type { DonorCommitmentRow } from "@asym/api/donate/recurring-contract";
+import { useDonorRecurring, useMonthlyChange } from "@asym/database/hooks";
+import { Badge } from "@asym/ui/components/shadcn/badge";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { Card, CardContent } from "@asym/ui/components/shadcn/card";
+import { Input } from "@asym/ui/components/shadcn/input";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import {
+  CardElement,
+  Elements,
+  useElements,
+  useStripe,
+} from "@stripe/react-stripe-js";
+import { loadStripe } from "@stripe/stripe-js/pure";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { z } from "zod";
+
+const statusText = {
+  active: "Active",
+  pending: "First payment pending",
+  past_due: "Past due",
+  stop_pending: "Stop pending",
+  cancelled: "Cancelled",
+  not_started: "Not started",
+};
+
+const setupSchema = z.object({
+  setupId: z.uuid(),
+  setupIntentId: z.string(),
+  account: z.string(),
+  clientSecret: z.string(),
+  publishableKey: z.string(),
+});
+
+type Setup = z.infer<typeof setupSchema>;
+
+type Gift = DonorCommitmentRow;
+
+type Edit =
+  | { kind: "amount"; lineId: string }
+  | { kind: "cancel" }
+  | { kind: "card" };
+
+function money(gift: Gift, cents: number) {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: gift.currency,
+  }).format(cents / 100);
+}
+
+function renewals(gift: Gift) {
+  if (!gift.next_date) {
+    return "";
+  }
+
+  const next = new Date(gift.next_date);
+  const anchor = new Date(gift.anchor_date).getUTCDate();
+
+  return [0, 1, 2]
+    .map((offset) => {
+      const date = new Date(
+        Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + offset + 1, 0),
+      );
+
+      date.setUTCDate(Math.min(anchor, date.getUTCDate()));
+
+      return date.toLocaleDateString("en-US", {
+        timeZone: "UTC",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+    })
+    .join(", ");
+}
+
+function CardForm({
+  setup,
+  save,
+  close,
+}: {
+  setup: Setup;
+  save: () => Promise<void>;
+  close: () => void;
+}) {
+  const stripe = useStripe();
+  const elements = useElements();
+  const [busy, setBusy] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit() {
+    const card = elements?.getElement(CardElement);
+
+    if (!stripe || !card || busy) {
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+
+    try {
+      if (!verified) {
+        const result = await stripe.confirmCardSetup(setup.clientSecret, {
+          payment_method: { card },
+        });
+
+        if (result.error || result.setupIntent?.status !== "succeeded") {
+          setError(
+            "We couldn’t verify this card. Check the details and try again.",
+          );
+
+          return;
+        }
+
+        setVerified(true);
+      }
+
+      await save();
+    } catch {
+      setError(
+        "We couldn’t confirm this change. Check your gift before trying again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-3">
+      <div className="rounded-md border bg-background p-3">
+        <CardElement options={{ disabled: busy || verified }} />
+      </div>
+      {error ? <p role="alert">{error}</p> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          disabled={busy || !stripe || !elements}
+          onClick={() => submit().catch(() => setError("Try again."))}
+        >
+          {busy ? "Saving…" : "Save card for future gifts"}
+        </Button>
+        <Button variant="outline" disabled={busy} onClick={close}>
+          Back
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function CardSetup({
+  setup,
+  save,
+  close,
+}: {
+  setup: Setup;
+  save: () => Promise<void>;
+  close: () => void;
+}) {
+  const [stripe] = useState(() =>
+    loadStripe(setup.publishableKey, { stripeAccount: setup.account }),
+  );
+
+  return (
+    <Elements stripe={stripe}>
+      <CardForm setup={setup} save={save} close={close} />
+    </Elements>
+  );
+}
+
+function Controls({
+  donorId,
+  gift,
+  wallet,
+  notify,
+}: {
+  donorId: string;
+  gift: Gift;
+  wallet: boolean;
+  notify: (text: string) => void;
+}) {
+  const mutation = useMonthlyChange(donorId, gift.group_id);
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const [amount, setAmount] = useState("");
+  const [setup, setSetup] = useState<Setup | null>(null);
+  const [key, setKey] = useState("");
+  const [error, setError] = useState("");
+
+  function choose(next: Edit | null) {
+    setKey(crypto.randomUUID());
+    setEdit(next);
+    setSetup(null);
+    setAmount("");
+    setError("");
+    notify("");
+  }
+
+  if (gift.ctrl_state !== "managed") {
+    return (
+      <p>
+        Changes are unavailable. Contact the organization about future payments.
+      </p>
+    );
+  }
+
+  if (gift.status === "stop_pending") {
+    return (
+      <p>
+        We’ve requested a stop. Payments may continue until the payment provider
+        confirms.
+      </p>
+    );
+  }
+
+  if (gift.status !== "active" && gift.status !== "past_due") {
+    return null;
+  }
+
+  if (!edit) {
+    return (
+      <div className="flex flex-wrap gap-2">
+        {wallet
+          ? null
+          : gift.lines.map((line) =>
+              line.is_fee_cover ? null : (
+                <Button
+                  key={line.line_id}
+                  variant="outline"
+                  className="h-auto whitespace-normal"
+                  onClick={() =>
+                    choose({ kind: "amount", lineId: line.line_id })
+                  }
+                >
+                  Change amount for {line.label}
+                </Button>
+              ),
+            )}
+        <Button variant="outline" onClick={() => choose({ kind: "card" })}>
+          Change card
+        </Button>
+        {wallet ? null : (
+          <Button variant="outline" onClick={() => choose({ kind: "cancel" })}>
+            Stop monthly gift
+          </Button>
+        )}
+      </div>
+    );
+  }
+
+  const line =
+    edit.kind === "amount"
+      ? gift.lines.find((item) => item.line_id === edit.lineId)
+      : null;
+
+  const cents = /^\d{1,6}(\.\d{1,2})?$/.test(amount)
+    ? Math.round(Number(amount) * 100)
+    : 0;
+
+  const subtotal = gift.lines
+    .filter((item) => !item.is_fee_cover)
+    .reduce(
+      (sum, item) =>
+        sum + (item.line_id === line?.line_id ? cents : item.amount_cents),
+      0,
+    );
+
+  const fee =
+    gift.cover_fees && subtotal > 0
+      ? quoteGiftProcessingFee({
+          giftAmountCents: subtotal,
+          paymentMethod: "card",
+          coverFees: true,
+        }).coverAmountCents
+      : 0;
+
+  const valid =
+    cents > 0 &&
+    subtotal + fee >= USD_GIFT_BOUNDS_CENTS.min &&
+    subtotal + fee <= USD_GIFT_BOUNDS_CENTS.max &&
+    cents !== line?.amount_cents;
+
+  const base = { key, revision: gift.revision };
+
+  const labels = {
+    amount: "Confirm amount",
+    cancel: "Confirm stop",
+    card: "Enter new card",
+  };
+
+  let preview =
+    "The new card will apply to all destinations listed above, starting with the next renewal.";
+
+  if (edit.kind === "cancel") {
+    preview =
+      "Request a stop for all destinations listed above. Payments may continue until the provider confirms.";
+  } else if (line) {
+    const fees = fee ? `, including ${money(gift, fee)} for processing` : "";
+
+    preview = valid
+      ? `From ${gift.next_date}, ${line.label} will receive ${money(gift, cents)}. Your new monthly total is ${money(gift, subtotal + fee)}${fees}. Other destinations stay the same. A change on a gift date applies next month.`
+      : "Enter a different positive amount with up to two decimal places.";
+  }
+
+  const close = () => choose(null);
+
+  async function confirm() {
+    setError("");
+
+    try {
+      if (edit?.kind === "card") {
+        const result = await mutation.mutateAsync({
+          action: "payment-method/setup",
+          body: { revision: gift.revision },
+        });
+
+        setSetup(setupSchema.parse(result));
+
+        return;
+      }
+
+      if (line && valid) {
+        await mutation.mutateAsync({
+          action: "amount",
+          body: { ...base, lineId: line.line_id, cents, fee },
+        });
+      } else if (edit?.kind === "cancel") {
+        await mutation.mutateAsync({ action: "cancel", body: base });
+      } else {
+        return;
+      }
+
+      close();
+      notify(
+        line
+          ? "Amount change requested."
+          : "Stop requested. Allow time for the provider to confirm.",
+      );
+    } catch {
+      setError(
+        "We couldn’t confirm this change. Reload your gift before trying again.",
+      );
+    }
+  }
+
+  async function save() {
+    if (!setup) {
+      return;
+    }
+
+    await mutation.mutateAsync({
+      action: "payment-method/confirm",
+      body: {
+        ...base,
+        setupId: setup.setupId,
+        setupIntentId: setup.setupIntentId,
+      },
+    });
+    close();
+    notify("Card change requested for future gifts.");
+  }
+
+  return (
+    <div className="grid gap-3 border-t pt-4">
+      {line ? (
+        <label className="grid gap-2">
+          New monthly amount for {line.label} ({gift.currency.toUpperCase()})
+          <Input
+            value={amount}
+            inputMode="decimal"
+            disabled={mutation.isPending}
+            onChange={(event) => {
+              setAmount(event.target.value);
+              setKey(crypto.randomUUID());
+            }}
+          />
+        </label>
+      ) : null}
+      <p aria-live="polite">{preview}</p>
+      <p className="text-muted-foreground">
+        No charge today. Missed payments won’t be collected by this change.
+      </p>
+      {error ? <p role="alert">{error}</p> : null}
+      {setup ? (
+        <CardSetup setup={setup} save={save} close={close} />
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant={edit.kind === "cancel" ? "destructive" : "default"}
+            disabled={mutation.isPending || Boolean(line && !valid)}
+            onClick={() => confirm().catch(() => setError("Try again."))}
+          >
+            {mutation.isPending ? "Working…" : labels[edit.kind]}
+          </Button>
+          <Button
+            variant="outline"
+            disabled={mutation.isPending}
+            onClick={close}
+          >
+            Back
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MonthlyGift({
+  gift,
+  donorId,
+  wallet,
+}: {
+  gift: Gift;
+  donorId: string;
+  wallet: boolean;
+}) {
+  const [notice, setNotice] = useState("");
+
+  return (
+    <Card>
+      <CardContent className="grid gap-4 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-lg font-semibold tabular-nums">
+            {money(gift, gift.amount_cents)} a month
+          </h2>
+          <Badge variant="secondary">{statusText[gift.status]}</Badge>
+        </div>
+        <ul className="grid gap-2">
+          {gift.lines.map((line) => (
+            <li key={line.line_id} className="flex justify-between gap-3">
+              <span className="wrap-anywhere">{line.label}</span>
+              <span className="tabular-nums">
+                {money(gift, line.amount_cents)}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {gift.invoice_status === "payment_failed" ? (
+          <p className="text-destructive">
+            A monthly payment failed. That gift remains unpaid.
+          </p>
+        ) : null}
+        <div className="grid gap-1 text-muted-foreground">
+          <p>Started {gift.anchor_date}</p>
+          {gift.next_date ? (
+            <p>
+              Next gifts ({gift.giving_tz}) · {renewals(gift)}
+            </p>
+          ) : null}
+          {gift.pm_last4 ? (
+            <p>
+              {gift.pm_brand || "Card"} ending in {gift.pm_last4}
+              {gift.pm_exp_month && gift.pm_exp_year
+                ? ` · Expires ${gift.pm_exp_month}/${gift.pm_exp_year}`
+                : ""}
+            </p>
+          ) : null}
+        </div>
+        <Controls
+          key={gift.revision}
+          gift={gift}
+          donorId={donorId}
+          wallet={wallet}
+          notify={setNotice}
+        />
+        <p role="status" className="empty:sr-only">
+          {notice}
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function MonthlyGifts({
+  donorId,
+  wallet = false,
+  hasLegacy,
+  children,
+}: {
+  donorId: string;
+  wallet?: boolean;
+  hasLegacy: boolean;
+  children: ReactNode;
+}) {
+  const query = useDonorRecurring(donorId, (rows) =>
+    DonorCommitment.array().parse(rows),
+  );
+
+  if (query.isPending) {
+    return <Skeleton className="h-32" aria-label="Loading monthly gifts" />;
+  }
+
+  if (query.isError) {
+    return (
+      <>
+        <p role="alert">We couldn’t load monthly gifts.</p>
+        <Button
+          variant="outline"
+          onClick={() => query.refetch().catch(() => undefined)}
+        >
+          Try again
+        </Button>
+        {hasLegacy ? children : null}
+      </>
+    );
+  }
+
+  if (!query.data.length) {
+    return children;
+  }
+
+  return (
+    <>
+      {query.data.map((gift) => (
+        <MonthlyGift
+          key={gift.group_id}
+          gift={gift}
+          donorId={donorId}
+          wallet={wallet}
+        />
+      ))}
+      {hasLegacy ? (
+        <>
+          <h2 className="text-lg font-semibold">
+            {wallet ? "Other payment methods" : "Earlier recurring gifts"}
+          </h2>
+          {children}
+        </>
+      ) : null}
+    </>
+  );
+}
