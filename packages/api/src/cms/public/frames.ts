@@ -72,10 +72,10 @@ const imageAttrsSchema = z.object({
 });
 
 const richTextNodeSchema = z.object({
-  attrs: z.json().optional(),
-  type: z.string().optional(),
-  text: z.string().optional(),
-  content: z.array(z.json()).optional(),
+  attrs: z.json().optional().catch(undefined),
+  type: z.string().optional().catch(undefined),
+  text: z.string().optional().catch(undefined),
+  content: z.array(z.json()).optional().catch(undefined),
 });
 
 type RichTextNode = z.infer<typeof richTextNodeSchema>;

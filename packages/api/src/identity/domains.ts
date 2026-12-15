@@ -24,7 +24,7 @@ export class DomainWorkerCommandError extends Error {
   }
 }
 
-const claimVerifiedDomainAnswerSchema = z.discriminatedUnion("claimed", [
+const claimVerifiedDomainAnswerSchema = z.union([
   z.object({
     claimed: z.literal(true),
     tenant_id: z.string(),
@@ -34,6 +34,11 @@ const claimVerifiedDomainAnswerSchema = z.discriminatedUnion("claimed", [
     claimed: z.literal(false),
     code: z.string(),
     tenant_id: z.string(),
+  }),
+  z.object({
+    claimed: z.literal(false),
+    code: z.literal("UNKNOWN_ATTEMPT"),
+    tenant_id: z.never().optional(),
   }),
 ]);
 

@@ -98,8 +98,8 @@ interface DonorConsentFlags {
 }
 
 const donorConsentFlagRowSchema = z.object({
-  do_not_email: z.boolean().nullable().optional(),
-  do_not_contact: z.boolean().nullable().optional(),
+  do_not_email: z.boolean().nullish().catch(undefined),
+  do_not_contact: z.boolean().nullish().catch(undefined),
 });
 
 type DonorConsentFlagRow = z.infer<typeof donorConsentFlagRowSchema>;

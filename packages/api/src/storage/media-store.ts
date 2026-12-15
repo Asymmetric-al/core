@@ -121,10 +121,10 @@ async function withMediaTransformSlot<T>(
 }
 
 function createBoundedMediaStream(
-  upstream: ReadableStream<Uint8Array>,
+  upstream: ReadableStream<unknown>,
   maxBytes: number,
 ): ReadableStream<Uint8Array> {
-  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  let reader: ReadableStreamDefaultReader<unknown> | null = null;
   let totalBytes = 0;
 
   return new ReadableStream<Uint8Array>({
@@ -153,6 +153,10 @@ function createBoundedMediaStream(
           controller.close();
 
           return;
+        }
+
+        if (!(value instanceof Uint8Array)) {
+          throw new ApiHttpError(502, "Failed to read media variant");
         }
 
         totalBytes += value.byteLength;
@@ -280,14 +284,15 @@ const storageErrorSchema = z.object({
 });
 
 const existsErrorStatusSchema = z.object({
-  status: z.number().optional(),
-  statusCode: z.number().optional(),
+  status: z.number().optional().catch(undefined),
+  statusCode: z.number().optional().catch(undefined),
   originalError: z
     .object({
       status: z.number().optional(),
     })
     .nullable()
-    .optional(),
+    .optional()
+    .catch(undefined),
 });
 
 const prepareUploadOutcomeSchema = z.object({
@@ -323,12 +328,13 @@ const abandonedUploadsSchema = z.object({
   abandoned_count: numericCountSchema.catch(0),
 });
 
-const purgeClaimPayloadSchema = z.object({
-  claim_id: z.string(),
+const purgeClaimIdSchema = z.object({ claim_id: uuidStringSchema });
+
+const purgeClaimPayloadSchema = purgeClaimIdSchema.extend({
   tenant_id: z.string().optional(),
   content_hash: z.string().optional(),
   asset_id: z.string().optional(),
-  storage_keys: z.array(z.json()).catch([]),
+  storage_keys: z.array(z.json()),
   deleted_count: numericCountSchema.nullable().optional(),
   declared_failed_count: numericCountSchema.nullable().optional(),
 });
@@ -337,16 +343,12 @@ const purgeClaimBatchSchema = z.object({
   scanned: numericCountSchema.catch(0),
   skipped_live_use: numericCountSchema.catch(0),
   skipped_shared: numericCountSchema.catch(0),
-  claims: z.array(purgeClaimPayloadSchema).catch([]),
+  claims: z.array(z.unknown()),
 });
 
 type StoredVariantJson = z.infer<typeof storedVariantJsonSchema>;
 
 type MediaAssetRow = z.infer<typeof mediaAssetRowSchema>;
-
-function isByteStream(value: unknown): value is ReadableStream<Uint8Array> {
-  return value instanceof ReadableStream;
-}
 
 export interface MediaVariantMetadata {
   key: string;
@@ -1780,7 +1782,7 @@ async function readVariantBytes(
     throw new ApiHttpError(404, "Media variant not found");
   }
 
-  if (!isByteStream(upstream)) {
+  if (!(upstream instanceof ReadableStream)) {
     throw new ApiHttpError(404, "Media variant not found");
   }
 
@@ -1977,6 +1979,97 @@ async function removeAndVerifyAbsence(
   };
 }
 
+async function processPurgeBatch(
+  admin: ReturnType<typeof requireMediaAdminClient>,
+  fencingToken: string,
+  kind: "generation" | "staging",
+  data: Json,
+  counts: Omit<MediaPurgeRunSummary, "runId" | "superseded">,
+) {
+  const batch = purgeClaimBatchSchema.safeParse(data);
+
+  if (!batch.success) {
+    throw new ApiHttpError(500, "Malformed media purge claim batch");
+  }
+
+  if (kind === "generation") {
+    counts.scanned = batch.data.scanned;
+    counts.skippedLiveUse = batch.data.skipped_live_use;
+    counts.skippedShared = batch.data.skipped_shared;
+  }
+
+  let unidentified = false;
+
+  for (const row of batch.data.claims) {
+    const id = purgeClaimIdSchema.safeParse(row);
+
+    if (!id.success) {
+      unidentified = true;
+      continue;
+    }
+
+    const claim = purgeClaimPayloadSchema.safeParse(row);
+
+    const outcome = claim.success
+      ? await removeAndVerifyAbsence(
+          admin,
+          claim.data.storage_keys,
+          kind === "generation"
+            ? {
+                kind,
+                tenantId: claim.data.tenant_id,
+                contentHash: claim.data.content_hash,
+              }
+            : {
+                kind,
+                tenantId: claim.data.tenant_id,
+                assetId: claim.data.asset_id,
+              },
+        )
+      : {
+          ok: false,
+          failureCode: "invalid_storage_key_prefix",
+          failedCalls: 1,
+        };
+
+    counts.failedStorageCalls += outcome.failedCalls;
+    const completed = kind === "generation" ? "purged" : "swept";
+
+    const { error } = await admin.rpc(
+      "complete_media_purge_claim",
+      rpcArgs("complete_media_purge_claim", {
+        p_fencing_token: fencingToken,
+        p_claim_id: id.data.claim_id,
+        p_outcome: outcome.ok ? completed : "failed",
+        p_failure_code: outcome.failureCode,
+      }),
+    );
+
+    if (error) {
+      throw new ApiHttpError(
+        500,
+        error.message ||
+          (kind === "generation"
+            ? "Failed to complete media purge claim"
+            : "Failed to complete media staging claim"),
+      );
+    }
+
+    if (outcome.ok && claim.success) {
+      if (kind === "generation") {
+        counts.purged += claim.data.deleted_count ?? 0;
+        counts.declaredFailedPurged += claim.data.declared_failed_count ?? 0;
+      } else {
+        counts.stagingSwept += 1;
+      }
+    }
+  }
+
+  if (unidentified) {
+    throw new ApiHttpError(500, "Malformed media purge claim id");
+  }
+}
+
 async function executeMediaPurgeAndSweep(options: {
   limit?: number;
   ttlSeconds?: number;
@@ -2062,47 +2155,13 @@ async function executeMediaPurgeAndSweep(options: {
       );
     }
 
-    const parsedGenBatch = purgeClaimBatchSchema.safeParse(genClaimData);
-
-    if (parsedGenBatch.success) {
-      counts.scanned = parsedGenBatch.data.scanned;
-      counts.skippedLiveUse = parsedGenBatch.data.skipped_live_use;
-      counts.skippedShared = parsedGenBatch.data.skipped_shared;
-    }
-
-    const genClaims = parsedGenBatch.success ? parsedGenBatch.data.claims : [];
-
-    for (const claim of genClaims) {
-      const outcome = await removeAndVerifyAbsence(admin, claim.storage_keys, {
-        kind: "generation",
-        tenantId: claim.tenant_id,
-        contentHash: claim.content_hash,
-      });
-
-      counts.failedStorageCalls += outcome.failedCalls;
-
-      const { error: completeError } = await admin.rpc(
-        "complete_media_purge_claim",
-        rpcArgs("complete_media_purge_claim", {
-          p_fencing_token: fencingToken,
-          p_claim_id: claim.claim_id,
-          p_outcome: outcome.ok ? "purged" : "failed",
-          p_failure_code: outcome.failureCode,
-        }),
-      );
-
-      if (completeError) {
-        throw new ApiHttpError(
-          500,
-          completeError.message || "Failed to complete media purge claim",
-        );
-      }
-
-      if (outcome.ok) {
-        counts.purged += claim.deleted_count ?? 0;
-        counts.declaredFailedPurged += claim.declared_failed_count ?? 0;
-      }
-    }
+    await processPurgeBatch(
+      admin,
+      fencingToken,
+      "generation",
+      genClaimData,
+      counts,
+    );
 
     const { data: stagingClaimData, error: stagingClaimError } =
       await admin.rpc(
@@ -2121,43 +2180,13 @@ async function executeMediaPurgeAndSweep(options: {
       );
     }
 
-    const parsedStagingBatch =
-      purgeClaimBatchSchema.safeParse(stagingClaimData);
-
-    const stagingClaims = parsedStagingBatch.success
-      ? parsedStagingBatch.data.claims
-      : [];
-
-    for (const claim of stagingClaims) {
-      const outcome = await removeAndVerifyAbsence(admin, claim.storage_keys, {
-        kind: "staging",
-        tenantId: claim.tenant_id,
-        assetId: claim.asset_id,
-      });
-
-      counts.failedStorageCalls += outcome.failedCalls;
-
-      const { error: completeError } = await admin.rpc(
-        "complete_media_purge_claim",
-        rpcArgs("complete_media_purge_claim", {
-          p_fencing_token: fencingToken,
-          p_claim_id: claim.claim_id,
-          p_outcome: outcome.ok ? "swept" : "failed",
-          p_failure_code: outcome.failureCode,
-        }),
-      );
-
-      if (completeError) {
-        throw new ApiHttpError(
-          500,
-          completeError.message || "Failed to complete media staging claim",
-        );
-      }
-
-      if (outcome.ok) {
-        counts.stagingSwept += 1;
-      }
-    }
+    await processPurgeBatch(
+      admin,
+      fencingToken,
+      "staging",
+      stagingClaimData,
+      counts,
+    );
 
     const { error: finishError } = await admin.rpc(
       "finish_media_purge_run",

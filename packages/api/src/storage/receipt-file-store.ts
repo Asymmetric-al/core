@@ -29,8 +29,21 @@ interface ReceiptUploadOptions {
   metadata?: { receiptProjection: string };
 }
 
-function isByteStream(value: unknown): value is ReadableStream<Uint8Array> {
-  return value instanceof ReadableStream;
+function hasByteController(
+  stream: ReadableStream<unknown>,
+): stream is ReadableStream<Uint8Array> {
+  try {
+    const reader = stream.getReader({ mode: "byob" });
+    reader.releaseLock();
+
+    return true;
+  } catch (error) {
+    if (error instanceof TypeError) {
+      return false;
+    }
+
+    throw error;
+  }
 }
 
 function errorFields(cause: unknown) {
@@ -138,11 +151,27 @@ export async function openReceiptFileStream(
     throw new Error("Failed to read the receipt file.");
   }
 
-  if (!isByteStream(data)) {
+  if (!(data instanceof ReadableStream)) {
     return null;
   }
 
-  return data;
+  const stream: ReadableStream<unknown> = data;
+
+  if (hasByteController(stream)) {
+    return stream;
+  }
+
+  return stream.pipeThrough(
+    new TransformStream<unknown, Uint8Array>({
+      transform(chunk, controller) {
+        if (!(chunk instanceof Uint8Array)) {
+          throw new TypeError("Failed to read the receipt file.");
+        }
+
+        controller.enqueue(chunk);
+      },
+    }),
+  );
 }
 
 export function receiptFileSha256(bytes: Uint8Array): string {

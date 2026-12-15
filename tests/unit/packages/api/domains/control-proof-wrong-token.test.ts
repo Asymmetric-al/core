@@ -382,6 +382,33 @@ describe.each(claimSurfaces)(
       },
     );
 
+    it("answers HOST_UNAVAILABLE when the matching attempt disappeared before the claim", async () => {
+      h.session.mockResolvedValue({
+        auth: {
+          getUser: async () => ({
+            data: { user: { id: OP_USER } },
+            error: null,
+          }),
+        },
+        rpc: makeRpc(),
+      });
+      resolveTxt.mockResolvedValue([OWN_TOKEN]);
+      h.workerClaim.mockResolvedValueOnce({
+        claimed: false,
+        code: "UNKNOWN_ATTEMPT",
+      });
+
+      const response = await check();
+
+      expect(h.workerClaim).toHaveBeenCalledOnce();
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({
+        ok: false,
+        code: "HOST_UNAVAILABLE",
+        missingProof: "control",
+      });
+    });
+
     it("claims the name when DNS holds the attempt's own token beside other values", async () => {
       const rpc = makeRpc();
       h.session.mockResolvedValue({

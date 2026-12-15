@@ -630,7 +630,7 @@ function refusalDigest(refusal: MailRefusal) {
     canonical({
       refusal: true,
       purpose: refusal.purpose,
-      source: { kind: refusal.source.kind, id: refusal.source.id },
+      source: refusal.source,
       recipient: { kind: refusal.recipient.kind, id: refusal.recipient.id },
     }),
   );
