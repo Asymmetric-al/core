@@ -3,6 +3,7 @@ import path from "node:path";
 
 import {
   SUPABASE_POOLER_HOST,
+  databaseUrlProblem,
   libpqQueryEntries,
 } from "../../packages/env/src/database-url.mjs";
 import { assertProjectCaFile } from "../cms/lib/postgres.mjs";
@@ -18,6 +19,7 @@ export const DEFAULTS = Object.freeze({
   lockTimeout: 2000,
   maxRetries: 5,
   checkTimeout: 300_000,
+  clientTimeout: 900,
 });
 
 const BOUNDS = Object.freeze({
@@ -25,6 +27,7 @@ const BOUNDS = Object.freeze({
   lockTimeout: [1, 600_000],
   maxRetries: [1, 20],
   checkTimeout: [1000, 3_600_000],
+  clientTimeout: [30, 7200],
 });
 
 const NUMERIC = Object.freeze({
@@ -32,11 +35,13 @@ const NUMERIC = Object.freeze({
   "--lock-timeout": "lockTimeout",
   "--max-retries": "maxRetries",
   "--check-timeout": "checkTimeout",
+  "--client-timeout": "clientTimeout",
 });
 
 export const USAGE =
   "usage: node scripts/db/backfill-donor-giving.mjs --tenant-id <uuid> [--after-donor <uuid>] | --all-tenants\n" +
-  "         [--batch-size 1..1000] [--lock-timeout <ms>] [--max-retries 1..20] [--check-timeout <ms>] [--verify-only]\n" +
+  "         [--batch-size 1..1000] [--lock-timeout <ms>] [--max-retries 1..20] [--check-timeout <ms>]\n" +
+  "         [--client-timeout 30..7200 seconds, default 900] [--verify-only]\n" +
   "Set BACKFILL_DATABASE_URL (and BACKFILL_SUPABASE_PROJECT_REF for a hosted address); never put an address or a password on the command line.";
 
 export class UsageError extends Error {}
@@ -126,6 +131,12 @@ export function admitDatabase(env = process.env) {
 
   if (!databaseUrl) {
     throw new UsageError("BACKFILL_DATABASE_URL is not set.");
+  }
+
+  if (databaseUrlProblem(databaseUrl, { forPsql: true }) !== null) {
+    throw new UsageError(
+      "BACKFILL_DATABASE_URL is refused: psql would not take it as written (a key in its query, such as options, or its shape); give the plain address and set nothing else in it.",
+    );
   }
 
   if (isLoopbackDatabaseUrl(databaseUrl)) {
@@ -238,11 +249,39 @@ const resumeHint = (tenantId, cursor) =>
 
 const CANCELLED = /\bcanceling statement due to\b/;
 
+const pastDeadline = (error) => error?.cause?.code === "ETIMEDOUT";
+
+export function pauseUnlessStopped(ms, signal) {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+
+      return;
+    }
+
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
+
 const stoppedBeforeCheck = (tenantId) =>
   `stopped: before checking organization ${tenantId}; not verified; check with --tenant-id ${tenantId} --verify-only, or run again.`;
 
 export async function backfill(options, { run, log, sleep, stopRequested }) {
   let tenants;
+
+  const deadline = `--client-timeout (${options.clientTimeout} seconds)`;
+
+  const verifyAgain = (tenantId) =>
+    options.allTenants
+      ? "--all-tenants --verify-only"
+      : `--tenant-id ${tenantId} --verify-only`;
 
   const unreachable = (where) =>
     log(
@@ -255,8 +294,14 @@ export async function backfill(options, { run, log, sleep, stopRequested }) {
         .split(/\r?\n/)
         .map((s) => s.trim())
         .filter((s) => UUID.test(s));
-    } catch {
-      unreachable("listing organizations");
+    } catch (error) {
+      if (pastDeadline(error)) {
+        log(
+          `error: listing organizations ran past ${deadline}; nothing was rebuilt; run again.`,
+        );
+      } else {
+        unreachable("listing organizations");
+      }
 
       return 1;
     }
@@ -300,6 +345,10 @@ export async function backfill(options, { run, log, sleep, stopRequested }) {
             if (stopRequested()) {
               log(
                 `stopped: organization ${tenantId}; ${resumeHint(tenantId, cursor)}.`,
+              );
+            } else if (pastDeadline(error)) {
+              log(
+                `error: organization ${tenantId}: batch after ${cursor ?? "the start"} ran past ${deadline}; its outcome is unknown (it may have committed); ${resumeHint(tenantId, cursor)}.`,
               );
             } else if (CANCELLED.test(String(error?.message ?? ""))) {
               log(
@@ -379,9 +428,13 @@ export async function backfill(options, { run, log, sleep, stopRequested }) {
       out = await run(
         checkStatement({ tenantId, checkTimeout: options.checkTimeout }),
       );
-    } catch {
+    } catch (error) {
       if (stopRequested()) {
         log(stoppedBeforeCheck(tenantId));
+      } else if (pastDeadline(error)) {
+        log(
+          `error: checking organization ${tenantId} ran past ${deadline}; not verified; check with ${verifyAgain(tenantId)}, or run again.`,
+        );
       } else {
         unreachable(`checking organization ${tenantId}`);
       }
@@ -423,6 +476,18 @@ export async function backfill(options, { run, log, sleep, stopRequested }) {
     }
   }
 
+  if (stopRequested()) {
+    const last = tenants.at(-1);
+
+    log(
+      last === undefined
+        ? "stopped: no organization was checked, so coverage is not reported; run again."
+        : `stopped: after checking organization ${last}, so coverage is not reported; check with ${verifyAgain(last)}, or run again.`,
+    );
+
+    return 1;
+  }
+
   log(allComplete ? "coverage: complete" : "coverage: NOT complete");
 
   return allComplete ? 0 : 1;
@@ -432,6 +497,7 @@ export function databaseRunner(
   databaseUrl,
   env = process.env,
   query = runPsqlQuery,
+  timeoutMs = DEFAULTS.clientTimeout * 1000,
 ) {
   return async (sql) =>
     query({
@@ -440,6 +506,7 @@ export function databaseRunner(
       psqlBin: env.PSQL_BIN?.trim() || "psql",
       baseEnv: env,
       noPassword: true,
+      timeoutMs,
     });
 }
 
@@ -472,16 +539,22 @@ export async function main(
   }
 
   let stop = false;
+  const stopped = new AbortController();
 
   const onSignal = () => {
     stop = true;
+    stopped.abort();
   };
 
   const signals = deps.signals ?? process;
   signals.on("SIGINT", onSignal);
   signals.on("SIGTERM", onSignal);
 
-  const run = deps.run ?? databaseRunner(databaseUrl, env);
+  const run =
+    deps.run ??
+    databaseRunner(databaseUrl, env, deps.query, options.clientTimeout * 1000);
+
+  const sleep = deps.sleep ?? pauseUnlessStopped;
 
   try {
     return await backfill(options, {
@@ -492,7 +565,7 @@ export async function main(
         return out;
       },
       log,
-      sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+      sleep: (ms) => sleep(ms, stopped.signal),
       stopRequested: () => stop,
     });
   } finally {

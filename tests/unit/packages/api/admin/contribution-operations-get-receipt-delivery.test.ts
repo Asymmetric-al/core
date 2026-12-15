@@ -1044,6 +1044,20 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     ).toBe(true);
   });
 
+  it.each(["refunded", "voided", "failed"])(
+    "(AL-2681) GET answers canResolveHolds false on a %s gift, even for finance staff, because a closed gift's holds stay as evidence",
+    async (stagedStatus) => {
+      expect(
+        (
+          (await contributionOf({
+            receiptStatus: "pending",
+            stagedStatus,
+          })) as { canResolveHolds?: boolean }
+        ).canResolveHolds,
+      ).toBe(false);
+    },
+  );
+
   it("(AL-2681) GET answers canResolveHolds false for staff without contributions.apply_corrections", async () => {
     getAuthContextMock.mockResolvedValue({
       userId: "user-2",

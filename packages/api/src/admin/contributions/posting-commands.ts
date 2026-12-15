@@ -195,6 +195,16 @@ function resolveHoldRefusal(
       return { status: 400, message: REASON_REQUIRED };
     }
 
+    case "23514": {
+      return error.message === "staged_gift_refunded_or_closed"
+        ? {
+            status: 409,
+            message:
+              "This gift is closed, so its holds stay as evidence and cannot be resolved.",
+          }
+        : null;
+    }
+
     case "40001":
     case "40P01": {
       return {

@@ -1064,6 +1064,7 @@ describe.skipIf(!ADMIN_URL)(
           s2.query("ROLLBACK").catch(() => undefined),
         ]);
         await Promise.allSettled([s1.end(), s2.end()]);
+        await db.query("ROLLBACK");
         await removeTwoTenants(db, fx);
       }
     });

@@ -289,6 +289,7 @@ export async function removeTwoTenants(db: pg.Client, fx: Fixture) {
       "public.donation_saga_outbox",
       "public.donation_intake_lines",
       "public.donation_intake_contacts",
+      "public.contribution_adjustments",
       "public.donations",
       "public.contribution_approval_policies",
       "public.account_links",

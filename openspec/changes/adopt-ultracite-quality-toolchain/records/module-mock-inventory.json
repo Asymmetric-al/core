@@ -1,14 +1,14 @@
 {
   "summary": {
-    "total": 2585,
-    "moduleMocks": 2585,
+    "total": 2596,
+    "moduleMocks": 2596,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1962,
+      "core-internal": 1973,
       "external-boundary": 622,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2548, "packages/api": 37 },
+    "byWorkspace": { "tests": 2559, "packages/api": 37 },
     "byExternalSpecifier": {
       "@supabase/ssr": 86,
       "next/navigation": 85,
@@ -2895,7 +2895,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-effective-view.realstack.acceptance.test.ts",
-      "line": 48,
+      "line": 46,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2905,7 +2905,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-effective-view.realstack.acceptance.test.ts",
-      "line": 50,
+      "line": 48,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2915,7 +2915,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-effective-view.realstack.acceptance.test.ts",
-      "line": 63,
+      "line": 61,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17635,7 +17635,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-cache.test.ts",
-      "line": 25,
+      "line": 33,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17645,7 +17645,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-cache.test.ts",
-      "line": 29,
+      "line": 37,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17655,7 +17655,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-cache.test.ts",
-      "line": 40,
+      "line": 53,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17665,7 +17665,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-cache.test.ts",
-      "line": 44,
+      "line": 57,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17675,7 +17675,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-cache.test.ts",
-      "line": 46,
+      "line": 59,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17685,17 +17685,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-cache.test.ts",
-      "line": 51,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../../packages/api/src/admin/contribution-operations/operations",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/packages/api/admin/contribution-operations-cache.test.ts",
-      "line": 59,
+      "line": 64,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17705,7 +17695,27 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-cache.test.ts",
-      "line": 64,
+      "line": 69,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/shared/request-session-client",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-operations-cache.test.ts",
+      "line": 77,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/admin/contribution-operations/operations",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-operations-cache.test.ts",
+      "line": 86,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17845,7 +17855,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-route-contract.test.ts",
-      "line": 209,
+      "line": 210,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17855,7 +17865,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-route-contract.test.ts",
-      "line": 214,
+      "line": 215,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17865,7 +17875,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-route-contract.test.ts",
-      "line": 222,
+      "line": 223,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17875,7 +17885,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-route-contract.test.ts",
-      "line": 231,
+      "line": 232,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17885,7 +17895,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-route-contract.test.ts",
-      "line": 239,
+      "line": 240,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17895,7 +17905,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-route-contract.test.ts",
-      "line": 241,
+      "line": 242,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17905,7 +17915,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-route-contract.test.ts",
-      "line": 246,
+      "line": 247,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17915,7 +17925,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-route-contract.test.ts",
-      "line": 251,
+      "line": 252,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17925,7 +17935,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-route-contract.test.ts",
-      "line": 263,
+      "line": 264,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17935,7 +17945,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-route-contract.test.ts",
-      "line": 267,
+      "line": 268,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17945,7 +17955,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-route-contract.test.ts",
-      "line": 271,
+      "line": 272,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17955,7 +17965,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-route-contract.test.ts",
-      "line": 275,
+      "line": 276,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17965,12 +17975,92 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-route-contract.test.ts",
-      "line": 289,
+      "line": 290,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../../packages/api/src/donor-portal/service",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
+      "line": 20,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
+      "line": 31,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/database/supabase/admin",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
+      "line": 35,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/lib/audit/logger",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
+      "line": 39,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/lib/monitoring/sentry",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
+      "line": 41,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/shared/request-session-client",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
+      "line": 49,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/identity/require-fresh-proof",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
+      "line": 53,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/shared/cache-tags",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
+      "line": 57,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/admin/contribution-operations/operations",
       "category": "core-internal"
     },
     {
@@ -23411,6 +23501,26 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../../packages/api/src/pdf-templates/docraptor",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
+      "line": 7,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/email",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
+      "line": 12,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/workflows/admin-client",
       "category": "core-internal"
     },
     {

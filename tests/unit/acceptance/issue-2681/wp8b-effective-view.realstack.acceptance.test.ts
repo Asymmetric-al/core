@@ -38,10 +38,8 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
-import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
-
-import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { describePostingCommandRefusal } from "../../../../packages/api/src/admin/contribution-operations/catalog";
+import { ApiHttpError } from "../../../../packages/api/src/shared/http-errors";
 
 const mail = vi.hoisted(() => vi.fn());
 
@@ -1711,102 +1709,67 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    function makeLiveAdminClient(adminDb: pg.Client): AdminSupabaseClient {
+    function sessionCommands(client: pg.Client) {
+      async function run(sql: string, params: unknown[], fallback: string) {
+        try {
+          const res = await client.query(sql, params);
+
+          return res.rows[0]?.r ?? null;
+        } catch (error) {
+          const pgError = error as { code?: string; message?: string };
+
+          const described = describePostingCommandRefusal(
+            { code: pgError.code, message: pgError.message ?? String(error) },
+            fallback,
+          );
+
+          throw new ApiHttpError(described.status, described.message);
+        }
+      }
+
       return {
-        from: (table: string) => {
-          const filters: { col: string; val: unknown }[] = [];
-
-          const chain: Record<string, unknown> = {
-            select: () => chain,
-            eq: (col: string, val: unknown) => {
-              filters.push({ col, val });
-
-              return chain;
-            },
-            maybeSingle: async () => {
-              if (table !== "staged_gifts") {
-                return { data: null, error: null };
-              }
-
-              const tenantId = filters.find((f) => f.col === "tenant_id")?.val;
-
-              const donationId = filters.find(
-                (f) => f.col === "donation_id",
-              )?.val;
-
-              const stagedGiftId = filters.find((f) => f.col === "id")?.val;
-
-              const result = stagedGiftId
-                ? await adminDb.query(
-                    "SELECT id, donor_id, updated_at::text AS updated_at FROM public.staged_gifts WHERE tenant_id = $1 AND donation_id = $2 AND id = $3",
-                    [tenantId, donationId, stagedGiftId],
-                  )
-                : await adminDb.query(
-                    "SELECT id, donor_id, updated_at::text AS updated_at FROM public.staged_gifts WHERE tenant_id = $1 AND donation_id = $2",
-                    [tenantId, donationId],
-                  );
-
-              return { data: result.rows[0] ?? null, error: null };
-            },
-          };
-
-          return chain;
-        },
-      } as unknown as AdminSupabaseClient;
-    }
-
-    function makeSessionRpcClient(client: pg.Client): RequestSessionClient {
-      return {
-        rpc: async (fn: string, args: Record<string, unknown>) => {
-          try {
-            if (fn === "relink_staged_gift_donor") {
-              const res = await client.query(
-                "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5) AS r",
-                [
-                  args.p_tenant_id,
-                  args.p_staged_gift_id,
-                  args.p_donor_id,
-                  args.p_expected_updated_at,
-                  args.p_reason,
-                ],
-              );
-
-              return { data: res.rows[0]?.r ?? null, error: null };
-            }
-
-            if (fn === "approve_and_post_staged_gift") {
-              const res = await client.query(
-                "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
-                [
-                  args.p_tenant_id,
-                  args.p_staged_gift_id,
-                  args.p_expected_updated_at,
-                  args.p_idempotency_key,
-                  args.p_reason,
-                ],
-              );
-
-              return { data: res.rows[0]?.r ?? null, error: null };
-            }
-
-            throw new Error(`Unexpected RPC ${fn}`);
-          } catch (error) {
-            const pgError = error as { code?: string; message?: string };
-
-            return {
-              data: null,
-              error: {
-                code: pgError.code,
-                message: pgError.message ?? String(error),
-              },
-            };
-          }
-        },
-      } as unknown as RequestSessionClient;
+        relink: (input: {
+          tenantId: string;
+          stagedGiftId: string;
+          donorId: string;
+          expectedStagedGiftUpdatedAt: string;
+          reason: string;
+        }) =>
+          run(
+            "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6) AS r",
+            [
+              input.tenantId,
+              input.stagedGiftId,
+              input.donorId,
+              input.expectedStagedGiftUpdatedAt,
+              input.reason,
+              "contribution_hub",
+            ],
+            "Failed to relink staged gift donor.",
+          ),
+        approve: (input: {
+          tenantId: string;
+          stagedGiftId: string;
+          expectedStagedGiftUpdatedAt: string;
+          idempotencyKey: string;
+          note: string;
+        }) =>
+          run(
+            "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+            [
+              input.tenantId,
+              input.stagedGiftId,
+              input.expectedStagedGiftUpdatedAt,
+              input.idempotencyKey,
+              input.note,
+            ],
+            "Failed to approve and post staged gift.",
+          ),
+      };
     }
 
     for (const order of ["s1_first", "s2_first"] as const) {
-      it(`relink vs relink (${order}): stale page revision refuses 409 in plain words and preserves winner`, () =>
+      it(`relink vs relink (${order}): stale page revision refuses 409 in plain words and preserves winner (D-18, AL-2681: the commands run as the route runs them on the caller\'s session, the six-argument relink, and the starting donor is read before the lead relink)`, () =>
         withTwoSessions(async (s1, s2, fx) => {
           const financeA = await staff(db, fx.A, "finance");
           const email1 = uniqueEmail("d1");
@@ -1831,46 +1794,43 @@ describe.skipIf(!ADMIN_URL)(
           const [leader, follower] = order === "s1_first" ? [s1, s2] : [s2, s1];
           const followerPid = await pidOf(follower);
 
-          const leaderDeps = createContributionActionDependencies(
-            makeLiveAdminClient(db),
-            { sessionClient: makeSessionRpcClient(leader) },
-          );
+          const leaderCommands = sessionCommands(leader);
 
-          const followerDeps = createContributionActionDependencies(
-            makeLiveAdminClient(db),
-            { sessionClient: makeSessionRpcClient(follower) },
-          );
+          const followerCommands = sessionCommands(follower);
 
           await prepareCallerTx(leader, financeA);
 
-          const leadOutcome = await leaderDeps.relinkDonor!({
+          expect(
+            (
+              await db.query(
+                "SELECT donor_id FROM public.staged_gifts WHERE id = $1",
+                [gift.stagedGiftId],
+              )
+            ).rows[0]!.donor_id,
+          ).toBe(d1);
+
+          await leaderCommands.relink({
             tenantId: fx.A.tenant,
-            contributionId: gift.donationId,
             stagedGiftId: gift.stagedGiftId,
             donorId: d2,
             expectedStagedGiftUpdatedAt: gift.rev,
-            idempotencyKey: `lead-relink-${order}`,
             reason: "Reviewer B relinks to D2",
-          } as Parameters<NonNullable<typeof leaderDeps.relinkDonor>>[0]);
-
-          expect(leadOutcome.before).toEqual({ donorId: d1 });
+          });
 
           await prepareCallerTx(follower, financeA);
 
-          const followerPromise = followerDeps.relinkDonor!({
-            tenantId: fx.A.tenant,
-            contributionId: gift.donationId,
-            stagedGiftId: gift.stagedGiftId,
-            donorId: d3,
-            expectedStagedGiftUpdatedAt: gift.rev,
-            idempotencyKey: `follow-relink-${order}`,
-            reason: "Reviewer A stale relink to D3",
-          } as Parameters<
-            NonNullable<typeof followerDeps.relinkDonor>
-          >[0]).then(
-            () => ({ ok: true as const }),
-            (error: unknown) => ({ ok: false as const, error }),
-          );
+          const followerPromise = followerCommands
+            .relink({
+              tenantId: fx.A.tenant,
+              stagedGiftId: gift.stagedGiftId,
+              donorId: d3,
+              expectedStagedGiftUpdatedAt: gift.rev,
+              reason: "Reviewer A stale relink to D3",
+            })
+            .then(
+              () => ({ ok: true as const }),
+              (error: unknown) => ({ ok: false as const, error }),
+            );
 
           const waited = await blockedBy(db, followerPid);
           await leader.query("COMMIT");
@@ -1898,20 +1858,18 @@ describe.skipIf(!ADMIN_URL)(
 
           await prepareCallerTx(follower, financeA);
 
-          const sequentialStale = await followerDeps.relinkDonor!({
-            tenantId: fx.A.tenant,
-            contributionId: gift.donationId,
-            stagedGiftId: gift.stagedGiftId,
-            donorId: d3,
-            expectedStagedGiftUpdatedAt: gift.rev,
-            idempotencyKey: `seq-stale-relink-${order}`,
-            reason: "Stale page relinks after commit",
-          } as Parameters<
-            NonNullable<typeof followerDeps.relinkDonor>
-          >[0]).then(
-            () => ({ ok: true as const }),
-            (error: unknown) => ({ ok: false as const, error }),
-          );
+          const sequentialStale = await followerCommands
+            .relink({
+              tenantId: fx.A.tenant,
+              stagedGiftId: gift.stagedGiftId,
+              donorId: d3,
+              expectedStagedGiftUpdatedAt: gift.rev,
+              reason: "Stale page relinks after commit",
+            })
+            .then(
+              () => ({ ok: true as const }),
+              (error: unknown) => ({ ok: false as const, error }),
+            );
 
           await follower.query("ROLLBACK");
 
@@ -1952,44 +1910,34 @@ describe.skipIf(!ADMIN_URL)(
 
           const [leader, follower] = order === "s1_first" ? [s1, s2] : [s2, s1];
 
-          const leaderDeps = createContributionActionDependencies(
-            makeLiveAdminClient(db),
-            { sessionClient: makeSessionRpcClient(leader) },
-          );
+          const leaderCommands = sessionCommands(leader);
 
-          const followerDeps = createContributionActionDependencies(
-            makeLiveAdminClient(db),
-            { sessionClient: makeSessionRpcClient(follower) },
-          );
+          const followerCommands = sessionCommands(follower);
 
           await prepareCallerTx(leader, financeA);
-          await leaderDeps.relinkDonor!({
+          await leaderCommands.relink({
             tenantId: fx.A.tenant,
-            contributionId: gift.donationId,
             stagedGiftId: gift.stagedGiftId,
             donorId: d2,
             expectedStagedGiftUpdatedAt: gift.rev,
-            idempotencyKey: `relink-before-approve-${order}`,
             reason: "Relink donor before approval",
-          } as Parameters<NonNullable<typeof leaderDeps.relinkDonor>>[0]);
+          });
           await leader.query("COMMIT");
 
           await prepareCallerTx(follower, financeA);
 
-          const approveOutcome = await followerDeps.approveStagedGift!({
-            tenantId: fx.A.tenant,
-            contributionId: gift.donationId,
-            stagedGiftId: gift.stagedGiftId,
-            actorProfileId: financeA.user,
-            expectedStagedGiftUpdatedAt: gift.rev,
-            note: "Approve from stale page",
-            idempotencyKey: randomUUID(),
-          } as Parameters<
-            NonNullable<typeof followerDeps.approveStagedGift>
-          >[0]).then(
-            () => ({ ok: true as const }),
-            (error: unknown) => ({ ok: false as const, error }),
-          );
+          const approveOutcome = await followerCommands
+            .approve({
+              tenantId: fx.A.tenant,
+              stagedGiftId: gift.stagedGiftId,
+              expectedStagedGiftUpdatedAt: gift.rev,
+              note: "Approve from stale page",
+              idempotencyKey: randomUUID(),
+            })
+            .then(
+              () => ({ ok: true as const }),
+              (error: unknown) => ({ ok: false as const, error }),
+            );
 
           await follower.query("ROLLBACK");
 
@@ -2025,43 +1973,33 @@ describe.skipIf(!ADMIN_URL)(
           const [leader, follower] = order === "s1_first" ? [s1, s2] : [s2, s1];
           const followerPid = await pidOf(follower);
 
-          const leaderDeps = createContributionActionDependencies(
-            makeLiveAdminClient(db),
-            { sessionClient: makeSessionRpcClient(leader) },
-          );
+          const leaderCommands = sessionCommands(leader);
 
-          const followerDeps = createContributionActionDependencies(
-            makeLiveAdminClient(db),
-            { sessionClient: makeSessionRpcClient(follower) },
-          );
+          const followerCommands = sessionCommands(follower);
 
           await prepareCallerTx(leader, financeA);
-          await leaderDeps.approveStagedGift!({
+          await leaderCommands.approve({
             tenantId: fx.A.tenant,
-            contributionId: gift.donationId,
             stagedGiftId: gift.stagedGiftId,
-            actorProfileId: financeA.user,
             expectedStagedGiftUpdatedAt: gift.rev,
             note: "Leader approves",
             idempotencyKey: randomUUID(),
-          } as Parameters<NonNullable<typeof leaderDeps.approveStagedGift>>[0]);
+          });
 
           await prepareCallerTx(follower, financeA);
 
-          const followerPromise = followerDeps.approveStagedGift!({
-            tenantId: fx.A.tenant,
-            contributionId: gift.donationId,
-            stagedGiftId: gift.stagedGiftId,
-            actorProfileId: financeA.user,
-            expectedStagedGiftUpdatedAt: gift.rev,
-            note: "Follower stale approve",
-            idempotencyKey: randomUUID(),
-          } as Parameters<
-            NonNullable<typeof followerDeps.approveStagedGift>
-          >[0]).then(
-            () => ({ ok: true as const }),
-            (error: unknown) => ({ ok: false as const, error }),
-          );
+          const followerPromise = followerCommands
+            .approve({
+              tenantId: fx.A.tenant,
+              stagedGiftId: gift.stagedGiftId,
+              expectedStagedGiftUpdatedAt: gift.rev,
+              note: "Follower stale approve",
+              idempotencyKey: randomUUID(),
+            })
+            .then(
+              () => ({ ok: true as const }),
+              (error: unknown) => ({ ok: false as const, error }),
+            );
 
           const waited = await blockedBy(db, followerPid);
           await leader.query("COMMIT");
