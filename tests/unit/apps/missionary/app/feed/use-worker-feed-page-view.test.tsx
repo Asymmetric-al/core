@@ -263,11 +263,11 @@ describe("useWorkerFeedPageView initial loads", () => {
           return jsonResponse(500, { error: "database unavailable" });
         }
 
-        return publishedRetry.promise;
+        return await publishedRetry.promise;
       }
 
       if (url.startsWith("/api/posts?status=draft")) {
-        return draft.promise;
+        return await draft.promise;
       }
 
       if (url.startsWith("/api/follower-requests")) {
@@ -308,7 +308,7 @@ describe("useWorkerFeedPageView initial loads", () => {
       const url = String(input);
 
       if (url.startsWith("/api/posts?status=published")) {
-        return published.promise;
+        return await published.promise;
       }
 
       if (url.startsWith("/api/posts?status=draft")) {
@@ -364,7 +364,7 @@ describe("published request ownership", () => {
 
         return publishedCalls === 1
           ? jsonResponse(200, { posts: [] })
-          : reloadResponse.promise;
+          : await reloadResponse.promise;
       }
 
       return jsonResponse(
@@ -396,7 +396,7 @@ describe("published request ownership", () => {
       const url = String(input);
 
       if (url.includes("status=published")) {
-        return ++calls === 1 ? older.promise : newer.promise;
+        return ++calls === 1 ? await older.promise : await newer.promise;
       }
 
       return jsonResponse(
@@ -438,7 +438,7 @@ describe("published request ownership", () => {
           return jsonResponse(500, { error: "first failure" });
         }
 
-        return calls === 2 ? older.promise : newer.promise;
+        return calls === 2 ? await older.promise : await newer.promise;
       }
 
       return jsonResponse(
@@ -1123,7 +1123,7 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
         }
 
         if (reads === 2) {
-          return retry.promise;
+          return await retry.promise;
         }
 
         return jsonResponse(200, { posts: [{ ...stored }] });

@@ -45,11 +45,18 @@ const payloadAlias = `import configPromise from "@payload-config";
 export const pendingConfig: Promise<unknown> = configPromise;
 `;
 
+const testRuntime = `
+export const ready: Promise<number> = Promise.withResolvers<number>().promise;
+
+export const latest = (times: readonly number[]): number | undefined =>
+  times.toSorted((left, right) => left - right).findLast((time) => time < 10);
+`;
+
 const controls: readonly Control[] = [
   {
     program: "tests/tsconfig.json",
     directory: "tests/unit/packages/api",
-    source: workspaceImport,
+    source: `${workspaceImport}${testRuntime}`,
   },
   {
     program: "tests/unit/apps/admin/tsconfig.json",
@@ -59,12 +66,12 @@ import { formatAttachmentSize } from "@/features/support-hub/lib/attachment-size
 
 export const pendingConfig: Promise<unknown> = configPromise;
 export const sizeLabel: string = formatAttachmentSize(2048);
-`,
+${testRuntime}`,
   },
   {
     program: "tests/unit/apps/donor/tsconfig.json",
     directory: "tests/unit/apps/donor",
-    source: donorAlias,
+    source: `${donorAlias}${testRuntime}`,
   },
   {
     program: "tests/unit/apps/missionary/tsconfig.json",
@@ -72,7 +79,7 @@ export const sizeLabel: string = formatAttachmentSize(2048);
     source: `import { isMissionaryWorkspacePath } from "@/lib/route-policy";
 
 export const isWorkspace: boolean = isMissionaryWorkspacePath("/dashboard");
-`,
+${testRuntime}`,
   },
   {
     program: "tests/unit/acceptance/issue-2364/tsconfig.json",
@@ -85,7 +92,7 @@ export const isWorkspace: boolean = isMissionaryWorkspacePath("/dashboard");
     source: `import { cn } from "@/lib/utils";
 
 export const className: string = cn("a", "b");
-`,
+${testRuntime}`,
   },
   {
     program: "tests/unit/cms/tsconfig.json",

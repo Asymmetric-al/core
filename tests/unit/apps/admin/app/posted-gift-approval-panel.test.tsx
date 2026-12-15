@@ -444,7 +444,7 @@ test("keeps the submitted draft and server 503 error while the request is in fli
 
   const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
     init?.method === "POST"
-      ? response.promise
+      ? await response.promise
       : Response.json({
           giftId: "10000000-0000-4000-8000-000000000021",
           currency: "usd",

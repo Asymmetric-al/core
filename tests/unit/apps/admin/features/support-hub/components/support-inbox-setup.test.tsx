@@ -101,7 +101,7 @@ test.each(["agents", "saved-views"])(
 
         return attempts === 1
           ? Response.json({ error: "Unavailable" }, { status: 500 })
-          : response.promise;
+          : await response.promise;
       }
 
       return Response.json(inboxResponses[read]);
@@ -155,7 +155,7 @@ test("keeps the inbox mounted when initially paused setup reads start on reconne
     const read = path.split("/").at(-1) ?? "";
 
     return read === "agents"
-      ? agents.promise
+      ? await agents.promise
       : Response.json(inboxResponses[read]);
   });
   renderInbox();
