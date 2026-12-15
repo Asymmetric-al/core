@@ -23,6 +23,7 @@ import { invalidateContributionOperationQueries } from "./contribution-detail-qu
 
 import {
   isUnknownOutcome,
+  RefusedWrite,
   UNKNOWN_CHANGE,
   UnknownOutcomeError,
   writeRoute,
@@ -158,7 +159,10 @@ function ResolveHoldForm({ holdId }: { holdId: string }) {
   const resolution = useMutation({
     mutationFn: resolveGiftHold,
     onError(error) {
-      if (isUnknownOutcome(error)) {
+      if (
+        isUnknownOutcome(error) ||
+        (error instanceof RefusedWrite && error.status === 409)
+      ) {
         void invalidateContributionOperationQueries(queryClient);
       }
     },

@@ -15,7 +15,7 @@
   "apps/admin/app/(app)/contributions/hub-model.ts": 20,
   "apps/admin/app/(app)/contributions/main-body.tsx": 94,
   "apps/admin/app/(app)/contributions/needs-attention-panel.tsx": 23,
-  "apps/admin/app/(app)/contributions/operation-shell.tsx": 95,
+  "apps/admin/app/(app)/contributions/operation-shell.tsx": 91,
   "apps/admin/app/(app)/contributions/page-client.tsx": 22,
   "apps/admin/app/(app)/contributions/page.tsx": 1,
   "apps/admin/app/(app)/contributions/receipt-delivery-model.ts": 3,
