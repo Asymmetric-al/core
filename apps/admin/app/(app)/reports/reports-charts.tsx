@@ -14,6 +14,8 @@ import {
   ToggleGroupItem,
 } from "@asym/ui/components/shadcn/toggle-group";
 import dynamic from "next/dynamic";
+
+import { isNumber } from "../_lib/route-guards";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -131,9 +133,7 @@ const GivingChart = dynamic<{
                 content={
                   <ChartTooltipContent
                     formatter={(value) =>
-                      typeof value === "number"
-                        ? exact.format(value)
-                        : String(value)
+                      isNumber(value) ? exact.format(value) : String(value)
                     }
                   />
                 }

@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
+  isIncompleteWrite,
+  readRefusalError,
   RefusedWrite,
   routeRefusal,
   UnknownOutcomeError,
@@ -186,6 +188,82 @@ describe("routeRefusal", () => {
     expect(
       routeRefusal({ status: 409 }, { error: "Already sent." }),
     ).toBeNull();
+  });
+});
+
+describe("readRefusalError", () => {
+  it.each([
+    ["a route error", { error: "Already sent." }, "Already sent."],
+    ["a padded route error", { error: "  Already sent. " }, "  Already sent. "],
+    ["a blank route error", { error: "   " }, null],
+    ["a route error that is not text", { error: 409 }, null],
+    ["only a top-level message", { message: "No." }, null],
+    ["a list", [{ error: "No." }], null],
+    ["bare text", "No.", null],
+    ["a number", 409, null],
+    ["no body", null, null],
+    ["an absent body", undefined, null],
+  ])("reads %s", (_case, payload, said) => {
+    expect(readRefusalError(payload)).toBe(said);
+  });
+});
+
+describe("a refused write", () => {
+  it("keeps the route's status and its whole body", async () => {
+    const refused = await writeRoute(
+      answering(409, JSON.stringify({ error: "No.", code: "STALE" })),
+      receipt,
+      { refused: REFUSED },
+    ).catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(RefusedWrite);
+    expect(refused).toHaveProperty("message", "No.");
+    expect(refused).toHaveProperty("status", 409);
+    expect(refused).toHaveProperty("payload", { error: "No.", code: "STALE" });
+  });
+
+  it("hands the incomplete reader the route's body before any refusal is read", async () => {
+    const bodies: unknown[] = [];
+
+    const failure = await writeRoute(
+      answering(409, JSON.stringify({ error: "Half done.", done: 2 })),
+      receipt,
+      {
+        refused: REFUSED,
+        incomplete: (payload) => {
+          bodies.push(payload);
+
+          return "Two of three were saved.";
+        },
+      },
+    ).catch((error: unknown) => error);
+
+    expect(bodies).toEqual([{ error: "Half done.", done: 2 }]);
+    expect(isIncompleteWrite(failure)).toBe(true);
+    expect(failure).toHaveProperty("message", "Two of three were saved.");
+  });
+
+  it("reads a route's 5xx as an unknown outcome even with an incomplete reader that finds nothing", async () => {
+    await expect(
+      writeRoute(answering(503, JSON.stringify({ error: "Down." })), receipt, {
+        refused: REFUSED,
+        incomplete: () => null,
+      }),
+    ).rejects.toBeInstanceOf(UnknownOutcomeError);
+  });
+
+  it("uses a custom refusal reader on the parsed body", async () => {
+    const refused = await writeRouteNoContent(
+      answering(422, JSON.stringify({ problem: "Name taken." })),
+      { refused: REFUSED },
+      (payload) =>
+        z.object({ problem: z.string() }).safeParse(payload).data?.problem ??
+        null,
+    ).catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(RefusedWrite);
+    expect(refused).toHaveProperty("message", "Name taken.");
+    expect(refused).toHaveProperty("payload", { problem: "Name taken." });
   });
 });
 

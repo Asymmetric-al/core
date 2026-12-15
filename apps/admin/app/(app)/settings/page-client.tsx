@@ -136,15 +136,16 @@ function AdminSection({
 export default function AdminPage() {
   const { role, capabilities } = useMC();
 
-  const sections = SECTIONS.map((section) => ({
-    ...section,
-    items: section.items.filter(
+  const sections = SECTIONS.flatMap((section) => {
+    const items = section.items.filter(
       (item) =>
         (!item.roles || item.roles.includes(role)) &&
         (!item.requiredCapability ||
           capabilities.includes(item.requiredCapability)),
-    ),
-  })).filter((section) => section.items.length > 0);
+    );
+
+    return items.length > 0 ? [{ ...section, items }] : [];
+  });
 
   return (
     <PageShell

@@ -119,7 +119,7 @@ it.each(["create", "process"])(
     expect(response.status).toBe(403);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(write).not.toHaveBeenCalled();
-    expect(proof).toHaveBeenCalledWith(request, auth);
+    expect(proof).toHaveBeenCalledWith(request, auth, undefined);
   },
 );
 

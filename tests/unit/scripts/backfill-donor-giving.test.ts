@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULTS,
-  RETRYABLE,
   TENANTS_STATEMENT,
   admitDatabase,
   batchStatement,
@@ -15,6 +14,7 @@ import {
   databaseRunner,
   main,
   parseArguments,
+  pauseUnlessStopped,
   UsageError,
 } from "../../../scripts/db/backfill-donor-giving.mjs";
 import { buildPsqlQueryInvocation } from "../../../scripts/lib/psql.mjs";
@@ -107,7 +107,8 @@ async function backfillWith(
   argv: string[],
   db: ReturnType<typeof fakeDatabase>,
   signals = new EventEmitter(),
-  sleep: (ms: number) => Promise<void> = async () => undefined,
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void> = async () =>
+    undefined,
 ) {
   const lines: string[] = [];
   const errors: string[] = [];
@@ -139,6 +140,7 @@ describe("backfill arguments", () => {
       lockTimeout: 2000,
       maxRetries: 5,
       checkTimeout: 300_000,
+      clientTimeout: 900,
     });
     expect(
       parseArguments([
@@ -151,6 +153,8 @@ describe("backfill arguments", () => {
         "20",
         "--check-timeout",
         "60000",
+        "--client-timeout",
+        "7200",
         "--verify-only",
       ]),
     ).toEqual({
@@ -159,8 +163,12 @@ describe("backfill arguments", () => {
       lockTimeout: 500,
       maxRetries: 20,
       checkTimeout: 60_000,
+      clientTimeout: 7200,
       verifyOnly: true,
     });
+    expect(
+      parseArguments(["--tenant-id", T1, "--client-timeout", "30"]),
+    ).toMatchObject({ clientTimeout: 30 });
     expect(
       parseArguments(["--tenant-id", T1, "--after-donor", D1]),
     ).toMatchObject({ tenantId: T1, afterDonor: D1 });
@@ -192,6 +200,22 @@ describe("backfill arguments", () => {
     [
       "a check timeout under a second",
       ["--tenant-id", T1, "--check-timeout", "999"],
+    ],
+    [
+      "a client deadline under 30 seconds",
+      ["--tenant-id", T1, "--client-timeout", "29"],
+    ],
+    [
+      "a client deadline over two hours",
+      ["--tenant-id", T1, "--client-timeout", "7201"],
+    ],
+    [
+      "a client deadline that is not whole seconds",
+      ["--tenant-id", T1, "--client-timeout", "90.5"],
+    ],
+    [
+      "a client deadline with no value",
+      ["--tenant-id", T1, "--client-timeout"],
     ],
     ["a flag given twice", ["--tenant-id", T1, "--tenant-id", T2]],
     ["an unknown flag", ["--tenant-id", T1, "--tenant", T2]],
@@ -238,17 +262,20 @@ describe("backfill arguments named like an object's own keys", () => {
 });
 
 describe("backfill database runner", () => {
-  it("never lets psql ask for a password and reads the environment it is given, not the process's", async () => {
+  it("never lets psql ask for a password, gives each call the client deadline (900 seconds unless set), and reads the environment it is given, not the process's", async () => {
     const calls: Record<string, unknown>[] = [];
     const env = { PSQL_BIN: " /opt/pg/bin/psql ", PGPASSWORD: "given" };
 
-    const run = databaseRunner(local, env, (args: Record<string, unknown>) => {
+    const query = (args: Record<string, unknown>) => {
       calls.push(args);
 
       return "ok \n";
-    });
+    };
 
-    expect(await run("SELECT 1;")).toBe("ok \n");
+    expect(await databaseRunner(local, env, query)("SELECT 1;")).toBe("ok \n");
+    expect(await databaseRunner(local, env, query, 45_000)("SELECT 2;")).toBe(
+      "ok \n",
+    );
     expect(calls).toEqual([
       {
         databaseUrl: local,
@@ -256,8 +283,61 @@ describe("backfill database runner", () => {
         psqlBin: "/opt/pg/bin/psql",
         baseEnv: env,
         noPassword: true,
+        timeoutMs: 900_000,
+      },
+      {
+        databaseUrl: local,
+        sql: "SELECT 2;",
+        psqlBin: "/opt/pg/bin/psql",
+        baseEnv: env,
+        noPassword: true,
+        timeoutMs: 45_000,
       },
     ]);
+  });
+
+  it("starts every psql call of a whole run, the list, each batch and each check, with --no-password and the deadline from --client-timeout", async () => {
+    const db = fakeDatabase({
+      tenants: [T1, T2],
+      batches: { [`${T1}/start`]: [`ok ${D1}`], [`${T2}/start`]: ["ok "] },
+    });
+
+    const calls: Record<string, unknown>[] = [];
+    const lines: string[] = [];
+
+    const status = await main(
+      ["--all-tenants", "--client-timeout", "45"],
+      { BACKFILL_DATABASE_URL: local },
+      {
+        query: async (args: Record<string, unknown>) => {
+          calls.push(args);
+
+          return await db.run(String(args.sql));
+        },
+        log: (l: string) => lines.push(l),
+        error: (l: string) => lines.push(l),
+        signals: new EventEmitter(),
+      },
+    );
+
+    expect(status, lines.join("\n")).toBe(0);
+    expect(db.calls.map((c) => c.kind)).toEqual([
+      "tenants",
+      "batch",
+      "batch",
+      "batch",
+      "check",
+      "check",
+    ]);
+    expect(calls).toHaveLength(6);
+
+    for (const call of calls) {
+      expect(call).toMatchObject({
+        databaseUrl: local,
+        noPassword: true,
+        timeoutMs: 45_000,
+      });
+    }
   });
 
   it("puts --no-password right after the connection, inline or on stdin", () => {
@@ -365,6 +445,39 @@ describe("backfill target (the release job's one address check)", () => {
     expect(message).toMatch(/BACKFILL_/);
     expect(message).not.toMatch(
       /secret-value|pooler\.supabase\.com|127\.0\.0\.1|supabase\.co\b/,
+    );
+  });
+
+  it("refuses a loopback address carrying options as a usage error, exit 2 before any psql call, printing neither the address nor the password (psql would refuse it, and that used to read as a connection error, exit 1)", async () => {
+    const withOptions = `${local}?options=-c%20statement_timeout%3D0`;
+
+    expect(() => admitDatabase({ BACKFILL_DATABASE_URL: withOptions })).toThrow(
+      UsageError,
+    );
+
+    const calls: unknown[] = [];
+    const lines: string[] = [];
+
+    const status = await main(
+      ["--tenant-id", T1],
+      { BACKFILL_DATABASE_URL: withOptions },
+      {
+        query: (args: unknown) => {
+          calls.push(args);
+
+          return "ok \n";
+        },
+        log: (l: string) => lines.push(l),
+        error: (l: string) => lines.push(l),
+        signals: new EventEmitter(),
+      },
+    );
+
+    expect(status).toBe(2);
+    expect(calls).toEqual([]);
+    expect(lines.join("\n")).toMatch(/^error: BACKFILL_DATABASE_URL/);
+    expect(lines.join("\n")).not.toMatch(
+      /secret-value|127\.0\.0\.1|54322|statement_timeout/,
     );
   });
 
@@ -556,8 +669,8 @@ describe("backfill loop on a fake database", () => {
     expect(db.calls.map((c) => c.kind)).toEqual(["check"]);
   });
 
-  it.each(RETRYABLE)(
-    "retries the same batch after %s and goes on",
+  it.each(["40001", "55P03", "40P01"])(
+    "retries the same batch after %s and goes on (the codes are written out here, so one dropped from the script's own list fails this case)",
     async (code) => {
       const db = fakeDatabase({
         batches: { [`${T1}/start`]: [`${code} `, `${code} `, `ok ${D1}`] },
@@ -575,8 +688,8 @@ describe("backfill loop on a fake database", () => {
     },
   );
 
-  it.each(RETRYABLE)(
-    "stops after --max-retries retries of %s, printing the cursor, and never checks",
+  it.each(["40001", "55P03", "40P01"])(
+    "stops after --max-retries retries of %s, printing the cursor, and never checks (the codes are written out here, so one dropped from the script's own list fails this case)",
     async (code) => {
       const db = fakeDatabase({
         batches: {
@@ -787,6 +900,227 @@ describe("backfill loop on a fake database", () => {
     );
   });
 
+  it("ends the retry wait as soon as a stop arrives, starts no further call, exits 1 and keeps the cursor (a stop used to wait out the pause first)", async () => {
+    const signals = new EventEmitter();
+    const waits: { ms: number; signal: AbortSignal | undefined }[] = [];
+
+    const db = fakeDatabase({
+      batches: {
+        [`${T1}/start`]: [`ok ${D1}`],
+        [`${T1}/${D1}`]: ["55P03 ", `ok ${D2}`],
+      },
+    });
+
+    const result = await backfillWith(
+      ["--tenant-id", T1],
+      db,
+      signals,
+      async (ms: number, signal?: AbortSignal) => {
+        waits.push({ ms, signal });
+        expect(signal?.aborted).toBe(false);
+        signals.emit("SIGINT");
+        expect(signal?.aborted).toBe(true);
+      },
+    );
+
+    expect(result.status).toBe(1);
+    expect(waits.map((w) => w.ms)).toEqual([100]);
+    expect(db.calls.map((c) => [c.kind, c.after])).toEqual([
+      ["batch", null],
+      ["batch", D1],
+    ]);
+    expect(result.lines.at(-1)).toBe(
+      `stopped: organization ${T1}; resume with --tenant-id ${T1} --after-donor ${D1}, or run again.`,
+    );
+  });
+
+  it("pauses for the time asked unless stopped, and a stop ends the pause at once, so a stop never waits out a retry wait", async () => {
+    const started = Date.now();
+    await pauseUnlessStopped(20, new AbortController().signal);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(15);
+
+    const stop = new AbortController();
+    const hour = pauseUnlessStopped(3_600_000, stop.signal);
+    stop.abort();
+    await hour;
+
+    const stopped = new AbortController();
+    stopped.abort();
+    await pauseUnlessStopped(3_600_000, stopped.signal);
+  });
+
+  it("runs no check and never prints coverage: complete when a stop arrives with the last batch of the only organization", async () => {
+    const signals = new EventEmitter();
+
+    const db = fakeDatabase({
+      batches: { [`${T1}/start`]: [`ok ${D1}`], [`${T1}/${D1}`]: ["ok "] },
+      onBatch: (call) => {
+        if (call.after === D1) {
+          signals.emit("SIGTERM");
+        }
+      },
+    });
+
+    const result = await backfillWith(["--tenant-id", T1], db, signals);
+
+    expect(result.status).toBe(1);
+    expect(db.calls.some((c) => c.kind === "check")).toBe(false);
+    expect(result.output).not.toContain("coverage: complete");
+    expect(result.lines.at(-1)).toBe(
+      `stopped: before checking organization ${T1}; not verified; check with --tenant-id ${T1} --verify-only, or run again.`,
+    );
+  });
+
+  it("checks no further organization when a stop arrives during a check that answers, and exits 1 naming the organization not checked", async () => {
+    const signals = new EventEmitter();
+
+    const db = fakeDatabase({
+      tenants: [T1, T2],
+      onCheck: (call) => {
+        if (call.tenant === T1) {
+          signals.emit("SIGINT");
+        }
+      },
+    });
+
+    const result = await backfillWith(
+      ["--all-tenants", "--verify-only"],
+      db,
+      signals,
+    );
+
+    expect(result.status).toBe(1);
+    expect(db.calls.map((c) => [c.kind, c.tenant])).toEqual([
+      ["tenants", undefined],
+      ["check", T1],
+    ]);
+    expect(result.output).not.toContain("coverage: complete");
+    expect(result.lines.at(-1)).toBe(
+      `stopped: before checking organization ${T2}; not verified; check with --tenant-id ${T2} --verify-only, or run again.`,
+    );
+  });
+
+  it("exits 1 and never prints coverage: complete when a stop arrives during the last organization's check, even though that check answered complete", async () => {
+    for (const argv of [
+      ["--all-tenants", "--verify-only"],
+      ["--tenant-id", T2, "--verify-only"],
+    ]) {
+      const signals = new EventEmitter();
+
+      const db = fakeDatabase({
+        tenants: [T1, T2],
+        onCheck: (call) => {
+          if (call.tenant === T2) {
+            signals.emit("SIGTERM");
+          }
+        },
+      });
+
+      const result = await backfillWith(argv, db, signals);
+
+      expect(result.status, argv.join(" ")).toBe(1);
+      expect(result.output, argv.join(" ")).not.toContain("coverage: complete");
+      expect(result.lines.at(-1), argv.join(" ")).toBe(
+        `stopped: after checking organization ${T2}, so coverage is not reported; check with ${argv.join(" ")}, or run again.`,
+      );
+    }
+  });
+
+  const deadline = () =>
+    new Error(
+      "could not run psql: it ran past its 900000 ms deadline (ETIMEDOUT)",
+      {
+        cause: { code: "ETIMEDOUT" },
+      },
+    );
+
+  it("exits 1 and never prints coverage: complete when a stop arrives while --all-tenants reads an empty list of organizations", async () => {
+    const signals = new EventEmitter();
+
+    const result = await backfillWith(
+      ["--all-tenants"],
+      {
+        calls: [],
+        run: async () => {
+          signals.emit("SIGTERM");
+
+          return "\n";
+        },
+      },
+      signals,
+    );
+
+    expect(result.status).toBe(1);
+    expect(result.output).not.toContain("coverage: complete");
+    expect(result.lines.at(-1)).toBe(
+      "stopped: no organization was checked, so coverage is not reported; run again.",
+    );
+  });
+
+  it("stops at once when the client deadline ends a batch: the cursor does not move, the outcome of that batch is unknown, no check runs, exit 1", async () => {
+    const db = fakeDatabase({
+      batches: {
+        [`${T1}/start`]: [`ok ${D1}`],
+        [`${T1}/${D1}`]: [deadline(), `ok ${D2}`],
+      },
+    });
+
+    const result = await backfillWith(
+      ["--tenant-id", T1, "--client-timeout", "60"],
+      db,
+    );
+
+    expect(result.status).toBe(1);
+    expect(db.calls.map((c) => [c.kind, c.after])).toEqual([
+      ["batch", null],
+      ["batch", D1],
+    ]);
+    expect(result.lines.at(-1)).toBe(
+      `error: organization ${T1}: batch after ${D1} ran past --client-timeout (60 seconds); its outcome is unknown (it may have committed); resume with --tenant-id ${T1} --after-donor ${D1}, or run again.`,
+    );
+    expect(result.output).not.toMatch(/could not be reached|ETIMEDOUT/);
+  });
+
+  it("reports a check ended by the client deadline as not verified, checks no further organization, exits 1 and gives the line to verify again that a stop gives, in both modes", async () => {
+    const modes: [string[], string][] = [
+      [["--all-tenants", "--verify-only"], "--all-tenants --verify-only"],
+      [["--tenant-id", T1, "--verify-only"], `--tenant-id ${T1} --verify-only`],
+    ];
+
+    for (const [argv, again] of modes) {
+      const db = fakeDatabase({
+        tenants: [T1, T2],
+        checks: { [T1]: deadline() },
+      });
+
+      const result = await backfillWith(argv, db);
+
+      expect(result.status, argv.join(" ")).toBe(1);
+      expect(
+        db.calls.filter((c) => c.kind === "check").map((c) => c.tenant),
+        argv.join(" "),
+      ).toEqual([T1]);
+      expect(result.output, argv.join(" ")).not.toContain("coverage: complete");
+      expect(result.lines.at(-1), argv.join(" ")).toBe(
+        `error: checking organization ${T1} ran past --client-timeout (900 seconds); not verified; check with ${again}, or run again.`,
+      );
+    }
+  });
+
+  it("reports a list of organizations ended by the client deadline as such, not as an unreachable database, and exits 1", async () => {
+    const result = await backfillWith(["--all-tenants"], {
+      calls: [],
+      run: async () => {
+        throw deadline();
+      },
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.lines.at(-1)).toBe(
+      "error: listing organizations ran past --client-timeout (900 seconds); nothing was rebuilt; run again.",
+    );
+  });
+
   it("exits non-zero when any organization is incomplete, and reports a check past its timeout as not verified", async () => {
     const db = fakeDatabase({
       tenants: [T1, T2],
@@ -844,6 +1178,43 @@ describe("backfill loop on a fake database", () => {
 describe("the runbook section", () => {
   const RUNBOOK = readFileSync("docs/ops/release-job.md", "utf-8");
   const HEADING = "### Donor giving backfill";
+
+  it("gives an export a shell can run, promises unchanged figures rather than no change, says each organization is checked at its own moment, and names the client deadline and what a stop does in a retry wait and in the checks", () => {
+    const at = RUNBOOK.indexOf(HEADING);
+    const section = RUNBOOK.slice(at, RUNBOOK.indexOf("\n### ", at + 1));
+
+    expect(section).not.toMatch(/=<ref>/);
+    expect(section).toContain('BACKFILL_SUPABASE_PROJECT_REF="$PROJECT_REF"');
+    expect(section).not.toContain("a second pass changes nothing");
+    expect(section).toMatch(/leaves\s+every\s+figure\s+as\s+it\s+was/);
+    expect(section).toContain("`updated_at`");
+    expect(section).toMatch(
+      /`--all-tenants`\s+reads\s+the\s+list\s+of\s+organizations\s+once\s+and\s+checks\s+each\s+one\s+at\s+its\s+own\s+moment/,
+    );
+    expect(section).toMatch(/currency\s+added\s+to\s+a\s+legal\s+entity/);
+    expect(section).toMatch(/organization\s+created\s+after\s+the\s+list/);
+    expect(section).toContain("--client-timeout");
+    expect(section).toMatch(/900\s+by\s+default,\s+from\s+30\s+to\s+7200/);
+    expect(section).toMatch(
+      /A\s+batch\s+prints\s+that\s+its\s+outcome\s+is\s+unknown/,
+    );
+    expect(section).toMatch(
+      /A\s+check\s+prints\s+that\s+the\s+organization\s+is\s+not\s+verified/,
+    );
+    expect(section).toMatch(
+      /list\s+of\s+organizations\s+prints\s+that\s+nothing\s+was\s+rebuilt/,
+    );
+    expect(section).not.toMatch(/organization\s+not\s+checked/);
+    expect(section).toMatch(
+      /names\s+the\s+organization\s+whose\s+check\s+was\s+running/,
+    );
+    expect(section).toMatch(
+      /pause\s+before\s+a\s+retry\s+ends\s+the\s+pause\s+at\s+once/,
+    );
+    expect(section).toMatch(
+      /stop\s+during\s+the\s+checks[\s\S]*never\s+prints\s+`coverage: complete`/,
+    );
+  });
 
   it("sits between pausing refund reduction and the database's certificate", () => {
     const at = RUNBOOK.indexOf(HEADING);

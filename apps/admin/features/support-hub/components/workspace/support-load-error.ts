@@ -1,51 +1,44 @@
-export function isSupportQueryValidationError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
+import { z } from "zod";
 
-  const status =
-    "status" in error ? (error as { status?: unknown }).status : undefined;
+const statusFailure = z.looseObject({ status: z.number() });
+const digestFailure = z.looseObject({ digest: z.string() });
 
-  return status === 400 || status === 422;
+export function isSupportQueryValidationError(cause: unknown): boolean {
+  const failure = statusFailure.safeParse(cause);
+
+  return (
+    failure.success &&
+    (failure.data.status === 400 || failure.data.status === 422)
+  );
 }
 
-export function shouldRethrowSupportLoadError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-
-  const digest =
-    "digest" in error ? (error as { digest?: unknown }).digest : undefined;
+export function shouldRethrowSupportLoadError(cause: unknown): boolean {
+  const digest = digestFailure.safeParse(cause);
 
   if (
-    typeof digest === "string" &&
-    (digest.startsWith("NEXT_") || digest === "HANGING_PROMISE_REJECTION")
+    digest.success &&
+    (digest.data.digest.startsWith("NEXT_") ||
+      digest.data.digest === "HANGING_PROMISE_REJECTION")
   ) {
     return true;
   }
 
-  const status =
-    "status" in error ? (error as { status?: unknown }).status : undefined;
+  const failure = statusFailure.safeParse(cause);
 
   if (
-    typeof status === "number" &&
-    status >= 400 &&
-    status < 500 &&
-    status !== 408 &&
-    status !== 429
+    failure.success &&
+    failure.data.status >= 400 &&
+    failure.data.status < 500 &&
+    failure.data.status !== 408 &&
+    failure.data.status !== 429
   ) {
     return true;
   }
 
-  if (error instanceof Error) {
-    if (
-      error.name === "ScopeRefusedError" ||
-      error.message.includes("Unauthorized") ||
-      error.message.includes("Forbidden")
-    ) {
-      return true;
-    }
-  }
-
-  return false;
+  return (
+    cause instanceof Error &&
+    (cause.name === "ScopeRefusedError" ||
+      cause.message.includes("Unauthorized") ||
+      cause.message.includes("Forbidden"))
+  );
 }

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { commandClient } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 
@@ -6,6 +8,19 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const OWNERSHIP_DENIED_MESSAGE = "Eve session ownership could not be verified.";
+
+const sessionOwnershipRowSchema = z.object({
+  actor_role: z.string().nullable(),
+  identity_mode: z.enum(["admin", "service"]),
+  initiator_id: z.string(),
+  initiator_type: z.string(),
+  owner_actor_id: z.string(),
+  owner_profile_id: z.string().nullable(),
+  session_id: z.string(),
+  tenant_id: z.string(),
+});
+
+type SessionOwnershipRow = z.output<typeof sessionOwnershipRowSchema>;
 
 function ownershipFields(identity: EveSessionIdentity) {
   return {
@@ -37,16 +52,7 @@ function recordMatchesIdentity(
   );
 }
 
-function toRecord(row: {
-  actor_role: string | null;
-  identity_mode: "admin" | "service";
-  initiator_id: string;
-  initiator_type: string;
-  owner_actor_id: string;
-  owner_profile_id: string | null;
-  session_id: string;
-  tenant_id: string;
-}): EveSessionOwnershipRecord {
+function toRecord(row: SessionOwnershipRow): EveSessionOwnershipRecord {
   return {
     actorId: row.owner_actor_id,
     actorProfileId: row.owner_profile_id ?? undefined,
@@ -82,7 +88,7 @@ export async function loadEveSessionOwnership(input: {
     throw new Error(error.message);
   }
 
-  return data ? toRecord(data as Parameters<typeof toRecord>[0]) : null;
+  return data ? toRecord(sessionOwnershipRowSchema.parse(data)) : null;
 }
 
 export async function claimEveSessionOwnership(input: {

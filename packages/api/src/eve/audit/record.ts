@@ -1,6 +1,6 @@
 import {
   getEveAuditRedactionVersion,
-  redactEveAuditValue,
+  redactEveAuditObject,
   summarizeEveAuditValue,
 } from "./redaction";
 
@@ -41,7 +41,7 @@ export function buildEveAuditEvent(
   now = new Date(),
 ): EveAuditEventRecord {
   const identity = input.identity;
-  const debugMetadata = redactEveAuditValue(input.debug ?? {});
+  const debugMetadata = redactEveAuditObject(input.debug ?? {});
 
   return {
     id: input.id ?? crypto.randomUUID(),
@@ -71,12 +71,7 @@ export function buildEveAuditEvent(
     evidenceSummary: summarizeEveAuditValue(input.evidence),
     changeSummary: summarizeEveAuditValue(input.change),
     decisionSummary: buildDecisionSummary(input),
-    debugMetadata:
-      typeof debugMetadata === "object" &&
-      debugMetadata !== null &&
-      !Array.isArray(debugMetadata)
-        ? (debugMetadata as Record<string, unknown>)
-        : {},
+    debugMetadata,
     redactionVersion: getEveAuditRedactionVersion(),
     createdAt: now.toISOString(),
   };

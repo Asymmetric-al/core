@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { classifyEveAdminMemoryExclusions } from "../admin-memory";
+import { assertNever } from "../value-guards";
 import { EVE_ENGINEERING_FINDING_SEVERITIES } from "./types";
 import type {
   EveEngineeringFinding,
@@ -12,14 +13,13 @@ import type {
 } from "./types";
 
 const safeUrlSchema = z
-  .string()
   .url()
   .refine((value) => new URL(value).hostname === "github.com", {
     message: "Engineering monitor evidence must link to github.com.",
   });
 
 const evidenceBaseSchema = z.object({
-  observedAt: z.string().datetime({ offset: true }),
+  observedAt: z.iso.datetime({ offset: true }),
   repository: z.literal("Asymmetric-al/core"),
   safeUrl: safeUrlSchema,
   targetId: z.string().trim().min(1).max(300),
@@ -42,7 +42,7 @@ const evidenceSchema = z.discriminatedUnion("type", [
     type: z.literal("stale_pull_request"),
     blocked: z.boolean(),
     draft: z.boolean(),
-    lastActivityAt: z.string().datetime({ offset: true }),
+    lastActivityAt: z.iso.datetime({ offset: true }),
     pullRequestNumber: z.number().int().positive(),
     thresholdSeconds: z.number().int().positive(),
   }),
@@ -69,31 +69,47 @@ const evidenceSchema = z.discriminatedUnion("type", [
   evidenceBaseSchema.extend({
     type: z.literal("budget_rate_limit"),
     remaining: z.number().int().nonnegative(),
-    resetAt: z.string().datetime({ offset: true }),
+    resetAt: z.iso.datetime({ offset: true }),
     scope: z.string().trim().min(1).max(200),
     status: z.enum(["near_limit", "exhausted"]),
     total: z.number().int().positive(),
   }),
 ]);
 
+function severityKey(evidence: EveEngineeringMonitorEvidence): string {
+  switch (evidence.type) {
+    case "ci_failure": {
+      return evidence.conclusion;
+    }
+
+    case "stale_pull_request": {
+      return evidence.blocked ? "blocked" : "default";
+    }
+
+    case "dependency_security_alert": {
+      return evidence.advisorySeverity;
+    }
+
+    case "budget_rate_limit": {
+      return evidence.status;
+    }
+
+    case "failing_eval":
+    case "protected_area_pull_request": {
+      return "default";
+    }
+
+    default: {
+      return assertNever(evidence);
+    }
+  }
+}
+
 function selectSeverity(
   evidence: EveEngineeringMonitorEvidence,
   config: EveEngineeringMonitorConfig,
 ): EveEngineeringFindingSeverity {
-  const key =
-    evidence.type === "ci_failure"
-      ? evidence.conclusion
-      : evidence.type === "stale_pull_request"
-        ? evidence.blocked
-          ? "blocked"
-          : "default"
-        : evidence.type === "dependency_security_alert"
-          ? evidence.advisorySeverity
-          : evidence.type === "budget_rate_limit"
-            ? evidence.status
-            : "default";
-
-  return config.severityRules[key] ?? "medium";
+  return config.severityRules[severityKey(evidence)] ?? "medium";
 }
 
 export function createEveEngineeringFindingDedupeKey(input: {
@@ -129,9 +145,7 @@ export function prepareEveEngineeringFinding(input: {
     throw new Error("Engineering monitor evidence type does not match config.");
   }
 
-  const now = Date.parse(
-    z.string().datetime({ offset: true }).parse(input.now),
-  );
+  const now = Date.parse(z.iso.datetime({ offset: true }).parse(input.now));
 
   const observedAt = Date.parse(evidence.observedAt);
 

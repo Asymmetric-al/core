@@ -2,11 +2,40 @@
 
 import * as React from "react";
 
+type FocusTarget = HTMLElement | SVGElement;
+
 interface FocusReturnOptions {
   /** The open record; when it changes, what has focus then is the new return target. */
   key?: unknown;
   /** The surface itself, whose own controls are never a return target. */
   container?: React.RefObject<Element | null>;
+}
+
+function focusTarget(element: Element | null): FocusTarget | null {
+  return element instanceof HTMLElement || element instanceof SVGElement
+    ? element
+    : null;
+}
+
+function restoreFocus(target: FocusTarget | null) {
+  if (!target) {
+    return;
+  }
+
+  if (!document.body.contains(target)) {
+    return;
+  }
+
+  try {
+    target.focus({ preventScroll: true });
+  } catch {
+    // older browsers may not support preventScroll — fall back silently
+    try {
+      target.focus();
+    } catch {
+      /* swallow */
+    }
+  }
 }
 
 /**
@@ -27,39 +56,18 @@ export function useFocusReturn(
   active: boolean,
   { key, container }: FocusReturnOptions = {},
 ): void {
-  const previouslyFocused = React.useRef<HTMLElement | null>(null);
+  const previouslyFocused = React.useRef<FocusTarget | null>(null);
 
   React.useEffect(() => {
-    if (!active) {
-      return;
-    }
+    const restores = active && typeof document !== "undefined";
 
-    if (typeof document === "undefined") {
-      return;
+    if (restores) {
+      previouslyFocused.current = focusTarget(document.activeElement);
     }
-
-    previouslyFocused.current = document.activeElement as HTMLElement | null;
 
     return () => {
-      const target = previouslyFocused.current;
-
-      if (!target) {
-        return;
-      }
-
-      if (!document.body.contains(target)) {
-        return;
-      }
-
-      try {
-        target.focus({ preventScroll: true });
-      } catch {
-        // older browsers may not support preventScroll — fall back silently
-        try {
-          target.focus();
-        } catch {
-          /* swallow */
-        }
+      if (restores) {
+        restoreFocus(previouslyFocused.current);
       }
     };
   }, [active]);

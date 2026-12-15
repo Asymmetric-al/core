@@ -10,6 +10,7 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-shared/row-inputs";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type {
   DesignationAllocationInput,
@@ -611,52 +612,99 @@ describe("a held gift's fee-cover line read on the staff session, which cannot r
   ) => {
     const selectedByTable = new Map<string, string[]>();
 
-    const makeBuilder = (table: string) => {
-      const builder = {
+    const strict = strictTableClient({
+      contribution_corrections: [
+        { tenant_id: "tenant-2", donation_id: "donation-1", status: "applied" },
+      ],
+      contribution_correction_requests: [
+        { tenant_id: "tenant-2", donation_id: "donation-1", status: "pending" },
+      ],
+      contribution_adjustments: [
+        {
+          tenant_id: "tenant-2",
+          id: "adjustment-foreign",
+          donation_id: "donation-1",
+          status: "applied",
+          effective_values: { amountCents: 99_000 },
+          created_at: "2026-04-10T09:00:00.000Z",
+        },
+      ],
+      staged_gift_allocations: [
+        ...allocationRows.map((row, index) => ({
+          ...row,
+          tenant_id: "tenant-1",
+          created_at: `2026-04-08T10:00:0${index}.000Z`,
+        })),
+        {
+          id: "alloc-foreign",
+          tenant_id: "tenant-2",
+          staged_gift_id: "staged-1",
+          amount: 5000,
+          fund_id: "fund-foreign",
+          missionary_id: null,
+          memo: null,
+          is_fee_cover: false,
+          created_at: "2026-04-08T09:00:00.000Z",
+        },
+        {
+          id: "alloc-unrelated",
+          tenant_id: "tenant-1",
+          staged_gift_id: "staged-unrelated",
+          amount: 7000,
+          fund_id: "fund-1",
+          missionary_id: null,
+          memo: null,
+          is_fee_cover: false,
+          created_at: "2026-04-08T09:30:00.000Z",
+        },
+      ],
+      posted_gifts: [],
+      funds: [
+        {
+          tenant_id: "tenant-1",
+          id: "fund-1",
+          name: "Clean Water Initiative",
+          missionary_id: null,
+          goal_amount: 100_000,
+          start_date: null,
+          end_date: null,
+          system_purpose: null,
+          fund_kind: "project",
+        },
+        {
+          tenant_id: "tenant-2",
+          id: "fund-fee-cover",
+          name: "Another organization's fund",
+          missionary_id: null,
+          goal_amount: null,
+          start_date: null,
+          end_date: null,
+          system_purpose: null,
+          fund_kind: "project",
+        },
+      ],
+    });
+
+    const recordingSelects = (table: string) => {
+      const query = strict.from(table);
+      const select = query.select.bind(query);
+
+      return Object.assign(query, {
         select: (cols: string) => {
           selectedByTable.set(table, [
             ...(selectedByTable.get(table) ?? []),
             cols,
           ]);
 
-          return builder;
+          return select(cols);
         },
-        eq: () => builder,
-        in: () => builder,
-        order: () => builder,
-        then: (
-          resolve: (value: { data: unknown[]; error: null }) => unknown,
-          reject?: (reason: unknown) => unknown,
-        ) => {
-          const data =
-            table === "funds"
-              ? [
-                  {
-                    id: "fund-1",
-                    name: "Clean Water Initiative",
-                    missionary_id: null,
-                    goal_amount: 100_000,
-                    start_date: null,
-                    end_date: null,
-                    system_purpose: null,
-                    fund_kind: "project",
-                  },
-                ]
-              : table === "staged_gift_allocations"
-                ? allocationRows
-                : [];
-
-          return Promise.resolve({ data, error: null }).then(resolve, reject);
-        },
-      };
-
-      return builder;
+      });
     };
 
     return {
       selectedByTable,
       client: {
-        from: (table: string) => makeBuilder(table),
+        from: recordingSelects,
       } as unknown as Parameters<typeof loadSharedContributionRowInputs>[0],
     };
   };
@@ -704,6 +752,22 @@ describe("a held gift's fee-cover line read on the staff session, which cannot r
     expect(
       session.selectedByTable.get("staged_gift_allocations")?.[0]?.split(", "),
     ).toContain("is_fee_cover");
+  });
+
+  it("reads only this organization's lines of this staged gift, so another organization's line on the same staged gift id, an unrelated staged gift's line and another organization's fund of the same id never reach the designation set", async () => {
+    const { set, loaded } = await load(true);
+
+    expect(set.lines.map((line) => line.id)).toEqual([
+      "alloc-gift",
+      "alloc-fee",
+    ]);
+    expect([...loaded.allocationsByStagedGiftId.keys()]).toEqual(["staged-1"]);
+    expect(
+      loaded.allocationsByStagedGiftId.get("staged-1")?.map((line) => line.id),
+    ).toEqual(["alloc-gift", "alloc-fee"]);
+    expect(loaded.fundNamesById.has("fund-fee-cover")).toBe(false);
+    expect(JSON.stringify(set)).not.toContain("Another organization's fund");
+    expect(set.reconcilesToGiftAmount).toBe(true);
   });
 
   it("reads a fee-cover line whose fund row is missing as Fee cover, keeps its fund id and its allocation's own fields, and raises no designation issue", async () => {

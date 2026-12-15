@@ -6,7 +6,6 @@ import {
 } from "./row-action";
 import { crmViewSettingsLayerSchema } from "./settings-schema";
 import { ApiHttpError } from "../../../shared/http-errors";
-import { isRecord } from "../../../shared/json-coerce";
 
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 import { rpcArgs, toJson } from "@asym/database/types";
@@ -15,6 +14,7 @@ import type {
   CrmTableRowActionPreference,
   CrmViewSettingsLayer,
   CrmViewSettingsPatch,
+  Json,
 } from "@asym/database/types";
 
 // Re-exported so existing consumers (route handlers) keep importing the patch
@@ -38,15 +38,17 @@ const preferenceRowSchema = z.object({
 
 const PREFERENCE_COLUMNS = "pinned_action_id, schema_version, settings";
 
-function firstRpcValue(data: unknown): unknown {
-  return Array.isArray(data) ? data[0] : data;
+interface RawPreferenceRow {
+  pinned_action_id: string | null;
+  schema_version: number | null;
+  settings: Json;
 }
 
 function parseOptionalPreferenceRow(
-  data: unknown,
+  data: RawPreferenceRow | null,
   message: string,
 ): PreferenceRow | null {
-  if (data === null || data === undefined) {
+  if (data === null) {
     return null;
   }
 
@@ -59,8 +61,12 @@ function parseOptionalPreferenceRow(
   return parsed.data;
 }
 
-function parsePreferenceRpcRow(data: unknown, message: string): PreferenceRow {
-  const parsed = preferenceRowSchema.safeParse(firstRpcValue(data));
+function parsePreferenceRpcRow(
+  data: RawPreferenceRow | RawPreferenceRow[] | null,
+  message: string,
+): PreferenceRow {
+  const candidate = Array.isArray(data) ? data[0] : data;
+  const parsed = preferenceRowSchema.safeParse(candidate);
 
   if (!parsed.success) {
     throw new ApiHttpError(500, message);
@@ -69,16 +75,30 @@ function parsePreferenceRpcRow(data: unknown, message: string): PreferenceRow {
   return parsed.data;
 }
 
-function isInsufficientPrivilegeError(error: unknown): boolean {
-  return isRecord(error) && error.code === "42501";
+function isInsufficientPrivilegeError(
+  error: { code?: string } | null,
+): boolean {
+  return error?.code === "42501";
 }
 
-function isNoDataFoundError(error: unknown): boolean {
-  return isRecord(error) && error.code === "P0002";
+function isNoDataFoundError(error: { code?: string } | null): boolean {
+  return error?.code === "P0002";
 }
 
-function isInvalidParameterValueError(error: unknown): boolean {
-  return isRecord(error) && error.code === "22023";
+function isInvalidParameterValueError(
+  error: { code?: string } | null,
+): boolean {
+  return error?.code === "22023";
+}
+
+function mapRequiredPreferenceRow(
+  row: PreferenceRow,
+): CrmTableRowActionPreference {
+  return {
+    actionId: row.pinned_action_id,
+    schemaVersion: row.schema_version ?? CRM_ROW_ACTION_SCHEMA_VERSION,
+    settings: row.settings ?? null,
+  };
 }
 
 function mapPreferenceRow(
@@ -88,11 +108,7 @@ function mapPreferenceRow(
     return null;
   }
 
-  return {
-    actionId: row.pinned_action_id,
-    schemaVersion: row.schema_version ?? CRM_ROW_ACTION_SCHEMA_VERSION,
-    settings: row.settings ?? null,
-  };
+  return mapRequiredPreferenceRow(row);
 }
 
 export async function getCrmTablePreferences(input: {
@@ -196,7 +212,7 @@ export async function saveCrmUserTablePreference(
 
   const row = parsePreferenceRpcRow(data, "Failed to save table preferences.");
 
-  return mapPreferenceRow(row)!;
+  return mapRequiredPreferenceRow(row);
 }
 
 export async function saveCrmUserRowActionPin(input: {
@@ -245,7 +261,7 @@ export async function saveCrmTenantTableDefault(
     "Failed to save the organization default.",
   );
 
-  return mapPreferenceRow(row)!;
+  return mapRequiredPreferenceRow(row);
 }
 
 export async function saveCrmTenantRowActionDefault(input: {

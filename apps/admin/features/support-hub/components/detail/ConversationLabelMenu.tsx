@@ -41,6 +41,10 @@ function matchesLabel(label: SupportLabel, query: string) {
   );
 }
 
+function LabelChip({ label }: { label: SupportLabel }) {
+  return <Badge variant={LABEL_BADGE_VARIANTS[label.tone]}>{label.name}</Badge>;
+}
+
 export function ConversationLabelMenu({
   conversation,
   compact = false,
@@ -145,8 +149,4 @@ export function ConversationLabelMenu({
       </ComboboxContent>
     </Combobox>
   );
-}
-
-function LabelChip({ label }: { label: SupportLabel }) {
-  return <Badge variant={LABEL_BADGE_VARIANTS[label.tone]}>{label.name}</Badge>;
 }

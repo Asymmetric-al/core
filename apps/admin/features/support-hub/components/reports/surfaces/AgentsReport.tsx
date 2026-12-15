@@ -32,12 +32,10 @@ export function AgentsReport() {
   const unassigned =
     data?.buckets.find((bucket) => bucket.key === UNASSIGNED_KEY)?.value ?? 0;
 
-  const agents = data
-    ? {
-        ...data,
-        buckets: data.buckets.filter((bucket) => bucket.key !== UNASSIGNED_KEY),
-      }
-    : data;
+  const agents = {
+    ...data,
+    buckets: data.buckets.filter((bucket) => bucket.key !== UNASSIGNED_KEY),
+  };
 
   const { rootRef, ...reportStatus } = useReportStatus([series]);
 

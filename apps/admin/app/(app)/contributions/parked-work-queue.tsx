@@ -17,10 +17,12 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { z } from "zod";
 
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
 import { newAllocation, ParkedAllocations } from "./parked-allocations";
 import type { AllocationDraft } from "./parked-allocations";
+import { runDetached } from "../_lib/route-guards";
 
 import type {
   ParkedProviderWorkItem,
@@ -43,16 +45,98 @@ function decisionLabel(action: Action, item: ParkedProviderWorkItem) {
     : actionLabel[action];
 }
 
-const stateLabel: Record<string, string> = {
-  linked: "Provider refund",
-  parked: "Parked",
-  dead_letter: "Attempts exhausted",
-  unmatched_payment: "Unmatched payment",
-  operation_contradiction: "Payment after abandonment",
-  paid_while_parked: "Paid while parked",
-  paid_after_abandon: "Paid after abandonment",
-  amount_mismatch: "Amount mismatch",
-};
+const stateLabel = new Map<string, string>([
+  ["linked", "Provider refund"],
+  ["parked", "Parked"],
+  ["dead_letter", "Attempts exhausted"],
+  ["unmatched_payment", "Unmatched payment"],
+  ["operation_contradiction", "Payment after abandonment"],
+  ["paid_while_parked", "Paid while parked"],
+  ["paid_after_abandon", "Paid after abandonment"],
+  ["amount_mismatch", "Amount mismatch"],
+]);
+
+const parkedProviderWorkItemSchema = z.looseObject({
+  id: z.string(),
+  kind: z.enum(["operation", "event_case", "event"]),
+  state: z.string(),
+  generation: z.number(),
+  attempt: z.number().optional(),
+  createdAt: z.string(),
+  requestKind: z
+    .enum(["create_payment", "cancel_payment", "refund"])
+    .optional(),
+  refundCanRetry: z.boolean().optional(),
+  refundCanAbandon: z.boolean().optional(),
+  refundCheck: z
+    .enum([
+      "scheduled",
+      "checking",
+      "retry",
+      "absent",
+      "adopted",
+      "pending",
+      "failed",
+      "restricted",
+      "disconnected",
+      "exhausted",
+      "conflict",
+    ])
+    .optional(),
+  donationId: z.string().optional(),
+  decisionOperationId: z.string().optional(),
+  evidenceEventId: z.string().optional(),
+  evidenceStatus: z.enum(["succeeded", "canceled"]).optional(),
+  requiresLines: z.boolean().optional(),
+  amount: z.number().optional(),
+  currency: z.string().optional(),
+  collectedAmount: z.number().optional(),
+  collectedCurrency: z.string().optional(),
+  account: z.string().optional(),
+  paymentObject: z.string().optional(),
+});
+
+const parkedProviderWorkPageSchema = z.object({
+  items: z.array(parkedProviderWorkItemSchema),
+  next: z
+    .object({
+      createdAt: z.string(),
+      id: z.string(),
+    })
+    .nullish()
+    .transform((value) => value ?? null),
+});
+
+const parkedErrorResponseSchema = z.object({
+  code: z.string().optional(),
+  error: z.string().optional(),
+});
+
+function requestKindLabel(
+  requestKind: NonNullable<ParkedProviderWorkItem["requestKind"]>,
+): string {
+  if (requestKind === "create_payment") {
+    return "Create payment";
+  }
+
+  if (requestKind === "refund") {
+    return "Refund payment";
+  }
+
+  return "Cancel payment";
+}
+
+function parkedWaitingMessage(item: ParkedProviderWorkItem): string {
+  if (item.decisionOperationId) {
+    return "Resolve this case on its linked payment operation.";
+  }
+
+  if (item.requestKind === "refund") {
+    return "Waiting for signed refund evidence.";
+  }
+
+  return "Waiting for verified payment evidence.";
+}
 
 const refundStatus: Record<
   NonNullable<ParkedProviderWorkItem["refundCheck"]>,
@@ -103,18 +187,20 @@ async function pageOf(
     throw new Error("Could not load parked payments.");
   }
 
-  return await response.json();
+  return parkedProviderWorkPageSchema.parse(await response.json());
 }
 
 function allocations(rows: AllocationDraft[], item: ParkedProviderWorkItem) {
-  if (!item.collectedCurrency || item.collectedAmount === undefined) {
+  const collectedCurrency = item.collectedCurrency;
+
+  if (!collectedCurrency || item.collectedAmount === undefined) {
     return null;
   }
 
   try {
     const lines = rows.map((row) => ({
       [row.kind === "fund" ? "fund_id" : "missionary_id"]: row.target,
-      amount: parseMoneyToMinorUnits(row.amount, item.collectedCurrency!),
+      amount: parseMoneyToMinorUnits(row.amount, collectedCurrency),
     }));
 
     if (
@@ -178,7 +264,9 @@ function DecisionForm({
       });
 
       if (!response.ok) {
-        const result = await response.json().catch(() => null);
+        const raw: unknown = await response.json().catch(() => null);
+        const parsedError = parkedErrorResponseSchema.safeParse(raw);
+        const result = parsedError.success ? parsedError.data : null;
 
         if (
           response.status === 409 &&
@@ -187,11 +275,7 @@ function DecisionForm({
           stale();
         }
 
-        throw new Error(
-          typeof result?.error === "string"
-            ? result.error
-            : "Could not save the decision.",
-        );
+        throw new Error(result?.error ?? "Could not save the decision.");
       }
     },
     onSuccess: () => saved(action),
@@ -321,7 +405,7 @@ function ParkedItem({
   return (
     <li className="grid gap-2 rounded-md border p-3">
       <p className="font-medium">
-        {stateLabel[item.state] ?? "Payment review"} ·{" "}
+        {stateLabel.get(item.state) ?? "Payment review"} ·{" "}
         {new Date(item.createdAt).toLocaleString()}
       </p>
       {item.kind === "event" && (
@@ -329,12 +413,8 @@ function ParkedItem({
       )}
       {item.requestKind && (
         <p>
-          {item.requestKind === "create_payment"
-            ? "Create payment"
-            : item.requestKind === "refund"
-              ? "Refund payment"
-              : "Cancel payment"}{" "}
-          · Attempt {item.attempt ?? item.generation}
+          {requestKindLabel(item.requestKind)} · Attempt{" "}
+          {item.attempt ?? item.generation}
         </p>
       )}
       {requested && item.kind === "operation" && <p>Requested {requested}</p>}
@@ -347,13 +427,7 @@ function ParkedItem({
         <p role="status">{refundStatus[item.refundCheck]}</p>
       )}
       {actions.length === 0 && !item.refundCheck && (
-        <p>
-          {item.decisionOperationId
-            ? "Resolve this case on its linked payment operation."
-            : item.requestKind === "refund"
-              ? "Waiting for signed refund evidence."
-              : "Waiting for verified payment evidence."}
-        </p>
+        <p>{parkedWaitingMessage(item)}</p>
       )}
       {activeAction ? (
         <DecisionForm
@@ -433,10 +507,10 @@ export function ParkedWorkQueue() {
         adopt: "Verified outcome recorded.",
       }[action],
     );
-    void client.invalidateQueries({ queryKey: key });
+    runDetached(client.invalidateQueries({ queryKey: key }));
 
     if (action === "adopt") {
-      void invalidateContributionOperationQueries(client);
+      runDetached(invalidateContributionOperationQueries(client));
     }
   };
 
@@ -451,7 +525,9 @@ export function ParkedWorkQueue() {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void queue.refetch()}
+            onClick={() => {
+              runDetached(queue.refetch());
+            }}
           >
             Try again
           </Button>
@@ -477,7 +553,7 @@ export function ParkedWorkQueue() {
                 setNotice(
                   "This payment changed. Review its latest details before deciding.",
                 );
-                void client.invalidateQueries({ queryKey: key });
+                runDetached(client.invalidateQueries({ queryKey: key }));
               }}
             />
           ))}
@@ -489,7 +565,9 @@ export function ParkedWorkQueue() {
           variant="outline"
           size="sm"
           disabled={queue.isFetchingNextPage}
-          onClick={() => void queue.fetchNextPage()}
+          onClick={() => {
+            runDetached(queue.fetchNextPage());
+          }}
         >
           Load more parked payments
         </Button>

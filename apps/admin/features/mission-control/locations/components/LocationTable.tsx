@@ -71,7 +71,7 @@ const STATUS_LABELS: Record<Location["status"], string> = {
 };
 
 /** The card view's sorts: the same ones the table's column headers offer. */
-const LOCATION_SORT_LABELS: Record<string, string> = {
+const LOCATION_SORT_LABELS = {
   "title:asc": "Location: A–Z",
   "title:desc": "Location: Z–A",
   "type:asc": "Type: A–Z",

@@ -32,10 +32,18 @@ import {
 } from "@asym/ui/components/shadcn/tooltip";
 import { MoreHorizontal, Pin } from "lucide-react";
 
+import { isString } from "../_lib/route-guards";
+
 import type {
   CrmGiftInlineActions,
   CrmTablePreferencesResponse,
 } from "@asym/database/types";
+
+const OPERATION_CATEGORIES: readonly OperationCategory[] = [
+  "correction",
+  "receipt",
+  "refund",
+];
 
 /**
  * The row's normalized entries and its resolved visible action: valid user
@@ -95,15 +103,15 @@ export function GiftInlineActionControls({
     ? OPERATION_DEFINITIONS[resolved.actionType]
     : undefined;
 
-  const categories = Object.keys(
-    OPERATION_CATEGORY_LABELS,
-  ) as OperationCategory[];
-
-  const groups = categories.flatMap((category) => {
+  const groups = OPERATION_CATEGORIES.flatMap((category) => {
     const items = entries.flatMap((entry) => {
+      if (!Object.hasOwn(OPERATION_DEFINITIONS, entry.actionType)) {
+        return [];
+      }
+
       const definition = OPERATION_DEFINITIONS[entry.actionType];
 
-      if (!definition || definition.category !== category) {
+      if (definition.category !== category) {
         return [];
       }
 
@@ -177,59 +185,61 @@ export function GiftInlineActionControls({
                   {OPERATION_CATEGORY_LABELS[group.category]}
                 </span>
               </DropdownMenuLabel>
-              {group.items.map(({ definition, entry }) => (
-                <DropdownMenuItem
-                  key={entry.actionType}
+              {group.items.map(({ definition, entry }) => {
+                // A sent receipt is resent, as the row button says.
+                const availableLabel =
+                  definition.actionType === "resend_receipt" && receiptSent
+                    ? "Resend receipt"
+                    : definition.title;
 
-                  // A blocked entry keeps the same server-computed reason and
-                  // next step the detail surface shows (#270), so staff learn
-                  // why an action is unavailable without leaving the row.
-                  title={
-                    entry.available
-                      ? undefined
-                      : [entry.blockedReason, entry.nextStep]
-                          .filter(Boolean)
-                          .join(". ") || undefined
-                  }
-                  disabled={!entry.available}
-                  onClick={() => {
-                    if (entry.available) {
-                      onRunOperation(definition);
+                return (
+                  <DropdownMenuItem
+                    key={entry.actionType}
+
+                    // A blocked entry keeps the same server-computed reason and
+                    // next step the detail surface shows (#270), so staff learn
+                    // why an action is unavailable without leaving the row.
+                    title={
+                      entry.available
+                        ? undefined
+                        : [entry.blockedReason, entry.nextStep]
+                            .filter(Boolean)
+                            .join(". ") || undefined
                     }
-                  }}
-                >
-                  {entry.available ? (
-                    // A sent receipt is resent, as the row button says.
-                    definition.actionType === "resend_receipt" &&
-                    receiptSent ? (
-                      "Resend receipt"
+                    disabled={!entry.available}
+                    onClick={() => {
+                      if (entry.available) {
+                        onRunOperation(definition);
+                      }
+                    }}
+                  >
+                    {entry.available ? (
+                      availableLabel
                     ) : (
-                      definition.title
-                    )
-                  ) : (
-                    // The base item already dims disabled entries
-                    // (data-disabled:opacity-50); no extra muted color, so the
-                    // blocked reason stays legible — that's the point of
-                    // showing it (#270).
-                    <span className="flex w-full max-w-64 flex-col items-start gap-0.5">
-                      <span className="flex w-full items-center">
-                        {definition.title}
-                        <DropdownMenuShortcut>Blocked</DropdownMenuShortcut>
+                      // The base item already dims disabled entries
+                      // (data-disabled:opacity-50); no extra muted color, so the
+                      // blocked reason stays legible — that's the point of
+                      // showing it (#270).
+                      <span className="flex w-full max-w-64 flex-col items-start gap-0.5">
+                        <span className="flex w-full items-center">
+                          {definition.title}
+                          <DropdownMenuShortcut>Blocked</DropdownMenuShortcut>
+                        </span>
+                        {entry.blockedReason ? (
+                          <span className="text-xs font-normal">
+                            {entry.blockedReason}
+                          </span>
+                        ) : null}
+                        {entry.nextStep ? (
+                          <span className="text-xs font-normal">
+                            {entry.nextStep}
+                          </span>
+                        ) : null}
                       </span>
-                      {entry.blockedReason ? (
-                        <span className="text-xs font-normal">
-                          {entry.blockedReason}
-                        </span>
-                      ) : null}
-                      {entry.nextStep ? (
-                        <span className="text-xs font-normal">
-                          {entry.nextStep}
-                        </span>
-                      ) : null}
-                    </span>
-                  )}
-                </DropdownMenuItem>
-              ))}
+                    )}
+                  </DropdownMenuItem>
+                );
+              })}
             </DropdownMenuGroup>
           ))}
           <DropdownMenuSeparator />
@@ -241,19 +251,21 @@ export function GiftInlineActionControls({
             <DropdownMenuSubContent>
               <DropdownMenuRadioGroup
                 value={preferences?.user?.actionId ?? ""}
-                onValueChange={(value) =>
-                  onPinChange(value === "" ? null : value)
-                }
+                onValueChange={(value) => {
+                  if (isString(value)) {
+                    onPinChange(value === "" ? null : value);
+                  }
+                }}
               >
                 <DropdownMenuRadioItem value="">
                   System default
                 </DropdownMenuRadioItem>
                 {entries.map((entry) => {
-                  const definition = OPERATION_DEFINITIONS[entry.actionType];
-
-                  if (!definition) {
+                  if (!Object.hasOwn(OPERATION_DEFINITIONS, entry.actionType)) {
                     return null;
                   }
+
+                  const definition = OPERATION_DEFINITIONS[entry.actionType];
 
                   return (
                     <DropdownMenuRadioItem

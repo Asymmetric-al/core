@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { assertAutomationPermission } from "./permissions";
@@ -15,8 +16,8 @@ const automationPostBodySchema = z.union([
   automationRuleSchema,
 ]);
 
-function parseAutomationPostBody(body: unknown) {
-  const parsed = automationPostBodySchema.parse(body);
+async function parseAutomationPostBody(request: NextRequest) {
+  const parsed = automationPostBodySchema.parse(await ensureJsonBody(request));
 
   return "rule" in parsed ? parsed.rule : parsed;
 }
@@ -43,7 +44,7 @@ export const POST = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
     try {
       assertAutomationPermission(auth);
-      const rule = parseAutomationPostBody(await ensureJsonBody(request));
+      const rule = await parseAutomationPostBody(request);
 
       const automationRule = await saveMissionControlAutomationRule({
         client: sessionClient,

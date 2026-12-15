@@ -66,6 +66,7 @@ import {
 } from "./crm-display";
 import { getCrmVirtualHeight, useCrmVirtualAllowance } from "./crm-virtual";
 import { useCrmGridLayout } from "./use-crm-grid-layout";
+import { isString, runDetached } from "../_lib/route-guards";
 
 import type { CrmGridRow } from "./types";
 import type { useAdminCrmRecordsInfiniteGrid } from "@asym/database/hooks";
@@ -98,7 +99,7 @@ export function getCrmSearchValue(
     (filter) => filter.id === CRM_SEARCH_FILTER_ID,
   )?.value;
 
-  return typeof value === "string" ? value : "";
+  return isString(value) ? value : "";
 }
 
 export function withCrmSearch(
@@ -126,7 +127,7 @@ export function getCrmKeptColumnIds(
 }
 
 /** Server sort choices for phones, where the table headers are not shown. */
-const CRM_SORT_LABELS: Record<string, string> = {
+const CRM_SORT_LABELS = {
   "lastTouchAt:desc": "Updated: newest",
   "lastTouchAt:asc": "Updated: oldest",
   "displayName:asc": "Name: A–Z",
@@ -135,15 +136,15 @@ const CRM_SORT_LABELS: Record<string, string> = {
   "lifetimeGiving:asc": "Giving: lowest",
   "lastGiftAt:desc": "Last gift: newest",
   "lastGiftAt:asc": "Last gift: oldest",
-};
+} satisfies Record<string, string>;
 
 /** Header sorts a wide screen can set, labelled if a phone shows them. */
-const CRM_EXTRA_SORT_LABELS: Record<string, string> = {
+const CRM_EXTRA_SORT_LABELS = {
   "recordType:asc": "Type: A–Z",
   "recordType:desc": "Type: Z–A",
   "lifecycleStatus:asc": "Status: A–Z",
   "lifecycleStatus:desc": "Status: Z–A",
-};
+} satisfies Record<string, string>;
 
 type CrmRecordsTable = DataGridTableOf<CrmGridRow>;
 
@@ -170,6 +171,22 @@ function CrmRecordFilters({
     />
   );
 
+  let tagFilterSlot = null;
+
+  if (reserveTagFilterSpace) {
+    tagFilterSlot = (
+      <div
+        aria-hidden={!hasTags}
+        className="flex aria-hidden:invisible"
+        inert={!hasTags}
+      >
+        {tagFilter}
+      </div>
+    );
+  } else if (hasTags) {
+    tagFilterSlot = tagFilter;
+  }
+
   return (
     <>
       <DataGridColumnFilter
@@ -187,22 +204,29 @@ function CrmRecordFilters({
         title="Portal"
         options={CRM_PORTAL_OPTIONS}
       />
-      {reserveTagFilterSpace ? (
-        <div
-          aria-hidden={!hasTags}
-          className="flex aria-hidden:invisible"
-          inert={!hasTags}
-        >
-          {tagFilter}
-        </div>
-      ) : hasTags ? (
-        tagFilter
-      ) : null}
+      {tagFilterSlot}
     </>
   );
 }
 
-const noopOpenRecord = () => {};
+/**
+ * Tag filter options: every tag in use across the tenant (from the tags
+ * endpoint) plus any on the loaded rows, so tags on records not loaded yet
+ * can still be chosen.
+ */
+function getTagOptions(rows: CrmGridRow[], tenantTags: readonly string[] = []) {
+  const tags = new Set<string>(tenantTags);
+
+  for (const row of rows) {
+    for (const tag of row.tags ?? []) {
+      tags.add(tag);
+    }
+  }
+
+  return [...tags]
+    .sort((a, b) => a.localeCompare(b))
+    .map((tag) => ({ label: tag, value: tag }));
+}
 
 /**
  * The table's faceted filters for the board. The board has no grid of its
@@ -218,10 +242,7 @@ export function CrmBoardFilters({
   columnFilters: CrmRecordsGridState["columnFilters"];
   onFiltersChange: CrmRecordsGridState["onFiltersChange"];
 }) {
-  const columns = useMemo(
-    () => getCrmColumns({ onViewRecord: noopOpenRecord }),
-    [],
-  );
+  const columns = useMemo(() => getCrmColumns({}), []);
 
   const table = useTable({
     features: dataGridFeatures,
@@ -311,7 +332,9 @@ function CrmDonorReportLink({
                 variant="outline"
                 size={compact ? "icon-sm" : "sm"}
                 {...buttonProps}
-                onClick={() => void download(CRM_DONOR_EXPORT_PATH)}
+                onClick={() => {
+                  runDetached(download(CRM_DONOR_EXPORT_PATH));
+                }}
                 aria-label={compact ? "Export donor report" : undefined}
                 aria-describedby={hintId}
               >
@@ -326,35 +349,6 @@ function CrmDonorReportLink({
         {hint}
       </span>
     </>
-  );
-}
-
-/**
- * Refresh and the donor report for the board's toolbar, as the table has
- * them. While the list has failed with nothing loaded, the error's Retry is
- * the one way to try again, so Refresh steps aside.
- */
-export function CrmBoardActions({ state }: { state: CrmRecordsGridState }) {
-  const isMobile = useIsMobile();
-  const listFailed = state.tableError != null && state.rows.length === 0;
-
-  return (
-    <div className="flex items-center gap-2">
-      {listFailed ? null : (
-        <CrmRefreshButton
-          compact={isMobile}
-          refreshing={state.isLoading || state.isFetchingMore}
-          onRefresh={state.onRefresh}
-        />
-      )}
-      <CrmDonorReportLink
-        compact={isMobile}
-        unavailable={crmDonorReportUnavailableReason({
-          tableError: state.tableError,
-          rowCount: state.rows.length,
-        })}
-      />
-    </div>
   );
 }
 
@@ -379,22 +373,32 @@ export function crmDonorReportUnavailableReason({
 }
 
 /**
- * Tag filter options: every tag in use across the tenant (from the tags
- * endpoint) plus any on the loaded rows, so tags on records not loaded yet
- * can still be chosen.
+ * Refresh and the donor report for the board's toolbar, as the table has
+ * them. While the list has failed with nothing loaded, the error's Retry is
+ * the one way to try again, so Refresh steps aside.
  */
-function getTagOptions(rows: CrmGridRow[], tenantTags: readonly string[] = []) {
-  const tags = new Set<string>(tenantTags);
+export function CrmBoardActions({ state }: { state: CrmRecordsGridState }) {
+  const isMobile = useIsMobile();
+  const listFailed = state.tableError !== null && state.rows.length === 0;
 
-  for (const row of rows) {
-    for (const tag of row.tags ?? []) {
-      tags.add(tag);
-    }
-  }
-
-  return Array.from(tags)
-    .sort((a, b) => a.localeCompare(b))
-    .map((tag) => ({ label: tag, value: tag }));
+  return (
+    <div className="flex items-center gap-2">
+      {listFailed ? null : (
+        <CrmRefreshButton
+          compact={isMobile}
+          refreshing={state.isLoading || state.isFetchingMore}
+          onRefresh={state.onRefresh}
+        />
+      )}
+      <CrmDonorReportLink
+        compact={isMobile}
+        unavailable={crmDonorReportUnavailableReason({
+          tableError: state.tableError,
+          rowCount: state.rows.length,
+        })}
+      />
+    </div>
+  );
 }
 
 /**
@@ -643,7 +647,9 @@ export function CrmRecordsGrid({
         isLoading={isLoading}
         error={crmPanelError(tableError, {
           resource: "CRM records",
-          onRetry: () => void onRefresh(),
+          onRetry: () => {
+            runDetached(onRefresh());
+          },
         })}
         empty={<CrmRecordsEmpty filtered={filtered} onReset={resetFilters} />}
         onRowClick={onOpenRecord}

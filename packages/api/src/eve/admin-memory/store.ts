@@ -12,9 +12,9 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const entryRowSchema = z.object({
-  id: z.string().uuid(),
-  tenant_id: z.string().uuid(),
-  owner_profile_id: z.string().uuid(),
+  id: z.uuid(),
+  tenant_id: z.uuid(),
+  owner_profile_id: z.uuid(),
   scope_type: z.literal("admin_private"),
   category: z.enum(EVE_ADMIN_MEMORY_CATEGORIES),
   title: z.string(),
@@ -28,15 +28,15 @@ const entryRowSchema = z.object({
 });
 
 const historyRowSchema = z.object({
-  id: z.string().uuid(),
-  entry_id: z.string().uuid(),
+  id: z.uuid(),
+  entry_id: z.uuid(),
   version: z.number().int().positive(),
   action: z.enum(["created", "updated", "deleted"]),
   category: z.enum(EVE_ADMIN_MEMORY_CATEGORIES),
   title: z.string(),
   content: z.string(),
   source: z.enum(["manual", "auto_save"]),
-  changed_by_profile_id: z.string().uuid(),
+  changed_by_profile_id: z.uuid(),
   changed_at: z.string(),
 });
 
@@ -46,9 +46,11 @@ const settingRowSchema = z.object({
   updated_at: z.string(),
 });
 
-function toEntry(value: unknown): EveAdminMemoryEntry {
-  const row = entryRowSchema.parse(value);
+type EntryRow = z.output<typeof entryRowSchema>;
 
+type HistoryRow = z.output<typeof historyRowSchema>;
+
+function toEntry(row: EntryRow): EveAdminMemoryEntry {
   return {
     id: row.id,
     tenantId: row.tenant_id,
@@ -66,9 +68,7 @@ function toEntry(value: unknown): EveAdminMemoryEntry {
   };
 }
 
-function toHistory(value: unknown): EveAdminMemoryHistoryRecord {
-  const row = historyRowSchema.parse(value);
-
+function toHistory(row: HistoryRow): EveAdminMemoryHistoryRecord {
   return {
     id: row.id,
     entryId: row.entry_id,
@@ -111,7 +111,7 @@ export async function loadEveAdminMemoryEntryById(input: {
     throw new Error(error.message);
   }
 
-  return data ? toEntry(data) : null;
+  return data ? toEntry(entryRowSchema.parse(data)) : null;
 }
 
 export async function loadEveAdminMemoryAdminView(input: {
@@ -190,8 +190,12 @@ export async function loadEveAdminMemoryAdminView(input: {
   );
 
   return {
-    entries: (entriesResult.data ?? []).map(toEntry),
-    history: (historyResult.data ?? []).map(toHistory),
+    entries: (entriesResult.data ?? []).map((row) =>
+      toEntry(entryRowSchema.parse(row)),
+    ),
+    history: (historyResult.data ?? []).map((row) =>
+      toHistory(historyRowSchema.parse(row)),
+    ),
     settings: EVE_ADMIN_MEMORY_CATEGORIES.map(
       (category) =>
         storedSettings.get(category) ?? {

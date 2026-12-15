@@ -43,6 +43,12 @@ const RETURNED_GIFT =
 const RETURNED_GIFT_ROLLBACK =
   "supabase/migrations/rollback_20270202010000_al2681_returned_gift_closing_state.sql";
 
+const RETURNED_GIFT_FOLLOW_UP =
+  "supabase/migrations/20270210010000_al2681_returned_gift_closing_follow_up.sql";
+
+const RETURNED_GIFT_FOLLOW_UP_ROLLBACK =
+  "supabase/migrations/rollback_20270210010000_al2681_returned_gift_closing_follow_up.sql";
+
 const FINISHERS = [
   "staged_gifts_finish_disputes",
   "staged_gifts_finish_preposted_refunds",
@@ -454,10 +460,6 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       await role(db, null);
-      await db.query(
-        "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])",
-        [[fx.A.tenant, fx.B.tenant]],
-      );
       await removeRest2aTenants(db, fx);
     }
 
@@ -761,7 +763,7 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    it("keeps the previous release's approve path working while the job runs: a refund before posting, an automatic posting and corrections between its batches leave it no error, exit 0 and both organizations complete, and the current posting bodies are restored after it", async () => {
+    it("keeps the previous release's approve path working while the job runs: a refund before posting, an automatic posting and corrections between its batches leave it no error, exit 0 and both organizations complete, and the current posting bodies are restored after it (the returned-gift follow-up 20270210010000 patches resolve_gift_hold, so it is unwound before the returned-gift Down and re-applied last)", async () => {
       const kit = postingKit(db);
       const current = await previousRelease();
 
@@ -785,10 +787,13 @@ describe.skipIf(!ADMIN_URL)(
         return { w, s, auto };
       });
 
+      let followUpDowned = false;
       let returnedDowned = false;
       let downed = false;
 
       try {
+        await committed(() => db.query(upOf(RETURNED_GIFT_FOLLOW_UP_ROLLBACK)));
+        followUpDowned = true;
         await committed(() => db.query(upOf(RETURNED_GIFT_ROLLBACK)));
         returnedDowned = true;
         await committed(() => db.query(downOf(NET_POSTING)));
@@ -854,6 +859,10 @@ describe.skipIf(!ADMIN_URL)(
 
         if (returnedDowned) {
           await committed(() => db.query(upOf(RETURNED_GIFT)));
+        }
+
+        if (followUpDowned) {
+          await committed(() => db.query(upOf(RETURNED_GIFT_FOLLOW_UP)));
         }
 
         await cleanup(w);
@@ -998,7 +1007,22 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end();
-        await cleanup(w.fx);
+
+        try {
+          await rebuildAll(w.fx.B.tenant);
+
+          const kept = await coverage(w.fx.B.tenant);
+
+          expect(
+            [kept.complete, gaps(kept)],
+            "organization B keeps its posted gifts, so it outlives this case; it is rebuilt by the product's own function so a later --all-tenants --verify-only on this database finds nothing missing",
+          ).toEqual([
+            true,
+            { missing: 0, extra: 0, unready: 0, mismatched: 0 },
+          ]);
+        } finally {
+          await cleanup(w.fx);
+        }
       }
     });
 

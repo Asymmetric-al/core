@@ -126,7 +126,9 @@ export function MacroList() {
                     <SettingsIconButton
                       label={`Delete ${macro.name}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(macro)}
+                      onClick={() => {
+                        handleDelete(macro).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>

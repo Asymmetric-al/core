@@ -8,7 +8,7 @@ const source = vi.hoisted(() => ({
   isLoading: false,
   isReady: true,
   isError: false,
-  refetch: vi.fn(),
+  refetch: vi.fn(() => Promise.resolve()),
 }));
 
 vi.stubGlobal(

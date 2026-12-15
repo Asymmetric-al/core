@@ -26,7 +26,13 @@ export function StatsStrip({ inboxId = null }: StatsStripProps) {
   const conversations = useSupportConversations();
   const loading = conversations.isLoading || stats.isLoading;
   const unavailable = conversations.isError || stats.isError;
-  const state = unavailable ? "unavailable" : loading ? "loading" : "ready";
+  let state: "ready" | "loading" | "unavailable" = "ready";
+
+  if (unavailable) {
+    state = "unavailable";
+  } else if (loading) {
+    state = "loading";
+  }
 
   const metricState = {
     state,

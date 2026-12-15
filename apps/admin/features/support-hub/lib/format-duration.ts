@@ -4,7 +4,12 @@
  * Returns an em dash for a missing or zero duration.
  */
 export function formatSupportDuration(minutes: number | null | undefined) {
-  if (minutes == null || !Number.isFinite(minutes) || minutes <= 0) {
+  if (
+    minutes === null ||
+    minutes === undefined ||
+    !Number.isFinite(minutes) ||
+    minutes <= 0
+  ) {
     return "—";
   }
 

@@ -1,10 +1,13 @@
 import { eveModelPolicyDocumentSchema } from "./schema";
+import { isPlainObject } from "../value-guards";
 
 import type {
   EveModelPolicyDocument,
   EveModelPolicyEvaluation,
   EveModelPolicyEvaluationCheck,
 } from "./types";
+import { toJson } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 
 function createCheck(
   id: string,
@@ -128,27 +131,33 @@ export function evaluateEveModelPolicy(
   };
 }
 
-function canonicalize(value: unknown): unknown {
+function canonicalize(value: Json | undefined): Json {
   if (Array.isArray(value)) {
-    return value.map(canonicalize);
+    return value.map((item) => canonicalize(item));
   }
 
-  if (typeof value !== "object" || value === null) {
-    return value;
+  if (!isPlainObject(value)) {
+    return value ?? null;
   }
 
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, child]) => [key, canonicalize(child)]),
-  );
+  const sorted: JsonObject = {};
+
+  for (const [key, child] of Object.entries(value).sort(([left], [right]) =>
+    left.localeCompare(right),
+  )) {
+    if (child !== undefined) {
+      sorted[key] = canonicalize(child);
+    }
+  }
+
+  return sorted;
 }
 
 export async function hashEveModelPolicy(
   policy: EveModelPolicyDocument,
 ): Promise<string> {
   const encoded = new TextEncoder().encode(
-    JSON.stringify(canonicalize(policy)),
+    JSON.stringify(canonicalize(toJson(policy))),
   );
 
   const digest = await crypto.subtle.digest("SHA-256", encoded);

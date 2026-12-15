@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { paymentTaxIdAnswerSchema } from "./answer";
 import type { PaymentTaxIdAnswer } from "./answer";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
@@ -24,23 +25,6 @@ const taxIdBodySchema = z.object({
     .min(3, "A reason of 3 to 500 characters is required.")
     .max(500),
 });
-
-type QueryError = { code?: string; message: string } | null;
-
-interface TaxIdSessionClient {
-  rpc(
-    fn: "set_legal_entity_tax_id",
-    args: {
-      p_tenant_id: string;
-      p_legal_entity_id: string;
-      p_tax_id: string;
-      p_reason: string;
-    },
-  ): Promise<
-    | { data: PaymentTaxIdAnswer["result"]; error: null }
-    | { data: null; error: NonNullable<QueryError> }
-  >;
-}
 
 function mapStatus(code: string | undefined): number {
   if (code === "42501") {
@@ -103,14 +87,15 @@ export const PATCH = withOperation(
         );
       }
 
-      const session = sessionClient as unknown as TaxIdSessionClient;
-
-      const { data, error } = await session.rpc("set_legal_entity_tax_id", {
-        p_tenant_id: auth.tenantId,
-        p_legal_entity_id: parsed.data.legalEntityId,
-        p_tax_id: parsed.data.taxId,
-        p_reason: parsed.data.reason,
-      });
+      const { data, error } = await sessionClient.rpc(
+        "set_legal_entity_tax_id",
+        {
+          p_tenant_id: auth.tenantId,
+          p_legal_entity_id: parsed.data.legalEntityId,
+          p_tax_id: parsed.data.taxId,
+          p_reason: parsed.data.reason,
+        },
+      );
 
       if (error) {
         const staffRefusal = databaseStaffRefusal(error);
@@ -134,10 +119,22 @@ export const PATCH = withOperation(
         );
       }
 
-      return NextResponse.json({
+      const answer = paymentTaxIdAnswerSchema.safeParse({
         result: data,
         requestId,
-      } satisfies PaymentTaxIdAnswer);
+      });
+
+      if (!answer.success) {
+        return NextResponse.json(
+          {
+            error: safeTaxIdErrorMessage(500),
+            requestId,
+          },
+          { status: 500 },
+        );
+      }
+
+      return NextResponse.json(answer.data satisfies PaymentTaxIdAnswer);
     } catch (error) {
       return toErrorResponse(
         error,

@@ -25,6 +25,17 @@ export function useResolveSupportConversation() {
       snoozedUntil: conversation.snoozedUntil,
     };
 
+    const undo = async () => {
+      try {
+        await setStatus.mutateAsync(previous);
+      } catch (error) {
+        toastSupportWriteFailure(
+          error,
+          "Couldn’t undo. The conversation is still resolved.",
+        );
+      }
+    };
+
     try {
       await setStatus.mutateAsync({
         conversationId: conversation.id,
@@ -33,15 +44,8 @@ export function useResolveSupportConversation() {
       toast.success("Conversation resolved.", {
         action: {
           label: "Undo",
-          onClick: async () => {
-            try {
-              await setStatus.mutateAsync(previous);
-            } catch (error) {
-              toastSupportWriteFailure(
-                error,
-                "Couldn’t undo. The conversation is still resolved.",
-              );
-            }
+          onClick: () => {
+            undo().catch(globalThis.reportError);
           },
         },
       });

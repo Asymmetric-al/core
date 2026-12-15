@@ -1,3 +1,9 @@
+import type {
+  SupportTicketPriority,
+  SupportQueueId,
+  SupportTicketStatus,
+} from "@asym/database/collections/support-workspace";
+
 export type {
   SupportContact,
   SupportHubReadModel,
@@ -8,12 +14,6 @@ export type {
   SupportTicket,
   SupportTicketChannel,
   SupportTicketPriority,
-  SupportTicketStatus,
-} from "@asym/database/collections/support-workspace";
-
-import type {
-  SupportTicketPriority,
-  SupportQueueId,
   SupportTicketStatus,
 } from "@asym/database/collections/support-workspace";
 

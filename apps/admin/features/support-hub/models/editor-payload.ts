@@ -1,12 +1,14 @@
 import { z } from "zod";
 
+import type { RouteBody } from "@/features/mission-control/route-answer";
+
 /**
  * Reply payload the composer builds from the Tiptap editor
  * (`serializeReplyPayload`) and sends with `useSendSupportReply`. The server
  * validates it with `sendReplyPayloadSchema` in
  * `packages/api/src/admin/support-hub/schemas.ts`.
  */
-export interface SupportAttachmentDraft {
+export type SupportAttachmentDraft = {
   filename: string;
   contentType: string;
   sizeBytes: number;
@@ -16,11 +18,11 @@ export interface SupportAttachmentDraft {
    * references leave the browser.
    */
   blobRef: string;
-}
+};
 
-export interface SupportReplyPayload {
+export type SupportReplyPayload = {
   /** Tiptap document JSON. */
-  json: unknown | null;
+  json: RouteBody;
   /**
    * HTML body for the donor. Editor text is escaped; merge-variable values
    * are inserted unescaped (see `serializeReplyPayload`).
@@ -29,7 +31,7 @@ export interface SupportReplyPayload {
   /** Plaintext fallback for clients without HTML rendering. */
   text: string;
   attachments: SupportAttachmentDraft[];
-}
+};
 
 export const supportAttachmentDraftSchema = z.object({
   filename: z.string().min(1),

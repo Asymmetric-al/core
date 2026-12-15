@@ -153,6 +153,7 @@ function tablesFor(stagedStatus: string, posted: boolean) {
       },
     ],
     contribution_operation_audit_events: [],
+    audit_logs: [],
     contribution_corrections: [],
     contribution_correction_requests: [],
     donation_crm_links: [],

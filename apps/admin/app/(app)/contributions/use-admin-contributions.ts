@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo } from "react";
 
 import { mockContributions } from "./data";
 import { ADMIN_CONTRIBUTIONS_LOAD_CEILING } from "./hub-model";
+import { runDetached } from "../_lib/route-guards";
 
 import type { Contribution } from "./types";
 
@@ -132,7 +133,7 @@ export interface AdminContributionsList {
   /** No gifts could be loaded at all (the first page failed). */
   isError: boolean;
   error: Error | null;
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<object | undefined>;
   /**
    * True while older pages are still loading, so the hub can say its totals
    * cover the gifts loaded so far rather than every gift on record.
@@ -191,7 +192,7 @@ export function useAdminContributions(): AdminContributionsList {
     // One page at a time; a refetch in flight finishes before paging on, and
     // a failed page waits for staff to retry it.
     if (loadedPageCount > 0 && hasNextPage && !isFetching && !queryFailed) {
-      void fetchNextPage({ cancelRefetch: false });
+      runDetached(fetchNextPage({ cancelRefetch: false }));
     }
   }, [fetchNextPage, hasNextPage, isFetching, loadedPageCount, queryFailed]);
 
@@ -201,11 +202,11 @@ export function useAdminContributions(): AdminContributionsList {
   );
 
   const retryOlder = useCallback(() => {
-    void fetchNextPage({ cancelRefetch: false });
+    runDetached(fetchNextPage({ cancelRefetch: false }));
   }, [fetchNextPage]);
 
   const retryRefresh = useCallback(() => {
-    void refetch();
+    runDetached(refetch());
   }, [refetch]);
 
   // While a retry is in flight the issue clears, so the hub shows progress
@@ -238,8 +239,7 @@ export function useAdminContributions(): AdminContributionsList {
     error: query.error,
     refetch,
     // A retried older page counts as loading even before the failure clears.
-    isLoadingOlder:
-      query.isFetchingNextPage || (!queryFailed && Boolean(hasNextPage)),
+    isLoadingOlder: query.isFetchingNextPage || (!queryFailed && hasNextPage),
     loadIssue,
   };
 }

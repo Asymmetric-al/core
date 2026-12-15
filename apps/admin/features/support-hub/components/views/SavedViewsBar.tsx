@@ -13,6 +13,45 @@ import { canManageSavedView } from "../../lib/settings-access";
 
 import type { SupportSavedView } from "../../types";
 
+function findActiveSavedView(
+  savedViews: SupportSavedView[],
+  state: ReturnType<typeof useSupportInboxState>["state"],
+): SupportSavedView | null {
+  return (
+    savedViews.find((view) => {
+      const filter = view.filter;
+
+      if (filter.view !== state.view) {
+        return false;
+      }
+
+      if (filter.layout !== state.layout) {
+        return false;
+      }
+
+      if (filter.status !== state.status) {
+        return false;
+      }
+
+      if (filter.q !== state.q) {
+        return false;
+      }
+
+      if (filter.assignee !== state.assignee) {
+        return false;
+      }
+
+      if (filter.labelSlugs.length !== state.labelSlugs.length) {
+        return false;
+      }
+
+      const stateLabels = new Set(state.labelSlugs);
+
+      return filter.labelSlugs.every((slug) => stateLabels.has(slug));
+    }) ?? null
+  );
+}
+
 /**
  * Strip rendered above the view tabs. Lists every saved view (workspace +
  * personal) and exposes a "Save current filter" affordance bound to the live
@@ -116,44 +155,5 @@ export function SavedViewsBar() {
         onClose={() => setDeleting(null)}
       />
     </section>
-  );
-}
-
-function findActiveSavedView(
-  savedViews: SupportSavedView[],
-  state: ReturnType<typeof useSupportInboxState>["state"],
-): SupportSavedView | null {
-  return (
-    savedViews.find((view) => {
-      const filter = view.filter;
-
-      if (filter.view !== state.view) {
-        return false;
-      }
-
-      if (filter.layout !== state.layout) {
-        return false;
-      }
-
-      if (filter.status !== state.status) {
-        return false;
-      }
-
-      if (filter.q !== state.q) {
-        return false;
-      }
-
-      if (filter.assignee !== state.assignee) {
-        return false;
-      }
-
-      if (filter.labelSlugs.length !== state.labelSlugs.length) {
-        return false;
-      }
-
-      const stateLabels = new Set(state.labelSlugs);
-
-      return filter.labelSlugs.every((slug) => stateLabels.has(slug));
-    }) ?? null
   );
 }

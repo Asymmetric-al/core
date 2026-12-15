@@ -38,8 +38,8 @@ export interface RouteRefusal {
   code: string | null;
 }
 
-export function readRouteRefusal(payload: unknown): RouteRefusal {
-  const parsed = routeRefusalSchema.safeParse(payload);
+export function readRouteRefusal(cause: unknown): RouteRefusal {
+  const parsed = routeRefusalSchema.safeParse(cause);
 
   if (!parsed.success) {
     return { error: null, code: null };
@@ -50,8 +50,8 @@ export function readRouteRefusal(payload: unknown): RouteRefusal {
   return { error: error?.trim() ? error : null, code: code ?? null };
 }
 
-export function routeErrorText(payload: unknown): string | null {
-  return readRouteRefusal(payload).error;
+export function routeErrorText(cause: unknown): string | null {
+  return readRouteRefusal(cause).error;
 }
 
 export const STAFF_SUBROLE_OPTIONS: readonly {
@@ -65,7 +65,7 @@ export const STAFF_SUBROLE_OPTIONS: readonly {
   { value: "mobilizer", label: "Mobilizers" },
 ];
 
-export const STAFF_ROLE_LABELS: Record<string, string> = {
+export const STAFF_ROLE_LABELS = {
   admin: "Administrator",
   staff: "Staff",
   missionary: "Missionary",
@@ -74,15 +74,19 @@ export const STAFF_ROLE_LABELS: Record<string, string> = {
   member_care: "Member care",
   mobilizers: "Mobilizers",
   hr: "HR",
-};
+} satisfies Record<string, string>;
 
-const STAFF_SUBROLE_DISPLAY: Record<string, string> = {
-  finance: "Finance",
-  development: "Fundraising",
-  member_care: "Member care",
-  mobilizer: "Mobilizers",
-  hr: "HR",
-};
+const STAFF_ROLE_LABELS_MAP = new Map<string, string>(
+  Object.entries(STAFF_ROLE_LABELS),
+);
+
+const STAFF_SUBROLE_DISPLAY = new Map<string, string>([
+  ["finance", "Finance"],
+  ["development", "Fundraising"],
+  ["member_care", "Member care"],
+  ["mobilizer", "Mobilizers"],
+  ["hr", "HR"],
+]);
 
 const DISPLAYED_MEMBER_ROLES = new Set(["admin", "staff", "missionary"]);
 
@@ -95,7 +99,7 @@ export function staffSubroleLabel(subrole: string | null | undefined): string {
     return "Staff";
   }
 
-  return STAFF_SUBROLE_DISPLAY[subrole] ?? subrole;
+  return STAFF_SUBROLE_DISPLAY.get(subrole) ?? subrole;
 }
 
 export function staffRoleLabel(account: StaffAccount): string {
@@ -108,12 +112,12 @@ export function staffRoleLabel(account: StaffAccount): string {
   }
 
   if (account.role !== "staff") {
-    return STAFF_ROLE_LABELS[account.role] ?? account.role;
+    return STAFF_ROLE_LABELS_MAP.get(account.role) ?? account.role;
   }
 
   return (
-    (account.staff_role && STAFF_SUBROLE_DISPLAY[account.staff_role]) ||
-    STAFF_ROLE_LABELS.staff!
+    (account.staff_role && STAFF_SUBROLE_DISPLAY.get(account.staff_role)) ||
+    STAFF_ROLE_LABELS.staff
   );
 }
 

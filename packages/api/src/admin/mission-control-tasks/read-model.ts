@@ -1,6 +1,12 @@
+import type { Json } from "@asym/database/types";
+import { z } from "zod";
+
 import type { MissionControlIssueType, MissionControlUrgency } from "./types";
 
-type JsonRecord = Record<string, unknown>;
+const attentionDetailsSchema = z.object({
+  contributionId: z.string().optional(),
+  donorId: z.string().optional(),
+});
 
 export interface NeedsAttentionRow {
   id: string;
@@ -12,7 +18,7 @@ export interface NeedsAttentionRow {
   dedupe_key: string;
   first_seen_at: string;
   last_seen_at: string;
-  details: JsonRecord | null;
+  details: Json | null;
 }
 
 export interface NeedsAttentionItem {
@@ -101,15 +107,16 @@ function normalizeUrgency(value: string): MissionControlUrgency {
   return "normal";
 }
 
-function getString(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0 ? value : null;
+function nonEmptyString(value: string | undefined): string | null {
+  return value && value.trim().length > 0 ? value : null;
 }
 
 export function mapNeedsAttentionRow(
   row: NeedsAttentionRow,
 ): NeedsAttentionItem {
   const issueType = row.issue_type;
-  const details = row.details ?? {};
+  const parsedDetails = attentionDetailsSchema.safeParse(row.details);
+  const details = parsedDetails.success ? parsedDetails.data : {};
 
   return {
     id: row.id,
@@ -119,8 +126,8 @@ export function mapNeedsAttentionRow(
     urgency: normalizeUrgency(row.urgency),
     status: row.status,
     summary: row.summary,
-    contributionId: getString(details.contributionId),
-    donorId: getString(details.donorId),
+    contributionId: nonEmptyString(details.contributionId),
+    donorId: nonEmptyString(details.donorId),
     firstSeenAt: row.first_seen_at,
     lastSeenAt: row.last_seen_at,
   };

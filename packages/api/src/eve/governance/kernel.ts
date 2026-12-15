@@ -22,16 +22,16 @@ export function evaluateEveGovernance(
     return { allowed: false, reason: "release_disabled" };
   }
 
-  if (snapshot.killSwitchState.all_automation === true) {
+  if (snapshot.killSwitchState.all_automation) {
     return { allowed: false, reason: "kill_switch_active" };
   }
 
-  if (snapshot.killSwitchState[input.domain] === true) {
+  if (snapshot.killSwitchState[input.domain]) {
     return { allowed: false, reason: "kill_switch_active" };
   }
 
   if (
-    snapshot.killSwitchState.force_approval === true &&
+    snapshot.killSwitchState.force_approval &&
     input.approvalGranted !== true
   ) {
     return { allowed: false, reason: "approval_required" };
