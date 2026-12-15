@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "f657facf15165abca887029447bf3a36051cb618",
+  "revision": "622e28d59d00f151a0c0953cfce5a49113a810f8",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -25,12 +25,6 @@
       "workspace": "packages/api",
       "scope": "tests",
       "count": 1
-    },
-    {
-      "rule": "anti-slop/no-chained-type-assertions",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 4
     },
     {
       "rule": "anti-slop/no-chained-type-assertions",
@@ -159,18 +153,6 @@
       "count": 8
     },
     {
-      "rule": "anti-slop/no-unknown-parameters",
-      "workspace": "packages/lib",
-      "scope": "product",
-      "count": 7
-    },
-    {
-      "rule": "anti-slop/no-unknown-parameters",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 2
-    },
-    {
       "rule": "anti-slop/no-unknown-returns",
       "workspace": "packages/api",
       "scope": "product",
@@ -199,12 +181,6 @@
       "workspace": "packages/database",
       "scope": "product",
       "count": 3
-    },
-    {
-      "rule": "anti-slop/no-unsafe-dictionary-type",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 9
     },
     {
       "rule": "anti-slop/no-unsafe-dictionary-type",
@@ -604,12 +580,6 @@
     },
     {
       "rule": "jsx-a11y/click-events-have-key-events",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "jsx-a11y/click-events-have-key-events",
       "workspace": "tests",
       "scope": "tests",
       "count": 1
@@ -617,12 +587,6 @@
     {
       "rule": "jsx-a11y/no-noninteractive-element-interactions",
       "workspace": "apps/admin",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "jsx-a11y/no-noninteractive-element-interactions",
-      "workspace": "packages/ui",
       "scope": "product",
       "count": 1
     },
@@ -702,7 +666,7 @@
       "rule": "promise/prefer-await-to-callbacks",
       "workspace": "tests",
       "scope": "tests",
-      "count": 152
+      "count": 149
     },
     {
       "rule": "promise/prefer-catch",
@@ -723,12 +687,6 @@
       "count": 5
     },
     {
-      "rule": "react/exhaustive-effect-dependencies",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 1
-    },
-    {
       "rule": "react/hooks",
       "workspace": "tests",
       "scope": "tests",
@@ -738,18 +696,6 @@
       "rule": "react/iframe-missing-sandbox",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1
-    },
-    {
-      "rule": "react/incompatible-library",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "react/no-clone-element",
-      "workspace": "packages/ui",
-      "scope": "product",
       "count": 1
     },
     {
@@ -763,12 +709,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 3
-    },
-    {
-      "rule": "react/no-react-children",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 2
     },
     {
       "rule": "react/state-in-constructor",
@@ -1000,12 +940,6 @@
     },
     {
       "rule": "typescript/no-unnecessary-type-parameters",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "typescript/no-unnecessary-type-parameters",
       "workspace": "tests",
       "scope": "tests",
       "count": 9
@@ -1102,21 +1036,9 @@
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
-      "workspace": "packages/lib",
-      "scope": "product",
-      "count": 3
-    },
-    {
-      "rule": "typescript/no-unsafe-type-assertion",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 13
-    },
-    {
-      "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 6265
+      "count": 6264
     },
     {
       "rule": "typescript/no-useless-default-assignment",
