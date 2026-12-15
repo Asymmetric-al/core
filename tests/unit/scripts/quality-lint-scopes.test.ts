@@ -444,7 +444,7 @@ function seedMisses(seeds: readonly Seed[]): string[] {
   directories.push(directory);
 
   const programs = new Set(
-    seeds.filter((seed) => seed.typed).map((seed) => path.dirname(seed.file)),
+    seeds.flatMap((seed) => (seed.typed ? [path.dirname(seed.file)] : [])),
   );
 
   for (const workspace of programs) {

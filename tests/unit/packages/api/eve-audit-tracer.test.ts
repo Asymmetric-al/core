@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   createAdminEveAuditIdentity,
@@ -153,12 +153,14 @@ describe("Eve audit tracer", () => {
   });
 
   it("late item 10: only a well-formed UUID is exempt from number redaction: a number written in the 8-4-4-4-12 shape whose version or variant digit no UUID has is still redacted", () => {
-    const shaped = "12345678-1234-1234-1234-123456789012";
+    const invalidVariant = "12345678-1234-1234-1234-123456789012";
     const unversioned = "12345678-1234-9234-8234-123456789012";
 
-    const redacted = redactEveAuditValue(`call ${shaped} or ${unversioned}`);
+    const redacted = redactEveAuditValue(
+      `call ${invalidVariant} or ${unversioned}`,
+    );
 
-    expect(redacted).not.toContain(shaped);
+    expect(redacted).not.toContain(invalidVariant);
     expect(redacted).not.toContain(unversioned);
     expect(redactEveAuditValue("42b80fab-1a22-4096-9962-f76546e2dce9")).toBe(
       "42b80fab-1a22-4096-9962-f76546e2dce9",
@@ -244,8 +246,7 @@ describe("Eve audit tracer", () => {
       },
     });
 
-    expect(append).toHaveBeenCalledOnce();
-    expect(append).toHaveBeenCalledWith(record);
+    expect(append).toHaveBeenCalledExactlyOnceWith(record);
     expect(record).toMatchObject({
       actorId: "verified-user-1",
       action: "governance.inspect",
@@ -286,13 +287,7 @@ describe("Eve audit tracer", () => {
 
     const redactedValue = redactEveAuditValue(payload);
 
-    if (
-      typeof redactedValue !== "object" ||
-      redactedValue === null ||
-      Array.isArray(redactedValue)
-    ) {
-      throw new Error("Expected redacted object value");
-    }
+    assert.isObject(redactedValue);
 
     expect(Object.hasOwn(redactedValue, "__proto__")).toBe(true);
     expect(Object.getPrototypeOf(redactedValue)).toBe(Object.prototype);
@@ -300,9 +295,12 @@ describe("Eve audit tracer", () => {
       Object.getOwnPropertyDescriptor(redactedValue, "__proto__")?.value,
     ).toEqual({ token: "[redacted]" });
 
-    const objectInput = JSON.parse(
-      '{"__proto__":{"token":"secret-value"},"safe":"ok"}',
-    );
+    const objectInput = {
+      ["__proto__"]: { token: "secret-value" },
+      safe: "ok",
+    };
+
+    expect(Object.hasOwn(objectInput, "__proto__")).toBe(true);
 
     const redactedObject = redactEveAuditObject(objectInput);
 
