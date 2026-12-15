@@ -25,10 +25,10 @@ import type {
   ExecuteContributionActionInput,
 } from "./types";
 
-const RETIRED_LEGACY_REFUND_MESSAGE =
+export const RETIRED_LEGACY_REFUND_MESSAGE =
   "Legacy direct refunds are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift refunds.";
 
-const RETIRED_LEGACY_CORRECTION_MESSAGE =
+export const RETIRED_LEGACY_CORRECTION_MESSAGE =
   "Legacy contribution corrections are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift corrections, or allocation review before posting.";
 
 export async function executeContributionAction<TContribution = unknown>(
