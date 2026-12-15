@@ -1711,9 +1711,16 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces all seven rules cleared by the API test repairs (VR-4)",
+    "enforces the rules cleared by the API test repairs (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
+        {
+          rule: "import/first",
+          file: "packages/api/tests/unit/import-first.ts",
+          fail: 'const folder = "unit";\nimport { join } from "node:path";\n\nexport const root = join("tests", folder);\n',
+          clean:
+            'import { join } from "node:path";\n\nconst folder = "unit";\n\nexport const root = join("tests", folder);\n',
+        },
         {
           rule: "typescript/no-unsafe-call",
           file: "packages/api/unsafe-call.ts",

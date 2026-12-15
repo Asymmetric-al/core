@@ -450,12 +450,6 @@
   },
   {
     "rule": "import/first",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 17
-  },
-  {
-    "rule": "import/first",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 276
