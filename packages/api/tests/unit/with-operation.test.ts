@@ -24,7 +24,7 @@ const errorBodySchema = z.looseObject({
   code: z.string().optional(),
 });
 
-const okBodySchema = z.object({ ok: z.boolean() });
+const okBodySchema = z.strictObject({ ok: z.boolean() });
 
 const scope = vi.hoisted(() => ({
   tenantId: "tenant-1",
@@ -577,10 +577,10 @@ describe("withOperation", () => {
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
 
     const handler = withOperation(async () => {
-      throw Object.assign(new Error("placeholder"), {
-        message: "",
-        stack: "Error\n    at throwsEmptyError (handler.ts:1:1)",
-      });
+      // oxlint-disable-next-line unicorn/error-message -- Exercise a thrown error with no message so normalization cannot fall back to it AL-2728
+      const error = new Error();
+      error.stack = "Error\n    at throwsEmptyError (handler.ts:1:1)";
+      throw error;
     });
 
     const response = await handler(createRequest());
@@ -614,26 +614,24 @@ describe("withOperation", () => {
     const body = errorBodySchema.parse(await response.json());
     expect(body).toMatchObject({ error: "Internal error" });
 
-    expect(logged).toHaveBeenCalledOnce();
-    const loggedArgs = logged.mock.calls[0];
-    expect(loggedArgs?.[0]).toBe("[withOperation] Request failed");
+    const { stack } = z
+      .object({ stack: z.string() })
+      .parse(logged.mock.calls[0]?.[1]);
 
-    const diagnosticSchema = z.object({
-      requestId: z.string(),
-      status: z.number(),
-      name: z.string(),
-      code: z.string(),
-      stack: z.string(),
-    });
+    expect(stack).toContain("with-operation.test.ts");
 
-    const diagnostic = diagnosticSchema.parse(loggedArgs?.[1]);
-    expect(diagnostic).toMatchObject({
+    const diagnostic = {
       requestId: body.requestId,
       status: 500,
       name: "TypeError",
       code: "23514",
-    });
-    expect(diagnostic.stack).toContain("with-operation.test.ts");
+      stack,
+    };
+
+    expect(logged).toHaveBeenCalledExactlyOnceWith(
+      "[withOperation] Request failed",
+      diagnostic,
+    );
     expect(captureError).toHaveBeenCalledWith(expect.any(Error), diagnostic, {
       request_id: body.requestId,
     });

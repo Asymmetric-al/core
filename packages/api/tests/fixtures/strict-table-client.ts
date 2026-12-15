@@ -12,6 +12,8 @@
  */
 import { z } from "zod";
 
+import { SupabaseQuery } from "./supabase-query";
+
 import type { Json } from "@asym/database/types";
 
 type Failure = { code?: string; message: string };
@@ -129,16 +131,11 @@ type StrictTableRow = Readonly<Record<string, StrictTableCell>>;
 
 export class StrictTableQuery<
   Row extends Record<string, unknown> = StrictTableRow,
-> extends Promise<Result> {
-  static override get [Symbol.species]() {
-    return Promise;
-  }
-
+> extends SupabaseQuery<Result> {
   private readonly table: string;
-  private readonly rows: readonly ReadonlyMap<string, unknown>[];
+  private readonly rows: readonly Row[];
   private readonly options: { cap?: number | null; failure?: Failure };
-  private readonly filters: ((row: ReadonlyMap<string, unknown>) => boolean)[] =
-    [];
+  private readonly filters: ((row: Row) => boolean)[] = [];
   private readonly sorts: Sort[] = [];
   private bounds: [number, number] = [0, Infinity];
   private max = Infinity;
@@ -152,17 +149,9 @@ export class StrictTableQuery<
     rows: readonly Row[],
     options: { cap?: number | null; failure?: Failure } = {},
   ) {
-    super((resolve, reject) => {
-      queueMicrotask(() => {
-        try {
-          resolve(this.result());
-        } catch (error) {
-          reject(error);
-        }
-      });
-    });
+    super();
     this.table = table;
-    this.rows = rows.map((row) => new Map(Object.entries(row)));
+    this.rows = rows;
     this.options = options;
   }
 
@@ -175,7 +164,7 @@ export class StrictTableQuery<
   }
   private where(method: string, column: string, keep: (v: unknown) => boolean) {
     const key = this.column(method, column);
-    this.filters.push((row) => keep(row.get(key) ?? null));
+    this.filters.push((row) => keep(row[key] ?? null));
 
     return this;
   }
@@ -318,13 +307,10 @@ export class StrictTableQuery<
     return this;
   }
 
-  private compareRows(
-    a: ReadonlyMap<string, unknown>,
-    b: ReadonlyMap<string, unknown>,
-  ) {
+  private compareRows(a: Row, b: Row) {
     for (const { column, ascending, nullsFirst } of this.sorts) {
-      const left = a.get(column) ?? null;
-      const right = b.get(column) ?? null;
+      const left = a[column] ?? null;
+      const right = b[column] ?? null;
 
       if (left === right) {
         continue;
@@ -344,7 +330,7 @@ export class StrictTableQuery<
     return 0;
   }
 
-  private result(): Result {
+  protected async result(): Promise<Result> {
     if (this.options.failure) {
       return { data: null, error: this.options.failure };
     }
@@ -359,8 +345,8 @@ export class StrictTableQuery<
       .slice(0, Math.min(this.max, this.options.cap ?? Infinity))
       .map((row) =>
         this.columns
-          ? Object.fromEntries(this.columns.map((c) => [c, row.get(c) ?? null]))
-          : Object.fromEntries(row),
+          ? Object.fromEntries(this.columns.map((c) => [c, row[c] ?? null]))
+          : row,
       );
 
     if (this.mode === "many") {

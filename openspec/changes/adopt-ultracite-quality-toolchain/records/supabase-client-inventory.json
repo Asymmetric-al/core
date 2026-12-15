@@ -3590,9 +3590,28 @@
     "database": "generated"
   },
   {
+    "file": "packages/api/tests/fixtures/fake-supabase-client.ts",
+    "scope": "fixture",
+    "line": 8,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/fixtures/fake-supabase-client.ts",
+    "scope": "fixture",
+    "line": 9,
+    "column": 10,
+    "kind": "factory",
+    "name": "createServerClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
     "scope": "test",
-    "line": 735,
+    "line": 508,
     "column": 18,
     "kind": "call",
     "name": "client",
@@ -3646,7 +3665,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 766,
+    "line": 597,
     "column": 1,
     "kind": "wrapper",
     "name": "createFakeSupabaseAdmin",
@@ -3655,25 +3674,16 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 771,
-    "column": 18,
+    "line": 598,
+    "column": 10,
     "kind": "call",
-    "name": "createFakeSupabaseClient",
+    "name": "createDonorListClient",
     "database": "generated"
   },
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 864,
-    "column": 18,
-    "kind": "call",
-    "name": "createFakeSupabaseAdmin",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
-    "scope": "test",
-    "line": 985,
+    "line": 607,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3682,7 +3692,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 1013,
+    "line": 728,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3691,7 +3701,16 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 1041,
+    "line": 756,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseAdmin",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
+    "scope": "test",
+    "line": 784,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3961,7 +3980,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 139,
+    "line": 147,
     "column": 1,
     "kind": "wrapper",
     "name": "createLedgerClientFake",
@@ -3970,7 +3989,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 157,
+    "line": 165,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -3979,7 +3998,16 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 280,
+    "line": 275,
+    "column": 20,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 348,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -3988,7 +4016,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 306,
+    "line": 374,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -3997,7 +4025,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 330,
+    "line": 398,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4006,7 +4034,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 342,
+    "line": 410,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4015,7 +4043,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 355,
+    "line": 423,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4024,7 +4052,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 405,
+    "line": 473,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4033,7 +4061,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 462,
+    "line": 530,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4042,7 +4070,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 489,
+    "line": 557,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4051,7 +4079,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 518,
+    "line": 586,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4060,7 +4088,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 542,
+    "line": 610,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4069,7 +4097,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 590,
+    "line": 641,
     "column": 20,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4078,7 +4106,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 611,
+    "line": 662,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4087,7 +4115,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 640,
+    "line": 691,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4096,7 +4124,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 685,
+    "line": 736,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4105,7 +4133,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 704,
+    "line": 755,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4114,7 +4142,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 724,
+    "line": 775,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",
@@ -4123,7 +4151,7 @@
   {
     "file": "packages/api/tests/unit/workflow-ledger.test.ts",
     "scope": "test",
-    "line": 757,
+    "line": 808,
     "column": 18,
     "kind": "call",
     "name": "createLedgerClientFake",

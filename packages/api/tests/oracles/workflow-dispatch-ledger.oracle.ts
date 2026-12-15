@@ -5,6 +5,24 @@ import { vi } from "vitest";
 import { ZodError, z } from "zod";
 
 import {
+  histories,
+  payloads,
+  request,
+  scan,
+  scans,
+  sendChoice,
+} from "./workflow-ledger-histories";
+import type {
+  Command,
+  History,
+  Payload,
+  Request,
+  Scan,
+  Send,
+  TenantIndex,
+  Under,
+} from "./workflow-ledger-histories";
+import {
   UnsupportedLedgerQueryError,
   WorkflowLedgerTable,
 } from "./workflow-ledger-table";
@@ -16,6 +34,8 @@ import type {
   InboxFault,
   InboxMessage,
 } from "./workflow-ledger-table";
+import { runSchema } from "./workflow-ledger-trace";
+import type { Call, Run, Step } from "./workflow-ledger-trace";
 import { defined, entryAt } from "../fixtures/defined";
 import { envelopeInvalidMessage } from "../../src/workflows/envelope-guard";
 import { workflowEventEnvelopeSchema } from "../../src/workflows/events";
@@ -25,10 +45,6 @@ import {
   dispatchLedgerRequest,
   mapWorkflowDispatchRequestRow,
   requestWorkflowDispatch,
-} from "../../src/workflows/ledger";
-import type {
-  CreateDispatchRequestInput,
-  WorkflowDispatchRequestRow,
 } from "../../src/workflows/ledger";
 import {
   DispatchRecoveryRunError,
@@ -46,210 +62,12 @@ const tenants = [
   "22222222-2222-4222-8222-222222222222",
 ] as const;
 
-type TenantIndex = 0 | 1;
-
-const payloads = [
-  "empty",
-  "routing",
-  "emailBody",
-  "renderedHtml",
-  "clientSecret",
-  "bankAccount",
-  "attachmentBytes",
-  "document",
-  "rawPayload",
-  "accessToken",
-  "password",
-  "credential",
-  "signature",
-  "raw",
-  "iban",
-  "routingNumber",
-  "accountNumber",
-  "card",
-  "ssn",
-  "nestedRecord",
-  "crmList",
-  "longValue",
-  "manyKeys",
-  "longKey",
-  "emptyKey",
-  "signedAttachment",
-  "signedUrl",
-  "presignedLink",
-  "signedDownloadUrl",
-  "paymentInternals",
-  "fullRecordArray",
-] as const;
-
-type Payload = (typeof payloads)[number];
-
-type Send = "accept" | "refuse" | "throw";
-
-type Under = "refuse" | "park";
-
-type Request = {
-  kind: "request";
-  rivalDelivers?: boolean;
-  preexisting?: boolean;
-  storedOnly?: "disabled" | "future";
-  fault?: "insert" | "read" | "update";
-  area?: "donations";
-  tenant: number;
-  key: number;
-  payload: Payload;
-  variant: number;
-  send: Send;
-  rival?: { refusals: number; parks: boolean; under?: Under[] };
-};
-
-type Scan = {
-  rivalDeliveryTenant?: number;
-  when: "current" | "due";
-  fault?: "read" | "deadLetter";
-  omitDeadLetterCount?: boolean;
-  kind: "scan";
-  budget: number;
-  held: number;
-  delay: number;
-  send: Send;
-  releaseRefused?: TenantIndex[];
-  claimsTakenOver?: TenantIndex[];
-  messages?: number;
-  deferred?: number;
-  inboxFault?: InboxFault;
-};
-
-type Command = Request | Scan;
-
-type History = Command[];
-
-type Call = {
-  input: WorkflowDispatchInput;
-  row: Row | null;
-  claimed: boolean;
-  afterFailedRead: boolean;
-  send: Send;
-  ids: string[];
-};
-
-type Step = {
-  rows: Row[];
-  at: number;
-  remainingClaims: string[];
-  readTenants: string[];
-  storageFailed: boolean;
-  failureOperation: string | null;
-  thrown: string | null;
-  validationRejected: boolean;
-  scanAnswer: unknown;
-  reported: string[] | null;
-  rivalDelivery: string | null;
-  movedElsewhere: boolean;
-  movedBeforeWrites: Under[];
-  returnedContext: unknown;
-  calls: Call[];
-  writes: object[];
-  answer: {
-    id?: string;
-    tenant?: string;
-    key?: string;
-    ids?: string[];
-    status?: string;
-    outcome?: string;
-    error: string | null;
-    diagnostics?: { code?: string | null; message?: string | null };
-  } | null;
-};
-
-type Run = { steps: Step[]; crash?: string };
-
 type Trace = readonly Observation[];
 
 const marker = "synthetic-prohibited-content";
 
 const forbidden = (payload: Payload) =>
   payload !== "empty" && payload !== "routing";
-
-const request = (
-  tenant = 0,
-  key = 0,
-  send: Send = "accept",
-  payload: Payload = "routing",
-  variant = 0,
-): Request => ({ kind: "request", tenant, key, send, payload, variant });
-
-const scan = (
-  budget = 3,
-  send: Send = "accept",
-  held = -1,
-  delay = 0,
-): Scan => ({ kind: "scan", when: "due", budget, send, held, delay });
-
-const sendChoice = fc.constantFrom<Send>("accept", "refuse", "throw");
-
-const requestFields = {
-  kind: fc.constant("request" as const),
-  tenant: fc.integer({ min: 0, max: 1 }),
-  key: fc.integer({ min: 0, max: 2 }),
-  send: sendChoice,
-  payload: fc.constantFrom(...payloads),
-  variant: fc.integer({ min: 0, max: 2 }),
-} as const;
-
-const faults = fc.constantFrom<NonNullable<Request["fault"]>>(
-  "insert",
-  "read",
-  "update",
-);
-
-const rivals = fc.record(
-  {
-    refusals: fc.integer({ min: 1, max: 4 }),
-    parks: fc.boolean(),
-    under: fc.array(fc.constantFrom<Under>("refuse", "park"), {
-      minLength: 1,
-      maxLength: 6,
-    }),
-  },
-  { requiredKeys: ["refusals", "parks"] },
-);
-
-const requests: fc.Arbitrary<Request> = fc.oneof(
-  fc.record(requestFields),
-  fc.record({
-    ...requestFields,
-    send: fc.constant("refuse" as const),
-    rivalDelivers: fc.constant(true),
-  }),
-  fc.record({ ...requestFields, fault: faults }),
-  fc.record({ ...requestFields, rival: rivals }),
-  fc.record({ ...requestFields, fault: faults, rival: rivals }),
-);
-
-const scans: fc.Arbitrary<Scan> = fc.record({
-  when: fc.constantFrom("current", "due"),
-  kind: fc.constant("scan"),
-  budget: fc.integer({ min: 1, max: 4 }),
-  send: sendChoice,
-  held: fc.integer({ min: -1, max: 1 }),
-  delay: fc.integer({ min: 0, max: 60_000 }),
-});
-
-const retries = (base: Request): History => [
-  { ...base, payload: "routing", send: "refuse" },
-  scan(1),
-  { ...base, payload: "empty", send: "accept" },
-];
-
-const histories: fc.Arbitrary<History> = fc.oneof(
-  fc.array(fc.oneof(requests, scans), { minLength: 1, maxLength: 12 }),
-  requests.map(retries),
-  requests.map((base) => [
-    request(base.tenant, base.key, "accept", "routing", base.variant),
-    request(base.tenant, base.key, "refuse", "emailBody"),
-  ]),
-);
 
 const mainHistory = (base: History): History => {
   const variant = base.find((cmd) => cmd.kind === "request")?.variant ?? 0;
@@ -547,51 +365,6 @@ function requestContext(command: Request): FixtureContext {
       throw new TypeError(`unmodelled payload ${String(payload)}`);
     }
   }
-}
-
-function toCreateDispatchRequestInput(
-  input: FixtureInput,
-): CreateDispatchRequestInput {
-  const dispatchInput: CreateDispatchRequestInput = {
-    tenantId: input.tenantId,
-    productArea: input.productArea,
-    workflowName: input.workflowName,
-    subject: input.subject,
-    idempotencyKey: input.idempotencyKey,
-    context: {},
-  };
-
-  Object.assign(dispatchInput, { context: input.context });
-
-  return dispatchInput;
-}
-
-function toStoredRequestRow(row: Row): WorkflowDispatchRequestRow {
-  const stored: WorkflowDispatchRequestRow = {
-    id: row.id,
-    tenant_id: row.tenant_id,
-    product_area: row.product_area,
-    workflow_name: row.workflow_name,
-    subject_type: row.subject_type,
-    subject_id: row.subject_id,
-    idempotency_key: row.idempotency_key,
-    schema_version: row.schema_version,
-    status: row.status,
-    dispatch_attempts: row.dispatch_attempts,
-    next_attempt_at: row.next_attempt_at,
-    last_error_code: null,
-    last_error_message: null,
-    event_ids: row.event_ids,
-    context: {},
-    dispatched_at: row.dispatched_at,
-    dead_letter_at: row.dead_letter_at,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-  };
-
-  Object.assign(stored, { context: row.context });
-
-  return stored;
 }
 
 function requestInput(command: Request): FixtureInput {
@@ -941,7 +714,8 @@ async function runDispatch(
           if (command.storedOnly === "disabled") {
             await createOrReuseDispatchRequest(
               client,
-              toCreateDispatchRequestInput(input),
+              // @ts-expect-error The driver sends nested JSON to test the scalar-context boundary.
+              input,
             );
           } else if (command.storedOnly === "future") {
             table.seedStored(input, new Date(clock + 90_000).toISOString());
@@ -950,7 +724,8 @@ async function runDispatch(
 
             if (command.preexisting) {
               const seeded = mapWorkflowDispatchRequestRow(
-                toStoredRequestRow(table.seedStored(input)),
+                // @ts-expect-error Stored rows can carry invalid JSON that the dispatch guard must reject.
+                table.seedStored(input),
               );
 
               const storedEnvelope = {
@@ -980,7 +755,8 @@ async function runDispatch(
               });
               result = await requestWorkflowDispatch(
                 { client, dispatcher },
-                toCreateDispatchRequestInput(input),
+                // @ts-expect-error The driver sends nested JSON to test the scalar-context boundary.
+                input,
               );
             }
 
@@ -1093,28 +869,16 @@ async function runDispatch(
   }
 }
 
-function isRun(value: unknown): value is Run {
-  return (
-    value instanceof Object &&
-    "steps" in value &&
-    Array.isArray(value.steps) &&
-    (!("crash" in value) ||
-      z.string().optional().safeParse(value.crash).success)
-  );
-}
-
 function readRun(trace: Trace): Run {
   const [only] = trace;
 
-  if (
-    trace.length !== 1 ||
-    only?.checkpoint !== "history" ||
-    !isRun(only.value)
-  ) {
+  if (trace.length !== 1 || only?.checkpoint !== "history") {
     return { steps: [], crash: "missing history" };
   }
 
-  return only.value;
+  const run = runSchema.safeParse(only.value);
+
+  return run.success ? run.data : { steps: [], crash: run.error.message };
 }
 
 function completed(trace: Trace, plan: History, law: string) {
@@ -1498,6 +1262,7 @@ const payloadHistories = {
 
 const recordedEnvelopeHistories = {
   ...payloadHistories,
+  fixedSeeds: [...payloadHistories.fixedSeeds, 0],
   fixed: [],
   states: ["stored routing context"],
   constructed: [

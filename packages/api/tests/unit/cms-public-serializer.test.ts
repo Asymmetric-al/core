@@ -246,21 +246,21 @@ describe("serializePublicPage", () => {
     const page = serializePublicPage(context, doc);
     const block = (page.layout ?? [])[0];
 
-    expect(block?.blockType).toBe("media-feature");
-    expect(block).toMatchObject({
-      blockType: "media-feature",
-      media: {
-        id: "9",
-        alt: "Team photo",
-        url: "/media/team.jpg",
-        thumbnailURL: "/media/team-thumb.jpg",
-        cardURL: "/media/team-card.jpg",
-        width: 1200,
-        height: 800,
-        mimeType: "image/jpeg",
-        filename: "team.jpg",
-        caption: "The field team in June",
-      },
+    if (block?.blockType !== "media-feature") {
+      throw new Error("Expected a public media feature");
+    }
+
+    expect(block.media).toStrictEqual({
+      id: "9",
+      alt: "Team photo",
+      url: "/media/team.jpg",
+      thumbnailURL: "/media/team-thumb.jpg",
+      cardURL: "/media/team-card.jpg",
+      width: 1200,
+      height: 800,
+      mimeType: "image/jpeg",
+      filename: "team.jpg",
+      caption: "The field team in June",
     });
   });
 
@@ -289,9 +289,22 @@ describe("serializePublicPage", () => {
     const page = serializePublicPage(context, doc);
     const block = (page.layout ?? [])[0];
 
-    expect(block?.blockType).toBe("media-feature");
-    expect(block).not.toHaveProperty("media.filename");
-    expect(block).not.toHaveProperty("media.caption");
+    if (block?.blockType !== "media-feature") {
+      throw new Error("Expected a public media feature");
+    }
+
+    expect(block.media).toStrictEqual({
+      id: "9",
+      alt: "Team photo",
+      url: "/media/team.jpg",
+      thumbnailURL: null,
+      cardURL: null,
+      width: 1200,
+      height: 800,
+      mimeType: "image/jpeg",
+    });
+    expect(block.media).not.toHaveProperty("filename");
+    expect(block.media).not.toHaveProperty("caption");
   });
 
   it("passes bare media ids through unchanged (unpopulated relationships)", () => {
@@ -327,7 +340,8 @@ describe("serializePublicNavigation", () => {
       _status: "draft",
       items: [
         { id: "n1", label: "Home", href: "/", openInNewTab: false },
-        { id: "n2", label: "Evil", href: ["javascript", "alert(1)"].join(":") },
+        // oxlint-disable-next-line eslint/no-script-url -- Reject executable links in untrusted navigation before they reach a public page AL-2728
+        { id: "n2", label: "Evil", href: "javascript:alert(1)" },
         { id: "n3", label: "Give", href: "https://example.org/give" },
         "not-an-object",
       ],

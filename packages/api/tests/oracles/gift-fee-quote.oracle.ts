@@ -1,6 +1,7 @@
 import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
 import type { Observation, Verdict } from "@tanstack/oracles";
 import * as fc from "fast-check";
+import { z } from "zod";
 
 import {
   GiftProcessingFeePolicyError,
@@ -16,20 +17,37 @@ const PUBLISHED_RATES: Record<GiftPaymentMethod, Rate> = {
   ach: { permille: 8n, fixedCents: 0n, capCents: 500n },
 };
 
-const METHODS: readonly GiftPaymentMethod[] = ["card", "wallet", "ach"];
+const METHODS = [
+  "card",
+  "wallet",
+  "ach",
+] as const satisfies readonly GiftPaymentMethod[];
 
 const LARGEST = BigInt(Number.MAX_SAFE_INTEGER);
 
-type QuoteSeen = {
-  gift: number;
-  cover: number;
-  charged: number;
-  estimate: number;
-  coverFees: boolean;
-  method: GiftPaymentMethod;
-};
+const quoteSchema = z.strictObject({
+  gift: z.number(),
+  cover: z.number(),
+  charged: z.number(),
+  estimate: z.number(),
+  coverFees: z.boolean(),
+  method: z.enum(METHODS),
+});
 
-type Outcome = { quote: QuoteSeen } | { refused: true } | { crash: true };
+const outcomeSchema = z.union([
+  z.strictObject({ quote: quoteSchema }),
+  z.strictObject({ refused: z.literal(true) }),
+  z.strictObject({ crash: z.literal(true) }),
+]);
+
+const pairSchema = z.strictObject({
+  card: outcomeSchema,
+  wallet: outcomeSchema,
+});
+
+type QuoteSeen = z.infer<typeof quoteSchema>;
+
+type Outcome = z.infer<typeof outcomeSchema>;
 
 function outcomeOf(
   gift: number,
@@ -95,15 +113,8 @@ type Owed = { rate: Rate; gift: number; refusalAllowed: boolean };
 const valueAt = (trace: readonly Observation[], checkpoint: string) =>
   trace.find((observation) => observation.checkpoint === checkpoint)?.value;
 
-const isOutcome = (value: unknown): value is Outcome =>
-  value instanceof Object &&
-  ("quote" in value || "refused" in value || "crash" in value);
-
-const seenAt = (trace: readonly Observation[], checkpoint: string) => {
-  const value = valueAt(trace, checkpoint);
-
-  return isOutcome(value) ? value : undefined;
-};
+const seenAt = (trace: readonly Observation[], checkpoint: string) =>
+  outcomeSchema.safeParse(valueAt(trace, checkpoint)).data;
 
 const replaceAt = (
   trace: readonly Observation[],
@@ -817,17 +828,8 @@ const quoteCardAndWallet = (
     wallet: outcomeOf(request.gift, request.coverFees, "wallet"),
   });
 
-const observedPair = (trace: readonly Observation[]) => {
-  const value = valueAt(trace, "quoted");
-
-  return value instanceof Object &&
-    "card" in value &&
-    "wallet" in value &&
-    isOutcome(value.card) &&
-    isOutcome(value.wallet)
-    ? { card: value.card, wallet: value.wallet }
-    : undefined;
-};
+const observedPair = (trace: readonly Observation[]) =>
+  pairSchema.safeParse(valueAt(trace, "quoted")).data;
 
 function withWallet(trace: readonly Observation[], change: Partial<QuoteSeen>) {
   const pair = observedPair(trace);

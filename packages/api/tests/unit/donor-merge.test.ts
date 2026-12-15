@@ -53,12 +53,11 @@ describe("buildMergeCandidate — opens a reviewable candidate, never an auto-me
       tenantId: "tenant-a",
       existingDonorId: "donor-1",
       incomingDonorId: "donor-2",
-      confidence: "possible",
+      // @ts-expect-error An exact match is not a reviewable merge candidate.
+      confidence: "exact",
       signals: ["normalized_email_exact"],
       createdAt: "2026-07-04T00:00:00Z",
     };
-
-    Object.assign(candidateInput, { confidence: "exact" });
 
     expect(() => buildMergeCandidate(candidateInput)).toThrow(
       "merge candidate confidence must be possible or low",

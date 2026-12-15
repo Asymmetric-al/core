@@ -13,7 +13,7 @@ import type * as AuthModule from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
 import type { AuthMembership } from "@asym/auth/permissions";
 
-const invalidInputErrorSchema = z.object({
+const invalidInputErrorSchema = z.strictObject({
   error: z.string(),
   code: z.string(),
   requestId: z.string(),

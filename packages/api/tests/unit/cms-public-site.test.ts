@@ -116,7 +116,8 @@ describe("readPublicSite", () => {
           site_id: SITE_ID,
           generation: GEN,
           navigation: menu([
-            { label: "Run this", href: ["javascript", "alert(1)"].join(":") },
+            // oxlint-disable-next-line eslint/no-script-url -- Reject executable links in untrusted navigation before they reach a public page AL-2728
+            { label: "Run this", href: "javascript:alert(1)" },
             { label: "", href: "/empty-label" },
             { label: "   ", href: "/blank-label" },
             { label: "Bell\u0007", href: "/control" },

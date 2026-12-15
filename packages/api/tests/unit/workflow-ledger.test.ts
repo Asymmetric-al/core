@@ -2,6 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
+  histories,
+  request as requestCommand,
+  scan,
+} from "../oracles/workflow-ledger-histories";
+import { LedgerQuery } from "../oracles/workflow-ledger-query";
+import { WorkflowLedgerTable } from "../oracles/workflow-ledger-table";
+
+import {
   createFakeSupabaseClient,
   parsePostgrestJsonBody,
   postgrestRequestUrl,
@@ -237,6 +245,62 @@ function createInput(overrides = {}) {
   };
 }
 
+describe("ledger retry histories", () => {
+  it("shrinks a concurrent delivery retry only when it repeats the same intent", () => {
+    const first = {
+      ...requestCommand(0, 1, "refuse", "routing"),
+      rivalDelivers: true,
+    };
+
+    const retry = {
+      ...requestCommand(0, 1, "accept", "empty"),
+      rivalDelivers: true,
+    };
+
+    expect(histories.canShrinkWithoutContext([first, scan(1), retry])).toBe(
+      true,
+    );
+    expect(
+      histories.canShrinkWithoutContext([first, scan(1), { ...retry, key: 2 }]),
+    ).toBe(false);
+  });
+});
+
+describe("ledger query execution", () => {
+  it("keeps an unawaited write outstanding and leaves the stored row unchanged", async () => {
+    const table = new WorkflowLedgerTable();
+    table.now = "2026-06-11T00:00:00.000Z";
+    const row = table.seedStored({ ...createInput(), context: {} });
+
+    const update = table
+      .client()
+      .from("workflow_dispatch_requests")
+      .update({ status: "failed" })
+      .eq("id", row.id);
+
+    await Promise.resolve();
+    expect(table.rows[0]?.status).toBe("pending");
+    expect(() => table.assertComplete()).toThrow(
+      "incomplete ledger query chain",
+    );
+    await update;
+    expect(table.rows[0]?.status).toBe("failed");
+    expect(() => table.assertComplete()).not.toThrow();
+  });
+
+  it("defers each execution until the caller awaits the query", async () => {
+    const result = { data: null, error: null };
+    const execute = vi.fn(() => result);
+    const query = new LedgerQuery(execute);
+
+    await Promise.resolve();
+    expect(execute).not.toHaveBeenCalled();
+    await expect(query).resolves.toEqual(result);
+    await expect(query).resolves.toEqual(result);
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("Workflow Dispatch Ledger row mapping", () => {
   it("maps the persisted snake_case row to the camelCase dispatch request", () => {
     const request = mapWorkflowDispatchRequestRow(
@@ -265,8 +329,12 @@ describe("Workflow Dispatch Ledger row mapping", () => {
   });
 
   it("defaults missing event ids and context so consumers never see null", () => {
-    const row: WorkflowDispatchRequestRow = ledgerRow();
-    Object.assign(row, { event_ids: null, context: null });
+    const row = ledgerRow({
+      // @ts-expect-error A missing event list in stored data must normalize to an empty list.
+      event_ids: null,
+      // @ts-expect-error A null context from storage must normalize to an empty record.
+      context: null,
+    });
 
     const request = mapWorkflowDispatchRequestRow(row);
 
@@ -378,13 +446,13 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.error).toBeNull();
     expect(result.request.dispatchAttempts).toBe(3);
     expect(result.request.eventIds).toEqual(["evt-9"]);
-    expect(dispatcher).toHaveBeenCalledOnce();
-    const dispatchCall = dispatcher.mock.calls[0]?.[0];
-    expect(dispatchCall).toMatchObject({
+    expect(dispatcher).toHaveBeenCalledExactlyOnceWith({
       name: "donations/saga.recovery.requested",
       dedupeId: `donations/saga.recovery.requested:${REQUEST_ID}`,
       envelope: {
         tenantId: TENANT_ID,
+        workflowName: "donations/saga.recovery.requested",
+        schemaVersion: 1,
         dispatchRequestId: REQUEST_ID,
         subject: { type: "donation_saga_outbox", id: "outbox-1" },
       },
@@ -553,32 +621,15 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.outcome).toBe("failed");
     expect(result.error).toMatch(/workflow_envelope_invalid/);
     expect(dispatcher).not.toHaveBeenCalled();
-    expect(fake.rpc).toHaveBeenCalledOnce();
-    expect(fake.rpc.mock.calls[0]?.[0]).toBe(OUTCOME_COMMAND);
-
-    const outcomeCallArgs = z
-      .object({
-        p_request_id: z.string(),
-        p_dispatched: z.boolean(),
-        p_event_ids: z.null(),
-        p_error_code: z.string(),
-        p_error_message: z.string(),
-        p_retry_backoff_seconds: z.number(),
-        p_attempt_already_counted: z.boolean(),
-      })
-      .parse(fake.rpc.mock.calls[0]?.[1]);
-
-    expect(outcomeCallArgs).toMatchObject({
+    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith(OUTCOME_COMMAND, {
       p_request_id: REQUEST_ID,
       p_dispatched: false,
       p_event_ids: null,
       p_error_code: "workflow_dispatch_failed",
+      p_error_message: result.error,
       p_retry_backoff_seconds: 60,
       p_attempt_already_counted: false,
     });
-    expect(outcomeCallArgs.p_error_message).toMatch(
-      /workflow_envelope_invalid/,
-    );
   });
 
   it.each([

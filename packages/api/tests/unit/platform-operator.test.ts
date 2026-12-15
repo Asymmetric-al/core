@@ -76,6 +76,34 @@ describe("confirmPlatformOperator", () => {
     expect(rpc).toHaveBeenCalledWith("platform_operator_session");
   });
 
+  it("uses the caller's bearer session for the operator RPC without an injected client", async () => {
+    const requests: Request[] = [];
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push(new Request(input, init));
+
+        return Response.json(AN_OPERATOR.data);
+      },
+    );
+
+    try {
+      await expect(
+        confirmPlatformOperator({
+          request: request({ authorization: "Bearer a.jwt.token" }),
+          scope: null,
+          userId: "user-1",
+        }),
+      ).resolves.toBe(true);
+      expect(requests).toHaveLength(1);
+      const [call] = requests;
+      expect(call?.url).toMatch(/\/rest\/v1\/rpc\/platform_operator_session$/);
+      expect(call?.headers.get("authorization")).toBe("Bearer a.jwt.token");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("asks the database for a request with a bearer token", async () => {
     await expect(
       confirmPlatformOperator({

@@ -6,17 +6,14 @@ import {
   tableName,
 } from "./workflow-ledger-rows";
 import type { FixtureRow, Result } from "./workflow-ledger-rows";
+import { SupabaseQuery } from "../fixtures/supabase-query";
 import { StrictTableQuery } from "../fixtures/strict-table-client";
 
 type Matcher = (row: FixtureRow) => boolean;
 
 type Execute = (matches: Matcher) => FixtureRow[] | Result;
 
-export class LedgerQuery extends Promise<Result> {
-  static override get [Symbol.species]() {
-    return Promise;
-  }
-
+export class LedgerQuery extends SupabaseQuery<Result> {
   private readonly execute: Execute;
   private readonly exactCount: boolean;
   private readonly filters: Matcher[] = [];
@@ -29,11 +26,7 @@ export class LedgerQuery extends Promise<Result> {
   private projection: string | null = null;
   private mode: "single" | "maybeSingle" | null = null;
   constructor(execute: Execute, exactCount = false) {
-    super((resolve, reject) => {
-      queueMicrotask(() => {
-        this.result().then(resolve).catch(reject);
-      });
-    });
+    super();
     this.execute = execute;
     this.exactCount = exactCount;
   }
@@ -140,7 +133,7 @@ export class LedgerQuery extends Promise<Result> {
 
     return this;
   }
-  private async result(): Promise<Result> {
+  protected async result(): Promise<Result> {
     const response = this.execute((row) =>
       this.filters.every((filter) => filter(row)),
     );

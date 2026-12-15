@@ -100,10 +100,11 @@ describe("projectGiftForViewer — admin / finance scopes", () => {
 
 describe("projectGiftForViewer — anonymity fails CLOSED", () => {
   it("redacts to 'Anonymous' when the anonymity flag is missing/null (never leak a name)", () => {
-    // Simulate the unmigrated `is_anonymous` column arriving as null/undefined.
-    const flagless: RawGiftForView = { ...namedGift };
-
-    Object.assign(flagless, { isAnonymous: null });
+    const flagless: RawGiftForView = {
+      ...namedGift,
+      // @ts-expect-error Legacy rows with a null flag must never disclose a donor name.
+      isAnonymous: null,
+    };
 
     const pub = projectGiftForViewer(flagless, "public");
 

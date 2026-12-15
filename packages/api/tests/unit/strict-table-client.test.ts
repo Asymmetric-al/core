@@ -13,6 +13,46 @@ const gifts = [
 ];
 
 describe("strict table fake", () => {
+  it("reads current rows and filters only when the query is awaited", async () => {
+    const rows = [{ id: "other", tenant_id: "tenant-b" }];
+    const query = strictTableClient({ gifts: rows }).from("gifts").select("id");
+
+    await Promise.resolve();
+    rows.push({ id: "mine", tenant_id: "tenant-a" });
+
+    await expect(query.eq("tenant_id", "tenant-a").single()).resolves.toEqual({
+      data: { id: "mine" },
+      error: null,
+    });
+  });
+
+  it("does not treat a caller's exception as a failed query", async () => {
+    const query = strictTableClient({ gifts }).from("gifts");
+
+    // oxlint-disable-next-line promise/prefer-catch -- The second callback must not intercept the first callback's exception AL-2728
+    const result = query.then(
+      () => {
+        throw new Error("consumer failed");
+      },
+      () => "query failed",
+    );
+
+    await expect(result).rejects.toThrow("consumer failed");
+  });
+
+  it("evaluates a reused query with its latest filters", async () => {
+    const query = strictTableClient({ gifts }).from("gifts").select("id");
+
+    await expect(query.eq("tenant_id", "tenant-a")).resolves.toEqual({
+      data: [{ id: "g2" }, { id: "g3" }, { id: "g4" }],
+      error: null,
+    });
+    await expect(query.eq("id", "g3").maybeSingle()).resolves.toEqual({
+      data: { id: "g3" },
+      error: null,
+    });
+  });
+
   it("refuses a table the test did not seed", () => {
     expect(() => strictTableClient({ gifts }).from("donations")).toThrow(
       'strict table fake: unknown table "donations"',

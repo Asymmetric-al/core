@@ -174,10 +174,9 @@ describe("quoteGiftProcessingFee — invalid input", () => {
     const input: Parameters<typeof quoteGiftProcessingFee>[0] = {
       giftAmountCents: 10_000,
       coverFees: true,
-      paymentMethod: "card",
+      // @ts-expect-error Untrusted payment methods must fail at runtime as well as at compile time.
+      paymentMethod: "paypal",
     };
-
-    Object.assign(input, { paymentMethod: "paypal" });
 
     expect(() => quoteGiftProcessingFee(input)).toThrow(
       GiftProcessingFeePolicyError,

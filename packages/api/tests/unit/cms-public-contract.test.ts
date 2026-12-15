@@ -54,6 +54,9 @@ import type {
  * pass-through fields, and party_kind (never party_type).
  */
 
+// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- The public serializers must accept every unvalidated document, including unknown fields AL-2728
+type SourceDocument = Record<string, unknown>;
+
 const context: PublicRequestContext = {
   operationalTenantId: "tenant-op-1",
   cmsTenantId: 7,
@@ -65,6 +68,9 @@ describe("context-required public signatures", () => {
     expectTypeOf(serializePublicPage)
       .parameter(0)
       .toEqualTypeOf<PublicRequestContext>();
+    expectTypeOf(serializePublicPage)
+      .parameter(1)
+      .toEqualTypeOf<SourceDocument>();
     expectTypeOf(
       serializePublicPage,
     ).returns.toEqualTypeOf<SerializedPublicPage>();
@@ -78,6 +84,9 @@ describe("context-required public signatures", () => {
     expectTypeOf(serializePublicNavigation)
       .parameter(0)
       .toEqualTypeOf<PublicRequestContext>();
+    expectTypeOf(serializePublicNavigation)
+      .parameter(1)
+      .toEqualTypeOf<SourceDocument>();
     expectTypeOf(
       serializePublicNavigation,
     ).returns.toEqualTypeOf<SerializedPublicNavigation>();
@@ -91,6 +100,9 @@ describe("context-required public signatures", () => {
     expectTypeOf(serializePublicUpdate)
       .parameter(0)
       .toEqualTypeOf<PublicRequestContext>();
+    expectTypeOf(serializePublicUpdate)
+      .parameter(1)
+      .toEqualTypeOf<SourceDocument>();
     expectTypeOf(
       serializePublicUpdate,
     ).returns.toEqualTypeOf<SerializedPublicUpdate>();
@@ -225,8 +237,11 @@ describe("checkout handoff contract", () => {
   });
 
   it("rejects a draft containing both designation targets", () => {
-    const target: CheckoutHandoffTargetDraft = { missionaryId: "mis_1" };
-    Object.assign(target, { fundId: "fund_1" });
+    // @ts-expect-error A caller outside TypeScript can send both mutually exclusive targets.
+    const target: CheckoutHandoffTargetDraft = {
+      missionaryId: "mis_1",
+      fundId: "fund_1",
+    };
 
     expect(() => buildCheckoutHandoff(context, { target })).toThrow(
       "Checkout handoff must have at most one designation target",
