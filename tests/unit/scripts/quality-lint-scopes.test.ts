@@ -379,7 +379,7 @@ function source(tree: Tree, file: string) {
 }
 
 // The rule name comes from the pending verifier's classifier; the file and first label line from the report.
-function finding(diagnostic: unknown): Finding {
+function readFinding(diagnostic: unknown): Finding {
   const [row] = countFindings({
     number_of_files: 1,
     diagnostics: [diagnostic],
@@ -408,7 +408,7 @@ function report(output: string, status: number | null): Run {
   return {
     status,
     files: parsed.number_of_files,
-    findings: parsed.diagnostics.map(finding),
+    findings: parsed.diagnostics.map(readFinding),
   };
 }
 
@@ -442,7 +442,14 @@ function seedMisses(seeds: readonly Seed[]): string[] {
   const directory = policyFixture();
 
   directories.push(directory);
-  writeProgram(directory, "packages/probe");
+
+  const programs = new Set(
+    seeds.flatMap((seed) => (seed.typed ? [path.dirname(seed.file)] : [])),
+  );
+
+  for (const workspace of programs) {
+    writeProgram(directory, workspace);
+  }
 
   const launcher = path.join(directory, "tooling/quality/lint.mts");
 
@@ -789,6 +796,7 @@ describe("lint scopes through the real root config", () => {
           file: "packages/probe/prefer-template.ts",
           fail: 'export function greet(name: string) {\n  return "hello " + name;\n}\n',
           clean:
+            // oxlint-disable-next-line eslint/no-template-curly-in-string -- The placeholder is evaluated inside the compiled template fixture AL-2728
             "export function greet(name: string) {\n  return `hello ${name}`;\n}\n",
         },
         {
@@ -1126,14 +1134,6 @@ describe("lint scopes through the real root config", () => {
       writeProgram(directory, "packages/probe");
 
       const launcher = path.join(directory, "tooling/quality/lint.mts");
-
-      type Seed = {
-        rule: string;
-        file: string;
-        fail: string;
-        clean: string;
-        typed?: boolean;
-      };
 
       const seeds: readonly Seed[] = [
         {
@@ -1506,13 +1506,6 @@ describe("lint scopes through the real root config", () => {
 
       const launcher = path.join(directory, "tooling/quality/lint.mts");
 
-      type Seed = {
-        rule: string;
-        file: string;
-        fail: string;
-        clean: string;
-      };
-
       const seeds: readonly Seed[] = [
         {
           rule: "typescript/no-explicit-any",
@@ -1693,12 +1686,48 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces unicorn/no-useless-fallback-in-spread and vitest/prefer-called-once, which RS-packages-api tests cleared from pending.json (VR-4)",
+    "enforces all seven rules cleared by the API test repairs (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
+          rule: "typescript/no-unsafe-call",
+          file: "packages/api/unsafe-call.ts",
+          fail: "export function read(text: string) { return JSON.parse(text)(); }\n",
+          clean:
+            "export function read(load: () => string) { return load(); }\n",
+          typed: true,
+        },
+        {
+          rule: "vitest/consistent-test-it",
+          file: "packages/api/tests/unit/consistent-test-it.test.ts",
+          fail: 'import { expect, it } from "vitest";\n\nit("reads", () => { expect(1).toBe(1); });\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("reads", () => { expect(1).toBe(1); });\n',
+        },
+        {
+          rule: "vitest/expect-expect",
+          file: "packages/api/tests/unit/expect-expect.test.ts",
+          fail: 'import { test } from "vitest";\n\ntest("reads", () => { Math.round(3.2); });\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("reads", () => { expect(Math.round(3.2)).toBe(3); });\n',
+        },
+        {
+          rule: "vitest/no-conditional-expect",
+          file: "packages/api/tests/unit/no-conditional-expect.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\ntest("reads", () => { if (process.env.CI) { expect(1).toBe(1); } });\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("reads", () => { expect(1).toBe(1); });\n',
+        },
+        {
+          rule: "vitest/require-to-throw-message",
+          file: "packages/api/tests/unit/require-to-throw-message.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\ntest("rejects", () => { expect(() => JSON.parse("{")).toThrow(); });\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("rejects", () => { expect(() => JSON.parse("{")).toThrow(SyntaxError); });\n',
+        },
+        {
           rule: "unicorn/no-useless-fallback-in-spread",
-          file: "packages/probe/no-useless-fallback-in-spread.ts",
+          file: "packages/api/no-useless-fallback-in-spread.ts",
           fail: "type Item = { id: string };\n\nexport function copy(input?: Item) {\n  return { ...(input || {}) };\n}\n",
           clean:
             "type Item = { id: string };\n\nexport function copy(input?: Item) {\n  return { ...input };\n}\n",
