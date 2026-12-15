@@ -8,6 +8,7 @@ import {
 } from "../oracles/workflow-ledger-histories";
 import { LedgerQuery } from "../oracles/workflow-ledger-query";
 import { WorkflowLedgerTable } from "../oracles/workflow-ledger-table";
+import { runSchema } from "../oracles/workflow-ledger-trace";
 
 import {
   createFakeSupabaseClient,
@@ -244,6 +245,47 @@ function createInput(overrides = {}) {
     ...overrides,
   };
 }
+
+describe("workflow ledger trace diagnostics", () => {
+  const step = {
+    at: 0,
+    calls: [],
+    failureOperation: null,
+    movedBeforeWrites: [],
+    movedElsewhere: false,
+    readTenants: [],
+    remainingClaims: [],
+    reported: null,
+    returnedContext: null,
+    rivalDelivery: null,
+    rows: [],
+    scanAnswer: null,
+    storageFailed: false,
+    thrown: null,
+    validationRejected: false,
+    writes: [],
+  };
+
+  it.each([
+    { outcome: "already_dispatched" },
+    { outcome: "already_dispatched", error: null },
+    { outcome: "failed", error: "executor refused" },
+  ])("keeps a valid diagnostic observation %o", (answer) => {
+    const run = { steps: [{ ...step, answer }] };
+
+    expect(runSchema.parse(run)).toStrictEqual(run);
+  });
+
+  it.each([
+    { outcome: "already_dispatched", error: false },
+    { outcome: "failed", error: { message: "executor refused" } },
+    { outcome: "dispatched", error: null, unexpected: "extra" },
+  ])("rejects a malformed answer %o", (answer) => {
+    expect(runSchema.safeParse({ steps: [{ ...step, answer }] }).success).toBe(
+      false,
+    );
+  });
+});
 
 describe("ledger retry histories", () => {
   it("shrinks a concurrent delivery retry only when it repeats the same intent", () => {

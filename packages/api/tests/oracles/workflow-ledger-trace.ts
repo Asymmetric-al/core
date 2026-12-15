@@ -65,7 +65,7 @@ const answerSchema = z.strictObject({
   ids: z.array(z.string()).optional(),
   status: z.string().optional(),
   outcome: z.string().optional(),
-  error: z.string().nullable(),
+  error: z.string().nullish(),
   diagnostics: z
     .strictObject({
       code: z.string().nullish(),
