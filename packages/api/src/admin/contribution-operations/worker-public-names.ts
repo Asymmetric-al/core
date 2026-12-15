@@ -1,3 +1,4 @@
+import { isText } from "../../shared/json-coerce";
 import { resolveSharedFundDisplayName } from "../contribution-shared/row-contract";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -12,9 +13,7 @@ export async function loadWorkerPublicNames(
 ): Promise<ReadonlyMap<string, string | null>> {
   const queryable = [
     ...new Set(
-      ids.filter(
-        (id): id is string => typeof id === "string" && UUID_PATTERN.test(id),
-      ),
+      ids.filter((id): id is string => isText(id) && UUID_PATTERN.test(id)),
     ),
   ];
 
@@ -34,13 +33,11 @@ export async function loadWorkerPublicNames(
     throw new Error(error.message || "Failed to load worker public names.");
   }
 
-  for (const row of (data ?? []) as unknown as Record<string, unknown>[]) {
-    if (typeof row.id === "string") {
+  for (const row of data ?? []) {
+    if (isText(row.id)) {
       names.set(
         row.id,
-        typeof row.worker_public_name === "string"
-          ? row.worker_public_name
-          : null,
+        isText(row.worker_public_name) ? row.worker_public_name : null,
       );
     }
   }
@@ -59,20 +56,24 @@ export interface ReceiptFundRow {
   missionaryId: string | null;
 }
 
-async function rowsOf(
+async function rowsOf<Row>(
   query: PromiseLike<{
-    data: unknown;
+    data: Row[] | null;
     error: { message?: string } | null;
   }>,
   fallback: string,
-): Promise<Record<string, unknown>[]> {
+): Promise<Row[]> {
   const { data, error } = await query;
 
   if (error) {
     throw new Error(error.message || fallback);
   }
 
-  return Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+  return Array.isArray(data) ? data : [];
+}
+
+function allowsPublication(party: { do_not_publish?: boolean | null }) {
+  return party.do_not_publish === false;
 }
 
 export async function loadWorkerReceiptNames(
@@ -82,9 +83,7 @@ export async function loadWorkerReceiptNames(
 ): Promise<(workerId: string) => string> {
   const queryable = [
     ...new Set(
-      ids.filter(
-        (id): id is string => typeof id === "string" && UUID_PATTERN.test(id),
-      ),
+      ids.filter((id): id is string => isText(id) && UUID_PATTERN.test(id)),
     ),
   ];
 
@@ -102,9 +101,7 @@ export async function loadWorkerReceiptNames(
 
   const partyIds = [
     ...new Set(
-      workers.flatMap((row) =>
-        typeof row.party_id === "string" ? [row.party_id] : [],
-      ),
+      workers.flatMap((row) => (isText(row.party_id) ? [row.party_id] : [])),
     ),
   ];
 
@@ -122,23 +119,20 @@ export async function loadWorkerReceiptNames(
 
   const publishable = new Set(
     parties.flatMap((row) =>
-      typeof row.id === "string" && row.do_not_publish === false
-        ? [row.id]
-        : [],
+      isText(row.id) && allowsPublication(row) ? [row.id] : [],
     ),
   );
 
   const names = new Map<string, string>();
 
   for (const row of workers) {
-    const name =
-      typeof row.worker_public_name === "string"
-        ? row.worker_public_name.trim()
-        : "";
+    const name = isText(row.worker_public_name)
+      ? row.worker_public_name.trim()
+      : "";
 
     if (
-      typeof row.id === "string" &&
-      typeof row.party_id === "string" &&
+      isText(row.id) &&
+      isText(row.party_id) &&
       publishable.has(row.party_id) &&
       name
     ) {
@@ -179,7 +173,7 @@ export async function loadFundPublicNames(
 
   const partyOf = new Map(
     owners.flatMap((row) =>
-      typeof row.id === "string" && typeof row.party_id === "string"
+      isText(row.id) && isText(row.party_id)
         ? [[row.id, row.party_id] as const]
         : [],
     ),
@@ -200,9 +194,7 @@ export async function loadFundPublicNames(
       : [];
 
   const partyById = new Map(
-    parties.flatMap((row) =>
-      typeof row.id === "string" ? [[row.id, row] as const] : [],
-    ),
+    parties.flatMap((row) => (isText(row.id) ? [[row.id, row] as const] : [])),
   );
 
   const names = new Map<string, string>();
@@ -223,7 +215,7 @@ export async function loadFundPublicNames(
 
     if (
       party &&
-      typeof party.security_level === "string" &&
+      isText(party.security_level) &&
       !HIDDEN_WORKER_LEVELS.has(party.security_level)
     ) {
       names.set(fund.id, shown);
@@ -231,7 +223,7 @@ export async function loadFundPublicNames(
     }
 
     const published =
-      party && party.do_not_publish === false
+      party && allowsPublication(party)
         ? workerNames.get(fund.missionaryId)?.trim()
         : undefined;
 

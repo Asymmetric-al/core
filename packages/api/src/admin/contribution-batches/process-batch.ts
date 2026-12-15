@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { asPayload, createContributionBatchPreview } from "./preview";
 import { summarizeContributionBatchResults } from "./results";
 import { ApiHttpError } from "../../shared/http-errors";
@@ -7,6 +9,10 @@ import {
   RETIRED_LEGACY_CORRECTION_MESSAGE,
   RETIRED_LEGACY_REFUND_MESSAGE,
 } from "../contribution-operations/actions";
+import {
+  CONTRIBUTION_ACTION_TYPES,
+  CONTRIBUTION_SOURCE_SURFACES,
+} from "../contribution-operations/types";
 
 import type {
   ContributionBatchStatus,
@@ -17,6 +23,16 @@ import type {
   StoredBatchOperation,
 } from "../contribution-operations/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { Tables } from "@asym/database/types";
+
+const storedBatchOperation = z.enum([
+  ...CONTRIBUTION_ACTION_TYPES,
+  "retry_staged_gift",
+  "crm_repost",
+  "stripe_replay",
+]);
+
+const sourceSurface = z.enum(CONTRIBUTION_SOURCE_SURFACES);
 
 const PERSISTED_BATCH_CHUNK_SIZE = 25;
 
@@ -99,7 +115,7 @@ export async function processContributionBatch(
 
       let taskId: string | null = null;
 
-      if (input.createFollowUpTask != null) {
+      if (input.createFollowUpTask) {
         try {
           taskId = await input.createFollowUpTask({
             tenantId: input.tenantId,
@@ -140,9 +156,13 @@ export async function processContributionBatch(
   };
 }
 
-type JsonRecord = Record<string, unknown>;
+type BatchRow = Tables<"contribution_operation_batches">;
 
-function asItemStatus(value: unknown): PersistedBatchItemStatus | null {
+type BatchItemRow = Tables<"contribution_operation_batch_items">;
+
+function asItemStatus(
+  value: BatchItemRow["status"],
+): PersistedBatchItemStatus | null {
   if (
     value === "pending" ||
     value === "running" ||
@@ -156,13 +176,10 @@ function asItemStatus(value: unknown): PersistedBatchItemStatus | null {
   return null;
 }
 
-function toFailureReason(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : "Contribution batch processing failed.";
-}
-
-function isStaleRunningItem(row: JsonRecord, nowMs = Date.now()) {
+function isStaleRunningItem(
+  row: Pick<BatchItemRow, "status" | "updated_at">,
+  nowMs = Date.now(),
+) {
   const status = asItemStatus(row.status);
 
   if (status !== "running") {
@@ -218,15 +235,18 @@ function hasOpenItems(summary: BatchItemSummary) {
   return summary.pending > 0 || summary.running > 0;
 }
 
-function unwrittenItemCount(summary: BatchItemSummary, totalCount: unknown) {
+function unwrittenItemCount(
+  summary: BatchItemSummary,
+  totalCount: BatchRow["total_count"],
+) {
   const written = summary.processed + summary.pending + summary.running;
 
-  return Math.max(0, Number(totalCount ?? 0) - written);
+  return Math.max(0, (totalCount ?? 0) - written);
 }
 
 function withUnwrittenItemsFailed(
   summary: BatchItemSummary,
-  totalCount: unknown,
+  totalCount: BatchRow["total_count"],
 ): BatchItemSummary {
   const unwritten = unwrittenItemCount(summary, totalCount);
 
@@ -239,7 +259,7 @@ function withUnwrittenItemsFailed(
       };
 }
 
-function isBatchStale(row: JsonRecord, nowMs = Date.now()) {
+function isBatchStale(row: Pick<BatchRow, "created_at">, nowMs = Date.now()) {
   const createdAt = asString(row.created_at);
 
   if (!createdAt) {
@@ -256,7 +276,7 @@ function isBatchStale(row: JsonRecord, nowMs = Date.now()) {
 }
 
 function assertBatchProcessOwner(input: {
-  batchRow: JsonRecord;
+  batchRow: Pick<BatchRow, "created_by_profile_id">;
   actorProfileId: string | null;
 }) {
   const createdByProfileId = asString(input.batchRow.created_by_profile_id);
@@ -297,7 +317,7 @@ async function readBatchItemSummary(input: {
     staleRunningItemIds: [],
   };
 
-  for (const row of (data ?? []) as JsonRecord[]) {
+  for (const row of data ?? []) {
     const status = asItemStatus(row.status);
 
     if (!status) {
@@ -394,70 +414,69 @@ async function markOpenBatchItemsFailed(input: {
   }
 }
 
-function closedBatchItemOutcome(
-  operation: Exclude<StoredBatchOperation, "resend_receipt">,
-): {
+interface ClosedBatchItemOutcome {
   status: "failed" | "skipped";
   reason: string;
   followUpAction: ContributionActionType | null;
-} {
-  switch (operation) {
-    case "stripe_replay": {
-      return {
-        status: "failed",
-        reason: RETIRED_STRIPE_REPLAY_BATCH_REASON,
-        followUpAction: null,
-      };
-    }
+}
 
-    case "approve_staged_gift":
-    case "retry_staged_gift":
-    case "crm_repost": {
-      return {
-        status: "failed",
-        reason: RETIRED_CRM_POSTING_REASON,
-        followUpAction: null,
-      };
-    }
-
-    case "allocation_correction":
-    case "payment_state_correction":
-    case "receipt_correction":
-    case "statement_correction": {
-      return {
-        status: "skipped",
-        reason: `${operation} is not supported for bulk batch execution.`,
-        followUpAction: null,
-      };
-    }
-
-    case "donor_relink": {
-      return {
-        status: "failed",
-        reason: MISSING_RELINK_DEPENDENCY_REASON,
-        followUpAction: operation,
-      };
-    }
-
-    case "refund": {
-      return {
-        status: "failed",
-        reason: RETIRED_LEGACY_REFUND_MESSAGE,
-        followUpAction: operation,
-      };
-    }
-
-    case "amount_correction":
-    case "designation_correction":
-    case "fund_correction":
-    default: {
-      return {
-        status: "failed",
-        reason: RETIRED_LEGACY_CORRECTION_MESSAGE,
-        followUpAction: operation,
-      };
-    }
+function closedBatchItemOutcome(
+  operation: Exclude<StoredBatchOperation, "resend_receipt">,
+): ClosedBatchItemOutcome {
+  if (operation === "stripe_replay") {
+    return {
+      status: "failed",
+      reason: RETIRED_STRIPE_REPLAY_BATCH_REASON,
+      followUpAction: null,
+    };
   }
+
+  if (
+    operation === "approve_staged_gift" ||
+    operation === "retry_staged_gift" ||
+    operation === "crm_repost"
+  ) {
+    return {
+      status: "failed",
+      reason: RETIRED_CRM_POSTING_REASON,
+      followUpAction: null,
+    };
+  }
+
+  if (
+    operation === "allocation_correction" ||
+    operation === "payment_state_correction" ||
+    operation === "receipt_correction" ||
+    operation === "statement_correction"
+  ) {
+    return {
+      status: "skipped",
+      reason: `${operation} is not supported for bulk batch execution.`,
+      followUpAction: null,
+    };
+  }
+
+  if (operation === "donor_relink") {
+    return {
+      status: "failed",
+      reason: MISSING_RELINK_DEPENDENCY_REASON,
+      followUpAction: operation,
+    };
+  }
+
+  if (operation === "refund") {
+    return {
+      status: "failed",
+      reason: RETIRED_LEGACY_REFUND_MESSAGE,
+      followUpAction: operation,
+    };
+  }
+
+  return {
+    status: "failed",
+    reason: RETIRED_LEGACY_CORRECTION_MESSAGE,
+    followUpAction: operation,
+  };
 }
 
 async function markOpenBatchItemsSkipped(input: {
@@ -515,7 +534,7 @@ async function failOpenBatchItemsWithFollowUpTasks(input: {
     let failureReason = input.reason;
     let taskId: string | null = null;
 
-    if (input.createFollowUpTask != null) {
+    if (input.createFollowUpTask) {
       try {
         taskId = await input.createFollowUpTask({
           tenantId: input.tenantId,
@@ -598,12 +617,15 @@ async function updateBatchProgress(input: {
     skipped_count: input.summary.skipped,
     failed_count: input.summary.failed,
     follow_up_task_count: input.summary.followUpTasksCreated,
-    ...(input.finalize ? { finished_at: new Date().toISOString() } : {}),
   };
 
   const { error } = await input.supabaseAdmin
     .from("contribution_operation_batches")
-    .update(payload)
+    .update(
+      input.finalize
+        ? { ...payload, finished_at: new Date().toISOString() }
+        : payload,
+    )
     .eq("tenant_id", input.tenantId)
     .eq("id", input.batchId);
 
@@ -633,11 +655,11 @@ async function claimPendingBatchItems(input: {
     throw new Error(selectError.message);
   }
 
-  const rows = (pendingRows ?? []) as JsonRecord[];
+  const rows = pendingRows ?? [];
 
   const itemIds = rows
     .map((row) => asString(row.id))
-    .filter((id) => id != null);
+    .filter((id) => id !== null);
 
   if (itemIds.length === 0) {
     return [];
@@ -660,15 +682,15 @@ async function claimPendingBatchItems(input: {
   }
 
   const claimedIds = new Set(
-    ((claimedRows ?? []) as JsonRecord[])
+    (claimedRows ?? [])
       .map((row) => asString(row.id))
-      .filter((id) => id != null),
+      .filter((id) => id !== null),
   );
 
   return rows.filter((row) => {
     const id = asString(row.id);
 
-    return id != null && claimedIds.has(id);
+    return id !== null && claimedIds.has(id);
   });
 }
 
@@ -747,7 +769,13 @@ export async function processPersistedContributionBatch(input: {
     throw new Error(batchError?.message ?? "Batch not found.");
   }
 
-  const operation = String(batchRow.operation) as StoredBatchOperation;
+  const stored = storedBatchOperation.safeParse(batchRow.operation);
+
+  if (!stored.success) {
+    throw new TypeError("The stored contribution batch operation is invalid.");
+  }
+
+  const operation = stored.data;
   await input.assertActionPermission?.(operation);
   assertBatchProcessOwner({
     batchRow,
@@ -757,13 +785,13 @@ export async function processPersistedContributionBatch(input: {
   if (batchRow.status !== "running") {
     return {
       results: [],
-      status: String(batchRow.status),
+      status: batchRow.status,
       summary: {
-        processed: Number(batchRow.processed_count ?? 0),
-        succeeded: Number(batchRow.succeeded_count ?? 0),
-        skipped: Number(batchRow.skipped_count ?? 0),
-        failed: Number(batchRow.failed_count ?? 0),
-        followUpTasksCreated: Number(batchRow.follow_up_task_count ?? 0),
+        processed: batchRow.processed_count ?? 0,
+        succeeded: batchRow.succeeded_count ?? 0,
+        skipped: batchRow.skipped_count ?? 0,
+        failed: batchRow.failed_count ?? 0,
+        followUpTasksCreated: batchRow.follow_up_task_count ?? 0,
       },
     };
   }
@@ -871,6 +899,12 @@ export async function processPersistedContributionBatch(input: {
     };
   }
 
+  const surface = sourceSurface.safeParse(batchRow.source_surface);
+
+  if (!surface.success) {
+    throw new TypeError("The stored contribution batch source is invalid.");
+  }
+
   const rows = await claimPendingBatchItems({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
@@ -918,7 +952,7 @@ export async function processPersistedContributionBatch(input: {
       tenantId: input.tenantId,
       actorProfileId: input.actorProfileId,
       actionType: operation,
-      sourceSurface: String(batchRow.source_surface) as never,
+      sourceSurface: surface.data,
       reason: asString(batchRow.reason),
       confirmationToken: isRecord(batchRow.confirmation_snapshot)
         ? asString(batchRow.confirmation_snapshot.confirmationToken)
@@ -934,8 +968,11 @@ export async function processPersistedContributionBatch(input: {
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
       batchId: input.batchId,
-      itemIds: rows.map((row) => asString(row.id)).filter((id) => id != null),
-      reason: toFailureReason(error),
+      itemIds: rows.map((row) => asString(row.id)).filter((id) => id !== null),
+      reason:
+        error instanceof Error
+          ? error.message
+          : "Contribution batch processing failed.",
     });
     throw error;
   }
@@ -953,7 +990,8 @@ export async function processPersistedContributionBatch(input: {
       result.results.find((candidate) => candidate.batchItemId === id) ??
       result.results.find(
         (candidate) =>
-          candidate.batchItemId == null &&
+          (candidate.batchItemId === undefined ||
+            candidate.batchItemId === null) &&
           candidate.contributionId === contributionId,
       );
 

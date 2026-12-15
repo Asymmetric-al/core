@@ -414,28 +414,44 @@ describe("contribution operations detail read model", () => {
     });
 
     expect(detail.actionAvailability).toEqual([
-      expect.objectContaining({
+      {
         actionType: "approve_staged_gift",
         available: false,
-        blockedReason: expect.stringMatching(/not awaiting finance review/i),
-        nextStep: expect.stringMatching(/received or needs review/i),
-      }),
-      expect.objectContaining({
+        blockedReason:
+          "This gift is not awaiting finance review (current workflow state: posted).",
+        nextStep:
+          "Approval is only needed while a gift is received or needs review.",
+        riskLevel: "low",
+      },
+      {
         actionType: "resend_receipt",
         available: true,
-      }),
-      expect.objectContaining({
+        blockedReason: null,
+        nextStep: null,
+        riskLevel: "low",
+      },
+      {
         actionType: "refund",
         available: false,
         blockedReason: LEGACY_REFUND_RETIRED_REASON,
-      }),
-      ...LEGACY_CORRECTION_ACTION_TYPES.map((actionType) =>
-        expect.objectContaining({
-          actionType,
-          available: false,
-          blockedReason: LEGACY_CORRECTION_RETIRED_REASON,
-        }),
-      ),
+        nextStep:
+          "Approve and post eligible gifts, then open the Posted gift requests panel on the contribution detail screen to request a refund.",
+        riskLevel: "high",
+      },
+      ...LEGACY_CORRECTION_ACTION_TYPES.map((actionType) => ({
+        actionType,
+        available: false,
+        blockedReason: LEGACY_CORRECTION_RETIRED_REASON,
+        nextStep:
+          "Open the Posted gift requests panel on the contribution detail screen for posted gifts, or use allocation review before approving and posting.",
+        riskLevel: [
+          "allocation_correction",
+          "receipt_correction",
+          "statement_correction",
+        ].includes(actionType)
+          ? "medium"
+          : "high",
+      })),
     ]);
 
     expect(detail.shared).toEqual({
@@ -513,17 +529,21 @@ describe("contribution operations detail read model", () => {
     expect(detail.receipt.status).toBe("pending");
     expect(detail.shared.receiptStatus).toBe("pending");
     // Donor context renders for read-only gifts.
-    expect(detail.donor.name).toBe("Legacy Donor");
+    expect(detail.donor).toMatchObject({ id: "donor_1", name: "Legacy Donor" });
 
     expect(availabilityFor(detail, "approve_staged_gift")).toMatchObject({
       available: false,
-      blockedReason: expect.stringMatching(/no staged gift/i),
-      nextStep: expect.stringMatching(/valid/i),
+      blockedReason:
+        "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
+      nextStep:
+        "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
     });
     expect(availabilityFor(detail, "resend_receipt")).toMatchObject({
       available: false,
-      blockedReason: expect.stringMatching(/no staged gift/i),
-      nextStep: expect.stringMatching(/valid/i),
+      blockedReason:
+        "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
+      nextStep:
+        "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
     });
 
     // Refund execution is wired (AL-265), but a gift without any provider
@@ -1128,7 +1148,7 @@ describe("contribution operations detail read model", () => {
   it("preserves corrected fund ids when fund metadata is not loaded", () => {
     const detail = buildContributionDetail({
       donation: donationInput({ fundId: "fund_1" }),
-      funds: [
+      allocationFunds: [
         {
           id: "fund_1",
           name: "Original Fund",
@@ -1266,11 +1286,11 @@ describe("contribution operations detail read model", () => {
     expect(detail.donorVisible.status).toBe("Failed");
     expect(availabilityFor(detail, "resend_receipt")).toMatchObject({
       available: false,
-      blockedReason: expect.stringMatching(/not completed/i),
+      blockedReason: "The payment is not completed yet.",
     });
     expect(availabilityFor(detail, "refund")).toMatchObject({
       available: false,
-      blockedReason: expect.stringMatching(/only completed payments/i),
+      blockedReason: "Only completed payments can be refunded.",
     });
   });
 
@@ -1331,6 +1351,22 @@ describe("contribution operations detail read model", () => {
         lastError: "Twenty rejected the designation record.",
       }),
     ]);
+  });
+
+  it("keeps revision bytes for reordered correction fields and excludes unowned keys", () => {
+    for (const effectiveValues of [
+      { ignored: 12, missionaryId: null, amountCents: 0, fundId: null },
+      { fundId: null, amountCents: 0, missionaryId: null, ignored: 23 },
+    ]) {
+      const detail = buildContributionDetail({
+        donation: donationInput(),
+        adjustments: [adjustmentInput({ effectiveValues })],
+      });
+
+      expect(detail.revision).toBe(
+        "2026-05-21T00:00:00.000Z#1#7dfb9d5732ebf497",
+      );
+    }
   });
 
   it("changes revision when adjustment state changes with the same donation timestamp and count", () => {
