@@ -1,5 +1,6 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 import type { Database } from "@asym/database/types";
+import { z } from "zod";
 
 export interface SignInLimitKey {
   account: string;
@@ -22,7 +23,7 @@ type SignInLimitRpcName =
 async function callLimits<FnName extends SignInLimitRpcName>(
   name: FnName,
   args: Database["public"]["Functions"][FnName]["Args"],
-): Promise<unknown> {
+): Promise<Database["public"]["Functions"][FnName]["Returns"]> {
   const { client } = getAdminClient();
 
   if (!client) {
@@ -54,15 +55,21 @@ export async function takeSignInAttempt(
     p_address: key.address,
   });
 
-  if (window === null) {
-    return null;
-  }
+  const parsed = z.string().nullable().safeParse(window);
 
-  if (typeof window !== "string" || !window) {
+  if (!parsed.success) {
     throw new SignInLimitsUnavailableError();
   }
 
-  return { account: key.account, address: key.address, window };
+  if (parsed.data === null) {
+    return null;
+  }
+
+  if (!parsed.data) {
+    throw new SignInLimitsUnavailableError();
+  }
+
+  return { account: key.account, address: key.address, window: parsed.data };
 }
 
 export type SignInOutcome = "accepted" | "refused" | "provider_failed";
@@ -85,6 +92,7 @@ export async function clearSignInAccount(account: string): Promise<void> {
 
 export async function trimSignInWindows(): Promise<number> {
   const removed = await callLimits("trim_sign_in_windows", {});
+  const parsed = z.number().safeParse(removed);
 
-  return typeof removed === "number" ? removed : 0;
+  return parsed.success ? parsed.data : 0;
 }

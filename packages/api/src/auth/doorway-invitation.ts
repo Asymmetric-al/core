@@ -23,7 +23,7 @@ import {
   passwordLandingProducer,
   sharedOriginChanged,
 } from "./doorway-password";
-import type { Supabase, VerifiedClient } from "./doorway-password";
+import type { Supabase } from "./doorway-password";
 import { openWithLanding } from "./link-seal";
 import {
   advanceLoginLinkEpoch,
@@ -59,7 +59,7 @@ function readInvitation(credential: string | null): Invitation | null {
 
 async function accept(
   context: DoorwayContext,
-  supabase: Supabase | VerifiedClient,
+  supabase: Supabase,
   invitation: Invitation | null,
 ): Promise<Response | null> {
   if (!invitation) {

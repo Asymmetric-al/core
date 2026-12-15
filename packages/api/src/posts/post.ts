@@ -1,4 +1,3 @@
-import type { AuthenticatedContext } from "@asym/auth/context";
 import { visitorAddress } from "@asym/auth/visitor-address";
 import { rpcArgs } from "@asym/database/types";
 import {
@@ -21,6 +20,7 @@ import type { FeedPostRow } from "./select";
 import { postIdParamSchema, postUpdateSchema } from "../schemas/posts";
 import { CACHE_TAGS } from "../shared/cache-tags";
 import {
+  ApiHttpError,
   ensureJsonBody,
   logApiError,
   toApiHttpError,
@@ -33,10 +33,22 @@ function revalidatePostTags(postId: string) {
   revalidateTag(CACHE_TAGS.post(postId), "max");
 }
 
+function formatReadbackPost(
+  post: FeedPostRow | null,
+  userId: string,
+): FeedPostRow | null {
+  return post === null ? null : forReader(post, userId);
+}
+
 const patchPost = withOperation<PostRouteContext>(
   async ({ sessionClient, auth, request }, routeContext) => {
-    const ctx = auth as AuthenticatedContext;
-    const { postId } = postIdParamSchema.parse(await routeContext!.params);
+    const ctx = auth;
+
+    if (!routeContext) {
+      throw new ApiHttpError(400, "Missing post route parameters");
+    }
+
+    const { postId } = postIdParamSchema.parse(await routeContext.params);
 
     const {
       title,
@@ -125,22 +137,26 @@ const patchPost = withOperation<PostRouteContext>(
       return NextResponse.json({ post: { id: postId } });
     }
 
-    const { data: post, error } = await sessionClient
+    const readResult = await sessionClient
       .from("posts")
       .select(FEED_POST_SELECT)
       .eq("id", postId)
       .single();
 
-    if (error || !post) {
-      if (error) {
-        logApiError("posts.edit.readback", error);
-      }
+    if (readResult.error) {
+      logApiError("posts.edit.readback", readResult.error);
 
       return NextResponse.json({ post: { id: postId }, revision });
     }
 
+    const formatted = formatReadbackPost(readResult.data, ctx.userId);
+
+    if (formatted === null) {
+      return NextResponse.json({ post: { id: postId }, revision });
+    }
+
     return NextResponse.json({
-      post: forReader(post as unknown as FeedPostRow, ctx.userId),
+      post: formatted,
       revision,
     });
   },
@@ -149,8 +165,13 @@ const patchPost = withOperation<PostRouteContext>(
 
 const deletePost = withOperation<PostRouteContext>(
   async ({ sessionClient, auth, request }, routeContext) => {
-    const ctx = auth as AuthenticatedContext;
-    const { postId } = postIdParamSchema.parse(await routeContext!.params);
+    const ctx = auth;
+
+    if (!routeContext) {
+      throw new ApiHttpError(400, "Missing post route parameters");
+    }
+
+    const { postId } = postIdParamSchema.parse(await routeContext.params);
 
     const { data: deleted, error } = await commandClient(sessionClient).rpc(
       "delete_own_ministry_update",

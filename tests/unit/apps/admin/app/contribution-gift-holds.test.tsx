@@ -363,8 +363,32 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
       expect(
         within(card).queryByRole("button", { name: "Resolve hold" }),
       ).toBeNull();
+
+      const badge = within(region).getByText("1 on record");
+      expect(badge.className).not.toContain("text-warning");
+      expect(within(region).queryByText("1 open")).toBeNull();
     },
   );
+
+  it("counts the open holds of an open gift as open work", async () => {
+    stubRoutes({
+      detailReads: [
+        detailAnswer({
+          holds: [openHold],
+          canResolveHolds: true,
+          status: "needs_review",
+        }),
+      ],
+    });
+    const view = renderOverlay();
+
+    const region = await holdsRegion(view);
+
+    expect(within(region).getByText("1 open").className).toContain(
+      "text-warning",
+    );
+    expect(within(region).queryByText("1 on record")).toBeNull();
+  });
 
   it("shows nothing for a gift whose holds are all resolved", async () => {
     const routes = stubRoutes({

@@ -73,10 +73,8 @@ function jsonNoStore(body: HealthStatus | null, status: number) {
 export async function GET(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
 
-  if (cronSecret) {
-    if (!hasServiceBearer(request, cronSecret)) {
-      return jsonNoStore(null, 401);
-    }
+  if (cronSecret && !hasServiceBearer(request, cronSecret)) {
+    return jsonNoStore(null, 401);
   }
 
   const { client, error } = healthAdminClient();

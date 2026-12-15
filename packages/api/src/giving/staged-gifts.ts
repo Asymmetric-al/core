@@ -111,12 +111,12 @@ const ALLOWED_TRANSITIONS: Record<
   readonly StagedGiftStatus[]
 > = {
   received: ["needs_review", "ready_to_post", "failed", "refunded", "voided"],
-  needs_review: ["ready_to_post", "failed", "voided"],
+  needs_review: ["ready_to_post", "failed", "refunded", "voided"],
   ready_to_post: ["posted", "failed", "needs_review", "voided"],
   posted: ["refunded"],
   failed: ["needs_review", "ready_to_post", "voided"],
-  refunded: [],
-  voided: [],
+  refunded: ["voided", "needs_review"],
+  voided: ["refunded", "needs_review"],
 };
 
 function isFiniteNumber(value: Json | undefined): value is number {

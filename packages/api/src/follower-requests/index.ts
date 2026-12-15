@@ -8,6 +8,15 @@ import { toApiHttpError } from "../shared/http-errors";
 import { missionaryScope } from "../shared/missionary-authority";
 import { withOperation } from "../shared/with-operation";
 
+function getInitials(name: string): string {
+  return name
+    .split(" ")
+    .map((word) => word[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
+}
+
 export const GET = withOperation(
   async ({ auth, request, sessionClient }) => {
     missionaryScope(auth);
@@ -27,7 +36,7 @@ export const GET = withOperation(
       throw toApiHttpError(error, "Failed to load follower requests.");
     }
 
-    const requestRows = (requests || []) as unknown as FollowerRequestRow[];
+    const requestRows: readonly FollowerRequestRow[] = requests ?? [];
 
     const formattedRequests = requestRows.map((req) => {
       const requester = requesterOf(donorOfRequest(req));
@@ -41,7 +50,7 @@ export const GET = withOperation(
         donor_id: requester.shown ? req.donor_id : null,
         name: donorName,
         avatar_url: requester.shown ? requester.donor?.avatar_url : null,
-        is_donor: (requester.donor?.total_given || 0) > 0,
+        is_donor: (requester.donor?.total_given ?? 0) > 0,
         access_level: req.access_level,
         status: req.status,
         created_at: req.created_at,
@@ -56,13 +65,4 @@ export const GET = withOperation(
 
 export async function POST(_request: NextRequest) {
   return NextResponse.json({ error: "Read-only demo" }, { status: 403 });
-}
-
-function getInitials(name: string): string {
-  return name
-    .split(" ")
-    .map((word) => word[0])
-    .join("")
-    .toUpperCase()
-    .slice(0, 2);
 }

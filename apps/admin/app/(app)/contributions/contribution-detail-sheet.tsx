@@ -144,7 +144,7 @@ const STAGED_GIFT_STATUS_LABELS: Record<
   posted: "Posted",
   failed: "Failed",
   refunded: "Refunded",
-  voided: "Voided",
+  voided: "Reversed",
 };
 
 function stagedGiftDotColor(status: Contribution["stagedGiftStatus"]) {
@@ -154,6 +154,10 @@ function stagedGiftDotColor(status: Contribution["stagedGiftStatus"]) {
 
   if (status === "failed") {
     return "bg-destructive";
+  }
+
+  if (status === "refunded" || status === "voided") {
+    return "bg-muted-foreground";
   }
 
   return "bg-warning";
@@ -1297,7 +1301,12 @@ function ContributionNotesSection({
 function groupBlockedEntries(entries: ContributionActionAvailability[]) {
   const groups = new Map<
     string,
-    { names: string[]; reason: string; nextStep: string | null }
+    {
+      actionTypes: ContributionActionAvailability["actionType"][];
+      names: string[];
+      reason: string;
+      nextStep: string | null;
+    }
   >();
 
   for (const entry of entries) {
@@ -1306,9 +1315,11 @@ function groupBlockedEntries(entries: ContributionActionAvailability[]) {
     const name = contributionActionName(entry.actionType);
 
     if (existing) {
+      existing.actionTypes.push(entry.actionType);
       existing.names.push(name);
     } else {
       groups.set(key, {
+        actionTypes: [entry.actionType],
         names: [name],
         reason: entry.blockedReason ?? "",
         nextStep: entry.nextStep ?? null,
@@ -1442,6 +1453,18 @@ function ContributionActionsSection({
   visibleBlockedEntries: ContributionActionAvailability[];
 }) {
   const blockedGroups = groupBlockedEntries(visibleBlockedEntries);
+  const blockedReasonIdBase = useId();
+  const blockedReasonId = (index: number) => `${blockedReasonIdBase}-${index}`;
+
+  const refundReasonIndex = blockedGroups.findIndex((group) =>
+    group.actionTypes.includes("refund"),
+  );
+
+  const refundDescribedBy =
+    !canRefund && refundReasonIndex !== -1
+      ? blockedReasonId(refundReasonIndex)
+      : undefined;
+
   const receiptUnavailable = isActionPending || held("resend_receipt");
   const approveUnavailable = isActionPending || held("approve_staged_gift");
   const refundUnavailable = isActionPending || held("refund");
@@ -1522,6 +1545,7 @@ function ContributionActionsSection({
           <Button
             variant="outline"
             disabled={!canRefund || refundUnavailable}
+            aria-describedby={refundDescribedBy}
             tabIndex={refundUnavailable ? -1 : undefined}
             onClick={() => onRefund?.(contribution.id)}
           >
@@ -1555,9 +1579,10 @@ function ContributionActionsSection({
 
       {blockedGroups.length > 0 && (
         <ul className="flex flex-col gap-2">
-          {blockedGroups.map((group) => (
+          {blockedGroups.map((group, index) => (
             <li
               key={group.key}
+              id={blockedReasonId(index)}
               className="flex gap-2 rounded-lg border bg-muted/30 p-3"
             >
               <Info

@@ -347,6 +347,66 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     expect("receiptUrl" in byId.legacy!).toBe(false);
   });
 
+  it("a paid line-based gift closed by a lost dispute before posting reads Reversed, counts in no paid figure and has no statement year; one closed by refunds alone reads Refunded", () => {
+    const fundLine = (donation: string, amount: number) => [
+      {
+        donation_id: donation,
+        line_number: 1,
+        fund_id: `f-${donation}`,
+        fund_name: `Fund ${donation}`,
+        missionary_id: null,
+        worker_public_name: null,
+        is_fee_cover: false,
+        amount,
+      },
+    ];
+
+    const built = buildDonorPortalSnapshot({
+      profile,
+      donor,
+      donations: [
+        row({
+          id: "reversed",
+          intake_format: "line_based",
+          status: "completed",
+          staged_gift: { status: "voided" },
+          amount: 10_300,
+          lines: fundLine("reversed", 10_300),
+        }),
+        row({
+          id: "refunded",
+          intake_format: "line_based",
+          status: "completed",
+          staged_gift: { status: "refunded" },
+          amount: 4000,
+          lines: fundLine("refunded", 4000),
+        }),
+        row({
+          id: "posted",
+          intake_format: "line_based",
+          staged_gift: { status: "posted" },
+          amount: 5000,
+          lines: fundLine("posted", 5000),
+        }),
+      ],
+      pledges: [],
+      feedPreferences: null,
+      now: new Date("2026-11-27T12:00:00Z"),
+    });
+
+    const byId = Object.fromEntries(built.donations.map((d) => [d.id, d]));
+    expect(byId.reversed).toMatchObject({
+      status: "Reversed",
+      statementYear: null,
+    });
+    expect(byId.refunded?.status).toBe("Refunded");
+    expect(built.summary).toMatchObject({
+      yearToDateCents: 5000,
+      lifetimeGivenCents: 5000,
+      giftCount: 1,
+    });
+  });
+
   it("shows a fully reversed posted gift as refunded and excludes it from paid giving figures and impact", () => {
     const reversedId = "reversed";
 

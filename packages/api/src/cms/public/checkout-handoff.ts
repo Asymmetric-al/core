@@ -133,6 +133,41 @@ export const CHECKOUT_HANDOFF_PARAM_NAMES = {
   orgType: "org_type",
 } as const;
 
+function buildCheckoutHandoffTarget(
+  draft: CheckoutHandoffTargetDraft | undefined,
+): CheckoutHandoffTarget {
+  const missionaryId = draft?.missionaryId ?? null;
+  const fundId = draft?.fundId ?? null;
+
+  if (missionaryId !== null && fundId !== null) {
+    throw new Error(
+      "Checkout handoff must have at most one designation target",
+    );
+  }
+
+  if (missionaryId !== null) {
+    return { missionaryId, fundId: null };
+  }
+
+  if (fundId !== null) {
+    return { missionaryId: null, fundId };
+  }
+
+  return { missionaryId: null, fundId: null };
+}
+
+function setParam(
+  params: URLSearchParams,
+  name: string,
+  value: string | null,
+): void {
+  if (value === null || value === "") {
+    return;
+  }
+
+  params.set(name, value);
+}
+
 /**
  * Builds a complete handoff from trusted request context and a draft, applying
  * safe defaults and rejecting ambiguous designations.
@@ -165,29 +200,6 @@ export function buildCheckoutHandoff(
     partyKind: draft.partyKind ?? DEFAULT_CHECKOUT_PARTY_KIND,
     orgType: draft.orgType ?? null,
   };
-}
-
-function buildCheckoutHandoffTarget(
-  draft: CheckoutHandoffTargetDraft | undefined,
-): CheckoutHandoffTarget {
-  const missionaryId = draft?.missionaryId ?? null;
-  const fundId = draft?.fundId ?? null;
-
-  if (missionaryId !== null && fundId !== null) {
-    throw new Error(
-      "Checkout handoff must have at most one designation target",
-    );
-  }
-
-  if (missionaryId !== null) {
-    return { missionaryId, fundId: null };
-  }
-
-  if (fundId !== null) {
-    return { missionaryId: null, fundId };
-  }
-
-  return { missionaryId: null, fundId: null };
 }
 
 /**
@@ -226,16 +238,4 @@ export function checkoutHandoffSearchParams(
   setParam(params, names.orgType, handoff.orgType);
 
   return params;
-}
-
-function setParam(
-  params: URLSearchParams,
-  name: string,
-  value: string | null,
-): void {
-  if (value === null || value === "") {
-    return;
-  }
-
-  params.set(name, value);
 }

@@ -51,6 +51,13 @@ function refused(error: CommandRefusal): CreatePostResult {
   return { ok: false, status: 500, error: UPDATE_NOT_SAVED };
 }
 
+function formatReadbackPost(
+  post: FeedPostRow | null,
+  userId: string,
+): FeedPostRow | null {
+  return post === null ? null : forReader(post, userId);
+}
+
 export async function createMissionaryPost({
   supabase,
   auth,
@@ -96,23 +103,27 @@ export async function createMissionaryPost({
     return { ok: true, post: { id: saved.id } };
   }
 
-  const { data: post, error: readError } = await supabase
+  const readResult = await supabase
     .from("posts")
     .select(FEED_POST_SELECT)
     .eq("id", saved.id)
     .single();
 
-  if (readError || !post) {
-    if (readError) {
-      logApiError("posts.create.readback", readError);
-    }
+  if (readResult.error) {
+    logApiError("posts.create.readback", readResult.error);
 
+    return { ok: true, post: { id: saved.id }, revision };
+  }
+
+  const formatted = formatReadbackPost(readResult.data, auth.userId);
+
+  if (formatted === null) {
     return { ok: true, post: { id: saved.id }, revision };
   }
 
   return {
     ok: true,
-    post: forReader(post as unknown as FeedPostRow, auth.userId),
+    post: formatted,
     revision,
   };
 }

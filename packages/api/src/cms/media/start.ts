@@ -9,6 +9,8 @@ import {
 } from "../../storage/media-constants";
 import { issueSignedUpload } from "../../storage/media-store";
 
+import type { Json } from "@asym/database/types";
+
 const startMediaUploadBodySchema = z
   .object({
     byteSize: z.number().int().min(1).max(MEDIA_MAX_BYTES),
@@ -16,25 +18,29 @@ const startMediaUploadBodySchema = z
   })
   .strict();
 
-function parseStartRpcPayload(data: unknown): {
+const startRpcPayloadSchema = z.object({
+  asset_id: z.string(),
+  declared_byte_size: z.union([z.number(), z.string()]).optional(),
+  declared_mime_type: z.union([z.string(), z.number(), z.boolean()]).optional(),
+});
+
+interface StartedMediaUpload {
   assetId: string;
   declaredByteSize: number;
   declaredMimeType: string;
-} {
-  if (!data || typeof data !== "object") {
-    throw new ApiHttpError(500, "Failed to start media upload");
-  }
+}
 
-  const record = data as Record<string, unknown>;
+function parseStartRpcPayload(data: Json): StartedMediaUpload {
+  const parsed = startRpcPayloadSchema.safeParse(data);
 
-  if (typeof record.asset_id !== "string") {
+  if (!parsed.success) {
     throw new ApiHttpError(500, "Failed to start media upload");
   }
 
   return {
-    assetId: record.asset_id,
-    declaredByteSize: Number(record.declared_byte_size),
-    declaredMimeType: String(record.declared_mime_type),
+    assetId: parsed.data.asset_id,
+    declaredByteSize: Number(parsed.data.declared_byte_size),
+    declaredMimeType: String(parsed.data.declared_mime_type),
   };
 }
 

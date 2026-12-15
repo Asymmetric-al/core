@@ -7,6 +7,7 @@ import {
   DOMAIN_PROBE_DIGEST_HEADER,
   DOMAIN_PROBE_HEADER,
 } from "@asym/auth/domain-probe";
+import { z } from "zod";
 
 import { joinDnsTxtChunks } from "./host-validator";
 
@@ -22,8 +23,8 @@ export interface DnsAddressLookup {
 }
 
 export interface DomainDnsPort {
-  resolveTxt(recordName: string): Promise<string[]>;
-  resolveAddress(host: string): Promise<DnsAddressLookup>;
+  resolveTxt: (recordName: string) => Promise<string[]>;
+  resolveAddress: (host: string) => Promise<DnsAddressLookup>;
 }
 
 export type HostingAttachmentReadback =
@@ -37,10 +38,10 @@ export type HostingAttachmentReadback =
     };
 
 export interface HostingProjectReadbackPort {
-  readAttachment(
+  readAttachment: (
     host: string,
     expectedProject: ExpectedProjectKey,
-  ): Promise<HostingAttachmentReadback>;
+  ) => Promise<HostingAttachmentReadback>;
 }
 
 export type SignedProbeResponse =
@@ -65,22 +66,22 @@ export type RefusalProbeAnswer =
   | { kind: "lookup_outage" };
 
 export interface DomainProbeTransportPort {
-  fetchSignedProbe(input: {
+  fetchSignedProbe: (input: {
     url: string;
     host: string;
     probeHeader: string;
     signal?: AbortSignal;
-  }): Promise<SignedProbeResponse>;
-  probeRefusal(input: {
+  }) => Promise<SignedProbeResponse>;
+  probeRefusal: (input: {
     url: string;
     host: string;
     method: "GET" | "POST";
     signal?: AbortSignal;
-  }): Promise<RefusalProbeAnswer>;
+  }) => Promise<RefusalProbeAnswer>;
 }
 
 export interface DomainAuthMailPort {
-  isTenantMailReady(tenantId: string): Promise<boolean>;
+  isTenantMailReady: (tenantId: string) => Promise<boolean>;
 }
 
 export interface DomainOnboardingPorts {
@@ -199,7 +200,18 @@ function parseIpv4(ip: string): [number, number, number, number] | null {
     nums.push(value);
   }
 
-  return [nums[0]!, nums[1]!, nums[2]!, nums[3]!];
+  const [a, b, c, d] = nums;
+
+  if (
+    a === undefined ||
+    b === undefined ||
+    c === undefined ||
+    d === undefined
+  ) {
+    return null;
+  }
+
+  return [a, b, c, d];
 }
 
 function parseIpv6Groups(ip: string): number[] | null {
@@ -222,9 +234,7 @@ function parseIpv6Groups(ip: string): number[] | null {
     const tokens = segment.split(":");
     const groups: number[] = [];
 
-    for (let i = 0; i < tokens.length; i += 1) {
-      const token = tokens[i]!;
-
+    for (const [i, token] of tokens.entries()) {
       if (token.includes(".")) {
         if (i !== tokens.length - 1) {
           return null;
@@ -249,14 +259,16 @@ function parseIpv6Groups(ip: string): number[] | null {
     return groups;
   };
 
-  if (doubleColonParts.length === 1) {
-    const groups = parseSegmentList(doubleColonParts[0]!);
+  const [firstPart = "", secondPart] = doubleColonParts;
+
+  if (secondPart === undefined) {
+    const groups = parseSegmentList(firstPart);
 
     return groups && groups.length === 8 ? groups : null;
   }
 
-  const left = parseSegmentList(doubleColonParts[0]!);
-  const right = parseSegmentList(doubleColonParts[1]!);
+  const left = parseSegmentList(firstPart);
+  const right = parseSegmentList(secondPart);
 
   if (!left || !right) {
     return null;
@@ -324,8 +336,18 @@ function isPublicIpv6(ip: string): boolean {
   return true;
 }
 
+const nonEmptyStringSchema = z.string().min(1);
+const errorWithCodeSchema = z.object({ code: z.string() });
+const probeBodySchema = z.object({ digest: z.string() });
+
+function isTlsSocket(
+  socket: IncomingMessage["socket"] | null | undefined,
+): socket is TLSSocket {
+  return socket !== null && socket !== undefined && "authorized" in socket;
+}
+
 export function isPublicIpAddress(ip: string): boolean {
-  if (typeof ip !== "string" || ip.length === 0) {
+  if (!nonEmptyStringSchema.safeParse(ip).success) {
     return false;
   }
 
@@ -353,14 +375,10 @@ export interface NodeDnsResolvers {
 
 const DNS_MISSING_RECORD_CODES = new Set(["ENODATA", "ENOTFOUND"]);
 
-function isDnsMissingRecordError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null || !("code" in error)) {
-    return false;
-  }
+function isDnsMissingRecordError(cause: unknown): boolean {
+  const parsed = errorWithCodeSchema.safeParse(cause);
 
-  const code = (error as { code?: unknown }).code;
-
-  return typeof code === "string" && DNS_MISSING_RECORD_CODES.has(code);
+  return parsed.success && DNS_MISSING_RECORD_CODES.has(parsed.data.code);
 }
 
 async function resolveDnsRecordsOrEmpty<T>(
@@ -428,17 +446,16 @@ export function createNodeProbeLookup(
 ): ProbeLookupFn {
   const lookupAll =
     lookupFn ??
-    ((host: string) => dns.lookup(host, { all: true, verbatim: true }));
+    ((host: string) => dns.lookup(host, { all: true, order: "verbatim" }));
 
   return async (host) => {
     const results = await resolveDnsRecordsOrEmpty(() => lookupAll(host));
 
-    return results
-      .filter((entry) => entry.family === 4 || entry.family === 6)
-      .map((entry) => ({
-        address: entry.address,
-        family: entry.family as 4 | 6,
-      }));
+    return results.flatMap((entry) =>
+      entry.family === 4 || entry.family === 6
+        ? [{ address: entry.address, family: entry.family }]
+        : [],
+    );
   };
 }
 
@@ -483,7 +500,9 @@ async function resolvePinnedPublicAddress(
     };
   }
 
-  if (!addresses || addresses.length === 0) {
+  const first = addresses[0];
+
+  if (!first) {
     return {
       ok: false,
       reason: "Domain name did not resolve to any IP address.",
@@ -500,31 +519,21 @@ async function resolvePinnedPublicAddress(
     }
   }
 
-  return { ok: true, target: addresses[0]! };
+  return { ok: true, target: first };
 }
 
 function makePinnedLookup(
   target: ResolvedAddress,
 ): NonNullable<RequestOptions["lookup"]> {
-  return ((
-    _hostname: string,
-    options: unknown,
-    callback: (...args: unknown[]) => void,
-  ) => {
-    const wantsAll =
-      typeof options === "object" &&
-      options !== null &&
-      "all" in options &&
-      Boolean((options as { all?: unknown }).all);
-
-    if (wantsAll) {
-      callback(null, [{ address: target.address, family: target.family }]);
+  return (_hostname, options, done) => {
+    if (options.all) {
+      done(null, [{ address: target.address, family: target.family }]);
 
       return;
     }
 
-    callback(null, target.address, target.family);
-  }) as NonNullable<RequestOptions["lookup"]>;
+    done(null, target.address, target.family);
+  };
 }
 
 function readHeaderString(
@@ -533,15 +542,15 @@ function readHeaderString(
 ): string | null {
   const value = headers[name.toLowerCase()];
 
-  if (typeof value === "string") {
-    return value;
+  if (value === undefined) {
+    return null;
   }
 
-  if (Array.isArray(value) && typeof value[0] === "string") {
-    return value[0];
+  if (Array.isArray(value)) {
+    return value[0] ?? null;
   }
 
-  return null;
+  return value;
 }
 
 export function createDefaultProbeTransportPort(
@@ -549,8 +558,7 @@ export function createDefaultProbeTransportPort(
 ): DomainProbeTransportPort {
   const lookup = options?.lookup ?? createNodeProbeLookup();
 
-  const httpsRequest =
-    options?.request ?? (https.request as ProbeHttpsRequestFn);
+  const httpsRequest = options?.request ?? https.request;
 
   const timeoutMs = options?.timeoutMs ?? PROBE_TIMEOUT_MS;
   const maxBodyBytes = options?.maxBodyBytes ?? MAX_PROBE_BODY_BYTES;
@@ -616,7 +624,7 @@ export function createDefaultProbeTransportPort(
             },
           },
           (res) => {
-            const socket = res.socket as TLSSocket | undefined;
+            const socket = isTlsSocket(res.socket) ? res.socket : undefined;
             const tlsValid = Boolean(socket?.authorized);
             const cert = socket?.getPeerCertificate?.();
 
@@ -684,9 +692,8 @@ export function createDefaultProbeTransportPort(
 
               try {
                 const raw = Buffer.concat(chunks).toString("utf-8");
-                const parsed = JSON.parse(raw) as { digest?: unknown } | null;
-                bodyDigest =
-                  typeof parsed?.digest === "string" ? parsed.digest : null;
+                const parsed = probeBodySchema.safeParse(JSON.parse(raw));
+                bodyDigest = parsed.success ? parsed.data.digest : null;
               } catch {
                 bodyDigest = null;
               }
@@ -793,7 +800,7 @@ export function createDefaultProbeTransportPort(
                 : { host, accept: "text/html" },
           },
           (res) => {
-            const socket = res.socket as TLSSocket | undefined;
+            const socket = isTlsSocket(res.socket) ? res.socket : undefined;
             const tlsValid = Boolean(socket?.authorized);
             const cert = socket?.getPeerCertificate?.();
 
@@ -805,6 +812,10 @@ export function createDefaultProbeTransportPort(
 
             const setCookie = res.headers["set-cookie"];
 
+            const setCookieCount = Array.isArray(setCookie)
+              ? setCookie.length
+              : 0;
+
             const answer: RefusalProbeAnswer =
               tlsValid && tlsHostMatched
                 ? {
@@ -814,11 +825,7 @@ export function createDefaultProbeTransportPort(
                       res.headers,
                       "cache-control",
                     ),
-                    setCookieCount: Array.isArray(setCookie)
-                      ? setCookie.length
-                      : setCookie
-                        ? 1
-                        : 0,
+                    setCookieCount,
                     location: readHeaderString(res.headers, "location"),
                   }
                 : {

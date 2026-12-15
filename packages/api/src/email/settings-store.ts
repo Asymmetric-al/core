@@ -6,6 +6,7 @@ import { commandHttpError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
+import type { Json } from "@asym/database/types";
 
 const TENANT_EMAIL_SETTINGS_TABLE = "tenant_email_settings";
 
@@ -61,7 +62,7 @@ const tenantEmailSettingsRowSchema = z.object({
 });
 
 export function parseTenantEmailSettingsRow(
-  value: unknown,
+  value: Json,
 ): TenantEmailSettingsRow | null {
   const parsed = tenantEmailSettingsRowSchema.safeParse(value);
 
@@ -77,26 +78,8 @@ export function parseTenantEmailSettingsRow(
   };
 }
 
-const SETTINGS_COLUMNS = [
-  "id",
-  "tenant_id",
-  "is_connected",
-  "connection_verified_at",
-  "last_error",
-  "inbound_domain_proven",
-  "inbound_domain_proven_at",
-  "default_from_email",
-  "default_from_name",
-  "reply_to_email",
-  "resend_api_key_hint",
-  "domain_authenticated",
-  "dkim_verified",
-  "spf_verified",
-  "deliverability_score",
-  "webhook_url",
-  "validation_snapshot",
-  "updated_at",
-].join(", ");
+const SETTINGS_COLUMNS =
+  "id, tenant_id, is_connected, connection_verified_at, last_error, inbound_domain_proven, inbound_domain_proven_at, default_from_email, default_from_name, reply_to_email, resend_api_key_hint, domain_authenticated, dkim_verified, spf_verified, deliverability_score, webhook_url, validation_snapshot, updated_at" as const;
 
 export class TenantEmailSettingsStorageUnavailableError extends ApiHttpError {
   readonly code = "TENANT_EMAIL_SETTINGS_STORAGE_UNAVAILABLE";
@@ -161,7 +144,7 @@ export async function readTenantEmailSettings(
     throw new ApiHttpError(500, error.message);
   }
 
-  return (data as unknown as TenantEmailSettingsRow | null) ?? null;
+  return data ? parseTenantEmailSettingsRow(data) : null;
 }
 
 interface UpsertTenantEmailSettingsInput {

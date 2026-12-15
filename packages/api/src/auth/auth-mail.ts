@@ -36,16 +36,16 @@ export async function readAuthSender(
   };
 }
 
-const ESCAPES: Record<string, string> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
+const ESCAPES = new Map<string, string>([
+  ["&", "&amp;"],
+  ["<", "&lt;"],
+  [">", "&gt;"],
+  ['"', "&quot;"],
+  ["'", "&#39;"],
+]);
 
 const escape = (value: string) =>
-  value.replaceAll(/[&<>"']/g, (c) => ESCAPES[c]!);
+  value.replaceAll(/[&<>"']/g, (c) => ESCAPES.get(c) ?? c);
 
 export function recoveryMail(
   organization: string | null,

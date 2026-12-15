@@ -175,7 +175,12 @@ export async function POST(request: Request, route: Selector) {
     return doorwayResponse(refusedView(recoveryPath), { status: 403 });
   }
 
-  const csrf = form.get("csrf")!;
+  const csrf = form.get("csrf");
+
+  if (!csrf) {
+    return doorwayResponse(refusedView(recoveryPath), { status: 403 });
+  }
+
   const kept = readCookie(request, LANDING_COOKIE);
   const step = form.get("step");
 

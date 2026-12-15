@@ -20,6 +20,7 @@ import {
   parseCheckoutAmountCents,
   readCheckoutTarget,
 } from "@asym/lib/payments/checkout-designations";
+import { z } from "zod";
 
 export const ENTRY_SITE_COOKIE = "asym-entry-site";
 
@@ -43,12 +44,31 @@ const WEBSITE_PAGES: ReadonlySet<string> = new Set([
   "terms",
 ]);
 
-const DESTINATIONS: Readonly<Record<string, string>> = {
+const DESTINATIONS = new Map<string, string>([
+  ["login", "/login"],
+  ["portal", "/donor-dashboard"],
+  ["claim", "/auth/claim"],
+  ["checkout", "/checkout"],
+]);
+
+const ACCOUNT_DESTINATIONS: Record<WebsiteAccountDestination, string> = {
   login: "/login",
   portal: "/donor-dashboard",
   claim: "/auth/claim",
-  checkout: "/checkout",
 };
+
+const returnUrlInputSchema = z.string().max(MAX_RETURN_LENGTH);
+
+const handOffRowSchema = z.object({
+  tenant_id: z.string().regex(CANONICAL_UUID),
+  host_admitted: z.boolean(),
+});
+
+const verifiedHostRowSchema = z.object({
+  site_id: z.string().regex(CANONICAL_UUID),
+  surfaces: z.array(z.string()),
+  state: z.string(),
+});
 
 const GIFT_TARGET_KEYS = [
   ...CHECKOUT_WORKER_QUERY_PARAMS,
@@ -98,19 +118,27 @@ function isRefusedPublicPath(pathname: string): boolean {
 }
 
 export function publicReturnUrl(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string" || raw.length > MAX_RETURN_LENGTH) {
+  const parsedRaw = returnUrlInputSchema.safeParse(raw);
+
+  if (!parsedRaw.success) {
     return null;
   }
 
-  if (!VISIBLE_ASCII.test(raw) || raw.includes("\\") || raw.includes("#")) {
+  const candidate = parsedRaw.data;
+
+  if (
+    !VISIBLE_ASCII.test(candidate) ||
+    candidate.includes("\\") ||
+    candidate.includes("#")
+  ) {
     return null;
   }
 
-  if (!raw.startsWith("https://")) {
+  if (!candidate.startsWith("https://")) {
     return null;
   }
 
-  const rest = raw.slice("https://".length);
+  const rest = candidate.slice("https://".length);
   const slash = rest.indexOf("/");
 
   if (slash <= 0) {
@@ -144,13 +172,13 @@ export function publicReturnUrl(raw: string | null | undefined): string | null {
   let parsed: URL;
 
   try {
-    parsed = new URL(raw);
+    parsed = new URL(candidate);
   } catch {
     return null;
   }
 
   if (
-    parsed.href !== raw ||
+    parsed.href !== candidate ||
     parsed.protocol !== "https:" ||
     parsed.host !== host ||
     parsed.pathname !== pathname ||
@@ -160,7 +188,7 @@ export function publicReturnUrl(raw: string | null | undefined): string | null {
     return null;
   }
 
-  return raw;
+  return candidate;
 }
 
 async function checkHandOff(
@@ -194,20 +222,16 @@ async function checkHandOff(
       return { kind: "unavailable" };
     }
 
-    const row = data[0] as { tenant_id?: unknown; host_admitted?: unknown };
+    const parsedRow = handOffRowSchema.safeParse(data[0]);
 
-    if (
-      typeof row.tenant_id !== "string" ||
-      !CANONICAL_UUID.test(row.tenant_id) ||
-      typeof row.host_admitted !== "boolean"
-    ) {
+    if (!parsedRow.success) {
       return { kind: "unavailable" };
     }
 
     return {
       kind: "bound",
-      tenantId: row.tenant_id,
-      hostAdmitted: row.host_admitted,
+      tenantId: parsedRow.data.tenant_id,
+      hostAdmitted: parsedRow.data.host_admitted,
     };
   } catch {
     return { kind: "unavailable" };
@@ -238,11 +262,13 @@ function readCookieValue(request: Request): string | null {
     .map((part) => part.trim())
     .filter((part) => part.startsWith(`${ENTRY_SITE_COOKIE}=`));
 
-  if (found.length !== 1) {
+  const [entry] = found;
+
+  if (found.length !== 1 || entry === undefined) {
     return null;
   }
 
-  return found[0]!.slice(ENTRY_SITE_COOKIE.length + 1);
+  return entry.slice(ENTRY_SITE_COOKIE.length + 1);
 }
 
 function readBinding(
@@ -255,14 +281,15 @@ function readBinding(
   }
 
   const parts = value.split(".");
+  const [version, siteId, encoded] = parts;
 
-  if (parts.length !== 3) {
-    return null;
-  }
-
-  const [version, siteId, encoded] = parts as [string, string, string];
-
-  if (version !== VERSION || !CANONICAL_UUID.test(siteId)) {
+  if (
+    parts.length !== 3 ||
+    version !== VERSION ||
+    siteId === undefined ||
+    !CANONICAL_UUID.test(siteId) ||
+    encoded === undefined
+  ) {
     return null;
   }
 
@@ -342,13 +369,18 @@ export async function handOffGET(request: Request): Promise<Response> {
 
   const params = new URL(request.url).searchParams;
   const to = params.get("to") ?? "login";
-  const path = Object.hasOwn(DESTINATIONS, to) ? DESTINATIONS[to]! : "/login";
+  const path = DESTINATIONS.get(to) ?? "/login";
 
   const destination = (binding: Binding | null) =>
     path === "/checkout" ? checkoutDestination(params, binding) : path;
 
   const sites = params.getAll("site");
-  const siteId = sites.length === 1 ? sites[0]!.toLowerCase() : "";
+  const [firstSite] = sites;
+
+  const siteId =
+    sites.length === 1 && firstSite !== undefined
+      ? firstSite.toLowerCase()
+      : "";
 
   const unbound = () =>
     to === "claim"
@@ -436,7 +468,7 @@ export function websiteAccountHref(input: {
   const env = input.env ?? process.env;
 
   if (isCoreName(input.host, env)) {
-    return DESTINATIONS[input.to]!;
+    return ACCOUNT_DESTINATIONS[input.to];
   }
 
   const siteId = input.siteId?.toLowerCase() ?? "";
@@ -463,12 +495,6 @@ export function websiteAccountHref(input: {
   return `${origin}/auth/hand-off?${params.toString()}`;
 }
 
-type VerifiedHostRow = {
-  site_id?: unknown;
-  surfaces?: unknown;
-  state?: unknown;
-};
-
 export async function readWebsiteSiteId(host: string): Promise<string | null> {
   if (!host) {
     return null;
@@ -489,19 +515,17 @@ export async function readWebsiteSiteId(host: string): Promise<string | null> {
       return null;
     }
 
-    const row = data[0] as VerifiedHostRow;
+    const parsedRow = verifiedHostRowSchema.safeParse(data[0]);
 
     if (
-      row.state !== "active" ||
-      !Array.isArray(row.surfaces) ||
-      !row.surfaces.includes("website") ||
-      typeof row.site_id !== "string" ||
-      !CANONICAL_UUID.test(row.site_id)
+      !parsedRow.success ||
+      parsedRow.data.state !== "active" ||
+      !parsedRow.data.surfaces.includes("website")
     ) {
       return null;
     }
 
-    return row.site_id;
+    return parsedRow.data.site_id;
   } catch {
     return null;
   }

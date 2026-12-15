@@ -1,6 +1,13 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { rpcArgs } from "@asym/database/types";
-import type { NullableRpcArgs, RpcFunctionName } from "@asym/database/types";
+import type {
+  Database,
+  Json,
+  JsonObject,
+  NullableRpcArgs,
+  RpcFunctionName,
+} from "@asym/database/types";
+import { z } from "zod";
 
 export class ProtectedLinksUnavailableError extends Error {
   constructor() {
@@ -25,20 +32,35 @@ const SURFACES: readonly ProtectedSurface[] = [
   "missionary",
 ];
 
+const jsonObjectSchema = z.record(z.string(), z.json().optional());
+const jsonObjectListSchema = z.array(jsonObjectSchema);
+
+function isString(value: Json | undefined): value is string {
+  return typeof value === "string";
+}
+
+function isNumber(value: Json | undefined): value is number {
+  return typeof value === "number";
+}
+
+function isBoolean(value: Json | undefined): value is boolean {
+  return typeof value === "boolean";
+}
+
 const bytea = (bytes: Buffer) => `\\x${bytes.toString("hex")}`;
 
-const base64Bytes = (value: unknown): Buffer | null =>
-  typeof value === "string" && value !== ""
+const base64Bytes = (value: Json | undefined): Buffer | null =>
+  isString(value) && value !== ""
     ? Buffer.from(value.replaceAll(/\s+/g, ""), "base64")
     : null;
 
-const text = (value: unknown): string | null =>
-  typeof value === "string" && value !== "" ? value : null;
+const text = (value: Json | undefined): string | null =>
+  isString(value) && value !== "" ? value : null;
 
 async function callLinks<FnName extends RpcFunctionName>(
   name: FnName,
   args: NullableRpcArgs<FnName>,
-): Promise<unknown> {
+): Promise<Database["public"]["Functions"][FnName]["Returns"]> {
   const { client } = getAdminClient();
 
   if (!client) {
@@ -61,14 +83,15 @@ async function callLinks<FnName extends RpcFunctionName>(
 async function answerOf<FnName extends RpcFunctionName>(
   name: FnName,
   args: NullableRpcArgs<FnName>,
-): Promise<Record<string, unknown>> {
+): Promise<JsonObject> {
   const data = await callLinks(name, args);
+  const parsed = jsonObjectSchema.safeParse(data);
 
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
+  if (!parsed.success) {
     throw new ProtectedLinksUnavailableError();
   }
 
-  return data as Record<string, unknown>;
+  return parsed.data;
 }
 
 export async function issueProtectedLink(link: {
@@ -232,7 +255,7 @@ export async function redeemProtectedLink(link: {
   const surface = text(answer.surface);
 
   const landingSeconds =
-    typeof answer.landing_seconds === "number" && answer.landing_seconds > 0
+    isNumber(answer.landing_seconds) && answer.landing_seconds > 0
       ? answer.landing_seconds
       : null;
 
@@ -310,7 +333,7 @@ export async function pressProtectedLink(link: {
   const surface = text(answer.surface);
 
   const landingSeconds =
-    typeof answer.landing_seconds === "number" && answer.landing_seconds > 0
+    isNumber(answer.landing_seconds) && answer.landing_seconds > 0
       ? answer.landing_seconds
       : null;
 
@@ -545,7 +568,7 @@ export async function issueAddressChange(request: {
   const host = text(answer.host);
   const expiresAt = text(answer.expires_at);
 
-  if (!host || !expiresAt || typeof answer.deliver_new !== "boolean") {
+  if (!host || !expiresAt || !isBoolean(answer.deliver_new)) {
     throw new ProtectedLinksUnavailableError();
   }
 
@@ -616,50 +639,59 @@ export async function admitLinkRecipient(
   kind: string,
   email: string,
 ): Promise<boolean> {
-  const answer =
-    "invitation" in anchor
-      ? await callLinks("admit_invitation_link_recipient", {
-          p_invitation_selector: anchor.invitation,
-          p_surface: surface,
-          p_email: email,
-        })
-      : "site" in anchor
-        ? await callLinks("admit_site_link_recipient", {
-            p_site_id: anchor.site,
-            p_surface: surface,
-            p_kind: kind,
-            p_email: email,
-          })
-        : await callLinks("admit_membership_link_recipient", {
-            p_membership_id: anchor.membership,
-            p_surface: surface,
-            p_kind: kind,
-            p_email: email,
-          });
+  if ("invitation" in anchor) {
+    return z.literal(true).safeParse(
+      await callLinks("admit_invitation_link_recipient", {
+        p_invitation_selector: anchor.invitation,
+        p_surface: surface,
+        p_email: email,
+      }),
+    ).success;
+  }
 
-  return answer === true;
+  if ("site" in anchor) {
+    return z.literal(true).safeParse(
+      await callLinks("admit_site_link_recipient", {
+        p_site_id: anchor.site,
+        p_surface: surface,
+        p_kind: kind,
+        p_email: email,
+      }),
+    ).success;
+  }
+
+  return z.literal(true).safeParse(
+    await callLinks("admit_membership_link_recipient", {
+      p_membership_id: anchor.membership,
+      p_surface: surface,
+      p_kind: kind,
+      p_email: email,
+    }),
+  ).success;
 }
 
-function oneRow(data: unknown): Record<string, unknown> | null {
-  if (!Array.isArray(data)) {
+function oneRow(data: readonly JsonObject[]): JsonObject | null {
+  const parsed = jsonObjectListSchema.safeParse(data);
+
+  if (!parsed.success) {
     throw new ProtectedLinksUnavailableError();
   }
 
-  if (data.length === 0) {
+  if (parsed.data.length === 0) {
     return null;
   }
 
-  const row: unknown = data[0];
+  const [row] = parsed.data;
 
-  if (data.length !== 1 || !row || typeof row !== "object") {
+  if (parsed.data.length !== 1 || !row) {
     throw new ProtectedLinksUnavailableError();
   }
 
-  return row as Record<string, unknown>;
+  return row;
 }
 
-const canonicalId = (value: unknown): string | null =>
-  typeof value === "string" && CANONICAL_ID.test(value) ? value : null;
+const canonicalId = (value: Json | undefined): string | null =>
+  isString(value) && CANONICAL_ID.test(value) ? value : null;
 
 export async function readSoleRecoveryAssignment(
   email: string,
@@ -720,15 +752,21 @@ export async function takeLinkIssuanceLease(
     p_account: account,
   });
 
-  if (token === null) {
-    return null;
-  }
+  const parsed = z.string().nullable().safeParse(token);
 
-  if (typeof token !== "string" || !LEASE_TOKEN.test(token)) {
+  if (!parsed.success) {
     throw new ProtectedLinksUnavailableError();
   }
 
-  return token;
+  if (parsed.data === null) {
+    return null;
+  }
+
+  if (!LEASE_TOKEN.test(parsed.data)) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return parsed.data;
 }
 
 export async function extendLinkIssuanceLease(
@@ -736,13 +774,13 @@ export async function extendLinkIssuanceLease(
   token: string,
   seconds: number,
 ): Promise<boolean> {
-  return (
-    (await callLinks("extend_link_issuance_lease", {
+  return z.literal(true).safeParse(
+    await callLinks("extend_link_issuance_lease", {
       p_account: account,
       p_token: token,
       p_seconds: seconds,
-    })) === true
-  );
+    }),
+  ).success;
 }
 
 export async function releaseLinkIssuanceLease(
@@ -757,12 +795,13 @@ export async function releaseLinkIssuanceLease(
 
 export async function readLoginLinkEpoch(userId: string): Promise<number> {
   const epoch = await callLinks("login_link_epoch", { p_user_id: userId });
+  const parsed = z.number().int().nonnegative().safeParse(epoch);
 
-  if (typeof epoch !== "number" || !Number.isSafeInteger(epoch) || epoch < 0) {
+  if (!parsed.success || !Number.isSafeInteger(parsed.data)) {
     throw new ProtectedLinksUnavailableError();
   }
 
-  return epoch;
+  return parsed.data;
 }
 
 export async function advanceLoginLinkEpoch(userId: string): Promise<void> {
@@ -773,22 +812,22 @@ export async function loginRecoveryUnused(
   userId: string,
   startedAt: Date,
 ): Promise<boolean> {
-  return (
-    (await callLinks("login_recovery_unused", {
+  return z.literal(true).safeParse(
+    await callLinks("login_recovery_unused", {
       p_user_id: userId,
       p_started_at: startedAt.toISOString(),
-    })) === true
-  );
+    }),
+  ).success;
 }
 
 export async function takeLinkIssuance(
   account: string,
   address: string,
 ): Promise<boolean> {
-  return (
-    (await callLinks("take_link_issuance", {
+  return z.literal(true).safeParse(
+    await callLinks("take_link_issuance", {
       p_account: account,
       p_address: address,
-    })) === true
-  );
+    }),
+  ).success;
 }

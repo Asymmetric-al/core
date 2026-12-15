@@ -18,7 +18,13 @@ export function unkeptPassword(): string {
 
   for (let i = chars.length - 1; i > 0; i -= 1) {
     const j = randomInt(i + 1);
-    [chars[i], chars[j]] = [chars[j]!, chars[i]!];
+    const current = chars[i];
+    const swap = chars[j];
+
+    if (current !== undefined && swap !== undefined) {
+      chars[i] = swap;
+      chars[j] = current;
+    }
   }
 
   return chars.join("");
