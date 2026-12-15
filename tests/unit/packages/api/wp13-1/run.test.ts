@@ -1,0 +1,184 @@
+import { randomUUID } from "node:crypto";
+
+import { describe, expect, it, vi } from "vitest";
+
+import { parseImportChunk } from "../../../../../packages/api/src/admin/crm/imports/parse";
+import { runImports } from "../../../../../packages/api/src/admin/crm/imports/run";
+import type {
+  Claim,
+  ImportStore,
+  WorkerImports,
+} from "../../../../../packages/api/src/admin/crm/imports/contract";
+
+const batch = randomUUID();
+
+const claim: Claim = {
+  batch_id: batch,
+  attempt: 2,
+  byte_offset: 12,
+  cursor: 4,
+  phase: "validate",
+  object_key: `${randomUUID()}/${batch}/input.ndjson`,
+};
+
+const donor = { kind: "donor", source: "src", external_id: "A", name: "Zoë" };
+
+const gift = {
+  kind: "gift",
+  source: "src",
+  external_id: "B",
+  donor_ref: "ext:A",
+  amount: "1",
+  gift_date: "2024-01-01",
+  currency: "usd",
+  is_anonymous: false,
+  lines: [{ kind: "fund", target_ref: "ext:F", amount: "1" }],
+};
+
+const line = `${JSON.stringify(donor)}\n`;
+
+function parse(input: string | Uint8Array, eof = true) {
+  return parseImportChunk(claim, { bytes: Buffer.from(input), eof });
+}
+
+describe("bounded import decoding", () => {
+  it("advances only by complete UTF-8 rows and rereads a partial row", () => {
+    const data = Buffer.from(line + line);
+    const result = parse(data.subarray(0, -4), false);
+    expect(result).toMatchObject({
+      p_offset: 12,
+      p_next: 12 + Buffer.byteLength(line),
+      p_eof: false,
+      p_rows: [{ row_no: 5, row: donor, code: null }],
+    });
+  });
+
+  it("retains only a hash and safe code for malformed, unknown, duplicate and unrepresentable fields", () => {
+    const malformed = [
+      "",
+      "{",
+      "[]",
+      "null",
+      line.replace('"name"', '"na\\u006de":"other","name"').trim(),
+      JSON.stringify(gift).replace(
+        '"target_ref"',
+        '"kind":"worker","target_ref"',
+      ),
+      JSON.stringify({ ...donor, id: "injected" }),
+      JSON.stringify({ ...donor, name: "\0" }),
+      JSON.stringify({ ...donor, name: "\uD800" }),
+      JSON.stringify({ ...gift, lines: Array(21).fill(gift.lines[0]) }),
+      JSON.stringify({ ...gift, is_anonymous: "false" }),
+      JSON.stringify({ ...donor, name: "a".repeat(16_384) }),
+    ];
+
+    const { p_rows } = parse(`${malformed.join("\n")}\n`);
+    expect(p_rows).toHaveLength(malformed.length);
+
+    for (const row of p_rows) {
+      expect(row).toMatchObject({
+        row: null,
+        code: expect.stringMatching(/^[a-z_]+$/),
+        raw_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      });
+    }
+
+    expect(parse(Buffer.from([255, 10])).p_rows[0]?.code).toBeTruthy();
+  });
+
+  it("rejects a truncated last row and an oversized unterminated range without advancing into a partial row", () => {
+    for (const result of [
+      parse(line.trim()),
+      parse("a".repeat(262_144), false),
+    ]) {
+      expect(result).toMatchObject({
+        p_next: 12,
+        p_eof: true,
+        p_rows: [{ row: null, code: expect.any(String) }],
+      });
+    }
+
+    expect(parse("")).toMatchObject({ p_next: 12, p_eof: true, p_rows: [] });
+  });
+
+  it("stops before row 26 or gift six even in the final range", () => {
+    expect(parse(line.repeat(26)).p_rows).toHaveLength(25);
+    const input = `${JSON.stringify(gift)}\n`;
+    const result = parse(input.repeat(6));
+    expect(result.p_rows).toHaveLength(5);
+    expect(result).toMatchObject({
+      p_next: 12 + 5 * input.length,
+      p_eof: false,
+    });
+  });
+});
+
+function ports() {
+  const tick = { state: "ready", cursor: 5, problem: null } as const;
+
+  const db: WorkerImports = {
+    claim_import_chunk: vi.fn(async ({ p_phase }) => ({
+      ...claim,
+      phase: p_phase,
+    })),
+    stage_import_chunk: vi.fn(async () => tick),
+    apply_import_chunk: vi.fn(async () => tick),
+    reverse_import_chunk: vi.fn(async () => tick),
+  };
+
+  const store: ImportStore = {
+    read: vi.fn(async () => ({ bytes: Buffer.from(line), eof: true })),
+    sign: vi.fn(),
+    remove: vi.fn(),
+  };
+
+  return { db, store };
+}
+
+describe("import schedule", () => {
+  it("rotates validate, apply and reverse for at most twenty chunks without returning input", async () => {
+    const { db, store } = ports();
+    const result = await runImports(db, store);
+    expect(db.claim_import_chunk).toHaveBeenCalledTimes(20);
+    expect(db.stage_import_chunk).toHaveBeenCalledTimes(7);
+    expect(db.apply_import_chunk).toHaveBeenCalledTimes(7);
+    expect(db.reverse_import_chunk).toHaveBeenCalledTimes(6);
+    expect(db.reverse_import_chunk).toHaveBeenCalledWith({
+      p_batch_id: batch,
+      p_attempt: 2,
+    });
+    expect(store.read).toHaveBeenCalledWith(claim, 262_144);
+    expect(store.remove).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("Zoë");
+  });
+
+  it("stops on an idle rotation or when the deadline passes during a read", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.claim_import_chunk).mockResolvedValue(null);
+    await runImports(db, store);
+    expect(db.claim_import_chunk).toHaveBeenCalledTimes(3);
+    vi.useFakeTimers();
+
+    try {
+      vi.mocked(db.claim_import_chunk).mockResolvedValue(claim);
+      vi.mocked(store.read).mockImplementation(async () => {
+        vi.advanceTimersByTime(21_000);
+
+        return { bytes: Buffer.from(line), eof: true };
+      });
+      await runImports(db, store);
+      expect(db.stage_import_chunk).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves failed reads unacknowledged and hides provider details", async () => {
+    const { db, store } = ports();
+    vi.mocked(store.read).mockRejectedValue(new Error("raw signed URL"));
+    await expect(runImports(db, store)).rejects.toThrow(
+      /^import_chunk_failed$/,
+    );
+    expect(db.stage_import_chunk).not.toHaveBeenCalled();
+  });
+});

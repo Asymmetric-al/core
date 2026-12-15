@@ -15,6 +15,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   CALLER_MAIL_HUB_ALLOWED_EXPORTS,
   CALLER_MEDIA_STORE_ALLOWED_EXPORTS,
+  CALLER_PRIVILEGED_ALLOWED_EXPORTS,
   CALLER_PRIVILEGED_IMPORT_EXCEPTIONS,
   CEILING,
   CEILING_ROWS,
@@ -356,6 +357,7 @@ describe("frozen ceiling", () => {
     expect(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS).toEqual([
       "packages/api/src/storage/media-store",
       "packages/api/src/email/sender-secrets",
+      "packages/api/src/storage/import-store",
     ]);
     expect(CALLER_MAIL_HUB_ALLOWED_EXPORTS).toEqual([
       "deliverAuthorizedTestSend",
@@ -374,6 +376,14 @@ describe("frozen ceiling", () => {
       "uploadEmailAsset",
     ]);
     expect(Object.isFrozen(CALLER_MEDIA_STORE_ALLOWED_EXPORTS)).toBe(true);
+  });
+
+  it("limits caller access to the import signer", () => {
+    expect(
+      CALLER_PRIVILEGED_ALLOWED_EXPORTS[
+        "packages/api/src/storage/import-store"
+      ],
+    ).toEqual(["signImportUpload"]);
   });
 
   it("AL-2680 WP7 4f part 1: keeps readPublicMediaVariant off the caller exports, and only the media serving route imports it", () => {
