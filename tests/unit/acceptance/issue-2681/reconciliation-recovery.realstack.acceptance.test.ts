@@ -110,6 +110,11 @@ const GUARDED = [
 const FORWARD = "20270198010000_al2681_reconciliation_recovery.sql";
 const ROLLBACK = "rollback_20270198010000_al2681_reconciliation_recovery.sql";
 
+const LATER_FORWARD = "20270203010000_al2681_reconciliation_worker_guards.sql";
+
+const LATER_ROLLBACK =
+  "rollback_20270203010000_al2681_reconciliation_worker_guards.sql";
+
 const migration = (name: string) =>
   readFileSync(
     path.resolve(process.cwd(), "supabase/migrations", name),
@@ -1489,7 +1494,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows.map((r) => r.indexname as string);
     }
 
-    it("the rollback restores each previous body, the previous open-case key and every owner, grant and mark, keeps every case and pass row, and the forward migration then restores the same catalog", () =>
+    it("the rollback restores each previous body, the previous open-case key and every owner, grant and mark, keeps every case and pass row, and the forward migration then restores the same catalog (D-18, AL-2681 reconciliation worker guards: the later worker-guards migration replaces compare_bound_reversal again, so it is rolled back first and applied again last)", () =>
       inTx(async () => {
         const { A, B } = await seedTwoTenants(db);
         const rowA = await accountRowOf(A.tenant);
@@ -1511,6 +1516,7 @@ describe.skipIf(!ADMIN_URL)(
           "payment_event_cases_one_open_comparison_per_object",
         ]);
 
+        await db.query(migration(LATER_ROLLBACK));
         await db.query(migration(ROLLBACK));
 
         const restored = await catalog();
@@ -1560,6 +1566,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(everythingOf(A.tenant)).resolves.toBe(state);
 
         await db.query(migration(FORWARD));
+        await db.query(migration(LATER_FORWARD));
         await expect(catalog()).resolves.toEqual(forward);
         await expect(indexes()).resolves.toEqual([
           "payment_event_cases_one_open_comparison_per_object",

@@ -7,6 +7,10 @@ import { ApiHttpError } from "../../shared/http-errors";
 import { COUNTED_INTAKE_FILTER } from "../../shared/line-based-gifts";
 import { linkedLoginsByParty } from "../../shared/queries";
 import {
+  likeContainsPattern,
+  postgrestQuoted,
+} from "../shared/postgrest-filter-values";
+import {
   applyEffectiveContributionToDonation,
   loadSharedContributionRowInputs,
 } from "../contribution-shared/row-inputs";
@@ -21,10 +25,7 @@ import type {
 } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { SupabaseColumn } from "../shared/supabase-filter-builder";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { Tables } from "@asym/database/types";
-
-type AdminSupabase = AdminSupabaseClient;
 
 type SessionReader = RequestSessionClient;
 
@@ -126,8 +127,15 @@ const SORT_COLUMN_BY_FIELD = {
   source: "source",
 } satisfies Record<ContributionSortField, DonationColumn>;
 
-function escapeSearchValue(value: string) {
-  return value.replaceAll(/[%(),]/g, " ");
+const NULLABLE_SORT_FIELDS: ReadonlySet<ContributionSortField> = new Set([
+  "createdAt",
+  "status",
+  "paymentMethod",
+  "source",
+]);
+
+function searchPattern(search: string) {
+  return postgrestQuoted(likeContainsPattern(search));
 }
 
 function normalizeSearchIds(ids: Iterable<string>) {
@@ -143,7 +151,7 @@ async function resolveMatchingDonorIds(
     return [];
   }
 
-  const term = escapeSearchValue(search);
+  const pattern = searchPattern(search);
 
   const [donorsResult, linkedDonorIds] = await Promise.all([
     sessionClient
@@ -151,7 +159,7 @@ async function resolveMatchingDonorIds(
       .select("id")
       .eq("tenant_id", tenantId)
       .or(
-        `name.ilike.%${term}%,email.ilike.%${term}%,organization.ilike.%${term}%`,
+        `name.ilike.${pattern},email.ilike.${pattern},organization.ilike.${pattern}`,
       )
       .limit(200),
     donorIdsLinkedToMatchingLogins(sessionClient, tenantId, search),
@@ -173,10 +181,10 @@ async function resolveMatchingDonorIds(
 }
 
 function createBaseContributionQuery(
-  supabaseAdmin: AdminSupabase,
+  sessionClient: SessionReader,
   tenantId: string,
 ) {
-  return supabaseAdmin
+  return sessionClient
     .from("donations")
     .select(
       "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, refunded_at, refund_amount, source, intake_format, created_at, updated_at",
@@ -261,9 +269,11 @@ function applyBaseFilters(
   }
 
   if (search) {
+    const pattern = searchPattern(search);
+
     const searchConditions = [
-      `stripe_payment_intent_id.ilike.%${escapeSearchValue(search)}%`,
-      `stripe_charge_id.ilike.%${escapeSearchValue(search)}%`,
+      `stripe_payment_intent_id.ilike.${pattern}`,
+      `stripe_charge_id.ilike.${pattern}`,
     ];
 
     if (directSearchableDonorIds.length > 0) {
@@ -289,21 +299,24 @@ function applyCursor(
   }
 
   const column = SORT_COLUMN_BY_FIELD[sort.field];
-  const tieComparator = sort.direction === "desc" ? "lt" : "gt";
+  const comparator = sort.direction === "desc" ? "lt" : "gt";
+  const afterId = `id.${comparator}.${cursor.id}`;
 
-  if (cursor.value == null) {
-    return query[tieComparator]("id", cursor.id);
+  if (cursor.value === null) {
+    return query.or(`and(${column}.is.null,${afterId})`);
   }
 
-  const cursorValue =
+  const literal =
     typeof cursor.value === "number"
       ? String(cursor.value)
-      : cursor.value.replaceAll(",", " ");
+      : postgrestQuoted(cursor.value);
 
-  const valueComparator = sort.direction === "desc" ? "lt" : "gt";
+  const laterNulls = NULLABLE_SORT_FIELDS.has(sort.field)
+    ? `,${column}.is.null`
+    : "";
 
   return query.or(
-    `${column}.${valueComparator}.${cursorValue},and(${column}.eq.${cursorValue},id.${tieComparator}.${cursor.id})`,
+    `${column}.${comparator}.${literal},and(${column}.eq.${literal},${afterId})${laterNulls}`,
   );
 }
 

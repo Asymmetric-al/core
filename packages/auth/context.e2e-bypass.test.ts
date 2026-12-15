@@ -1,92 +1,83 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEMO_PROFILE_ID, DEMO_TENANT_ID } from "./constants";
-import { createE2EAuthCookieValue, E2E_AUTH_COOKIE_NAME } from "./e2e-auth";
+import { createAuthContextReader } from "./context";
+import type {
+  AuthContextPorts,
+  AuthSession,
+  RequestCookieJar,
+} from "./context";
+import { createE2EAuthCookieValue } from "./e2e-auth";
+import { createRpcAssignmentReader } from "./principal/reader";
 
-const originalBypass = process.env.E2E_AUTH_BYPASS;
-const originalNodeEnv = process.env.NODE_ENV;
-const originalSupabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const originalSupabaseAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const originalSecret = process.env.E2E_AUTH_SECRET;
-const originalAllowlist = process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS;
+import type { SetAllCookies } from "@supabase/ssr";
 
-const mockedCreateServerClient = vi.hoisted(() => vi.fn());
-const mockedGetSupabasePublicConfig = vi.hoisted(() => vi.fn());
+const SHARED_E2E_COOKIE = "asym_e2e_auth";
 
-vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
+const fakes = {
+  cookies: vi.fn<AuthContextPorts["cookies"]>(),
+  headers: vi.fn<AuthContextPorts["headers"]>(),
+  openSession: vi.fn<AuthContextPorts["openSession"]>(),
+};
 
-vi.mock("next/headers", () => ({
-  cookies: vi.fn(),
-  headers: vi.fn(() =>
-    Promise.resolve({
-      get: () => null,
-    }),
-  ),
-}));
+const { getAuthContext } = createAuthContextReader({
+  cookies: fakes.cookies,
+  headers: fakes.headers,
+  connection: async () => {
+    await Promise.resolve();
+  },
+  openSession: fakes.openSession,
+  openBearerSession: () => {
+    throw new Error("a bearer client was not expected");
+  },
+});
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: mockedCreateServerClient,
-  parseCookieHeader: (header: string) =>
-    header
-      .split(";")
-      .map((entry) => entry.trim())
-      .filter(Boolean)
-      .map((entry) => {
-        const separator = entry.indexOf("=");
+function unexpectedRead(): never {
+  throw new Error("this fake client answers no data reads");
+}
 
-        return {
-          name: decodeURIComponent(entry.slice(0, separator)),
-          value: decodeURIComponent(entry.slice(separator + 1)),
-        };
-      }),
-}));
+function signedOutSession(): AuthSession {
+  return {
+    getUser: vi
+      .fn<AuthSession["getUser"]>()
+      .mockResolvedValue({ data: { user: null }, error: null }),
+    readProfile: unexpectedRead,
+    assignments: { listActiveAssignments: unexpectedRead },
+    readOrganizationNames: unexpectedRead,
+  };
+}
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: mockedGetSupabasePublicConfig,
-}));
+function cookieJar(read: RequestCookieJar["get"]): RequestCookieJar {
+  return { get: read, getAll: () => [], set: vi.fn<RequestCookieJar["set"]>() };
+}
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: vi.fn(() => ({ client: null, error: null })),
-}));
+function sharedCookie(value: string): RequestCookieJar["get"] {
+  return (name) => (name === SHARED_E2E_COOKIE ? { value } : undefined);
+}
 
 describe("getAuthContext E2E bypass", () => {
-  beforeEach(async () => {
-    process.env.E2E_AUTH_BYPASS = "true";
-    process.env.NODE_ENV = "development";
-    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "example-anon-key";
-    process.env.E2E_AUTH_SECRET = "context-test-e2e-secret";
-    process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: "https://example.supabase.co",
-      key: "example-anon-key",
-      keyType: "anon",
-    });
-    const { cookies, headers } = await import("next/headers");
-    vi.mocked(cookies).mockReset();
-    vi.mocked(headers).mockReset();
-    vi.mocked(headers).mockResolvedValue({
+  beforeEach(() => {
+    vi.stubEnv("E2E_AUTH_BYPASS", "true");
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "example-anon-key");
+    vi.stubEnv("E2E_AUTH_SECRET", "context-test-e2e-secret");
+    vi.stubEnv("E2E_AUTH_ALLOWED_SUPABASE_REFS", "example");
+    fakes.cookies.mockReset();
+    fakes.headers.mockReset();
+    fakes.openSession.mockReset();
+    fakes.headers.mockResolvedValue({
       get: () => null,
-    } as never);
+    });
   });
 
   afterEach(() => {
-    process.env.E2E_AUTH_BYPASS = originalBypass;
-    process.env.NODE_ENV = originalNodeEnv;
-    process.env.NEXT_PUBLIC_SUPABASE_URL = originalSupabaseUrl;
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = originalSupabaseAnon;
-    process.env.E2E_AUTH_SECRET = originalSecret;
-    process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = originalAllowlist;
-    vi.resetModules();
+    vi.unstubAllEnvs();
     vi.clearAllMocks();
   });
 
   it("returns authenticated context from asym_e2e_auth cookie when Supabase returns no user (AL-2676: the cookie names its tenant)", async () => {
-    mockedCreateServerClient.mockReturnValue({
-      auth: {
-        getUser: vi.fn().mockResolvedValue({ data: { user: null } }),
-      },
-    });
+    fakes.openSession.mockReturnValue(signedOutSession());
 
     const value = await createE2EAuthCookieValue({
       userId: "e2e-donor-user",
@@ -94,15 +85,8 @@ describe("getAuthContext E2E bypass", () => {
       tenantId: DEMO_TENANT_ID,
     });
 
-    const { cookies } = await import("next/headers");
-    vi.mocked(cookies).mockResolvedValue({
-      get: (name: string) =>
-        name === E2E_AUTH_COOKIE_NAME ? { value } : undefined,
-      getAll: () => [],
-      set: vi.fn(),
-    } as never);
+    fakes.cookies.mockResolvedValue(cookieJar(sharedCookie(value)));
 
-    const { getAuthContext } = await import("./context");
     const ctx = await getAuthContext();
 
     expect(ctx.isAuthenticated).toBe(true);
@@ -123,12 +107,7 @@ describe("getAuthContext E2E bypass", () => {
   });
 
   it("authenticates a forwarded request from explicit cookies when ambient store is unavailable", async () => {
-    mockedCreateServerClient.mockImplementation((_url, _key, options) => ({
-      auth: {
-        getUser: vi.fn().mockResolvedValue({ data: { user: null } }),
-      },
-      __cookieOptions: options.cookies,
-    }));
+    fakes.openSession.mockReturnValue(signedOutSession());
 
     const value = await createE2EAuthCookieValue({
       userId: "e2e-admin-forwarded",
@@ -137,11 +116,8 @@ describe("getAuthContext E2E bypass", () => {
       profileId: DEMO_PROFILE_ID,
     });
 
-    const { cookies, headers } = await import("next/headers");
-    vi.mocked(cookies).mockRejectedValue(
-      new Error("ambient cookies unavailable"),
-    );
-    vi.mocked(headers).mockRejectedValue(
+    fakes.cookies.mockRejectedValue(new Error("ambient cookies unavailable"));
+    fakes.headers.mockRejectedValue(
       new Error("ambient headers must not be read"),
     );
 
@@ -151,7 +127,6 @@ describe("getAuthContext E2E bypass", () => {
       },
     });
 
-    const { getAuthContext } = await import("./context");
     const ctx = await getAuthContext(request);
 
     expect(ctx).toMatchObject({
@@ -161,39 +136,40 @@ describe("getAuthContext E2E bypass", () => {
       tenantId: DEMO_TENANT_ID,
       profileId: DEMO_PROFILE_ID,
     });
-    expect(headers).not.toHaveBeenCalled();
+    expect(fakes.headers).not.toHaveBeenCalled();
 
-    const cookieOptions = mockedCreateServerClient.mock.calls[0]?.[2].cookies;
-    expect(cookieOptions.getAll()).toEqual([
+    const cookieOptions = fakes.openSession.mock.calls[0]?.[2].cookies;
+    expect(cookieOptions?.getAll()).toEqual([
       { name: "unrelated", value: "private" },
       { name: "asym_e2e_auth_admin", value },
     ]);
   });
 
   it("persists refreshed auth cookies for request-scoped API handlers (D-18, AL-2671 N6 PR 1: with the cookie module's attributes, Secure when the request names no loopback host)", async () => {
-    const setCookie = vi.fn();
-    mockedCreateServerClient.mockImplementation((_url, _key, options) => ({
-      auth: {
-        getUser: vi.fn().mockImplementation(async () => {
-          options.cookies.setAll([
-            {
-              name: "sb-access-token",
-              value: "refreshed-token",
-              options: { path: "/" },
-            },
-          ]);
+    const setCookie = vi.fn<RequestCookieJar["set"]>();
 
-          return { data: { user: null } };
-        }),
+    const refreshed: Parameters<SetAllCookies>[0] = [
+      {
+        name: "sb-access-token",
+        value: "refreshed-token",
+        options: { path: "/" },
+      },
+    ];
+
+    fakes.openSession.mockImplementation((_url, _key, options) => ({
+      ...signedOutSession(),
+      getUser: async () => {
+        await options.cookies.setAll(refreshed);
+
+        return { data: { user: null }, error: null };
       },
     }));
 
-    const { cookies } = await import("next/headers");
-    vi.mocked(cookies).mockResolvedValue({
+    fakes.cookies.mockResolvedValue({
       get: () => undefined,
       getAll: () => [{ name: "sb-refresh-token", value: "refresh" }],
       set: setCookie,
-    } as never);
+    });
 
     const request = new Request("http://localhost:3030/api/admin/example", {
       headers: {
@@ -201,7 +177,6 @@ describe("getAuthContext E2E bypass", () => {
       },
     });
 
-    const { getAuthContext } = await import("./context");
     await getAuthContext(request);
 
     expect(setCookie).toHaveBeenCalledWith(
@@ -212,11 +187,7 @@ describe("getAuthContext E2E bypass", () => {
   });
 
   it("signs out a super_admin E2E bypass cookie that names no tenant (AL-2676: the bypass implies no demo organization)", async () => {
-    mockedCreateServerClient.mockReturnValue({
-      auth: {
-        getUser: vi.fn().mockResolvedValue({ data: { user: null } }),
-      },
-    });
+    fakes.openSession.mockReturnValue(signedOutSession());
 
     const value = await createE2EAuthCookieValue({
       userId: "e2e-super",
@@ -224,15 +195,8 @@ describe("getAuthContext E2E bypass", () => {
       tenantId: null,
     });
 
-    const { cookies } = await import("next/headers");
-    vi.mocked(cookies).mockResolvedValue({
-      get: (name: string) =>
-        name === E2E_AUTH_COOKIE_NAME ? { value } : undefined,
-      getAll: () => [],
-      set: vi.fn(),
-    } as never);
+    fakes.cookies.mockResolvedValue(cookieJar(sharedCookie(value)));
 
-    const { getAuthContext } = await import("./context");
     const ctx = await getAuthContext();
 
     expect(ctx).toMatchObject({
@@ -244,11 +208,7 @@ describe("getAuthContext E2E bypass", () => {
   });
 
   it("signs out a staff-capable E2E bypass cookie that names no tenant (AL-2676: the bypass implies no demo organization)", async () => {
-    mockedCreateServerClient.mockReturnValue({
-      auth: {
-        getUser: vi.fn().mockResolvedValue({ data: { user: null } }),
-      },
-    });
+    fakes.openSession.mockReturnValue(signedOutSession());
 
     const value = await createE2EAuthCookieValue({
       userId: "e2e-admin-user",
@@ -256,15 +216,8 @@ describe("getAuthContext E2E bypass", () => {
       tenantId: null,
     });
 
-    const { cookies } = await import("next/headers");
-    vi.mocked(cookies).mockResolvedValue({
-      get: (name: string) =>
-        name === E2E_AUTH_COOKIE_NAME ? { value } : undefined,
-      getAll: () => [],
-      set: vi.fn(),
-    } as never);
+    fakes.cookies.mockResolvedValue(cookieJar(sharedCookie(value)));
 
-    const { getAuthContext } = await import("./context");
     const ctx = await getAuthContext();
 
     expect(ctx).toMatchObject({
@@ -276,11 +229,7 @@ describe("getAuthContext E2E bypass", () => {
   });
 
   it("signs out a donor E2E bypass cookie that names no tenant (AL-2676: the bypass implies no demo organization)", async () => {
-    mockedCreateServerClient.mockReturnValue({
-      auth: {
-        getUser: vi.fn().mockResolvedValue({ data: { user: null } }),
-      },
-    });
+    fakes.openSession.mockReturnValue(signedOutSession());
 
     const value = await createE2EAuthCookieValue({
       userId: "e2e-donor",
@@ -288,15 +237,8 @@ describe("getAuthContext E2E bypass", () => {
       tenantId: null,
     });
 
-    const { cookies } = await import("next/headers");
-    vi.mocked(cookies).mockResolvedValue({
-      get: (name: string) =>
-        name === E2E_AUTH_COOKIE_NAME ? { value } : undefined,
-      getAll: () => [],
-      set: vi.fn(),
-    } as never);
+    fakes.cookies.mockResolvedValue(cookieJar(sharedCookie(value)));
 
-    const { getAuthContext } = await import("./context");
     const ctx = await getAuthContext();
 
     expect(ctx).toMatchObject({
@@ -308,11 +250,7 @@ describe("getAuthContext E2E bypass", () => {
   });
 
   it("preserves explicit tenant IDs for donor E2E bypass", async () => {
-    mockedCreateServerClient.mockReturnValue({
-      auth: {
-        getUser: vi.fn().mockResolvedValue({ data: { user: null } }),
-      },
-    });
+    fakes.openSession.mockReturnValue(signedOutSession());
 
     const value = await createE2EAuthCookieValue({
       userId: "e2e-donor",
@@ -320,15 +258,8 @@ describe("getAuthContext E2E bypass", () => {
       tenantId: "00000000-0000-0000-0000-000000000099",
     });
 
-    const { cookies } = await import("next/headers");
-    vi.mocked(cookies).mockResolvedValue({
-      get: (name: string) =>
-        name === E2E_AUTH_COOKIE_NAME ? { value } : undefined,
-      getAll: () => [],
-      set: vi.fn(),
-    } as never);
+    fakes.cookies.mockResolvedValue(cookieJar(sharedCookie(value)));
 
-    const { getAuthContext } = await import("./context");
     const ctx = await getAuthContext();
 
     expect(ctx.isAuthenticated).toBe(true);
@@ -344,24 +275,15 @@ describe("getAuthContext E2E bypass", () => {
     });
 
     const realUser = "00000000-0000-4000-8000-0000000000a1";
-    mockedCreateServerClient.mockReturnValue({
-      auth: {
-        getUser: vi.fn().mockResolvedValue({
-          data: { user: { id: realUser } },
-        }),
-      },
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            single: () =>
-              Promise.resolve({
-                data: { id: "profile-real" },
-              }),
-          }),
-        }),
+    fakes.openSession.mockReturnValue({
+      getUser: vi.fn<AuthSession["getUser"]>().mockResolvedValue({
+        data: { user: { id: realUser } },
+        error: null,
       }),
-      rpc: () =>
-        Promise.resolve({
+      readProfile: async () => ({ data: { id: "profile-real" }, error: null }),
+      readOrganizationNames: unexpectedRead,
+      assignments: createRpcAssignmentReader({
+        rpc: async () => ({
           data: [
             {
               id: "00000000-0000-4000-8000-000000000101",
@@ -375,21 +297,14 @@ describe("getAuthContext E2E bypass", () => {
           ],
           error: null,
         }),
+      }),
     });
-    const { headers } = await import("next/headers");
-    vi.mocked(headers).mockResolvedValue({
+    fakes.headers.mockResolvedValue({
       get: (name: string) => (name === "x-asym-role-class" ? "staff" : null),
-    } as never);
+    });
 
-    const { cookies } = await import("next/headers");
-    vi.mocked(cookies).mockResolvedValue({
-      get: (name: string) =>
-        name === E2E_AUTH_COOKIE_NAME ? { value: e2eValue } : undefined,
-      getAll: () => [],
-      set: vi.fn(),
-    } as never);
+    fakes.cookies.mockResolvedValue(cookieJar(sharedCookie(e2eValue)));
 
-    const { getAuthContext } = await import("./context");
     const ctx = await getAuthContext();
 
     expect(ctx.userId).toBe(realUser);
@@ -399,26 +314,12 @@ describe("getAuthContext E2E bypass", () => {
   });
 
   it("throws when bypass is enabled against a non-allowlisted datasource", async () => {
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: "https://prodxxxx.supabase.co",
-      key: "example-anon-key",
-      keyType: "anon",
-    });
-    mockedCreateServerClient.mockReturnValue({
-      auth: {
-        getUser: vi.fn().mockResolvedValue({ data: { user: null } }),
-      },
-    });
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://prodxxxx.supabase.co");
+    fakes.openSession.mockReturnValue(signedOutSession());
     vi.spyOn(console, "error").mockReturnValue(undefined);
 
-    const { cookies } = await import("next/headers");
-    vi.mocked(cookies).mockResolvedValue({
-      get: () => undefined,
-      getAll: () => [],
-      set: vi.fn(),
-    } as never);
+    fakes.cookies.mockResolvedValue(cookieJar(() => undefined));
 
-    const { getAuthContext } = await import("./context");
     await expect(getAuthContext()).rejects.toThrow(/allowlisted/i);
   });
 });

@@ -48,7 +48,7 @@ import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import * as givingReceipts from "../../../../packages/api/src/giving/receipts";
 import { sessionCookiePolicy } from "../../../../packages/database/session-cookie";
 
-import type { PlatformOperationContext } from "../../../../packages/api/src/shared/with-operation";
+import type { OperationContext } from "../../../../packages/api/src/shared/with-operation";
 import type { NextConfig } from "next";
 
 vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
@@ -701,10 +701,14 @@ describe.skipIf(!ADMIN_URL)(
 
           return base.from(table);
         },
+        rpc: async (name: string, args: Record<string, unknown>) =>
+          name === "staff_staged_gift_holds" || name === "crm_missionary_labels"
+            ? { data: [], error: null }
+            : await base.rpc(name as never, args as never),
       };
 
       const getDetail = contributionOperationsRoute.GET as unknown as (
-        ctx: Partial<PlatformOperationContext>,
+        ctx: Partial<OperationContext>,
       ) => Promise<Response>;
 
       const financeMembership = [
@@ -728,7 +732,7 @@ describe.skipIf(!ADMIN_URL)(
       ];
 
       const financeResponse = await getDetail({
-        supabaseAdmin: tracked as never,
+        sessionClient: tracked as never,
         auth: {
           isAuthenticated: true,
           tenantId: s.tenant,
@@ -759,7 +763,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(queriedTables).not.toContain("contribution_receipt_snapshots");
 
       const commsResponse = await getDetail({
-        supabaseAdmin: tracked as never,
+        sessionClient: tracked as never,
         auth: {
           isAuthenticated: true,
           tenantId: s.tenant,
@@ -792,7 +796,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const restrictedPolicyResponse = await getDetail({
-        supabaseAdmin: tracked as never,
+        sessionClient: tracked as never,
         auth: {
           isAuthenticated: true,
           tenantId: s.tenant,

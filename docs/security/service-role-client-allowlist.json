@@ -18,10 +18,9 @@
     {
       "file": "packages/api/src/admin/contribution-operations/route.ts",
       "kind": "operation_admin_context",
-      "count": 2,
+      "count": 1,
       "lines": [
-        155,
-        400
+        218
       ],
       "path_ref": "U staff",
       "reason": "withPlatformOperation handler uses the supabaseAdmin client it is handed. Frozen by Q4; follow-up #2263.",
@@ -368,7 +367,7 @@
         10
       ],
       "path_ref": "P4a-receipt-file-schedule",
-      "reason": "The receipt-file schedule admitted under coordinator ruling W8-R43 (6 December 2026): one step-free */30 function, with no retries and one run at a time, that takes at most ten files a run and, with no production PDF renderer, claims nothing. Through this client it calls only public.gift_receipt_file_hold, public.gift_receipt_file_claim, public.gift_receipt_file_finish and public.gift_receipt_file_fail, and reads and writes only the gift-files object at the key the claimed row carries, never overwriting; it reads and writes no table. No organization, key or file id comes from an event, an input or a setting: the claimed rows say whose and where. Pinned by tests/unit/packages/api/receipt-files/render-job.test.ts. P6 handles restriction reissue and rollout recovery inside the existing file claim and offline hold commands. The renderer sends no mail.",
+      "reason": "The receipt-file schedule admitted under coordinator ruling W8-R43 (6 December 2026): one step-free */30 function, with no retries and one run at a time, that takes at most ten files a run and, with no production PDF renderer, claims nothing. Through this client it calls only public.gift_receipt_file_hold, public.gift_receipt_file_claim(integer, integer) with the highest template it renders (the one-argument claim stays for the previous release and claims template 1 only), public.gift_receipt_file_finish and public.gift_receipt_file_fail, and reads and writes only the gift-files object at the key the claimed row carries, never overwriting; it reads and writes no table. No organization, key or file id comes from an event, an input or a setting: the claimed rows say whose and where. Pinned by tests/unit/packages/api/receipt-files/render-job.test.ts. P6 handles restriction reissue and rollout recovery inside the existing file claim and offline hold commands. The renderer sends no mail.",
       "follow_up": "#2261"
     },
     {

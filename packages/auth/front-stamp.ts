@@ -26,13 +26,13 @@ function toBase64Url(bytes: ArrayBuffer): string {
   let binary = "";
 
   for (const byte of new Uint8Array(bytes)) {
-    binary += String.fromCharCode(byte);
+    binary += String.fromCodePoint(byte);
   }
 
   return btoa(binary)
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replace(/=+$/, "");
+    .replace(/[=]+$/, "");
 }
 
 function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
@@ -44,7 +44,11 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
   const bytes = new Uint8Array(new ArrayBuffer(binary.length));
 
   for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
+    const code = binary.codePointAt(index);
+
+    if (code !== undefined) {
+      bytes[index] = code;
+    }
   }
 
   return bytes;
@@ -86,7 +90,7 @@ export async function signFrontStamp(
   prefix: string,
   key: string,
   now: number = Date.now(),
-  visitor: string = "",
+  visitor = "",
 ): Promise<string> {
   const canonical = canonicalOrigin(origin);
 

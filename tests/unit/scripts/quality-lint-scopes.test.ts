@@ -1498,6 +1498,31 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "enforces the 2 rules RS-packages-auth cleared from pending.json across the repository (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "eslint/curly",
+          file: "packages/probe/curly.ts",
+          fail: "export function pick(flag: boolean): number {\n  if (flag) return 1;\n\n  return 2;\n}\n",
+          clean:
+            "export function pick(flag: boolean): number {\n  if (flag) {\n    return 1;\n  }\n\n  return 2;\n}\n",
+        },
+        {
+          rule: "typescript/prefer-for-of",
+          file: "packages/probe/prefer-for-of.ts",
+          fail: "export function total(items: readonly number[]): number {\n  let sum = 0;\n\n  for (let index = 0; index < items.length; index += 1) {\n    sum += items[index];\n  }\n\n  return sum;\n}\n",
+          clean:
+            "export function total(items: readonly number[]): number {\n  let sum = 0;\n\n  for (const item of items) {\n    sum += item;\n  }\n\n  return sum;\n}\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
     "enforces typescript/no-explicit-any and eslint/no-unused-vars in root tests with the real pending list applied, once RS-tests deletes both PS-1 entries (VR-4)",
     () => {
       const directory = policyFixture();

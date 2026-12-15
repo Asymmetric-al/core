@@ -98,10 +98,16 @@ function logFrontConfigIssueOnce(
   );
 }
 
+function stampKeyIssue(value: string | undefined): "missing" | "invalid" {
+  return value === undefined || value === "" ? "missing" : "invalid";
+}
+
 export function stripFrontHeaders(headers: Headers): boolean {
   let changed = false;
 
-  for (const name of [...headers.keys()]) {
+  const names = [...headers.keys()];
+
+  for (const name of names) {
     if (name.toLowerCase().startsWith(FRONT_HEADER_PREFIX)) {
       headers.delete(name);
       changed = true;
@@ -121,8 +127,12 @@ function cloneNextRequest(request: NextRequest, headers: Headers): NextRequest {
     method: request.method,
     headers,
     nextConfig: { basePath: request.nextUrl.basePath },
-    ...(hasBody ? { body: request.body, duplex: "half" as const } : {}),
   };
+
+  if (hasBody) {
+    init.body = request.body;
+    init.duplex = "half";
+  }
 
   return new NextRequest(request.url, init);
 }
@@ -156,6 +166,22 @@ const ASSISTANT_ROUTES: readonly { method: string; remainder: RegExp }[] = [
   { method: "GET", remainder: /^session\/[^/]+\/stream$/ },
   { method: "POST", remainder: /^session\/[^/]+\/cancel$/ },
 ];
+
+export function hasDotOrBackslashSegment(decodedPathname: string): boolean {
+  if (decodedPathname.includes("\\")) {
+    return true;
+  }
+
+  return decodedPathname
+    .split("/")
+    .some((segment) => segment === "." || segment === "..");
+}
+
+function platformVisitor(request: NextRequest): string {
+  const first = request.headers.get("x-forwarded-for")?.split(",")[0] ?? "";
+
+  return first.trim().slice(0, 200);
+}
 
 function assistantDestination(method: string, pathname: string): string | null {
   if (
@@ -210,16 +236,13 @@ export function dashboardsFromEnv(
     }
 
     if (!hasValidStampKey(adminKey)) {
-      logFrontConfigIssueOnce(
-        "FRONT_STAMP_KEY_ADMIN",
-        adminKey ? "invalid" : "missing",
-      );
+      logFrontConfigIssueOnce("FRONT_STAMP_KEY_ADMIN", stampKeyIssue(adminKey));
     }
 
     if (!hasValidStampKey(missionaryKey)) {
       logFrontConfigIssueOnce(
         "FRONT_STAMP_KEY_MISSIONARY",
-        missionaryKey ? "invalid" : "missing",
+        stampKeyIssue(missionaryKey),
       );
     }
   }
@@ -320,22 +343,6 @@ export async function routeToDashboard(
   );
 }
 
-function platformVisitor(request: NextRequest): string {
-  const first = request.headers.get("x-forwarded-for")?.split(",")[0] ?? "";
-
-  return first.trim().slice(0, 200);
-}
-
-export function hasDotOrBackslashSegment(decodedPathname: string): boolean {
-  if (decodedPathname.includes("\\")) {
-    return true;
-  }
-
-  return decodedPathname
-    .split("/")
-    .some((segment) => segment === "." || segment === "..");
-}
-
 export async function admitFromFront(
   request: NextRequest,
   options: AdmissionOptions,
@@ -406,10 +413,7 @@ export async function admitFromFront(
   }
 
   if (!hasValidStampKey(options.key)) {
-    logFrontConfigIssueOnce(
-      "FRONT_STAMP_KEY",
-      options.key ? "invalid" : "missing",
-    );
+    logFrontConfigIssueOnce("FRONT_STAMP_KEY", stampKeyIssue(options.key));
   }
 
   return { kind: "refused" };

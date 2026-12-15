@@ -320,7 +320,8 @@ describe.skipIf(!ADMIN_URL)(
     async function markFileReady(factsId: string) {
       await db.query(
         `update public.gift_receipt_files
-            set status='ready', pending_reason=null, sha256=$2, byte_size=64, rendered_at=clock_timestamp()
+            set status='ready', pending_reason=null, sha256=$2, byte_size=64, rendered_at=clock_timestamp(),
+                prior_delivery_checked_at=coalesce(prior_delivery_checked_at, clock_timestamp())
           where facts_id=$1`,
         [factsId, HASH_A],
       );
