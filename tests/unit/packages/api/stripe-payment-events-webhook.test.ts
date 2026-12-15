@@ -597,8 +597,6 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: a fourth decli
 
     const sendCancel = vi.fn(async (id: string) => {
       order.push(`send:${id}:after:${db.rpcCalls.map((c) => c.fn).join(",")}`);
-
-      return undefined;
     });
 
     const raw = JSON.stringify(
@@ -618,6 +616,42 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: a fourth decli
       `send:${OPERATION}:after:claim_provider_event,apply_payment_outcome`,
     ]);
   });
+
+  it.each([
+    { outcome: 42, cancel_operation_id: OPERATION, expected: "42", sends: 1 },
+    {
+      outcome: null,
+      cancel_operation_id: OPERATION,
+      expected: "applied",
+      sends: 1,
+    },
+    {
+      outcome: "abandoned",
+      cancel_operation_id: 42,
+      expected: "abandoned",
+      sends: 0,
+    },
+  ])(
+    "handles the applied outcome and cancel ID independently for $outcome",
+    async ({ outcome, cancel_operation_id, expected, sends }) => {
+      const db = fakeDatabase({ applyData: { outcome, cancel_operation_id } });
+      const sendCancel = vi.fn(async () => undefined);
+
+      const raw = JSON.stringify(
+        snapshotEvent({ type: "payment_intent.payment_failed" }),
+      );
+
+      const res = await handlerWith(
+        db,
+        SECRET,
+        sendCancel,
+      )(request(raw, signed(raw)));
+
+      expect(res.status).toBe(200);
+      expect(sendCancel.mock.calls).toEqual(sends === 1 ? [[OPERATION]] : []);
+      await expect(res.json()).resolves.toMatchObject({ outcome: expected });
+    },
+  );
 
   it("a send that fails is left to the schedule: the webhook still answers 200", async () => {
     const db = fakeDatabase({

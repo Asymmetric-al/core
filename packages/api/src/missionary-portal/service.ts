@@ -485,14 +485,7 @@ export async function getMissionaryPortalSnapshot(
       "Unable to load missionary pledges",
     );
 
-    for (const row of page) {
-      if (row.donor_id !== null) {
-        pledges.push({
-          ...row,
-          donor_id: row.donor_id,
-        });
-      }
-    }
+    pledges.push(...page);
 
     const last = page.at(-1);
 

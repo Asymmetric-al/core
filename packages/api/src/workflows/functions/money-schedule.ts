@@ -1,5 +1,4 @@
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import { partialRpcArgs } from "@asym/database/types";
 import { serverEnv } from "@asym/env";
 import type Stripe from "stripe";
 import { z } from "zod";
@@ -35,76 +34,71 @@ const moneySchedulePartsSchema = z.object({
   parts: z.array(z.object({ error: z.string().optional() })),
 });
 
-const optionalStringArg = z.string().nullable().optional();
-const optionalNumberArg = z.number().nullable().optional();
-const optionalBooleanArg = z.boolean().nullable().optional();
-const optionalJsonArg = z.json().optional();
-
 const abandonUnpaidIntakeArgsSchema = z.object({
-  p_donation_id: optionalStringArg,
+  p_donation_id: z.string(),
 });
 
 const applyAccountEventArgsSchema = z.object({
-  p_attempt: optionalNumberArg,
-  p_event_id: optionalStringArg,
-  p_snapshot: optionalJsonArg,
+  p_attempt: z.number(),
+  p_event_id: z.string(),
+  p_snapshot: z.json(),
 });
 
 const eventAttemptArgsSchema = z.object({
-  p_attempt: optionalNumberArg,
-  p_event_id: optionalStringArg,
+  p_attempt: z.number(),
+  p_event_id: z.string(),
 });
 
 const autoPostStagedGiftArgsSchema = z.object({
-  p_staged_gift_id: optionalStringArg,
+  p_staged_gift_id: z.string(),
 });
 
 const eventIdArgsSchema = z.object({
-  p_event_id: optionalStringArg,
+  p_event_id: z.string(),
 });
 
 const claimProviderEventArgsSchema = z.object({
-  p_event_id: optionalStringArg,
-  p_lease_seconds: optionalNumberArg,
+  p_event_id: z.string(),
+  p_lease_seconds: z.number().optional(),
 });
 
 const claimProviderOperationArgsSchema = z.object({
-  p_lease_seconds: optionalNumberArg,
-  p_operation_id: optionalStringArg,
+  p_lease_seconds: z.number(),
+  p_operation_id: z.string(),
 });
 
 const compareProviderArgsSchema = z.object({
-  p_account_id: optionalStringArg,
-  p_page: optionalJsonArg,
+  p_account_id: z.string(),
+  p_page: z.json(),
 });
 
 const endedPaymentComparisonArgsSchema = z.object({
-  p_binding_id: optionalStringArg,
-  p_reply: optionalJsonArg,
+  p_binding_id: z.string(),
+  p_reply: z.json().optional(),
 });
 
 const moneyDueWorkArgsSchema = z.object({
-  p_limit: optionalNumberArg,
+  p_limit: z.number(),
 });
 
 const reconcilePaymentAccountArgsSchema = z.object({
-  p_account_id: optionalStringArg,
-  p_snapshot: optionalJsonArg,
+  p_account_id: z.string(),
+  p_snapshot: z.json(),
 });
 
 const recordProviderEventFailureArgsSchema = z.object({
-  p_attempt: optionalNumberArg,
-  p_error_code: optionalStringArg,
-  p_error_message: optionalStringArg,
-  p_event_id: optionalStringArg,
-  p_retry_delay_seconds: optionalNumberArg,
-  p_retryable: optionalBooleanArg,
+  p_attempt: z.number(),
+  p_error_code: z.string(),
+  p_error_message: z.string(),
+  p_event_id: z.string(),
+  p_retry_delay_seconds: z.number().optional(),
+  p_retryable: z.boolean().optional(),
 });
 
 const recordProviderOperationResultArgsSchema = z.object({
-  p_attempt: optionalNumberArg,
-  p_operation_id: optionalStringArg,
-  p_result: optionalJsonArg,
+  p_attempt: z.number(),
+  p_operation_id: z.string(),
+  p_result: z.json(),
 });
 
 export function accountReaderFor(secretKey: string): AccountReader {
@@ -175,7 +169,7 @@ function providerRefund(refund: Stripe.Refund): ProviderRefund {
   return {
     id: refund.id,
     object: refund.object,
-    status: refund.status ?? "",
+    status: refund.status ?? null,
     amount: listedNumber(refund.amount),
     currency: refund.currency,
     payment_intent: objectId(refund.payment_intent),
@@ -285,122 +279,86 @@ function startMoneyScheduleRpc(
     case "abandon_unpaid_intake": {
       return client.rpc(
         "abandon_unpaid_intake",
-        partialRpcArgs(
-          "abandon_unpaid_intake",
-          abandonUnpaidIntakeArgsSchema.parse(args),
-        ),
+        abandonUnpaidIntakeArgsSchema.parse(args),
       );
     }
 
     case "apply_account_event": {
       return client.rpc(
         "apply_account_event",
-        partialRpcArgs(
-          "apply_account_event",
-          applyAccountEventArgsSchema.parse(args),
-        ),
+        applyAccountEventArgsSchema.parse(args),
       );
     }
 
     case "apply_payment_outcome": {
       return client.rpc(
         "apply_payment_outcome",
-        partialRpcArgs(
-          "apply_payment_outcome",
-          eventAttemptArgsSchema.parse(args),
-        ),
+        eventAttemptArgsSchema.parse(args),
       );
     }
 
     case "auto_post_staged_gift": {
       return client.rpc(
         "auto_post_staged_gift",
-        partialRpcArgs(
-          "auto_post_staged_gift",
-          autoPostStagedGiftArgsSchema.parse(args),
-        ),
+        autoPostStagedGiftArgsSchema.parse(args),
       );
     }
 
     case "claim_deferred_dispute": {
       return client.rpc(
         "claim_deferred_dispute",
-        partialRpcArgs("claim_deferred_dispute", eventIdArgsSchema.parse(args)),
+        eventIdArgsSchema.parse(args),
       );
     }
 
     case "claim_deferred_refund": {
-      return client.rpc(
-        "claim_deferred_refund",
-        partialRpcArgs("claim_deferred_refund", eventIdArgsSchema.parse(args)),
-      );
+      return client.rpc("claim_deferred_refund", eventIdArgsSchema.parse(args));
     }
 
     case "claim_provider_event": {
       return client.rpc(
         "claim_provider_event",
-        partialRpcArgs(
-          "claim_provider_event",
-          claimProviderEventArgsSchema.parse(args),
-        ),
+        claimProviderEventArgsSchema.parse(args),
       );
     }
 
     case "claim_provider_operation": {
       return client.rpc(
         "claim_provider_operation",
-        partialRpcArgs(
-          "claim_provider_operation",
-          claimProviderOperationArgsSchema.parse(args),
-        ),
+        claimProviderOperationArgsSchema.parse(args),
       );
     }
 
     case "compare_provider_payments": {
       return client.rpc(
         "compare_provider_payments",
-        partialRpcArgs(
-          "compare_provider_payments",
-          compareProviderArgsSchema.parse(args),
-        ),
+        compareProviderArgsSchema.parse(args),
       );
     }
 
     case "compare_provider_reversals": {
       return client.rpc(
         "compare_provider_reversals",
-        partialRpcArgs(
-          "compare_provider_reversals",
-          compareProviderArgsSchema.parse(args),
-        ),
+        compareProviderArgsSchema.parse(args),
       );
     }
 
     case "defer_payment_event": {
       return client.rpc(
         "defer_payment_event",
-        partialRpcArgs(
-          "defer_payment_event",
-          eventAttemptArgsSchema.parse(args),
-        ),
+        eventAttemptArgsSchema.parse(args),
       );
     }
 
     case "ended_payment_comparison": {
       return client.rpc(
         "ended_payment_comparison",
-        partialRpcArgs(
-          "ended_payment_comparison",
-          endedPaymentComparisonArgsSchema.parse(args),
-        ),
+        endedPaymentComparisonArgsSchema.parse(args),
       );
     }
 
     case "money_due_work": {
-      return client.rpc(
-        "money_due_work",
-        partialRpcArgs("money_due_work", moneyDueWorkArgsSchema.parse(args)),
-      );
+      return client.rpc("money_due_work", moneyDueWorkArgsSchema.parse(args));
     }
 
     case "purge_intake_attempts": {
@@ -410,50 +368,35 @@ function startMoneyScheduleRpc(
     case "reconcile_payment_account": {
       return client.rpc(
         "reconcile_payment_account",
-        partialRpcArgs(
-          "reconcile_payment_account",
-          reconcilePaymentAccountArgsSchema.parse(args),
-        ),
+        reconcilePaymentAccountArgsSchema.parse(args),
       );
     }
 
     case "record_provider_event_failure": {
       return client.rpc(
         "record_provider_event_failure",
-        partialRpcArgs(
-          "record_provider_event_failure",
-          recordProviderEventFailureArgsSchema.parse(args),
-        ),
+        recordProviderEventFailureArgsSchema.parse(args),
       );
     }
 
     case "record_provider_operation_result": {
       return client.rpc(
         "record_provider_operation_result",
-        partialRpcArgs(
-          "record_provider_operation_result",
-          recordProviderOperationResultArgsSchema.parse(args),
-        ),
+        recordProviderOperationResultArgsSchema.parse(args),
       );
     }
 
     case "reduce_deferred_dispute": {
       return client.rpc(
         "reduce_deferred_dispute",
-        partialRpcArgs(
-          "reduce_deferred_dispute",
-          eventAttemptArgsSchema.parse(args),
-        ),
+        eventAttemptArgsSchema.parse(args),
       );
     }
 
     case "reduce_deferred_refund": {
       return client.rpc(
         "reduce_deferred_refund",
-        partialRpcArgs(
-          "reduce_deferred_refund",
-          eventAttemptArgsSchema.parse(args),
-        ),
+        eventAttemptArgsSchema.parse(args),
       );
     }
 

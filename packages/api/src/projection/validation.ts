@@ -1,4 +1,4 @@
-import type { FieldPolicyRow, FieldPolicySet } from "../field-policies/reader";
+import type { FieldPolicySet } from "../field-policies/reader";
 import type { Surface } from "../field-policies/taxonomy";
 import type {
   HumanProjectionContext,
@@ -30,9 +30,9 @@ export function fields(value: ProjectionValue): value is readonly string[] {
   return Array.isArray(value) && value.every(fieldKey);
 }
 
-export function dataObject(
-  value: ProjectionValue | FieldPolicyRow | FieldPolicySet | undefined,
-): value is ProjectionRecord {
+export function dataObject<T extends ProjectionValue | FieldPolicySet>(
+  value: T,
+): value is Exclude<T, ProjectionPrimitive | readonly ProjectionValue[]> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -48,7 +48,7 @@ export function isCallable(
 
 export function isPredicateArray(
   value: readonly ProjectionPredicate[],
-): value is readonly ProjectionPredicate[] {
+): boolean {
   return Array.isArray(value);
 }
 
@@ -78,7 +78,7 @@ function isValuePrimitive(
   );
 }
 
-function isSnapshotContainer(value: unknown): value is object {
+function isSnapshotContainer<T>(value: T): value is T & object {
   return value !== null && typeof value === "object";
 }
 
@@ -86,12 +86,6 @@ function isValueContainer(
   value: ProjectionValue | ProjectionContext,
 ): value is readonly ProjectionValue[] | ProjectionRecord | ProjectionContext {
   return value !== null && typeof value === "object";
-}
-
-function isRowContainer<Row extends Readonly<Record<string, unknown>>>(
-  value: Row,
-): value is Row {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isExplicitlyTrue(value: boolean | null | undefined): boolean {
@@ -590,7 +584,7 @@ export function snapshotValue(
 export function snapshotRow<Row extends Readonly<Record<string, unknown>>>(
   row: Row,
 ): RowSnapshot<Row> {
-  if (!isRowContainer(row)) {
+  if (!isSnapshotContainer(row) || Array.isArray(row)) {
     throw new Error("Non-data fact");
   }
 

@@ -54,6 +54,40 @@ if (localeReportPath === undefined && localeMatrixSkipReason !== undefined) {
 }
 
 describe("canonical serialization and the catalog digest", () => {
+  it("keeps catalog leaves and enumerable container fields on the version 1 path", () => {
+    const marker = Symbol("extra");
+
+    const raw = {
+      z: [new Date(0), new Map([["x", 1]]), new Set([2])],
+      a: [undefined, marker, () => 1],
+      hidden: marker,
+      [marker]: "ignored",
+    };
+
+    expect(canonicalizeDocumentPurposeValue(raw)).toBe(
+      '{"a":[null,null,null],"z":[{},{},{}]}',
+    );
+    expect(() => digestDocumentPurposeValue({ count: 1n })).toThrow(TypeError);
+  });
+
+  it("hashes all own data fields in either insertion order", () => {
+    const digest =
+      "8684d572a9093f90fc2f6d4509ca44c9b711c0e883cad31350a94b55a4f398e5";
+
+    expect(
+      digestDocumentPurposeValue({ z: 1, ["__proto__"]: { z: 2, a: 1 }, a: 0 }),
+    ).toBe(digest);
+    expect(
+      digestDocumentPurposeValue({ a: 0, ["__proto__"]: { a: 1, z: 2 }, z: 1 }),
+    ).toBe(digest);
+  });
+
+  it("orders raw fields before applying version 1 JSON number semantics", () => {
+    expect(digestDocumentPurposeValue({ z: 1, a: Number.NaN })).toBe(
+      "f05132fc58ca432244c4e24f194a2af06a656134dec4ff3a1e3cb60567466514",
+    );
+  });
+
   it("serializes logically identical values identically regardless of key order", () => {
     const shuffled = {
       review_floor: "protected",

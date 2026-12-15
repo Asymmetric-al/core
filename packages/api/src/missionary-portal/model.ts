@@ -397,7 +397,7 @@ export function mapMissionaryTask(
 
 /** The pledge fields monthly support is computed from. */
 export type MissionaryPortalPledgeRow = {
-  donor_id: string;
+  donor_id: string | null;
   amount: number | null;
   currency: string | null;
   frequency: string | null;
@@ -420,7 +420,7 @@ const PERIODS_PER_YEAR = new Map<string, number>([
  * count too — the total names no one.
  */
 function committedPledges(pledges: readonly MissionaryPortalPledgeRow[]) {
-  const byDonor = new Map<string, MissionaryPortalPledgeRow>();
+  const byDonor = new Map<string | null, MissionaryPortalPledgeRow>();
 
   for (const pledge of pledges) {
     if (pledge.status?.toLowerCase() !== "active") {

@@ -11,7 +11,6 @@ import {
 import { redactDiagnosticText, redactExternalReference } from "./redaction";
 import {
   DOCUMENT_CUTOVER_PROOF_SCHEMA_VERSION,
-  DOCUMENT_CUTOVER_RELIANCE_COUNT_KEYS,
   DOCUMENT_CUTOVER_TOOL_VERSION,
 } from "./types";
 
@@ -36,20 +35,22 @@ import type {
  */
 export const DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS = 30_000;
 
-const RELIANCE_REASON_BY_KEY: Record<
-  DocumentCutoverRelianceCountKey,
-  DocumentCutoverBlockingCode
-> = {
-  tenants: "tenant_data_present",
-  users: "user_data_present",
-  rows: "rows_present",
-  objects: "storage_objects_present",
-  externalReferences: "external_reference_present",
-  retainedHistory: "retained_history_present",
-  activeJobs: "active_job_present",
-  reports: "report_present",
-  integrations: "integration_present",
-};
+const RELIANCE_REASON_BY_KEY = new Map<string, DocumentCutoverBlockingCode>(
+  Object.entries({
+    tenants: "tenant_data_present",
+    users: "user_data_present",
+    rows: "rows_present",
+    objects: "storage_objects_present",
+    externalReferences: "external_reference_present",
+    retainedHistory: "retained_history_present",
+    activeJobs: "active_job_present",
+    reports: "report_present",
+    integrations: "integration_present",
+  } satisfies Record<
+    DocumentCutoverRelianceCountKey,
+    DocumentCutoverBlockingCode
+  >),
+);
 
 export interface DocumentCutoverProcedureInput {
   reference: string;
@@ -350,12 +351,10 @@ function evidenceReasons(
     });
   }
 
-  for (const key of DOCUMENT_CUTOVER_RELIANCE_COUNT_KEYS) {
-    const count = evidence.relianceCounts[key];
-
+  for (const [key, count] of Object.entries(evidence.relianceCounts)) {
     if (isNumber(count) && count !== 0) {
       reasons.push({
-        code: RELIANCE_REASON_BY_KEY[key],
+        code: RELIANCE_REASON_BY_KEY.get(key),
         ...location,
         explanation:
           count < 0

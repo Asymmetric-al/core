@@ -1,7 +1,7 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { createClient } from "@asym/database/supabase/server";
-import { partialRpcArgs } from "@asym/database/types";
+import { rpcArgs } from "@asym/database/types";
 import type { JsonObject } from "@asym/database/types";
 import { serverEnv } from "@asym/env";
 import { isProtectedDeployment } from "@asym/env/target-env";
@@ -22,43 +22,38 @@ import type {
   GuestIntakeRpc,
 } from "./intake-handler";
 
-const optionalStringArg = z.string().nullable().optional();
-const optionalNumberArg = z.number().nullable().optional();
-const optionalBooleanArg = z.boolean().nullable().optional();
-const optionalJsonArg = z.json().optional();
-
 const takeIntakeAttemptArgsSchema = z.object({
-  p_address: optionalStringArg,
-  p_client_key: optionalStringArg,
-  p_host: optionalStringArg,
-  p_surface: optionalStringArg,
-  p_user_id: optionalStringArg,
+  p_address: z.string(),
+  p_client_key: z.string(),
+  p_host: z.string(),
+  p_surface: z.string(),
+  p_user_id: z.string().nullable(),
 });
 
 const beginLineGiftArgsSchema = z.object({
-  p_actor: optionalJsonArg,
-  p_client_key: optionalStringArg,
-  p_contact: optionalJsonArg,
-  p_entry_surface: optionalStringArg,
-  p_fee_cover: optionalNumberArg,
-  p_host: optionalStringArg,
-  p_is_anonymous: optionalBooleanArg,
-  p_lines: optionalJsonArg,
-  p_payment_method: optionalStringArg,
-  p_site_id: optionalStringArg,
-  p_source_code: optionalStringArg,
+  p_actor: z.json(),
+  p_client_key: z.string(),
+  p_contact: z.json(),
+  p_entry_surface: z.string(),
+  p_fee_cover: z.number(),
+  p_host: z.string(),
+  p_is_anonymous: z.boolean(),
+  p_lines: z.json(),
+  p_payment_method: z.string(),
+  p_site_id: z.string().nullable(),
+  p_source_code: z.string().nullable(),
 });
 
 const signedInGiftForFundArgsSchema = z.object({
-  p_fund_id: optionalStringArg,
-  p_request: optionalJsonArg,
-  p_step: optionalStringArg,
+  p_fund_id: z.string(),
+  p_request: z.json(),
+  p_step: z.string(),
 });
 
 const signedInGiftForWorkerArgsSchema = z.object({
-  p_missionary_id: optionalStringArg,
-  p_request: optionalJsonArg,
-  p_step: optionalStringArg,
+  p_missionary_id: z.string(),
+  p_request: z.json(),
+  p_step: z.string(),
 });
 
 async function runGuestIntakeRpc(
@@ -70,37 +65,28 @@ async function runGuestIntakeRpc(
     case "take_intake_attempt": {
       return await client.rpc(
         "take_intake_attempt",
-        partialRpcArgs(
-          "take_intake_attempt",
-          takeIntakeAttemptArgsSchema.parse(args),
-        ),
+        rpcArgs("take_intake_attempt", takeIntakeAttemptArgsSchema.parse(args)),
       );
     }
 
     case "begin_line_gift": {
       return await client.rpc(
         "begin_line_gift",
-        partialRpcArgs("begin_line_gift", beginLineGiftArgsSchema.parse(args)),
+        rpcArgs("begin_line_gift", beginLineGiftArgsSchema.parse(args)),
       );
     }
 
     case "signed_in_gift_for_fund": {
       return await client.rpc(
         "signed_in_gift_for_fund",
-        partialRpcArgs(
-          "signed_in_gift_for_fund",
-          signedInGiftForFundArgsSchema.parse(args),
-        ),
+        signedInGiftForFundArgsSchema.parse(args),
       );
     }
 
     case "signed_in_gift_for_worker": {
       return await client.rpc(
         "signed_in_gift_for_worker",
-        partialRpcArgs(
-          "signed_in_gift_for_worker",
-          signedInGiftForWorkerArgsSchema.parse(args),
-        ),
+        signedInGiftForWorkerArgsSchema.parse(args),
       );
     }
 

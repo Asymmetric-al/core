@@ -20,7 +20,7 @@ import {
   assertDocumentPurposeContract,
   getDocumentPurposeContract,
   validateDocumentPurposeCatalog,
-  validateDocumentPurposeContract,
+  validateDocumentPurposeContractShape,
 } from "../../../../packages/api/src/generated-documents/purpose-catalog";
 
 import type { DocumentPurposeContract } from "../../../../packages/api/src/generated-documents/purpose-catalog";
@@ -261,10 +261,28 @@ describe("catalog validation fail-closed behavior", () => {
     expect(codes).toContain("unknown_purpose");
   });
 
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])(
+    "reports numeric version %s as an unknown version and identity mismatch",
+    (version) => {
+      const contract = cloneContract("pledge.statement@1");
+      Object.assign(contract, { purpose_version: version });
+
+      const issues = validateDocumentPurposeContractShape(
+        "pledge.statement@1",
+        contract,
+      );
+
+      expect(issues.map((issue) => issue.code)).toEqual([
+        "mutable_identity",
+        "unknown_purpose_version",
+      ]);
+    },
+  );
+
   it("rejects a mutated key/version identity", () => {
     const contract = cloneContract("pledge.statement@1");
 
-    const issues = validateDocumentPurposeContract(
+    const issues = validateDocumentPurposeContractShape(
       "pledge.statement@2",
       contract,
     );
@@ -280,7 +298,7 @@ describe("catalog validation fail-closed behavior", () => {
     (contract.release_evidence as string[]).push("handshake");
     (contract.launch.gates as string[]).push("trust_me_flag");
 
-    const codes = validateDocumentPurposeContract(
+    const codes = validateDocumentPurposeContractShape(
       "us.contribution_acknowledgment.single@1",
       contract,
     ).map((item) => item.code);
@@ -295,7 +313,7 @@ describe("catalog validation fail-closed behavior", () => {
     const collided = cloneContract("us.contribution_acknowledgment.single@1");
     (collided.optional_blocks as string[]).push("official_block@1");
 
-    const collidedCodes = validateDocumentPurposeContract(
+    const collidedCodes = validateDocumentPurposeContractShape(
       "us.contribution_acknowledgment.single@1",
       collided,
     ).map((item) => item.code);
@@ -306,9 +324,10 @@ describe("catalog validation fail-closed behavior", () => {
     const leaked = cloneContract("custom.business_document@1");
     (leaked.required_blocks as string[]).push("official_block@1");
     expect(
-      validateDocumentPurposeContract("custom.business_document@1", leaked).map(
-        (item) => item.code,
-      ),
+      validateDocumentPurposeContractShape(
+        "custom.business_document@1",
+        leaked,
+      ).map((item) => item.code),
     ).toContain("protected_block_exposed");
   });
 
@@ -317,9 +336,10 @@ describe("catalog validation fail-closed behavior", () => {
     (contract.approved_data_view.fields as string[]).push("gift_amount");
 
     expect(
-      validateDocumentPurposeContract("tribute.notification@1", contract).map(
-        (item) => item.code,
-      ),
+      validateDocumentPurposeContractShape(
+        "tribute.notification@1",
+        contract,
+      ).map((item) => item.code),
     ).toContain("forbidden_fact_exposed");
   });
 
@@ -331,7 +351,7 @@ describe("catalog validation fail-closed behavior", () => {
     };
     contract.release_evidence = [] as never;
 
-    const codes = validateDocumentPurposeContract(
+    const codes = validateDocumentPurposeContractShape(
       "giving.summary.informational@1",
       contract,
     ).map((item) => item.code);
@@ -344,7 +364,7 @@ describe("catalog validation fail-closed behavior", () => {
     const officialNoIssuer = cloneContract("us.qcd.acknowledgment@1");
     officialNoIssuer.legal_issuer_requirement = "none";
     expect(
-      validateDocumentPurposeContract(
+      validateDocumentPurposeContractShape(
         "us.qcd.acknowledgment@1",
         officialNoIssuer,
       ).map((item) => item.code),
@@ -353,7 +373,7 @@ describe("catalog validation fail-closed behavior", () => {
     const customWithIssuer = cloneContract("custom.business_document@1");
     customWithIssuer.legal_issuer_requirement = "verified_us_issuer";
     expect(
-      validateDocumentPurposeContract(
+      validateDocumentPurposeContractShape(
         "custom.business_document@1",
         customWithIssuer,
       ).map((item) => item.code),
@@ -364,7 +384,7 @@ describe("catalog validation fail-closed behavior", () => {
     const promoted = cloneContract("ca.official_receipt.individual_cash@1");
     promoted.launch = { state: "supported_after_gates", gates: [] };
     expect(
-      validateDocumentPurposeContract(
+      validateDocumentPurposeContractShape(
         "ca.official_receipt.individual_cash@1",
         promoted,
       ).map((item) => item.code),
@@ -379,7 +399,7 @@ describe("catalog validation fail-closed behavior", () => {
 
     contract.tenant_id = "tenant-1";
     expect(
-      validateDocumentPurposeContract(
+      validateDocumentPurposeContractShape(
         "custom.business_document@1",
         contract as never,
       ).map((item) => item.code),
@@ -446,7 +466,7 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
 
     nullNested.identity_policy = null;
     expect(
-      validateDocumentPurposeContract(
+      validateDocumentPurposeContractShape(
         "custom.business_document@1",
         nullNested as never,
       ).map((item) => item.code),
@@ -459,7 +479,7 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
 
     gatelessLaunch.launch = { state: "supported_after_gates" };
     expect(
-      validateDocumentPurposeContract(
+      validateDocumentPurposeContractShape(
         "pledge.statement@1",
         gatelessLaunch as never,
       ).map((item) => item.code),
@@ -472,7 +492,7 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
 
     stringRegistry.case_registry = "not-an-array";
     expect(
-      validateDocumentPurposeContract(
+      validateDocumentPurposeContractShape(
         "pledge.statement@1",
         stringRegistry as never,
       ).map((item) => item.code),

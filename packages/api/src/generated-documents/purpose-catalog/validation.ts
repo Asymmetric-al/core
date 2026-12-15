@@ -116,6 +116,10 @@ const NESTED_ARRAY_FIELDS: readonly (readonly [string, string])[] = [
   ["delivery_policy", "phase17_routes"],
 ];
 
+function isNumericVersion(value: unknown): value is number {
+  return typeof value === "number";
+}
+
 function contractStructureIssues(
   entryId: string,
   contract: DocumentPurposeContract,
@@ -142,7 +146,7 @@ function contractStructureIssues(
     }
   }
 
-  if (!z.number().safeParse(record.purpose_version).success) {
+  if (!isNumericVersion(record.purpose_version)) {
     issues.push(structureIssue("purpose_version", "a number"));
   }
 

@@ -301,10 +301,10 @@ export interface OperationalSuites {
   };
   fairness: {
     heavy_tenant_items: number;
-    heavy_item_profile: "long_100_plus_pages";
+    heavy_item_shape: "long_100_plus_pages";
     light_tenants: number;
     light_items_each: number;
-    light_item_profile: "short_one_page";
+    light_item_shape: "short_one_page";
     claim_bound_multiplier: number;
     /**
      * Protocol: the claim bound holds "subject only to an explicitly recorded

@@ -69,8 +69,8 @@ const claimPaymentOutcomeSchema = z.object({
 });
 
 const applyPaymentOutcomeSchema = z.object({
-  outcome: z.string().optional(),
-  cancel_operation_id: z.string().nullish(),
+  outcome: z.coerce.string().nullish().catch(null),
+  cancel_operation_id: z.string().nullable().catch(null),
 });
 
 function amountsAreIntegers(rawBody: string): boolean {
@@ -324,11 +324,9 @@ export function createStripePaymentEventsWebhookHandler(
 
     const parsedApplied = applyPaymentOutcomeSchema.safeParse(applied.data);
 
-    const cancelOperation = parsedApplied.success
-      ? (parsedApplied.data.cancel_operation_id ?? null)
-      : null;
+    const cancelOperation = parsedApplied.data?.cancel_operation_id;
 
-    if (cancelOperation !== null && OPERATION_ID.test(cancelOperation)) {
+    if (cancelOperation && OPERATION_ID.test(cancelOperation)) {
       await Promise.resolve()
         .then(() => sendCancel(cancelOperation))
         .catch(() => undefined);
@@ -337,9 +335,7 @@ export function createStripePaymentEventsWebhookHandler(
     return NextResponse.json({
       received: true,
       eventId: event.id,
-      outcome: parsedApplied.success
-        ? (parsedApplied.data.outcome ?? "applied")
-        : "applied",
+      outcome: parsedApplied.data?.outcome ?? "applied",
     });
   };
 }

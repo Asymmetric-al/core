@@ -725,40 +725,29 @@ async function findProviderRefundForClaimedAttempt(params: {
   return null;
 }
 
-export async function reconcileAgedClaimedContributionRefundAttempt(params: {
+async function recoverClaimedRefund({
+  supabaseAdmin,
+  attempt,
+  stripe,
+}: {
   supabaseAdmin: AdminSupabaseClient;
   attempt: ContributionRefundAttempt;
   stripe?: StripeRefundReconciliationApi;
-}): Promise<StripeRefundOutcome> {
-  const { supabaseAdmin } = params;
-  const attempt = await advanceContributionRefundAttempt(params);
-
-  if (!attempt) {
-    return { action: "refund_claim_already_resolved", handled: true };
-  }
-
-  const waiting = async (reason: string, needsPerson = true) => {
-    await noteContributionRefundRecovery({
-      supabaseAdmin,
-      attempt,
-      reason,
-      needsPerson,
-    });
-
-    return {
-      action: "refund_claim_needs_review",
-      donationId: attempt.donationId,
-      handled: true,
-      reason,
-    };
-  };
+}): Promise<
+  | StripeRefundOutcome
+  | { matchedRefund: Stripe.Refund }
+  | { reason: string; needsPerson: boolean }
+> {
+  const waiting = (reason: string, needsPerson = true) => ({
+    reason,
+    needsPerson,
+  });
 
   let matchedRefund: Stripe.Refund | null;
-  const stripe = params.stripe;
 
   try {
     if (!stripe) {
-      return await waiting(
+      return waiting(
         "Verify the legacy refund against the original payment. Do not resend.",
       );
     }
@@ -790,7 +779,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
       const chargeId = parameters?.charge ?? donation?.stripe_charge_id ?? null;
 
       if (!paymentIntentId && !chargeId) {
-        return await waiting(
+        return waiting(
           "The original payment cannot be identified. Posting remains blocked.",
         );
       }
@@ -831,7 +820,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
       Date.now() - Date.parse(attempt.claimedAt) < REFUND_REPLAY_WINDOW_MS
     ) {
       if (!(await isContributionRefundReplayCurrent(supabaseAdmin, attempt))) {
-        return await waiting(
+        return waiting(
           "The original refund decision is no longer current. Posting remains blocked.",
         );
       }
@@ -839,7 +828,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
       const frozen = attempt.recoveryContext?.charge;
 
       if (!frozen?.id || !Number.isSafeInteger(frozen.amountRefunded)) {
-        return await waiting(
+        return waiting(
           "The original charge balance was not recorded. Posting remains blocked.",
         );
       }
@@ -850,7 +839,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         charge.id !== frozen.id ||
         charge.amount_refunded !== frozen.amountRefunded
       ) {
-        return await waiting(
+        return waiting(
           "The charge or its refunded amount has changed. Posting remains blocked.",
         );
       }
@@ -893,17 +882,54 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
     }
 
     if (!matchedRefund) {
-      return await waiting(
+      return waiting(
         "The provider has no refund that can be matched to this attempt. Finance must reconcile the original payment. Posting remains blocked.",
       );
     }
+
+    return { matchedRefund };
   } catch {
-    return await waiting(
+    return waiting(
       "The provider outcome could not be confirmed. Recovery will check again. Posting remains blocked.",
       false,
     );
   }
+}
 
+export async function reconcileAgedClaimedContributionRefundAttempt(params: {
+  supabaseAdmin: AdminSupabaseClient;
+  attempt: ContributionRefundAttempt;
+  stripe?: StripeRefundReconciliationApi;
+}): Promise<StripeRefundOutcome> {
+  const { supabaseAdmin, stripe } = params;
+  const attempt = await advanceContributionRefundAttempt(params);
+
+  if (!attempt) {
+    return { action: "refund_claim_already_resolved", handled: true };
+  }
+
+  const recovery = await recoverClaimedRefund({ ...params, attempt });
+
+  if ("action" in recovery) {
+    return recovery;
+  }
+
+  if ("needsPerson" in recovery) {
+    await noteContributionRefundRecovery({
+      supabaseAdmin,
+      attempt,
+      ...recovery,
+    });
+
+    return {
+      action: "refund_claim_needs_review",
+      donationId: attempt.donationId,
+      handled: true,
+      reason: recovery.reason,
+    };
+  }
+
+  const { matchedRefund } = recovery;
   const providerStatus = matchedRefund.status ?? "pending";
 
   if (providerStatus === "succeeded") {

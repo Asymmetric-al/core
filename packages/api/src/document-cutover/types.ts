@@ -225,7 +225,7 @@ export interface DocumentCutoverProcedureSet {
 }
 
 export interface DocumentCutoverBlockingReason {
-  code: DocumentCutoverBlockingCode;
+  code: DocumentCutoverBlockingCode | undefined;
   surfaceKind?: DocumentCutoverSurfaceKind;
   surfaceId?: string;
   explanation: string;

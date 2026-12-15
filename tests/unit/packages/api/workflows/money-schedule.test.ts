@@ -2925,6 +2925,29 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     );
   });
 
+  it.each([
+    { fn: "compare_provider_reversals", args: { p_account_id: ACCOUNT_ROW } },
+    { fn: "compare_provider_payments", args: { p_account_id: ACCOUNT_ROW } },
+    { fn: "reduce_deferred_refund", args: { p_event_id: EVENT } },
+    {
+      fn: "record_provider_operation_result",
+      args: { p_operation_id: OP, p_attempt: 1 },
+    },
+  ])(
+    "refuses an incomplete $fn command before dispatch",
+    async ({ fn, args }) => {
+      adminClient.rpc.mockClear();
+
+      const { scheduleRpc } =
+        await import("../../../../../packages/api/src/workflows/functions/money-schedule");
+
+      await expect(scheduleRpc()(fn, args)).rejects.toThrow(
+        /p_page|p_result|p_attempt/,
+      );
+      expect(adminClient.rpc).not.toHaveBeenCalled();
+    },
+  );
+
   it("the schedule's own runtime hands the bound to the database call as an abort signal", async () => {
     adminClient.rpc.mockClear();
     const signal = new AbortController().signal;
@@ -2942,12 +2965,13 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     await expect(
       scheduleRpc()(
         "compare_provider_payments",
-        { p_account_id: ACCOUNT_ROW },
+        { p_account_id: ACCOUNT_ROW, p_page: { payments: [], complete: true } },
         { signal },
       ),
     ).resolves.toEqual({ data: { ok: true }, error: null });
     expect(adminClient.rpc).toHaveBeenCalledWith("compare_provider_payments", {
       p_account_id: ACCOUNT_ROW,
+      p_page: { payments: [], complete: true },
     });
     expect(abortSignal).toHaveBeenCalledWith(signal);
   });
@@ -4805,6 +4829,72 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
 
     return { passes, answer };
   }
+
+  it.each(["null", "absent"])(
+    "%s refund status fails comparison without advancing the pass",
+    async (kind) => {
+      const { status: _status, ...item } = refund("re_invalid1");
+      const stored = storedPasses();
+      const position = { cursor: "re_held1", gte: 1_880_000_000 };
+      stored.passes.refund = position;
+
+      const comparisons: unknown[] = [];
+
+      const { rpc } = fakeRpc([accountDue()], {
+        compare_provider_payments: comparedPage,
+        compare_provider_reversals: (args: {
+          p_page: { items?: { status?: string | null }[] };
+        }) => {
+          const items = args.p_page.items;
+
+          if (items) {
+            comparisons.push(items);
+
+            if (
+              items.some(
+                (row) => row.status === null || row.status === undefined,
+              )
+            ) {
+              return {
+                data: null,
+                error: { code: "22023", message: "comparison_page_malformed" },
+              };
+            }
+          }
+
+          return stored.answer(args);
+        },
+      });
+
+      createStripeClientMock.mockReturnValue({
+        paymentIntents: { list: async () => ({ data: [], has_more: false }) },
+        disputes: { list: async () => ({ data: [], has_more: false }) },
+        refunds: {
+          list: async () => ({
+            data: [kind === "null" ? { ...item, status: null } : item],
+            has_more: false,
+          }),
+        },
+      });
+
+      try {
+        const result = await runMoneySchedule(
+          deps({ paymentReader: () => paymentReaderFor("sk_test_x") }, rpc),
+        );
+
+        const reconciliation = result.parts.find(
+          (part) => part.part === "reconciliation",
+        );
+
+        expect(reconciliation).toMatchObject({ failures: 1, handled: 0 });
+        expect(reconciliation?.error).toMatch(/^comparison_refused/);
+        expect(comparisons).toEqual([[{ ...item, status: null }]]);
+        expect(stored.passes.refund).toEqual(position);
+      } finally {
+        createStripeClientMock.mockReset();
+      }
+    },
+  );
 
   it("the reader refuses a listed refund or dispute with no creation time as a failed read, and the tick compares nothing from it", async () => {
     createStripeClientMock.mockClear();

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
@@ -70,15 +72,29 @@ export interface DashboardStats {
 
 export type DashboardStatsClient = Pick<RequestSessionClient, "from" | "rpc">;
 
-type SettledGiftRow = {
-  id: string;
-  amount: number | null;
-  refund_amount: number | null;
-  currency: string | null;
-  status: string | null;
-  gift_date: string | null;
-  created_at: string | null;
-};
+const settledGiftSchema = z.object({
+  id: z.string().min(1),
+  amount: z.int().nullable(),
+  refund_amount: z.int().nullable(),
+  currency: z.string().nullable(),
+  status: z.string().nullable(),
+  gift_date: z.string().nullable(),
+  created_at: z.string().nullable(),
+});
+
+type SettledGiftRow = z.infer<typeof settledGiftSchema>;
+
+const giftPageSchema = z.array(settledGiftSchema);
+
+const adjustmentPageSchema = z.array(
+  z.object({
+    id: z.string().min(1),
+    donation_id: z.string().min(1),
+    status: z.string(),
+    effective_values: z.record(z.string(), z.json()),
+    created_at: z.string(),
+  }),
+);
 
 function toErrorMessage(error: QueryError, fallback: string): string {
   return error?.message || fallback;
@@ -103,16 +119,8 @@ type GivingTrendBuildResult = {
   totalDonationsThisMonth: number;
 };
 
-function isNumber(value: number | null): value is number {
-  return typeof value === "number";
-}
-
 function isStringOrNull(value: unknown): value is string | null {
   return value === null || typeof value === "string";
-}
-
-function isString(value: string | null | undefined): value is string {
-  return typeof value === "string";
 }
 
 /** Net of refunds, never negative: a refund can only cancel its own gift. */
@@ -130,7 +138,7 @@ function netGiftValues(
 
   const { effective } = deriveEffectiveContribution({
     original: {
-      amountCents: isNumber(row.amount) ? row.amount : 0,
+      amountCents: row.amount ?? 0,
       fundId: null,
       missionaryId: null,
       paymentStatus: row.status ?? "pending",
@@ -206,13 +214,15 @@ async function listSettledGifts(
       throw new Error(toErrorMessage(error, "Failed to load settled giving."));
     }
 
-    if (!Array.isArray(data)) {
-      return rows;
+    const parsed = giftPageSchema.safeParse(data);
+
+    if (!parsed.success) {
+      throw new Error("Failed to load settled giving.");
     }
 
-    rows.push(...data);
+    rows.push(...parsed.data);
 
-    if (data.length < PAGE_SIZE) {
+    if (parsed.data.length < PAGE_SIZE) {
       return rows;
     }
   }
@@ -279,13 +289,15 @@ async function listAppliedAdjustments(
         );
       }
 
-      const page = data ?? [];
+      const parsed = adjustmentPageSchema.safeParse(data);
+
+      if (!parsed.success) {
+        throw new Error("Failed to load contribution corrections.");
+      }
+
+      const page = parsed.data;
 
       for (const row of page) {
-        if (!isString(row.donation_id)) {
-          continue;
-        }
-
         const adjustments = byDonationId.get(row.donation_id) ?? [];
         adjustments.push(mapContributionAdjustmentRow(row));
         byDonationId.set(row.donation_id, adjustments);

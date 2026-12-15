@@ -6,6 +6,7 @@ import {
   RendererCharterValidationError,
   freezeRendererQualificationCharter,
   validateRendererQualificationCharterInput,
+  verifyRendererQualificationCharter,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 import type { RendererQualificationCharterInput } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
@@ -37,9 +38,54 @@ describe("renderer qualification operational contract", () => {
     );
 
     expect(charter.operational_suites.fairness).toMatchObject({
-      heavy_item_profile: "long_100_plus_pages",
-      light_item_profile: "short_one_page",
+      heavy_item_shape: "long_100_plus_pages",
+      light_item_shape: "short_one_page",
     });
+  });
+
+  it("replays the version 1 fairness contract and its frozen manifest digest", () => {
+    const input = buildFixtureContestInput();
+
+    const manifestDigest =
+      "19f8bf5e5d6976318108c2398ad388d6ff5c4e5257b89dd730d0a5093908d113";
+
+    expect(
+      verifyRendererQualificationCharter({
+        ...input,
+        schema_version: "1",
+        serializer_version: "1",
+        manifest_digest: manifestDigest,
+        operational_suites: {
+          ...input.operational_suites,
+          fairness: {
+            heavy_tenant_items: 500,
+            heavy_item_shape: "long_100_plus_pages",
+            light_tenants: 19,
+            light_items_each: 10,
+            light_item_shape: "short_one_page",
+            claim_bound_multiplier: 2,
+            permitted_safety_throttle:
+              "explicitly recorded provider/queue safety throttle; any claim-bound miss must cite it",
+          },
+        },
+      }),
+    ).toEqual({ valid: true, failures: [] });
+    expect(freezeRendererQualificationCharter(input).manifest_digest).toBe(
+      manifestDigest,
+    );
+  });
+
+  it("rejects a fairness suite with an extra own data field", () => {
+    const input = buildFixtureContestInput();
+
+    const fairness = {
+      ...input.operational_suites.fairness,
+      ["__proto__"]: false,
+    };
+
+    input.operational_suites.fairness = fairness;
+
+    expect(issueCodes(input)).toContain("suite_invalid");
   });
 
   it.each([
@@ -119,21 +165,21 @@ describe("renderer qualification operational contract", () => {
       "heavy fairness shape override",
       (input: RendererQualificationCharterInput) => {
         const fairness = input.operational_suites.fairness as MutableRecord;
-        fairness.heavy_item_profile = "short_one_page";
+        fairness.heavy_item_shape = "short_one_page";
       },
     ],
     [
       "light fairness shape override",
       (input: RendererQualificationCharterInput) => {
         const fairness = input.operational_suites.fairness as MutableRecord;
-        fairness.light_item_profile = "long_100_plus_pages";
+        fairness.light_item_shape = "long_100_plus_pages";
       },
     ],
     [
       "missing fairness shape",
       (input: RendererQualificationCharterInput) => {
         const fairness = input.operational_suites.fairness as MutableRecord;
-        delete fairness.heavy_item_profile;
+        delete fairness.heavy_item_shape;
       },
     ],
     [

@@ -1,14 +1,9 @@
 import { createHash } from "node:crypto";
 
-import { z } from "zod";
-
 import { DOCUMENT_PURPOSE_CATALOG } from "./catalog";
 import { DOCUMENT_PURPOSE_CATALOG_SCHEMA_VERSION } from "./types";
 
-import type {
-  DocumentPurposeCatalogManifest,
-  DocumentPurposeContract,
-} from "./types";
+import type { DocumentPurposeCatalogManifest } from "./types";
 
 /**
  * Versioned canonical serialization for the purpose catalog. Object keys are
@@ -18,31 +13,6 @@ import type {
  */
 
 export const DOCUMENT_PURPOSE_SERIALIZER_VERSION = "1";
-
-export type CanonicalDocumentPurposeValue =
-  | string
-  | number
-  | boolean
-  | null
-  | undefined
-  | DocumentPurposeContract
-  | readonly CanonicalDocumentPurposeValue[]
-  | { readonly [key: string]: CanonicalDocumentPurposeValue };
-
-const canonicalValueSchema: z.ZodType<CanonicalDocumentPurposeValue> = z.lazy(
-  () =>
-    z.union([
-      z.string(),
-      z.number(),
-      z.boolean(),
-      z.null(),
-      z.undefined(),
-      z.array(canonicalValueSchema),
-      z.record(z.string(), canonicalValueSchema),
-    ]),
-);
-
-const canonicalRecordSchema = z.record(z.string(), canonicalValueSchema);
 
 /**
  * Code-point (UTF-16 code-unit) order. Deliberately not `localeCompare`, whose
@@ -61,21 +31,42 @@ function compareCodePoints(left: string, right: string): number {
   return 0;
 }
 
-function canonicalize(
-  value: CanonicalDocumentPurposeValue,
-): CanonicalDocumentPurposeValue {
+type PurposeValueLeaf =
+  | bigint
+  | boolean
+  | number
+  | string
+  | symbol
+  | null
+  | undefined
+  | CallableFunction;
+
+type PurposeValue =
+  | PurposeValueLeaf
+  | readonly PurposeValue[]
+  | { readonly [key: string]: PurposeValue };
+
+function isRecord(
+  value: unknown,
+): value is Readonly<Record<string, PurposeValue>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isLeaf(value: PurposeValue): value is PurposeValueLeaf {
+  return value === null || typeof value !== "object";
+}
+
+function canonicalize(value: PurposeValue): PurposeValue {
   if (Array.isArray(value)) {
     return value.map(canonicalize);
   }
 
-  const parsedRecord = canonicalRecordSchema.safeParse(value);
-
-  if (!parsedRecord.success) {
+  if (isLeaf(value)) {
     return value;
   }
 
   return Object.fromEntries(
-    Object.entries(parsedRecord.data)
+    Object.entries(value)
       .filter(([, child]) => child !== undefined)
       .sort(([left], [right]) => compareCodePoints(left, right))
       .map(([key, child]) => [key, canonicalize(child)]),
@@ -83,14 +74,12 @@ function canonicalize(
 }
 
 export function canonicalizeDocumentPurposeValue(value: unknown): string {
-  const parsed = canonicalValueSchema.safeParse(value);
-
-  return JSON.stringify(parsed.success ? canonicalize(parsed.data) : value);
+  return JSON.stringify(
+    Array.isArray(value) || isRecord(value) ? canonicalize(value) : value,
+  );
 }
 
-export function digestDocumentPurposeValue(
-  value: CanonicalDocumentPurposeValue,
-): string {
+export function digestDocumentPurposeValue(value: unknown): string {
   return createHash("sha256")
     .update(canonicalizeDocumentPurposeValue(value))
     .digest("hex");

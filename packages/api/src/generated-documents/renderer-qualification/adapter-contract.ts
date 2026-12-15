@@ -3,9 +3,10 @@ import { z } from "zod";
 import {
   RENDERER_QUALIFICATION_SERIALIZER_VERSION,
   digestQualificationValue,
+  isQualificationRecord,
 } from "./canonical";
-import type { CanonicalQualificationValue } from "./canonical";
 
+import type { QualificationValue } from "./canonical";
 import type { RendererAdapterContract } from "./types";
 
 const ADAPTER_CONTRACT_DIGEST_KIND = "phase-18-renderer-adapter-contract";
@@ -121,9 +122,7 @@ const protocolContract = {
 export const PHASE_18_RENDERER_ADAPTER_CONTRACT =
   deepFreezeContract(protocolContract);
 
-export function digestRendererAdapterContract(
-  contract: CanonicalQualificationValue,
-): string {
+export function digestRendererAdapterContract(contract: unknown): string {
   return digestQualificationValue({
     kind: ADAPTER_CONTRACT_DIGEST_KIND,
     serializer_version: RENDERER_QUALIFICATION_SERIALIZER_VERSION,
@@ -134,103 +133,74 @@ export function digestRendererAdapterContract(
 export const PHASE_18_RENDERER_ADAPTER_CONTRACT_DIGEST =
   digestRendererAdapterContract(PHASE_18_RENDERER_ADAPTER_CONTRACT);
 
-const protocolValueSchema: z.ZodType<CanonicalQualificationValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.undefined(),
-    z.array(protocolValueSchema),
-    z.record(z.string(), protocolValueSchema),
-  ]),
-);
-
-const protocolRecordSchema = z.record(z.string(), protocolValueSchema);
+type ProtocolValue =
+  | boolean
+  | string
+  | readonly string[]
+  | { readonly [key: string]: ProtocolValue };
 
 function isProtocolArray(
-  value: CanonicalQualificationValue,
-): value is readonly CanonicalQualificationValue[] {
+  value: QualificationValue,
+): value is readonly QualificationValue[] {
   return Array.isArray(value);
 }
 
 function hasExactProtocolValue(
-  actual: CanonicalQualificationValue,
-  expected: CanonicalQualificationValue,
+  actual: QualificationValue,
+  expected: ProtocolValue,
   ancestors = new WeakSet(),
 ): boolean {
   if (actual === expected) {
     return true;
   }
 
-  if (isProtocolArray(actual) || isProtocolArray(expected)) {
-    if (!isProtocolArray(actual) || !isProtocolArray(expected)) {
-      return false;
-    }
-
-    if (ancestors.has(actual)) {
+  if (isProtocolArray(actual) && isProtocolArray(expected)) {
+    if (ancestors.has(actual) || actual.length !== expected.length) {
       return false;
     }
 
     ancestors.add(actual);
 
     try {
-      return (
-        actual.length === expected.length &&
-        expected.every((item, index) =>
-          hasExactProtocolValue(actual[index], item, ancestors),
-        )
+      return expected.every((item, index) =>
+        hasExactProtocolValue(actual[index], item, ancestors),
       );
     } finally {
       ancestors.delete(actual);
     }
   }
 
-  const parsedActual = protocolRecordSchema.safeParse(actual);
-  const parsedExpected = protocolRecordSchema.safeParse(expected);
-
-  if (!parsedActual.success || !parsedExpected.success) {
+  if (
+    !isQualificationRecord(actual) ||
+    !isQualificationRecord(expected) ||
+    ancestors.has(actual)
+  ) {
     return false;
   }
 
-  const actualRecord = parsedActual.data;
-  const expectedRecord = parsedExpected.data;
-
-  if (ancestors.has(actualRecord)) {
-    return false;
-  }
-
-  ancestors.add(actualRecord);
+  ancestors.add(actual);
 
   try {
-    const actualKeys = Object.keys(actualRecord);
-    const expectedKeys = Object.keys(expectedRecord);
+    const expectedFields = Object.entries(expected);
 
     return (
-      actualKeys.length === expectedKeys.length &&
-      expectedKeys.every(
-        (key) =>
-          Object.hasOwn(actualRecord, key) &&
-          hasExactProtocolValue(
-            actualRecord[key],
-            expectedRecord[key],
-            ancestors,
-          ),
+      Object.keys(actual).length === expectedFields.length &&
+      expectedFields.every(
+        ([key, expectedValue]) =>
+          Object.hasOwn(actual, key) &&
+          hasExactProtocolValue(actual[key], expectedValue, ancestors),
       )
     );
   } finally {
-    ancestors.delete(actualRecord);
+    ancestors.delete(actual);
   }
 }
 
 export function isPhase18RendererAdapterContract(
   value: unknown,
 ): value is RendererAdapterContract {
-  const parsed = protocolValueSchema.safeParse(value);
-
-  if (!parsed.success) {
-    return false;
-  }
-
-  return hasExactProtocolValue(parsed.data, PHASE_18_RENDERER_ADAPTER_CONTRACT);
+  return (
+    isQualificationRecord(value) &&
+    hasExactProtocolValue(value, PHASE_18_RENDERER_ADAPTER_CONTRACT)
+  );
 }

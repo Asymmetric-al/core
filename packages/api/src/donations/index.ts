@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
-import type { Json, JsonObject } from "@asym/database/types";
+import type { JsonObject } from "@asym/database/types";
 
 import { giftWorker } from "./select";
 import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
@@ -32,58 +33,28 @@ const DONOR_MISSIONARY_FIELDS = [
   "current_funding",
 ] as const;
 
-type DonationRpcRow = JsonObject & {
-  id: string;
-  tenant_id: string;
-  donor_id?: string | null;
-  missionary_id?: string | null;
-  fund_id?: string | null;
-  status?: string | null;
-  intake_format?: string | null;
-  created_at?: string | null;
-  updated_at?: string | null;
-  donor?: Json | null;
-  missionary?: JsonObject | null;
-};
+const relatedRecord = z.record(z.string(), z.json()).nullish();
 
-function isJsonObject(value: Json | undefined): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isString(value: Json | undefined): value is string {
-  return typeof value === "string";
-}
-
-function optionalString(value: Json | undefined): string | null {
-  return isString(value) ? value : null;
-}
-
-function parseDonationRpcRow(value: Json): DonationRpcRow | null {
-  if (!isJsonObject(value)) {
-    return null;
-  }
-
-  if (!isString(value.id) || !isString(value.tenant_id)) {
-    return null;
-  }
-
-  const missionary = isJsonObject(value.missionary) ? value.missionary : null;
-
-  return {
-    ...value,
-    id: value.id,
-    tenant_id: value.tenant_id,
-    donor_id: optionalString(value.donor_id),
-    missionary_id: optionalString(value.missionary_id),
-    fund_id: optionalString(value.fund_id),
-    status: optionalString(value.status),
-    intake_format: optionalString(value.intake_format),
-    created_at: optionalString(value.created_at),
-    updated_at: optionalString(value.updated_at),
-    donor: value.donor ?? null,
-    missionary,
-  };
-}
+const donationPageSchema = z.array(
+  z
+    .object({
+      id: z.string().min(1),
+      tenant_id: z.string().min(1),
+      amount: z.int(),
+      refund_amount: z.int().nullable(),
+      currency: z.string(),
+      status: z.string().nullable(),
+      donor_id: z.string().nullish(),
+      missionary_id: z.string().nullish(),
+      fund_id: z.string().nullish(),
+      intake_format: z.string().nullish(),
+      created_at: z.string().nullish(),
+      updated_at: z.string().nullish(),
+      donor: relatedRecord,
+      missionary: relatedRecord,
+    })
+    .catchall(z.json()),
+);
 
 function parseLimit(value: string | null, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
@@ -155,15 +126,21 @@ export const GET = withOperation(
       );
     }
 
-    const rawRows: DonationRpcRow[] = Array.isArray(donationsRes.data)
-      ? donationsRes.data.flatMap((item) => {
-          const parsed = parseDonationRpcRow(item);
+    const page = donationPageSchema.safeParse(donationsRes.data);
 
-          return parsed ? [parsed] : [];
-        })
-      : [];
+    if (
+      !page.success ||
+      page.data.some((row) => row.tenant_id !== auth.tenantId)
+    ) {
+      logApiError("donations.list", new Error("Invalid donation page"));
 
-    const donations = rawRows.map((donation) => {
+      return NextResponse.json(
+        { error: "Failed to load donations" },
+        { status: 500 },
+      );
+    }
+
+    const donations = page.data.map((donation) => {
       let projectedDonation: JsonObject = donation;
 
       if (auth.assignment && donationPolicies) {
@@ -177,25 +154,18 @@ export const GET = withOperation(
           row: donation,
         });
 
-        const nextDonation: JsonObject = {};
-
-        Object.assign(
-          nextDonation,
-          {
-            id: donation.id,
-            tenant_id: donation.tenant_id,
-            donor_id: donation.donor_id ?? null,
-            missionary_id: donation.missionary_id ?? null,
-            fund_id: donation.fund_id ?? null,
-            intake_format: donation.intake_format ?? null,
-            created_at: donation.created_at ?? null,
-            updated_at: donation.updated_at ?? null,
-            donor: donation.donor ?? null,
-          },
-          allowed,
-        );
-
-        projectedDonation = nextDonation;
+        projectedDonation = {
+          id: donation.id,
+          tenant_id: donation.tenant_id,
+          donor_id: donation.donor_id ?? null,
+          missionary_id: donation.missionary_id ?? null,
+          fund_id: donation.fund_id ?? null,
+          intake_format: donation.intake_format ?? null,
+          created_at: donation.created_at ?? null,
+          updated_at: donation.updated_at ?? null,
+          donor: donation.donor ?? null,
+          ...allowed,
+        };
       }
 
       let missionary: JsonObject | null = null;

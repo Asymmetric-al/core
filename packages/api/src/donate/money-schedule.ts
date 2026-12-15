@@ -58,7 +58,7 @@ export type ProviderPayment = {
 export type ProviderRefund = {
   id: string;
   object: "refund";
-  status: string;
+  status: string | null;
   amount: number | null;
   currency: string;
   payment_intent: string | null;

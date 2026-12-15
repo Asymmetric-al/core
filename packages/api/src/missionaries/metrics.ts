@@ -1,6 +1,7 @@
 import { hasContextRoleClass } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { z } from "zod";
 
 import {
   commonMoneyCurrency,
@@ -73,14 +74,14 @@ const PERMISSION_ERROR_CODES = new Set([
   "PGRST303",
 ]);
 
-type PermissionErrorLike = {
-  code?: string;
-  message?: string;
-  status?: number;
-  response?: {
-    status?: number;
-  };
-};
+const permissionErrorSchema = z.object({
+  code: z.string().optional(),
+  message: z.string().optional(),
+  status: z.number().optional(),
+  response: z.object({ status: z.number().optional() }).optional(),
+});
+
+type PermissionErrorLike = z.infer<typeof permissionErrorSchema>;
 
 const DEFAULT_HISTORY_MONTHS = 13;
 const MAX_HISTORY_MONTHS = 25;
@@ -152,18 +153,18 @@ function isExplicitlyFalse(value: boolean | null | undefined): boolean {
 }
 
 function isPermissionErrorLike(value: unknown): value is PermissionErrorLike {
-  return typeof value === "object" && value !== null;
+  return permissionErrorSchema.safeParse(value).success;
 }
 
 function hasFromMethod(
-  reader: Pick<RequestSessionClient, "from" | "rpc">,
-): reader is Pick<RequestSessionClient, "from" | "rpc"> {
+  reader: Partial<Pick<RequestSessionClient, "from">>,
+): reader is Pick<RequestSessionClient, "from"> {
   return typeof reader.from === "function";
 }
 
 function hasRpcMethod(
-  reader: Pick<RequestSessionClient, "from" | "rpc">,
-): reader is Pick<RequestSessionClient, "from" | "rpc"> {
+  reader: Partial<Pick<RequestSessionClient, "rpc">>,
+): reader is Pick<RequestSessionClient, "rpc"> {
   return typeof reader.rpc === "function";
 }
 
@@ -210,7 +211,7 @@ function isPermissionError(error: PermissionErrorLike | null) {
     return true;
   }
 
-  const message = error.message?.toLowerCase() ?? "";
+  const message = isString(error.message) ? error.message.toLowerCase() : "";
 
   return (
     message.includes("permission") ||

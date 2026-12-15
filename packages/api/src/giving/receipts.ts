@@ -707,7 +707,7 @@ export async function reviewReceiptResend(input: {
       throw new Error("Could not check receipt reconciliation.");
     }
 
-    reconciled = result.data;
+    reconciled = Object.is(result.data, true);
   }
 
   if (!reconciled && !receiptDeliveryIsResolved(parent.status)) {

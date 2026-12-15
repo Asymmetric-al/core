@@ -9,6 +9,7 @@ import {
   RENDERER_QUALIFICATION_SERIALIZER_VERSION,
   compareQualificationKeys,
   digestQualificationValue,
+  isQualificationRecord,
 } from "./canonical";
 import {
   HELD_BACK_CASE_DEFINITIONS,
@@ -194,10 +195,10 @@ const MIXED_BATCH_SUITE_FIELDS = [
 
 const FAIRNESS_SUITE_FIELDS = [
   "heavy_tenant_items",
-  "heavy_item_profile",
+  "heavy_item_shape",
   "light_tenants",
   "light_items_each",
-  "light_item_profile",
+  "light_item_shape",
   "claim_bound_multiplier",
   "permitted_safety_throttle",
 ] as const;
@@ -307,17 +308,15 @@ function hasExactOwnFields(
   value: CharterFieldSubject,
   expectedFields: readonly string[],
 ): boolean {
-  const parsed = plainObjectSchema.safeParse(value);
-
-  if (!parsed.success) {
+  if (!isQualificationRecord(value)) {
     return false;
   }
 
-  const fields = Object.keys(parsed.data);
+  const fields = Object.keys(value);
 
   return (
     fields.length === expectedFields.length &&
-    expectedFields.every((field) => Object.hasOwn(parsed.data, field))
+    expectedFields.every((field) => Object.hasOwn(value, field))
   );
 }
 
@@ -687,17 +686,23 @@ function validateAdapterContract(
   input: RendererQualificationCharterInput,
   issues: CharterValidationIssue[],
 ): void {
+  const matchesProtocol = isPhase18RendererAdapterContract(
+    input.adapter_contract,
+  );
+
   let actualDigest = "";
 
   try {
-    actualDigest = digestRendererAdapterContract(input.adapter_contract);
+    if (matchesProtocol) {
+      actualDigest = digestRendererAdapterContract(input.adapter_contract);
+    }
   } catch {
     // The exact-value check below reports malformed or cyclic input as one
     // typed charter issue instead of leaking a serializer exception.
   }
 
   if (
-    !isPhase18RendererAdapterContract(input.adapter_contract) ||
+    !matchesProtocol ||
     input.adapter_contract_digest !== actualDigest ||
     input.adapter_contract_digest !== PHASE_18_RENDERER_ADAPTER_CONTRACT_DIGEST
   ) {
@@ -858,7 +863,7 @@ function validateSyntheticCorpusProof(
     );
   }
 
-  const proofDigest = digestSyntheticCorpusProof(proof);
+  const proofDigest = digestSyntheticCorpusProof(input.synthetic_corpus_proof);
 
   if (proof.proof_digest !== proofDigest) {
     issues.push(
@@ -1552,14 +1557,14 @@ function validateSuites(
     !hasExactOwnFields(fairness, FAIRNESS_SUITE_FIELDS) ||
     fairness.heavy_tenant_items !==
       PHASE_18_OPERATIONAL_SUITES.fairness.heavy_tenant_items ||
-    fairness.heavy_item_profile !==
-      PHASE_18_OPERATIONAL_SUITES.fairness.heavy_item_profile ||
+    fairness.heavy_item_shape !==
+      PHASE_18_OPERATIONAL_SUITES.fairness.heavy_item_shape ||
     fairness.light_tenants !==
       PHASE_18_OPERATIONAL_SUITES.fairness.light_tenants ||
     fairness.light_items_each !==
       PHASE_18_OPERATIONAL_SUITES.fairness.light_items_each ||
-    fairness.light_item_profile !==
-      PHASE_18_OPERATIONAL_SUITES.fairness.light_item_profile ||
+    fairness.light_item_shape !==
+      PHASE_18_OPERATIONAL_SUITES.fairness.light_item_shape ||
     fairness.claim_bound_multiplier !==
       PHASE_18_OPERATIONAL_SUITES.fairness.claim_bound_multiplier ||
     fairness.permitted_safety_throttle !==
@@ -1852,9 +1857,8 @@ function validateApprovals(
 
   for (const [index, rawApproval] of rawApprovals.entries()) {
     const path = `approvals.${index}`;
-    const parsedApproval = plainObjectSchema.safeParse(rawApproval);
 
-    if (!parsedApproval.success) {
+    if (!isQualificationRecord(rawApproval)) {
       issues.push(
         issue(
           path,
@@ -1865,7 +1869,7 @@ function validateApprovals(
       continue;
     }
 
-    const approval = parsedApproval.data;
+    const approval = rawApproval;
     let approvalIsValid = true;
 
     if (!hasExactOwnFields(approval, CHARTER_APPROVAL_FIELDS)) {
@@ -2100,9 +2104,8 @@ function validateBudgetsValidatorsRoles(
 
   for (const [index, rawBudget] of rawBudgets.entries()) {
     const path = `budgets.${index}`;
-    const parsedBudget = plainObjectSchema.safeParse(rawBudget);
 
-    if (!parsedBudget.success) {
+    if (!isQualificationRecord(rawBudget)) {
       issues.push(
         issue(
           path,
@@ -2113,7 +2116,7 @@ function validateBudgetsValidatorsRoles(
       continue;
     }
 
-    const budget = parsedBudget.data;
+    const budget = rawBudget;
 
     if (!hasExactOwnFields(budget, ABSOLUTE_BUDGET_FIELDS)) {
       issues.push(
