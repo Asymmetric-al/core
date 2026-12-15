@@ -31,6 +31,7 @@ import type { Ref } from "react";
 import { Progress } from "@asym/ui/components/shadcn/progress";
 import { cn } from "@asym/ui/lib/utils";
 
+import { hasErrorText, hasUrlText } from "../../lib/api-body";
 import { isText } from "../../lib/guards";
 import { EditorAccessibility } from "./editor-accessibility";
 import { createMergeTagNode, MergeTagExtension } from "./merge-tag-extension";
@@ -329,13 +330,12 @@ export function ReactEmailEditor({
         body: formData,
       });
 
-      const { ok, body: payload } = await readJsonBody<{
-        url?: string;
-        error?: string;
-      }>(response);
+      const { ok, body: payload } = await readJsonBody(response);
 
-      if (!ok || !payload?.url) {
-        throw new Error(payload?.error ?? "Image upload failed");
+      if (!ok || !hasUrlText(payload) || payload.url === "") {
+        throw new Error(
+          hasErrorText(payload) ? payload.error : "Image upload failed",
+        );
       }
 
       return { url: payload.url };

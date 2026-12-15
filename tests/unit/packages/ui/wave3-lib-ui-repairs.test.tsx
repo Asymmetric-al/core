@@ -29,6 +29,7 @@ import {
 } from "../../../../packages/ui/components/shadcn/input-group";
 import {
   RetainedDraftProvider,
+  createDraftResource,
   useRetainedDraft,
 } from "../../../../packages/ui/hooks/retained-draft";
 import { flattenReactNodes } from "../../../../packages/ui/lib/react-node";
@@ -616,6 +617,8 @@ describe("Wave 3 packages/ui behavior preservation", () => {
 
   describe("useRetainedDraft update and save lifecycle", () => {
     it("updates, saves with rebase, and blocks writes when writable is false", () => {
+      const waveNote = createDraftResource<{ body: string }>("wave3-note");
+
       const draft =
         createRef<ReturnType<typeof useRetainedDraft<{ body: string }>>>();
 
@@ -626,7 +629,7 @@ describe("Wave 3 packages/ui behavior preservation", () => {
       }
 
       function Consumer() {
-        const state = useRetainedDraft<{ body: string }>("wave3-note");
+        const state = useRetainedDraft(waveNote);
         useLayoutEffect(() => {
           draft.current = state;
         }, [state]);

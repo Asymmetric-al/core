@@ -247,11 +247,10 @@ describe("legacy Unlayer adapter", () => {
     const options = state.options.mock.lastCall?.[0];
     expect(options?.displayMode).toBe("email");
     const configured = getEmailStudioConfig().features.stockImages;
-    expect(options?.features.stockImages).toStrictEqual(
-      configured
-        ? { enabled: true, safeSearch: true, defaultSearchTerm: "" }
-        : false,
-    );
+    expect(options?.features.stockImages).toStrictEqual({
+      enabled: configured,
+      safeSearch: true,
+    });
   });
 
   it.each(["exportHtml", "exportPdf", "exportDesign", "saveDesign"] as const)(
@@ -305,6 +304,44 @@ describe("legacy Unlayer adapter", () => {
     expect(onLoad).toHaveBeenCalledOnce();
     expect(state.loadDesign).toHaveBeenCalledWith(state.design);
     expect(state.editorId).toBe("legacy-stored-editor");
+  });
+
+  it("loads the queued design before the initial one and passes later designs through intact", () => {
+    vi.useFakeTimers();
+
+    try {
+      state.deferReady = true;
+      const ref = createRef<LegacyUnlayerEditorHandle>();
+
+      const queued = {
+        revision: 0,
+        body: {
+          rows: [{ columns: [{ contents: [{ type: "custom", data: null }] }] }],
+          print: { margins: [0, 12] },
+        },
+      };
+
+      const later = {
+        body: { rows: [], values: { hidden: false, color: null } },
+        metadata: { region: "south" },
+      };
+
+      render(
+        <LegacyUnlayerEmailEditor ref={ref} initialDesign={state.design} />,
+      );
+      ref.current?.loadDesign(queued);
+      expect(state.loadDesign).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      state.deferReady = false;
+      fireEvent.click(screen.getByRole("button", { name: "Retry editor" }));
+      expect(state.loadDesign.mock.calls).toStrictEqual([[queued]]);
+      ref.current?.loadDesign(later);
+      expect(state.loadDesign.mock.calls).toStrictEqual([[queued], [later]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("exports and saves the same legacy design through the neutral handle", async () => {

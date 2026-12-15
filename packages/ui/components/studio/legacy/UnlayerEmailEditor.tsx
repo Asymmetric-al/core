@@ -34,6 +34,7 @@ import { cn } from "@asym/ui/lib/utils";
 
 import type {
   UnlayerDesignJSON,
+  UnlayerOptions,
   UnlayerExportHTML,
   UnlayerMergeTags,
   UnlayerAppearance,
@@ -631,7 +632,7 @@ export function LegacyUnlayerEmailEditor({
     };
   }, [readyEditor, onDesignUpdate]);
 
-  const editorOptions: UnlayerEmbedOptions = useMemo(
+  const editorOptions: UnlayerOptions = useMemo(
     () => ({
       projectId: resolvedProjectId,
       displayMode: mode,
@@ -651,13 +652,10 @@ export function LegacyUnlayerEmailEditor({
         preview: studioConfig.features.preview,
         imageEditor: studioConfig.features.imageEditor,
         undoRedo: studioConfig.features.undoRedo,
-        stockImages: studioConfig.features.stockImages
-          ? {
-              enabled: true,
-              safeSearch: true,
-              defaultSearchTerm: "",
-            }
-          : false,
+        stockImages: {
+          enabled: studioConfig.features.stockImages,
+          safeSearch: true,
+        },
         userUploads: studioConfig.features.userUploads,
       },
       tools: {
@@ -807,7 +805,7 @@ export function LegacyUnlayerEmailEditor({
           editorId={stableEditorId}
           onLoad={handleEditorLoad}
           onReady={handleEditorReady}
-          options={editorOptions}
+          options={editorOptions as UnlayerEmbedOptions}
           style={{
             width: "100%",
             opacity: loadingState === "ready" ? 1 : 0,

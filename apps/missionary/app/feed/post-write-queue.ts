@@ -1,7 +1,8 @@
-import { fetchJsonResult } from "@asym/lib/http/fetch-result";
+import { fetchDecodedJsonResult } from "@asym/lib/http/fetch-result";
+import { z } from "zod";
 
-import { answeredWithRow } from "./feed-model";
-import type { Post, SavedWords } from "./feed-model";
+import { answeredWithRow, postRow } from "./feed-model";
+import type { SavedWords } from "./feed-model";
 
 import type { FetchFailure } from "@asym/lib/http/fetch-result";
 
@@ -14,7 +15,12 @@ type PendingWrite = {
   revision: string | null | undefined;
 };
 
-export type SavedAnswer = { post: Post; revision?: unknown };
+export const savedAnswer = z.looseObject({
+  post: postRow,
+  revision: z.unknown().optional(),
+});
+
+export type SavedAnswer = z.infer<typeof savedAnswer>;
 
 export class HeldSaveError extends Error {
   constructor() {
@@ -80,14 +86,18 @@ export function writeExistingPost(
       return heldSave();
     }
 
-    const result = await fetchJsonResult<SavedAnswer>(`/api/posts/${postId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...updates,
-        expected_updated_at: pending.revision,
-      }),
-    });
+    const result = await fetchDecodedJsonResult(
+      `/api/posts/${postId}`,
+      (body) => savedAnswer.parse(body),
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...updates,
+          expected_updated_at: pending.revision,
+        }),
+      },
+    );
 
     if (result.ok) {
       pending.revision = boundRevision(result.data) ?? undefined;

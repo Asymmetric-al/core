@@ -117,7 +117,7 @@ export interface Task {
   donor?: {
     id: string;
     name: string;
-    email?: string;
+    email?: string | null;
     avatar_url?: string | null;
   } | null;
   title: string;
