@@ -69,7 +69,7 @@ function readHead(value, ledger) {
 
 /**
  * Validates the health function's result.
- * @returns {{ environment: string | null, heads: { supabase: string | null, payload: string | null } }}
+ * @returns {{ environment: string | null, heads: { supabase: string | null, payload: string | null } }} Normalized environment marker and migration heads.
  */
 export function parseReleaseHealth(value) {
   let parsed = value;

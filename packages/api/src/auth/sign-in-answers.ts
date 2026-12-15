@@ -1,5 +1,6 @@
 import { SESSION_CACHE_CONTROL } from "@asym/database/session-cookie";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 export {
   signInClientAddress,
@@ -13,7 +14,13 @@ export function signInAccountKey(address: string): string {
   return address.trim().toLowerCase();
 }
 
-export function noStoreJson(body: unknown, status = 200): NextResponse {
+const passwordTextSchema = z.string().min(1).max(SIGN_IN_PASSWORD_MAX_LENGTH);
+const emailTextSchema = z.string();
+
+export function noStoreJson<TBody>(
+  body: TBody,
+  status = 200,
+): NextResponse<TBody> {
   return NextResponse.json(body, {
     status,
     headers: { "Cache-Control": SESSION_CACHE_CONTROL },
@@ -33,20 +40,20 @@ export function providerUnavailable(error: {
   );
 }
 
-export function readPassword(value: unknown): string | null {
-  return typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= SIGN_IN_PASSWORD_MAX_LENGTH
-    ? value
-    : null;
+export function readPassword(value: string | null | undefined): string | null {
+  const parsed = passwordTextSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : null;
 }
 
-export function readEmail(value: unknown): string | null {
-  if (typeof value !== "string") {
+export function readEmail(value: string | null | undefined): string | null {
+  const parsed = emailTextSchema.safeParse(value);
+
+  if (!parsed.success) {
     return null;
   }
 
-  const email = value.trim();
+  const email = parsed.data.trim();
 
   return email && email.length <= SIGN_IN_EMAIL_MAX_LENGTH ? email : null;
 }

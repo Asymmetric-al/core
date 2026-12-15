@@ -9,23 +9,29 @@ import type {
   EvaluateEmailConsentInput,
 } from "./consent";
 import {
-  defaultMailDependencies,
+  buildMailDependencies,
   deliverMail,
   mailClient,
   unaddressableMail,
-} from "./gateway";
+} from "./gateway-core";
 import type {
   MailContent,
   MailOutcome,
   MailSender,
   MailSubmission,
-} from "./gateway";
+} from "./gateway-core";
 import type { ResendTestSendAnswer } from "./resend-answers";
 import { reportOperationFailure } from "../shared/http-errors";
 import { isRecord } from "../shared/json-coerce";
 import { listTenantMembers } from "../shared/tenant-members";
 
+import type { DeliverabilityWarning } from "@asym/email/types";
+
 export function statusFromErrorCode(errorCode?: string | null): number {
+  if (!errorCode) {
+    return 500;
+  }
+
   switch (errorCode) {
     case RESEND_ERROR_CODES.UNAUTHORIZED: {
       return 401;
@@ -81,6 +87,10 @@ export function testSendConsentMessage(
         decision.suppressionType ?? "suppressed"
       }) and cannot be emailed.`;
     }
+
+    default: {
+      return "This recipient cannot be emailed.";
+    }
   }
 }
 
@@ -114,18 +124,32 @@ function mayStillArrive() {
   );
 }
 
-function answerOf(outcome: MailOutcome, warnings?: unknown) {
+function notSentAnswer(outcome: MailOutcome) {
+  return answer(
+    {
+      success: false,
+      error: "The test email was not sent.",
+      code: outcome.errorCode ?? undefined,
+      auditLogged: true,
+    },
+    500,
+  );
+}
+
+function answerOf(outcome: MailOutcome, warnings?: DeliverabilityWarning[]) {
   switch (outcome.status) {
     case "sent": {
-      return NextResponse.json(
-        {
-          success: true,
-          messageId: outcome.messageId ?? undefined,
-          auditLogged: true,
-          ...(warnings === undefined ? {} : { warnings }),
-        } satisfies ResendTestSendAnswer,
-        { status: 200 },
-      );
+      const payload: ResendTestSendAnswer = {
+        success: true,
+        messageId: outcome.messageId ?? undefined,
+        auditLogged: true,
+      };
+
+      if (warnings !== undefined) {
+        payload.warnings = warnings;
+      }
+
+      return NextResponse.json(payload, { status: 200 });
     }
 
     case "suppressed": {
@@ -143,7 +167,7 @@ function answerOf(outcome: MailOutcome, warnings?: unknown) {
         );
       }
 
-      break;
+      return notSentAnswer(outcome);
     }
 
     case "failed": {
@@ -163,17 +187,17 @@ function answerOf(outcome: MailOutcome, warnings?: unknown) {
     case "unknown": {
       return mayStillArrive();
     }
-  }
 
-  return answer(
-    {
-      success: false,
-      error: "The test email was not sent.",
-      code: outcome.errorCode ?? undefined,
-      auditLogged: true,
-    },
-    500,
-  );
+    case "bounced":
+    case "complained":
+    case "not_sent": {
+      return notSentAnswer(outcome);
+    }
+
+    default: {
+      return notSentAnswer(outcome);
+    }
+  }
 }
 
 export async function deliverTestSend(input: {
@@ -188,7 +212,7 @@ export async function deliverTestSend(input: {
   templateId?: string | null;
   templateVersionId?: string | null;
   content: MailContent;
-  warnings?: unknown;
+  warnings?: DeliverabilityWarning[];
 }) {
   const client = input.supabaseAdmin;
 
@@ -201,7 +225,7 @@ export async function deliverTestSend(input: {
   }
 
   const request = crypto.randomUUID();
-  const dependencies = defaultMailDependencies(client);
+  const dependencies = buildMailDependencies(client, async () => input.sender);
   let called = false;
   let outcome: MailOutcome;
 
@@ -225,7 +249,7 @@ export async function deliverTestSend(input: {
         .eq("tenant_id", input.tenantId)
         .single();
 
-      if (error || typeof data?.id !== "string") {
+      if (error || !data?.id) {
         return recordsUnavailable();
       }
 
@@ -273,7 +297,6 @@ export async function deliverTestSend(input: {
       },
       {
         ...dependencies,
-        readSender: async () => input.sender,
         sendEmail: (...args) => {
           called = true;
 

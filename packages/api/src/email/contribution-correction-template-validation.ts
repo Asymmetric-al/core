@@ -10,28 +10,44 @@ import {
   parseMergeTags,
   validateMergeTags,
 } from "@asym/email/merge-tag-render";
+import { z } from "zod";
+
+import type { JsonObject } from "@asym/database/types";
+
+const contributionCorrectionBindingSchema = z.object({
+  family: z.string().min(1),
+  variant: z.string().min(1),
+});
+
+export function isContributionCorrectionTemplateFamily(
+  value: string,
+): value is ContributionCorrectionTemplateFamily {
+  return value in CONTRIBUTION_CORRECTION_TEMPLATE_FAMILIES;
+}
+
+export function isContributionCorrectionTemplateVariantForFamily(input: {
+  family: ContributionCorrectionTemplateFamily;
+  variant: string;
+}): input is {
+  family: ContributionCorrectionTemplateFamily;
+  variant: ContributionCorrectionTemplateVariant;
+} {
+  const family = CONTRIBUTION_CORRECTION_TEMPLATE_FAMILIES[input.family];
+
+  return input.variant in family.variants;
+}
 
 export function getContributionCorrectionTemplateBinding(
-  metadata: Record<string, unknown> | null | undefined,
+  metadata: JsonObject | null | undefined,
 ): {
   family: string;
   variant: string;
 } | null {
-  const value = metadata?.contributionCorrection;
+  const parsed = contributionCorrectionBindingSchema.safeParse(
+    metadata?.contributionCorrection,
+  );
 
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-
-  const family =
-    "family" in value && typeof value.family === "string" ? value.family : null;
-
-  const variant =
-    "variant" in value && typeof value.variant === "string"
-      ? value.variant
-      : null;
-
-  return family && variant ? { family, variant } : null;
+  return parsed.success ? parsed.data : null;
 }
 
 export function validateContributionCorrectionTemplate(input: {
@@ -41,12 +57,12 @@ export function validateContributionCorrectionTemplate(input: {
   text: string;
   active: boolean;
 }) {
-  if (
-    !isContributionCorrectionTemplateVariantForFamily({
-      family: input.family,
-      variant: input.variant,
-    })
-  ) {
+  const variantRef = {
+    family: input.family,
+    variant: input.variant,
+  };
+
+  if (!isContributionCorrectionTemplateVariantForFamily(variantRef)) {
     return {
       valid: false,
       errors: ["Unknown contribution correction template variant."],
@@ -56,12 +72,7 @@ export function validateContributionCorrectionTemplate(input: {
     };
   }
 
-  const variant = input.variant as ContributionCorrectionTemplateVariant;
-
-  const requiredTags = getContributionCorrectionRequiredTags({
-    family: input.family,
-    variant,
-  });
+  const requiredTags = getContributionCorrectionRequiredTags(variantRef);
 
   const usedTags = parseMergeTags(`${input.html}\n${input.text}`);
 
@@ -87,22 +98,4 @@ export function validateContributionCorrectionTemplate(input: {
     requiredTags,
     usedTags,
   };
-}
-
-export function isContributionCorrectionTemplateFamily(
-  value: string,
-): value is ContributionCorrectionTemplateFamily {
-  return value in CONTRIBUTION_CORRECTION_TEMPLATE_FAMILIES;
-}
-
-export function isContributionCorrectionTemplateVariantForFamily(input: {
-  family: ContributionCorrectionTemplateFamily;
-  variant: string;
-}): input is {
-  family: ContributionCorrectionTemplateFamily;
-  variant: ContributionCorrectionTemplateVariant;
-} {
-  const family = CONTRIBUTION_CORRECTION_TEMPLATE_FAMILIES[input.family];
-
-  return input.variant in family.variants;
 }

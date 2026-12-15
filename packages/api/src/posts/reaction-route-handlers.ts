@@ -43,7 +43,11 @@ function createReactionMutationHandler(
 ): ReactionRouteHandler {
   const handler = withOperation<ReactionParams>(
     async ({ sessionClient, auth }, routeContext) => {
-      const { postId } = postIdParamSchema.parse(await routeContext!.params);
+      if (!routeContext) {
+        throw new ApiHttpError(400, "Missing post route parameters");
+      }
+
+      const { postId } = postIdParamSchema.parse(await routeContext.params);
 
       const { data, error } = await commandClient(sessionClient).rpc(
         "react_to_ministry_update",
@@ -87,10 +91,14 @@ function createReactionMutationHandler(
   return (request, context) => handler(request, context);
 }
 
-export function createReactionRouteHandlers(config: ReactionRouteConfig): {
+export interface ReactionRouteHandlers {
   POST: ReactionRouteHandler;
   DELETE: ReactionRouteHandler;
-} {
+}
+
+export function createReactionRouteHandlers(
+  config: ReactionRouteConfig,
+): ReactionRouteHandlers {
   return {
     POST: createReactionMutationHandler(config.apply),
     DELETE: createReactionMutationHandler(config.remove),

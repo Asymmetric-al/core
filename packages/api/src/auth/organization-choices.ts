@@ -136,30 +136,42 @@ export type WebStudioOrganizationChoices =
  * address, so an option names the membership row; the server action that
  * sets the cookie checks it against the person's live rows again.
  */
-async function readNameTenant(): Promise<string | null | "refused"> {
+type NameTenantRead =
+  | { kind: "refused" }
+  | { kind: "ok"; tenantId: string | null };
+
+async function readNameTenant(): Promise<NameTenantRead> {
   const name = await readServerNameTenantState();
 
-  return isNameTenantRefused(name) ? "refused" : nameTenantIdOf(name);
+  return isNameTenantRefused(name)
+    ? { kind: "refused" }
+    : { kind: "ok", tenantId: nameTenantIdOf(name) };
 }
 
 export async function loadWebStudioOrganizationChoices(): Promise<WebStudioOrganizationChoices> {
-  const nameTenantId = await readNameTenant();
+  const nameTenant = await readNameTenant();
 
-  if (nameTenantId === "refused") {
+  if (nameTenant.kind === "refused") {
     return { kind: "ok", organizations: [] };
   }
 
+  const nameTenantId = nameTenant.tenantId;
   const signedIn = await getSignedInAssignments();
 
   if (signedIn.kind !== "signed_in") {
     return { kind: signedIn.kind };
   }
 
-  const choices = listAddressChoices({
+  const choiceInput: Parameters<typeof listAddressChoices>[0] = {
     assignments: signedIn.assignments,
     roleClass: "staff",
-    ...(nameTenantId ? { tenantId: nameTenantId } : {}),
-  });
+  };
+
+  if (nameTenantId) {
+    choiceInput.tenantId = nameTenantId;
+  }
+
+  const choices = listAddressChoices(choiceInput);
 
   const tenantIds = [...new Set(choices.map((choice) => choice.tenantId))];
 
@@ -186,12 +198,13 @@ export async function loadOrganizationChoices(input: {
   tenantId?: string | null;
   next?: string | null;
 }): Promise<OrganizationChoices> {
-  const nameTenantId = await readNameTenant();
+  const nameTenant = await readNameTenant();
 
-  if (nameTenantId === "refused") {
+  if (nameTenant.kind === "refused") {
     return { kind: "ok", organizations: [] };
   }
 
+  const nameTenantId = nameTenant.tenantId;
   const signedIn = await getSignedInAssignments();
 
   if (signedIn.kind === "unavailable") {
@@ -207,17 +220,26 @@ export async function loadOrganizationChoices(input: {
 
   const tenantId = nameTenantId ?? input.tenantId;
 
-  const choices = nameTenantId
-    ? listNameAddressChoices({
-        assignments: signedIn.assignments,
-        roleClass: input.roleClass,
-        nameTenantId,
-      })
-    : listAddressChoices({
-        assignments: signedIn.assignments,
-        roleClass: input.roleClass,
-        ...(tenantId ? { tenantId } : {}),
-      });
+  let choices;
+
+  if (nameTenantId) {
+    choices = listNameAddressChoices({
+      assignments: signedIn.assignments,
+      roleClass: input.roleClass,
+      nameTenantId,
+    });
+  } else {
+    const choiceInput: Parameters<typeof listAddressChoices>[0] = {
+      assignments: signedIn.assignments,
+      roleClass: input.roleClass,
+    };
+
+    if (tenantId) {
+      choiceInput.tenantId = tenantId;
+    }
+
+    choices = listAddressChoices(choiceInput);
+  }
 
   const tenantIds = [...new Set(choices.map((choice) => choice.tenantId))];
   const names = signedIn.organizationNames;
@@ -225,11 +247,11 @@ export async function loadOrganizationChoices(input: {
 
   return {
     kind: "ok",
-    organizations: tenantIds.map((tenantId) => ({
-      tenantId,
-      name: names.get(tenantId) ?? fallbackName(tenantId),
+    organizations: tenantIds.map((orgTenantId) => ({
+      tenantId: orgTenantId,
+      name: names.get(orgTenantId) ?? fallbackName(orgTenantId),
       options: choices
-        .filter((choice) => choice.tenantId === tenantId)
+        .filter((choice) => choice.tenantId === orgTenantId)
         .map((choice) => ({
           subRole: choice.subRole,
           href: withTenantAddress(choice.prefix, path),

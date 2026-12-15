@@ -23,20 +23,20 @@ interface Control {
 
 interface WebsitePorts {
   resolveTxt: DomainDnsPort["resolveTxt"];
-  probe(input: {
+  probe: (input: {
     host: string;
     url: string;
     method: "GET" | "POST";
     address?: string;
-  }): Promise<RefusalProbeAnswer>;
+  }) => Promise<RefusalProbeAnswer>;
 }
 
 interface CutoverPorts extends WebsitePorts {
   resolveAddress: DomainDnsPort["resolveAddress"];
-  certificate(
+  certificate: (
     host: string,
     address: string,
-  ): Promise<{ subject: string; expiresAt: string }>;
+  ) => Promise<{ subject: string; expiresAt: string }>;
 }
 
 async function inspectCertificate(host: string, address: string) {
@@ -49,10 +49,9 @@ async function inspectCertificate(host: string, address: string) {
         rejectUnauthorized: true,
       });
 
-      const timer = setTimeout(
-        () => socket.destroy(new Error("Certificate check timed out")),
-        PROBE_TIMEOUT_MS,
-      );
+      const timer = setTimeout(() => {
+        socket.destroy(new Error("Certificate check timed out"));
+      }, PROBE_TIMEOUT_MS);
 
       socket.once("secureConnect", () => {
         const cert = socket.getPeerCertificate();

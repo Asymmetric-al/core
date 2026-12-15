@@ -64,7 +64,7 @@ function parseStrictPng(rawBytes: Buffer): VerifiedImageContainer {
     }
 
     for (let i = 0; i < 4; i += 1) {
-      if (!isAsciiLetter(rawBytes[pos + 4 + i]!)) {
+      if (!isAsciiLetter(rawBytes.readUInt8(pos + 4 + i))) {
         throw new ApiHttpError(415, "Invalid PNG chunk type");
       }
     }
@@ -146,20 +146,20 @@ function parseStrictWebp(rawBytes: Buffer): VerifiedImageContainer {
         throw new ApiHttpError(415, "Corrupted WebP VP8X header");
       }
 
-      if (rawBytes[payloadStart]! & WEBP_ANIMATION_FLAG) {
+      if (rawBytes.readUInt8(payloadStart) & WEBP_ANIMATION_FLAG) {
         refuseAnimation();
       }
 
       width =
         1 +
-        (rawBytes[payloadStart + 4]! |
-          (rawBytes[payloadStart + 5]! << 8) |
-          (rawBytes[payloadStart + 6]! << 16));
+        (rawBytes.readUInt8(payloadStart + 4) |
+          (rawBytes.readUInt8(payloadStart + 5) << 8) |
+          (rawBytes.readUInt8(payloadStart + 6) << 16));
       height =
         1 +
-        (rawBytes[payloadStart + 7]! |
-          (rawBytes[payloadStart + 8]! << 8) |
-          (rawBytes[payloadStart + 9]! << 16));
+        (rawBytes.readUInt8(payloadStart + 7) |
+          (rawBytes.readUInt8(payloadStart + 8) << 8) |
+          (rawBytes.readUInt8(payloadStart + 9) << 16));
     } else if (fourcc === "VP8 " && width === 0) {
       if (
         chunkSize < 10 ||
@@ -223,7 +223,7 @@ function parseStrictJpeg(rawBytes: Buffer): VerifiedImageContainer {
       throw new ApiHttpError(415, "Truncated JPEG marker");
     }
 
-    const marker = rawBytes[pos]!;
+    const marker = rawBytes.readUInt8(pos);
     pos += 1;
 
     if (marker === 0x00 || marker === 0xd8) {
@@ -279,7 +279,7 @@ function parseStrictJpeg(rawBytes: Buffer): VerifiedImageContainer {
           throw new ApiHttpError(415, "Truncated JPEG entropy stream");
         }
 
-        const nextByte = rawBytes[nextPos]!;
+        const nextByte = rawBytes.readUInt8(nextPos);
 
         if (nextByte === 0x00 || (nextByte >= 0xd0 && nextByte <= 0xd7)) {
           pos = nextPos + 1;

@@ -2,8 +2,12 @@ import { z } from "zod";
 
 import { parseMoneyToMinorUnits } from "../money";
 
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
 const optionalIdentifier = z.preprocess((value) => {
-  if (typeof value !== "string") {
+  if (!isString(value)) {
     return value;
   }
 
@@ -14,7 +18,7 @@ const optionalIdentifier = z.preprocess((value) => {
 
 export const donatePostSchema = z.object({
   // Preserve decimal strings until the canonical parser validates exact units.
-  amount: z.union([z.number().finite(), z.string()]).refine((value) => {
+  amount: z.union([z.number(), z.string()]).refine((value) => {
     try {
       return parseMoneyToMinorUnits(value, "USD") > 0;
     } catch {
@@ -22,7 +26,7 @@ export const donatePostSchema = z.object({
     }
   }, "Amount must be positive, safe, and exact in currency minor units"),
   currency: z.preprocess((value) => {
-    if (typeof value !== "string") {
+    if (!isString(value)) {
       return value;
     }
 

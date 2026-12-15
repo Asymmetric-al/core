@@ -50,15 +50,50 @@ const ORIGIN_SCHEMES = new Set(["http:", "https:", "ws:", "wss:"]);
 
 type Violation = { directive: string; blocked: string };
 
+type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue | undefined };
+
+type JsonRecord = { [key: string]: JsonValue | undefined };
+
+function isJsonValue(value: unknown): value is JsonValue {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return true;
+  }
+
+  if (Array.isArray(value)) {
+    return value.every(isJsonValue);
+  }
+
+  if (typeof value === "object") {
+    return Object.values(value).every(isJsonValue);
+  }
+
+  return false;
+}
+
+function isJsonRecord(value: JsonValue | undefined): value is JsonRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: JsonValue | undefined): value is string {
+  return typeof value === "string";
+}
+
 function answer(status: number): Response {
   return new Response(null, {
     status,
     headers: { "cache-control": "no-store" },
   });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 async function readBounded(request: Request): Promise<string | null> {
@@ -105,21 +140,25 @@ async function readBounded(request: Request): Promise<string | null> {
   return new TextDecoder().decode(bytes);
 }
 
-function directiveName(effective: unknown, violated: unknown): string {
-  const named =
-    typeof effective === "string" && effective !== ""
-      ? effective
-      : typeof violated === "string"
-        ? (violated.trim().split(/\s+/, 1)[0] ?? "")
-        : "";
+function directiveName(
+  effective: JsonValue | undefined,
+  violated: JsonValue | undefined,
+): string {
+  let named = "";
+
+  if (isString(effective) && effective !== "") {
+    named = effective;
+  } else if (isString(violated)) {
+    named = violated.trim().split(/\s+/, 1)[0] ?? "";
+  }
 
   const lower = named.toLowerCase();
 
   return DIRECTIVES.has(lower) ? lower : "other";
 }
 
-function blockedSource(value: unknown): string {
-  if (typeof value !== "string" || value.trim() === "") {
+function blockedSource(value: JsonValue | undefined): string {
+  if (!isString(value) || value.trim() === "") {
     return "unknown";
   }
 
@@ -149,13 +188,17 @@ function blockedSource(value: unknown): string {
   return SCHEME.test(url.protocol) ? url.protocol : "other";
 }
 
-function readViolations(type: string, parsed: unknown): Violation[] | null {
+function readViolations(type: string, parsed: JsonValue): Violation[] | null {
   if (type === "application/csp-report") {
-    if (!isRecord(parsed) || !isRecord(parsed["csp-report"])) {
+    if (!isJsonRecord(parsed)) {
       return null;
     }
 
     const body = parsed["csp-report"];
+
+    if (!isJsonRecord(body)) {
+      return null;
+    }
 
     return [
       {
@@ -172,16 +215,24 @@ function readViolations(type: string, parsed: unknown): Violation[] | null {
     return null;
   }
 
-  return parsed.flatMap((entry: unknown) =>
-    isRecord(entry) && entry.type === "csp-violation" && isRecord(entry.body)
-      ? [
-          {
-            directive: directiveName(entry.body.effectiveDirective, null),
-            blocked: blockedSource(entry.body.blockedURL),
-          },
-        ]
-      : [],
-  );
+  return parsed.flatMap((entry) => {
+    if (!isJsonRecord(entry) || entry.type !== "csp-violation") {
+      return [];
+    }
+
+    const { body } = entry;
+
+    if (!isJsonRecord(body)) {
+      return [];
+    }
+
+    return [
+      {
+        directive: directiveName(body.effectiveDirective, null),
+        blocked: blockedSource(body.blockedURL),
+      },
+    ];
+  });
 }
 
 function reportLine(app: PolicyReportApp, violations: Violation[]): string {
@@ -219,10 +270,16 @@ export function createPolicyReportHandler(app: PolicyReportApp) {
       return answer(413);
     }
 
-    let parsed: unknown;
+    let parsed: JsonValue;
 
     try {
-      parsed = JSON.parse(text);
+      const raw: unknown = JSON.parse(text);
+
+      if (!isJsonValue(raw)) {
+        return answer(400);
+      }
+
+      parsed = raw;
     } catch {
       return answer(400);
     }

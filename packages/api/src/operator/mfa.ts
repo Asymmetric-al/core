@@ -17,6 +17,7 @@ import {
   rejectedUserRead,
 } from "@asym/auth/provider-answer";
 import { createClient } from "@asym/database/supabase/server";
+import { z } from "zod";
 
 import { visitorForwardingFetch } from "../auth/auth-links";
 import {
@@ -49,6 +50,15 @@ const TOTP_BUCKET = "operator-totp:";
 const PROVIDER_DEADLINE_MS = 30_000;
 const MOST_PENDING_FACTORS = 10;
 
+const factorIdBodySchema = z.object({
+  factorId: z.string().regex(FACTOR_ID),
+});
+
+const verifyFactorBodySchema = z.object({
+  factorId: z.string().regex(FACTOR_ID),
+  code: z.string().regex(CODE),
+});
+
 export interface OperatorSession {
   client: RequestSessionClient;
   user: { id: string; email?: string | null };
@@ -58,13 +68,13 @@ function withDeadline(
   send: typeof fetch | undefined,
   deadline: AbortSignal,
 ): typeof fetch {
-  return ((input: RequestInfo | URL, init?: RequestInit) =>
+  return (input: RequestInfo | URL, init?: RequestInit) =>
     (send ?? globalThis.fetch)(input, {
       ...init,
       signal: init?.signal
         ? AbortSignal.any([init.signal, deadline])
         : deadline,
-    })) as typeof fetch;
+    });
 }
 
 function providerDeadline(): AbortSignal {
@@ -114,14 +124,15 @@ export async function operatorSession(
     }
 
     const { data, error } = await supabase.rpc("caller_is_platform_operator");
+    const isOperator = z.boolean().safeParse(data);
 
-    if (error || typeof data !== "boolean") {
+    if (error || !isOperator.success) {
       console.error("[operator] the operator list read failed.");
 
       return noStoreJson({ error: "Unavailable" }, 503);
     }
 
-    if (!data) {
+    if (!isOperator.data) {
       return noStoreJson({ error: "Not found" }, 404);
     }
 
@@ -133,22 +144,25 @@ export async function operatorSession(
   }
 }
 
-async function readFactorBody(
+async function readFactorIdBody(
   request: Request,
-): Promise<{ factorId: string; code?: unknown } | null> {
+): Promise<{ factorId: string } | null> {
   try {
-    const body = (await request.json()) as {
-      factorId?: unknown;
-      code?: unknown;
-    } | null;
+    const parsed = factorIdBodySchema.safeParse(await request.json());
 
-    const factorId = body?.factorId;
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
 
-    if (typeof factorId !== "string" || !FACTOR_ID.test(factorId)) {
-      return null;
-    }
+async function readVerifyFactorBody(
+  request: Request,
+): Promise<{ factorId: string; code: string } | null> {
+  try {
+    const parsed = verifyFactorBodySchema.safeParse(await request.json());
 
-    return { factorId, code: body?.code };
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -176,13 +190,13 @@ async function readFactors(
   try {
     const listed = await client.auth.mfa.listFactors();
 
-    if (listed.error || !listed.data) {
+    if (listed.error) {
       return null;
     }
 
     const level = await client.auth.mfa.getAuthenticatorAssuranceLevel();
 
-    if (level.error || !level.data) {
+    if (level.error) {
       return null;
     }
 
@@ -406,9 +420,9 @@ export async function verifyPOST(request: Request) {
     return operator;
   }
 
-  const body = await readFactorBody(request);
+  const body = await readVerifyFactorBody(request);
 
-  if (!body || typeof body.code !== "string" || !CODE.test(body.code)) {
+  if (!body) {
     return noStoreJson(operatorMfaFailure(null), 400);
   }
 
@@ -511,7 +525,7 @@ export async function removePOST(request: Request) {
     return operator;
   }
 
-  const body = await readFactorBody(request);
+  const body = await readFactorIdBody(request);
 
   if (!body) {
     return noStoreJson(operatorMfaFailure(null), 400);
