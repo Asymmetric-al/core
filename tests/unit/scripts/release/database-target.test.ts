@@ -103,17 +103,21 @@ describe("release database target", () => {
   });
 
   it("never echoes the connection string in an error", () => {
+    let failure: unknown;
+
     try {
       assertDatabaseTarget({
         databaseUrl: pooled.replace(ref, "zzzzzzzzzzzzzzzzzzzz"),
         projectRef: ref,
         role: "postgres",
       });
-      throw new Error("expected a refusal");
     } catch (error) {
-      expect(String(error)).not.toContain("pw@");
-      expect(String(error)).not.toContain("pooler.supabase.com");
+      failure = error;
     }
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(String(failure)).not.toContain("pw@");
+    expect(String(failure)).not.toContain("pooler.supabase.com");
   });
 
   // Review M1: one place for a secret. The CLI gets the address as --db-url

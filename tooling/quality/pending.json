@@ -1489,12 +1489,6 @@
     "count": 111
   },
   {
-    "rule": "vitest/valid-expect",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 993
-  },
-  {
     "rule": "vitest/warn-todo",
     "workspace": "tests",
     "task": "RS-tests",

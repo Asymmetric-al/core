@@ -552,6 +552,7 @@ const playwrightRules: DummyRuleMap = {
 
 const vitestRules: DummyRuleMap = {
   ...vitest.overrides[0]?.rules,
+  "vitest/valid-expect": ["error", { maxArgs: 2 }],
 };
 
 const mockEvasionRules: DummyRuleMap = {
@@ -873,7 +874,7 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design 4.2: the Vitest preset applies to the Vitest globs and never to browser tests.",
+      "Design 4.2: Vitest accepts a value and an optional failure message, including a computed string. Keep matcher and await checks on Vitest files only.",
     override: {
       files: [
         "tests/unit/**/*.test.{ts,tsx}",
