@@ -324,6 +324,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
           contributionId={CONTRIBUTION}
           stagedGiftId={STAGED}
           parentId={PARENT}
+          sourceSurface="contribution_hub"
           revision="rev-1"
           disabled={false}
         />
@@ -369,6 +370,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
           contributionId={CONTRIBUTION}
           stagedGiftId={STAGED}
           parentId={PARENT}
+          sourceSurface="contribution_hub"
           revision="rev-2"
           disabled={false}
         />

@@ -825,7 +825,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     }
   });
 
-  it("A6: blocks resend_receipt in availability and refuses POST resend_receipt for an unposted line-based gift while allowing it once posted", async () => {
+  it("A6: blocks resend_receipt in availability and refuses POST resend_receipt for an unposted line-based gift while allowing it once posted; the POST now runs on the caller's session with a request key, and the unposted gift is refused before request_receipt_resend runs", async () => {
     const unpostedDetail = buildTestDetail({
       intakeFormat: "line_based",
       stagedStatus: "needs_review",
@@ -865,9 +865,23 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       hasPostedGiftRow: false,
     });
 
-    mocks.getAdminClient.mockReturnValue({
-      client: unpostedAdmin.client,
-      error: null,
+    const resendCalls: Record<string, unknown>[] = [];
+    const tableRpc = unpostedAdmin.client.rpc;
+
+    mocks.createRequestSessionClient.mockResolvedValue({
+      ...unpostedAdmin.client,
+      rpc: (name: string, args: Record<string, unknown> = {}) => {
+        if (name !== "request_receipt_resend") {
+          return tableRpc(name, args);
+        }
+
+        resendCalls.push(args);
+
+        return Promise.resolve({
+          data: null,
+          error: { code: "P0001", message: "unposted_line_based_receipt" },
+        });
+      },
     });
 
     const resp = await POST(
@@ -881,6 +895,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
             contributionId: DONATION_ID,
             stagedGiftId: STAGED_GIFT_ID,
             sourceSurface: "contribution_hub",
+            idempotencyKey: "6f1c2b9e-3a4d-4e5f-8a7b-9c0d1e2f3a4b",
             payload: { stagedGiftId: STAGED_GIFT_ID },
           }),
         },
@@ -890,5 +905,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     const body = (await resp.json()) as { error?: string };
     expect(resp.status, JSON.stringify(body)).toBe(409);
     expect(body.error).toMatch(/approved and posted/i);
+    expect(resendCalls).toHaveLength(0);
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
   });
 });

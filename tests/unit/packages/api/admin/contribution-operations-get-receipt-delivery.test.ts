@@ -259,6 +259,11 @@ vi.mock("@asym/lib/audit/logger", () => ({
 
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  after: vi.fn(),
+}));
+
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/store",
   () => ({
@@ -539,7 +544,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     ["P0002", 404, "No unknown receipt delivery"],
     ["22023", 400, "The provider evidence"],
   ])(
-    "returns a safe staff refusal for %s without calling mail",
+    "returns a safe staff refusal for %s without calling mail (D-18, AL-2681: the evidence now goes to request_receipt_resend on the caller's session, which records the non-delivery and queues the resend, so its refusal is the one mapped)",
     async (code, status, message, hint) => {
       const auth = await getAuthContextMock();
       getAuthContextMock.mockResolvedValue({
@@ -560,12 +565,6 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         data: null,
         error: { code, hint, message: "case-private-123" },
       });
-      command.send.mockImplementation(async (input) => {
-        await input.authorization.authorize(input.tenantId, input.resendOf);
-        command.mail();
-
-        return { status: "sent" };
-      });
 
       const response = await POST(
         new NextRequest(
@@ -577,6 +576,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
               actionType: "resend_receipt",
               contributionId: CONTRIBUTION_ID,
               stagedGiftId: giftId,
+              sourceSurface: "contribution_hub",
               payload: { resendOf: parentId },
               idempotencyKey: parentId,
               receiptEvidence: {
@@ -598,16 +598,23 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       }
 
       expect(body).not.toContain("case-private-123");
-      expect(command.authorize).toHaveBeenCalledWith(
-        "authorize_receipt_resend",
+      expect(command.authorize).toHaveBeenCalledExactlyOnceWith(
+        "request_receipt_resend",
         {
           p_tenant_id: "tenant-1",
-          p_delivery_id: parentId,
-          p_kind: "provider_case",
-          p_reference: "case-private-123",
-          p_identifier: "exact",
+          p_donation_id: CONTRIBUTION_ID,
+          p_staged_gift_id: giftId,
+          p_resend_of: parentId,
+          p_request_key: parentId,
+          p_source_surface: "contribution_hub",
+          p_evidence: {
+            kind: "provider_case",
+            reference: "case-private-123",
+            identifier: "exact",
+          },
         },
       );
+      expect(command.send).not.toHaveBeenCalled();
       expect(command.mail).not.toHaveBeenCalled();
     },
   );
@@ -644,6 +651,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
               actionType: "resend_receipt",
               contributionId: CONTRIBUTION_ID,
               stagedGiftId: id,
+              sourceSurface: "contribution_hub",
               payload: { resendOf: id },
               idempotencyKey: id,
               receiptEvidence: {
@@ -664,7 +672,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     },
   );
 
-  it("returns the same linked action after the original send and audit changed the detail revision", async () => {
+  it("replays the same linked action by its request key, and refuses a screen whose revision changed before anything is queued (D-18, AL-2681: the replay is now the ledger's answer to the same request key, and the stale-revision 409 holds for every key, as for the other actions)", async () => {
     replayFixture.key = "80000000-0000-4000-8000-000000000009";
     const auth = await getAuthContextMock();
     getAuthContextMock.mockResolvedValue({
@@ -678,13 +686,15 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       revision: "after-send",
     });
     command.session.mockResolvedValue({ rpc: command.authorize });
-    command.send.mockImplementation(async (input) => {
-      input.authorization.onReplay();
-
-      return { status: "sent", sendLogId: "child" };
+    command.authorize.mockResolvedValue({
+      data: {
+        outcome: "replay",
+        dispatch_request_id: "80000000-0000-4000-8000-00000000000a",
+      },
+      error: null,
     });
 
-    const send = (key: string) =>
+    const send = (key: string, expectedRevision?: string) =>
       POST(
         new NextRequest(
           "http://localhost/api/admin/contribution-operations/actions",
@@ -695,7 +705,8 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
               actionType: "resend_receipt",
               contributionId: CONTRIBUTION_ID,
               stagedGiftId: replayFixture.gift,
-              expectedRevision: "before-send",
+              sourceSurface: "donor_crm_record",
+              ...(expectedRevision ? { expectedRevision } : {}),
               payload: { resendOf: replayFixture.parent },
               idempotencyKey: key,
               receiptEvidence: {
@@ -708,35 +719,41 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         ),
       );
 
-    expect((await send(replayFixture.parent)).status).toBe(409);
-    expect(command.send).not.toHaveBeenCalled();
-    const response = await send(replayFixture.key);
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({
-      result: { idempotentReplay: true, auditEventId: "original-audit" },
-    });
+    expect((await send(replayFixture.parent, "before-send")).status).toBe(409);
+    expect((await send(replayFixture.key, "before-send")).status).toBe(409);
     expect(command.authorize).not.toHaveBeenCalled();
-    expect(replayFixture.audit).not.toHaveBeenCalled();
-    expect(replayFixture.auditFilters.at(-1)).toEqual({
-      tenant_id: "tenant-1",
-      donation_id: CONTRIBUTION_ID,
-      staged_gift_id: replayFixture.gift,
-      operation: "resend_receipt",
-      "downstream_effects->>linkedReceiptRequestKey": replayFixture.key,
-      "downstream_effects->>reviewedDeliveryId": replayFixture.parent,
+
+    const response = await send(replayFixture.key);
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toMatchObject({
+      result: {
+        idempotentReplay: true,
+        auditEventId: "80000000-0000-4000-8000-00000000000a",
+      },
     });
+    expect(command.authorize).toHaveBeenCalledExactlyOnceWith(
+      "request_receipt_resend",
+      expect.objectContaining({
+        p_request_key: replayFixture.key,
+        p_resend_of: replayFixture.parent,
+        p_source_surface: "donor_crm_record",
+      }),
+    );
+    expect(command.send).not.toHaveBeenCalled();
+    expect(replayFixture.audit).not.toHaveBeenCalled();
+    expect(replayFixture.adminFroms).toEqual([]);
   });
 
-  it("normalizes uppercase resendOf UUID at the request boundary before replay matching and audit lookup (T8)", async () => {
+  it("normalizes uppercase resendOf UUID at the request boundary before replay matching and audit lookup (T8) (D-18, AL-2681: the lower-case parent now reaches request_receipt_resend, whose ledger context the replay matches)", async () => {
     replayFixture.key = "80000000-0000-4000-8000-000000000009";
     replayFixture.parent = "80000000-0000-4000-8000-00000000abcd";
-    replayFixture.auditFilters.length = 0;
     const upperParent = replayFixture.parent.toUpperCase();
 
     const parsed = actionRequestSchema.parse({
       actionType: "resend_receipt",
       contributionId: CONTRIBUTION_ID,
       stagedGiftId: replayFixture.gift,
+      sourceSurface: "contribution_hub",
       payload: { resendOf: upperParent },
       idempotencyKey: replayFixture.key,
       receiptEvidence: {
@@ -760,10 +777,12 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       revision: "after-send",
     });
     command.session.mockResolvedValue({ rpc: command.authorize });
-    command.send.mockImplementation(async (input) => {
-      input.authorization.onReplay();
-
-      return { status: "sent", sendLogId: "child" };
+    command.authorize.mockResolvedValue({
+      data: {
+        outcome: "replay",
+        dispatch_request_id: "80000000-0000-4000-8000-00000000000a",
+      },
+      error: null,
     });
 
     const response = await POST(
@@ -776,7 +795,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
             actionType: "resend_receipt",
             contributionId: CONTRIBUTION_ID,
             stagedGiftId: replayFixture.gift,
-            expectedRevision: "before-send",
+            sourceSurface: "contribution_hub",
             payload: { resendOf: upperParent },
             idempotencyKey: replayFixture.key,
             receiptEvidence: {
@@ -789,28 +808,28 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       ),
     );
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(202);
     await expect(response.json()).resolves.toMatchObject({
-      result: { idempotentReplay: true, auditEventId: "original-audit" },
+      result: { idempotentReplay: true },
     });
-    expect(replayFixture.auditFilters.at(-1)).toEqual({
-      tenant_id: "tenant-1",
-      donation_id: CONTRIBUTION_ID,
-      staged_gift_id: replayFixture.gift,
-      operation: "resend_receipt",
-      "downstream_effects->>linkedReceiptRequestKey": replayFixture.key,
-      "downstream_effects->>reviewedDeliveryId": replayFixture.parent,
-    });
+    expect(command.authorize).toHaveBeenCalledExactlyOnceWith(
+      "request_receipt_resend",
+      expect.objectContaining({
+        p_resend_of: replayFixture.parent,
+        p_request_key: replayFixture.key,
+      }),
+    );
     replayFixture.parent = "80000000-0000-4000-8000-000000000004";
   });
 
-  it("refuses an evidence command without a parent, an idempotency key or provider proof", () => {
+  it("refuses an evidence command without a parent, an idempotency key or provider proof (D-18, AL-2681: a live action now names its source surface, so the accepted body carries one)", () => {
     const id = "80000000-0000-4000-8000-000000000001";
 
     const body = {
       actionType: "resend_receipt",
       contributionId: id,
       stagedGiftId: id,
+      sourceSurface: "contribution_hub",
       payload: { resendOf: id },
       idempotencyKey: id,
       receiptEvidence: {
