@@ -1,14 +1,14 @@
 {
   "summary": {
-    "total": 2585,
-    "moduleMocks": 2585,
+    "total": 2589,
+    "moduleMocks": 2589,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1967,
+      "core-internal": 1971,
       "external-boundary": 617,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2559, "packages/api": 26 },
+    "byWorkspace": { "tests": 2563, "packages/api": 26 },
     "byExternalSpecifier": {
       "@supabase/ssr": 86,
       "next/navigation": 85,
@@ -17471,6 +17471,46 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../../packages/api/src/shared/with-operation",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-batches.test.ts",
+      "line": 13,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/shared/with-operation",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-batches.test.ts",
+      "line": 17,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/identity/require-fresh-proof",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-batches.test.ts",
+      "line": 21,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/admin/contribution-operations/actions",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-batches.test.ts",
+      "line": 29,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/admin/mission-control-tasks/store",
       "category": "core-internal"
     },
     {
