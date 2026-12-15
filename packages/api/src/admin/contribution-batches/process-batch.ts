@@ -3,18 +3,28 @@ import { summarizeContributionBatchResults } from "./results";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
 import { RETIRED_CRM_POSTING_REASON } from "../contribution-operations/action-availability";
+import {
+  RETIRED_LEGACY_CORRECTION_MESSAGE,
+  RETIRED_LEGACY_REFUND_MESSAGE,
+} from "../contribution-operations/actions";
 
 import type {
   ContributionBatchStatus,
   ProcessContributionBatchInput,
 } from "./types";
-import type { StoredBatchOperation } from "../contribution-operations/types";
+import type {
+  ContributionActionType,
+  StoredBatchOperation,
+} from "../contribution-operations/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const PERSISTED_BATCH_CHUNK_SIZE = 25;
 
 const RETIRED_STRIPE_REPLAY_BATCH_REASON =
   "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.";
+
+const MISSING_RELINK_DEPENDENCY_REASON =
+  "Contribution operation dependency missing: relinkDonor";
 
 const RUNNING_ITEM_STALE_AFTER_MS = 5 * 60 * 1000;
 const OPEN_ITEM_STALE_AFTER_MS = 30 * 60 * 1000;
@@ -384,6 +394,174 @@ async function markOpenBatchItemsFailed(input: {
   }
 }
 
+function closedBatchItemOutcome(
+  operation: Exclude<StoredBatchOperation, "resend_receipt">,
+): {
+  status: "failed" | "skipped";
+  reason: string;
+  followUpAction: ContributionActionType | null;
+} {
+  switch (operation) {
+    case "stripe_replay": {
+      return {
+        status: "failed",
+        reason: RETIRED_STRIPE_REPLAY_BATCH_REASON,
+        followUpAction: null,
+      };
+    }
+
+    case "approve_staged_gift":
+    case "retry_staged_gift":
+    case "crm_repost": {
+      return {
+        status: "failed",
+        reason: RETIRED_CRM_POSTING_REASON,
+        followUpAction: null,
+      };
+    }
+
+    case "allocation_correction":
+    case "payment_state_correction":
+    case "receipt_correction":
+    case "statement_correction": {
+      return {
+        status: "skipped",
+        reason: `${operation} is not supported for bulk batch execution.`,
+        followUpAction: null,
+      };
+    }
+
+    case "donor_relink": {
+      return {
+        status: "failed",
+        reason: MISSING_RELINK_DEPENDENCY_REASON,
+        followUpAction: operation,
+      };
+    }
+
+    case "refund": {
+      return {
+        status: "failed",
+        reason: RETIRED_LEGACY_REFUND_MESSAGE,
+        followUpAction: operation,
+      };
+    }
+
+    case "amount_correction":
+    case "designation_correction":
+    case "fund_correction":
+    default: {
+      return {
+        status: "failed",
+        reason: RETIRED_LEGACY_CORRECTION_MESSAGE,
+        followUpAction: operation,
+      };
+    }
+  }
+}
+
+async function markOpenBatchItemsSkipped(input: {
+  supabaseAdmin: AdminSupabaseClient;
+  tenantId: string;
+  batchId: string;
+  reason: string;
+}) {
+  const { error } = await input.supabaseAdmin
+    .from("contribution_operation_batch_items")
+    .update({
+      status: "skipped",
+      skip_reason: input.reason,
+      processed_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("tenant_id", input.tenantId)
+    .eq("batch_id", input.batchId)
+    .in("status", ["pending", "running"]);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+async function failOpenBatchItemsWithFollowUpTasks(input: {
+  supabaseAdmin: AdminSupabaseClient;
+  tenantId: string;
+  batchId: string;
+  actorProfileId: string | null;
+  actionType: ContributionActionType;
+  reason: string;
+  createFollowUpTask?: ProcessContributionBatchInput["createFollowUpTask"];
+}) {
+  const { data, error } = await input.supabaseAdmin
+    .from("contribution_operation_batch_items")
+    .select("id, donation_id")
+    .eq("tenant_id", input.tenantId)
+    .eq("batch_id", input.batchId)
+    .in("status", ["pending", "running"])
+    .order("record_index", { ascending: true });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  for (const row of data ?? []) {
+    const id = asString(row.id);
+
+    if (!id) {
+      continue;
+    }
+
+    const contributionId = asString(row.donation_id) ?? "";
+    let failureReason = input.reason;
+    let taskId: string | null = null;
+
+    if (input.createFollowUpTask != null) {
+      try {
+        taskId = await input.createFollowUpTask({
+          tenantId: input.tenantId,
+          actorProfileId: input.actorProfileId,
+          contributionId,
+          actionType: input.actionType,
+          reason: input.reason,
+        });
+      } catch (taskError) {
+        const taskFailureReason =
+          taskError instanceof Error
+            ? taskError.message
+            : "Follow-up task creation failed.";
+
+        failureReason = `${failureReason} Follow-up task creation failed: ${taskFailureReason}`;
+      }
+    }
+
+    const { error: updateError } = await input.supabaseAdmin
+      .from("contribution_operation_batch_items")
+      .update({
+        status: "failed",
+        error_message: failureReason,
+        task_id: taskId,
+        result: {
+          batchItemId: id,
+          contributionId,
+          action: input.actionType,
+          status: "failed",
+          failureReason,
+          taskId,
+          timestamp: new Date().toISOString(),
+        },
+        processed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("tenant_id", input.tenantId)
+      .eq("id", id)
+      .in("status", ["pending", "running"]);
+
+    if (updateError) {
+      throw new Error(updateError.message);
+    }
+  }
+}
+
 async function readSummaryAfterStaleRecovery(input: {
   supabaseAdmin: AdminSupabaseClient;
   tenantId: string;
@@ -599,24 +777,34 @@ export async function processPersistedContributionBatch(input: {
     );
   }
 
-  // Retire persisted batches for retired CRM posting operations without
-  // claiming their items: executing them would fail every item on a missing
-  // CRM dependency and spawn provider-failed follow-up tasks.
-  if (
-    operation === "stripe_replay" ||
-    operation === "approve_staged_gift" ||
-    operation === "retry_staged_gift" ||
-    operation === "crm_repost"
-  ) {
-    await markOpenBatchItemsFailed({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      batchId: input.batchId,
-      reason:
-        operation === "stripe_replay"
-          ? RETIRED_STRIPE_REPLAY_BATCH_REASON
-          : RETIRED_CRM_POSTING_REASON,
-    });
+  if (operation !== "resend_receipt") {
+    const outcome = closedBatchItemOutcome(operation);
+
+    if (outcome.followUpAction) {
+      await failOpenBatchItemsWithFollowUpTasks({
+        supabaseAdmin: input.supabaseAdmin,
+        tenantId: input.tenantId,
+        batchId: input.batchId,
+        actorProfileId: input.actorProfileId,
+        actionType: outcome.followUpAction,
+        reason: outcome.reason,
+        createFollowUpTask: input.createFollowUpTask,
+      });
+    } else if (outcome.status === "skipped") {
+      await markOpenBatchItemsSkipped({
+        supabaseAdmin: input.supabaseAdmin,
+        tenantId: input.tenantId,
+        batchId: input.batchId,
+        reason: outcome.reason,
+      });
+    } else {
+      await markOpenBatchItemsFailed({
+        supabaseAdmin: input.supabaseAdmin,
+        tenantId: input.tenantId,
+        batchId: input.batchId,
+        reason: outcome.reason,
+      });
+    }
 
     const summary = withUnwrittenItemsFailed(
       await readBatchItemSummary({

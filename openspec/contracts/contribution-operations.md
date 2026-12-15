@@ -346,6 +346,28 @@ links, task links, and CSV export data.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-6da604211a63ce6eb4d1"></a>
+
+## Bulk Contribution Actions Use The Single-Action Contract
+
+<!-- BEGIN CONTRACT {"id":"6da604211a63ce6eb4d1","name":"Bulk Contribution Actions Use The Single-Action Contract"} -->
+
+Receipt resend MUST be the only bulk contribution action, and each of its records MUST execute through the same Contribution Operations Core action contract used by the single receipt resend action. Bulk execution MUST NOT bypass permission, reason, confirmation, correction, notification, task, or audit rules.
+
+The staff contribution batch API MUST refuse every other action, including a refund, a donor relink, and an amount, designation, or fund correction, before it creates a batch, writes a record, or calls a provider. Staff MUST make each of those changes one gift at a time through the single-action path.
+
+Every bulk receipt resend MUST require confirmation. Small batches MAY run immediately when tenant settings allow preview skipping; larger batches MUST run as background batches.
+
+A stored batch of any other action MUST NOT change a record when processing reaches it. Processing MUST close the batch and end each of its open items with the reason and follow-up task behaviour the batch API gave that operation before receipt resend became its only action, so an item gets a follow-up task only where that operation opened one.
+
+Batch results MUST record summary counts, per-record status and reason, audit links, task links, and CSV export data.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-72571c0077f0d8d5eb90"></a>
 
 ## Contribution Operations Core Owns Staff Gift Actions

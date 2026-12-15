@@ -474,7 +474,7 @@
   "apps/missionary/next.config.ts": 4,
   "apps/missionary/proxy.ts": 23,
   "packages/api/src/admin/contribution-batches/batch-identity.ts": 2,
-  "packages/api/src/admin/contribution-batches/process-batch.ts": 6,
+  "packages/api/src/admin/contribution-batches/process-batch.ts": 3,
   "packages/api/src/admin/contribution-batches/route.ts": 12,
   "packages/api/src/admin/contribution-batches/types.ts": 1,
   "packages/api/src/admin/contribution-operations/action-availability.ts": 4,
