@@ -8,6 +8,7 @@ import {
   toEveAuditIdentityRpcParams,
 } from "../audit/identity";
 import { summarizeEveAuditValue } from "../audit/redaction";
+import { isString } from "../value-guards";
 
 import type { EveModelPolicyDocument } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -96,7 +97,7 @@ function throwGovernanceBlocked(): never {
 }
 
 function readUuidMutationResult(
-  data: unknown,
+  data: string | null | undefined,
   error: { message?: string; code?: string } | null,
 ): string {
   if (error) {
@@ -107,7 +108,7 @@ function readUuidMutationResult(
     throwGovernanceBlocked();
   }
 
-  if (typeof data !== "string") {
+  if (!isString(data)) {
     mapMutationError(null);
   }
 
@@ -115,7 +116,7 @@ function readUuidMutationResult(
 }
 
 function assertBooleanMutationResult(
-  data: unknown,
+  data: boolean | null | undefined,
   error: { message?: string; code?: string } | null,
 ): void {
   if (error) {

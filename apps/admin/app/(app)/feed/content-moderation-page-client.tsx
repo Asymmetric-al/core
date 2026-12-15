@@ -52,6 +52,7 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ProfileReviewList } from "./profile-review-list";
+import { isString, runDetached } from "../_lib/route-guards";
 import {
   PublicationPolicyDialog,
   UpdateReviewActions,
@@ -74,41 +75,39 @@ import { UnknownOutcomeError } from "@/features/mission-control/route-answer";
 import { READ_FAILED_TOO } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
-const REVIEW_STATES: Record<
-  string,
-  {
-    label: string;
-    variant: "success" | "warning" | "destructive-subtle" | "secondary";
-  }
-> = {
-  submitted: { label: "Waiting for review", variant: "warning" },
-  approved: { label: "Approved", variant: "success" },
-  rejected: { label: "Not approved", variant: "destructive-subtle" },
-  withdrawn: { label: "Withdrawn", variant: "secondary" },
+type ReviewBadgeInfo = {
+  label: string;
+  variant: "success" | "warning" | "destructive-subtle" | "secondary";
 };
 
-const POST_STATUSES: Record<
-  string,
-  {
-    label: string;
-    variant:
-      | "success"
-      | "warning"
-      | "destructive-subtle"
-      | "secondary"
-      | "outline";
-  }
-> = {
-  published: { label: "Published", variant: "success" },
-  pending_review: { label: "Waiting for review", variant: "warning" },
-  flagged: { label: "Flagged", variant: "destructive-subtle" },
-  hidden: { label: "Hidden", variant: "secondary" },
-  draft: { label: "Draft", variant: "outline" },
-  archived: { label: "Archived", variant: "secondary" },
+type PostStatusBadgeInfo = {
+  label: string;
+  variant:
+    | "success"
+    | "warning"
+    | "destructive-subtle"
+    | "secondary"
+    | "outline";
 };
+
+const REVIEW_STATES = new Map<string, ReviewBadgeInfo>([
+  ["submitted", { label: "Waiting for review", variant: "warning" }],
+  ["approved", { label: "Approved", variant: "success" }],
+  ["rejected", { label: "Not approved", variant: "destructive-subtle" }],
+  ["withdrawn", { label: "Withdrawn", variant: "secondary" }],
+]);
+
+const POST_STATUSES = new Map<string, PostStatusBadgeInfo>([
+  ["published", { label: "Published", variant: "success" }],
+  ["pending_review", { label: "Waiting for review", variant: "warning" }],
+  ["flagged", { label: "Flagged", variant: "destructive-subtle" }],
+  ["hidden", { label: "Hidden", variant: "secondary" }],
+  ["draft", { label: "Draft", variant: "outline" }],
+  ["archived", { label: "Archived", variant: "secondary" }],
+]);
 
 function ReviewMark({ state }: { state: ModerationPost["review_state"] }) {
-  const mark = state ? REVIEW_STATES[state] : undefined;
+  const mark = state ? REVIEW_STATES.get(state) : undefined;
 
   return mark ? <Badge variant={mark.variant}>{mark.label}</Badge> : null;
 }
@@ -122,7 +121,7 @@ function staffLabel(value: string | null | undefined, fallback: string) {
 function bodyText(content: string) {
   const parsed = parseContent(content);
 
-  if (typeof parsed === "string") {
+  if (isString(parsed)) {
     return extractPlainText(
       parsed.replaceAll(/<\/(?:p|div|li|h[1-6])>|<br\s*\/?>/gi, " "),
     );
@@ -199,7 +198,11 @@ function PostFilter({
     <Select<string>
       items={items}
       value={value}
-      onValueChange={(next) => next && onChange(next)}
+      onValueChange={(next) => {
+        if (next) {
+          onChange(next);
+        }
+      }}
     >
       <SelectTrigger aria-label={label}>
         <SelectValue />
@@ -347,10 +350,11 @@ function Posts({
                     ) : null}
                     <Badge
                       variant={
-                        POST_STATUSES[post.status ?? ""]?.variant ?? "outline"
+                        POST_STATUSES.get(post.status ?? "")?.variant ??
+                        "outline"
                       }
                     >
-                      {POST_STATUSES[post.status ?? ""]?.label ??
+                      {POST_STATUSES.get(post.status ?? "")?.label ??
                         staffLabel(post.status, "Status unavailable")}
                     </Badge>
                     <Badge variant="outline">
@@ -438,6 +442,215 @@ function Posts({
 
 type Notice = { text: string; times: number };
 
+function ModerationQueuePage({ notice }: { notice: ReactNode }) {
+  const { posts, review, comments, policies } = useModerationFeed();
+  const missionControl = useMC();
+
+  const canSetPolicy = missionControl.hasCapability(
+    "safety.restrict_publication",
+  );
+
+  const policyModes = policies.isSuccess
+    ? new Map(
+        policies.data.policies
+          .filter((policy) => policy.path === "update")
+          .map((policy) => [policy.ministry_assignment_id, policy.mode]),
+      )
+    : null;
+
+  const [selectedTab, setSelectedTab] = useState<string | null>(null);
+
+  const tab =
+    selectedTab ??
+    (review.isSuccess && review.data.posts.length === 0 ? "all" : "review");
+
+  let reviewCountState: "loading" | "unavailable" | "ready" = "ready";
+
+  if (review.isPending) {
+    reviewCountState = "loading";
+  } else if (review.isError) {
+    reviewCountState = "unavailable";
+  }
+
+  let reviewTabContent: ReactNode;
+
+  if (review.isError) {
+    reviewTabContent = (
+      <LoadError
+        name="review queue"
+        error={review.error}
+        retry={() => runDetached(review.refetch())}
+      />
+    );
+  } else if (review.isPending) {
+    reviewTabContent = <Loading name="review queue" />;
+  } else {
+    reviewTabContent = (
+      <Posts
+        data={review.data}
+        policies={policyModes}
+        policiesFailed={policies.isError}
+        canSetPolicy={canSetPolicy}
+      />
+    );
+  }
+
+  let allPostsTabContent: ReactNode;
+
+  if (posts.isError) {
+    allPostsTabContent = (
+      <LoadError
+        name="posts"
+        error={posts.error}
+        retry={() => runDetached(posts.refetch())}
+      />
+    );
+  } else if (posts.isPending) {
+    allPostsTabContent = <Loading name="posts" />;
+  } else {
+    allPostsTabContent = (
+      <Posts
+        data={posts.data}
+        policies={policyModes}
+        policiesFailed={policies.isError}
+        canSetPolicy={canSetPolicy}
+      />
+    );
+  }
+
+  let commentsCardContent: ReactNode;
+
+  if (comments.isError) {
+    commentsCardContent = (
+      <LoadError
+        name="comments"
+        error={comments.error}
+        retry={() => runDetached(comments.refetch())}
+      />
+    );
+  } else if (comments.isPending) {
+    commentsCardContent = <Loading name="comments" />;
+  } else {
+    commentsCardContent = (
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-muted-foreground">
+          {comments.data.total === null
+            ? `Showing up to 20 recent comments; total unavailable.`
+            : `Showing the latest ${comments.data.comments.length} of ${comments.data.total} comments.`}
+        </p>
+        {comments.data.comments.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No comments yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-4">
+            {comments.data.comments.map((comment) => (
+              <li key={comment.id}>
+                <p className="text-sm font-medium">
+                  {authorName(comment.author)}
+                </p>
+                <RichTextViewer value={comment.content ?? ""} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <PageShell
+      title="Moderation"
+      description="Review real ministry updates and recent comments from your organization."
+      density="compact"
+    >
+      <div className="flex flex-col gap-4 sm:gap-6">
+        {notice}
+        <Alert role="note">
+          <AlertTitle>Updates wait for review</AlertTitle>
+          <AlertDescription>
+            A missionary’s update reaches partners once someone other than its
+            author approves it, unless their publication policy publishes it
+            without review. Hiding, pinning and deleting are not connected here
+            yet. Website ministry updates are managed separately in Web Studio.
+          </AlertDescription>
+        </Alert>
+        {posts.isSuccess ? (
+          <MetricGrid label="Moderation summary">
+            <MetricCard
+              compactOnPhone
+              label="Posts"
+              value={posts.data.stats.total}
+              detail="All posts in your organization"
+            />
+            <MetricCard
+              compactOnPhone
+              label="Flagged posts"
+              value={posts.data.stats.flagged}
+              detail="Flagged by readers"
+            />
+            <MetricCard
+              compactOnPhone
+              label="Waiting for review"
+              state={reviewCountState}
+              unavailableReason="Couldn’t load the review count."
+              value={review.data?.total}
+              detail="Submitted by missionaries"
+            />
+            <MetricCard
+              compactOnPhone
+              label="Hidden posts"
+              value={posts.data.stats.hidden}
+              detail="Hidden from the feed"
+            />
+          </MetricGrid>
+        ) : null}
+        <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-12">
+          <section aria-label="Updates" className="min-w-0 xl:col-span-8">
+            <Tabs value={tab} onValueChange={setSelectedTab}>
+              <TabsList aria-label="Moderation lists">
+                <TabsTrigger value="review">Queue</TabsTrigger>
+                <TabsTrigger value="all">All posts</TabsTrigger>
+                <TabsTrigger value="profiles">Profiles</TabsTrigger>
+              </TabsList>
+              <TabsContent value="review">{reviewTabContent}</TabsContent>
+              <TabsContent value="profiles">
+                <ProfileReviewList
+                  policies={policies.data?.policies}
+                  canSetPolicy={canSetPolicy}
+                />
+              </TabsContent>
+              <TabsContent value="all">{allPostsTabContent}</TabsContent>
+            </Tabs>
+            {posts.isError && tab !== "all" ? (
+              <LoadError
+                name="post counts"
+                error={posts.error}
+                retry={() => runDetached(posts.refetch())}
+              />
+            ) : null}
+          </section>
+          <section
+            aria-labelledby="moderation-comments"
+            className="xl:col-span-4"
+          >
+            <Card>
+              <CardHeader>
+                <CardTitle
+                  role="heading"
+                  aria-level={2}
+                  id="moderation-comments"
+                >
+                  Recent comments
+                </CardTitle>
+              </CardHeader>
+              <CardContent>{commentsCardContent}</CardContent>
+            </Card>
+          </section>
+        </div>
+      </div>
+    </PageShell>
+  );
+}
+
 export default function ContentModerationPage() {
   const id = useId();
   const queryClient = useQueryClient();
@@ -473,10 +686,10 @@ export default function ContentModerationPage() {
     const defer = () => setDeferred(new Set(pending.keys()));
 
     return {
-      dialogVisibility: (id: string, visible: boolean) => {
+      dialogVisibility: (dialogId: string, visible: boolean) => {
         if (visible) {
-          dialogs.add(id);
-        } else if (dialogs.delete(id) && dialogs.size === 0) {
+          dialogs.add(dialogId);
+        } else if (dialogs.delete(dialogId) && dialogs.size === 0) {
           for (const [key, text] of pending) {
             announce(key, text);
           }
@@ -487,7 +700,9 @@ export default function ContentModerationPage() {
       },
       announce: (key: string, text: string) => {
         if (dialogs.size === 0) {
-          return announce(key, text);
+          announce(key, text);
+
+          return;
         }
 
         pending.set(key, text);
@@ -553,6 +768,31 @@ export default function ContentModerationPage() {
       <ModerationQueuePage
         notice={[...shown].map(([key, notice], index) => {
           const held = decisions.held(key);
+          let noticeAction: ReactNode = null;
+
+          if (!held) {
+            noticeAction = (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-describedby={`${id}-notice-${index}`}
+                onClick={() => actions.settle(key)}
+              >
+                Dismiss
+              </Button>
+            );
+          } else if (decisions.readFailed) {
+            noticeAction = (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-describedby={`${id}-notice-${index}`}
+                onClick={decisions.readAgain}
+              >
+                Read again
+              </Button>
+            );
+          }
 
           return (
             <Alert key={`${key}:${notice.times}`} variant="warning">
@@ -560,223 +800,12 @@ export default function ContentModerationPage() {
               <AlertDescription>
                 <p id={`${id}-notice-${index}`}>{notice.text}</p>
                 {held && decisions.readFailed ? <p>{READ_FAILED_TOO}</p> : null}
-                {held ? (
-                  decisions.readFailed ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-describedby={`${id}-notice-${index}`}
-                      onClick={decisions.readAgain}
-                    >
-                      Read again
-                    </Button>
-                  ) : null
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    aria-describedby={`${id}-notice-${index}`}
-                    onClick={() => actions.settle(key)}
-                  >
-                    Dismiss
-                  </Button>
-                )}
+                {noticeAction}
               </AlertDescription>
             </Alert>
           );
         })}
       />
     </ModerationNotice>
-  );
-}
-
-function ModerationQueuePage({ notice }: { notice: ReactNode }) {
-  const { posts, review, comments, policies } = useModerationFeed();
-  const missionControl = useMC();
-
-  const canSetPolicy = missionControl.hasCapability(
-    "safety.restrict_publication",
-  );
-
-  const policyModes = policies.isSuccess
-    ? new Map(
-        policies.data.policies
-          .filter((policy) => policy.path === "update")
-          .map((policy) => [policy.ministry_assignment_id, policy.mode]),
-      )
-    : null;
-
-  const [selectedTab, setSelectedTab] = useState<string | null>(null);
-
-  const tab =
-    selectedTab ??
-    (review.isSuccess && review.data.posts.length === 0 ? "all" : "review");
-
-  return (
-    <PageShell
-      title="Moderation"
-      description="Review real ministry updates and recent comments from your organization."
-      density="compact"
-    >
-      <div className="flex flex-col gap-4 sm:gap-6">
-        {notice}
-        <Alert role="note">
-          <AlertTitle>Updates wait for review</AlertTitle>
-          <AlertDescription>
-            A missionary’s update reaches partners once someone other than its
-            author approves it, unless their publication policy publishes it
-            without review. Hiding, pinning and deleting are not connected here
-            yet. Website ministry updates are managed separately in Web Studio.
-          </AlertDescription>
-        </Alert>
-        {posts.isSuccess ? (
-          <MetricGrid label="Moderation summary">
-            <MetricCard
-              compactOnPhone
-              label="Posts"
-              value={posts.data.stats.total}
-              detail="All posts in your organization"
-            />
-            <MetricCard
-              compactOnPhone
-              label="Flagged posts"
-              value={posts.data.stats.flagged}
-              detail="Flagged by readers"
-            />
-            <MetricCard
-              compactOnPhone
-              label="Waiting for review"
-              state={
-                review.isPending
-                  ? "loading"
-                  : review.isError
-                    ? "unavailable"
-                    : "ready"
-              }
-              unavailableReason="Couldn’t load the review count."
-              value={review.data?.total}
-              detail="Submitted by missionaries"
-            />
-            <MetricCard
-              compactOnPhone
-              label="Hidden posts"
-              value={posts.data.stats.hidden}
-              detail="Hidden from the feed"
-            />
-          </MetricGrid>
-        ) : null}
-        <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-12">
-          <section aria-label="Updates" className="min-w-0 xl:col-span-8">
-            <Tabs value={tab} onValueChange={setSelectedTab}>
-              <TabsList aria-label="Moderation lists">
-                <TabsTrigger value="review">Queue</TabsTrigger>
-                <TabsTrigger value="all">All posts</TabsTrigger>
-                <TabsTrigger value="profiles">Profiles</TabsTrigger>
-              </TabsList>
-              <TabsContent value="review">
-                {review.isError ? (
-                  <LoadError
-                    name="review queue"
-                    error={review.error}
-                    retry={() => void review.refetch()}
-                  />
-                ) : review.isPending ? (
-                  <Loading name="review queue" />
-                ) : (
-                  <Posts
-                    data={review.data}
-                    policies={policyModes}
-                    policiesFailed={policies.isError}
-                    canSetPolicy={canSetPolicy}
-                  />
-                )}
-              </TabsContent>
-              <TabsContent value="profiles">
-                <ProfileReviewList
-                  policies={policies.data?.policies}
-                  canSetPolicy={canSetPolicy}
-                />
-              </TabsContent>
-              <TabsContent value="all">
-                {posts.isError ? (
-                  <LoadError
-                    name="posts"
-                    error={posts.error}
-                    retry={() => void posts.refetch()}
-                  />
-                ) : posts.isPending ? (
-                  <Loading name="posts" />
-                ) : (
-                  <Posts
-                    data={posts.data}
-                    policies={policyModes}
-                    policiesFailed={policies.isError}
-                    canSetPolicy={canSetPolicy}
-                  />
-                )}
-              </TabsContent>
-            </Tabs>
-            {posts.isError && tab !== "all" ? (
-              <LoadError
-                name="post counts"
-                error={posts.error}
-                retry={() => void posts.refetch()}
-              />
-            ) : null}
-          </section>
-          <section
-            aria-labelledby="moderation-comments"
-            className="xl:col-span-4"
-          >
-            <Card>
-              <CardHeader>
-                <CardTitle
-                  role="heading"
-                  aria-level={2}
-                  id="moderation-comments"
-                >
-                  Recent comments
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                {comments.isError ? (
-                  <LoadError
-                    name="comments"
-                    error={comments.error}
-                    retry={() => void comments.refetch()}
-                  />
-                ) : comments.isPending ? (
-                  <Loading name="comments" />
-                ) : (
-                  <div className="flex flex-col gap-4">
-                    <p className="text-sm text-muted-foreground">
-                      {comments.data.total === null
-                        ? `Showing up to 20 recent comments; total unavailable.`
-                        : `Showing the latest ${comments.data.comments.length} of ${comments.data.total} comments.`}
-                    </p>
-                    {comments.data.comments.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">
-                        No comments yet.
-                      </p>
-                    ) : (
-                      <ul className="flex flex-col gap-4">
-                        {comments.data.comments.map((comment) => (
-                          <li key={comment.id}>
-                            <p className="text-sm font-medium">
-                              {authorName(comment.author)}
-                            </p>
-                            <RichTextViewer value={comment.content ?? ""} />
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </section>
-        </div>
-      </div>
-    </PageShell>
   );
 }

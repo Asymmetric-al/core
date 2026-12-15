@@ -27,21 +27,6 @@ const memberRowSchema = z.object({
   user_id: z.string().min(1),
 });
 
-interface DirectoryLookupQuery extends PromiseLike<{
-  data: unknown;
-  error: { message?: string } | null;
-}> {
-  eq(column: string, value: string): DirectoryLookupQuery;
-  limit(count: number): DirectoryLookupQuery;
-}
-
-interface DirectoryLookupClient {
-  rpc(
-    fn: "tenant_member_directory",
-    args: { p_tenant_id: string },
-  ): DirectoryLookupQuery;
-}
-
 async function requireVerifiedMemoryTenant(input: {
   auth: AuthenticatedContext;
   sessionClient: RequestSessionClient;
@@ -51,9 +36,7 @@ async function requireVerifiedMemoryTenant(input: {
   let bound = false;
 
   try {
-    const directory = input.sessionClient as unknown as DirectoryLookupClient;
-
-    const { data, error } = await directory
+    const { data, error } = await input.sessionClient
       .rpc("tenant_member_directory", { p_tenant_id: input.auth.tenantId })
       .eq("profile_id", input.auth.profileId)
       .eq("user_id", input.auth.userId)

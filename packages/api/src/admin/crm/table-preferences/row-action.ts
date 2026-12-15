@@ -29,10 +29,10 @@ export const CRM_GIFT_HISTORY_TABLE_ID = "crm.giftHistory";
 export const CRM_ROW_ACTION_SCHEMA_VERSION = 1;
 
 /** Operation ids renamed in earlier iterations of the operation registry. */
-const RENAMED_ROW_ACTION_IDS: Record<string, CrmGiftInlineActionType> = {
-  approve_gift: "approve_staged_gift",
-  send_receipt: "resend_receipt",
-};
+const RENAMED_ROW_ACTION_IDS = new Map<string, CrmGiftInlineActionType>([
+  ["approve_gift", "approve_staged_gift"],
+  ["send_receipt", "resend_receipt"],
+]);
 
 export function migrateCrmRowActionId(
   storedActionId: string | null,
@@ -45,7 +45,7 @@ export function migrateCrmRowActionId(
     return storedActionId;
   }
 
-  return RENAMED_ROW_ACTION_IDS[storedActionId] ?? null;
+  return RENAMED_ROW_ACTION_IDS.get(storedActionId) ?? null;
 }
 
 /**

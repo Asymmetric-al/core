@@ -13,7 +13,7 @@ export const executeEvePolicyTracerSchema = z
   .object({
     action: z.literal("execute"),
     actionId: z.enum(EVE_POLICY_ACTION_IDS),
-    approvalId: z.string().uuid().optional(),
+    approvalId: z.uuid().optional(),
     targetKey,
   })
   .strict();
@@ -29,7 +29,7 @@ export const requestEvePolicyApprovalSchema = z
 export const decideEvePolicyApprovalSchema = z
   .object({
     action: z.literal("decide_approval"),
-    approvalId: z.string().uuid(),
+    approvalId: z.uuid(),
     approved: z.boolean(),
     reason: z.string().trim().min(1).max(500),
   })
@@ -38,7 +38,7 @@ export const decideEvePolicyApprovalSchema = z
 export const createEveBudgetOverrideSchema = z
   .object({
     action: z.literal("override_budget"),
-    overrideId: z.string().uuid(),
+    overrideId: z.uuid(),
     scopeType: z.enum(EVE_BUDGET_SCOPE_TYPES),
     scopeId: z
       .string()
@@ -50,7 +50,7 @@ export const createEveBudgetOverrideSchema = z
     additionalUsdMicros: z.number().int().nonnegative(),
     additionalInputTokens: z.number().int().nonnegative(),
     additionalOutputTokens: z.number().int().nonnegative(),
-    expiresAt: z.string().datetime({ offset: true }),
+    expiresAt: z.iso.datetime({ offset: true }),
     reason: z.string().trim().min(1).max(500),
   })
   .strict()

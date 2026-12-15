@@ -22,7 +22,7 @@ interface GiftHistorySectionProps {
   detail: CrmDonorDetailResponse | undefined;
   isLoading: boolean;
   onOpenGift: (donationId: string) => void;
-  onRefresh: () => void | Promise<unknown>;
+  onRefresh: (() => void) | (() => Promise<void>);
 }
 
 function GiftHistoryLoading() {
@@ -100,9 +100,10 @@ export function GiftHistorySection({
   const handleGiftHistorySetNextDefaultChoice =
     giftHistory.setNextDefaultChoice;
 
+  const hasGiftHistory = (detail?.giftHistory.length ?? 0) > 0;
   let body;
 
-  if (detail?.giftHistory.length) {
+  if (hasGiftHistory) {
     body = (
       // The heading's "First 100 shown" badge states the cap once.
       <GiftHistoryRows
@@ -141,18 +142,18 @@ export function GiftHistorySection({
               >
                 Gift history
               </h3>
-              {detail?.giftHistory.length ? (
+              {hasGiftHistory ? (
                 <>
                   <Badge variant="secondary">
                     {giftHistory.giftRows.length}
                   </Badge>
-                  {detail.giftHistoryTruncated ? (
+                  {detail?.giftHistoryTruncated ? (
                     <Badge variant="outline">First 100 shown</Badge>
                   ) : null}
                 </>
               ) : null}
             </div>
-            {detail?.giftHistory.length ? (
+            {hasGiftHistory ? (
               <div className="flex items-center gap-1">
                 <GiftHistoryViewSwitcher
                   views={giftHistory.namedViews}

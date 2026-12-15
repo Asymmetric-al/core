@@ -92,32 +92,32 @@ export const mutateEveModelPolicySchema = z.discriminatedUnion("action", [
   z
     .object({
       action: z.literal("evaluate"),
-      policyId: z.string().uuid(),
+      policyId: z.uuid(),
     })
     .strict(),
   z
     .object({
       action: z.literal("activate"),
-      expectedActivePolicyId: z.string().uuid().nullable(),
-      policyId: z.string().uuid(),
+      expectedActivePolicyId: z.uuid().nullable(),
+      policyId: z.uuid(),
     })
     .strict(),
   z
     .object({
       action: z.literal("rollback"),
-      expectedActivePolicyId: z.string().uuid(),
+      expectedActivePolicyId: z.uuid(),
     })
     .strict(),
   z
     .object({
       action: z.literal("override_budget"),
-      overrideId: z.string().uuid(),
+      overrideId: z.uuid(),
       additionalInputTokens: z.number().int().nonnegative().max(2_000_000),
       additionalOutputTokens: z.number().int().nonnegative().max(2_000_000),
       additionalRequests: z.number().int().nonnegative().max(1000),
       additionalUsdMicros: z.number().int().nonnegative().max(100_000_000),
-      expiresAt: z.string().datetime(),
-      policyId: z.string().uuid(),
+      expiresAt: z.iso.datetime(),
+      policyId: z.uuid(),
       reason: z.string().trim().min(1).max(500),
       scopeId: identifierSchema,
       scopeType: z.enum(["role", "subagent"]),
@@ -149,10 +149,10 @@ export function createDefaultEveModelPolicy(): EveModelPolicyDocument {
     maxUsdMicros: 5_000_000,
   };
 
-  const specialistRoles = Object.values(EVE_SPECIALIST_CATALOG).reduce<
-    EveModelPolicyDocument["roles"]
-  >((roles, specialist) => {
-    roles[specialist.modelRole] = {
+  const specialistRoles: EveModelPolicyDocument["roles"] = {};
+
+  for (const specialist of Object.values(EVE_SPECIALIST_CATALOG)) {
+    specialistRoles[specialist.modelRole] = {
       primary: {
         route: "vercel_ai_gateway",
         modelId: "openai/gpt-5.2",
@@ -167,9 +167,7 @@ export function createDefaultEveModelPolicy(): EveModelPolicyDocument {
       },
       evalGate: specialist.evalGate,
     };
-
-    return roles;
-  }, {});
+  }
 
   return {
     schemaVersion: 1,

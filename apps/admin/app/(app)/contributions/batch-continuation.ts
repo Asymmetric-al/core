@@ -1,8 +1,8 @@
+import { z } from "zod";
+
 import type {
   ContributionBatchApiResponse,
   ContributionBatchNextAction,
-  ContributionBatchStatus,
-  ContributionBatchSummary,
 } from "@asym/api/admin/contribution-batches";
 
 import {
@@ -27,19 +27,57 @@ export const BULK_RECEIPT_CREATE_UNKNOWN =
 export const BULK_RECEIPT_PROCESS_UNKNOWN =
   "Some receipts in this batch may have been sent, but its answer couldn’t be read. Send again to continue the same batch.";
 
-const contributionBatchStatuses: Record<ContributionBatchStatus, true> = {
-  running: true,
-  complete: true,
-  complete_with_issues: true,
-  failed: true,
-  cancelled: true,
-};
+const contributionBatchStatusSchema = z.enum([
+  "running",
+  "complete",
+  "complete_with_issues",
+  "failed",
+  "cancelled",
+]);
+
+const contributionBatchExecutionModeSchema = z.enum([
+  "immediate",
+  "background",
+]);
+
+const contributionBatchSummarySchema = z.looseObject({
+  processed: z.number(),
+  succeeded: z.number(),
+  skipped: z.number(),
+  failed: z.number(),
+  followUpTasksCreated: z.number(),
+});
+
+const contributionBatchNextActionSchema = z.looseObject({
+  method: z.literal("POST"),
+  href: z
+    .string()
+    .regex(/^\/api\/admin\/contribution-batches\/[^/?#]+\/process$/),
+});
+
+const contributionBatchApiResponseSchema = z.looseObject({
+  batch: z.looseObject({
+    id: z.string().nullish(),
+    status: contributionBatchStatusSchema,
+    executionMode: contributionBatchExecutionModeSchema.optional(),
+    summary: contributionBatchSummarySchema,
+  }),
+  nextAction: contributionBatchNextActionSchema.nullish(),
+});
+
+type BatchResponsePayload =
+  | object
+  | string
+  | number
+  | boolean
+  | null
+  | undefined;
 
 interface BatchResponseLike {
   ok: boolean;
   status?: number;
   headers?: { get: (name: string) => string | null };
-  json: () => Promise<unknown>;
+  json: () => Promise<BatchResponsePayload>;
 }
 
 /**
@@ -55,72 +93,10 @@ type BatchFetcher = (
   init?: RequestInit,
 ) => Promise<BatchResponseLike>;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function isContributionBatchStatus(
-  value: unknown,
-): value is ContributionBatchStatus {
-  return (
-    typeof value === "string" && Object.hasOwn(contributionBatchStatuses, value)
-  );
-}
-
-function isContributionBatchSummary(
-  value: unknown,
-): value is ContributionBatchSummary {
-  if (!isRecord(value)) {
-    return false;
-  }
-
-  return [
-    "processed",
-    "succeeded",
-    "skipped",
-    "failed",
-    "followUpTasksCreated",
-  ].every((key) => typeof value[key] === "number");
-}
-
 function isContributionBatchNextAction(
-  value: unknown,
-): value is ContributionBatchNextAction {
-  return (
-    isRecord(value) &&
-    value.method === "POST" &&
-    typeof value.href === "string" &&
-    /^\/api\/admin\/contribution-batches\/[^/?#]+\/process$/.test(value.href)
-  );
-}
-
-function parseContributionBatchResponse(
-  value: unknown,
-): ContributionBatchApiResponse | null {
-  if (!isRecord(value) || !isRecord(value.batch)) {
-    return null;
-  }
-
-  const { batch } = value;
-
-  if (
-    !isContributionBatchStatus(batch.status) ||
-    !isContributionBatchSummary(batch.summary)
-  ) {
-    return null;
-  }
-
-  const nextAction = value.nextAction;
-
-  if (
-    nextAction !== undefined &&
-    nextAction !== null &&
-    !isContributionBatchNextAction(nextAction)
-  ) {
-    return null;
-  }
-
-  return value as unknown as ContributionBatchApiResponse;
+  value: ContributionBatchNextAction,
+): boolean {
+  return contributionBatchNextActionSchema.safeParse(value).success;
 }
 
 export async function readContributionBatchResponse(
@@ -139,13 +115,13 @@ export async function readContributionBatchResponse(
     throw new Error(refusal);
   }
 
-  const parsed = parseContributionBatchResponse(body);
+  const parsed = contributionBatchApiResponseSchema.safeParse(body);
 
-  if (!parsed) {
+  if (!parsed.success) {
     throw new UnknownOutcomeError(unknownMessage);
   }
 
-  return parsed;
+  return parsed.data;
 }
 
 type BatchSend = (signal: AbortSignal) => Promise<BatchResponseLike>;
@@ -157,7 +133,7 @@ export async function sendContributionBatchRequest(
   const deadline = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const expired = new Promise<never>((_, reject) => {
+  const expired = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
       deadline.abort();
       reject(new UnknownOutcomeError(unknownMessage));

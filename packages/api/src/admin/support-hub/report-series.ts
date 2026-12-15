@@ -284,6 +284,18 @@ function makeBucket(
   return { ...base, revision: bucketRevision(tenantId, slice, base) };
 }
 
+function compareStrings(a: string, b: string): number {
+  if (a < b) {
+    return -1;
+  }
+
+  if (a > b) {
+    return 1;
+  }
+
+  return 0;
+}
+
 function countByPeriod(
   dates: string[],
   groupBy: SupportReportGroupBy,
@@ -299,7 +311,7 @@ function countByPeriod(
   }
 
   return [...counts.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .sort(([a], [b]) => compareStrings(a, b))
     .map(([key, value]) =>
       makeBucket(tenantId, slice, { key, label: key, value, secondary: null }),
     );
@@ -322,7 +334,7 @@ function durationBuckets(
   }
 
   return [...grouped.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .sort(([a], [b]) => compareStrings(a, b))
     .map(([key, list]) => {
       const avg = Math.round(
         list.reduce((sum, n) => sum + n, 0) / Math.max(list.length, 1),
@@ -590,7 +602,7 @@ export async function buildServerSupportReportSeries(
     : null;
 
   const publicMessages = messages.filter(
-    (msg) => msg.is_private !== true && msg.type === "email",
+    (msg) => !msg.is_private && msg.type === "email",
   );
 
   const labelsByConv = new Map<string, Set<string>>();
@@ -683,9 +695,13 @@ export async function buildServerSupportReportSeries(
     }
 
     case "resolution-count": {
-      const resolvedDates = scoped
-        .filter((c) => withinRange(c.resolved_at, fromMs, toMs))
-        .map((c) => c.resolved_at!);
+      const resolvedDates: string[] = [];
+
+      for (const c of scoped) {
+        if (c.resolved_at && withinRange(c.resolved_at, fromMs, toMs)) {
+          resolvedDates.push(c.resolved_at);
+        }
+      }
 
       buckets = countByPeriod(
         resolvedDates,
@@ -755,24 +771,26 @@ export async function buildServerSupportReportSeries(
 
     case "customer-waiting": {
       unit = "minutes";
+      const samples: { date: string; minutes: number }[] = [];
 
-      const samples = scoped
-        .filter(
-          (c) =>
-            c.status !== "resolved" &&
-            c.last_message_direction === "inbound" &&
-            Boolean(c.last_customer_message_at),
-        )
-        .map((c) => ({
-          date: c.last_customer_message_at!,
-          minutes: Math.max(
-            0,
-            Math.round(
-              (nowMs - new Date(c.last_customer_message_at!).getTime()) /
-                60_000,
+      for (const c of scoped) {
+        if (
+          c.status !== "resolved" &&
+          c.last_message_direction === "inbound" &&
+          c.last_customer_message_at
+        ) {
+          samples.push({
+            date: c.last_customer_message_at,
+            minutes: Math.max(
+              0,
+              Math.round(
+                (nowMs - new Date(c.last_customer_message_at).getTime()) /
+                  60_000,
+              ),
             ),
-          ),
-        }));
+          });
+        }
+      }
 
       buckets = durationBuckets(
         samples,
@@ -787,20 +805,23 @@ export async function buildServerSupportReportSeries(
 
     case "first-response": {
       unit = "minutes";
+      const samples: { date: string; minutes: number }[] = [];
 
-      const samples = inRangeConvs
-        .filter((c) => Boolean(c.first_responded_at))
-        .map((c) => ({
-          date: c.created_at,
-          minutes: Math.max(
-            0,
-            Math.round(
-              (new Date(c.first_responded_at!).getTime() -
-                new Date(c.first_message_at ?? c.created_at).getTime()) /
-                60_000,
+      for (const c of inRangeConvs) {
+        if (c.first_responded_at) {
+          samples.push({
+            date: c.created_at,
+            minutes: Math.max(
+              0,
+              Math.round(
+                (new Date(c.first_responded_at).getTime() -
+                  new Date(c.first_message_at ?? c.created_at).getTime()) /
+                  60_000,
+              ),
             ),
-          ),
-        }));
+          });
+        }
+      }
 
       buckets = durationBuckets(
         samples,
@@ -815,20 +836,23 @@ export async function buildServerSupportReportSeries(
 
     case "resolution": {
       unit = "minutes";
+      const samples: { date: string; minutes: number }[] = [];
 
-      const samples = inRangeConvs
-        .filter((c) => Boolean(c.resolved_at))
-        .map((c) => ({
-          date: c.created_at,
-          minutes: Math.max(
-            0,
-            Math.round(
-              (new Date(c.resolved_at!).getTime() -
-                new Date(c.first_message_at ?? c.created_at).getTime()) /
-                60_000,
+      for (const c of inRangeConvs) {
+        if (c.resolved_at) {
+          samples.push({
+            date: c.created_at,
+            minutes: Math.max(
+              0,
+              Math.round(
+                (new Date(c.resolved_at).getTime() -
+                  new Date(c.first_message_at ?? c.created_at).getTime()) /
+                  60_000,
+              ),
             ),
-          ),
-        }));
+          });
+        }
+      }
 
       buckets = durationBuckets(
         samples,
@@ -852,7 +876,7 @@ export async function buildServerSupportReportSeries(
 
       const nameById = new Map(labels.map((l) => [l.id, l.name]));
       buckets = [...counts.entries()]
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .sort(([a], [b]) => compareStrings(a, b))
         .map(([key, value]) =>
           makeBucket(tenantId, params.slice, {
             key,
@@ -875,7 +899,7 @@ export async function buildServerSupportReportSeries(
 
       const nameById = new Map(agents.map((a) => [a.id, a.name]));
       buckets = [...counts.entries()]
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .sort(([a], [b]) => compareStrings(a, b))
         .map(([key, value]) =>
           makeBucket(tenantId, params.slice, {
             key,
@@ -899,7 +923,7 @@ export async function buildServerSupportReportSeries(
 
       const nameById = new Map(teams.map((t) => [t.id, t.name]));
       buckets = [...counts.entries()]
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .sort(([a], [b]) => compareStrings(a, b))
         .map(([key, value]) =>
           makeBucket(tenantId, params.slice, {
             key,
@@ -911,6 +935,12 @@ export async function buildServerSupportReportSeries(
         );
       total = inRangeConvs.length;
       break;
+    }
+
+    default: {
+      const exhaustiveSlice: never = params.slice;
+
+      return exhaustiveSlice;
     }
   }
 

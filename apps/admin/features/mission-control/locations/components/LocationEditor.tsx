@@ -84,30 +84,17 @@ function toLocationFormValues(
   };
 }
 
-function toFieldErrors(errors: unknown[], showErrors: boolean) {
+type FieldIssue = { readonly message: string };
+
+function toFieldErrors(
+  issues: readonly (FieldIssue | undefined)[],
+  showErrors: boolean,
+) {
   if (!showErrors) {
     return [];
   }
 
-  return errors.flatMap((error) => {
-    if (!error) {
-      return [];
-    }
-
-    if (typeof error === "string") {
-      return [{ message: error }];
-    }
-
-    if (typeof error === "object" && "message" in error) {
-      const message = error.message;
-
-      if (typeof message === "string" && message.length > 0) {
-        return [{ message }];
-      }
-    }
-
-    return [{ message: String(error) }];
-  });
+  return issues.flatMap((issue) => (issue ? [{ message: issue.message }] : []));
 }
 
 interface LocationEditorProps {
@@ -115,181 +102,6 @@ interface LocationEditorProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onDelete?: (id: string) => void;
-}
-
-export function LocationEditor({
-  location,
-  isOpen,
-  onOpenChange,
-  onDelete,
-}: LocationEditorProps) {
-  const publishedId = useId();
-  const formRef = useRef<HTMLFormElement>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-
-  const { mutateAsync: upsertLocation, isPending: isSaving } =
-    useUpsertLocation();
-
-  const { data: linkedEntities } = useLinkedEntities();
-
-  const form = useLocationEditorForm(
-    location,
-    upsertLocation,
-    onOpenChange,
-    setSubmitError,
-  );
-
-  return (
-    <Sheet open={isOpen} onOpenChange={onOpenChange}>
-      <SheetContent className="sm:max-w-md">
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          <SheetHeader className="mb-6">
-            <SheetTitle>
-              {location?.id ? "Edit location" : "Add location"}
-            </SheetTitle>
-            <SheetDescription>
-              {location?.id
-                ? "Change the marker's details or move it by editing its coordinates."
-                : "Enter the coordinates in decimal degrees, or close this and use Place on map to drop a pin."}
-            </SheetDescription>
-          </SheetHeader>
-
-          {submitError ? (
-            <Alert variant="destructive">
-              <AlertTitle>Location could not save</AlertTitle>
-              <AlertDescription>{submitError}</AlertDescription>
-            </Alert>
-          ) : null}
-          <form
-            ref={formRef}
-            tabIndex={-1}
-            className="space-y-6 px-4 outline-none"
-            onSubmit={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              form.handleSubmit();
-            }}
-          >
-            <form.AppField name="title">
-              {(field) => (
-                <field.TextField
-                  label="Title"
-                  placeholder="For example: Amazon Medical Center"
-                />
-              )}
-            </form.AppField>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <form.AppField name="lat">
-                {(field) => (
-                  <field.NumberField
-                    allowEmpty
-                    label="Latitude"
-                    placeholder="Between -90 and 90"
-                    step="any"
-                  />
-                )}
-              </form.AppField>
-
-              <form.AppField name="lng">
-                {(field) => (
-                  <field.NumberField
-                    allowEmpty
-                    label="Longitude"
-                    placeholder="Between -180 and 180"
-                    step="any"
-                  />
-                )}
-              </form.AppField>
-            </div>
-
-            <LocationTypeField form={form} />
-
-            <LocationLinkedEntityField
-              form={form}
-              linkedEntities={linkedEntities}
-            />
-
-            <form.AppField name="summary">
-              {(field) => (
-                <field.TextareaField
-                  inputClassName="min-h-25 resize-none"
-                  label="Summary"
-                  placeholder="A short description of the work here"
-                />
-              )}
-            </form.AppField>
-
-            <form.Field name="status">
-              {(field) => (
-                <FieldLabel htmlFor={publishedId}>
-                  <Field orientation="horizontal">
-                    <FieldContent>
-                      <FieldTitle>Published</FieldTitle>
-                      <FieldDescription>
-                        Shown on the public map.
-                      </FieldDescription>
-                    </FieldContent>
-                    <Switch
-                      id={publishedId}
-                      aria-label="Published"
-                      checked={field.state.value === "published"}
-                      onBlur={field.handleBlur}
-                      onCheckedChange={(checked) =>
-                        field.handleChange(checked ? "published" : "draft")
-                      }
-                    />
-                  </Field>
-                </FieldLabel>
-              )}
-            </form.Field>
-
-            {/* The Mobilize sheet footer: Cancel left of the primary, and
-                below it when the footer stacks; Delete sits apart. */}
-            <SheetFooter className="flex-col-reverse px-0 pt-6 sm:flex-row sm:flex-wrap sm:justify-end">
-              {location?.id && onDelete ? (
-                <Button
-                  className="sm:mr-auto"
-                  onClick={() => {
-                    if (location.id) {
-                      onDelete(location.id);
-                    }
-                  }}
-                  type="button"
-                  variant="destructive"
-                >
-                  <Trash2 aria-hidden="true" /> Delete location
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-              >
-                Cancel
-              </Button>
-              <form.Subscribe
-                selector={(state) => ({
-                  isSubmitting: state.isSubmitting,
-                })}
-              >
-                {({ isSubmitting }) => (
-                  // Stays enabled while fields are incomplete, so a press
-                  // shows what is missing instead of doing nothing.
-                  <SaveLocationButton
-                    formRef={formRef}
-                    pending={isSaving || isSubmitting}
-                  >
-                    {location?.id ? "Save changes" : "Save location"}
-                  </SaveLocationButton>
-                )}
-              </form.Subscribe>
-            </SheetFooter>
-          </form>
-        </div>
-      </SheetContent>
-    </Sheet>
-  );
 }
 
 function SaveLocationButton({
@@ -412,73 +224,86 @@ function LocationLinkedEntityField({
 }) {
   return (
     <form.Subscribe selector={(state) => state.values.type}>
-      {(selectedType) =>
-        selectedType === "project" ? (
-          <Alert role="note" variant="info">
-            <Info aria-hidden="true" />
-            <AlertTitle>Project links aren’t available yet</AlertTitle>
-            <AlertDescription>
-              Project markers can’t be linked to a project record. Describe the
-              project in the summary instead.
-            </AlertDescription>
-          </Alert>
-        ) : selectedType === "missionary" ? (
-          <form.Field name="linked_id">
-            {(field) => {
-              const showErrors =
-                field.state.meta.isTouched || form.state.submissionAttempts > 0;
+      {(selectedType) => {
+        if (selectedType === "project") {
+          return (
+            <Alert role="note" variant="info">
+              <Info aria-hidden="true" />
+              <AlertTitle>Project links aren’t available yet</AlertTitle>
+              <AlertDescription>
+                Project markers can’t be linked to a project record. Describe
+                the project in the summary instead.
+              </AlertDescription>
+            </Alert>
+          );
+        }
 
-              const errors = toFieldErrors(field.state.meta.errors, showErrors);
+        if (selectedType === "missionary") {
+          return (
+            <form.Field name="linked_id">
+              {(field) => {
+                const showErrors =
+                  field.state.meta.isTouched ||
+                  form.state.submissionAttempts > 0;
 
-              return (
-                <FieldPrimitive.Root
-                  name={field.name}
-                  dirty={field.state.meta.isDirty}
-                  touched={field.state.meta.isTouched}
-                  invalid={errors.length > 0}
-                  render={<Field data-invalid={errors.length > 0} />}
-                >
-                  <FieldPrimitive.Label
-                    nativeLabel={false}
-                    render={<FieldTitle />}
+                const errors = toFieldErrors(
+                  field.state.meta.errors,
+                  showErrors,
+                );
+
+                return (
+                  <FieldPrimitive.Root
+                    name={field.name}
+                    dirty={field.state.meta.isDirty}
+                    touched={field.state.meta.isTouched}
+                    invalid={errors.length > 0}
+                    render={<Field data-invalid={errors.length > 0} />}
                   >
-                    Link to missionary
-                  </FieldPrimitive.Label>
-                  <FieldContent>
-                    <SearchableSelect
-                      items={(linkedEntities?.missionaries ?? []).map(
-                        (missionary) => ({
-                          value: missionary.id,
-                          label: missionary.full_name?.trim() || missionary.id,
-                        }),
-                      )}
-                      onOpenChange={(open) => {
-                        if (!open) {
-                          field.handleBlur();
-                        }
-                      }}
-                      onValueChange={(value) => {
-                        if (value === null) {
-                          return;
-                        }
+                    <FieldPrimitive.Label
+                      nativeLabel={false}
+                      render={<FieldTitle />}
+                    >
+                      Link to missionary
+                    </FieldPrimitive.Label>
+                    <FieldContent>
+                      <SearchableSelect
+                        items={(linkedEntities?.missionaries ?? []).map(
+                          (missionary) => ({
+                            value: missionary.id,
+                            label:
+                              missionary.full_name?.trim() || missionary.id,
+                          }),
+                        )}
+                        onOpenChange={(open) => {
+                          if (!open) {
+                            field.handleBlur();
+                          }
+                        }}
+                        onValueChange={(value) => {
+                          if (value === null) {
+                            return;
+                          }
 
-                        field.handleChange(value);
-                      }}
-                      value={field.state.value ?? null}
-                      aria-label="Link to missionary"
-                      placeholder="Select a missionary"
-                    />
-                    <FieldPrimitive.Error
-                      match={errors.length > 0}
-                      render={<FieldError errors={errors} />}
-                    />
-                  </FieldContent>
-                </FieldPrimitive.Root>
-              );
-            }}
-          </form.Field>
-        ) : null
-      }
+                          field.handleChange(value);
+                        }}
+                        value={field.state.value ?? null}
+                        aria-label="Link to missionary"
+                        placeholder="Select a missionary"
+                      />
+                      <FieldPrimitive.Error
+                        match={errors.length > 0}
+                        render={<FieldError errors={errors} />}
+                      />
+                    </FieldContent>
+                  </FieldPrimitive.Root>
+                );
+              }}
+            </form.Field>
+          );
+        }
+
+        return null;
+      }}
     </form.Subscribe>
   );
 }
@@ -527,4 +352,179 @@ function useLocationEditorForm(
   });
 
   return form;
+}
+
+export function LocationEditor({
+  location,
+  isOpen,
+  onOpenChange,
+  onDelete,
+}: LocationEditorProps) {
+  const publishedId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const { mutateAsync: upsertLocation, isPending: isSaving } =
+    useUpsertLocation();
+
+  const { data: linkedEntities } = useLinkedEntities();
+
+  const form = useLocationEditorForm(
+    location,
+    upsertLocation,
+    onOpenChange,
+    setSubmitError,
+  );
+
+  return (
+    <Sheet open={isOpen} onOpenChange={onOpenChange}>
+      <SheetContent className="sm:max-w-md">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <SheetHeader className="mb-6">
+            <SheetTitle>
+              {location?.id ? "Edit location" : "Add location"}
+            </SheetTitle>
+            <SheetDescription>
+              {location?.id
+                ? "Change the marker's details or move it by editing its coordinates."
+                : "Enter the coordinates in decimal degrees, or close this and use Place on map to drop a pin."}
+            </SheetDescription>
+          </SheetHeader>
+
+          {submitError ? (
+            <Alert variant="destructive">
+              <AlertTitle>Location could not save</AlertTitle>
+              <AlertDescription>{submitError}</AlertDescription>
+            </Alert>
+          ) : null}
+          <form
+            ref={formRef}
+            tabIndex={-1}
+            className="space-y-6 px-4 outline-none"
+            onSubmit={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              form.handleSubmit().catch(globalThis.reportError);
+            }}
+          >
+            <form.AppField name="title">
+              {(field) => (
+                <field.TextField
+                  label="Title"
+                  placeholder="For example: Amazon Medical Center"
+                />
+              )}
+            </form.AppField>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <form.AppField name="lat">
+                {(field) => (
+                  <field.NumberField
+                    allowEmpty
+                    label="Latitude"
+                    placeholder="Between -90 and 90"
+                    step="any"
+                  />
+                )}
+              </form.AppField>
+
+              <form.AppField name="lng">
+                {(field) => (
+                  <field.NumberField
+                    allowEmpty
+                    label="Longitude"
+                    placeholder="Between -180 and 180"
+                    step="any"
+                  />
+                )}
+              </form.AppField>
+            </div>
+
+            <LocationTypeField form={form} />
+
+            <LocationLinkedEntityField
+              form={form}
+              linkedEntities={linkedEntities}
+            />
+
+            <form.AppField name="summary">
+              {(field) => (
+                <field.TextareaField
+                  inputClassName="min-h-25 resize-none"
+                  label="Summary"
+                  placeholder="A short description of the work here"
+                />
+              )}
+            </form.AppField>
+
+            <form.Field name="status">
+              {(field) => (
+                <FieldLabel htmlFor={publishedId}>
+                  <Field orientation="horizontal">
+                    <FieldContent>
+                      <FieldTitle>Published</FieldTitle>
+                      <FieldDescription>
+                        Shown on the public map.
+                      </FieldDescription>
+                    </FieldContent>
+                    <Switch
+                      id={publishedId}
+                      aria-label="Published"
+                      checked={field.state.value === "published"}
+                      onBlur={field.handleBlur}
+                      onCheckedChange={(checked) =>
+                        field.handleChange(checked ? "published" : "draft")
+                      }
+                    />
+                  </Field>
+                </FieldLabel>
+              )}
+            </form.Field>
+
+            {/* The Mobilize sheet footer: Cancel left of the primary, and
+                below it when the footer stacks; Delete sits apart. */}
+            <SheetFooter className="flex-col-reverse px-0 pt-6 sm:flex-row sm:flex-wrap sm:justify-end">
+              {location?.id && onDelete ? (
+                <Button
+                  className="sm:mr-auto"
+                  onClick={() => {
+                    if (location.id) {
+                      onDelete(location.id);
+                    }
+                  }}
+                  type="button"
+                  variant="destructive"
+                >
+                  <Trash2 aria-hidden="true" /> Delete location
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+              >
+                Cancel
+              </Button>
+              <form.Subscribe
+                selector={(state) => ({
+                  isSubmitting: state.isSubmitting,
+                })}
+              >
+                {({ isSubmitting }) => (
+                  // Stays enabled while fields are incomplete, so a press
+                  // shows what is missing instead of doing nothing.
+                  <SaveLocationButton
+                    formRef={formRef}
+                    pending={isSaving || isSubmitting}
+                  >
+                    {location?.id ? "Save changes" : "Save location"}
+                  </SaveLocationButton>
+                )}
+              </form.Subscribe>
+            </SheetFooter>
+          </form>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
 }

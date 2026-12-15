@@ -15,6 +15,14 @@ import { ReportLoadError } from "../ReportLoadError";
 import { ReportSummaryCards } from "../ReportSummaryCards";
 import { ReportTable } from "../ReportTable";
 
+function reportedDuration(count: number, minutes: number): string {
+  if (!count) {
+    return "—";
+  }
+
+  return minutes === 0 ? "<1 min" : formatSupportDuration(minutes);
+}
+
 export function OverviewReport() {
   const { request, state } = useSupportReportRouteState();
   const volume = useSupportReport(request("volume"));
@@ -50,20 +58,12 @@ export function OverviewReport() {
     },
     {
       label: "First reply",
-      value: responded
-        ? firstResponse.data.total === 0
-          ? "<1 min"
-          : formatSupportDuration(firstResponse.data.total)
-        : "—",
+      value: reportedDuration(responded, firstResponse.data.total),
       helper: responded ? sample(responded) : "No replies in this range",
     },
     {
       label: "Resolution",
-      value: resolved
-        ? resolution.data.total === 0
-          ? "<1 min"
-          : formatSupportDuration(resolution.data.total)
-        : "—",
+      value: reportedDuration(resolved, resolution.data.total),
       helper: resolved ? sample(resolved) : "None resolved in this range",
     },
   ];

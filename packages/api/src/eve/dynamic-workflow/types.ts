@@ -129,11 +129,11 @@ export type EveDynamicWorkflowValidationCode =
   | "unsupported_repository";
 
 export class EveDynamicWorkflowValidationError extends Error {
-  constructor(
-    public readonly code: EveDynamicWorkflowValidationCode,
-    message: string,
-  ) {
+  readonly code: EveDynamicWorkflowValidationCode;
+
+  constructor(code: EveDynamicWorkflowValidationCode, message: string) {
     super(message);
+    this.code = code;
     this.name = "EveDynamicWorkflowValidationError";
   }
 }

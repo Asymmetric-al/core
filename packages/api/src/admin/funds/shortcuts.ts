@@ -5,7 +5,6 @@ import {
   rpcErrorResponse,
   shortcutsBodySchema,
 } from "./contract";
-import type { OrganizationFundSessionClient } from "./contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
@@ -35,9 +34,7 @@ export const PUT = withOperation(
         );
       }
 
-      const client = sessionClient as unknown as OrganizationFundSessionClient;
-
-      const { data, error } = await client.rpc(
+      const { data, error } = await sessionClient.rpc(
         "set_organization_fund_shortcuts",
         {
           p_tenant_id: auth.tenantId,
@@ -81,9 +78,7 @@ export const POST = withOperation(
         );
       }
 
-      const client = sessionClient as unknown as OrganizationFundSessionClient;
-
-      const { data, error } = await client.rpc("pin_organization_fund", {
+      const { data, error } = await sessionClient.rpc("pin_organization_fund", {
         p_tenant_id: auth.tenantId,
         p_fund_id: parsed.data.fundId,
       });

@@ -2,10 +2,12 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { z } from "zod";
 
+import type { PdfTemplateRowAnswer } from "../../packages/api/src/pdf-templates/answers";
+
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
-import { demoTenantPath } from "./helpers/tenant-address";
+import { demoTenantPath, TENANTS } from "./helpers/tenant-address";
 
 const demoAvailabilitySchema = z.looseObject({
   roles: z.record(z.string(), z.boolean()).optional(),
@@ -96,8 +98,22 @@ test("recovers the selected document after an unavailable editor embed at 390px"
   const templateName = "Quarterly donor report";
   const originalText = "Three field updates for the spring report.";
 
-  const template = {
+  const template: PdfTemplateRowAnswer = {
     id: "local-pdf-quarterly",
+    tenant_id: TENANTS.demo,
+    thumbnail: null,
+    html: null,
+    margins: null,
+    tags: [],
+    is_default: false,
+    native_schema_version: null,
+    native_template_current_draft_version_id: null,
+    native_template_current_published_version_id: null,
+    legacy_unlayer_project_id: null,
+    migration_status: "not_started",
+    migration_report: null,
+    created_by: null,
+    created_at: "2026-11-01T12:00:00Z",
     name: templateName,
     description: "Fixture for document recovery.",
     category: "custom",

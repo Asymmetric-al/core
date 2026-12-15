@@ -6,6 +6,7 @@ import {
   refusesEveRun,
 } from "../notifications/store";
 import type { EveNotificationExpiryRun } from "../notifications/store";
+import { isPlainObject, isString } from "../value-guards";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -40,7 +41,7 @@ const RECORD_MISMATCH =
 
 const unknownAnchorSchema = z
   .object({ outcome: z.literal("unknown_anchor") })
-  .passthrough();
+  .loose();
 
 const artifactAnchorListSchema = z.array(
   z.object({ id: z.string(), tenant_id: z.string() }),
@@ -200,6 +201,10 @@ function isMatchingBusyRelease(
   );
 }
 
+function withinBudget(startedAt: number) {
+  return () => performance.now() - startedAt < EVE_RETENTION_STEP_BUDGET_MS;
+}
+
 async function releaseWithinBudget(
   ask: () => PromiseLike<RpcAnswer>,
   anchor: { readonly id: string; readonly tenant_id: string },
@@ -223,7 +228,9 @@ async function releaseWithinBudget(
       RELEASE_BUSY_BASE_DELAY_MS * 2 ** retry,
     );
 
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, delayMs);
+    });
 
     if (!mayRepeat()) {
       break;
@@ -243,10 +250,6 @@ function takeTurns<T>(first: readonly T[], second: readonly T[]) {
   )
     .flat()
     .filter((anchor): anchor is T => anchor !== undefined);
-}
-
-function withinBudget(startedAt: number) {
-  return () => performance.now() - startedAt < EVE_RETENTION_STEP_BUDGET_MS;
 }
 
 export type EveRetentionRemoveStorageObject = (
@@ -285,27 +288,40 @@ const DEFINITE_STORAGE_REFUSALS = new Set([401, 403]);
 
 type Removal = "removed" | "refused" | "uncertain";
 
+const storageErrorStatusSchema = z.object({ status: z.number() });
+
+async function removeStorageTarget(
+  input: RetentionClientInput,
+  bucket: string,
+  path: string,
+): Promise<{ error: { message: string; status?: number } | null }> {
+  if (input.removeStorageObject) {
+    return await input.removeStorageObject(bucket, path);
+  }
+
+  if (input.supabaseAdmin) {
+    return await input.supabaseAdmin.storage.from(bucket).remove([path]);
+  }
+
+  return { error: { message: "Storage remover unavailable" } };
+}
+
 async function removeObject(
   input: RetentionClientInput,
   bucket: string,
   path: string,
 ): Promise<Removal> {
   try {
-    const result = input.removeStorageObject
-      ? await input.removeStorageObject(bucket, path)
-      : input.supabaseAdmin
-        ? await input.supabaseAdmin.storage.from(bucket).remove([path])
-        : { error: { message: "Storage remover unavailable" } };
-
-    const { error } = result;
+    const { error } = await removeStorageTarget(input, bucket, path);
 
     if (!error) {
       return "removed";
     }
 
-    const status = (error as { status?: unknown }).status;
+    const parsedStatus = storageErrorStatusSchema.safeParse(error);
 
-    return typeof status === "number" && DEFINITE_STORAGE_REFUSALS.has(status)
+    return parsedStatus.success &&
+      DEFINITE_STORAGE_REFUSALS.has(parsedStatus.data.status)
       ? "refused"
       : "uncertain";
   } catch {
@@ -774,23 +790,25 @@ export async function runEveRetentionSteps(
     run: () => Promise<T>,
     failed: (value: T) => boolean = () => false,
   ): Promise<T | null> => {
-    const value = await run().catch((error: unknown) => {
+    let value: T | null = null;
+
+    try {
+      value = await run();
+    } catch (error) {
       stepErrors[step] =
         error instanceof Error ? error.message : "The step failed.";
-
-      return null;
-    });
+    }
 
     const refusal =
-      value !== null && typeof value === "object" && "refusal" in value
+      isPlainObject(value) && "refusal" in value && isString(value.refusal)
         ? value.refusal
         : undefined;
 
-    if (typeof refusal === "string") {
+    if (refusal !== undefined) {
       stepErrors[step] = refusal;
     }
 
-    if (value === null || failed(value) || typeof refusal === "string") {
+    if (value === null || failed(value) || refusal !== undefined) {
       failedSteps.push(step);
     }
 

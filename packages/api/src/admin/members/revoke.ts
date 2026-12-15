@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { membershipRevokeAnswerSchema } from "./command-answers";
 import type { MembershipRevokeAnswer } from "./command-answers";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
@@ -11,27 +12,13 @@ import {
 import { withOperation } from "../../shared/with-operation";
 
 const revokeMembershipBodySchema = z.object({
-  membershipId: z.string().uuid("A valid membership id is required"),
+  membershipId: z.uuid("A valid membership id is required"),
   reason: z
     .string()
     .transform((value) => value.trim())
     .refine((value) => value.length > 0, "A reason is required")
     .refine((value) => value.length <= 500, "Reason is too long"),
 });
-
-interface RevokeMembershipRpcClient {
-  rpc(
-    fn: "revoke_membership",
-    args: {
-      p_tenant_id: string;
-      p_membership_id: string;
-      p_reason: string;
-    },
-  ): Promise<{
-    data: MembershipRevokeAnswer["result"] | null;
-    error: { code?: string; message?: string } | null;
-  }>;
-}
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 
@@ -64,15 +51,13 @@ export const POST = withOperation(
       );
     }
 
-    const client = sessionClient as unknown as RevokeMembershipRpcClient;
-
-    const { data, error } = await client.rpc("revoke_membership", {
+    const { data, error } = await sessionClient.rpc("revoke_membership", {
       p_tenant_id: ctx.tenantId,
       p_membership_id: parsed.data.membershipId,
       p_reason: parsed.data.reason,
     });
 
-    if (error || !data) {
+    if (error || data === null) {
       const staffRefusal = databaseStaffRefusal(error);
 
       if (staffRefusal) {
@@ -80,9 +65,9 @@ export const POST = withOperation(
       }
 
       if (error?.code === "42501") {
-        const isLastAdminRefusal =
-          typeof error.message === "string" &&
-          error.message.includes("make someone else an administrator first");
+        const isLastAdminRefusal = (error.message || "").includes(
+          "make someone else an administrator first",
+        );
 
         return NextResponse.json(
           {
@@ -118,10 +103,19 @@ export const POST = withOperation(
       );
     }
 
-    return NextResponse.json(
-      { result: data } satisfies MembershipRevokeAnswer,
-      { status: 200, headers: NO_STORE_HEADERS },
-    );
+    const answer = membershipRevokeAnswerSchema.safeParse({ result: data });
+
+    if (!answer.success) {
+      return NextResponse.json(
+        { error: "Could not revoke membership" },
+        { status: 500, headers: NO_STORE_HEADERS },
+      );
+    }
+
+    return NextResponse.json(answer.data satisfies MembershipRevokeAnswer, {
+      status: 200,
+      headers: NO_STORE_HEADERS,
+    });
   },
   { freshProof: true, capability: "people.manage_members" },
 );

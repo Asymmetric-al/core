@@ -8,7 +8,7 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, test, vi } from "vitest";
 import {
   PersonnelProfile,
   PersonnelProfileActions,
@@ -730,4 +730,52 @@ it("renders imported custody HTML images through RichTextViewer across care thre
   expect(privateViewer.textContent).toBe(privateHtml);
   expect(privateViewer.getAttribute("data-size")).toBe("sm");
   expect(privateViewer.getAttribute("data-image-policy")).toBe("care");
+});
+
+test("reads a TipTap activity's breaks and headings and sends a nested custody image to the viewer", () => {
+  const custodyId = "33333333-3333-4333-8333-333333333333";
+
+  const words = JSON.stringify({
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "First" },
+          { type: "hardBreak" },
+          { type: "text", text: "line" },
+        ],
+      },
+      { type: "heading", content: [{ type: "text", text: "Title" }] },
+    ],
+  });
+
+  const photo = JSON.stringify({
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [{ type: "image", attrs: { src: `/api/media/${custodyId}` } }],
+      },
+    ],
+  });
+
+  render(
+    <PersonnelProfile
+      personnel={person}
+      activities={[
+        entry("tiptap-words", "activity", words),
+        entry("tiptap-photo", "activity", photo),
+      ]}
+      privateNotes={[]}
+    />,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
+  const activityPanel = screen.getByRole("region", { name: "Activity" });
+  expect(within(activityPanel).getByText(/First/).textContent).toBe(
+    "First\nline\nTitle",
+  );
+  expect(within(activityPanel).getByTestId("rich-viewer").textContent).toBe(
+    photo,
+  );
 });

@@ -51,10 +51,10 @@ export function ConversationSnoozeMenu({
         )}`
       : null;
 
-  const failure = (error: unknown) =>
+  const failure = (cause: unknown) =>
     toast.error(
-      error instanceof Error
-        ? error.message
+      cause instanceof Error
+        ? cause.message
         : "Couldn’t change the snooze time. Try again.",
     );
 

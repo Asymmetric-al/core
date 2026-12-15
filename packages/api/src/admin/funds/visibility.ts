@@ -1,3 +1,5 @@
+import { rpcArgs } from "@asym/database/types";
+
 import {
   ORGANIZATION_FUNDS_CAPABILITY,
   UUID_PATTERN,
@@ -7,7 +9,6 @@ import {
   rpcErrorResponse,
   visibilityBodySchema,
 } from "./contract";
-import type { OrganizationFundSessionClient } from "./contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
@@ -50,16 +51,14 @@ export const POST = withOperation(
         );
       }
 
-      const client = sessionClient as unknown as OrganizationFundSessionClient;
-
-      const { data, error } = await client.rpc(
+      const { data, error } = await sessionClient.rpc(
         "set_organization_fund_visibility",
-        {
+        rpcArgs("set_organization_fund_visibility", {
           p_tenant_id: auth.tenantId,
           p_fund_id: fundId,
           p_public_visibility: parsed.data.publicVisibility,
           p_reason: reason.text,
-        },
+        }),
       );
 
       if (error) {

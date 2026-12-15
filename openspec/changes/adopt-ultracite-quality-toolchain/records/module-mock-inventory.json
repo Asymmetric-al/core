@@ -5935,7 +5935,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/conversation-load-errors.test.tsx",
-      "line": 9,
+      "line": 12,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -5945,7 +5945,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/conversation-load-errors.test.tsx",
-      "line": 22,
+      "line": 25,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -5955,7 +5955,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/conversation-load-errors.test.tsx",
-      "line": 34,
+      "line": 37,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -5965,7 +5965,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/conversation-load-errors.test.tsx",
-      "line": 38,
+      "line": 41,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -5975,7 +5975,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/conversation-load-errors.test.tsx",
-      "line": 43,
+      "line": 46,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -8065,7 +8065,7 @@
     },
     {
       "file": "tests/unit/apps/admin/publish-ui-controls.test.tsx",
-      "line": 43,
+      "line": 64,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -8075,7 +8075,7 @@
     },
     {
       "file": "tests/unit/apps/admin/publish-ui-controls.test.tsx",
-      "line": 58,
+      "line": 79,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -8085,7 +8085,7 @@
     },
     {
       "file": "tests/unit/apps/admin/publish-ui-controls.test.tsx",
-      "line": 62,
+      "line": 83,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -8095,7 +8095,7 @@
     },
     {
       "file": "tests/unit/apps/admin/publish-ui-controls.test.tsx",
-      "line": 66,
+      "line": 87,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -9395,7 +9395,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-top-bar.test.tsx",
-      "line": 17,
+      "line": 19,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -9405,7 +9405,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-top-bar.test.tsx",
-      "line": 29,
+      "line": 31,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -9415,7 +9415,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-top-bar.test.tsx",
-      "line": 34,
+      "line": 36,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -9425,7 +9425,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-top-bar.test.tsx",
-      "line": 50,
+      "line": 52,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

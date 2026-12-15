@@ -68,11 +68,12 @@ import {
 } from "./crm-display";
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
+import { hasNonZeroNumber, runDetached } from "../_lib/route-guards";
 
 import type { CrmRecordOwner } from "./crm-display";
 import type { CrmRecord } from "./types";
 import type { CrmDonorDetailResponse } from "@asym/database/types";
-import type { FormEvent, ReactNode, RefObject } from "react";
+import type { ReactNode, RefObject, SubmitEvent } from "react";
 
 /** Where the record's detail read stands; the grid row covers the header. */
 type DetailState = "loading" | "error" | "ready";
@@ -158,7 +159,11 @@ function DetailDrawerStat({
       <dd className="truncate text-sm font-medium text-foreground tabular-nums">
         {children}
       </dd>
-      {note ? (
+      {note !== undefined &&
+      note !== null &&
+      note !== false &&
+      note !== "" &&
+      note !== 0 ? (
         <dd className="text-xs text-muted-foreground tabular-nums">{note}</dd>
       ) : null}
     </div>
@@ -221,6 +226,10 @@ function DetailDrawerOwner({ owner }: { owner: CrmRecordOwner }) {
           {owner.label}
         </span>
       );
+    }
+
+    case "none": {
+      return <CrmEmptyValue />;
     }
 
     default: {
@@ -392,7 +401,7 @@ function DetailDrawerNoteComposer({
   const parkedRef = useRef(false);
   const saveDisabled = isSaving || !noteBody.trim();
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     onSave();
   };
@@ -476,67 +485,76 @@ function DetailDrawerTimeline({
 }) {
   const headingId = useId();
 
+  let content: ReactNode;
+
+  if (state === "loading") {
+    content = (
+      // The grid row has no activity; wait for the detail read instead of
+      // claiming the timeline is empty.
+      <div role="status" className="flex flex-col gap-3">
+        <span className="sr-only">Loading timeline…</span>
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-3/4" />
+      </div>
+    );
+  } else if (timeline.length === 0) {
+    content = (
+      <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+        No activity recorded yet.
+      </p>
+    );
+  } else {
+    content = (
+      <ol className="flex flex-col">
+        {timeline.map((entry) => (
+          <li key={entry.id} className="group flex gap-3">
+            <div aria-hidden="true" className="flex flex-col items-center">
+              <span className="mt-1.5 size-2 shrink-0 rounded-full bg-muted-foreground/60" />
+              <span className="mt-1 w-px grow bg-border group-last:hidden" />
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-1 pb-5 group-last:pb-0">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <p className="text-sm font-medium text-foreground">
+                  {entry.title}
+                </p>
+                <time
+                  dateTime={entry.occurredAt}
+                  className="text-xs text-muted-foreground tabular-nums"
+                >
+                  {formatCrmDate(entry.occurredAt) ?? entry.occurredAt}
+                </time>
+              </div>
+              {entry.description ? (
+                <p className="text-sm text-muted-foreground">
+                  {entry.description}
+                </p>
+              ) : null}
+              {hasNonZeroNumber(entry.amountCents) ? (
+                // Pledges, other activity and unsettled gifts carry amounts
+                // that were not received, so only settled gifts read "+$".
+                <p className="text-sm font-medium text-foreground tabular-nums">
+                  {entry.kind === "gift" && entry.paymentStatus === "completed"
+                    ? "+"
+                    : null}
+                  {formatSharedContributionAmount(
+                    entry.amountCents,
+                    entry.currencyCode ?? "USD",
+                  )}
+                </p>
+              ) : null}
+            </div>
+          </li>
+        ))}
+      </ol>
+    );
+  }
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <h3 id={headingId} className="text-sm font-semibold text-foreground">
         Timeline
       </h3>
-      {state === "loading" ? (
-        // The grid row has no activity; wait for the detail read instead of
-        // claiming the timeline is empty.
-        <div role="status" className="flex flex-col gap-3">
-          <span className="sr-only">Loading timeline…</span>
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-3/4" />
-        </div>
-      ) : timeline.length === 0 ? (
-        <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-          No activity recorded yet.
-        </p>
-      ) : (
-        <ol className="flex flex-col">
-          {timeline.map((entry) => (
-            <li key={entry.id} className="group flex gap-3">
-              <div aria-hidden="true" className="flex flex-col items-center">
-                <span className="mt-1.5 size-2 shrink-0 rounded-full bg-muted-foreground/60" />
-                <span className="mt-1 w-px grow bg-border group-last:hidden" />
-              </div>
-              <div className="flex min-w-0 flex-1 flex-col gap-1 pb-5 group-last:pb-0">
-                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <p className="text-sm font-medium text-foreground">
-                    {entry.title}
-                  </p>
-                  <time
-                    dateTime={entry.occurredAt}
-                    className="text-xs text-muted-foreground tabular-nums"
-                  >
-                    {formatCrmDate(entry.occurredAt) ?? entry.occurredAt}
-                  </time>
-                </div>
-                {entry.description ? (
-                  <p className="text-sm text-muted-foreground">
-                    {entry.description}
-                  </p>
-                ) : null}
-                {entry.amountCents ? (
-                  // Pledges, other activity and unsettled gifts carry amounts
-                  // that were not received, so only settled gifts read "+$".
-                  <p className="text-sm font-medium text-foreground tabular-nums">
-                    {entry.kind === "gift" &&
-                    entry.paymentStatus === "completed"
-                      ? "+"
-                      : null}
-                    {formatSharedContributionAmount(
-                      entry.amountCents,
-                      entry.currencyCode ?? "USD",
-                    )}
-                  </p>
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
+      {content}
     </section>
   );
 }
@@ -784,6 +802,17 @@ function DetailDrawerActivityTab({
   timeline: DrawerTimelineEntry[];
 }) {
   const duplicateWarnings = detail?.duplicateWarnings ?? [];
+  let timelineSection: ReactNode = null;
+
+  if (timeline.length > 0) {
+    timelineSection = (
+      <DetailDrawerTimeline state="ready" timeline={timeline} />
+    );
+  } else if (detailState !== "error") {
+    timelineSection = (
+      <DetailDrawerTimeline state={detailState} timeline={timeline} />
+    );
+  }
 
   return (
     <TabsContent value="activity" className="flex flex-col gap-6 pt-4">
@@ -796,7 +825,9 @@ function DetailDrawerActivityTab({
               {duplicateWarnings.map((warning) => (
                 <li key={warning.id}>
                   {warning.reason}
-                  {warning.score == null ? "" : ` (${warning.score})`}
+                  {warning.score === null || warning.score === undefined
+                    ? ""
+                    : ` (${warning.score})`}
                 </li>
               ))}
             </ul>
@@ -833,11 +864,7 @@ function DetailDrawerActivityTab({
       />
 
       {/* Activity already on the record shows while detail loads or fails. */}
-      {timeline.length > 0 ? (
-        <DetailDrawerTimeline state="ready" timeline={timeline} />
-      ) : detailState === "error" ? null : (
-        <DetailDrawerTimeline state={detailState} timeline={timeline} />
-      )}
+      {timelineSection}
     </TabsContent>
   );
 }
@@ -872,11 +899,13 @@ export function DetailDrawer({
   const detail = detailQuery.data;
 
   // Cached detail stays on screen through a failed background refresh.
-  const detailState: DetailState = detail
-    ? "ready"
-    : detailQuery.isError
-      ? "error"
-      : "loading";
+  let detailState: DetailState = "loading";
+
+  if (detail) {
+    detailState = "ready";
+  } else if (detailQuery.isError) {
+    detailState = "error";
+  }
 
   // The timeline is the record's full chronology, gifts included (each
   // with its exact amount); Gift history above is the list staff act on.
@@ -923,8 +952,16 @@ export function DetailDrawer({
   return (
     <Sheet
       open={open}
-      onOpenChange={(next) => !next && onClose()}
-      onOpenChangeComplete={(next) => !next && onClosed?.()}
+      onOpenChange={(next) => {
+        if (!next) {
+          onClose();
+        }
+      }}
+      onOpenChangeComplete={(next) => {
+        if (!next) {
+          onClosed?.();
+        }
+      }}
     >
       <SheetContent
         className="w-full sm:max-w-2xl"
@@ -984,8 +1021,12 @@ export function DetailDrawer({
 
                     onRowRefresh?.();
                   }}
-                  onRetryDetail={() => void detailQuery.refetch()}
-                  onSaveNote={() => void saveNote()}
+                  onRetryDetail={() => {
+                    runDetached(detailQuery.refetch());
+                  }}
+                  onSaveNote={() => {
+                    runDetached(saveNote());
+                  }}
                   timeline={timeline}
                 />
 

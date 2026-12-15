@@ -50,9 +50,9 @@ export function DeleteSavedViewConfirm({
       await deleteSavedView.mutateAsync({ id: view.id });
       toast.success("View deleted.");
       onClose();
-    } catch (error) {
+    } catch (error_) {
       setError(
-        supportWriteFailure(error, "Could not delete the view. Try again."),
+        supportWriteFailure(error_, "Could not delete the view. Try again."),
       );
     } finally {
       busyRef.current = false;
@@ -89,7 +89,7 @@ export function DeleteSavedViewConfirm({
             disabled={busy}
             onClick={(event) => {
               event.preventDefault();
-              void handleDelete();
+              handleDelete().catch(globalThis.reportError);
             }}
           >
             {busy ? <Spinner aria-hidden="true" /> : null}

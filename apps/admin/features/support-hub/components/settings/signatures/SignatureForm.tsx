@@ -91,7 +91,9 @@ export function SignatureForm({
       isNew={!signature}
       isSaving={save.isPending}
       noun="signature"
-      onSave={() => void handleSave()}
+      onSave={() => {
+        handleSave().catch(globalThis.reportError);
+      }}
       onCancel={onCancel}
     >
       <SettingsRow label="Name" htmlFor="sig-name">

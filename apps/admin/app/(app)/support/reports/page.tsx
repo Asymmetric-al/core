@@ -5,14 +5,6 @@ type Props = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-export default function SupportReportsRoot(props: Props) {
-  return (
-    <Suspense fallback={<p role="status">Opening reports…</p>}>
-      <ReportsRedirect {...props} />
-    </Suspense>
-  );
-}
-
 async function ReportsRedirect({ searchParams }: Props): Promise<never> {
   const params = await searchParams;
   const query = new URLSearchParams();
@@ -27,5 +19,13 @@ async function ReportsRedirect({ searchParams }: Props): Promise<never> {
 
   return await redirectInTenant(
     `/support/reports/overview${query.size ? `?${query.toString()}` : ""}`,
+  );
+}
+
+export default function SupportReportsRoot(props: Props) {
+  return (
+    <Suspense fallback={<p role="status">Opening reports…</p>}>
+      <ReportsRedirect {...props} />
+    </Suspense>
   );
 }

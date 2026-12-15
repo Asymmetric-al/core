@@ -19,7 +19,7 @@ const state = vi.hoisted(() => ({
   isError: true,
   isLoading: false,
   isReady: false,
-  refetch: vi.fn(),
+  refetch: vi.fn(() => Promise.resolve([{ isError: false }])),
 }));
 
 vi.mock(
@@ -111,16 +111,16 @@ const surfaces = [
 ] as const;
 
 function holdRefetches() {
-  const settles: ((value: unknown) => void)[] = [];
+  const settles: ((value: { isError: boolean }[]) => void)[] = [];
 
   const hold = () =>
-    new Promise((resolve) => {
+    new Promise<{ isError: boolean }[]>((resolve) => {
       settles.push(resolve);
     });
 
   state.refetch.mockImplementation(hold);
 
-  return (value: unknown) =>
+  return (value: { isError: boolean }[]) =>
     act(async () => {
       for (const settle of settles.splice(0)) {
         settle(value);

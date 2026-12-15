@@ -83,6 +83,10 @@ function reportColumns(
   ];
 }
 
+function pluralUnit(unit: SupportReportGroupBy, count: number): string {
+  return count === 1 ? unit : `${unit}s`;
+}
+
 export function ReportTable({
   series,
   caption,
@@ -181,7 +185,3 @@ export function ReportTable({
 
 /** Below Tailwind's `sm` breakpoint. */
 const PHONE_QUERY = "(max-width: 639px)";
-
-function pluralUnit(unit: SupportReportGroupBy, count: number): string {
-  return count === 1 ? unit : `${unit}s`;
-}

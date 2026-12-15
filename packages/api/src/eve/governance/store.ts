@@ -16,6 +16,7 @@ import type {
 } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { EveAuditEventRecord } from "../audit/types";
+import { isFalsyJson } from "../value-guards";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { toJsonObject } from "@asym/database/types";
 
@@ -30,7 +31,7 @@ const governanceStateRowSchema = z.object({
 });
 
 const runSummaryRowSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   action: z.string(),
   target: z.string().nullable(),
   governance_decision: z.enum(["allowed", "blocked"]),
@@ -39,9 +40,13 @@ const runSummaryRowSchema = z.object({
   updated_at: z.string(),
 });
 
-function toGovernanceSnapshot(row: unknown): EveGovernanceSnapshot {
-  const parsed = governanceStateRowSchema.parse(row);
+type GovernanceStateRow = z.output<typeof governanceStateRowSchema>;
 
+type RunSummaryRow = z.output<typeof runSummaryRowSchema>;
+
+function toGovernanceSnapshot(
+  parsed: GovernanceStateRow,
+): EveGovernanceSnapshot {
   return {
     source: "persisted",
     releaseEnabled: parsed.release_enabled,
@@ -54,9 +59,7 @@ function toGovernanceSnapshot(row: unknown): EveGovernanceSnapshot {
   };
 }
 
-function toRunSummary(row: unknown): EveRunSummary {
-  const parsed = runSummaryRowSchema.parse(row);
-
+function toRunSummary(parsed: RunSummaryRow): EveRunSummary {
   return {
     id: parsed.id,
     action: parsed.action,
@@ -88,11 +91,11 @@ export async function loadEveGovernanceSnapshot(input: {
       throw new Error(error.message);
     }
 
-    if (!data || (Array.isArray(data) && data.length === 0)) {
+    if (isFalsyJson(data) || (Array.isArray(data) && data.length === 0)) {
       return null;
     }
 
-    return toGovernanceSnapshot(data);
+    return toGovernanceSnapshot(governanceStateRowSchema.parse(data));
   }
 
   if (!input.supabaseAdmin) {
@@ -109,11 +112,11 @@ export async function loadEveGovernanceSnapshot(input: {
       throw new Error(error.message);
     }
 
-    if (!data || (Array.isArray(data) && data.length === 0)) {
+    if (isFalsyJson(data) || (Array.isArray(data) && data.length === 0)) {
       return null;
     }
 
-    return toGovernanceSnapshot(data);
+    return toGovernanceSnapshot(governanceStateRowSchema.parse(data));
   }
 
   const { data, error } = await input.supabaseAdmin
@@ -128,7 +131,9 @@ export async function loadEveGovernanceSnapshot(input: {
     throw new Error(error.message);
   }
 
-  return data ? toGovernanceSnapshot(data) : null;
+  return data
+    ? toGovernanceSnapshot(governanceStateRowSchema.parse(data))
+    : null;
 }
 
 export async function recordEveGovernanceDecision(input: {
@@ -269,11 +274,11 @@ function defaultMissingGovernanceSnapshot(): EveGovernanceSnapshot {
 }
 
 const operatorViewAuditRowSchema = z.object({
-  id: z.string().uuid(),
-  run_id: z.string().uuid().nullable(),
-  tenant_id: z.string().uuid().nullable(),
+  id: z.uuid(),
+  run_id: z.uuid().nullable(),
+  tenant_id: z.uuid().nullable(),
   actor_id: z.string(),
-  actor_profile_id: z.string().uuid().nullable(),
+  actor_profile_id: z.uuid().nullable(),
   actor_role: z.string().nullable(),
   identity_mode: z.enum(["admin", "service", "github_bot"]),
   initiator_type: z.string(),
@@ -290,7 +295,7 @@ const operatorViewAuditRowSchema = z.object({
   evidence_summary: z.string(),
   change_summary: z.string(),
   decision_summary: z.string(),
-  debug_metadata: z.record(z.string(), z.unknown()),
+  debug_metadata: z.record(z.string(), z.json()),
   redaction_version: z.literal("eve-audit-v1"),
   created_at: z.string(),
 });
@@ -385,6 +390,8 @@ export async function loadEveGovernanceAdminView(input: {
 
   return {
     system,
-    recentRuns: (recentRunsResult.data ?? []).map(toRunSummary),
+    recentRuns: (recentRunsResult.data ?? []).map((row) =>
+      toRunSummary(runSummaryRowSchema.parse(row)),
+    ),
   };
 }

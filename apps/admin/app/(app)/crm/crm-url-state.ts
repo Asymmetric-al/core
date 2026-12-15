@@ -1,3 +1,5 @@
+import { isString } from "../_lib/route-guards";
+
 import type {
   ColumnFiltersState,
   SortingState,
@@ -92,7 +94,7 @@ export function writeCrmUrlState(
 
   const search = valueOf(SEARCH_FILTER_ID);
 
-  if (typeof search === "string" && search.trim()) {
+  if (isString(search) && search.trim()) {
     params.set("q", search.trim());
   }
 

@@ -1,4 +1,5 @@
 import { sendEmail } from "@asym/email";
+import { z } from "zod";
 
 import { evaluateEmailConsentRecord } from "../../email/consent";
 import { decryptResendApiKey } from "../../email/crypto";
@@ -10,7 +11,10 @@ import {
   traceEveAuditEvent,
 } from "../audit";
 import { loadEveGovernanceSnapshot } from "../governance";
+import { assertNever, isNumber } from "../value-guards";
 import { evaluateEveNotificationGate } from "./control";
+import { EveNotificationDeferralUnrecordedError } from "./deferral-unrecorded-error";
+import { EveNotificationDeliveredUnrecordedError } from "./delivered-unrecorded-error";
 import {
   createEveNotificationDedupeKey,
   prepareEveNotificationEnvelope,
@@ -18,7 +22,7 @@ import {
   renderEveEmailNotification,
 } from "./envelope";
 import {
-  EveNotificationReportRefusal,
+  EveNotificationReportRefusalError,
   completeEveNotificationAttempt,
   deferEveNotificationAttempt,
   enqueueEveNotificationRecord,
@@ -37,6 +41,17 @@ import type { EvePolicyConsultResult } from "../approval-budget/types";
 import type { EveVerifiedAuditIdentity } from "../audit/types";
 import type { EveGovernanceSnapshot } from "../governance/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { JsonObject } from "@asym/database/types";
+
+export {
+  EveNotificationDeferralUnrecordedError,
+  EveNotificationDeferralUnrecordedError as EveNotificationDeferralUnrecorded,
+} from "./deferral-unrecorded-error";
+
+export {
+  EveNotificationDeliveredUnrecordedError,
+  EveNotificationDeliveredUnrecordedError as EveNotificationDeliveredUnrecorded,
+} from "./delivered-unrecorded-error";
 
 interface ProviderOutcome {
   success: boolean;
@@ -75,29 +90,15 @@ function msUntilSurelyClosed(
   return window.secondsLeft * 1000 - (nowMs - window.answeredAtMs);
 }
 
-export class EveNotificationDeliveredUnrecorded extends Error {
-  constructor() {
-    super(
-      "The provider accepted the notification; its delivery is unrecorded.",
-    );
-  }
-}
-
-export class EveNotificationDeferralUnrecorded extends Error {
-  constructor() {
-    super("The notification deferral was not recorded.");
-  }
-}
-
 async function recordDeferred(defer: () => Promise<void>) {
   try {
     await defer();
   } catch (error) {
-    if (error instanceof EveNotificationReportRefusal) {
+    if (error instanceof EveNotificationReportRefusalError) {
       throw error;
     }
 
-    throw new EveNotificationDeferralUnrecorded();
+    throw new EveNotificationDeferralUnrecordedError();
   }
 }
 
@@ -105,16 +106,26 @@ async function recordDelivered(complete: () => Promise<void>) {
   try {
     await complete();
   } catch (error) {
-    if (error instanceof EveNotificationReportRefusal) {
+    if (error instanceof EveNotificationReportRefusalError) {
       throw error;
     }
 
-    await complete().catch((error: unknown) => {
-      throw error instanceof EveNotificationReportRefusal
-        ? error
-        : new EveNotificationDeliveredUnrecorded();
-    });
+    try {
+      await complete();
+    } catch (retryError) {
+      if (retryError instanceof EveNotificationReportRefusalError) {
+        throw retryError;
+      }
+
+      throw new EveNotificationDeliveredUnrecordedError();
+    }
   }
+}
+
+export interface EveNotificationAttemptState {
+  retryDelaySeconds?: number;
+  retryable: boolean;
+  status: "delivered" | "retryable_failed" | "terminal_failed";
 }
 
 export function resolveEveNotificationAttemptState(input: {
@@ -122,21 +133,19 @@ export function resolveEveNotificationAttemptState(input: {
   maxAttempts: number;
   outcome: Pick<ProviderOutcome, "retryable" | "success" | "waitSeconds">;
   retryBaseSeconds: number;
-}): {
-  retryDelaySeconds?: number;
-  retryable: boolean;
-  status: "delivered" | "retryable_failed" | "terminal_failed";
-} {
+}): EveNotificationAttemptState {
   const attemptsAfter = input.attemptCount + 1;
 
   const retryable =
     input.outcome.retryable && attemptsAfter < input.maxAttempts;
 
-  const status = input.outcome.success
-    ? "delivered"
-    : retryable
-      ? "retryable_failed"
-      : "terminal_failed";
+  let status: EveNotificationAttemptState["status"] = "terminal_failed";
+
+  if (input.outcome.success) {
+    status = "delivered";
+  } else if (retryable) {
+    status = "retryable_failed";
+  }
 
   if (!retryable) {
     return { retryable, status };
@@ -174,7 +183,7 @@ function notificationIdentity(input: {
 
 async function auditNotification(input: {
   action: string;
-  evidence: Record<string, unknown>;
+  evidence: JsonObject;
   identity: EveVerifiedAuditIdentity;
   recordId: string;
   result: "blocked" | "failed" | "skipped" | "started" | "succeeded";
@@ -388,6 +397,10 @@ function validDiscordWebhook(value: string | undefined): string | undefined {
   return parsed.toString();
 }
 
+const discordWebhookResponseSchema = z.object({
+  id: z.string().optional(),
+});
+
 async function sendDiscordProvider(input: {
   config: EveNotificationChannelConfig;
   fetchDiscord: typeof fetch;
@@ -420,15 +433,25 @@ async function sendDiscordProvider(input: {
   });
 
   if (response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      id?: string;
-    } | null;
+    let messageId: string | undefined;
+
+    try {
+      const parsed = discordWebhookResponseSchema.safeParse(
+        await response.json(),
+      );
+
+      if (parsed.success) {
+        messageId = parsed.data.id;
+      }
+    } catch {
+      messageId = undefined;
+    }
 
     return {
       success: true,
       retryable: false,
       responseClass: "accepted",
-      messageId: body?.id,
+      messageId,
     };
   }
 
@@ -515,6 +538,10 @@ function providerOutcomeOf(outcome: MailOutcome): ProviderOutcome {
         errorCode: errorCode ?? "not_sent",
       };
     }
+
+    default: {
+      return assertNever(outcome.status);
+    }
   }
 }
 
@@ -528,60 +555,61 @@ export async function sendEveNotificationEmail(input: {
 }): Promise<ProviderOutcome> {
   const rendered = renderEveEmailNotification(input.record.envelope);
   let consentUnread = false;
+  let outcome: MailOutcome | null = null;
 
-  const outcome = await deliverMail(
-    mailClient(input.supabaseAdmin),
-    {
-      tenantId: input.record.tenantId,
-      purpose: "operator_notification",
-      source: { kind: "operator_notification", id: input.record.id },
-      stagedGiftId: null,
-      recipient: {
-        kind: "profile",
-        id: input.recipient.profileId,
-        email: input.recipient.email,
-        name: input.recipient.displayName ?? null,
-        donorId: null,
+  try {
+    outcome = await deliverMail(
+      mailClient(input.supabaseAdmin),
+      {
+        tenantId: input.record.tenantId,
+        purpose: "operator_notification",
+        source: { kind: "operator_notification", id: input.record.id },
+        stagedGiftId: null,
+        recipient: {
+          kind: "profile",
+          id: input.recipient.profileId,
+          email: input.recipient.email,
+          name: input.recipient.displayName ?? null,
+          donorId: null,
+        },
+        submissionKey: input.record.idempotencyKey,
+        followUp: false,
+        metadata: {
+          source: "eve_operator_notification",
+          notificationId: input.record.id,
+        },
+        content: () => ({
+          subject: rendered.subject ?? "Eve operator notification",
+          html: rendered.html ?? `<p>${rendered.text}</p>`,
+          text: rendered.text,
+        }),
       },
-      submissionKey: input.record.idempotencyKey,
-      followUp: false,
-      metadata: {
-        source: "eve_operator_notification",
-        notificationId: input.record.id,
+      {
+        sendEmail: input.send,
+        readSender: async () => input.sender,
+        evaluateConsent: async (consent) => {
+          try {
+            return await evaluateEmailConsentRecord({
+              supabaseAdmin: input.supabaseAdmin,
+              tenantId: consent.tenantId,
+              email: consent.email,
+              donorId: consent.donorId,
+              hardSuppressionsOnly: true,
+              messageType: "transactional",
+            });
+          } catch (error) {
+            consentUnread = true;
+            throw error;
+          }
+        },
+        now: input.now,
       },
-      content: () => ({
-        subject: rendered.subject ?? "Eve operator notification",
-        html: rendered.html ?? `<p>${rendered.text}</p>`,
-        text: rendered.text,
-      }),
-    },
-    {
-      sendEmail: input.send,
-      readSender: async () => input.sender,
-      evaluateConsent: async (consent) => {
-        try {
-          return await evaluateEmailConsentRecord({
-            supabaseAdmin: input.supabaseAdmin,
-            tenantId: consent.tenantId,
-            email: consent.email,
-            donorId: consent.donorId,
-            hardSuppressionsOnly: true,
-            messageType: "transactional",
-          });
-        } catch (error) {
-          consentUnread = true;
-          throw error;
-        }
-      },
-      now: input.now,
-    },
-  ).catch((error: unknown) => {
-    if (consentUnread) {
-      return null;
+    );
+  } catch (error) {
+    if (!consentUnread) {
+      throw error;
     }
-
-    throw error;
-  });
+  }
 
   if (outcome === null) {
     return {
@@ -793,7 +821,7 @@ export async function deliverEveNotificationRecord(input: {
 
   if (
     policy.reason === "budget_exhausted" &&
-    typeof policy.retryAfterSeconds === "number" &&
+    isNumber(policy.retryAfterSeconds) &&
     Number.isFinite(policy.retryAfterSeconds)
   ) {
     const retryAfterSeconds = policy.retryAfterSeconds;
@@ -849,31 +877,43 @@ export async function deliverEveNotificationRecord(input: {
 
   let outcome: ProviderOutcome;
 
-  try {
-    outcome =
-      input.record.channel === "discord"
-        ? await sendDiscordProvider({
-            config: input.config,
-            fetchDiscord: input.dependencies?.fetchDiscord ?? fetch,
-            record: input.record,
-          })
-        : await sendEmailProvider({
-            record: input.record,
-            recipient: recipient!,
-            send: input.dependencies?.sendEmail ?? sendEmail,
-            supabaseAdmin: input.supabaseAdmin,
-            now: clock,
-          });
-  } catch {
-    outcome = {
-      success: false,
-      retryable: true,
-      responseClass: "network_error",
-      errorCode: "provider_network_error",
-      ...(input.record.channel === "email"
-        ? { waitSeconds: MAIL_TAKE_UP_WAIT_SECONDS }
-        : {}),
-    };
+  if (input.record.channel === "discord") {
+    try {
+      outcome = await sendDiscordProvider({
+        config: input.config,
+        fetchDiscord: input.dependencies?.fetchDiscord ?? fetch,
+        record: input.record,
+      });
+    } catch {
+      outcome = {
+        success: false,
+        retryable: true,
+        responseClass: "network_error",
+        errorCode: "provider_network_error",
+      };
+    }
+  } else {
+    if (!recipient) {
+      throw new Error("Email notification recipient is unavailable.");
+    }
+
+    try {
+      outcome = await sendEmailProvider({
+        record: input.record,
+        recipient,
+        send: input.dependencies?.sendEmail ?? sendEmail,
+        supabaseAdmin: input.supabaseAdmin,
+        now: clock,
+      });
+    } catch {
+      outcome = {
+        success: false,
+        retryable: true,
+        responseClass: "network_error",
+        errorCode: "provider_network_error",
+        waitSeconds: MAIL_TAKE_UP_WAIT_SECONDS,
+      };
+    }
   }
 
   if (outcome.suppressed) {

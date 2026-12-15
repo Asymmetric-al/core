@@ -375,12 +375,10 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         conversation.resolvedAt = null;
       }
 
-      if (input.status === "snoozed") {
-        conversation.snoozedUntil =
-          input.snoozedUntil ?? conversation.snoozedUntil;
-      } else {
-        conversation.snoozedUntil = null;
-      }
+      conversation.snoozedUntil =
+        input.status === "snoozed"
+          ? (input.snoozedUntil ?? conversation.snoozedUntil)
+          : null;
 
       return clone(conversation);
     },
@@ -423,20 +421,21 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         (existing) => existing.id === label.id,
       );
 
-      const shouldHave =
-        input.mode === "add" ? true : input.mode === "remove" ? false : !has;
+      let shouldHave = !has;
+
+      if (input.mode === "add") {
+        shouldHave = true;
+      } else if (input.mode === "remove") {
+        shouldHave = false;
+      }
 
       if (shouldHave === has) {
         return clone(conversation);
       }
 
-      if (shouldHave) {
-        conversation.labels = [...conversation.labels, clone(label)];
-      } else {
-        conversation.labels = conversation.labels.filter(
-          (existing) => existing.id !== label.id,
-        );
-      }
+      conversation.labels = shouldHave
+        ? [...conversation.labels, clone(label)]
+        : conversation.labels.filter((existing) => existing.id !== label.id);
 
       conversation.updatedAt = nowIso();
 
@@ -488,7 +487,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       if (!isDraft) {
         conversation.lastMessageAt = stamp;
         conversation.lastMessageDirection = "outbound";
-        conversation.firstRespondedAt = conversation.firstRespondedAt ?? stamp;
+        conversation.firstRespondedAt ??= stamp;
         conversation.messageCount += 1;
       }
 

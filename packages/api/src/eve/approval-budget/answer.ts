@@ -119,6 +119,14 @@ function writeResult(write: EveApprovalBudgetWrite) {
     case "override_budget": {
       return z.object({ overrideId: z.literal(write.overrideId) });
     }
+
+    default: {
+      const unreachable: never = write;
+
+      throw new Error(
+        `Unsupported approval budget write: ${String(unreachable)}`,
+      );
+    }
   }
 }
 

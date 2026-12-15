@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import type {
   CrmGiftHistoryColumnSettings,
   CrmGiftHistoryFiltersSortSettings,
@@ -31,68 +33,80 @@ export const CRM_GIFT_HISTORY_SYSTEM_VIEW_SETTINGS: CrmGiftHistoryViewSettings =
     },
   };
 
-function mergeColumns(
-  layer: Partial<CrmGiftHistoryColumnSettings> | null | undefined,
-  base: CrmGiftHistoryColumnSettings,
-): CrmGiftHistoryColumnSettings {
-  return {
-    designation:
-      typeof layer?.designation === "boolean"
-        ? layer.designation
-        : base.designation,
-    statusLine:
-      typeof layer?.statusLine === "boolean"
-        ? layer.statusLine
-        : base.statusLine,
-  };
-}
+const sortFieldSchema = z.enum(["giftDate", "amountCents"]);
+const sortDirectionSchema = z.enum(["asc", "desc"]);
+const paymentStatusSchema = z.enum(["all", "completed", "refunded"]);
 
-const SORT_FIELDS: CrmGiftHistoryFiltersSortSettings["sortField"][] = [
-  "giftDate",
-  "amountCents",
-];
-
-const SORT_DIRECTIONS: CrmGiftHistoryFiltersSortSettings["sortDirection"][] = [
-  "asc",
-  "desc",
-];
-
-const PAYMENT_STATUS_FILTERS: CrmGiftHistoryFiltersSortSettings["paymentStatus"][] =
-  ["all", "completed", "refunded"];
-
-const ISSUE_FILTERS: CrmGiftHistoryFiltersSortSettings["issue"][] = [
+const issueFilterSchema = z.enum([
   "all",
   "needs_attention",
   "receipt_affected",
   "pending_correction",
-];
+]);
+
+function mergeColumns(
+  layer: Partial<CrmGiftHistoryColumnSettings> | null | undefined,
+  base: CrmGiftHistoryColumnSettings,
+): CrmGiftHistoryColumnSettings {
+  const designation = z.boolean().safeParse(layer?.designation);
+  const statusLine = z.boolean().safeParse(layer?.statusLine);
+
+  return {
+    designation: designation.success ? designation.data : base.designation,
+    statusLine: statusLine.success ? statusLine.data : base.statusLine,
+  };
+}
 
 function mergeFiltersSort(
   layer: Partial<CrmGiftHistoryFiltersSortSettings> | null | undefined,
   base: CrmGiftHistoryFiltersSortSettings,
 ): CrmGiftHistoryFiltersSortSettings {
+  const sortField = sortFieldSchema.safeParse(layer?.sortField);
+  const sortDirection = sortDirectionSchema.safeParse(layer?.sortDirection);
+  const paymentStatus = paymentStatusSchema.safeParse(layer?.paymentStatus);
+  const issue = issueFilterSchema.safeParse(layer?.issue);
+
   return {
-    sortField: SORT_FIELDS.includes(
-      layer?.sortField as CrmGiftHistoryFiltersSortSettings["sortField"],
-    )
-      ? layer!.sortField!
-      : base.sortField,
-    sortDirection: SORT_DIRECTIONS.includes(
-      layer?.sortDirection as CrmGiftHistoryFiltersSortSettings["sortDirection"],
-    )
-      ? layer!.sortDirection!
+    sortField: sortField.success ? sortField.data : base.sortField,
+    sortDirection: sortDirection.success
+      ? sortDirection.data
       : base.sortDirection,
-    paymentStatus: PAYMENT_STATUS_FILTERS.includes(
-      layer?.paymentStatus as CrmGiftHistoryFiltersSortSettings["paymentStatus"],
-    )
-      ? layer!.paymentStatus!
+    paymentStatus: paymentStatus.success
+      ? paymentStatus.data
       : base.paymentStatus,
-    issue: ISSUE_FILTERS.includes(
-      layer?.issue as CrmGiftHistoryFiltersSortSettings["issue"],
-    )
-      ? layer!.issue!
-      : base.issue,
+    issue: issue.success ? issue.data : base.issue,
   };
+}
+
+function resolveLayerSource(
+  hasUser: boolean,
+  hasTenantDefault: boolean,
+): CrmViewSettingsSource {
+  if (hasUser) {
+    return "user";
+  }
+
+  if (hasTenantDefault) {
+    return "tenant_default";
+  }
+
+  return "system";
+}
+
+function pickLayerValue<T>(
+  source: CrmViewSettingsSource,
+  userValue: T | null | undefined,
+  tenantValue: T | null | undefined,
+): T | null | undefined {
+  if (source === "user") {
+    return userValue;
+  }
+
+  if (source === "tenant_default") {
+    return tenantValue;
+  }
+
+  return null;
 }
 
 export interface ResolvedCrmViewSettings {
@@ -114,31 +128,27 @@ export function resolveCrmGiftHistoryViewSettings(input: {
 }): ResolvedCrmViewSettings {
   const system = CRM_GIFT_HISTORY_SYSTEM_VIEW_SETTINGS;
 
-  const columnsSource: CrmViewSettingsSource = input.user?.columns
-    ? "user"
-    : input.tenantDefault?.columns
-      ? "tenant_default"
-      : "system";
+  const columnsSource = resolveLayerSource(
+    Boolean(input.user?.columns),
+    Boolean(input.tenantDefault?.columns),
+  );
 
-  const filtersSortSource: CrmViewSettingsSource = input.user?.filtersSort
-    ? "user"
-    : input.tenantDefault?.filtersSort
-      ? "tenant_default"
-      : "system";
+  const filtersSortSource = resolveLayerSource(
+    Boolean(input.user?.filtersSort),
+    Boolean(input.tenantDefault?.filtersSort),
+  );
 
-  const columnsLayer =
-    columnsSource === "user"
-      ? input.user?.columns
-      : columnsSource === "tenant_default"
-        ? input.tenantDefault?.columns
-        : null;
+  const columnsLayer = pickLayerValue(
+    columnsSource,
+    input.user?.columns,
+    input.tenantDefault?.columns,
+  );
 
-  const filtersSortLayer =
-    filtersSortSource === "user"
-      ? input.user?.filtersSort
-      : filtersSortSource === "tenant_default"
-        ? input.tenantDefault?.filtersSort
-        : null;
+  const filtersSortLayer = pickLayerValue(
+    filtersSortSource,
+    input.user?.filtersSort,
+    input.tenantDefault?.filtersSort,
+  );
 
   return {
     settings: {
@@ -209,11 +219,10 @@ export function previewCrmViewSettingsReset(input: {
   const tenantPin = input.tenantDefault?.pinnedActionId ?? null;
   const pinnedActionId = userPinAfter ?? tenantPin;
 
-  const pinnedActionSource: CrmViewSettingsSource = userPinAfter
-    ? "user"
-    : tenantPin
-      ? "tenant_default"
-      : "system";
+  const pinnedActionSource = resolveLayerSource(
+    Boolean(userPinAfter),
+    Boolean(tenantPin),
+  );
 
   const changes: string[] = [];
 

@@ -68,11 +68,11 @@ export function getCareFollowUps(
     activities,
     requirements,
     lastContacts,
-  }).map((gap, rank) => ({
-    person: people.get(gap.personnelId)!,
-    reason: gap.reasonLabel,
-    rank,
-  }));
+  }).flatMap((gap, rank) => {
+    const person = people.get(gap.personnelId);
+
+    return person ? [{ person, reason: gap.reasonLabel, rank }] : [];
+  });
 }
 
 function OverviewSection({

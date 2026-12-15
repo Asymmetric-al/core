@@ -19,6 +19,28 @@ import {
 import type { ViewNameDialogState } from "./use-gift-history-view-controller";
 import type { CrmNamedView } from "@asym/database/types";
 
+function viewNameDialogTitle(state: ViewNameDialogState): string {
+  switch (state.mode) {
+    case "create": {
+      return "Save current as view";
+    }
+
+    case "rename": {
+      return "Rename view";
+    }
+
+    case "duplicate": {
+      return "Duplicate view";
+    }
+
+    default: {
+      const exhaustiveState: never = state;
+
+      return exhaustiveState;
+    }
+  }
+}
+
 interface ViewSettingsResetDialogProps {
   description: string | undefined;
   onCancel: () => void;
@@ -35,7 +57,14 @@ export function ViewSettingsResetDialog({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onCancel()}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onCancel();
+        }
+      }}
+    >
       <DialogContent
         className="sm:max-w-md"
         data-testid="view-settings-reset-preview"
@@ -77,7 +106,14 @@ export function SetTenantDefaultDialog({
   }
 
   return (
-    <Dialog open onOpenChange={(dialogOpen) => !dialogOpen && onCancel()}>
+    <Dialog
+      open
+      onOpenChange={(dialogOpen) => {
+        if (!dialogOpen) {
+          onCancel();
+        }
+      }}
+    >
       <DialogContent
         className="sm:max-w-md"
         data-testid="tenant-default-confirm"
@@ -129,7 +165,14 @@ export function NamedViewNameDialog({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onCancel()}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onCancel();
+        }
+      }}
+    >
       <DialogContent
         className="sm:max-w-md"
         data-testid="named-view-name-dialog"
@@ -184,7 +227,14 @@ export function DeleteNamedViewDialog({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onCancel()}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onCancel();
+        }
+      }}
+    >
       <DialogContent
         className="sm:max-w-md"
         data-testid="named-view-delete-dialog"
@@ -240,26 +290,4 @@ export function DeleteNamedViewDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-function viewNameDialogTitle(state: ViewNameDialogState): string {
-  switch (state.mode) {
-    case "create": {
-      return "Save current as view";
-    }
-
-    case "rename": {
-      return "Rename view";
-    }
-
-    case "duplicate": {
-      return "Duplicate view";
-    }
-
-    default: {
-      const exhaustiveState: never = state;
-
-      return exhaustiveState;
-    }
-  }
 }

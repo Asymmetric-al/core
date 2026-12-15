@@ -12,7 +12,9 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { StudioTopBar } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar";
 
-const session = vi.hoisted(() => ({ signOut: vi.fn() }));
+const session = vi.hoisted(() => ({
+  signOut: vi.fn(() => Promise.resolve({ ok: true, redirected: true })),
+}));
 
 vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: session.signOut,

@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { STAFF_SUBROLES } from "./command-answers";
+import {
+  STAFF_SUBROLES,
+  memberRoleChangeAnswerSchema,
+} from "./command-answers";
 import type { MemberRoleChangeAnswer } from "./command-answers";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
@@ -12,7 +15,7 @@ import {
 import { withOperation } from "../../shared/with-operation";
 
 const changeRoleBodySchema = z.object({
-  membershipId: z.string().uuid("A valid membership id is required"),
+  membershipId: z.uuid("A valid membership id is required"),
   role: z.literal("staff"),
   staffRole: z.enum(STAFF_SUBROLES),
   isTenantAdmin: z.boolean(),
@@ -26,24 +29,6 @@ const changeRoleBodySchema = z.object({
     .trim()
     .min(1, "The member's current version is required"),
 });
-
-interface ChangeRoleRpcClient {
-  rpc(
-    fn: "change_membership_role",
-    args: {
-      p_tenant_id: string;
-      p_membership_id: string;
-      p_role: "staff";
-      p_staff_role: string;
-      p_is_tenant_admin: boolean;
-      p_reason: string;
-      p_expected_updated_at: string;
-    },
-  ): Promise<{
-    data: MemberRoleChangeAnswer["result"] | null;
-    error: { code?: string; message?: string } | null;
-  }>;
-}
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 
@@ -78,9 +63,7 @@ export const POST = withOperation(
       );
     }
 
-    const client = sessionClient as unknown as ChangeRoleRpcClient;
-
-    const { data, error } = await client.rpc("change_membership_role", {
+    const { data, error } = await sessionClient.rpc("change_membership_role", {
       p_tenant_id: ctx.tenantId,
       p_membership_id: parsed.data.membershipId,
       p_role: parsed.data.role,
@@ -90,7 +73,7 @@ export const POST = withOperation(
       p_expected_updated_at: parsed.data.expectedUpdatedAt,
     });
 
-    if (error || !data) {
+    if (error || data === null) {
       const staffRefusal = databaseStaffRefusal(error);
 
       if (staffRefusal) {
@@ -119,9 +102,9 @@ export const POST = withOperation(
       }
 
       if (error?.code === "42501") {
-        const isLastAdminRefusal =
-          typeof error.message === "string" &&
-          error.message.includes("make someone else an administrator first");
+        const isLastAdminRefusal = (error.message || "").includes(
+          "make someone else an administrator first",
+        );
 
         return NextResponse.json(
           {
@@ -157,10 +140,19 @@ export const POST = withOperation(
       );
     }
 
-    return NextResponse.json(
-      { result: data } satisfies MemberRoleChangeAnswer,
-      { status: 200, headers: NO_STORE_HEADERS },
-    );
+    const answer = memberRoleChangeAnswerSchema.safeParse({ result: data });
+
+    if (!answer.success) {
+      return NextResponse.json(
+        { error: "Could not update member role" },
+        { status: 500, headers: NO_STORE_HEADERS },
+      );
+    }
+
+    return NextResponse.json(answer.data satisfies MemberRoleChangeAnswer, {
+      status: 200,
+      headers: NO_STORE_HEADERS,
+    });
   },
   { freshProof: true, capability: "people.manage_members" },
 );

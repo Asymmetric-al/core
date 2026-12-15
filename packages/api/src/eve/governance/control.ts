@@ -23,7 +23,7 @@ export const eveKillSwitchMutationSchema = z
   .strict();
 
 const mutationResultSchema = z.object({
-  auditId: z.string().uuid(),
+  auditId: z.uuid(),
   changed: z.boolean(),
   enabled: z.boolean(),
   killSwitchState: eveKillSwitchStateSchema,
@@ -31,6 +31,55 @@ const mutationResultSchema = z.object({
   switchKey: z.enum(EVE_KILL_SWITCH_KEYS),
   updatedAt: z.string(),
 });
+
+type KillSwitchRpcResult = {
+  data: unknown;
+  error: { code?: string; message?: string } | null;
+};
+
+async function runKillSwitchRpc(input: {
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  identity: EveVerifiedAuditIdentity;
+  switchKey: EveKillSwitchKey;
+  enabled: boolean;
+  expectedStateVersion: number;
+  auditId: string;
+  reason: string;
+}): Promise<KillSwitchRpcResult> {
+  if (input.sessionClient) {
+    return await commandClient(input.sessionClient).rpc(
+      "set_eve_kill_switch_for_operator",
+      rpcArgs("set_eve_kill_switch_for_operator", {
+        p_tenant_id: input.identity.tenantId ?? null,
+        p_switch_key: input.switchKey,
+        p_enabled: input.enabled,
+        p_expected_state_version: input.expectedStateVersion,
+        p_audit_id: input.auditId,
+        p_reason: input.reason,
+      }),
+    );
+  }
+
+  if (input.supabaseAdmin) {
+    return await input.supabaseAdmin.rpc(
+      "set_eve_kill_switch",
+      rpcArgs("set_eve_kill_switch", {
+        p_switch_key: input.switchKey,
+        p_enabled: input.enabled,
+        p_expected_state_version: input.expectedStateVersion,
+        p_audit_id: input.auditId,
+        ...toEveAuditIdentityRpcParams(input.identity),
+        p_reason: input.reason,
+      }),
+    );
+  }
+
+  return {
+    data: null,
+    error: { message: "Eve governance store client is unavailable." },
+  };
+}
 
 export async function setEveKillSwitch(input: {
   supabaseAdmin?: AdminSupabaseClient;
@@ -78,34 +127,16 @@ export async function setEveKillSwitch(input: {
 
   const auditId = input.auditId ?? crypto.randomUUID();
 
-  const { data, error } = input.sessionClient
-    ? await commandClient(input.sessionClient).rpc(
-        "set_eve_kill_switch_for_operator",
-        rpcArgs("set_eve_kill_switch_for_operator", {
-          p_tenant_id: input.identity.tenantId ?? null,
-          p_switch_key: input.switchKey,
-          p_enabled: input.enabled,
-          p_expected_state_version: input.expectedStateVersion,
-          p_audit_id: auditId,
-          p_reason: reason,
-        }),
-      )
-    : input.supabaseAdmin
-      ? await input.supabaseAdmin.rpc(
-          "set_eve_kill_switch",
-          rpcArgs("set_eve_kill_switch", {
-            p_switch_key: input.switchKey,
-            p_enabled: input.enabled,
-            p_expected_state_version: input.expectedStateVersion,
-            p_audit_id: auditId,
-            ...toEveAuditIdentityRpcParams(input.identity),
-            p_reason: reason,
-          }),
-        )
-      : {
-          data: null,
-          error: { message: "Eve governance store client is unavailable." },
-        };
+  const { data, error } = await runKillSwitchRpc({
+    supabaseAdmin: input.supabaseAdmin,
+    sessionClient: input.sessionClient,
+    identity: input.identity,
+    switchKey: input.switchKey,
+    enabled: input.enabled,
+    expectedStateVersion: input.expectedStateVersion,
+    auditId,
+    reason,
+  });
 
   if (error) {
     const message = error.message ?? "eve_governance_mutation_failed";

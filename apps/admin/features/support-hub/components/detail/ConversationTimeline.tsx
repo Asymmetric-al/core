@@ -21,57 +21,6 @@ interface ConversationTimelineProps {
   conversationId: string;
 }
 
-/**
- * Conversation thread, oldest first (`useSupportMessages` and
- * `mergeTimeline` sort by `postedAt` ascending), so the newest activity sits
- * next to the composer below the thread.
- */
-export function ConversationTimeline({
-  conversationId,
-}: ConversationTimelineProps) {
-  const { data, isLoading, isError, refetch } =
-    useSupportMessages(conversationId);
-
-  const nowIso = useSupportNow();
-
-  if (isLoading) {
-    return <TimelineSkeleton />;
-  }
-
-  if (isError && data.length === 0) {
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>Couldn’t load messages</AlertTitle>
-        <AlertDescription>
-          The thread for this conversation didn’t load.
-        </AlertDescription>
-        <Button variant="outline" size="sm" onClick={() => void refetch()}>
-          Try again
-        </Button>
-      </Alert>
-    );
-  }
-
-  if (data.length === 0) {
-    return <EmptyTimeline />;
-  }
-
-  const entries = mergeTimeline(data, { nowIso });
-
-  return (
-    <ol className="flex flex-col gap-3" aria-label="Conversation timeline">
-      {entries.map((entry) => (
-        <li key={entry.id} className="flex flex-col gap-2">
-          {entry.isFirstOfDay ? (
-            <TimelineSeparator label={entry.dayLabel} />
-          ) : null}
-          {renderEntry(entry.kind, entry.message)}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 function renderEntry(
   kind: ReturnType<typeof mergeTimeline>[number]["kind"],
   message: Parameters<typeof EmailMessage>[0]["message"],
@@ -110,5 +59,62 @@ function TimelineSkeleton() {
       <Skeleton className="h-16 w-full rounded-2xl" />
       <Skeleton className="h-32 w-full rounded-2xl" />
     </div>
+  );
+}
+
+/**
+ * Conversation thread, oldest first (`useSupportMessages` and
+ * `mergeTimeline` sort by `postedAt` ascending), so the newest activity sits
+ * next to the composer below the thread.
+ */
+export function ConversationTimeline({
+  conversationId,
+}: ConversationTimelineProps) {
+  const { data, isLoading, isError, refetch } =
+    useSupportMessages(conversationId);
+
+  const nowIso = useSupportNow();
+
+  if (isLoading) {
+    return <TimelineSkeleton />;
+  }
+
+  if (isError && data.length === 0) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>Couldn’t load messages</AlertTitle>
+        <AlertDescription>
+          The thread for this conversation didn’t load.
+        </AlertDescription>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            refetch().catch(globalThis.reportError);
+          }}
+        >
+          Try again
+        </Button>
+      </Alert>
+    );
+  }
+
+  if (data.length === 0) {
+    return <EmptyTimeline />;
+  }
+
+  const entries = mergeTimeline(data, { nowIso });
+
+  return (
+    <ol className="flex flex-col gap-3" aria-label="Conversation timeline">
+      {entries.map((entry) => (
+        <li key={entry.id} className="flex flex-col gap-2">
+          {entry.isFirstOfDay ? (
+            <TimelineSeparator label={entry.dayLabel} />
+          ) : null}
+          {renderEntry(entry.kind, entry.message)}
+        </li>
+      ))}
+    </ol>
   );
 }

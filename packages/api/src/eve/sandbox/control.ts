@@ -68,6 +68,18 @@ export async function resolveEveSandboxWriteDecision(
   }
 }
 
+function resolveAuditStore(input: EveSandboxClientContext) {
+  if (input.sessionClient && input.tenantId) {
+    return createSessionEveAuditStore(input.sessionClient, input.tenantId);
+  }
+
+  if (input.supabaseAdmin) {
+    return createEveAuditStore(input.supabaseAdmin);
+  }
+
+  return null;
+}
+
 export async function recordEveSandboxAction(
   input: EveSandboxClientContext & {
     action: "command" | "network_policy" | "write_file";
@@ -86,12 +98,7 @@ export async function recordEveSandboxAction(
     target?: string;
   },
 ): Promise<boolean> {
-  const store =
-    input.sessionClient && input.tenantId
-      ? createSessionEveAuditStore(input.sessionClient, input.tenantId)
-      : input.supabaseAdmin
-        ? createEveAuditStore(input.supabaseAdmin)
-        : null;
+  const store = resolveAuditStore(input);
 
   if (!store) {
     return false;
