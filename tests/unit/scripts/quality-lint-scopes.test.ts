@@ -2026,9 +2026,17 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "checks each retired UI policy in its workspace (VR-4)",
+    "checks each retired UI and library policy in its workspace (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
+        {
+          rule: "typescript/no-unsafe-type-assertion",
+          file: "packages/lib/network-result.ts",
+          typed: true,
+          fail: "export function read(value: string | null) { return value as string; }\n",
+          clean:
+            "export function read(value: string | null) { return value ?? ''; }\n",
+        },
         {
           rule: "anti-slop/no-chained-type-assertions",
           file: "packages/ui/label-conversion.ts",

@@ -127,13 +127,13 @@
     "rule": "anti-slop/no-unknown-parameters",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
-    "count": 7
+    "count": 5
   },
   {
     "rule": "anti-slop/no-unknown-parameters",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "anti-slop/no-unknown-returns",
@@ -830,15 +830,9 @@
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 3
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
-    "count": 13
+    "count": 3
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
