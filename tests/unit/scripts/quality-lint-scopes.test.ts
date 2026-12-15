@@ -1769,6 +1769,24 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "requires the Vitest test binding at the top level of central tests (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "vitest/consistent-test-it",
+          file: "tests/unit/consistent-test-it.test.ts",
+          fail: 'import { expect, it } from "vitest";\n\nit("reads", () => { expect(1).toBe(1); });\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("reads", () => { expect(1).toBe(1); });\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
+
+  it(
     "enforces the rules cleared by the API test repairs (VR-4)",
     () => {
       const seeds: readonly Seed[] = [

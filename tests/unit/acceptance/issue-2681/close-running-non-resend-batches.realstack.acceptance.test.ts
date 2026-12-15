@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -42,7 +42,7 @@ type Org = { tenant: string; profile: string };
 
 type ItemStatus = "pending" | "running" | "succeeded" | "skipped" | "failed";
 
-async function org(db: pg.Client, label: string): Promise<Org> {
+async function org(db: Client, label: string): Promise<Org> {
   const tenant = randomUUID();
   const profile = randomUUID();
   await role(db, null);
@@ -61,7 +61,7 @@ async function org(db: pg.Client, label: string): Promise<Org> {
 }
 
 async function batch(
-  db: pg.Client,
+  db: Client,
   owner: Org,
   operation: string,
   status: string,
@@ -126,7 +126,7 @@ async function batch(
   return { id, items };
 }
 
-async function snapshot(db: pg.Client, tenant: string) {
+async function snapshot(db: Client, tenant: string) {
   const tables = [
     "contribution_operation_batches",
     "contribution_operation_batch_items",
@@ -151,7 +151,7 @@ async function snapshot(db: pg.Client, tenant: string) {
   return rows;
 }
 
-async function rowOf(db: pg.Client, table: string, id: string) {
+async function rowOf(db: Client, table: string, id: string) {
   return (
     await db.query(
       `SELECT to_jsonb(t) AS row FROM public.${table} AS t WHERE id = $1`,
@@ -160,7 +160,7 @@ async function rowOf(db: pg.Client, table: string, id: string) {
   ).rows[0]?.row as Record<string, unknown> | undefined;
 }
 
-async function taskOf(db: pg.Client, itemId: string) {
+async function taskOf(db: Client, itemId: string) {
   const task = (
     await db.query(
       `SELECT t.tenant_id, t.title, t.description, t.status, t.urgency,
@@ -202,7 +202,7 @@ async function taskOf(db: pg.Client, itemId: string) {
   return { task, links, events };
 }
 
-async function itemRow(db: pg.Client, itemId: string) {
+async function itemRow(db: Client, itemId: string) {
   return (
     await db.query(
       `SELECT status, error_code, error_message, skip_reason,
@@ -213,7 +213,7 @@ async function itemRow(db: pg.Client, itemId: string) {
   ).rows[0];
 }
 
-async function batchRow(db: pg.Client, batchId: string) {
+async function batchRow(db: Client, batchId: string) {
   return (
     await db.query(
       `SELECT status, created_by_profile_id, total_count, processed_count,
@@ -227,7 +227,7 @@ async function batchRow(db: pg.Client, batchId: string) {
 }
 
 async function rowsOf(
-  db: pg.Client,
+  db: Client,
   keys: readonly (readonly [string, string])[],
 ) {
   const rows: (Record<string, unknown> | undefined)[] = [];
@@ -239,7 +239,7 @@ async function rowsOf(
   return rows;
 }
 
-async function tally(db: pg.Client, batchId: string) {
+async function tally(db: Client, batchId: string) {
   return (
     await db.query(
       `SELECT count(*) FILTER (WHERE status IN ('succeeded', 'skipped', 'failed'))::int AS processed_count,
@@ -280,7 +280,7 @@ describe("AL-2681: close running non-resend batches migration contract", () => {
   });
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -288,7 +288,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681: running refund, relink and correction batches get an end state on real PG17",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       await db.connect();

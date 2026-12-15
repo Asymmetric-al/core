@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -26,7 +26,7 @@ const RESEND_SQL =
 
 type Item = { donation_id: string; staged_gift_id: string };
 
-async function postedGift(db: pg.Client, side: Side, finance: Staff) {
+async function postedGift(db: Client, side: Side, finance: Staff) {
   const intake = await giftIntake(db, side, { lines: [{ amount: 10_000 }] });
   await pay(db, intake);
   await role(db, null);
@@ -59,7 +59,7 @@ async function postedGift(db: pg.Client, side: Side, finance: Staff) {
 describe.runIf(Boolean(ADMIN_URL) && MEASURE)(
   "AL-2681: one bulk receipt resend of 1,000 posted gifts, timed (runs only with AL2681_MEASURE_BULK_RESEND=1)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let fx: Fixture | undefined;
 
     beforeAll(async () => {
