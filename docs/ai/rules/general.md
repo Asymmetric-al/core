@@ -63,11 +63,10 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   6. `bun run ci:preflight -- --fast`, which `git push` runs too.
 - Do not run `bun run test:unit`, `bun run test:acceptance`, `bun run check`
   or `bun run ci:preflight` without `--fast` on a machine you share with other
-  agents: those are the suites CI runs, they take the machine from the others
-  and they fail falsely under load. Nothing else is loosened: hooks stay on, a
-  failing test is fixed and never skipped or deleted, a test you touched is
-  run, and a check you did not run is not claimed. Say in the handback or the
-  pull request what you ran, and that the whole suites are CI's.
+  agents. These commands can monopolize the machine and fail under load.
+  CI runs the full unit and acceptance suites. Keep hooks enabled, run
+  every test you touched and fix failures without skipping or deleting tests.
+  State which checks you ran and which ran in CI.
 - The full profile, `bun run ci:preflight`, stays the local mirror of CI's
   blocking stages (`-- --full` compiles every app). A push to `production`
   runs it, the Core factory's publish step runs it, and you may run it on a

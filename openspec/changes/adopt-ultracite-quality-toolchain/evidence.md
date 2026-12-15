@@ -3433,3 +3433,40 @@ what a model received.
 The integrated documentation and editor changes at `0a2c048c7a` passed
 `node scripts/verify/tests-naming-changes.mjs --run --base a51401a27e`
 on Ubuntu 24.04 with 1,733 passing tests and six skips in 59 files.
+
+## E125. Hosted proof of all three compiler programs [X]
+
+On 15 December 2026 [draft #3268](https://github.com/Asymmetric-al/core/pull/3268)
+ran at head `fb65ea991d1d4165e96419f06ab06a7138ae4ae8`. Actions checked out
+`48ffde53ce0410a31552d2b94d2a5e29c99817b9`. The proof supersedes the filtered
+negative run in E105 for VR-7.
+
+The temporary step in `1273f72e8e` required this branch and checked that
+`typescript-root-programs.test.ts` belonged to the first shard. Each job
+appended one number assigned to a string in its own runner checkout. It ran
+`bun run typecheck --cache=local:rw --cache-dir="$work/cache" --concurrency=3`
+with an empty cache and `bun run test:unit --shard=1/3` with the ordinary
+unfiltered selection. Each job checked the source against its saved bytes
+after restoration.
+
+| Job                                                                                  | TypeScript diagnostic in both commands                  | Only failing program case |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------- | ------------------------- |
+| [1](https://github.com/Asymmetric-al/core/actions/runs/49517556714/job/152448120401) | `oxfmt.config.mts(14,14)` TS2322                        | `tsconfig.root.json`      |
+| [2](https://github.com/Asymmetric-al/core/actions/runs/49517556714/job/152448120743) | `scripts/verify/typescript-programs.mts(796,14)` TS2322 | `scripts/tsconfig.json`   |
+| [3](https://github.com/Asymmetric-al/core/actions/runs/49517556714/job/152448120499) | `tooling/quality/lint.mts(642,14)` TS2322               | `tooling/tsconfig.json`   |
+
+Each log recorded typecheck exit 2 and unit exit 1. Each run had 727
+passing files, one skipped and one failed. Of 11,552 tests, 11,421 passed,
+130 were skipped and only the named case failed. Each verified notice gave
+the same merge revision and `restored=yes`. The proof propagated exit 1.
+A failed control check would have exited 3. The ordinary unit step did not
+run in these jobs. The three jobs all exercised shard 1, so the coverage
+artifacts from this run cannot establish coverage of the other shards.
+
+Locally, each program failed its matching case among 24 relevant files. The
+restored control passed 1,520 cases with 28 skips. The 54 files naming the
+draft changes passed 2,458 cases with 28 skips. Commit `a399c4726e` removed
+the temporary step. The restored workflow matched both `712f389f07` and
+`dbca54c6fa` byte for byte (SHA-256
+`ce3c147efaf49906f08828afe24730fdcb756f1512b78a2fd80eb7db1f00ac30`).
+The clean revision needs the ordinary three-shard run before landing.
