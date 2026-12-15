@@ -95,7 +95,7 @@ BEGIN
 
   SELECT g.id,g.req_digest,g.status,g.provider_account_id,g.currency,c.id AS cohort_id,
          c.ctrl_state,l.sub_id,e.giving_tz,e.anchor_date,o.expected_cents,op.id AS op_id,
-         coalesce(op.res_payload->>'latest_invoice_id',op.res_payload->>'latestInvoiceId') AS invoice
+         op.res_payload->>'latest_invoice_id' AS invoice
     INTO v_existing
     FROM public.recurring_groups g
     JOIN public.recurring_cohorts c ON c.tenant_id=g.tenant_id AND c.group_id=g.id
@@ -221,8 +221,8 @@ BEGIN
     (tenant_id,cohort_id,leg_id,epoch_id,term_rev,occ_num,scheduled_date,expected_cents,status)
   VALUES (p_tenant_id,v_cohort,v_leg,v_epoch,1,1,v_anchor,v_total,'scheduled');
 
-  v_params := jsonb_build_object('group_id',v_group,'leg_id',v_leg,'currency','usd',
-    'customer_id',v_customer,'email',v_email,'items',v_items);
+  v_params := jsonb_build_object('group_id',v_group,'currency','usd',
+    'customer_id',v_customer,'items',v_items);
   INSERT INTO public.recurring_provider_ops
     (tenant_id,id,group_id,cohort_id,cohort_seq,binding_id,provider_account_id,livemode,request_kind,
      idem_key,req_params,req_digest,status,attempts,max_attempts,next_at,unknown_out)

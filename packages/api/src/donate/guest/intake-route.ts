@@ -11,7 +11,10 @@ import type {
   RecurringRpc,
   RecurringCommand,
 } from "./recurring-intake-handler";
-import type { RecurringDispatchPort } from "../recurring-contract";
+import type {
+  RecurringDispatchPort,
+  RecurringInvoiceReader,
+} from "../recurring-contract";
 import { providerUnavailable } from "../../auth/sign-in-answers";
 import {
   paymentClientSecret,
@@ -89,59 +92,30 @@ const once = createGuestIntakeHandler({
   readPayment: (input) => paymentStateFor(input),
 });
 
-function hasRecurringSender(schedule: object): schedule is {
-  sendRecurringOperation: RecurringDispatchPort["sendOperation"];
-} {
-  return (
-    "sendRecurringOperation" in schedule &&
-    typeof schedule.sendRecurringOperation === "function"
-  );
+type MonthlyOperations = {
+  recurringDispatch?: RecurringDispatchPort;
+  recurringAdapter?: () => RecurringInvoiceReader;
+};
+
+export async function recurringPOST(request: Request) {
+  const schedule = await import("../../workflows/functions/money-schedule");
+  const operations: typeof schedule & MonthlyOperations = schedule;
+
+  if (!operations.recurringDispatch || !operations.recurringAdapter) {
+    return Response.json({ error: "giving_unavailable" }, { status: 503 });
+  }
+
+  const adapter = operations.recurringAdapter;
+
+  return createRecurringIntakeHandler({
+    ...admission,
+    dispatch: operations.recurringDispatch,
+    invoices: {
+      retrieveInvoiceClientSecret: (input) =>
+        adapter().retrieveInvoiceClientSecret(input),
+    },
+  })(request);
 }
-
-export const recurringPOST = createRecurringIntakeHandler({
-  ...admission,
-  dispatch: {
-    async sendOperation(opId) {
-      const schedule = await import("../../workflows/functions/money-schedule");
-
-      if (hasRecurringSender(schedule)) {
-        return schedule.sendRecurringOperation(opId);
-      }
-
-      throw new Error("Recurring operations unavailable");
-    },
-  },
-  invoices: {
-    async retrieveInvoiceClientSecret({ account, invoiceId, timeoutMs }) {
-      const { createStripeClient } = await import("../../stripe/client");
-
-      const { assertStripeTestModeKey } =
-        await import("../../stripe/test-mode-key");
-
-      const stripe = createStripeClient(
-        assertStripeTestModeKey(serverEnv.STRIPE_SECRET_KEY ?? ""),
-        { timeout: timeoutMs, maxNetworkRetries: 0 },
-      );
-
-      const invoice = await stripe.invoices.retrieve(
-        invoiceId,
-        { expand: ["confirmation_secret"] },
-        { stripeAccount: account },
-      );
-
-      if (
-        invoice.id !== invoiceId ||
-        invoice.livemode ||
-        invoice.status !== "open" ||
-        invoice.confirmation_secret?.type !== "payment_intent"
-      ) {
-        return null;
-      }
-
-      return invoice.confirmation_secret.client_secret;
-    },
-  },
-});
 
 export async function POST(request: Request) {
   return new URL(request.url).searchParams.get("cadence") === "monthly"
