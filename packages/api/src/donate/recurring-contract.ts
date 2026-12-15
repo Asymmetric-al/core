@@ -1,0 +1,150 @@
+import { z } from "zod";
+
+type AccountRequest = {
+  account: string;
+  timeoutMs: number;
+};
+
+export type RecurringProviderRequest = AccountRequest & {
+  idempotencyKey: string;
+  params: Record<string, unknown>;
+  remainingMs?: () => number;
+};
+
+export type RecurringProviderAnswer =
+  | {
+      result: "succeeded";
+      providerObjectId: string;
+      productId?: string;
+      customerId?: string;
+      subscriptionId?: string;
+      latestInvoiceId?: string | null;
+      paymentIntentId?: string | null;
+      items?: { lineId: string; itemId: string; priceId: string | null }[];
+      status?: string;
+    }
+  | { result: "refused" | "not_performed" | "unknown"; errorCode: string };
+
+type ProviderOperation = (
+  input: RecurringProviderRequest,
+) => Promise<RecurringProviderAnswer>;
+
+export type RecurringProviderAdapter = {
+  createSubscription: ProviderOperation;
+  updateItemAmount: ProviderOperation;
+  setPaymentMethod: ProviderOperation;
+  cancelSubscription: ProviderOperation;
+  disableInvoiceAutoAdvance: ProviderOperation;
+};
+
+type InvoiceRequest = AccountRequest & { invoiceId: string };
+
+export type RecurringInvoiceReader = {
+  retrieveInvoiceWithPayments(input: InvoiceRequest): Promise<unknown>;
+  retrieveInvoiceClientSecret(input: InvoiceRequest): Promise<string | null>;
+};
+
+export type RecurringSetupAdapter = {
+  createSetupIntent(
+    input: AccountRequest & {
+      customerId: string;
+      idempotencyKey: string;
+    },
+  ): Promise<{ setupIntentId: string; clientSecret: string }>;
+  retrieveSetupIntent(
+    input: AccountRequest & {
+      setupIntentId: string;
+    },
+  ): Promise<unknown>;
+};
+
+export type RecurringDispatchPort = {
+  sendOperation(opId: string): Promise<unknown>;
+};
+
+const status = z.enum([
+  "pending",
+  "active",
+  "past_due",
+  "stop_pending",
+  "cancelled",
+  "not_started",
+]);
+
+const invoiceStatus = z.enum([
+  "draft",
+  "open",
+  "paid",
+  "payment_failed",
+  "void",
+  "zero_due",
+  "reconciliation_needed",
+]);
+
+const cents = z.int().positive();
+const currency = z.string().regex(/^[a-zA-Z]{3}$/);
+
+const line = z.object({
+  line_id: z.uuid(),
+  label: z.string(),
+  amount_cents: cents,
+  is_fee_cover: z.boolean(),
+});
+
+const commitment = z.object({
+  group_id: z.uuid(),
+  status,
+  revision: z.int().nonnegative(),
+  ctrl_state: z.enum(["managed", "control_lost", "quarantined"]),
+  amount_cents: cents,
+  currency,
+  lines: z.array(line),
+  giving_tz: z.string(),
+  anchor_date: z.iso.date(),
+  next_date: z.iso.date().nullable(),
+  invoice_status: invoiceStatus.nullable(),
+});
+
+export const DonorCommitment = commitment.extend({
+  cover_fees: z.boolean(),
+  pm_brand: z.string().nullable(),
+  pm_last4: z
+    .string()
+    .regex(/^\d{4}$/)
+    .nullable(),
+  pm_exp_month: z.int().min(1).max(12).nullable(),
+  pm_exp_year: z.int().nullable(),
+});
+
+export type DonorCommitmentRow = z.infer<typeof DonorCommitment>;
+
+export const StaffCommitment = commitment.extend({
+  donor_id: z.uuid().nullable(),
+  needs_proof: z.boolean(),
+  cases: z.array(
+    z.object({
+      case_id: z.uuid(),
+      kind: z.enum([
+        "amount_mismatch",
+        "retry_fired_anyway",
+        "unexpected_period",
+      ]),
+      expected_cents: cents.nullable(),
+      paid_cents: z.int().nonnegative(),
+      currency,
+    }),
+  ),
+});
+
+export type StaffCommitmentRow = z.infer<typeof StaffCommitment>;
+
+export const MissionarySupportLine = z.object({
+  donor_id: z.uuid().nullable(),
+  amount_cents: cents,
+  currency,
+  status,
+  next_date: z.iso.date().nullable(),
+  invoice_status: invoiceStatus.nullable(),
+});
+
+export type MissionarySupportRow = z.infer<typeof MissionarySupportLine>;

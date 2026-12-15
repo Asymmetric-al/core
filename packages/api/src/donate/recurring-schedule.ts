@@ -1,0 +1,37 @@
+export function previewMonthlySchedule(
+  givingTz: string,
+  now: Date,
+  amountCents: number,
+) {
+  if (!Number.isSafeInteger(amountCents) || amountCents < 1) {
+    throw new RangeError(
+      "The monthly amount must be a positive whole number of cents.",
+    );
+  }
+
+  const local = new Intl.DateTimeFormat("en-US", {
+    timeZone: givingTz,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  }).formatToParts(now);
+
+  const part = (type: "year" | "month" | "day") =>
+    Number(local.find((p) => p.type === type)?.value);
+
+  const year = part("year");
+  const month = part("month");
+  const day = part("day");
+
+  function dateAt(offset: number) {
+    const end = new Date(Date.UTC(year, month + offset, 0));
+
+    end.setUTCDate(Math.min(day, end.getUTCDate()));
+
+    return end.toISOString().slice(0, 10);
+  }
+
+  const thenDates: [string, string] = [dateAt(2), dateAt(3)];
+
+  return { todayDate: dateAt(0), nextDate: dateAt(1), thenDates, amountCents };
+}
