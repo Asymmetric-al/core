@@ -391,9 +391,19 @@ describe.skipIf(!ready)(
         }
 
         if (createdUsers.length) {
-          await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
-            createdUsers,
-          ]);
+          await db.query(
+            `DELETE FROM auth.users AS created_login
+              WHERE created_login.id = ANY($1::uuid[])
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.account_links AS kept_link
+                   WHERE kept_link.user_id = created_login.id
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM authz.memberships AS kept_membership
+                   WHERE kept_membership.user_id = created_login.id
+                )`,
+            [createdUsers],
+          );
         }
       } finally {
         await db.end();
