@@ -357,7 +357,6 @@ describe("frozen ceiling", () => {
     expect(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS).toEqual([
       "packages/api/src/storage/media-store",
       "packages/api/src/email/sender-secrets",
-      "packages/api/src/storage/import-store",
     ]);
     expect(CALLER_MAIL_HUB_ALLOWED_EXPORTS).toEqual([
       "deliverAuthorizedTestSend",
@@ -385,6 +384,24 @@ describe("frozen ceiling", () => {
       ],
     ).toEqual(["signImportUpload"]);
   });
+
+  it.each([
+    ["imports", "signImportUpload", 0],
+    ["imports", "importStore", 1],
+    ["other", "signImportUpload", 1],
+  ] as const)(
+    "checks the caller and binding for %s/%s",
+    (directory, binding, count) => {
+      const file = `packages/api/src/admin/crm/${directory}/index.ts`;
+
+      const failures = callerImportFailures({
+        "packages/api/src/storage/import-store.ts": `import { getAdminClient } from "${FACTORY}"; export const signImportUpload = () => getAdminClient(); export const importStore = {};`,
+        [file]: `${N9_OP(file)}import { ${binding} } from "../../../storage/import-store"; export const POST = withOperation(async () => ${binding});`,
+      });
+
+      expect(failures).toHaveLength(count);
+    },
+  );
 
   it("AL-2680 WP7 4f part 1: keeps readPublicMediaVariant off the caller exports, and only the media serving route imports it", () => {
     expect(CALLER_MEDIA_STORE_ALLOWED_EXPORTS).not.toContain(

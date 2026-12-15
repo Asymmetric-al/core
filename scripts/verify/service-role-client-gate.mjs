@@ -942,7 +942,6 @@ const MAIL_HUB = "packages/api/src/email/sender-secrets";
 export const CALLER_PRIVILEGED_IMPORT_EXCEPTIONS = Object.freeze([
   MEDIA_STORE,
   MAIL_HUB,
-  IMPORT_STORE,
 ]);
 
 export const CALLER_GUARD_MODULES = Object.freeze(
@@ -1135,7 +1134,11 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
       continue;
     }
 
-    if (callerImportExceptions.has(target)) {
+    if (
+      callerImportExceptions.has(target) ||
+      (file === "packages/api/src/admin/crm/imports/index.ts" &&
+        target === IMPORT_STORE)
+    ) {
       const allowed = CALLER_PRIVILEGED_ALLOWED_EXPORTS[target];
 
       const validNamedOnly =
