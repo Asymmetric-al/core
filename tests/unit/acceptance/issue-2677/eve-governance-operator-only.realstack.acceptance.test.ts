@@ -98,7 +98,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "SELECT to_jsonb(g) AS row FROM public.eve_governance_state AS g WHERE g.id = 'global'",
         )
-      ).rows[0]!.row as Record<string, unknown> & { state_version: number };
+      ).rows[0].row as Record<string, unknown> & { state_version: number };
     }
 
     async function eveState() {
@@ -266,7 +266,7 @@ describe.skipIf(!ADMIN_URL)(
            RETURNING id`,
           [tenant, profile],
         )
-      ).rows[0]!.id as string;
+      ).rows[0].id as string;
     }
 
     const refusedByTheOperatorCheck = (answer: Answer) => {
@@ -413,7 +413,7 @@ describe.skipIf(!ADMIN_URL)(
                   "SELECT count(*)::int AS n FROM public.eve_launch_manifests WHERE tenant_id = $1",
                   [A],
                 )
-              ).rows[0]!.n,
+              ).rows[0].n,
             ).toBe(0);
           }),
       );
@@ -544,7 +544,7 @@ describe.skipIf(!ADMIN_URL)(
                   `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1`,
                   [A],
                 )
-              ).rows[0]!.n,
+              ).rows[0].n,
               `${table} fixture`,
             ).toBeGreaterThan(0);
             await expect(count(adminA, "aal1", table, A)).resolves.toBe(0);

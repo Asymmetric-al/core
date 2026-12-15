@@ -333,8 +333,8 @@ it("shows only thread posts oldest first and rejects empty editor documents", ()
   fireEvent.click(screen.getByRole("tab", { name: "Care thread" }));
   const panel = screen.getByRole("region", { name: "Care thread" });
   expect(within(panel).queryByText("Contact only")).toBeNull();
-  expect(panel.textContent!.indexOf("Old post")).toBeLessThan(
-    panel.textContent!.indexOf("New post"),
+  expect(panel.textContent.indexOf("Old post")).toBeLessThan(
+    panel.textContent.indexOf("New post"),
   );
   fireEvent.change(screen.getByLabelText("Care thread update"), {
     target: { value: '{"type":"doc","content":[{"type":"paragraph"}]}' },

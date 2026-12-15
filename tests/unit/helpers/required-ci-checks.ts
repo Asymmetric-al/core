@@ -408,7 +408,7 @@ function unquote(word: string): string {
         out += ch;
       }
     } else if (ch === "\\" && i + 1 < word.length) {
-      out += word[(i += 1)]!;
+      out += word[(i += 1)];
     } else if (ch === quote) {
       quote = null;
     } else if (!quote && (ch === "'" || ch === '"')) {

@@ -1471,7 +1471,7 @@ describe.skipIf(!required && !configured)(
           await db!.query(
             `select pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure) as def`,
           )
-        ).rows[0]!.def,
+        ).rows[0].def,
       );
 
       try {
@@ -1625,7 +1625,7 @@ describe.skipIf(!required && !configured)(
         [disguisedStarted.assetId],
       );
 
-      expect(failedRow.rows[0]!.status).toBe("failed");
+      expect(failedRow.rows[0].status).toBe("failed");
 
       const bombPng = await sharp({
         create: {
@@ -1773,7 +1773,7 @@ describe.skipIf(!required && !configured)(
           [trStarted.assetId],
         );
 
-        expect(trRow.rows[0]!.status, label).toBe("failed");
+        expect(trRow.rows[0].status, label).toBe("failed");
       }
     });
 
@@ -2082,10 +2082,10 @@ describe.skipIf(!required && !configured)(
         content_hash: midHash,
         master_key: midMasterKey,
       });
-      expect(midTombRow.rows[0]!.deleted_at).not.toBeNull();
-      expect(midTombRow.rows[0]!.purge_after).not.toBeNull();
+      expect(midTombRow.rows[0].deleted_at).not.toBeNull();
+      expect(midTombRow.rows[0].purge_after).not.toBeNull();
       expect(
-        (midTombRow.rows[0]!.variants as Record<string, { key: string }>).w320
+        (midTombRow.rows[0].variants as Record<string, { key: string }>).w320
           ?.key,
       ).toBe(midVariantKey);
 
@@ -2102,8 +2102,8 @@ describe.skipIf(!required && !configured)(
     });
 
     it("registers an upload only after the person's own token reads it as ready in the organization Web Studio selected, and a retry writes no second object (WP6 rest, pull request 2, invariants 1, 3 and 4)", async () => {
-      process.env.NEXT_PUBLIC_SUPABASE_URL = url!;
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anonKey!;
+      process.env.NEXT_PUBLIC_SUPABASE_URL = url;
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anonKey;
 
       const { webStudioMediaRegisterEndpoint } =
         await import("../../../../apps/admin/src/cms/media-endpoints");
@@ -2495,7 +2495,7 @@ describe.skipIf(!required && !configured)(
         [a1.id],
       );
 
-      expect(a1Row.rows[0]!.purged_at).not.toBeNull();
+      expect(a1Row.rows[0].purged_at).not.toBeNull();
 
       const del2 = await deleteMediaPost(
         staffRequest("/api/cms/media/delete", staffA, tenantA, mStaffA, {

@@ -339,7 +339,7 @@ describe("Support composer editor", () => {
     ).toBeTruthy();
 
     await act(async () => {
-      await checkPattern(list.closest('[data-slot="tabs"]')!, "tabs");
+      await checkPattern(list.closest('[data-slot="tabs"]'), "tabs");
     });
   });
 

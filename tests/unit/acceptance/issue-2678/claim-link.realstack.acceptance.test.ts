@@ -212,10 +212,10 @@ describe.skipIf(!ADMIN_URL)(
           seal_version: 1,
           seconds: 3600,
         });
-        expect(Buffer.from(links[0]!.sealed_credential as Buffer)).toEqual(
+        expect(Buffer.from(links[0].sealed_credential as Buffer)).toEqual(
           issued.sealed,
         );
-        expect((links[0]!.expires_at as Date).getTime()).toBe(
+        expect((links[0].expires_at as Date).getTime()).toBe(
           (claim.token_expires_at as Date).getTime(),
         );
         expect(new Date(issued.answer!.expires_at as string).getTime()).toBe(
@@ -374,7 +374,7 @@ describe.skipIf(!ADMIN_URL)(
           [second.selector]: "issued",
         });
         expect(
-          links.find((l) => l.selector === first.selector)!.sealed_credential,
+          links.find((l) => l.selector === first.selector).sealed_credential,
         ).toBeNull();
         expect((await redeem("U", first.token)).rows).toEqual(REFUSED);
         expect((await redeem("U", second.token)).rows).toEqual(LINKED);

@@ -117,7 +117,7 @@ function dropBracketProblems(downSql: string) {
       /\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(tenant_guard\.\w+)/i.exec(stmt);
 
     if (match && !inRole) {
-      problems.push(`unbracketed DROP ${match[1]!}`);
+      problems.push(`unbracketed DROP ${match[1]}`);
     }
   }
 
@@ -155,7 +155,7 @@ function createBracketProblems(downSql: string) {
   const positions: number[] = [];
 
   for (const [label, pattern] of CREATE_BRACKET_ORDER) {
-    const found = [...code.matchAll(pattern)].map((match) => match.index!);
+    const found = [...code.matchAll(pattern)].map((match) => match.index);
 
     if (found.length !== 1) {
       problems.push(`${label} occurs ${found.length} times, not once`);

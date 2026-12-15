@@ -353,7 +353,7 @@ describe.skipIf(!ADMIN_URL)(
           [sharedHost],
         );
 
-        expect(claimedCount.rows[0]!.n).toBe(0);
+        expect(claimedCount.rows[0].n).toBe(0);
 
         const readA = await runAs(
           "authenticated",
@@ -412,7 +412,7 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.sites(id,tenant_id,name) values (gen_random_uuid(),$1,'Second A') returning id",
             [id.TA],
           )
-        ).rows[0]!.id as string;
+        ).rows[0].id as string;
 
         const supersedeA = await runAs(
           "authenticated",
@@ -534,7 +534,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA],
         );
 
-        expect(attempts.rows[0]!.n).toBe(0);
+        expect(attempts.rows[0].n).toBe(0);
       }));
 
     it("keeps site_domains and its sequence owner-only, locks worker RPCs to service_role, and takes no host or tenant args on worker wrappers", () =>
@@ -669,8 +669,8 @@ describe.skipIf(!ADMIN_URL)(
           [freshTenant],
         );
 
-        const freshSite = defaultSiteRow.rows[0]!.id as string;
-        expect(defaultSiteRow.rows[0]!.primary_domain).toBeNull();
+        const freshSite = defaultSiteRow.rows[0].id as string;
+        expect(defaultSiteRow.rows[0].primary_domain).toBeNull();
 
         await db.query(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'fresh tenant journey open'),($2,'TA open for cross-tenant attach P0002 check')",
@@ -858,7 +858,7 @@ describe.skipIf(!ADMIN_URL)(
               "select primary_domain from public.donor_portal_hosts where tenant_id = $1",
               [freshTenant],
             )
-          ).rows[0]!.primary_domain,
+          ).rows[0].primary_domain,
         ).toBeNull();
 
         await expect(resolveAsAnon(db, primaryHost)).resolves.toMatchObject([
@@ -1145,7 +1145,7 @@ describe.skipIf(!ADMIN_URL)(
           [freshSite],
         );
 
-        expect(boundSite.rows[0]!.primary_domain).toBe(primaryHost);
+        expect(boundSite.rows[0].primary_domain).toBe(primaryHost);
 
         await expect(resolveAsAnon(db, primaryHost)).resolves.toMatchObject([
           {
@@ -1247,7 +1247,7 @@ describe.skipIf(!ADMIN_URL)(
           [freshSite],
         );
 
-        expect(siteAfterSecond.rows[0]!.primary_domain).toBe(primaryHost);
+        expect(siteAfterSecond.rows[0].primary_domain).toBe(primaryHost);
 
         const evidenceRows = await db.query(
           "select proof_step, evidence from public.site_domain_proof_evidence where tenant_id = $1 and host = $2 order by observed_at, created_at, ctid",
@@ -1267,7 +1267,7 @@ describe.skipIf(!ADMIN_URL)(
           "activation",
         ]);
         expect(
-          evidenceRows.rows[evidenceRows.rows.length - 1]!.evidence,
+          evidenceRows.rows[evidenceRows.rows.length - 1].evidence,
         ).toMatchObject({
           source: "database_verified",
           freshness_window_seconds: 600,
@@ -1623,7 +1623,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host],
         );
 
-        expect(domainStillReady.rows[0]!.state).toBe("ready");
+        expect(domainStillReady.rows[0].state).toBe("ready");
 
         const recheckRec = await runAs(
           "service_role",
@@ -1653,7 +1653,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host, gen],
         );
 
-        expect(actEvidence.rows[0]!.evidence).toMatchObject({
+        expect(actEvidence.rows[0].evidence).toMatchObject({
           source: "database_verified",
           freshness_window_seconds: 600,
           mail_ready: true,
@@ -2082,13 +2082,13 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host, gen],
         );
 
-        expect(actRow.rows[0]!.evidence).toMatchObject({
+        expect(actRow.rows[0].evidence).toMatchObject({
           source: "database_verified",
           freshness_window_seconds: 600,
           mail_ready: true,
         });
         expect(
-          (actRow.rows[0]!.evidence as Record<string, unknown>)
+          (actRow.rows[0].evidence as Record<string, unknown>)
             .control_observed_at,
         ).toBeTruthy();
       }));
@@ -2503,7 +2503,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host, gen],
         );
 
-        expect(afterBadBatch.rows[0]!.c).toBe(beforeBadBatch.rows[0]!.c);
+        expect(afterBadBatch.rows[0].c).toBe(beforeBadBatch.rows[0].c);
 
         const failedRouting = await runAs(
           "service_role",
@@ -2532,8 +2532,8 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host],
         );
 
-        expect(domainAfterFail.rows[0]!.routing_proved_at).toBeNull();
-        expect(domainAfterFail.rows[0]!.state).toBe("claimed");
+        expect(domainAfterFail.rows[0].routing_proved_at).toBeNull();
+        expect(domainAfterFail.rows[0].state).toBe("claimed");
 
         const activateAfterFail = await runAs(
           "authenticated",

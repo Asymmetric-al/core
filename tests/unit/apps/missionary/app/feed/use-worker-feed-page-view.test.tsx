@@ -418,7 +418,7 @@ describe("published request ownership", () => {
     expect(toast.error).not.toHaveBeenCalled();
     await act(async () => {
       newer.resolve(jsonResponse(200, { posts: [] }));
-      await retry!;
+      await retry;
     });
     expect(result.current.isLoading).toBe(false);
     expect(result.current.feedError).toBeNull();
@@ -460,11 +460,11 @@ describe("published request ownership", () => {
     const newestPost = { id: "newest", content: "latest" };
     await act(async () => {
       newer.resolve(jsonResponse(200, { posts: [newestPost] }));
-      await newRetry!;
+      await newRetry;
     });
     await act(async () => {
       older.resolve(jsonResponse(200, { posts: [{ id: "stale" }] }));
-      await oldRetry!;
+      await oldRetry;
     });
     expect(result.current.posts).toEqual([newestPost]);
     expect(result.current.feedError).toBeNull();

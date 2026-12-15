@@ -191,7 +191,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
             "select count(*)::int as n from public.site_domains where tenant_id=$1",
             [id.TA],
           )
-        ).rows[0]!.n;
+        ).rows[0].n;
 
       const before = await names();
       const site = await changesOnlyA(ADM, create);
@@ -209,7 +209,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
             "select count(*)::int as n from public.sites where tenant_id=$1",
             [id.TA],
           )
-        ).rows[0]!.n,
+        ).rows[0].n,
       ).toBe(2);
     }));
 
@@ -665,7 +665,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         [tenant],
       );
 
-      expect(first.rows[0]!.result).toEqual({
+      expect(first.rows[0].result).toEqual({
         tenant_id: tenant,
         display_name: "Alpha",
       });

@@ -169,7 +169,7 @@ describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQ
       expect(values).toEqual([NON_RFC_HEX_UUIDS, NON_RFC_HEX_UUIDS]);
 
       const mixed = sanitizePolymorphic(operator, [
-        NON_RFC_HEX_UUIDS[0]!,
+        NON_RFC_HEX_UUIDS[0],
         "not-a-uuid",
       ]);
 

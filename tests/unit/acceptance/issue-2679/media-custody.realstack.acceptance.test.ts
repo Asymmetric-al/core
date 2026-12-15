@@ -603,9 +603,9 @@ describe.skipIf(!ADMIN_URL)(
         name: "cms-media",
         public: false,
       });
-      expect(Number(bucket.rows[0]!.file_size_limit)).toBe(MAX_MEDIA_BYTES);
+      expect(Number(bucket.rows[0].file_size_limit)).toBe(MAX_MEDIA_BYTES);
       expect(
-        [...(bucket.rows[0]!.allowed_mime_types as string[])].sort(),
+        [...(bucket.rows[0].allowed_mime_types as string[])].sort(),
       ).toEqual(["image/jpeg", "image/png", "image/webp"]);
 
       const migrationSql = readFileSync(
@@ -832,7 +832,7 @@ describe.skipIf(!ADMIN_URL)(
               `select count(*) as c from public.media_assets where tenant_id in ($1, $2)`,
               [id.TA, id.TB],
             )
-          ).rows[0]!.c,
+          ).rows[0].c,
         );
 
         for (const [bytes, mime] of [
@@ -909,7 +909,7 @@ describe.skipIf(!ADMIN_URL)(
               `select count(*) as c from public.media_assets where tenant_id in ($1, $2)`,
               [id.TA, id.TB],
             )
-          ).rows[0]!.c,
+          ).rows[0].c,
         );
 
         expect(countAfter).toBe(countBefore);
@@ -994,11 +994,11 @@ describe.skipIf(!ADMIN_URL)(
           [id.assetReadyA],
         );
 
-        expect(deletedRow.rows[0]!.status).toBe("deleted");
-        expect(Number(deletedRow.rows[0]!.delay_seconds)).toBe(
+        expect(deletedRow.rows[0].status).toBe("deleted");
+        expect(Number(deletedRow.rows[0].delay_seconds)).toBe(
           EXPECTED_PURGE_DELAY_SECONDS,
         );
-        expect(Number(deletedRow.rows[0]!.delay_seconds)).toBeGreaterThan(
+        expect(Number(deletedRow.rows[0].delay_seconds)).toBeGreaterThan(
           MIN_PURGE_DELAY_SECONDS,
         );
 
@@ -1132,7 +1132,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         const callerPid = Number(
-          (await caller.query(`select pg_backend_pid() as pid`)).rows[0]!.pid,
+          (await caller.query(`select pg_backend_pid() as pid`)).rows[0].pid,
         );
 
         await db.query("begin");
@@ -1394,7 +1394,7 @@ describe.skipIf(!ADMIN_URL)(
           [tStartSusp],
         );
 
-        expect(startCount.rows[0]!.c).toBe(0);
+        expect(startCount.rows[0].c).toBe(0);
       } finally {
         await caller.end().catch(() => undefined);
         await blocker.end().catch(() => undefined);
@@ -1554,7 +1554,7 @@ describe.skipIf(!ADMIN_URL)(
           `select pg_get_functiondef('public.resolve_staff_media_access(uuid)'::regprocedure) as def`,
         );
 
-        expect(String(fnDef.rows[0]!.def)).toMatch(
+        expect(String(fnDef.rows[0].def)).toMatch(
           /'web_studio\.edit'\s*=\s*ANY\s*\(\s*authz\.assignment_capabilities\(m\.id\)\s*\)/i,
         );
 

@@ -177,7 +177,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
          'authenticated_admin', $3::text)`,
       [
         tenant,
-        state.rows[0]!.state_version,
+        state.rows[0].state_version,
         people[person],
         people[person],
         role,
@@ -194,7 +194,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       await db.query(
         "select emergency_off from public.eve_governance_state where id = 'global'",
       )
-    ).rows[0]!.emergency_off as boolean;
+    ).rows[0].emergency_off as boolean;
 
   async function hold(person: Person, tenant: string) {
     const user = people[person];
@@ -256,7 +256,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         "select count(*)::int as n from public.eve_retention_holds where set_by_profile_id = $1",
         [people[person]],
       )
-    ).rows[0]!.n as number;
+    ).rows[0].n as number;
 
   describe("emergency off (set_eve_release_safety_control)", () => {
     it.each([
@@ -300,7 +300,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
             await db.query(
               "select state_version::int as version, release_enabled, emergency_off from public.eve_governance_state where id = 'global'",
             )
-          ).rows[0]!;
+          ).rows[0];
 
         const session = async (person: Person, aal: string) => {
           await db.query("savepoint operator_session");
@@ -322,7 +322,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
               await db.query(
                 "select public.platform_operator_session() as session",
               )
-            ).rows[0]!.session;
+            ).rows[0].session;
           } finally {
             await db.query("rollback to savepoint operator_session");
             await db.query("release savepoint operator_session");
@@ -812,7 +812,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         await db.query("select first_name from public.profiles where id = $1", [
           people[person],
         ])
-      ).rows[0]!.first_name as string | null;
+      ).rows[0].first_name as string | null;
 
     it("edits the profile of a live member whose profile names another tenant", () =>
       tx(async () => {

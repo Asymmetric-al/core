@@ -99,7 +99,7 @@ describe("realstackStepProblems (fixtures)", () => {
       ).toEqual([expect.stringMatching(/before Apply migrations/)]);
       expect(
         realstackStepProblems(
-          [fork!, { ...apply!, run: "echo skipped" }, step!],
+          [fork!, { ...apply, run: "echo skipped" }, step!],
           STEP,
           [F2364],
           ENV,
@@ -107,7 +107,7 @@ describe("realstackStepProblems (fixtures)", () => {
       ).toEqual([expect.stringMatching(/Apply migrations: does not run/)]);
       expect(
         realstackStepProblems(
-          [fork!, { ...apply!, "continue-on-error": true }, step!],
+          [fork!, { ...apply, "continue-on-error": true }, step!],
           STEP,
           [F2364],
           ENV,
@@ -369,7 +369,7 @@ const withLocalImports = (
   const text = readFileSync(file, "utf-8");
 
   const local = [...text.matchAll(/\bfrom\s+["'](\.\.?\/[^"']+)["']/g)]
-    .map((match) => path.join(path.dirname(file), `${match[1]!}.ts`))
+    .map((match) => path.join(path.dirname(file), `${match[1]}.ts`))
     .filter(
       (target) =>
         target.startsWith(`tests${path.sep}unit${path.sep}`) &&

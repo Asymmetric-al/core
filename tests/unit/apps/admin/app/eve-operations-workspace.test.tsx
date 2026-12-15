@@ -174,7 +174,7 @@ describe("Eve operations workspace", () => {
     const activePolicy = {
       activatedAt: "2026-07-17T00:00:00.000Z",
       createdAt: "2026-07-17T00:00:00.000Z",
-      createdByProfileId: baseAuth.profileId!,
+      createdByProfileId: baseAuth.profileId,
       evaluatedAt: "2026-07-17T00:01:00.000Z",
       evalStatus: "passed",
       evalSummary: {

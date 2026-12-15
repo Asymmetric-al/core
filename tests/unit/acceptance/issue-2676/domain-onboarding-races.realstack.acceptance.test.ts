@@ -78,10 +78,10 @@ describe.skipIf(!ADMIN_URL)(
       await s2.connect();
       await observer.connect();
       pid1 = Number(
-        (await s1.query("select pg_backend_pid() as pid")).rows[0]!.pid,
+        (await s1.query("select pg_backend_pid() as pid")).rows[0].pid,
       );
       pid2 = Number(
-        (await s2.query("select pg_backend_pid() as pid")).rows[0]!.pid,
+        (await s2.query("select pg_backend_pid() as pid")).rows[0].pid,
       );
     });
 
@@ -325,7 +325,7 @@ describe.skipIf(!ADMIN_URL)(
             await s1.query(
               `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website']::text[],'production','op1 race') as result`,
             )
-          ).rows[0]!.result as { attempt: { id: string } }
+          ).rows[0].result as { attempt: { id: string } }
         ).attempt.id;
 
         await s1.query("commit");
@@ -338,7 +338,7 @@ describe.skipIf(!ADMIN_URL)(
             await s2.query(
               `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website']::text[],'production','op2 race') as result`,
             )
-          ).rows[0]!.result as { attempt: { id: string } }
+          ).rows[0].result as { attempt: { id: string } }
         ).attempt.id;
 
         await s2.query("commit");
@@ -350,7 +350,7 @@ describe.skipIf(!ADMIN_URL)(
           await s1.query(
             `select public.claim_verified_domain('${attemptA}', now(), '{"winner":"A"}'::jsonb) as result`,
           )
-        ).rows[0]!.result as {
+        ).rows[0].result as {
           claimed: boolean;
           domain: {
             tenant_id: string;
@@ -376,7 +376,7 @@ describe.skipIf(!ADMIN_URL)(
           .then(
             (r) => {
               s2Done = true;
-              s2Outcome = r.rows[0]!.result as Record<string, unknown>;
+              s2Outcome = r.rows[0].result as Record<string, unknown>;
             },
             (error: unknown) => {
               s2Done = true;
@@ -424,7 +424,7 @@ describe.skipIf(!ADMIN_URL)(
           [orgB.tenantId],
         );
 
-        expect(auditsB.rows[0]!.n).toBe(0);
+        expect(auditsB.rows[0].n).toBe(0);
       } finally {
         await cleanup([orgA, orgB], [op1, op2]);
       }
@@ -461,7 +461,7 @@ describe.skipIf(!ADMIN_URL)(
               await s1.query(
                 `select public.start_domain_verification('${org.tenantId}','${host}','${org.siteId}',array['website']::text[],'production') as result`,
               )
-            ).rows[0]!.result as { attempt: { id: string } }
+            ).rows[0].result as { attempt: { id: string } }
           ).attempt.id;
 
           await s1.query("commit");
@@ -505,7 +505,7 @@ describe.skipIf(!ADMIN_URL)(
           [demoteCase.host],
         );
 
-        expect(demoteDomains.rows[0]!.n).toBe(0);
+        expect(demoteDomains.rows[0].n).toBe(0);
 
         const demoteAttempt = await observer.query(
           "select attempt_status, consumed_at from public.site_domain_verification_attempts where id = $1",
@@ -553,7 +553,7 @@ describe.skipIf(!ADMIN_URL)(
               "select count(*)::int as n from public.site_domains where host = $1",
               [suspendCase.host],
             )
-          ).rows[0]!.n,
+          ).rows[0].n,
         ).toBe(0);
         expect(
           (
@@ -573,7 +573,7 @@ describe.skipIf(!ADMIN_URL)(
             await s1.query(
               `select public.start_first_domain_verification('${orgOp.tenantId}','${opHost}','${orgOp.siteId}',array['website']::text[],'production','op removal race') as result`,
             )
-          ).rows[0]!.result as { attempt: { id: string } }
+          ).rows[0].result as { attempt: { id: string } }
         ).attempt.id;
 
         await s1.query("commit");
@@ -613,7 +613,7 @@ describe.skipIf(!ADMIN_URL)(
               "select count(*)::int as n from public.site_domains where host = $1",
               [opHost],
             )
-          ).rows[0]!.n,
+          ).rows[0].n,
         ).toBe(0);
         expect(
           (
@@ -688,7 +688,7 @@ describe.skipIf(!ADMIN_URL)(
             "select generation from public.site_domains where tenant_id = $1 and host = $2",
             [orgH1.tenantId, readyHost1],
           )
-        ).rows[0]!.generation as number;
+        ).rows[0].generation as number;
 
         await observer.query(
           `insert into public.site_domain_proof_evidence(tenant_id,host,generation,proof_step,observed_at,observed_by,evidence)
@@ -740,7 +740,7 @@ describe.skipIf(!ADMIN_URL)(
               "select state from public.site_domains where host = $1",
               [readyHost1],
             )
-          ).rows[0]!.state,
+          ).rows[0].state,
         ).toBe("ready");
 
         await s2.query("begin");
@@ -784,7 +784,7 @@ describe.skipIf(!ADMIN_URL)(
               "select count(*)::int as n from public.site_domain_verification_attempts where tenant_id = $1",
               [orgH3.tenantId],
             )
-          ).rows[0]!.n,
+          ).rows[0].n,
         ).toBe(0);
 
         await s2.query("begin");
@@ -822,7 +822,7 @@ describe.skipIf(!ADMIN_URL)(
               "select attached_at from public.site_domains where host = $1",
               [claimedOpHost],
             )
-          ).rows[0]!.attached_at,
+          ).rows[0].attached_at,
         ).toBeNull();
       } finally {
         await cleanup([orgH1, orgH2, orgH3, orgOp1, orgOp2], [op1, op2]);
@@ -858,7 +858,7 @@ describe.skipIf(!ADMIN_URL)(
             await s1.query(
               `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website']::text[],'production','r8 op1') as result`,
             )
-          ).rows[0]!.result as { attempt: { id: string } }
+          ).rows[0].result as { attempt: { id: string } }
         ).attempt.id;
 
         await s1.query("commit");
@@ -871,7 +871,7 @@ describe.skipIf(!ADMIN_URL)(
             await s2.query(
               `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website']::text[],'production','r8 op2') as result`,
             )
-          ).rows[0]!.result as { attempt: { id: string } }
+          ).rows[0].result as { attempt: { id: string } }
         ).attempt.id;
 
         await s2.query("commit");
@@ -883,7 +883,7 @@ describe.skipIf(!ADMIN_URL)(
           await s2.query(
             `select public.claim_verified_domain('${attemptB}', null, '{"winner":"B"}'::jsonb) as result`,
           )
-        ).rows[0]!.result as {
+        ).rows[0].result as {
           claimed: boolean;
           domain: { tenant_id: string };
         };
@@ -904,7 +904,7 @@ describe.skipIf(!ADMIN_URL)(
           .then(
             (r) => {
               s1Done = true;
-              s1Outcome = r.rows[0]!.result as Record<string, unknown>;
+              s1Outcome = r.rows[0].result as Record<string, unknown>;
             },
             (error: unknown) => {
               s1Done = true;
@@ -950,7 +950,7 @@ describe.skipIf(!ADMIN_URL)(
             await s1.query(
               `select public.start_domain_verification('${orgRev.tenantId}','${revHost}','${orgRev.siteId}',array['website']::text[],'production') as result`,
             )
-          ).rows[0]!.result as { attempt: { id: string } }
+          ).rows[0].result as { attempt: { id: string } }
         ).attempt.id;
 
         await s1.query("commit");
@@ -962,7 +962,7 @@ describe.skipIf(!ADMIN_URL)(
           await s1.query(
             `select public.claim_verified_domain('${revAttemptId}', null, '{}'::jsonb) as result`,
           )
-        ).rows[0]!.result as { claimed: boolean };
+        ).rows[0].result as { claimed: boolean };
 
         expect(revClaim.claimed).toBe(true);
 
@@ -1016,7 +1016,7 @@ describe.skipIf(!ADMIN_URL)(
             await s1.query(
               `select public.start_domain_verification('${orgSus.tenantId}','${susHost}','${orgSus.siteId}',array['website']::text[],'production') as result`,
             )
-          ).rows[0]!.result as { attempt: { id: string } }
+          ).rows[0].result as { attempt: { id: string } }
         ).attempt.id;
 
         await s1.query("commit");
@@ -1028,7 +1028,7 @@ describe.skipIf(!ADMIN_URL)(
           await s1.query(
             `select public.claim_verified_domain('${susAttemptId}', null, '{}'::jsonb) as result`,
           )
-        ).rows[0]!.result as { claimed: boolean };
+        ).rows[0].result as { claimed: boolean };
 
         expect(susClaim.claimed).toBe(true);
 
@@ -1173,7 +1173,7 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("commit");
 
         const attemptId = (
-          started.rows[0]!.result as { attempt: { id: string } }
+          started.rows[0].result as { attempt: { id: string } }
         ).attempt.id;
 
         await s1.query("begin");
@@ -1186,7 +1186,7 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("commit");
 
         const gen = (
-          claimed.rows[0]!.result as { domain: { generation: number } }
+          claimed.rows[0].result as { domain: { generation: number } }
         ).domain.generation;
 
         await s1.query("begin");

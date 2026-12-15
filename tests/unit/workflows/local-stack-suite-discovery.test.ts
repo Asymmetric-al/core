@@ -187,7 +187,7 @@ it("runs each discovered suite once and continues past a failed child with a fai
         "--vitest-batch",
       ]);
       const files = args.slice(4);
-      const profile = suites.get(files[0]!);
+      const profile = suites.get(files[0]);
       expect(options.env.ASYM_LOCAL_STACK_SUITE_PROFILE).toBe(profile);
       expect(options.timeout).toBe(
         ["operator", "signIn"].includes(profile) ? 600_000 : undefined,

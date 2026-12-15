@@ -73,7 +73,7 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
   };
 
   beforeAll(async () => {
-    const target = new URL(ADMIN_URL!);
+    const target = new URL(ADMIN_URL);
     target.pathname = `/${name}`;
     url = target.toString();
     admin = new pg.Client({ connectionString: ADMIN_URL });

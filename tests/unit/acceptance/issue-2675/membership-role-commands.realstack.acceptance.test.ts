@@ -1253,7 +1253,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(first.rows[0]?.r).toMatchObject({ changed: true });
 
-      const pid = (await two.query("select pg_backend_pid() as p")).rows[0]!
+      const pid = (await two.query("select pg_backend_pid() as p")).rows[0]
         .p as number;
 
       const second = two

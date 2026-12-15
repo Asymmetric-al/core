@@ -191,7 +191,7 @@ async function api(
     method: init.method ?? (init.body === undefined ? "GET" : "POST"),
     headers: {
       apikey: init.key ?? anon!,
-      Authorization: `Bearer ${init.bearer ?? anon!}`,
+      Authorization: `Bearer ${init.bearer ?? anon}`,
       "Content-Type": "application/json",
       ...init.headers,
     },

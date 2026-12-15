@@ -848,7 +848,7 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const [label, caller] of callers) {
             if (await served(caller, image[kind])) {
-              table[kind]!.push(label);
+              table[kind].push(label);
             }
           }
         }

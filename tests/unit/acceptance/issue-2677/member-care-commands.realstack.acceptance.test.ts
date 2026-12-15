@@ -1636,7 +1636,7 @@ describe.skipIf(!ADMIN_URL)(
             `select manual_attention from public.missionaries where id = $1`,
             [extra.mA1],
           )
-        ).rows[0]!.manual_attention;
+        ).rows[0].manual_attention;
 
         expect(attnVal).toBe(false);
 
@@ -1788,7 +1788,7 @@ describe.skipIf(!ADMIN_URL)(
             `select private.share_lock_tenant('${id.TA}') as status`,
           );
 
-          expect(tenantStatus.rows[0]!.status).toBe("active");
+          expect(tenantStatus.rows[0].status).toBe("active");
 
           const lockedMembership = await db.query(
             `select id from authz.memberships where tenant_id = '${id.TA}' and id = '${id.mCare}' for share`,
@@ -2050,7 +2050,7 @@ describe.skipIf(!ADMIN_URL)(
                 `select count(*)::int as n from public.member_care_private_notes where tenant_id = $1`,
                 [tenantId],
               )
-            ).rows[0]!.n;
+            ).rows[0].n;
 
             expect(noteCount, `${cmdName} vs ${raceName} notes`).toBe(0);
 
@@ -2059,7 +2059,7 @@ describe.skipIf(!ADMIN_URL)(
                 `select manual_attention from public.missionaries where id = $1`,
                 [missionaryId],
               )
-            ).rows[0]!.manual_attention;
+            ).rows[0].manual_attention;
 
             expect(attn, `${cmdName} vs ${raceName} attention`).toBe(false);
 
@@ -2068,7 +2068,7 @@ describe.skipIf(!ADMIN_URL)(
                 `select title from public.member_care_goals where id = $1`,
                 [goalId],
               )
-            ).rows[0]!.title;
+            ).rows[0].title;
 
             expect(goalTitle, `${cmdName} vs ${raceName} goal`).toBe(
               "Initial Goal",
@@ -2124,7 +2124,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             `select has_table_privilege('service_role', 'public.missionaries', 'UPDATE') as ok`,
           )
-        ).rows[0]!.ok as boolean;
+        ).rows[0].ok as boolean;
 
         if (!hasServiceMissionaryUpdate) {
           await db.query(

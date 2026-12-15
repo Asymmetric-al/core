@@ -246,7 +246,7 @@ describe("Shadscan advisory reporting", () => {
     [
       "an out-of-bounds score",
       (value: ReturnType<typeof summary>) => {
-        Object.assign(value.applications[0]!, { score: 101 });
+        Object.assign(value.applications[0], { score: 101 });
       },
     ],
     [

@@ -22,7 +22,7 @@ function grantsAfterHandOver(text: string) {
 
   for (const match of body.matchAll(handOver)) {
     const signature = normalized(match[1]!);
-    const after = body.slice(match.index! + match[0].length);
+    const after = body.slice(match.index + match[0].length);
 
     const touch =
       /(GRANT|REVOKE)\s[^;]*?\sON\s+FUNCTION\s+([\w."]+\s*\([^)]*\))/gi;
@@ -430,19 +430,19 @@ function unbracketedTenantGuardHandOvers(text: string) {
   for (const m of body.matchAll(
     /GRANT\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+TO\s+"?tenant_guard"?\s*;/gi,
   )) {
-    events.push({ pos: m.index!, kind: "grant" });
+    events.push({ pos: m.index, kind: "grant" });
   }
 
   for (const m of body.matchAll(
     /REVOKE\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+FROM\s+"?tenant_guard"?\s*;/gi,
   )) {
-    events.push({ pos: m.index!, kind: "revoke" });
+    events.push({ pos: m.index, kind: "revoke" });
   }
 
   for (const m of body.matchAll(
     /ALTER\s+FUNCTION\s+([\w."]+\s*\([^)]*\))\s+OWNER\s+TO\s+"?tenant_guard"?\s*;/gi,
   )) {
-    events.push({ pos: m.index!, kind: "owner", sig: normalized(m[1]!) });
+    events.push({ pos: m.index, kind: "owner", sig: normalized(m[1]!) });
   }
 
   events.sort((a, b) => a.pos - b.pos);

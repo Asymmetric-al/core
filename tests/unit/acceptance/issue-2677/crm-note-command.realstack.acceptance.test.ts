@@ -715,7 +715,7 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       await Promise.all([admin.connect(), one.connect(), two.connect()]);
-      twoPid = (await two.query("select pg_backend_pid() as p")).rows[0]!.p;
+      twoPid = (await two.query("select pg_backend_pid() as p")).rows[0].p;
       await admin.query(
         "insert into public.tenants (id, name, slug) values ($1, 'wp4a2b race', $2)",
         [tenant, `wp4a2b-race-${tenant}`],

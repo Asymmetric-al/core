@@ -790,8 +790,8 @@ function scanSources(sources: Map<string, string>): Violation[] {
     const imp = f.imports.get(name);
     const resolved = imp && resolveModule(file, imp.specifier, files);
 
-    if (resolved && facts.get(resolved)!.varSpans.has(imp!.importedName)) {
-      targets.push([resolved, imp!.importedName]);
+    if (resolved && facts.get(resolved)!.varSpans.has(imp.importedName)) {
+      targets.push([resolved, imp.importedName]);
     }
 
     for (const [targetFile, targetName] of targets) {

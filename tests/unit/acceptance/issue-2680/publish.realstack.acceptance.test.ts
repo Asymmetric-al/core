@@ -4194,7 +4194,7 @@ describe.skipIf(!ADMIN_URL)(
         body: { title: "Newsletter featuring Nadia Brooks", blocks: [] },
       });
 
-      const tx = new pg.Client({ connectionString: ADMIN_URL! });
+      const tx = new pg.Client({ connectionString: ADMIN_URL });
       await tx.connect();
 
       try {

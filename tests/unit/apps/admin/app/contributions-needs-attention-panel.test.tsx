@@ -220,7 +220,7 @@ describe("Contributions needs attention panel", () => {
     };
 
     unlinked.items = [
-      { ...unlinked.items[0]!, contributionId: null, donorId: null },
+      { ...unlinked.items[0], contributionId: null, donorId: null },
     ];
     render(
       <ContributionNeedsAttentionPanel

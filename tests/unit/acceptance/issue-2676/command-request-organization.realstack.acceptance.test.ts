@@ -253,7 +253,7 @@ describe.skipIf(!ADMIN_URL)(
               "select updated_at::text as at from authz.memberships where id = $1",
               [f.mTargetB],
             )
-          ).rows[0]!.at,
+          ).rows[0].at,
         );
 
         await db.query(
@@ -438,7 +438,7 @@ describe.skipIf(!ADMIN_URL)(
           [f.mDualB],
         );
 
-        const list = caps.rows[0]!.caps as string[];
+        const list = caps.rows[0].caps as string[];
 
         for (const capability of REQUIRED_CAPABILITIES) {
           expect(list).toContain(capability);
@@ -770,7 +770,7 @@ describe.skipIf(!ADMIN_URL)(
           [invitee2],
         );
 
-        expect(invitee2Memberships.rows[0]!.n).toBe(0);
+        expect(invitee2Memberships.rows[0].n).toBe(0);
 
         const acceptOwnTenant = await invoke(
           "authenticated",

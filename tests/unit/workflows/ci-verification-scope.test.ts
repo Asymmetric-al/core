@@ -365,7 +365,7 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
   it("feeds no develop gate; only the production e2e-gate needs it", () => {
     for (const [id, other] of Object.entries(CII)) {
       if (id !== "e2e-gate") {
-        expect(needsList(other!), id).not.toContain("instant-nav");
+        expect(needsList(other), id).not.toContain("instant-nav");
       }
     }
 

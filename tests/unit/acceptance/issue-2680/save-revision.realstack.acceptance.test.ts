@@ -82,7 +82,7 @@ describe.skipIf(!ADMIN_URL)(
             "select count(*) from public.audit_logs where resource_id = $1 and action = 'ministry_update.submit'",
             [post],
           )
-        ).rows[0]!.count,
+        ).rows[0].count,
       );
 
     const save = async (sql: string, caller: Who = missionary) => {
@@ -186,7 +186,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(
               "select count(*) from public.posts where updated_at is null",
             )
-          ).rows[0]!.count,
+          ).rows[0].count,
         ),
       ).toBe(0);
       await db.query("savepoint null_revision");

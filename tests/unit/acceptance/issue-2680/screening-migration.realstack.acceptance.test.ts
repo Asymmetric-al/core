@@ -408,7 +408,7 @@ describe.skipIf(!ADMIN_URL)(
     let baseCatalog: unknown;
 
     beforeAll(async () => {
-      base = new Replay(ADMIN_URL!, false);
+      base = new Replay(ADMIN_URL, false);
       await base.build((file) => file >= VERSION);
       await base.rows(CMS_SOURCES_SQL);
       baseCatalog = (await base.rows(CATALOG_SQL))[0]!.catalog;

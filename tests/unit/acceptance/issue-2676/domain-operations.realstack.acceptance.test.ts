@@ -88,7 +88,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await db.query("reset role");
-      const replacement = reissue.rows[0]!.id as string;
+      const replacement = reissue.rows[0].id as string;
       expect(replacement).not.toBe(invite);
       expect(
         (

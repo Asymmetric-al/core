@@ -1008,7 +1008,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
       await db.query("savepoint acc2674_claims");
 
       try {
-        return { value: (await db.query(sql)).rows[0]!.v ?? null };
+        return { value: (await db.query(sql)).rows[0].v ?? null };
       } catch (error) {
         return { code: (error as { code?: string }).code };
       } finally {
@@ -1147,7 +1147,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
             [tenant],
           );
 
-          expect(result.rows[0]!.r.actor_id).toBe(person);
+          expect(result.rows[0].r.actor_id).toBe(person);
           await db.query("rollback to savepoint subject_source");
         }
 

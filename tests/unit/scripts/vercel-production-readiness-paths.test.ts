@@ -339,7 +339,7 @@ describe("#2845 item 6: readiness compares the switch across the three projects"
     ["all off", { admin: {}, missionary: {}, donor: {} }],
   ] as const)("passes when the three agree, %s (guard)", (_label, values) => {
     const reports = (["admin", "missionary", "donor"] as const).map((key) =>
-      projectReport(key, values[key]!),
+      projectReport(key, values[key]),
     );
 
     expect(crossProjectSwitchProblem(reports)).toBeNull();

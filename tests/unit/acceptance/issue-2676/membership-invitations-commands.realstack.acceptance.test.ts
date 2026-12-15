@@ -1282,7 +1282,7 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantA],
         );
 
-        expect(dispatches.rows[0]!.c).toBe(0);
+        expect(dispatches.rows[0].c).toBe(0);
 
         for (const [role, sub, header] of [
           ["authenticated", i.staffA, { "x-asym-assignment": i.mStaffA }],
@@ -1636,7 +1636,7 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantNoAdmin],
         );
 
-        expect(dispatches.rows[0]!.c).toBe(0);
+        expect(dispatches.rows[0].c).toBe(0);
       }));
 
     it("item 4, F3, R2, D-80 & D-82: accept_membership_invitation enforces single-use (a replay by the login that accepted is answered as the first and writes nothing: N4 1b, issue 2835 item 3), expiry, email verification, inactive tenant preservation, row revival, cross-class preservation, and restricted crm_notes isolation", () =>
@@ -1733,7 +1733,7 @@ describe.skipIf(!ADMIN_URL)(
             [issued.invitation_id],
           );
 
-          expect(stillIssued.rows[0]!.status).toBe("issued");
+          expect(stillIssued.rows[0].status).toBe("issued");
         }
 
         await db.query(
@@ -1799,7 +1799,7 @@ describe.skipIf(!ADMIN_URL)(
           [i.inviteeStaff, i.tenantA],
         );
 
-        expect(mobRow.rows[0]!.is_tenant_admin).toBe(false);
+        expect(mobRow.rows[0].is_tenant_admin).toBe(false);
 
         const expInv = (
           await runAs(
@@ -1878,7 +1878,7 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantA, i.mRevokedStaff],
         );
 
-        expect(priorAuditStillThere.rows[0]!.c).toBe(1);
+        expect(priorAuditStillThere.rows[0].c).toBe(1);
 
         const donorToStaffInv = (
           await runAs(
@@ -2085,7 +2085,7 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantNoAdmin, opInv.invitation_id],
         );
 
-        expect(revokedAudit.rows[0]!.c).toBe(1);
+        expect(revokedAudit.rows[0].c).toBe(1);
       }));
 
     it("F2: wrong-email, bad-verifier, and unconfirmed-email accept calls return generic refusal immediately without touching any locked tenant/membership/invitation row or setting tenant context", async () => {
@@ -2147,7 +2147,7 @@ describe.skipIf(!ADMIN_URL)(
           await c1.query(
             "select coalesce(current_setting('app.current_tenant_id', true), '') as v",
           )
-        ).rows[0]!.v;
+        ).rows[0].v;
 
         await c1.query("rollback");
 
@@ -2175,14 +2175,14 @@ describe.skipIf(!ADMIN_URL)(
           [issued.invitation_id],
         );
 
-        expect(invAfter.rows[0]!.status).toBe("issued");
+        expect(invAfter.rows[0].status).toBe("issued");
 
         const auditAfter = await c1.query(
           "select count(*)::int as c from public.audit_logs where tenant_id = $1 and action = 'membership_invitation_accepted'",
           [i.tenantA],
         );
 
-        expect(auditAfter.rows[0]!.c).toBe(0);
+        expect(auditAfter.rows[0].c).toBe(0);
 
         const redeemed = await runCommittedAs(
           c1,
@@ -2964,10 +2964,10 @@ describe.skipIf(!ADMIN_URL)(
           "select prosrc from pg_proc where oid = to_regprocedure('private.resolve_invitation_for_caller(text,text,uuid)')",
         );
 
-        expect(String(resolveSrc.rows[0]!.prosrc)).toContain(
+        expect(String(resolveSrc.rows[0].prosrc)).toContain(
           "to_jsonb(u) ->> 'deleted_at'",
         );
-        expect(String(resolveSrc.rows[0]!.prosrc)).not.toMatch(
+        expect(String(resolveSrc.rows[0].prosrc)).not.toMatch(
           /\bu\.deleted_at\b/,
         );
       }));

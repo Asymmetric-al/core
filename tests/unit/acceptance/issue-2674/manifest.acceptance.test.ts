@@ -452,7 +452,7 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
       "a tenant override row",
       (_m, c) =>
         c.rows.push({
-          ...c.rows[0]!,
+          ...c.rows[0],
           tenant_id: "00000000-0000-0000-0000-000000000001",
         }),
       "ROW_UNEXPECTED",
@@ -572,7 +572,7 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
     [
       "receipts classified",
       (m) =>
-        (m.record_types.receipts = { id: { ...m.record_types.donors!.id! } }),
+        (m.record_types.receipts = { id: { ...m.record_types.donors!.id } }),
       "RESERVED receipts",
     ],
     [

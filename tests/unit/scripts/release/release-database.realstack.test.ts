@@ -406,7 +406,7 @@ describe.skipIf(!adminDatabaseUrl)(
 
     it("stops a release that carries an out-of-order migration, naming it", () => {
       const db = database("out_of_order");
-      const skipped = source.supabase[10]!;
+      const skipped = source.supabase[10];
       applyLedgers(
         db.url,
         source.supabase.filter((version) => version !== skipped),
@@ -421,7 +421,7 @@ describe.skipIf(!adminDatabaseUrl)(
 
     it("stops a release that carries a Payload migration behind the Payload ledger's head, naming it (836 c, B4-P1-2b)", () => {
       const db = database("payload_out_of_order");
-      const behind = source.payload[2]!;
+      const behind = source.payload[2];
       applyLedgers(
         db.url,
         source.supabase,

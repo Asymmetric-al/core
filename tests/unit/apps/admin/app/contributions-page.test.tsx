@@ -761,7 +761,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const view = renderContributionsPage();
 
-    expect(view.getByText(rows[0]!.donorName!)).toBeTruthy();
+    expect(view.getByText(rows[0]!.donorName)).toBeTruthy();
     expect(
       view.queryByRole("heading", { name: "Couldn't load contributions" }),
     ).toBeNull();
@@ -775,7 +775,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const view = renderContributionsPage();
 
-    expect(view.getByText(rows[0]!.donorName!)).toBeTruthy();
+    expect(view.getByText(rows[0]!.donorName)).toBeTruthy();
     expect(view.getByText(/loading all gifts/i)).toBeTruthy();
   });
 
@@ -792,7 +792,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const view = renderContributionsPage();
 
     expect(view.getByTestId("mc-contributions-live")).toBeTruthy();
-    expect(view.getByText(rows[0]!.donorName!)).toBeTruthy();
+    expect(view.getByText(rows[0]!.donorName)).toBeTruthy();
     expect(
       view.queryByRole("heading", { name: "Couldn't load contributions" }),
     ).toBeNull();

@@ -194,8 +194,8 @@ function fakeDatabase(state: {
     defaultsOpen: false,
     cmsRefusal: undefined as string | undefined,
     heads: {
-      supabase: state.environment === null ? null : source.supabase.at(-1)!,
-      payload: state.environment === null ? null : source.payload.at(-1)!,
+      supabase: state.environment === null ? null : source.supabase.at(-1),
+      payload: state.environment === null ? null : source.payload.at(-1),
     } as {
       supabase: string | null;
       payload: string | null;
@@ -537,7 +537,7 @@ describe("release database steps", () => {
   });
 
   it("stops before migrating, and so before deploying, when a release carries an out-of-order migration", () => {
-    const head = source.supabase.at(-1)!;
+    const head = source.supabase.at(-1);
 
     const { query } = fakeDatabase({
       // The database already holds a newer migration than one source still lacks.
@@ -556,7 +556,7 @@ describe("release database steps", () => {
   });
 
   it("stops before migrating, and so before deploying, when a release carries a Payload migration behind the Payload ledger's head (836 c, B4-P1-2b)", () => {
-    const behind = source.payload[2]!;
+    const behind = source.payload[2];
     expect(
       Buffer.compare(Buffer.from(source.payload.at(-1)), Buffer.from(behind)),
     ).toBeGreaterThan(0);
@@ -1842,8 +1842,8 @@ describe("release database steps", () => {
     const fake = fakeDatabase({
       supabase: source.supabase.slice(0, -5),
       heads: {
-        supabase: source.supabase.at(-6)!,
-        payload: source.payload.at(-1)!,
+        supabase: source.supabase.at(-6),
+        payload: source.payload.at(-1),
       },
     });
 
@@ -1885,7 +1885,7 @@ describe("release database steps", () => {
     expect(message).toMatch(
       /Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed\./,
     );
-    expect(message.endsWith(committedCheckSteps(batch[2]!))).toBe(true);
+    expect(message.endsWith(committedCheckSteps(batch[2]))).toBe(true);
     expect(message).not.toMatch(
       /postgres(ql)?:\/\/|pw@|owner-password-fixture/,
     );
@@ -1897,8 +1897,8 @@ describe("release database steps", () => {
     const fake = fakeDatabase({
       supabase: source.supabase.slice(0, -4),
       heads: {
-        supabase: source.supabase.at(-5)!,
-        payload: source.payload.at(-1)!,
+        supabase: source.supabase.at(-5),
+        payload: source.payload.at(-1),
       },
     });
 
@@ -1916,7 +1916,7 @@ describe("release database steps", () => {
 
     const runCommand = vi.fn((_command: string, _args: string[]) => {
       pushed = true;
-      fake.db.supabase = [...fake.db.supabase, batch[0]!];
+      fake.db.supabase = [...fake.db.supabase, batch[0]];
 
       return { status: 1 };
     });
@@ -1941,7 +1941,7 @@ describe("release database steps", () => {
     expect(message).toContain(
       `Supabase migrations failed (exit 1). The Supabase ledger holds 1 of the 4 Supabase migrations this release carries, and its head is ${batch[0]}: the first of them it does not hold is ${batch[1]}, and it does not hold 2 more after it.`,
     );
-    expect(message.endsWith(committedCheckSteps(batch[1]!))).toBe(true);
+    expect(message.endsWith(committedCheckSteps(batch[1]))).toBe(true);
   });
 
   it("says the ledger holds none of the release's migrations, its head and the first it does not hold, when none were applied (ruling 2)", () => {
@@ -1950,8 +1950,8 @@ describe("release database steps", () => {
     const fake = fakeDatabase({
       supabase: source.supabase.slice(0, -3),
       heads: {
-        supabase: source.supabase.at(-4)!,
-        payload: source.payload.at(-1)!,
+        supabase: source.supabase.at(-4),
+        payload: source.payload.at(-1),
       },
     });
 
@@ -1979,7 +1979,7 @@ describe("release database steps", () => {
     expect(message).toContain(
       `Supabase migrations failed (exit 1). The Supabase ledger holds none of the 3 Supabase migrations this release carries, and its head is ${source.supabase.at(-4)}: the first of them it does not hold is ${batch[0]}.`,
     );
-    expect(message.endsWith(committedCheckSteps(batch[0]!))).toBe(true);
+    expect(message.endsWith(committedCheckSteps(batch[0]))).toBe(true);
     expect(message.split(" Nothing after the push ran")[0]).not.toMatch(
       /stopped at|did not apply|did not run|the one that failed/,
     );
@@ -1990,8 +1990,8 @@ describe("release database steps", () => {
     const fake = fakeDatabase({
       supabase: source.supabase.slice(0, -2),
       heads: {
-        supabase: source.supabase.at(-3)!,
-        payload: source.payload.at(-1)!,
+        supabase: source.supabase.at(-3),
+        payload: source.payload.at(-1),
       },
     });
 
@@ -2020,8 +2020,8 @@ describe("release database steps", () => {
     const fake = fakeDatabase({
       supabase: [...source.supabase],
       heads: {
-        supabase: source.supabase.at(-1)!,
-        payload: source.payload.at(-1)!,
+        supabase: source.supabase.at(-1),
+        payload: source.payload.at(-1),
       },
     });
 
@@ -2653,7 +2653,7 @@ describe("the CA file of a hosted release", () => {
       const ca = withDatabaseCaFile(base, { tempRoot: root });
       const [before, added] = ca.settings.databaseUrl.split("&sslrootcert=");
       expect(before).toBe(withQuery);
-      const file = decodeURIComponent(added!);
+      const file = decodeURIComponent(added);
       expect(path.dirname(path.dirname(file))).toBe(root);
       expect(readFileSync(file, "utf-8")).toBe(REAL_CA);
 
@@ -3577,7 +3577,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
   });
 
   it("stops, naming it, when a Payload migration is still pending after Payload exits successfully, and starts no sweep (guard)", () => {
-    const pending = source.payload.at(-1)!;
+    const pending = source.payload.at(-1);
 
     const fake = fakeDatabase({
       payload: source.payload.slice(0, -1),
@@ -3595,7 +3595,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
   it.each(["first", "disposable"] as const)(
     "%s rebuild: stops, naming it, when a Payload migration is still pending after Payload exits successfully, and starts no sweep",
     async (mode) => {
-      const pending = source.payload.at(-1)!;
+      const pending = source.payload.at(-1);
 
       const fake = fakeDatabase({
         environment: mode === "first" ? null : "disposable",

@@ -351,7 +351,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         const computed = await client
           .from("posts")
           .select("id, post_author_public_name, post_author_photo")
-          .in("id", [ids.postW!, ids.postX!]);
+          .in("id", [ids.postW, ids.postX]);
 
         expect(computed.error).toBeNull();
         expect(

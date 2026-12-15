@@ -1186,7 +1186,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(r10Read.rows).toContainEqual({
-          id: r10Created.rows[0]!.id,
+          id: r10Created.rows[0].id,
           ministry_assignment_id: id.mA,
         });
       } finally {

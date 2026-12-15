@@ -175,7 +175,7 @@ describe("Base UI overlay consumer semantics", () => {
               ((children.length === 1 &&
                 ts.isJsxSelfClosingElement(children[0]!) &&
                 /^(MoreHorizontal(?:Icon)?|ArrowDownUp|Filter)$/.test(
-                  children[0]!.tagName.getText(source),
+                  children[0].tagName.getText(source),
                 )) ||
                 target
                   .getText(source)

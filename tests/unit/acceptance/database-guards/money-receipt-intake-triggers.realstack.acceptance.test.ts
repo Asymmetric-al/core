@@ -486,7 +486,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
               [gift.id],
             )
-          ).rows[0]!.updated_at as string;
+          ).rows[0].updated_at as string;
 
           const posted = outcomeOf(
             await asCaller(

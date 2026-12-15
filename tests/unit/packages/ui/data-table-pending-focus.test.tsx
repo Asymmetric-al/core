@@ -264,7 +264,7 @@ describe("table chrome pending focus ownership", () => {
       });
 
       const control =
-        layout === "mobile search" ? controls.at(-1)! : controls[0];
+        layout === "mobile search" ? controls.at(-1) : controls[0];
 
       control.focus();
       fireEvent.click(control);

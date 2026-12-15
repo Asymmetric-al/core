@@ -134,7 +134,7 @@ export class Stack {
 
     try {
       const adminDb = (await this.admin.query("select current_database() as d"))
-        .rows[0]!.d as string;
+        .rows[0].d as string;
 
       expect(adminDb, "throwaway name must differ from the CI DB").not.toBe(
         this.database,

@@ -1732,10 +1732,10 @@ describe("Eve retention controls", () => {
         },
       ],
       eve_replay_artifacts: [
-        artifact(1, T, auth.profileId!, 2),
-        artifact(2, T, auth.profileId!, 3),
+        artifact(1, T, auth.profileId, 2),
+        artifact(2, T, auth.profileId, 3),
         artifact(3, T, OTHER_OWNER, 4),
-        artifact(4, T2, auth.profileId!, 5),
+        artifact(4, T2, auth.profileId, 5),
       ],
       eve_retention_holds: [
         {
@@ -1794,7 +1794,7 @@ describe("Eve retention controls", () => {
     return await loadEveRetentionAdminView({
       supabaseAdmin: { from } as unknown as AdminSupabaseClient,
       tenantId: T,
-      ownerProfileId: auth.profileId!,
+      ownerProfileId: auth.profileId,
     });
   }
 
@@ -1856,14 +1856,14 @@ describe("Eve retention controls", () => {
     const view = await loadView({
       ...rows,
       eve_replay_artifacts: [
-        artifact(1, T, auth.profileId!, 2, {
+        artifact(1, T, auth.profileId, 2, {
           status: "upload_pending",
           expires_at: "2020-01-01T00:00:00.000Z",
           content_type: null,
           byte_size: null,
           sha256: null,
         }),
-        artifact(2, T, auth.profileId!, 3, {
+        artifact(2, T, auth.profileId, 3, {
           status: "upload_pending",
           expires_at: "2099-01-01T00:00:00.000Z",
           content_type: null,

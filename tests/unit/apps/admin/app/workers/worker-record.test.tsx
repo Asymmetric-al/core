@@ -1218,7 +1218,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         sentence,
       );
       expect(dialog.textContent).toContain(line);
-      expect(dialog.textContent!.includes("No email was sent.")).toBe(
+      expect(dialog.textContent.includes("No email was sent.")).toBe(
         reason !== "unavailable",
       );
     },

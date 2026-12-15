@@ -52,7 +52,7 @@ describe.skipIf(!ADMIN_URL)(
       await admin.connect();
       await admin.query(`create database ${name}`);
 
-      const url = Object.assign(new URL(ADMIN_URL!), {
+      const url = Object.assign(new URL(ADMIN_URL), {
         pathname: `/${name}`,
       }).toString();
 

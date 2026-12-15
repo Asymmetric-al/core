@@ -201,12 +201,12 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
     }) => {
       const spec = SESSION_SPECS.get(opts.sessionToken)!;
 
-      const caller = createRealPgSupabaseClient(ADMIN_URL!, {
+      const caller = createRealPgSupabaseClient(ADMIN_URL, {
         role: "authenticated",
         session: spec,
       });
 
-      const service = createRealPgSupabaseClient(ADMIN_URL!, {
+      const service = createRealPgSupabaseClient(ADMIN_URL, {
         role: "service_role",
       });
 
@@ -580,7 +580,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
 
       const bSessionReadingA = await hasLiveSiteHead(
         {
-          client: createRealPgSupabaseClient(ADMIN_URL!, {
+          client: createRealPgSupabaseClient(ADMIN_URL, {
             role: "authenticated",
             session: SESSION_SPECS.get("pub-b")!,
           }) as never,
@@ -629,7 +629,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
 
       expect(noSession.ok).toBe(false);
 
-      const callerA = createRealPgSupabaseClient(ADMIN_URL!, {
+      const callerA = createRealPgSupabaseClient(ADMIN_URL, {
         role: "authenticated",
         session: SESSION_SPECS.get("pub-a")!,
       });
@@ -694,7 +694,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
 
       expect(afterWithdrawNavByPublisher.ok).toBe(true);
 
-      const callerB = createRealPgSupabaseClient(ADMIN_URL!, {
+      const callerB = createRealPgSupabaseClient(ADMIN_URL, {
         role: "authenticated",
         session: SESSION_SPECS.get("pub-b")!,
       });
@@ -912,12 +912,12 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       const tokenB = `n6-b-${randomUUID().slice(0, 8)}`;
       SESSION_SPECS.set(tokenB, SESSION_SPECS.get("pub-a")!);
 
-      const callerA = createRealPgSupabaseClient(ADMIN_URL!, {
+      const callerA = createRealPgSupabaseClient(ADMIN_URL, {
         role: "authenticated",
         session: SESSION_SPECS.get("pub-a")!,
       });
 
-      const serviceClient = createRealPgSupabaseClient(ADMIN_URL!, {
+      const serviceClient = createRealPgSupabaseClient(ADMIN_URL, {
         role: "service_role",
       });
 

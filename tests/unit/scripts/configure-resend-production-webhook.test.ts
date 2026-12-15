@@ -99,13 +99,13 @@ describe("configure Resend production webhook helpers", () => {
           endpoint: DEFAULT_RESEND_WEBHOOK_ENDPOINT,
           status: "disabled",
           events: [],
-        })!,
+        }),
         normalizeWebhook({
           id: "enabled",
           endpoint: DEFAULT_RESEND_WEBHOOK_ENDPOINT,
           status: "enabled",
           events: [],
-        })!,
+        }),
       ],
       DEFAULT_RESEND_WEBHOOK_ENDPOINT,
     );

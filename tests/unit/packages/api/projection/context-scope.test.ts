@@ -85,7 +85,7 @@ describe("exact qualified context and scope", () => {
         ...x,
         row: { id: "record-a", tenant_id: "tenant-a", display_name: "Ada" },
         scope: {
-          ...x.scope!,
+          ...x.scope,
           legalEntity: { kind: "not_applicable" },
           ownership: { kind: "not_applicable" },
         },

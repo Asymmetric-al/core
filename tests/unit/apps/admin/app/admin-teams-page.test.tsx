@@ -504,7 +504,7 @@ describe("Members screen", () => {
       expect((await view.findByRole("alert")).textContent).toBe(sentence);
       const dialog = view.getByRole("dialog");
       expect(dialog.textContent).toContain(line);
-      expect(dialog.textContent!.includes("No email was sent.")).toBe(
+      expect(dialog.textContent.includes("No email was sent.")).toBe(
         reason !== "unavailable",
       );
       expect(dialog.querySelector('[role="status"]')!.textContent).toBe("");

@@ -65,7 +65,7 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
         ),
       ),
     );
-    const [url, init] = fetch.mock.calls[0]! as [string, RequestInit];
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/upload/editor-image");
     const body = init.body as FormData;
     expect([body.get("purpose"), body.get("file")]).toEqual([
@@ -125,7 +125,7 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
         ),
       ),
     );
-    const [, init] = fetch.mock.calls[0]! as [string, RequestInit];
+    const [, init] = fetch.mock.calls[0] as [string, RequestInit];
     expect(new Headers(init.headers).has("authorization")).toBe(false);
   });
 });

@@ -453,7 +453,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, 'R1') returning id::text as id",
               [TA, post.id, user.giver],
             )
-          ).rows[0]!.id as string;
+          ).rows[0].id as string;
 
           return { post: post.id, comment };
         };
@@ -641,28 +641,28 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $3, $2, '7a', 'Body', 'published', 'public') returning id::text as id",
           [TA, user.missionary, ids.mi],
         )
-      ).rows[0]!.id as string;
+      ).rows[0].id as string;
 
       const comment = (
         await fx.db!.query(
           "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a') returning id::text as id",
           [TA, post, user.donor],
         )
-      ).rows[0]!.id as string;
+      ).rows[0].id as string;
 
       const postB = (
         await fx.db!.query(
           "insert into public.posts (tenant_id, title, content, status, visibility) values ($1, '7a in B', 'Body', 'published', 'public') returning id::text as id",
           [TB],
         )
-      ).rows[0]!.id as string;
+      ).rows[0].id as string;
 
       const commentB = (
         await fx.db!.query(
           "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a in B') returning id::text as id",
           [TB, postB, user.staffB],
         )
-      ).rows[0]!.id as string;
+      ).rows[0].id as string;
 
       const admin = createClient(url!, service!, {
         auth: { persistSession: false, autoRefreshToken: false },

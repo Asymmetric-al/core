@@ -331,7 +331,7 @@ it("names the moderation tab list and keeps the tabs pattern", async () => {
   await screen.findByText("Real update");
   const list = screen.getByRole("tablist", { name: "Moderation lists" });
   await act(async () => {
-    await checkPattern(list.closest('[data-slot="tabs"]')!, "tabs");
+    await checkPattern(list.closest('[data-slot="tabs"]'), "tabs");
   });
 });
 

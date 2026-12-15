@@ -158,7 +158,7 @@ describe("ConversationDetail layouts", () => {
 
     await act(async () => {
       await checkPattern(
-        toggle.closest('[data-slot="collapsible"]')!,
+        toggle.closest('[data-slot="collapsible"]'),
         "disclosure",
       );
     });

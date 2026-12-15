@@ -528,15 +528,15 @@ describe.skipIf(!ADMIN_URL)(
         [uploadingOld.id],
       );
 
-      expect(oldRow.rows[0]!.status).toBe("failed");
-      expect(oldRow.rows[0]!.failed_at).not.toBeNull();
+      expect(oldRow.rows[0].status).toBe("failed");
+      expect(oldRow.rows[0].failed_at).not.toBeNull();
 
       const freshRow = await pool.query(
         "SELECT status FROM public.media_assets WHERE id = $1",
         [uploadingFreshToken.id],
       );
 
-      expect(freshRow.rows[0]!.status).toBe("uploading");
+      expect(freshRow.rows[0].status).toBe("uploading");
 
       const claim1 = await queryAs(
         pool,
@@ -640,7 +640,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const claimed = (
-          c1.rows[0]!.res as {
+          c1.rows[0].res as {
             claims: { claim_id: string; storage_keys: string[] }[];
           }
         ).claims.find((c) => c.storage_keys.includes(expired.masterKey!));
@@ -664,7 +664,7 @@ describe.skipIf(!ADMIN_URL)(
         const c2 = await p2;
 
         const dup = (
-          c2.rows[0]!.res as { claims: { storage_keys: string[] }[] }
+          c2.rows[0].res as { claims: { storage_keys: string[] }[] }
         ).claims.find((c) => c.storage_keys.includes(expired.masterKey!));
 
         expect(dup).toBeUndefined();
@@ -749,7 +749,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.open_media_purge_run(300) AS res",
         );
 
-        const token = (open.rows[0]!.res as { fencing_token: string })
+        const token = (open.rows[0].res as { fencing_token: string })
           .fencing_token;
 
         const claim = await tx.query(
@@ -758,7 +758,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const claimed = (
-          claim.rows[0]!.res as { claims: { storage_keys: string[] }[] }
+          claim.rows[0].res as { claims: { storage_keys: string[] }[] }
         ).claims.find((c) => c.storage_keys.includes(unknownAsset.masterKey!));
 
         expect(claimed).toBeUndefined();
@@ -926,8 +926,8 @@ describe.skipIf(!ADMIN_URL)(
         [asset.id],
       );
 
-      expect(stillUploading.rows[0]!.status).toBe("uploading");
-      expect(stillUploading.rows[0]!.master_key).toBe(key2);
+      expect(stillUploading.rows[0].status).toBe("uploading");
+      expect(stillUploading.rows[0].master_key).toBe(key2);
 
       const validPublish = await queryAs(
         pool,
@@ -1272,8 +1272,8 @@ describe.skipIf(!ADMIN_URL)(
         [purgedFailed.id],
       );
 
-      expect(delPurged.rows[0]!.status).toBe("deleted");
-      expect(delPurged.rows[0]!.purged_at).not.toBeNull();
+      expect(delPurged.rows[0].status).toBe("deleted");
+      expect(delPurged.rows[0].purged_at).not.toBeNull();
     });
 
     it("Fix round Note 9: open_media_purge_run records a superseded running run as failed with failure_code, never completed", async () => {
@@ -1296,9 +1296,9 @@ describe.skipIf(!ADMIN_URL)(
         [run1Id],
       );
 
-      expect(run1.rows[0]!.status).toBe("failed");
-      expect(run1.rows[0]!.finished_at).not.toBeNull();
-      expect(run1.rows[0]!.failure_code).toBe("superseded_while_running");
+      expect(run1.rows[0].status).toBe("failed");
+      expect(run1.rows[0].finished_at).not.toBeNull();
+      expect(run1.rows[0].failure_code).toBe("superseded_while_running");
     });
 
     it("Fix round Note 5: declare_media_finalize refuses variant keys outside <tenant_id>/<content_hash>", async () => {

@@ -114,7 +114,7 @@ it("names the Published and Drafts tabs and follows the tabs pattern", async () 
       .map((tab) => tab.textContent),
   ).toEqual(["Published", "Drafts"]);
   await act(async () => {
-    await checkPattern(list.closest('[data-slot="tabs"]')!, "tabs");
+    await checkPattern(list.closest('[data-slot="tabs"]'), "tabs");
   });
 });
 

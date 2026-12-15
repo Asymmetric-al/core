@@ -489,7 +489,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await refused("a missionary of B alone naming A", {
           sub: "UOB",
-          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mOB! },
+          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mOB },
         });
         await refused(
           "a missionary of B alone, B's header, A's argument",

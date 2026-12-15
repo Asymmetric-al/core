@@ -73,7 +73,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("reset role");
         await db.query("release savepoint service");
 
-        return rows[0]!.res as T;
+        return rows[0].res as T;
       } catch (error) {
         await db.query("rollback to savepoint service");
         throw error;

@@ -60,7 +60,7 @@ beforeAll(async () => {
 
   stub = child;
   await new Promise<void>((resolve, reject) => {
-    child.stdout!.on("data", (chunk: Buffer) => {
+    child.stdout.on("data", (chunk: Buffer) => {
       if (String(chunk).includes("listening")) {
         resolve();
       }

@@ -214,9 +214,9 @@ export function fakeAdmin(input: {
       };
 
       let rows: Row[] | null = input.tables[table]
-        ? [...input.tables[table]!]
+        ? [...input.tables[table]]
         : identities[table]
-          ? [...identities[table]!]
+          ? [...identities[table]]
           : null;
 
       const answer = () => {

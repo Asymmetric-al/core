@@ -63,7 +63,7 @@ describe.skipIf(!ADMIN_URL)(
       commandsSql = readFileSync(commandsFile, "utf-8");
       tablesVersion = /(\d{14})_/.exec(tablesFile)![1]!;
       commandsVersion = /(\d{14})_/.exec(commandsFile)![1]!;
-      replay = new Replay(ADMIN_URL!, false);
+      replay = new Replay(ADMIN_URL, false);
       await replay.build((file) => file >= tablesVersion);
     }, 600_000);
 

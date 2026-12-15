@@ -345,7 +345,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (await claimOf(id.UCL))
             .map(
-              (c) => `${c.id === claims[0]!.id ? "first" : "new"} ${c.status}`,
+              (c) => `${c.id === claims[0].id ? "first" : "new"} ${c.status}`,
             )
             .sort(),
         ).toEqual(["first expired", "new pending"]);

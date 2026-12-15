@@ -288,7 +288,7 @@ describe.skipIf(!ADMIN_URL)(
               public: isPublic,
               size: H.IMAGE_LIMIT,
             });
-            expect([...((by[id]!.types as string[]) ?? [])].sort(), id).toEqual(
+            expect([...((by[id].types as string[]) ?? [])].sort(), id).toEqual(
               H.IMAGE_TYPES,
             );
           }
@@ -375,9 +375,9 @@ describe.skipIf(!ADMIN_URL)(
           ] as const) {
             const bucketIs = `(bucket_id = '${bucket}'::text)`;
             const ownerIs = "(owner = ( SELECT auth.uid() AS uid))";
-            const insert = by[`${prefix} insert`]!;
-            const update = by[`${prefix} update`]!;
-            const remove = by[`Owner delete ${bucket}`]!;
+            const insert = by[`${prefix} insert`];
+            const update = by[`${prefix} update`];
+            const remove = by[`Owner delete ${bucket}`];
 
             const inCallersFolder = [
               PATH_SEGMENT(bucket),

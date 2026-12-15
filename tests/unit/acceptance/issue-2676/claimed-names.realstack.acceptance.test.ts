@@ -108,7 +108,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           "select generation from public.site_domains where host=$1",
           [f.hostA],
         )
-      ).rows[0]!.generation;
+      ).rows[0].generation;
 
       await db.query(setProofsSql(f.hostA, 5));
       await expect(resolveAsAnon(db, f.hostA)).resolves.toEqual([
@@ -229,7 +229,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
             "select state from public.site_domains where host=$1",
             [f.hostA],
           )
-        ).rows[0]!.state;
+        ).rows[0].state;
 
       await expect(state()).resolves.toBe("claimed");
 
@@ -276,7 +276,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
             "select generation from public.site_domains where host=$1",
             [f.hostA],
           )
-        ).rows[0]!.generation,
+        ).rows[0].generation,
       );
 
       await db.query("delete from public.site_domains where host=$1", [
@@ -292,7 +292,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
             "select generation from public.site_domains where host=$1",
             [f.hostA],
           )
-        ).rows[0]!.generation,
+        ).rows[0].generation,
       );
 
       expect(second).toBeGreaterThan(first);
@@ -604,7 +604,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         where p.oid='public.resolve_verified_host(text)'::regprocedure`,
     );
 
-    expect(output.rows[0]!.columns).toEqual([
+    expect(output.rows[0].columns).toEqual([
       "tenant_id",
       "site_id",
       "generation",
@@ -625,7 +625,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       [recordTypes],
     );
 
-    expect(shownCount.rows[0]!.n).toBe(4);
+    expect(shownCount.rows[0].n).toBe(4);
 
     const shown = await db.query(
       "select record_type, field_key, surface, visible, editable, exportable from public.field_policies where record_type = any($1::text[]) and surface<>'mission_control' and (visible or editable or exportable) order by record_type, field_key",
@@ -711,7 +711,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           `select count(*)::int as n from public.${table} where tenant_id=any($1::uuid[])`,
           [tenants],
         )
-      ).rows[0]!.n;
+      ).rows[0].n;
 
     expect({
       sites: await count("sites"),
@@ -730,7 +730,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           "select count(*)::int as n from public.sites where tenant_id=$1 and primary_domain is null and not is_default",
           ["00000000-0000-0000-0000-000000000002"],
         )
-      ).rows[0]!.n,
+      ).rows[0].n,
     ).toBe(1);
     expect(
       (

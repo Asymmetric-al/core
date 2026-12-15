@@ -62,10 +62,10 @@ export function createDomainWorld(url: string) {
     await s2.connect();
     await observer.connect();
     pids.s1 = Number(
-      (await s1.query("select pg_backend_pid() as pid")).rows[0]!.pid,
+      (await s1.query("select pg_backend_pid() as pid")).rows[0].pid,
     );
     pids.s2 = Number(
-      (await s2.query("select pg_backend_pid() as pid")).rows[0]!.pid,
+      (await s2.query("select pg_backend_pid() as pid")).rows[0].pid,
     );
   }
 

@@ -420,7 +420,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(fixtureSql(id));
         const giver = await newPerson("After Part One", null);
         await gift(id.TA, giver);
-        const giverParty = (await donorParty(id.TA, giver))[0]!.party_id;
+        const giverParty = (await donorParty(id.TA, giver))[0].party_id;
 
         const both = await newPerson("Two Parties", null);
         await gift(id.TA, both);

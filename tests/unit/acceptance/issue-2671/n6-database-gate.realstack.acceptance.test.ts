@@ -131,7 +131,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
 
       try {
         await db.query(fixtureSql(id));
-        const session = await createProviderSession(db, id.UADM!, id.TA!);
+        const session = await createProviderSession(db, id.UADM!, id.TA);
 
         const ask = () =>
           callAs(

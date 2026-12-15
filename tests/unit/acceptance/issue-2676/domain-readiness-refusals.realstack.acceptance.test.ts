@@ -515,7 +515,7 @@ describe.skipIf(!ADMIN_URL)(
           await observer.query(
             "select pg_catalog.array_to_string(p.proconfig, ',') as config from pg_catalog.pg_proc as p where p.oid = 'public.record_domain_check(bigint,timestamptz,text,uuid,uuid,jsonb)'::regprocedure",
           )
-        ).rows[0]!.config,
+        ).rows[0].config,
       ).toBe('search_path="",lock_timeout=5s');
     }, 30_000);
   },

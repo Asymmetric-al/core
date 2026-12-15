@@ -592,7 +592,7 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           const gift = await paid(
-            reviewGift(world, edgeReview(REVIEW_EDGES[0]!)),
+            reviewGift(world, edgeReview(REVIEW_EDGES[0])),
           );
 
           expect(gift.stagedAtCommit).toBeNull();

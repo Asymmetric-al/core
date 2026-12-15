@@ -133,7 +133,7 @@ function scriptPullProblems(text: string): string[] {
   }
 
   for (const match of runs) {
-    const after = text.slice(match.index! + match[0].length);
+    const after = text.slice(match.index + match[0].length);
 
     if (!/^\s*"--pull",\s*"never",/.test(after)) {
       problems.push(`docker run at offset ${match.index} may pull`);

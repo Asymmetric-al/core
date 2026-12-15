@@ -26,7 +26,7 @@ describe.skipIf(!ADMIN_URL)(
     let replay: Replay;
 
     beforeAll(async () => {
-      replay = new Replay(ADMIN_URL!, false);
+      replay = new Replay(ADMIN_URL, false);
       await replay.build((file) => file >= REVIEW);
       const db = await replay.db();
       await db.query("begin");

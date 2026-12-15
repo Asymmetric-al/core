@@ -91,7 +91,7 @@ describe("the tracked expectation file", () => {
       ([, id]) => id!,
     );
 
-    expect(ids).toHaveLength(expectations["public.profiles"]!);
+    expect(ids).toHaveLength(expectations["public.profiles"]);
 
     for (const id of ids) {
       expect(seed).toContain(`('${id}', '`);

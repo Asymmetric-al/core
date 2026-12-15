@@ -304,7 +304,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId="00000000-0000-4000-8000-0000000000b1"
           sourceSurface="donor_crm_record"
         />
@@ -344,7 +344,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
           onRowRefresh={onRowRefresh}
@@ -436,7 +436,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -524,7 +524,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
           onRowRefresh={onRowRefresh}
@@ -643,7 +643,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open={open}
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
           onRowRefresh={onRowRefresh}
@@ -727,7 +727,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.refund!}
+          operation={OPERATION_DEFINITIONS.refund}
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
         />
@@ -770,7 +770,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.refund!}
+          operation={OPERATION_DEFINITIONS.refund}
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
         />
@@ -819,7 +819,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -849,7 +849,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -909,7 +909,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -953,7 +953,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -985,7 +985,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.refund!}
+          operation={OPERATION_DEFINITIONS.refund}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -1040,7 +1040,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1085,7 +1085,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={donationId}
           sourceSurface="donor_crm_record"
           onOpenFullDetail={onOpenFullDetail}
@@ -1120,7 +1120,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId="invalid-contribution-id"
           sourceSurface="donor_crm_record"
         />
@@ -1163,7 +1163,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -1263,7 +1263,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1384,7 +1384,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={onClose}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1489,7 +1489,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1535,7 +1535,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1574,7 +1574,7 @@ describe("ContributionOperationShell", () => {
           <ContributionOperationShell
             open
             onClose={vi.fn()}
-            operation={OPERATION_DEFINITIONS.amount_correction!}
+            operation={OPERATION_DEFINITIONS.amount_correction}
             donationId={donationId}
             sourceSurface="donor_crm_record"
           />
@@ -1616,7 +1616,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1680,7 +1680,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1736,7 +1736,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.refund!}
+          operation={OPERATION_DEFINITIONS.refund}
           donationId={donationId}
           sourceSurface="contribution_hub"
         />
@@ -1855,7 +1855,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -2140,7 +2140,7 @@ describe("ContributionOperationShell", () => {
           <ContributionOperationShell
             open
             onClose={vi.fn()}
-            operation={OPERATION_DEFINITIONS.resend_receipt!}
+            operation={OPERATION_DEFINITIONS.resend_receipt}
             donationId={donationId}
             sourceSurface="donor_crm_record"
           />
@@ -2699,7 +2699,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={donationId}
           sourceSurface="contribution_hub"
         />
@@ -2811,7 +2811,7 @@ describe("ContributionOperationShell", () => {
           <ContributionOperationShell
             open
             onClose={vi.fn()}
-            operation={OPERATION_DEFINITIONS.fund_correction!}
+            operation={OPERATION_DEFINITIONS.fund_correction}
             donationId={donationId}
             sourceSurface="donor_crm_record"
           />

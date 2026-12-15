@@ -889,14 +889,14 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       from pg_catalog.pg_proc p
      where p.oid = 'authz.ministry_update_asset_ids(text,jsonb)'::pg_catalog.regprocedure`;
 
-    const before = (await db.query(catalogSql)).rows[0]!;
+    const before = (await db.query(catalogSql)).rows[0];
     expect(before.auth_exec).toBe(true);
     expect(before.guard_exec).toBe(true);
     expect(before.def).toContain("WITH RECURSIVE nodes");
 
     await db.query(downSql);
 
-    const after = (await db.query(catalogSql)).rows[0]!;
+    const after = (await db.query(catalogSql)).rows[0];
     expect(after.def).toContain("jsonb_path_query");
     expect(after.def).not.toContain("WITH RECURSIVE nodes");
     expect(after.owner).toBe(before.owner);

@@ -1038,7 +1038,7 @@ async function runClaimCorrectionReceiptSnapshotStub(
         (log) =>
           log.tenant_id === tenantId &&
           (log.metadata as Record<string, unknown> | undefined)
-            ?.receiptSnapshotId === snap!.id &&
+            ?.receiptSnapshotId === snap.id &&
           !state.emailSendLogs.some(
             (other) =>
               other.tenant_id === log.tenant_id && other.resend_of === log.id,

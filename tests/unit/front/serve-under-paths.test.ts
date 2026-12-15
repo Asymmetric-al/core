@@ -351,10 +351,10 @@ describe("donor header rules for serving under paths", () => {
       [CORE_SERVE_UNDER_PATHS_ENV]: "1",
     });
 
-    const securityRe = pathToRegexp(rules[0]!.source);
-    const cssRe = pathToRegexp(rules[2]!.source);
-    const imgRe = pathToRegexp(rules[1]!.source);
-    const fontRe = pathToRegexp(rules[3]!.source);
+    const securityRe = pathToRegexp(rules[0].source);
+    const cssRe = pathToRegexp(rules[2].source);
+    const imgRe = pathToRegexp(rules[1].source);
+    const fontRe = pathToRegexp(rules[3].source);
 
     for (const kept of [
       "/",
@@ -399,7 +399,7 @@ describe("donor header rules for serving under paths", () => {
     expect(fontRe.test("/admin/fonts/inter.woff2")).toBe(false);
     expect(fontRe.test("/missionary/fonts/inter.woff2")).toBe(false);
 
-    expect(rules[4]!.source).toBe("/sitemap.xml");
+    expect(rules[4].source).toBe("/sitemap.xml");
   });
 });
 

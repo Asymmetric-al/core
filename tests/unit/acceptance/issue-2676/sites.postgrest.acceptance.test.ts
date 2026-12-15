@@ -236,7 +236,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           where p.oid = 'public.resolve_verified_host(text)'::regprocedure and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner`,
       );
 
-      expect(lookupAcl.rows[0]!.grantees).toEqual([
+      expect(lookupAcl.rows[0].grantees).toEqual([
         "anon",
         "authenticated",
         "service_role",
@@ -486,8 +486,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                     and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner) g`,
       );
 
-      expect(acl.rows[0]!.grantees).not.toContain("PUBLIC");
-      expect(acl.rows[0]!.grantees).toEqual([
+      expect(acl.rows[0].grantees).not.toContain("PUBLIC");
+      expect(acl.rows[0].grantees).toEqual([
         "anon",
         "authenticated",
         "service_role",
@@ -869,7 +869,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             "select count(*)::int as n from public.audit_logs where tenant_id=$1",
             [other],
           )
-        ).rows[0]!.n,
+        ).rows[0].n,
       });
 
       const before = await snapshotOther();

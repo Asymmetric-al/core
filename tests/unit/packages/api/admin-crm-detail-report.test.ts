@@ -431,7 +431,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
   it("counts only settled gifts, in any stored spelling, in the support breakdown", async () => {
     const gift = (id: string, status: string | null) => ({
-      ...baseTables.donations![0]!,
+      ...baseTables.donations![0],
       amount: 1000,
       id,
       status,
@@ -461,7 +461,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
   it("titles each gift on the timeline by what happened to it", async () => {
     const gift = (id: string, status: string | null, extra: Row = {}) => ({
-      ...baseTables.donations![0]!,
+      ...baseTables.donations![0],
       id,
       status,
       ...extra,
@@ -521,7 +521,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
   it("names the assigned worker even when the donor's old login belongs to another worker", async () => {
     const donorWithOwner = {
-      ...baseTables.donors![0]!,
+      ...baseTables.donors![0],
       missionary_id: "login-other",
       ministry_assignment_id: "worker-owner",
     };
@@ -573,7 +573,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       sessionClient: createSupabaseFixture({
         ...baseTables,
         donors: [
-          { ...baseTables.donors![0]!, ministry_assignment_id: "worker-owner" },
+          { ...baseTables.donors![0], ministry_assignment_id: "worker-owner" },
         ],
         missionaries: [
           ...baseTables.missionaries!,
@@ -606,7 +606,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
           ...baseTables,
           donors: [
             {
-              ...baseTables.donors![0]!,
+              ...baseTables.donors![0],
               missionary_id: "profile-owner",
               ministry_assignment_id: key,
             },

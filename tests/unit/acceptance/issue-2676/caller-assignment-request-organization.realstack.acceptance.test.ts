@@ -474,7 +474,7 @@ describe.skipIf(!ADMIN_URL)(
           [f.mDualB],
         );
 
-        const list = caps.rows[0]!.caps as string[];
+        const list = caps.rows[0].caps as string[];
 
         for (const capability of REQUIRED_CAPABILITIES) {
           expect(list).toContain(capability);

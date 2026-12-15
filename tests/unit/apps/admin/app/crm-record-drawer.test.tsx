@@ -265,7 +265,7 @@ describe("CRM record drawer", () => {
 
     await waitFor(() => expect(document.activeElement).toBe(close));
     await act(async () => {
-      await checkPattern(list.closest('[data-slot="tabs"]')!, "tabs");
+      await checkPattern(list.closest('[data-slot="tabs"]'), "tabs");
     });
   });
 

@@ -391,7 +391,7 @@ describe("AL-2681 P4a staff receipt-file route", () => {
         })
       ).status,
     ).toBe(200);
-    tables.parties![0]!.do_not_publish = true;
+    tables.parties[0]!.do_not_publish = true;
     const denied = fakeClient(opts);
     expect(
       (

@@ -305,7 +305,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         [failedIntentId],
       );
 
-      const serviceClient = createRealPgSupabaseClient(ADMIN_URL!, {
+      const serviceClient = createRealPgSupabaseClient(ADMIN_URL, {
         role: "service_role",
       });
 
@@ -526,7 +526,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
           expect(initialPub.status).toBe(200);
 
-          const caller = createRealPgSupabaseClient(ADMIN_URL!, {
+          const caller = createRealPgSupabaseClient(ADMIN_URL, {
             role: "authenticated",
             session: SESSION_SPECS.get("pub-a")!,
           });
@@ -594,7 +594,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
           expect(initialPub.status).toBe(200);
 
-          const caller = createRealPgSupabaseClient(ADMIN_URL!, {
+          const caller = createRealPgSupabaseClient(ADMIN_URL, {
             role: "authenticated",
             session: SESSION_SPECS.get("pub-a")!,
           });

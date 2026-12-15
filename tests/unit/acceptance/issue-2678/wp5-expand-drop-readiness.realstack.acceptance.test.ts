@@ -326,8 +326,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(refused.message).toMatch(
           /^WP5-Expand legacy login preflight failed: 1 donor rows and 1 worker rows name a login in profile_id with no account link from that login to their Party, and 0 worker rows sit on a Party that more than one login links; nothing was changed; run the census in docs\/security\/identity-person-anchor\.md/,
         );
-        expect(refused.message).not.toContain(id.US!);
-        expect(refused.message).not.toContain(id.UBS!);
+        expect(refused.message).not.toContain(id.US);
+        expect(refused.message).not.toContain(id.UBS);
 
         const text = readFileSync(EXPAND, "utf-8");
 

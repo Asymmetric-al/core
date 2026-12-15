@@ -153,10 +153,10 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       await releaseUse(id.TA, assets.about, pages["/about-us"]!);
-      await releaseUse(id.TA, assets.a3, pages["a3 /a3-page"]!);
+      await releaseUse(id.TA, assets.a3, pages["a3 /a3-page"]);
       await releaseUse(id.TB, assets.b, pages["b /b-only"]!);
       await releaseUse(id.TA, assets.withdrawn, pages["/withdrawn"]!);
-      await releaseUse(id.TA, assets.superseded, pages["/superseded"]!);
+      await releaseUse(id.TA, assets.superseded, pages["/superseded"]);
 
       await db.query(
         `insert into public.ministry_profile_revisions

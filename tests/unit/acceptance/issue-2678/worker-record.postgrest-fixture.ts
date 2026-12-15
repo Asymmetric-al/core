@@ -132,7 +132,7 @@ export async function api(
     method: init.method ?? (init.body === undefined ? "GET" : "POST"),
     headers: {
       apikey: init.key ?? anon!,
-      Authorization: `Bearer ${init.bearer ?? anon!}`,
+      Authorization: `Bearer ${init.bearer ?? anon}`,
       "Content-Type": "application/json",
     },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -447,7 +447,7 @@ export async function provisionWorkerRecordStack(): Promise<pg.Client> {
     throw error;
   }
 
-  return db!;
+  return db;
 }
 
 export async function freshLogin(tag: string) {

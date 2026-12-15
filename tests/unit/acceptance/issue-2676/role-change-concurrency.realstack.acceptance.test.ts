@@ -333,7 +333,7 @@ describe.skipIf(!ADMIN_URL)(
               "select updated_at::text as updated_at from authz.memberships where id = $1",
               [i.mTargetDev],
             )
-          ).rows[0]!.updated_at,
+          ).rows[0].updated_at,
         );
 
         expect(afterFirst).not.toBe(initialUpdatedAt);
@@ -371,7 +371,7 @@ describe.skipIf(!ADMIN_URL)(
             "select updated_at::text as updated_at, xmin::text as xmin, ctid::text as ctid from authz.memberships where id = $1",
             [i.mTargetDev],
           )
-        ).rows[0]!;
+        ).rows[0];
 
         expect(String(afterSecond.updated_at)).not.toBe(afterFirst);
 
@@ -395,7 +395,7 @@ describe.skipIf(!ADMIN_URL)(
             "select updated_at::text as updated_at, xmin::text as xmin, ctid::text as ctid from authz.memberships where id = $1",
             [i.mTargetDev],
           )
-        ).rows[0]!;
+        ).rows[0];
 
         expect(afterNoop).toEqual(afterSecond);
       }));
@@ -408,7 +408,7 @@ describe.skipIf(!ADMIN_URL)(
               "select updated_at::text as updated_at from authz.memberships where id = $1",
               [i.mAdmin1],
             )
-          ).rows[0]!.updated_at,
+          ).rows[0].updated_at,
         );
 
         const ts1Second = String(
@@ -417,7 +417,7 @@ describe.skipIf(!ADMIN_URL)(
               "select updated_at::text as updated_at from authz.memberships where id = $1",
               [i.mAdmin1Second],
             )
-          ).rows[0]!.updated_at,
+          ).rows[0].updated_at,
         );
 
         const ownSubrole = await runAs(
@@ -487,7 +487,7 @@ describe.skipIf(!ADMIN_URL)(
               "select updated_at::text as updated_at from authz.memberships where id = $1",
               [i.mAdmin2],
             )
-          ).rows[0]!.updated_at,
+          ).rows[0].updated_at,
         );
 
         const lastAdminSelfDemote = await runAs(
@@ -549,7 +549,7 @@ describe.skipIf(!ADMIN_URL)(
                   "select updated_at::text as updated_at from authz.memberships where id = $1",
                   [i.mTargetDev],
                 )
-              ).rows[0]!.updated_at,
+              ).rows[0].updated_at,
             );
 
             await barrier.query("begin");
@@ -619,7 +619,7 @@ describe.skipIf(!ADMIN_URL)(
                 "select staff_role::text as staff_role, is_tenant_admin, is_active from authz.memberships where id = $1",
                 [winnerId],
               )
-            ).rows[0]!;
+            ).rows[0];
 
             expect(finalRow, combo.name).toEqual({
               staff_role: wins[0]!.req.staff,
@@ -645,7 +645,7 @@ describe.skipIf(!ADMIN_URL)(
                 "select updated_at::text as updated_at from authz.memberships where id = $1",
                 [iOld.mTargetDev],
               )
-            ).rows[0]!.updated_at,
+            ).rows[0].updated_at,
           );
 
           await barrier.query("begin");
@@ -717,7 +717,7 @@ describe.skipIf(!ADMIN_URL)(
                 "select updated_at::text as updated_at from authz.memberships where id = $1",
                 [i640.mTargetDev],
               )
-            ).rows[0]!.updated_at,
+            ).rows[0].updated_at,
           );
 
           const tsFin = String(
@@ -726,7 +726,7 @@ describe.skipIf(!ADMIN_URL)(
                 "select updated_at::text as updated_at from authz.memberships where id = $1",
                 [i640.mTargetFin],
               )
-            ).rows[0]!.updated_at,
+            ).rows[0].updated_at,
           );
 
           await barrier.query("begin");
@@ -785,7 +785,7 @@ describe.skipIf(!ADMIN_URL)(
                 "select updated_at::text as updated_at from authz.memberships where id = $1",
                 [iSelf.mAdmin1],
               )
-            ).rows[0]!.updated_at,
+            ).rows[0].updated_at,
           );
 
           const ts2 = String(
@@ -794,7 +794,7 @@ describe.skipIf(!ADMIN_URL)(
                 "select updated_at::text as updated_at from authz.memberships where id = $1",
                 [iSelf.mAdmin2],
               )
-            ).rows[0]!.updated_at,
+            ).rows[0].updated_at,
           );
 
           await barrier.query("begin");
@@ -838,7 +838,7 @@ describe.skipIf(!ADMIN_URL)(
               "select count(*)::int as c from authz.memberships where tenant_id = $1 and is_active and revoked_at is null and is_tenant_admin",
               [iSelf.tenant],
             )
-          ).rows[0]!.c;
+          ).rows[0].c;
 
           expect(adminsLeft).toBe(1);
         } finally {
@@ -865,7 +865,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
 
-          const opInvId = String(opInv.rows[0]!.invitation_id);
+          const opInvId = String(opInv.rows[0].invitation_id);
           await barrier.query("commit");
 
           const tsTarget = String(
@@ -874,7 +874,7 @@ describe.skipIf(!ADMIN_URL)(
                 "select updated_at::text as updated_at from authz.memberships where id = $1",
                 [iF1.mTargetDev],
               )
-            ).rows[0]!.updated_at,
+            ).rows[0].updated_at,
           );
 
           await barrier.query("begin");
@@ -920,7 +920,7 @@ describe.skipIf(!ADMIN_URL)(
             [opInvId],
           );
 
-          expect(invState.rows[0]!.status).toBe("revoked");
+          expect(invState.rows[0].status).toBe("revoked");
 
           const invariant = (
             await barrier.query(
@@ -978,7 +978,7 @@ describe.skipIf(!ADMIN_URL)(
               "select updated_at::text as updated_at from authz.memberships where id = $1",
               [i.mTargetDev],
             )
-          ).rows[0]!.updated_at,
+          ).rows[0].updated_at,
         );
 
         const c2Pid = Number(

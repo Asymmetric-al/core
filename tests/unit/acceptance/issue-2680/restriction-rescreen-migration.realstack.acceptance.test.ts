@@ -82,7 +82,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
   it("preserves every old head decision on the same releases, including retained paths and other Sites", async () => {
     const file = migration(SUFFIX);
-    const replay = new Replay(ADMIN_URL!, true);
+    const replay = new Replay(ADMIN_URL, true);
 
     try {
       await replay.build((name) => name >= basename(file));
@@ -279,7 +279,7 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
 
   it("screens already-published index links on upgrade and again when home is restricted", async () => {
     const file = migration(SUFFIX);
-    const replay = new Replay(ADMIN_URL!, true);
+    const replay = new Replay(ADMIN_URL, true);
 
     try {
       await replay.build((name) => name >= basename(file));

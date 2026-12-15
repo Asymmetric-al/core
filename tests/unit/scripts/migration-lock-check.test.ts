@@ -760,7 +760,7 @@ describe("a function the same file defines and calls at top level", () => {
     expect(findings.map((f) => [f.line, f.kind, f.table])).toEqual([
       [8, "UPDATE_IN_MIGRATION", DONORS],
     ]);
-    expect(findings[0]!.detail).toContain("public.backfill_donor_status");
+    expect(findings[0].detail).toContain("public.backfill_donor_status");
   });
 
   it.each([

@@ -290,7 +290,7 @@ function SelectCellFixture({
   });
 
   const row = table.getRowModel().rows[0]!;
-  const cell = row.getAllCells()[0]! as Cell<PlanRow, string | null>;
+  const cell = row.getAllCells()[0] as Cell<PlanRow, string | null>;
 
   return (
     <SelectCell

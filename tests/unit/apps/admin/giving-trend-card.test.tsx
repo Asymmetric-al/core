@@ -65,7 +65,7 @@ describe("GivingTrendCard", () => {
       "Period: November 2025 to November 11, 2026 (UTC)",
     );
     const figure = screen.getByRole("figure", { name: "Net giving by month" });
-    const summary = figure.querySelector("figcaption")!.textContent!;
+    const summary = figure.querySelector("figcaption")!.textContent;
     expect(summary).toContain("February 2026: $6,500.50 from 2 gifts");
     expect(summary).toContain("March 2026: $0.00 from 0 gifts");
     expect(summary).toContain("November 2026 so far: $12.00 from 1 gift");
@@ -84,7 +84,7 @@ describe("GivingTrendCard", () => {
 
     const summary = screen
       .getByRole("figure", { name: "Net giving by month" })
-      .querySelector("figcaption")!.textContent!;
+      .querySelector("figcaption")!.textContent;
 
     expect(summary).toContain("CA$6,500.50");
   });
@@ -104,7 +104,7 @@ describe("GivingTrendCard", () => {
 
       const summary = screen
         .getByRole("figure", { name: "Net giving by month" })
-        .querySelector("figcaption")!.textContent!;
+        .querySelector("figcaption")!.textContent;
 
       expect(summary).toContain(`February 2026: ${expected} from 2 gifts`);
       expect(chart.render).toHaveBeenLastCalledWith(

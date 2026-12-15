@@ -400,7 +400,7 @@ describe.skipIf(!ready)(
 
     const under = (who: Person) => ({
       "x-asym-tenant": id[SEAT[who][0]]!,
-      "x-asym-assignment": seat[who]!,
+      "x-asym-assignment": seat[who],
     });
 
     const only = (t: "TA" | "TB") => ({ "x-asym-tenant": id[t]! });

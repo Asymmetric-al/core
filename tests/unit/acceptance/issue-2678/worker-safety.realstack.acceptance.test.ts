@@ -1006,7 +1006,7 @@ describe.skipIf(!ADMIN_URL)(
           "Closed Country",
           "Exact City",
         ]) {
-          expect(row[0]!.text, text).not.toContain(text);
+          expect(row[0].text, text).not.toContain(text);
         }
       } finally {
         await db.query("rollback to savepoint s");
@@ -1054,7 +1054,7 @@ describe.skipIf(!ADMIN_URL)(
           "Precise Place",
           "Shown Name",
         ]) {
-          expect(row[0]!.text, text).not.toContain(text);
+          expect(row[0].text, text).not.toContain(text);
         }
 
         const others = await db.query(

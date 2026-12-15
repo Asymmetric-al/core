@@ -2473,7 +2473,7 @@ describe.skipIf(!ADMIN_URL)(
             for (const m of e.matchAll(
               /FROM (donors d|support_agents a)\s+WHERE (?=\()/g,
             )) {
-              const start = m.index! + m[0].length;
+              const start = m.index + m[0].length;
               let depth = 0;
               let end = start;
 
