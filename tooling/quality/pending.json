@@ -937,7 +937,7 @@
     "rule": "typescript/no-unsafe-type-assertion",
     "workspace": "packages/auth",
     "task": "RS-packages-auth",
-    "count": 29
+    "count": 3
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
