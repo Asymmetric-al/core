@@ -61,7 +61,7 @@ export function createSupportConversationColumns(
     createDataGridSelectionColumn<SupportConversation>({
       getRowLabel: (row) =>
         `${row.subject} from ${row.externalContactName ?? row.externalContactEmail}`,
-    }) as DataGridColumnDef<SupportConversation>,
+    }),
     {
       accessorKey: "subject",
       header: ({ column }) => (

@@ -1,6 +1,18 @@
 import type { CrmNoteRow } from "@asym/database/types";
 
-type CrmNoteRecord = Record<string, unknown>;
+export interface CrmNoteRecord {
+  id: string;
+  tenant_id: string;
+  title: string;
+  body?: string | null;
+  author_name?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  linked_record_id?: string | null;
+  linked_record_label?: string | null;
+  linked_record_type?: string | null;
+  visibility?: string | null;
+}
 
 export function previewBody(body: string): string {
   const singleLine = body.replaceAll(/\s+/g, " ").trim();
@@ -12,11 +24,11 @@ export function previewBody(body: string): string {
   return `${singleLine.slice(0, 157).trimEnd()}...`;
 }
 
-function asString(value: unknown): string | null {
-  return typeof value === "string" && value.trim() ? value : null;
+function asString(value: string | null | undefined): string | null {
+  return value && value.trim() ? value : null;
 }
 
-function isRestricted(value: unknown): value is "restricted" {
+function isRestricted(value: string | null | undefined): value is "restricted" {
   return value === "restricted";
 }
 

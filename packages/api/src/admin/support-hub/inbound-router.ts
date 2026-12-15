@@ -21,12 +21,16 @@ function getWorkerClientStorage(): AsyncLocalStorage<WorkerClientProvider> {
     AsyncLocalStorage<WorkerClientProvider> | undefined
   >;
 
-  if (!globalStore[WORKER_CLIENT_STORAGE_KEY]) {
-    globalStore[WORKER_CLIENT_STORAGE_KEY] =
-      new AsyncLocalStorage<WorkerClientProvider>();
+  const existing = globalStore[WORKER_CLIENT_STORAGE_KEY];
+
+  if (existing) {
+    return existing;
   }
 
-  return globalStore[WORKER_CLIENT_STORAGE_KEY]!;
+  const created = new AsyncLocalStorage<WorkerClientProvider>();
+  globalStore[WORKER_CLIENT_STORAGE_KEY] = created;
+
+  return created;
 }
 
 export function runWithInboundWorkerClient<T>(
@@ -84,6 +88,52 @@ export interface InboundRouterResult {
   reason: string;
 }
 
+const routedReplySchema = z.object({
+  outcome: z.string().optional(),
+  conversation_id: z.string().nullable().optional(),
+  message_id: z.string().nullable().optional(),
+  created: z.boolean().optional(),
+});
+
+async function resolveInboxId(
+  client: InboundWorkerClient,
+  tenantId: string,
+  envelope: z.infer<typeof inboundEmailEnvelopeSchema>,
+): Promise<string | null> {
+  if (envelope.inboxId) {
+    return envelope.inboxId;
+  }
+
+  const { data, error } = await client
+    .from("support_inboxes")
+    .select("id, inbound_address")
+    .eq("tenant_id", tenantId);
+
+  if (error) {
+    throw new Error(`inbound_inbox_lookup_failed: ${error.message}`);
+  }
+
+  const recipients = new Set<string>();
+
+  for (const address of [
+    ...envelope.toAddresses,
+    ...envelope.ccAddresses,
+    ...envelope.bccAddresses,
+  ]) {
+    const extracted = extractEmailAddress(address);
+
+    if (extracted) {
+      recipients.add(extracted);
+    }
+  }
+
+  const match = (data ?? []).find((inbox) =>
+    recipients.has((inbox.inbound_address ?? "").toLowerCase()),
+  );
+
+  return match?.id ?? null;
+}
+
 /**
  * Routes a verified Resend inbound email into the tenant's Support Hub inbox.
  * Tenant resolution must happen before this function is called; this function
@@ -125,7 +175,12 @@ export async function routeInboundToSupportHub(
   }
 
   const client = activeWorkerClient(workerClient);
-  const inboxId = await resolveInboxId(client, parsed.data);
+
+  const inboxId = await resolveInboxId(
+    client,
+    parsed.data.tenantId,
+    parsed.data,
+  );
 
   if (!inboxId) {
     return {
@@ -179,12 +234,8 @@ export async function routeInboundToSupportHub(
     );
   }
 
-  const routed = (data ?? {}) as {
-    outcome?: string;
-    conversation_id?: string | null;
-    message_id?: string | null;
-    created?: boolean;
-  };
+  const parsedRouted = routedReplySchema.safeParse(data ?? {});
+  const routed = parsedRouted.success ? parsedRouted.data : {};
 
   if (routed.outcome === "tenant_inactive") {
     throw new Error("inbound_tenant_inactive");
@@ -198,34 +249,4 @@ export async function routeInboundToSupportHub(
       ? "created a new Support Hub conversation."
       : "threaded inbound email into an existing Support Hub conversation.",
   };
-}
-
-async function resolveInboxId(
-  client: InboundWorkerClient,
-  envelope: z.infer<typeof inboundEmailEnvelopeSchema>,
-): Promise<string | null> {
-  if (envelope.inboxId) {
-    return envelope.inboxId;
-  }
-
-  const { data, error } = await client
-    .from("support_inboxes")
-    .select("id, inbound_address")
-    .eq("tenant_id", envelope.tenantId!);
-
-  if (error) {
-    throw new Error(`inbound_inbox_lookup_failed: ${error.message}`);
-  }
-
-  const recipients = new Set(
-    [...envelope.toAddresses, ...envelope.ccAddresses, ...envelope.bccAddresses]
-      .map((address) => extractEmailAddress(address))
-      .filter((address): address is string => Boolean(address)),
-  );
-
-  const match = (data ?? []).find((inbox) =>
-    recipients.has(String(inbox.inbound_address ?? "").toLowerCase()),
-  );
-
-  return match?.id ? String(match.id) : null;
 }

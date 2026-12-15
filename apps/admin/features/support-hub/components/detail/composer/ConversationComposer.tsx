@@ -38,11 +38,13 @@ interface ConversationComposerProps {
   initialMode?: ComposerMode;
   active?: boolean;
   slots?: {
-    beforeToolbar?: React.ReactNode;
-    afterToolbar?: React.ReactNode;
-    beforeSend?: React.ReactNode;
+    beforeToolbar?: React.ReactElement;
+    afterToolbar?: React.ReactElement;
+    beforeSend?: React.ReactElement;
   };
 }
+
+const COMPOSER_MODES: readonly ComposerMode[] = ["reply", "note"];
 
 function createSuggestionContext<Context>(initialContext: Context) {
   let currentContext = initialContext;
@@ -53,6 +55,66 @@ function createSuggestionContext<Context>(initialContext: Context) {
       currentContext = nextContext;
     },
   };
+}
+
+function ComposerMacros({
+  conversation,
+  disabled,
+}: {
+  conversation: SupportConversation;
+  disabled: boolean;
+}) {
+  const { editor } = useEditorContext();
+
+  return (
+    <MacroLauncher
+      compact
+      conversation={conversation}
+      disabled={disabled || !editor}
+      onCannedResponseInsert={({ html, text }) => {
+        if (!editor?.isEditable) {
+          return;
+        }
+
+        const content =
+          html ||
+          text.split("\n").map((line) => ({
+            type: "paragraph",
+            content: line ? [{ type: "text", text: line }] : [],
+          }));
+
+        editor.chain().focus().insertContent(content).run();
+      }}
+    />
+  );
+}
+
+function ComposerTabs({ mode, donorName, disabled }: ComposerTabsProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <TabsList aria-label="Message type">
+        <TabsTrigger value="reply" disabled={disabled}>
+          <Mail aria-hidden="true" />
+          Reply
+        </TabsTrigger>
+        <TabsTrigger value="note" disabled={disabled}>
+          <StickyNote aria-hidden="true" />
+          Internal note
+        </TabsTrigger>
+      </TabsList>
+      <p className="text-xs text-muted-foreground">
+        {mode === "reply" ? (
+          <>
+            Replying to{" "}
+            <span className="font-medium text-foreground">{donorName}</span>
+            {" · Stored in Support Hub only (not sent by email)."}
+          </>
+        ) : (
+          "Notes are visible to the team only."
+        )}
+      </p>
+    </div>
+  );
 }
 
 export function ConversationComposer({
@@ -68,8 +130,16 @@ export function ConversationComposer({
     initialMode,
   });
 
+  const send = () => {
+    composer.send().catch(globalThis.reportError);
+  };
+
+  const saveDraft = () => {
+    composer.saveDraft().catch(globalThis.reportError);
+  };
+
   const containerRef = useComposerHotkeys({
-    onPrimaryAction: composer.send,
+    onPrimaryAction: send,
     disabled: composer.isPending,
   });
 
@@ -183,12 +253,14 @@ export function ConversationComposer({
       <Tabs
         value={composer.mode}
         onValueChange={(next, { event }) => {
-          if (next !== "reply" && next !== "note") {
+          const mode = COMPOSER_MODES.find((option) => option === next);
+
+          if (mode === undefined) {
             return;
           }
 
           setEditorTakesFocus(event instanceof MouseEvent && event.detail > 0);
-          composer.setMode(next);
+          composer.setMode(mode);
         }}
         className="gap-3"
       >
@@ -258,8 +330,8 @@ export function ConversationComposer({
             isPending={composer.isPending}
             pendingAction={composer.pendingAction}
             isDirty={composer.isDirty}
-            onSend={composer.send}
-            onSaveDraft={composer.saveDraft}
+            onSend={send}
+            onSaveDraft={saveDraft}
             beforeSend={
               slots?.beforeSend ? (
                 <QuickActionsSlot>{slots.beforeSend}</QuickActionsSlot>
@@ -276,64 +348,4 @@ interface ComposerTabsProps {
   mode: ComposerMode;
   donorName: string;
   disabled: boolean;
-}
-
-function ComposerMacros({
-  conversation,
-  disabled,
-}: {
-  conversation: SupportConversation;
-  disabled: boolean;
-}) {
-  const { editor } = useEditorContext();
-
-  return (
-    <MacroLauncher
-      compact
-      conversation={conversation}
-      disabled={disabled || !editor}
-      onCannedResponseInsert={({ html, text }) => {
-        if (!editor?.isEditable) {
-          return;
-        }
-
-        const content =
-          html ||
-          text.split("\n").map((line) => ({
-            type: "paragraph",
-            content: line ? [{ type: "text", text: line }] : [],
-          }));
-
-        editor.chain().focus().insertContent(content).run();
-      }}
-    />
-  );
-}
-
-function ComposerTabs({ mode, donorName, disabled }: ComposerTabsProps) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <TabsList aria-label="Message type">
-        <TabsTrigger value="reply" disabled={disabled}>
-          <Mail aria-hidden="true" />
-          Reply
-        </TabsTrigger>
-        <TabsTrigger value="note" disabled={disabled}>
-          <StickyNote aria-hidden="true" />
-          Internal note
-        </TabsTrigger>
-      </TabsList>
-      <p className="text-xs text-muted-foreground">
-        {mode === "reply" ? (
-          <>
-            Replying to{" "}
-            <span className="font-medium text-foreground">{donorName}</span>
-            {" · Stored in Support Hub only (not sent by email)."}
-          </>
-        ) : (
-          "Notes are visible to the team only."
-        )}
-      </p>
-    </div>
-  );
 }

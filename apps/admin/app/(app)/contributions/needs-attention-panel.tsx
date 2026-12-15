@@ -241,6 +241,32 @@ export function ContributionNeedsAttentionPanel({
             const firstItem = group.items[0];
             const firstContributionId = firstItem?.contributionId;
             const urgency = attentionUrgency(group.urgency);
+            let primaryAction = null;
+
+            if (firstContributionId) {
+              primaryAction = (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Open contribution: ${group.title}`}
+                  onClick={() => onOpenContribution(firstContributionId)}
+                >
+                  <span>
+                    Open
+                    <span className="lg:hidden xl:inline"> contribution</span>
+                  </span>
+                  <ArrowRight data-icon="inline-end" aria-hidden="true" />
+                </Button>
+              );
+            } else if (firstItem) {
+              primaryAction = (
+                <FollowUpFallbackAction
+                  item={firstItem}
+                  groupTitle={group.title}
+                />
+              );
+            }
 
             return (
               <li
@@ -273,29 +299,7 @@ export function ContributionNeedsAttentionPanel({
                     every card's action row the same. */}
                 {firstItem || onShowInGrid ? (
                   <div className="flex shrink-0 flex-wrap items-center gap-2 lg:mt-auto">
-                    {firstContributionId ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label={`Open contribution: ${group.title}`}
-                        onClick={() => onOpenContribution(firstContributionId)}
-                      >
-                        <span>
-                          Open
-                          <span className="lg:hidden xl:inline">
-                            {" "}
-                            contribution
-                          </span>
-                        </span>
-                        <ArrowRight data-icon="inline-end" aria-hidden="true" />
-                      </Button>
-                    ) : firstItem ? (
-                      <FollowUpFallbackAction
-                        item={firstItem}
-                        groupTitle={group.title}
-                      />
-                    ) : null}
+                    {primaryAction}
                     {onShowInGrid ? (
                       <Button
                         type="button"

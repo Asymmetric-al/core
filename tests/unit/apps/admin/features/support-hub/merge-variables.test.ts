@@ -87,6 +87,17 @@ describe("applyMergeVariables", () => {
     expect(out).toBe("Hello , agent !");
   });
 
+  it("keeps a token that does not name one field of a present group", () => {
+    const out = applyMergeVariables(
+      "{{donor}} {{donor.name.first}} {{donor.toString}} {{team.name}} {{agent.name}} {{ donor.email }}",
+      buildMergeVariableContext(buildConversation(), null),
+    );
+
+    expect(out).toBe(
+      "{{donor}} {{donor.name.first}} {{donor.toString}} {{team.name}} {{agent.name}} anita@example.com",
+    );
+  });
+
   it("is HTML-safe (does not double-escape ampersands or angle brackets)", () => {
     const out = applyMergeVariables(
       "<p>Hi {{donor.name}}</p>",

@@ -20,7 +20,7 @@ export const updateEveAdminMemorySchema = z.discriminatedUnion("action", [
       action: z.literal("edit"),
       category: eveAdminMemoryCategorySchema,
       content: z.string().trim().min(1).max(4000),
-      entryId: z.string().uuid(),
+      entryId: z.uuid(),
       expectedVersion: z.number().int().positive(),
       title: z.string().trim().min(1).max(120),
     })
@@ -36,7 +36,7 @@ export const updateEveAdminMemorySchema = z.discriminatedUnion("action", [
 
 export const deleteEveAdminMemorySchema = z
   .object({
-    entryId: z.string().uuid(),
+    entryId: z.uuid(),
     expectedVersion: z.number().int().positive(),
   })
   .strict();

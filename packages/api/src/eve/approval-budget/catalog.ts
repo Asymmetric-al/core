@@ -150,10 +150,12 @@ export const EVE_ACTION_CATALOG: Record<
   },
 };
 
+const EVE_ACTION_CATALOG_BY_ID = new Map<string, EveActionCatalogEntry>(
+  Object.entries(EVE_ACTION_CATALOG),
+);
+
 export function getEveActionCatalogEntry(
   actionId: string,
 ): EveActionCatalogEntry | null {
-  return Object.hasOwn(EVE_ACTION_CATALOG, actionId)
-    ? EVE_ACTION_CATALOG[actionId as EvePolicyActionId]
-    : null;
+  return EVE_ACTION_CATALOG_BY_ID.get(actionId) ?? null;
 }

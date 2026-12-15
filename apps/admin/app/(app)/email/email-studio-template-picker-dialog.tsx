@@ -47,6 +47,77 @@ export function EmailStudioTemplatePickerDialog({
   onRetry,
   onSelect,
 }: EmailStudioTemplatePickerDialogProps) {
+  let content: React.ReactNode;
+
+  if (isError) {
+    content = (
+      <Alert variant="destructive">
+        <AlertDescription>
+          Templates couldn’t be loaded. Try again.
+        </AlertDescription>
+        <Button variant="outline" onClick={onRetry}>
+          Try again
+        </Button>
+      </Alert>
+    );
+  } else if (isLoading) {
+    content = (
+      <div role="status" className="space-y-2">
+        <span className="sr-only">Loading templates…</span>
+        <Skeleton className="h-12" />
+        <Skeleton className="h-12" />
+      </div>
+    );
+  } else if (templates.length === 0) {
+    content = (
+      <Empty className="py-8">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <FolderOpen />
+          </EmptyMedia>
+          <EmptyTitle>No saved templates yet</EmptyTitle>
+          <EmptyDescription>
+            Save an email template in this studio to open it here.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  } else {
+    content = (
+      <ul className="flex max-h-90 flex-col overflow-y-auto">
+        {templates.map((template) => (
+          <li key={template.id} className="flex">
+            <Item
+              render={(props) => (
+                <button
+                  {...props}
+                  type="button"
+                  onClick={() => onSelect(template)}
+                />
+              )}
+              size="sm"
+              className="w-full"
+            >
+              <ItemMedia variant="icon">
+                <FolderOpen />
+              </ItemMedia>
+              <ItemContent className="min-w-0">
+                <ItemTitle className="truncate">{template.name}</ItemTitle>
+                <ItemDescription>
+                  {template.builder === "react_email"
+                    ? "Editable template"
+                    : "Older template (read-only)"}{" "}
+                  · Version {template.version}
+                </ItemDescription>
+              </ItemContent>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            </Item>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent scrollable className="sm:max-w-140">
@@ -56,66 +127,7 @@ export function EmailStudioTemplatePickerDialog({
             Choose a saved email template to load into the editor.
           </DialogDescription>
         </DialogHeader>
-        {isError ? (
-          <Alert variant="destructive">
-            <AlertDescription>
-              Templates couldn’t be loaded. Try again.
-            </AlertDescription>
-            <Button variant="outline" onClick={onRetry}>
-              Try again
-            </Button>
-          </Alert>
-        ) : isLoading ? (
-          <div role="status" className="space-y-2">
-            <span className="sr-only">Loading templates…</span>
-            <Skeleton className="h-12" />
-            <Skeleton className="h-12" />
-          </div>
-        ) : templates.length === 0 ? (
-          <Empty className="py-8">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <FolderOpen />
-              </EmptyMedia>
-              <EmptyTitle>No saved templates yet</EmptyTitle>
-              <EmptyDescription>
-                Save an email template in this studio to open it here.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <ul className="flex max-h-90 flex-col overflow-y-auto">
-            {templates.map((template) => (
-              <li key={template.id} className="flex">
-                <Item
-                  render={(props) => (
-                    <button
-                      {...props}
-                      type="button"
-                      onClick={() => onSelect(template)}
-                    />
-                  )}
-                  size="sm"
-                  className="w-full"
-                >
-                  <ItemMedia variant="icon">
-                    <FolderOpen />
-                  </ItemMedia>
-                  <ItemContent className="min-w-0">
-                    <ItemTitle className="truncate">{template.name}</ItemTitle>
-                    <ItemDescription>
-                      {template.builder === "react_email"
-                        ? "Editable template"
-                        : "Older template (read-only)"}{" "}
-                      · Version {template.version}
-                    </ItemDescription>
-                  </ItemContent>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                </Item>
-              </li>
-            ))}
-          </ul>
-        )}
+        {content}
       </DialogContent>
     </Dialog>
   );

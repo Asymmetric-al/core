@@ -38,7 +38,7 @@ describe("admin/crm/table-preferences route contract", () => {
       "const namedViewCreateSchema",
     );
 
-    expect(routeSource).toContain("const profileIdSchema = z.string().uuid();");
+    expect(routeSource).toContain("const profileIdSchema = z.uuid();");
     expect(tenantDefaultSchema).toMatch(
       /delegatedManagerProfileIds:\s*z\s*\.\s*array\(profileIdSchema\)\s*\.\s*nullable\(\)\s*\.\s*optional\(\)/,
     );

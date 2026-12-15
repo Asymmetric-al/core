@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { JsonObject } from "@asym/database/types";
+
 export const EVE_POLICY_STATUSES = [
   "not_configured",
   "ready",
@@ -35,16 +37,28 @@ export type EveAutonomousDomain = (typeof EVE_AUTONOMOUS_DOMAINS)[number];
 
 export type EveKillSwitchState = Record<EveKillSwitchKey, boolean>;
 
-export const eveKillSwitchStateSchema = z.object(
-  Object.fromEntries(
-    EVE_KILL_SWITCH_KEYS.map((key) => [key, z.boolean()]),
-  ) as Record<EveKillSwitchKey, z.ZodBoolean>,
-);
+export const eveKillSwitchStateSchema = z.object({
+  all_automation: z.boolean(),
+  active_runs: z.boolean(),
+  github_actions: z.boolean(),
+  production_writes: z.boolean(),
+  sandbox_networking: z.boolean(),
+  dynamic_workflows: z.boolean(),
+  model_policy_changes: z.boolean(),
+  force_approval: z.boolean(),
+});
 
 function createEveKillSwitchStateWithAll(value: boolean): EveKillSwitchState {
-  return Object.fromEntries(
-    EVE_KILL_SWITCH_KEYS.map((key) => [key, value]),
-  ) as EveKillSwitchState;
+  return {
+    all_automation: value,
+    active_runs: value,
+    github_actions: value,
+    production_writes: value,
+    sandbox_networking: value,
+    dynamic_workflows: value,
+    model_policy_changes: value,
+    force_approval: value,
+  };
 }
 
 export function createClearedEveKillSwitchState(): EveKillSwitchState {
@@ -85,12 +99,12 @@ export interface EveGovernanceDecisionRecord {
   stateVersion?: number;
   initiatedByProfileId?: string;
   accountableTrigger?: string;
-  summary?: Record<string, unknown>;
+  summary?: JsonObject;
 }
 
 export interface EveGovernanceStore {
-  loadSnapshot(): Promise<EveGovernanceSnapshot | null>;
-  recordDecision(record: EveGovernanceDecisionRecord): Promise<void>;
+  loadSnapshot: () => Promise<EveGovernanceSnapshot | null>;
+  recordDecision: (record: EveGovernanceDecisionRecord) => Promise<void>;
 }
 
 export interface EveRunSummary {

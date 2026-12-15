@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import type {
   CrmRelationshipDomain,
   CrmRelationshipSortDirection,
@@ -65,12 +67,19 @@ function parseLimit(value: string | null) {
 }
 
 function parseDomains(values: string[]): CrmRelationshipDomain[] {
-  const domains = values
-    .flatMap((value) => value.split(","))
-    .map((value) => value.trim())
-    .filter(isRelationshipDomain);
+  const domains = new Set<CrmRelationshipDomain>();
 
-  return Array.from(new Set(domains));
+  for (const value of values) {
+    for (const part of value.split(",")) {
+      const trimmed = part.trim();
+
+      if (isRelationshipDomain(trimmed)) {
+        domains.add(trimmed);
+      }
+    }
+  }
+
+  return [...domains];
 }
 
 function parseSort(
@@ -108,8 +117,12 @@ function encodeBase64Url(value: string) {
     .toString("base64")
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replaceAll(/=+$/g, "");
+    .replaceAll(/[=]+$/g, "");
 }
+
+const crmRelationshipCursorSchema = z.object({
+  offset: z.number().int().min(0).max(MAX_OFFSET),
+});
 
 export function encodeCrmRelationshipCursor(cursor: CrmRelationshipCursor) {
   return encodeBase64Url(JSON.stringify(cursor));
@@ -123,23 +136,11 @@ export function decodeCrmRelationshipCursor(
   }
 
   try {
-    const parsed = JSON.parse(
-      decodeBase64Url(value),
-    ) as Partial<CrmRelationshipCursor>;
+    const parsed = crmRelationshipCursorSchema.safeParse(
+      JSON.parse(decodeBase64Url(value)),
+    );
 
-    if (
-      !parsed ||
-      typeof parsed.offset !== "number" ||
-      !Number.isInteger(parsed.offset) ||
-      parsed.offset < 0 ||
-      parsed.offset > MAX_OFFSET
-    ) {
-      return null;
-    }
-
-    return {
-      offset: parsed.offset,
-    };
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

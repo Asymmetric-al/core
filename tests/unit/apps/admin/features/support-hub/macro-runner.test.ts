@@ -101,12 +101,12 @@ function buildMockMutations(): MacroMutationBag & {
     addPrivateNote: ReturnType<typeof vi.fn>;
   };
 } {
-  const setStatus = vi.fn(async () => "ok");
-  const setPriority = vi.fn(async () => "ok");
-  const assign = vi.fn(async () => "ok");
-  const toggleLabel = vi.fn(async () => "ok");
-  const snooze = vi.fn(async () => "ok");
-  const addPrivateNote = vi.fn(async () => "ok");
+  const setStatus = vi.fn(() => Promise.resolve());
+  const setPriority = vi.fn(() => Promise.resolve());
+  const assign = vi.fn(() => Promise.resolve());
+  const toggleLabel = vi.fn(() => Promise.resolve());
+  const snooze = vi.fn(() => Promise.resolve());
+  const addPrivateNote = vi.fn(() => Promise.resolve());
 
   return {
     setStatus,

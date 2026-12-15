@@ -62,6 +62,30 @@ export function getIntervalDaysForActivity(type: ActivityType): number {
   return TYPE_INTERVALS[type] ?? DEFAULT_ROUTINE_INTERVAL_DAYS;
 }
 
+function nextBirthdayFrom(
+  birthDate: string,
+  now: Date,
+  today: Date,
+): Date | null {
+  const parsed = toDate(birthDate);
+
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  const nextBirthday = new Date(
+    now.getFullYear(),
+    parsed.getMonth(),
+    parsed.getDate(),
+  );
+
+  if (nextBirthday < today) {
+    nextBirthday.setFullYear(now.getFullYear() + 1);
+  }
+
+  return nextBirthday;
+}
+
 export function getUpcomingBirthdays(
   personnel: CarePersonnel[],
   now = new Date(),
@@ -71,57 +95,23 @@ export function getUpcomingBirthdays(
   const end = addDays(today, windowDays);
 
   return personnel
-    .filter((person) => {
-      const birthday = person.birthDate;
+    .flatMap((person) => {
+      const nextBirthday = person.birthDate
+        ? nextBirthdayFrom(person.birthDate, now, today)
+        : null;
 
-      if (!birthday) {
-        return false;
-      }
-
-      const parsed = toDate(birthday);
-
-      if (Number.isNaN(parsed.getTime())) {
-        return false;
-      }
-
-      const nextBirthday = new Date(
-        now.getFullYear(),
-        parsed.getMonth(),
-        parsed.getDate(),
-      );
-
-      if (nextBirthday < today) {
-        nextBirthday.setFullYear(now.getFullYear() + 1);
-      }
-
-      return nextBirthday >= today && nextBirthday <= end;
+      return nextBirthday !== null &&
+        nextBirthday >= today &&
+        nextBirthday <= end
+        ? [{ person, nextBirthday }]
+        : [];
     })
-    .sort((a, b) => {
-      const aDate = toDate(a.birthDate!);
-      const bDate = toDate(b.birthDate!);
+    .sort((a, b) => a.nextBirthday.getTime() - b.nextBirthday.getTime())
+    .map(({ person }) => person);
+}
 
-      const nextA = new Date(
-        now.getFullYear(),
-        aDate.getMonth(),
-        aDate.getDate(),
-      );
-
-      const nextB = new Date(
-        now.getFullYear(),
-        bDate.getMonth(),
-        bDate.getDate(),
-      );
-
-      if (nextA < today) {
-        nextA.setFullYear(now.getFullYear() + 1);
-      }
-
-      if (nextB < today) {
-        nextB.setFullYear(now.getFullYear() + 1);
-      }
-
-      return nextA.getTime() - nextB.getTime();
-    });
+export function isLoggedContact(entry: ActivityLogEntry): boolean {
+  return entry.kind !== "thread";
 }
 
 function getLatestActivityByPersonnel(
@@ -138,10 +128,6 @@ function getLatestActivityByPersonnel(
         (!type || entry.type === type),
     )
     .sort((a, b) => toDate(b.date).getTime() - toDate(a.date).getTime())[0];
-}
-
-export function isLoggedContact(entry: ActivityLogEntry): boolean {
-  return entry.kind !== "thread";
 }
 
 export function getLastContactDate(
@@ -193,6 +179,18 @@ export function toCareRequirements(
 }
 
 const SEVERITY_RANK = { critical: 0, high: 1, moderate: 2 };
+
+function attentionPriority(gap: AttentionGap): number {
+  if (gap.reason === "manual_attention") {
+    return 0;
+  }
+
+  if (gap.reason !== "status") {
+    return 3;
+  }
+
+  return gap.status === "Crisis" ? 1 : 2;
+}
 
 export function getAttentionGaps({
   personnel,
@@ -311,22 +309,12 @@ export function getAttentionGaps({
     }
   }
 
-  return gaps.sort((a, b) => {
-    const priority = (gap: AttentionGap) =>
-      gap.reason === "manual_attention"
-        ? 0
-        : gap.reason === "status"
-          ? gap.status === "Crisis"
-            ? 1
-            : 2
-          : 3;
-
-    return (
-      priority(a) - priority(b) ||
+  return gaps.sort(
+    (a, b) =>
+      attentionPriority(a) - attentionPriority(b) ||
       SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
-      b.daysOverdue - a.daysOverdue
-    );
-  });
+      b.daysOverdue - a.daysOverdue,
+  );
 }
 
 export function getPeopleNeedingAttention(
@@ -422,7 +410,7 @@ export function getRecentCheckInCount(
 
     const daysSince = safeDaysSince(activity.date, now);
 
-    return typeof daysSince === "number" && daysSince >= 0 && daysSince <= days;
+    return daysSince !== undefined && daysSince >= 0 && daysSince <= days;
   }).length;
 }
 

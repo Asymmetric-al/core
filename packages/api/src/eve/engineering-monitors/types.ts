@@ -1,5 +1,6 @@
 import type { EveGovernanceSnapshot } from "../governance/types";
 import type { EveSessionIdentity } from "../session-ownership/types";
+import type { JsonObject } from "@asym/database/types";
 
 export const EVE_ENGINEERING_MONITOR_TYPES = [
   "ci_failure",
@@ -66,13 +67,13 @@ export interface EveEngineeringMonitorRunContext {
   sessionId: string;
 }
 
-interface EveEngineeringEvidenceBase {
+type EveEngineeringEvidenceBase = {
   observedAt: string;
   repository: "Asymmetric-al/core";
   safeUrl: string;
   targetId: string;
   targetRevision: string;
-}
+};
 
 export type EveEngineeringMonitorEvidence =
   | (EveEngineeringEvidenceBase & {
@@ -132,7 +133,7 @@ export interface EveEngineeringFinding {
   status: EveEngineeringFindingStatus;
   dedupeKey: string;
   policyVersion: number;
-  safeEvidence: Record<string, unknown>;
+  safeEvidence: JsonObject;
   decisionSummary: string;
   observationCount: number;
 }

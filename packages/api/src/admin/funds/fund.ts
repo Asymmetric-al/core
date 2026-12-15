@@ -1,3 +1,5 @@
+import { rpcArgs } from "@asym/database/types";
+
 import {
   ORGANIZATION_FUNDS_CAPABILITY,
   UUID_PATTERN,
@@ -8,7 +10,6 @@ import {
   rpcErrorResponse,
   updateOrganizationFundBodySchema,
 } from "./contract";
-import type { OrganizationFundSessionClient } from "./contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
@@ -85,16 +86,17 @@ export const PATCH = withOperation(
         }
       }
 
-      const client = sessionClient as unknown as OrganizationFundSessionClient;
-
-      const { data, error } = await client.rpc("update_organization_fund", {
-        p_tenant_id: auth.tenantId,
-        p_fund_id: fundId,
-        p_name: nextName,
-        p_public_note: nextPublicNote,
-        p_restriction_class: parsed.data.restrictionClass ?? null,
-        p_clear_public_note: clearPublicNote,
-      });
+      const { data, error } = await sessionClient.rpc(
+        "update_organization_fund",
+        rpcArgs("update_organization_fund", {
+          p_tenant_id: auth.tenantId,
+          p_fund_id: fundId,
+          p_name: nextName,
+          p_public_note: nextPublicNote,
+          p_restriction_class: parsed.data.restrictionClass ?? null,
+          p_clear_public_note: clearPublicNote,
+        }),
+      );
 
       if (error) {
         return rpcErrorResponse(

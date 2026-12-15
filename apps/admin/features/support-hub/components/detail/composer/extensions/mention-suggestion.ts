@@ -13,6 +13,16 @@ interface MentionSuggestionOptions {
   onMention?: (agent: SupportAssignee) => void;
 }
 
+function matchesAgent(agent: SupportAssignee, query: string): boolean {
+  if (!query) {
+    return true;
+  }
+
+  const haystack = `${agent.name} ${agent.email ?? ""}`.toLowerCase();
+
+  return haystack.includes(query.toLowerCase());
+}
+
 export function buildMentionExtension({
   agents = [],
   getAgents = () => agents,
@@ -62,14 +72,4 @@ export function buildMentionExtension({
       }),
     },
   });
-}
-
-function matchesAgent(agent: SupportAssignee, query: string): boolean {
-  if (!query) {
-    return true;
-  }
-
-  const haystack = `${agent.name} ${agent.email ?? ""}`.toLowerCase();
-
-  return haystack.includes(query.toLowerCase());
 }

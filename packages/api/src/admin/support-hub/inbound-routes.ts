@@ -1,4 +1,3 @@
-import type { AuthenticatedContext } from "@asym/auth/context";
 import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -13,7 +12,7 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const saveRouteSchema = z
   .object({
-    inboundEmailRowId: z.string().uuid(),
+    inboundEmailRowId: z.uuid(),
     inboxId: z.string().min(1),
     scope: z.enum(["recipient", "alias", "domain_default"]),
     matchValue: z.string().min(3).max(320),
@@ -47,11 +46,16 @@ const saveRouteCommandPayloadSchema = z.object({
 
 type DispatchRow = z.infer<typeof dispatchRowSchema>;
 
-interface FinishDispatchPayload {
-  outcome?: string;
-  status?: string;
-  request?: { status?: string } | null;
-}
+const finishDispatchPayloadSchema = z.object({
+  outcome: z.string().optional(),
+  status: z.string().optional(),
+  request: z
+    .object({
+      status: z.string().optional(),
+    })
+    .nullable()
+    .optional(),
+});
 
 type RouteDispatchOutcome =
   | "dispatched"
@@ -127,7 +131,8 @@ async function sendAndFinish(
     return "queued_for_recovery";
   }
 
-  const finished = (data ?? null) as FinishDispatchPayload | null;
+  const parsedFinished = finishDispatchPayloadSchema.safeParse(data);
+  const finished = parsedFinished.success ? parsedFinished.data : null;
   const resultingStatus = finished?.status ?? finished?.request?.status;
 
   if (resultingStatus === "dead_letter") {
@@ -147,9 +152,7 @@ async function sendAndFinish(
  */
 export const GET = withOperation(
   async ({ sessionClient, auth }) => {
-    const ctx = auth as AuthenticatedContext;
-
-    const routes = await listInboundRoutes(sessionClient, ctx.tenantId);
+    const routes = await listInboundRoutes(sessionClient, auth.tenantId);
 
     return NextResponse.json({
       routes: routes.map((route) => ({
@@ -172,8 +175,6 @@ export const GET = withOperation(
  */
 export const POST = withOperation(
   async ({ sessionClient, auth, request }) => {
-    const ctx = auth as AuthenticatedContext;
-
     const parsed = saveRouteSchema.safeParse(await ensureJsonBody(request));
 
     if (!parsed.success) {
@@ -186,7 +187,7 @@ export const POST = withOperation(
     const { data, error } = await sessionClient.rpc(
       "support_save_inbound_route_and_resume",
       {
-        p_tenant_id: ctx.tenantId,
+        p_tenant_id: auth.tenantId,
         p_inbound_email_id: parsed.data.inboundEmailRowId,
         p_inbox_id: parsed.data.inboxId,
         p_scope: parsed.data.scope,
@@ -237,11 +238,15 @@ export const POST = withOperation(
     }
 
     const dispatch = result.primary_request
-      ? await sendAndFinish(sessionClient, ctx.tenantId, result.primary_request)
+      ? await sendAndFinish(
+          sessionClient,
+          auth.tenantId,
+          result.primary_request,
+        )
       : null;
 
     for (const resumedRow of result.resumed_requests ?? []) {
-      await sendAndFinish(sessionClient, ctx.tenantId, resumedRow);
+      await sendAndFinish(sessionClient, auth.tenantId, resumedRow);
     }
 
     if (dispatch === "dead_letter") {

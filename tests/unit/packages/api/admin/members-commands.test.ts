@@ -333,7 +333,9 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
           data: {
             changed: true,
             tenant_id: TENANT,
+            user_id: "00000000-0000-4000-9000-000000000002",
             membership_id: TARGET_ROW,
+            previous_membership_id: TARGET_ROW,
             role: "staff",
             staff_role: "hr",
             is_tenant_admin: true,
@@ -348,6 +350,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
           data: {
             changed: true,
             tenant_id: TENANT,
+            user_id: "00000000-0000-4000-9000-000000000002",
             membership_id: TARGET_ROW,
             revoked_at: "2026-11-23T09:07:00.000Z",
           },

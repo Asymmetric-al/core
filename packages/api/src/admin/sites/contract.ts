@@ -1,3 +1,4 @@
+import type { Json } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -15,8 +16,20 @@ export const NAME_MAX_CODE_POINTS = 160;
 const NAME_EDGE = /^[\p{White_Space}\p{Cf}]|[\p{White_Space}\p{Cf}]$/u;
 const NAME_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
+function codePointLength(value: string): number {
+  let count = 0;
+
+  for (let index = 0; index < value.length;) {
+    const codePoint = value.codePointAt(index);
+    count += 1;
+    index += codePoint !== undefined && codePoint > 0xff_ff ? 2 : 1;
+  }
+
+  return count;
+}
+
 export function isAcceptableName(value: string): boolean {
-  const codePoints = [...value].length;
+  const codePoints = codePointLength(value);
 
   return (
     codePoints >= 1 &&
@@ -121,13 +134,6 @@ export type SitesOperation =
   | "brand"
   | "identity";
 
-export interface SitesRpcClient {
-  rpc(
-    fn: string,
-    args: Record<string, unknown>,
-  ): PromiseLike<{ data: unknown; error: { code?: unknown } | null }>;
-}
-
 export function siteError(code: SiteErrorCode): NextResponse {
   const { status, text } = SITE_ERRORS[code];
 
@@ -139,7 +145,7 @@ export async function sitesFailure(
   code: string | null,
   requestId: string,
 ): Promise<NextResponse> {
-  const failure = new Error();
+  const failure = new Error(`admin.sites.${operation}`);
   const reported = code === null ? failure : Object.assign(failure, { code });
   await reportOperationFailure(
     `admin.sites.${operation}`,
@@ -153,7 +159,7 @@ export async function sitesFailure(
 
 export async function commandRefusal(
   operation: SitesOperation,
-  error: { code?: unknown },
+  error: { code?: string | null },
   refusals: Readonly<Record<string, SiteErrorCode>>,
   requestId: string,
 ): Promise<NextResponse> {
@@ -163,7 +169,7 @@ export async function commandRefusal(
     return staffRefusal;
   }
 
-  const code = typeof error.code === "string" ? error.code : null;
+  const code = error.code ?? null;
 
   if (code === "42501") {
     return siteError("NOT_PERMITTED");
@@ -185,7 +191,7 @@ export function sameTenant(left: string, right: string): boolean {
 export type SiteCommandSummary = Omit<SiteSummary, "footer_credit">;
 
 export function siteFromCommand(
-  data: unknown,
+  data: Json,
   tenantId: string,
 ): SiteCommandSummary | null {
   const parsed = siteCommandRowSchema.safeParse(data);
@@ -200,7 +206,7 @@ export function siteFromCommand(
 }
 
 export function siteIdentityFromCommand(
-  data: unknown,
+  data: Json,
   tenantId: string,
 ): SiteSummary | null {
   const parsed = siteIdentityCommandRowSchema.safeParse(data);
@@ -216,7 +222,7 @@ export function siteIdentityFromCommand(
 }
 
 export function brandFromCommand(
-  data: unknown,
+  data: Json,
   tenantId: string,
 ): { display_name: string } | null {
   const parsed = brandCommandRowSchema.safeParse(data);
@@ -228,10 +234,10 @@ export function brandFromCommand(
   return { display_name: parsed.data.display_name };
 }
 
-export async function readBody<T extends Record<string, unknown>>(
+export async function readBody<T>(
   request: Request,
   schema: z.ZodType<T>,
-  nameField?: keyof T,
+  nameOf?: (data: T) => string | undefined,
 ): Promise<{ ok: true; data: T } | { ok: false; response: NextResponse }> {
   let raw: unknown;
 
@@ -255,9 +261,9 @@ export async function readBody<T extends Record<string, unknown>>(
     return { ok: false, response: siteError("INVALID_REQUEST") };
   }
 
-  const name = nameField === undefined ? undefined : parsed.data[nameField];
+  const name = nameOf?.(parsed.data);
 
-  if (typeof name === "string" && !isAcceptableName(name)) {
+  if (name !== undefined && !isAcceptableName(name)) {
     return { ok: false, response: siteError("INVALID_NAME") };
   }
 
