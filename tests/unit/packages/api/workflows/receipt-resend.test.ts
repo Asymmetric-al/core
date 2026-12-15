@@ -400,7 +400,7 @@ describe("the receipt resend worker", () => {
     const ledger = [ledgerRow({ dispatch_attempts: 0 })];
     const client = world({ ledger });
 
-    await expect(run(client)).resolves.not.toBe("refused");
+    await expect(run(client)).resolves.toBe("already_sent");
     expect(ledger[0]).toMatchObject({
       status: "dispatched",
       dispatch_attempts: 1,
