@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import type { Json, JsonObject } from "@asym/database/types";
+
 import { giftWorker } from "./select";
 import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
 import { ApiHttpError, logApiError } from "../shared/http-errors";
@@ -30,7 +32,7 @@ const DONOR_MISSIONARY_FIELDS = [
   "current_funding",
 ] as const;
 
-type DonationRpcRow = Record<string, unknown> & {
+type DonationRpcRow = JsonObject & {
   id: string;
   tenant_id: string;
   donor_id?: string | null;
@@ -40,19 +42,48 @@ type DonationRpcRow = Record<string, unknown> & {
   intake_format?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
-  donor?: unknown;
-  missionary?: Record<string, unknown> | null;
+  donor?: Json | null;
+  missionary?: JsonObject | null;
 };
 
-type DonorDonationsClient = {
-  rpc(
-    fn: "donor_own_donations",
-    args: { p_limit: number; p_offset: number },
-  ): PromiseLike<{
-    data: unknown;
-    error: { code?: string; message?: string } | null;
-  }>;
-};
+function isJsonObject(value: Json | undefined): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: Json | undefined): value is string {
+  return typeof value === "string";
+}
+
+function optionalString(value: Json | undefined): string | null {
+  return isString(value) ? value : null;
+}
+
+function parseDonationRpcRow(value: Json): DonationRpcRow | null {
+  if (!isJsonObject(value)) {
+    return null;
+  }
+
+  if (!isString(value.id) || !isString(value.tenant_id)) {
+    return null;
+  }
+
+  const missionary = isJsonObject(value.missionary) ? value.missionary : null;
+
+  return {
+    ...value,
+    id: value.id,
+    tenant_id: value.tenant_id,
+    donor_id: optionalString(value.donor_id),
+    missionary_id: optionalString(value.missionary_id),
+    fund_id: optionalString(value.fund_id),
+    status: optionalString(value.status),
+    intake_format: optionalString(value.intake_format),
+    created_at: optionalString(value.created_at),
+    updated_at: optionalString(value.updated_at),
+    donor: value.donor ?? null,
+    missionary,
+  };
+}
 
 function parseLimit(value: string | null, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
@@ -90,11 +121,9 @@ export const GET = withOperation(
     const limit = parseLimit(searchParams.get("limit"), 20);
     const offset = parseOffset(searchParams.get("offset"));
 
-    const rpcClient = sessionClient as unknown as DonorDonationsClient;
-
     const [donationsRes, donationPolicies, missionaryPolicies] =
       await Promise.all([
-        rpcClient.rpc("donor_own_donations", {
+        sessionClient.rpc("donor_own_donations", {
           p_limit: limit,
           p_offset: offset,
         }),
@@ -126,12 +155,16 @@ export const GET = withOperation(
       );
     }
 
-    const rawRows = Array.isArray(donationsRes.data)
-      ? (donationsRes.data as DonationRpcRow[])
+    const rawRows: DonationRpcRow[] = Array.isArray(donationsRes.data)
+      ? donationsRes.data.flatMap((item) => {
+          const parsed = parseDonationRpcRow(item);
+
+          return parsed ? [parsed] : [];
+        })
       : [];
 
     const donations = rawRows.map((donation) => {
-      let projectedDonation: Record<string, unknown> = donation;
+      let projectedDonation: JsonObject = donation;
 
       if (auth.assignment && donationPolicies) {
         const allowed = projectPortalRow({
@@ -144,21 +177,28 @@ export const GET = withOperation(
           row: donation,
         });
 
-        projectedDonation = {
-          id: donation.id,
-          tenant_id: donation.tenant_id,
-          donor_id: donation.donor_id ?? null,
-          missionary_id: donation.missionary_id ?? null,
-          fund_id: donation.fund_id ?? null,
-          intake_format: donation.intake_format ?? null,
-          created_at: donation.created_at ?? null,
-          updated_at: donation.updated_at ?? null,
-          donor: donation.donor ?? null,
-          ...allowed,
-        };
+        const nextDonation: JsonObject = {};
+
+        Object.assign(
+          nextDonation,
+          {
+            id: donation.id,
+            tenant_id: donation.tenant_id,
+            donor_id: donation.donor_id ?? null,
+            missionary_id: donation.missionary_id ?? null,
+            fund_id: donation.fund_id ?? null,
+            intake_format: donation.intake_format ?? null,
+            created_at: donation.created_at ?? null,
+            updated_at: donation.updated_at ?? null,
+            donor: donation.donor ?? null,
+          },
+          allowed,
+        );
+
+        projectedDonation = nextDonation;
       }
 
-      let missionary: Record<string, unknown> | null = null;
+      let missionary: JsonObject | null = null;
 
       if (donation.missionary) {
         const rawWorker = donation.missionary;

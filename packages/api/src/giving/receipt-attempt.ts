@@ -2,6 +2,30 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 import { isRecord } from "../shared/json-coerce";
 
+async function latestInChain<T extends { id: string }>(
+  read: (parent?: string) => Promise<T | null>,
+) {
+  let row = await read();
+  const visited = new Set<string>();
+
+  while (row) {
+    if (visited.has(row.id)) {
+      throw new Error("Receipt delivery history contains a cycle.");
+    }
+
+    visited.add(row.id);
+    const child = await read(row.id);
+
+    if (!child) {
+      break;
+    }
+
+    row = child;
+  }
+
+  return row;
+}
+
 export async function readReceiptAttempt(
   client: AdminSupabaseClient,
   tenantId: string,
@@ -39,30 +63,6 @@ export async function readReceiptAttempt(
   return await latestInChain((parent) =>
     read(parent ? scoped().eq("resend_of", parent) : scoped()),
   );
-}
-
-async function latestInChain<T extends { id: string }>(
-  read: (parent?: string) => Promise<T | null>,
-) {
-  let row = await read();
-  const visited = new Set<string>();
-
-  while (row) {
-    if (visited.has(row.id)) {
-      throw new Error("Receipt delivery history contains a cycle.");
-    }
-
-    visited.add(row.id);
-    const child = await read(row.id);
-
-    if (!child) {
-      break;
-    }
-
-    row = child;
-  }
-
-  return row;
 }
 
 export async function readGiftReceiptAttempt(

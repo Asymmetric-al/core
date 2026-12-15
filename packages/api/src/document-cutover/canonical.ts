@@ -9,7 +9,57 @@
 
 import { createHash } from "node:crypto";
 
+import { map as zodMap, z } from "zod";
+
 export const DOCUMENT_CUTOVER_SERIALIZER_VERSION = "1";
+
+export type CanonicalJsonValue =
+  | boolean
+  | number
+  | string
+  | null
+  | undefined
+  | CanonicalJsonValue[]
+  | { [key: string]: CanonicalJsonValue };
+
+export type CanonicalInput =
+  | boolean
+  | number
+  | string
+  | null
+  | undefined
+  | Date
+  | Map<CanonicalInput, CanonicalInput>
+  | Set<CanonicalInput>
+  | readonly CanonicalInput[]
+  | { readonly [key: string]: CanonicalInput };
+
+const canonicalInputSchema: z.ZodType<CanonicalInput> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.undefined(),
+    z.date(),
+    zodMap(canonicalInputSchema, canonicalInputSchema),
+    z.set(canonicalInputSchema),
+    z.array(canonicalInputSchema),
+    z.record(z.string(), canonicalInputSchema),
+  ]),
+);
+
+function isCanonicalPrimitive(
+  value: CanonicalInput,
+): value is boolean | number | string | null | undefined {
+  return (
+    value === null ||
+    value === undefined ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  );
+}
 
 /** Locale-independent ordinal comparison; digests must never depend on ICU. */
 export function compareOrdinal(left: string, right: string): number {
@@ -24,12 +74,12 @@ export function compareOrdinal(left: string, right: string): number {
   return 0;
 }
 
-function canonicalize(value: unknown): unknown {
+function canonicalize(value: CanonicalInput): CanonicalJsonValue {
   if (Array.isArray(value)) {
     return value.map(canonicalize);
   }
 
-  if (typeof value !== "object" || value === null) {
+  if (isCanonicalPrimitive(value)) {
     return value;
   }
 
@@ -43,15 +93,20 @@ function canonicalize(value: unknown): unknown {
     );
   }
 
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
-      .filter(([, child]) => child !== undefined)
-      .sort(([left], [right]) => compareOrdinal(left, right))
-      .map(([key, child]) => [key, canonicalize(child)]),
-  );
+  const out: { [key: string]: CanonicalJsonValue } = {};
+
+  for (const [key, child] of Object.entries(value).sort(([left], [right]) =>
+    compareOrdinal(left, right),
+  )) {
+    if (child !== undefined) {
+      out[key] = canonicalize(child);
+    }
+  }
+
+  return out;
 }
 
-export function canonicalStringify(value: unknown): string {
+export function canonicalStringify(value: CanonicalInput): string {
   return JSON.stringify(canonicalize(value));
 }
 
@@ -65,5 +120,7 @@ export async function sha256HexOfText(text: string): Promise<string> {
 }
 
 export async function digestCanonicalValue(value: unknown): Promise<string> {
-  return await sha256HexOfText(canonicalStringify(value));
+  return await sha256HexOfText(
+    canonicalStringify(canonicalInputSchema.parse(value)),
+  );
 }

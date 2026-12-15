@@ -11,6 +11,7 @@ import {
 import { redactDiagnosticText, redactExternalReference } from "./redaction";
 import {
   DOCUMENT_CUTOVER_PROOF_SCHEMA_VERSION,
+  DOCUMENT_CUTOVER_RELIANCE_COUNT_KEYS,
   DOCUMENT_CUTOVER_TOOL_VERSION,
 } from "./types";
 
@@ -100,7 +101,7 @@ async function resolveWithTimeout(
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    const timeout = new Promise<never>((_, reject) => {
+    const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         reject(
           new Error(
@@ -321,6 +322,10 @@ function environmentReasons(
   return reasons;
 }
 
+function isNumber(value: number | undefined): value is number {
+  return typeof value === "number";
+}
+
 function evidenceReasons(
   evidence: DocumentCutoverSurfaceEvidence,
 ): DocumentCutoverBlockingReason[] {
@@ -345,10 +350,12 @@ function evidenceReasons(
     });
   }
 
-  for (const [key, count] of Object.entries(evidence.relianceCounts)) {
-    if (typeof count === "number" && count !== 0) {
+  for (const key of DOCUMENT_CUTOVER_RELIANCE_COUNT_KEYS) {
+    const count = evidence.relianceCounts[key];
+
+    if (isNumber(count) && count !== 0) {
       reasons.push({
-        code: RELIANCE_REASON_BY_KEY[key as DocumentCutoverRelianceCountKey],
+        code: RELIANCE_REASON_BY_KEY[key],
         ...location,
         explanation:
           count < 0

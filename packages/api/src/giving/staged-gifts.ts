@@ -5,12 +5,13 @@ import { asString, isRecord } from "../shared/json-coerce";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 import { toJsonObject } from "@asym/database/types";
+import type { Json, JsonObject, TablesUpdate } from "@asym/database/types";
 
 type SupabaseAdminClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
 >;
 
-type JsonRecord = Record<string, unknown>;
+type JsonRecord = JsonObject;
 
 export type StagedGiftStatus =
   | "received"
@@ -118,14 +119,88 @@ const ALLOWED_TRANSITIONS: Record<
   voided: [],
 };
 
-function asNumber(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+function isFiniteNumber(value: Json | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function asNumber(value: Json | undefined): number {
+  return isFiniteNumber(value) ? value : 0;
+}
+
+function isJsonRecord(value: Json | undefined): value is JsonRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function rowRecord(row: JsonRecord, key: string): JsonRecord {
   const value = row[key];
 
-  return isRecord(value) ? value : {};
+  return isJsonRecord(value) ? value : {};
+}
+
+function parseStagedGiftStatus(value: string | null): StagedGiftStatus {
+  if (value === null) {
+    return "received";
+  }
+
+  switch (value) {
+    case "received":
+    case "needs_review":
+    case "ready_to_post":
+    case "posted":
+    case "failed":
+    case "refunded":
+    case "voided": {
+      return value;
+    }
+
+    default: {
+      return "received";
+    }
+  }
+}
+
+function parseStagedGiftReceiptStatus(
+  value: string | null,
+): StagedGiftReceiptStatus {
+  if (value === null) {
+    return "pending";
+  }
+
+  switch (value) {
+    case "not_required":
+    case "pending":
+    case "sent":
+    case "failed":
+    case "suppressed": {
+      return value;
+    }
+
+    default: {
+      return "pending";
+    }
+  }
+}
+
+function parseStagedGiftCrmPostStatus(
+  value: string | null,
+): StagedGiftCrmPostStatus {
+  if (value === null) {
+    return "not_required";
+  }
+
+  switch (value) {
+    case "not_required":
+    case "queued":
+    case "posted":
+    case "failed":
+    case "blocked": {
+      return value;
+    }
+
+    default: {
+      return "not_required";
+    }
+  }
 }
 
 function requireNoError(error: { message?: string } | null, fallback: string) {
@@ -135,29 +210,22 @@ function requireNoError(error: { message?: string } | null, fallback: string) {
 }
 
 function toStagedGiftRow(row: JsonRecord): StagedGiftRow {
-  return {
+  const mapped: StagedGiftRow = {
     allocationStatus: asString(row.allocation_status) ?? "single_allocation",
     amount: asNumber(row.amount),
     crmOutboundJobId: asString(row.crm_outbound_job_id),
-    crmPostStatus:
-      (asString(row.crm_post_status) as StagedGiftCrmPostStatus | null) ??
-      "not_required",
+    crmPostStatus: parseStagedGiftCrmPostStatus(asString(row.crm_post_status)),
     currency: asString(row.currency) ?? "usd",
     donationId: asString(row.donation_id) ?? "",
     donorId: asString(row.donor_id),
     donorMatchStatus: asString(row.donor_match_status) ?? "matched",
     fundId: asString(row.fund_id),
     id: asString(row.id) ?? "",
-    ...(asString(row.intake_format)
-      ? { intakeFormat: asString(row.intake_format) }
-      : {}),
     metadata: rowRecord(row, "metadata"),
     missionaryId: asString(row.missionary_id),
-    receiptStatus:
-      (asString(row.receipt_status) as StagedGiftReceiptStatus | null) ??
-      "pending",
+    receiptStatus: parseStagedGiftReceiptStatus(asString(row.receipt_status)),
     reviewReason: asString(row.review_reason),
-    status: (asString(row.status) as StagedGiftStatus | null) ?? "received",
+    status: parseStagedGiftStatus(asString(row.status)),
     stripeChargeId: asString(row.stripe_charge_id),
     stripeEventId: asString(row.stripe_event_id),
     stripePaymentIntentId: asString(row.stripe_payment_intent_id),
@@ -165,6 +233,14 @@ function toStagedGiftRow(row: JsonRecord): StagedGiftRow {
     tenantId: asString(row.tenant_id) ?? "",
     twentyRecordId: asString(row.twenty_record_id),
   };
+
+  const intakeFormat = asString(row.intake_format);
+
+  if (intakeFormat) {
+    mapped.intakeFormat = intakeFormat;
+  }
+
+  return mapped;
 }
 
 function determineInitialReview(input: DonationForStaging) {
@@ -487,29 +563,34 @@ export async function markStagedGiftRefunded(input: {
   let result = gift;
 
   if (!sameRefund) {
+    const updatePayload: TablesUpdate<"staged_gifts"> = {
+      stripe_charge_id: input.stripeChargeId,
+      metadata: {
+        ...gift.metadata,
+        latestRefund: {
+          fullRefund: input.fullRefund,
+          stripeChargeId: input.stripeChargeId,
+          refundAmount: input.refundAmount,
+          auditId,
+        },
+      },
+      updated_at: new Date().toISOString(),
+    };
+
+    if (input.fullRefund) {
+      updatePayload.status = "refunded";
+    }
+
     const { data, error } = await input.supabaseAdmin
       .from("staged_gifts")
-      .update({
-        ...(input.fullRefund ? { status: "refunded" } : {}),
-        stripe_charge_id: input.stripeChargeId,
-        metadata: {
-          ...gift.metadata,
-          latestRefund: {
-            fullRefund: input.fullRefund,
-            stripeChargeId: input.stripeChargeId,
-            refundAmount: input.refundAmount,
-            auditId,
-          },
-        },
-        updated_at: new Date().toISOString(),
-      })
+      .update(updatePayload)
       .eq("tenant_id", input.tenantId)
       .eq("id", gift.id)
       .select("*")
       .single();
 
     requireNoError(error, "Failed to update staged gift refund state.");
-    result = toStagedGiftRow((data ?? {}) as JsonRecord);
+    result = toStagedGiftRow(data ?? {});
   }
 
   const { error } = await input.supabaseAdmin

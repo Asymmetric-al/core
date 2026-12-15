@@ -1,7 +1,12 @@
+import type { JsonObject } from "@asym/database/types";
+import { z } from "zod";
+
 import { defaultMailDependencies } from "../../email/gateway";
 import { runMailPart } from "../../email/mail-part";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { inngest } from "../inngest/client";
+
+const mailScheduleErrorSchema = z.object({ error: z.string() });
 
 async function runWithAdminClient() {
   const client = requireWorkflowAdminClient("mail_schedule");
@@ -12,18 +17,18 @@ async function runWithAdminClient() {
   });
 }
 
-export async function mailScheduleHandler(
-  run: () => Promise<unknown> = runWithAdminClient,
-) {
-  const result = await run();
+type MailScheduleResult =
+  | Awaited<ReturnType<typeof runWithAdminClient>>
+  | JsonObject;
 
-  if (
-    typeof result === "object" &&
-    result !== null &&
-    "error" in result &&
-    typeof result.error === "string"
-  ) {
-    throw new Error(result.error);
+export async function mailScheduleHandler(
+  run: () => Promise<MailScheduleResult> = runWithAdminClient,
+): Promise<MailScheduleResult> {
+  const result = await run();
+  const parsedError = mailScheduleErrorSchema.safeParse(result);
+
+  if (parsedError.success) {
+    throw new Error(parsedError.data.error);
   }
 
   return result;

@@ -40,8 +40,6 @@ type SupabaseAdminClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
 >;
 
-type JsonRecord = Record<string, unknown>;
-
 interface DonorReceiptIdentity {
   email: string;
   name: string;
@@ -115,17 +113,17 @@ async function loadDonorReceiptIdentity(input: {
       throw new Error(profileResult.error.message);
     }
 
-    const profile: JsonRecord = isRecord(profileResult.data)
-      ? profileResult.data
-      : {};
+    const profile = profileResult.data;
 
-    email ??= asString(profile.email);
-    name ??=
-      asString(profile.display_name) ??
-      [asString(profile.first_name), asString(profile.last_name)]
-        .filter(Boolean)
-        .join(" ")
-        .trim();
+    if (profile) {
+      email ??= asString(profile.email);
+      name ??=
+        asString(profile.display_name) ??
+        [asString(profile.first_name), asString(profile.last_name)]
+          .filter(Boolean)
+          .join(" ")
+          .trim();
+    }
   }
 
   if (!email) {
@@ -180,6 +178,10 @@ export function buildDonationReceiptEmail(input: {
 }
 
 function consentSkipMessage(reason: EmailConsentBlockReason | null): string {
+  if (reason === null) {
+    return "The consent check refused this email.";
+  }
+
   switch (reason) {
     case "do_not_contact": {
       return "Recipient has opted out of all outbound contact (do_not_contact).";
@@ -268,8 +270,13 @@ export function receiptAnswer(
       return { sendLogId, status: "not_sent" };
     }
 
-    default: {
+    case "pending":
+    case "submitting": {
       return { sendLogId, status: "in_progress" };
+    }
+
+    default: {
+      return outcome.status satisfies never;
     }
   }
 }
@@ -304,7 +311,7 @@ type ReceiptGift = Awaited<ReturnType<typeof loadStagedGiftById>> & {
 };
 
 export function receiptTimestampKey(timestamp: string) {
-  const tail = (timestamp.match(/\.(\d+)/)?.[1] ?? "")
+  const tail = (/\.(\d+)/.exec(timestamp)?.[1] ?? "")
     .padEnd(6, "0")
     .slice(3, 6);
 
@@ -512,6 +519,10 @@ export function receiptWithheld(gift: {
   return null;
 }
 
+function isTimestampString(value: string | null | undefined): value is string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
 async function receiptClock(client: SupabaseAdminClient): Promise<string> {
   const clock = await mailClient(client).rpc("mail_receipt_clock", {});
 
@@ -519,10 +530,7 @@ async function receiptClock(client: SupabaseAdminClient): Promise<string> {
     throw new Error(clock.error.message);
   }
 
-  if (
-    typeof clock.data !== "string" ||
-    !Number.isFinite(Date.parse(clock.data))
-  ) {
+  if (!isTimestampString(clock.data)) {
     throw new Error("Receipt request time is unavailable.");
   }
 
@@ -699,10 +707,10 @@ export async function reviewReceiptResend(input: {
       throw new Error("Could not check receipt reconciliation.");
     }
 
-    reconciled = result.data === true;
+    reconciled = result.data;
   }
 
-  if (!latest || (!reconciled && !receiptDeliveryIsResolved(parent.status))) {
+  if (!reconciled && !receiptDeliveryIsResolved(parent.status)) {
     throw new ApiHttpError(
       409,
       "Delivery is unresolved. Review the provider outcome before sending another receipt.",

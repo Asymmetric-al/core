@@ -1,7 +1,10 @@
+import { z } from "zod";
+
 import {
   RENDERER_QUALIFICATION_SERIALIZER_VERSION,
   digestQualificationValue,
 } from "./canonical";
+import type { CanonicalQualificationValue } from "./canonical";
 
 import type { RendererAdapterContract } from "./types";
 
@@ -19,12 +22,24 @@ const FAILURE_CLASSIFICATIONS = [
   "internal_adapter_failure",
 ] as const;
 
+const plainObjectSchema = z.object({}).loose();
+
 function deepFreezeContract<T>(value: T): T {
-  if (typeof value !== "object" || value === null) {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      deepFreezeContract(item);
+    }
+
+    return Object.freeze(value);
+  }
+
+  const parsed = plainObjectSchema.safeParse(value);
+
+  if (!parsed.success) {
     return value;
   }
 
-  for (const child of Object.values(value as Record<string, unknown>)) {
+  for (const child of Object.values(parsed.data)) {
     deepFreezeContract(child);
   }
 
@@ -106,7 +121,9 @@ const protocolContract = {
 export const PHASE_18_RENDERER_ADAPTER_CONTRACT =
   deepFreezeContract(protocolContract);
 
-export function digestRendererAdapterContract(contract: unknown): string {
+export function digestRendererAdapterContract(
+  contract: CanonicalQualificationValue,
+): string {
   return digestQualificationValue({
     kind: ADAPTER_CONTRACT_DIGEST_KIND,
     serializer_version: RENDERER_QUALIFICATION_SERIALIZER_VERSION,
@@ -117,44 +134,75 @@ export function digestRendererAdapterContract(contract: unknown): string {
 export const PHASE_18_RENDERER_ADAPTER_CONTRACT_DIGEST =
   digestRendererAdapterContract(PHASE_18_RENDERER_ADAPTER_CONTRACT);
 
+const protocolValueSchema: z.ZodType<CanonicalQualificationValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.undefined(),
+    z.array(protocolValueSchema),
+    z.record(z.string(), protocolValueSchema),
+  ]),
+);
+
+const protocolRecordSchema = z.record(z.string(), protocolValueSchema);
+
+function isProtocolArray(
+  value: CanonicalQualificationValue,
+): value is readonly CanonicalQualificationValue[] {
+  return Array.isArray(value);
+}
+
 function hasExactProtocolValue(
-  actual: unknown,
-  expected: unknown,
+  actual: CanonicalQualificationValue,
+  expected: CanonicalQualificationValue,
   ancestors = new WeakSet(),
 ): boolean {
   if (actual === expected) {
     return true;
   }
 
-  if (
-    typeof actual !== "object" ||
-    actual === null ||
-    typeof expected !== "object" ||
-    expected === null
-  ) {
-    return false;
-  }
+  if (isProtocolArray(actual) || isProtocolArray(expected)) {
+    if (!isProtocolArray(actual) || !isProtocolArray(expected)) {
+      return false;
+    }
 
-  if (ancestors.has(actual)) {
-    return false;
-  }
+    if (ancestors.has(actual)) {
+      return false;
+    }
 
-  ancestors.add(actual);
+    ancestors.add(actual);
 
-  try {
-    if (Array.isArray(actual) || Array.isArray(expected)) {
+    try {
       return (
-        Array.isArray(actual) &&
-        Array.isArray(expected) &&
         actual.length === expected.length &&
         expected.every((item, index) =>
           hasExactProtocolValue(actual[index], item, ancestors),
         )
       );
+    } finally {
+      ancestors.delete(actual);
     }
+  }
 
-    const actualRecord = actual as Record<string, unknown>;
-    const expectedRecord = expected as Record<string, unknown>;
+  const parsedActual = protocolRecordSchema.safeParse(actual);
+  const parsedExpected = protocolRecordSchema.safeParse(expected);
+
+  if (!parsedActual.success || !parsedExpected.success) {
+    return false;
+  }
+
+  const actualRecord = parsedActual.data;
+  const expectedRecord = parsedExpected.data;
+
+  if (ancestors.has(actualRecord)) {
+    return false;
+  }
+
+  ancestors.add(actualRecord);
+
+  try {
     const actualKeys = Object.keys(actualRecord);
     const expectedKeys = Object.keys(expectedRecord);
 
@@ -171,12 +219,18 @@ function hasExactProtocolValue(
       )
     );
   } finally {
-    ancestors.delete(actual);
+    ancestors.delete(actualRecord);
   }
 }
 
 export function isPhase18RendererAdapterContract(
   value: unknown,
 ): value is RendererAdapterContract {
-  return hasExactProtocolValue(value, PHASE_18_RENDERER_ADAPTER_CONTRACT);
+  const parsed = protocolValueSchema.safeParse(value);
+
+  if (!parsed.success) {
+    return false;
+  }
+
+  return hasExactProtocolValue(parsed.data, PHASE_18_RENDERER_ADAPTER_CONTRACT);
 }

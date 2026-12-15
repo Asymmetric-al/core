@@ -1,7 +1,10 @@
+import { z } from "zod";
+
 import {
   PHASE_18_RENDERER_ADAPTER_CONTRACT,
   PHASE_18_RENDERER_ADAPTER_CONTRACT_DIGEST,
 } from "./adapter-contract";
+import { HELD_BACK_CASE_IDS, OPEN_CASE_IDS } from "./types";
 
 import type {
   AssistiveTechnologyStackLock,
@@ -513,10 +516,10 @@ export const PHASE_18_OPERATIONAL_SUITES: OperationalSuites = {
   },
   fairness: {
     heavy_tenant_items: 500,
-    heavy_item_shape: "long_100_plus_pages",
+    heavy_item_profile: "long_100_plus_pages",
     light_tenants: 19,
     light_items_each: 10,
-    light_item_shape: "short_one_page",
+    light_item_profile: "short_one_page",
     claim_bound_multiplier: 2,
     permitted_safety_throttle:
       "explicitly recorded provider/queue safety throttle; any claim-bound miss must cite it",
@@ -819,12 +822,24 @@ export interface Phase18ContestFreezeInput {
   max_remediation_hours_per_cycle?: number;
 }
 
+const freezeObjectSchema = z.object({}).loose();
+
 function deepFreezeProtocol<T>(value: T): T {
-  if (typeof value !== "object" || value === null) {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      deepFreezeProtocol(item);
+    }
+
+    return Object.freeze(value);
+  }
+
+  const parsed = freezeObjectSchema.safeParse(value);
+
+  if (!parsed.success) {
     return value;
   }
 
-  for (const child of Object.values(value as Record<string, unknown>)) {
+  for (const child of Object.values(parsed.data)) {
     deepFreezeProtocol(child);
   }
 
@@ -863,66 +878,71 @@ deepFreezeProtocol(PHASE_18_STOP_CONDITIONS);
 export function buildPhase18RendererContestInput(
   input: Phase18ContestFreezeInput,
 ): RendererQualificationCharterInput {
-  const open_corpus: QualificationCaseManifest[] = (
-    Object.entries(OPEN_CASE_DEFINITIONS) as [
-      OpenCaseId,
-      (typeof OPEN_CASE_DEFINITIONS)[OpenCaseId],
-    ][]
-  ).map(([case_id, definition]) => ({
-    case_id,
-    visibility: "open",
-    title: definition.title,
-    output_profile: definition.output_profile,
-    synthetic: true,
-    fixture: {
-      // Blank defaults let freeze validation report typed corpus issues
-      // instead of throwing when a required fixture record is omitted.
-      facts_digest: input.fixtures[case_id]?.facts_digest ?? "",
-      document_digest: input.fixtures[case_id]?.document_digest ?? "",
-      bounds: definition.bounds,
-    },
-    expected: {
-      protected_facts: definition.protected_facts,
-      layout_assertions: definition.layout_assertions,
-      ...(definition.failure_behavior
-        ? { failure_behavior: definition.failure_behavior }
-        : {}),
-    },
-  }));
+  const open_corpus: QualificationCaseManifest[] = OPEN_CASE_IDS.map(
+    (case_id) => {
+      const definition = OPEN_CASE_DEFINITIONS[case_id];
 
-  const held_back_corpus: QualificationCaseManifest[] = (
-    Object.entries(HELD_BACK_CASE_DEFINITIONS) as [
-      HeldBackCaseId,
-      (typeof HELD_BACK_CASE_DEFINITIONS)[HeldBackCaseId],
-    ][]
-  ).map(([case_id, definition]) => ({
-    case_id,
-    visibility: "held_back",
-    title: definition.title,
-    output_profile: definition.output_profile,
-    synthetic: true,
-    fixture: {
-      facts_digest: input.fixtures[case_id]?.facts_digest ?? "",
-      document_digest: input.fixtures[case_id]?.document_digest ?? "",
-      bounds: definition.bounds,
+      const expected: NonNullable<QualificationCaseManifest["expected"]> = {
+        protected_facts: definition.protected_facts,
+        layout_assertions: definition.layout_assertions,
+      };
+
+      if (definition.failure_behavior) {
+        expected.failure_behavior = definition.failure_behavior;
+      }
+
+      return {
+        case_id,
+        visibility: "open",
+        title: definition.title,
+        output_profile: definition.output_profile,
+        synthetic: true,
+        fixture: {
+          // Blank defaults let freeze validation report typed corpus issues
+          // instead of throwing when a required fixture record is omitted.
+          facts_digest: input.fixtures[case_id]?.facts_digest ?? "",
+          document_digest: input.fixtures[case_id]?.document_digest ?? "",
+          bounds: definition.bounds,
+        },
+        expected,
+      };
     },
-    sealed_expectation_digest: input.sealed_expectations[case_id] ?? "",
-  }));
+  );
+
+  const held_back_corpus: QualificationCaseManifest[] = HELD_BACK_CASE_IDS.map(
+    (case_id) => {
+      const definition = HELD_BACK_CASE_DEFINITIONS[case_id];
+
+      return {
+        case_id,
+        visibility: "held_back",
+        title: definition.title,
+        output_profile: definition.output_profile,
+        synthetic: true,
+        fixture: {
+          facts_digest: input.fixtures[case_id]?.facts_digest ?? "",
+          document_digest: input.fixtures[case_id]?.document_digest ?? "",
+          bounds: definition.bounds,
+        },
+        sealed_expectation_digest: input.sealed_expectations[case_id] ?? "",
+      };
+    },
+  );
 
   const validators = PHASE_18_VALIDATION_TOOLS.map((tool) => {
     const artifactPins = input.validator_artifact_pins?.[tool.name];
 
-    return {
+    const validator: RendererQualificationCharterInput["validators"][number] = {
       ...tool,
       executable_digest: artifactPins?.executable_digest ?? "",
       configuration_digest: artifactPins?.configuration_digest ?? "",
-      ...(tool.category === "assistive_technology" &&
-      input.assistive_technology_stacks
-        ? {
-            assistive_technology_stacks: input.assistive_technology_stacks,
-          }
-        : {}),
     };
+
+    if (tool.category === "assistive_technology") {
+      validator.assistive_technology_stacks = input.assistive_technology_stacks;
+    }
+
+    return validator;
   });
 
   // Clone so callers cannot mutate shared protocol objects that validation

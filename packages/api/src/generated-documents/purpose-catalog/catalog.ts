@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { validateDocumentPurposeCatalog } from "./validation";
 
 import type {
@@ -899,12 +901,24 @@ export const DOCUMENT_PURPOSE_CATALOG = {
   },
 } as const satisfies Record<DocumentPurposeId, DocumentPurposeContract>;
 
+const freezeObjectSchema = z.object({}).loose();
+
 function deepFreeze<T>(value: T): T {
-  if (typeof value !== "object" || value === null) {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      deepFreeze(item);
+    }
+
+    return Object.freeze(value);
+  }
+
+  const parsed = freezeObjectSchema.safeParse(value);
+
+  if (!parsed.success) {
     return value;
   }
 
-  for (const child of Object.values(value as Record<string, unknown>)) {
+  for (const child of Object.values(parsed.data)) {
     deepFreeze(child);
   }
 

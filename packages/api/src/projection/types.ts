@@ -1,6 +1,17 @@
 import type { FieldPolicySet } from "../field-policies/reader";
 import type { Surface } from "../field-policies/taxonomy";
 
+export type ProjectionPrimitive = boolean | number | string | null | undefined;
+
+export type ProjectionValue =
+  | ProjectionPrimitive
+  | readonly ProjectionValue[]
+  | { readonly [key: string]: ProjectionValue };
+
+export type ProjectionRecord = {
+  readonly [key: string]: ProjectionValue;
+};
+
 export type ProjectionOperation = "read" | "bulk_export";
 
 /** Qualified producer evidence, never a token, caller approval or live verification. */
@@ -122,7 +133,7 @@ export type PredicateResult =
 
 export type ProjectionPredicate = (
   facts: Readonly<{
-    row: Readonly<Record<string, unknown>>;
+    row: ProjectionRecord;
     binding: ProjectionBinding;
   }>,
 ) => PredicateResult;
@@ -163,9 +174,7 @@ export type RowScope = Readonly<{
 }>;
 
 export type ProjectionInput<
-  Row extends Readonly<Record<string, unknown>> = Readonly<
-    Record<string, unknown>
-  >,
+  Row extends Readonly<Record<string, unknown>> = ProjectionRecord,
 > = Readonly<{
   surface: Surface;
   recordType: string;
@@ -176,9 +185,7 @@ export type ProjectionInput<
 }>;
 
 export type ProjectionResult<
-  Row extends Readonly<Record<string, unknown>> = Readonly<
-    Record<string, unknown>
-  >,
+  Row extends Readonly<Record<string, unknown>> = ProjectionRecord,
 > =
   | Readonly<{ kind: "refused" }>
   | Readonly<{ kind: "allowed"; projection: Readonly<Partial<Row>> }>;

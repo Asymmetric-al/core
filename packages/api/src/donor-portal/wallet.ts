@@ -1,3 +1,8 @@
-export function listDonorWallet(): { status: "not_linked"; methods: [] } {
+export type DonorWalletState = {
+  status: "not_linked";
+  methods: [];
+};
+
+export function listDonorWallet(): DonorWalletState {
   return { status: "not_linked", methods: [] };
 }

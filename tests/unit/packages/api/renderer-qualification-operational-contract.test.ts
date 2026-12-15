@@ -37,8 +37,8 @@ describe("renderer qualification operational contract", () => {
     );
 
     expect(charter.operational_suites.fairness).toMatchObject({
-      heavy_item_shape: "long_100_plus_pages",
-      light_item_shape: "short_one_page",
+      heavy_item_profile: "long_100_plus_pages",
+      light_item_profile: "short_one_page",
     });
   });
 
@@ -119,21 +119,21 @@ describe("renderer qualification operational contract", () => {
       "heavy fairness shape override",
       (input: RendererQualificationCharterInput) => {
         const fairness = input.operational_suites.fairness as MutableRecord;
-        fairness.heavy_item_shape = "short_one_page";
+        fairness.heavy_item_profile = "short_one_page";
       },
     ],
     [
       "light fairness shape override",
       (input: RendererQualificationCharterInput) => {
         const fairness = input.operational_suites.fairness as MutableRecord;
-        fairness.light_item_shape = "long_100_plus_pages";
+        fairness.light_item_profile = "long_100_plus_pages";
       },
     ],
     [
       "missing fairness shape",
       (input: RendererQualificationCharterInput) => {
         const fairness = input.operational_suites.fairness as MutableRecord;
-        delete fairness.heavy_item_shape;
+        delete fairness.heavy_item_profile;
       },
     ],
     [

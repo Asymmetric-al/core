@@ -220,7 +220,7 @@ function fakeDatabase(
 function handlerWith(
   db: ReturnType<typeof fakeDatabase>,
   secret: string | null = SECRET,
-  sendCancel: (operationId: string) => Promise<unknown> = async () => null,
+  sendCancel: (operationId: string) => Promise<void> = async () => undefined,
 ) {
   return createStripePaymentEventsWebhookHandler({
     getWebhookSecret: () => secret ?? undefined,
@@ -598,7 +598,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: a fourth decli
     const sendCancel = vi.fn(async (id: string) => {
       order.push(`send:${id}:after:${db.rpcCalls.map((c) => c.fn).join(",")}`);
 
-      return null;
+      return undefined;
     });
 
     const raw = JSON.stringify(
@@ -644,7 +644,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: a fourth decli
 
   it("an apply with no cancel request sends nothing", async () => {
     const db = fakeDatabase({ applyOutcome: "applied" });
-    const sendCancel = vi.fn(async () => null);
+    const sendCancel = vi.fn(async () => undefined);
 
     const raw = JSON.stringify(
       snapshotEvent({ type: "payment_intent.payment_failed" }),

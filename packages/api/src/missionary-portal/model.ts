@@ -1,4 +1,5 @@
 import { custodyImagePath } from "@asym/database/media-address";
+import { z } from "zod";
 
 import { commonMoneyCurrency, knownCurrency } from "./currency";
 import {
@@ -11,6 +12,7 @@ import {
 import type { GivingPreferences } from "./redaction";
 
 import type { RawProfileForPublic } from "../public-giving/types";
+import type { Json, JsonObject } from "@asym/database/types";
 
 const SETTLED_DONATION_STATUSES = new Set([
   "completed",
@@ -43,7 +45,7 @@ export type MissionaryPortalMissionaryRow = {
   timezone: string | null;
   region: string | null;
   cover_url?: string | null;
-  social_links: Record<string, unknown> | null;
+  social_links: JsonObject | null;
 };
 
 export type MissionaryPortalDonationRow = {
@@ -78,7 +80,7 @@ export type MissionaryPortalDonorRow = {
   frequency: string | null;
   tags: string[] | null;
   has_active_pledge: boolean | null;
-  giving_preferences?: GivingPreferences | null;
+  giving_preferences?: GivingPreferences | Json | null;
   donor_is_restricted_party?: boolean | null;
   named_to_worker?: boolean | null;
 };
@@ -117,16 +119,25 @@ export type MissionaryPortalPostRow = {
   prayer_count: number | null;
   comment_count: number | null;
   image_url?: string | null;
-  media?: unknown;
+  media?: Json;
 };
 
+const postMediaItemSchema = z.object({
+  type: z.string().optional(),
+  url: z.string().nullable().optional(),
+});
+
+const postMediaListSchema = z.array(postMediaItemSchema.catch({}));
+
 function postImageUrl(post: MissionaryPortalPostRow): string | null {
-  if (!Array.isArray(post.media)) {
+  const parsed = postMediaListSchema.safeParse(post.media);
+
+  if (!parsed.success) {
     return null;
   }
 
-  for (const item of post.media) {
-    const path = item?.type === "image" ? custodyImagePath(item.url) : null;
+  for (const item of parsed.data) {
+    const path = item.type === "image" ? custodyImagePath(item.url) : null;
 
     if (path) {
       return path;
@@ -151,7 +162,7 @@ export type MissionaryPortalSnapshot = {
     missionField: string | null;
     location: string | null;
     coverUrl: string | null;
-    socialLinks: Record<string, unknown>;
+    socialLinks: JsonObject;
   };
   support: {
     goalCents: number | null;
@@ -251,9 +262,11 @@ function displayNameFromParts(row: {
     return direct.trim();
   }
 
-  const parts = [row.first_name, row.last_name]
-    .filter((part): part is string => Boolean(part?.trim()))
-    .map((part) => part.trim());
+  const parts = [row.first_name, row.last_name].flatMap((part) => {
+    const trimmed = part?.trim();
+
+    return trimmed ? [trimmed] : [];
+  });
 
   return parts.join(" ");
 }
@@ -301,11 +314,11 @@ const TASK_STATUSES = new Set([
   "deferred",
 ]);
 
-const LEGACY_TASK_STATUSES: Record<string, string> = {
-  pending: "not_started",
-  cancelled: "deferred",
-  canceled: "deferred",
-};
+const LEGACY_TASK_STATUSES = new Map<string, string>([
+  ["pending", "not_started"],
+  ["cancelled", "deferred"],
+  ["canceled", "deferred"],
+]);
 
 const TASK_TYPES = new Set([
   "call",
@@ -325,7 +338,7 @@ function normalizeTaskStatus(status: string | null): string {
     return value;
   }
 
-  return LEGACY_TASK_STATUSES[value] ?? "not_started";
+  return LEGACY_TASK_STATUSES.get(value) ?? "not_started";
 }
 
 function normalizeTaskType(taskType: string | null): string {
@@ -391,15 +404,15 @@ export type MissionaryPortalPledgeRow = {
   status: string | null;
 };
 
-const PERIODS_PER_YEAR: Record<string, number> = {
-  weekly: 52,
-  biweekly: 26,
-  monthly: 12,
-  quarterly: 4,
-  annually: 1,
-  annual: 1,
-  yearly: 1,
-};
+const PERIODS_PER_YEAR = new Map<string, number>([
+  ["weekly", 52],
+  ["biweekly", 26],
+  ["monthly", 12],
+  ["quarterly", 4],
+  ["annually", 1],
+  ["annual", 1],
+  ["yearly", 1],
+]);
 
 /**
  * Committed monthly support from this missionary's pledges: each partner's
@@ -418,9 +431,9 @@ function committedPledges(pledges: readonly MissionaryPortalPledgeRow[]) {
       continue;
     }
 
-    const periods = PERIODS_PER_YEAR[pledge.frequency?.toLowerCase() ?? ""];
+    const periods = PERIODS_PER_YEAR.get(pledge.frequency?.toLowerCase() ?? "");
 
-    if (!periods) {
+    if (periods === undefined) {
       continue;
     }
 
@@ -441,12 +454,14 @@ export function monthlyCommittedCents(
 
   // Keep one common denominator until the final rounding. Floating-point
   // division per pledge can put an exact half-unit just below its boundary.
-  const annualTotal = committed.reduce((sum, pledge) => {
-    const periods =
-      PERIODS_PER_YEAR[pledge.frequency?.toLowerCase() ?? ""] ?? 12;
+  let annualTotal = 0n;
 
-    return sum + BigInt(pledge.amount ?? 0) * BigInt(periods);
-  }, 0n);
+  for (const pledge of committed) {
+    const periods =
+      PERIODS_PER_YEAR.get(pledge.frequency?.toLowerCase() ?? "") ?? 12;
+
+    annualTotal += BigInt(pledge.amount ?? 0) * BigInt(periods);
+  }
 
   const total = (annualTotal + 6n) / 12n;
 

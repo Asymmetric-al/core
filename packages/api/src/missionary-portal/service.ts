@@ -1,12 +1,11 @@
 import { rpcArgs, toJsonObject } from "@asym/database/types";
+import type { JsonObject } from "@asym/database/types";
 
 import { buildMissionaryPortalSnapshot, mapMissionaryTask } from "./model";
 import type {
   MissionaryPortalDonationRow,
-  MissionaryPortalDonorRow,
   MissionaryPortalMissionaryRow,
   MissionaryPortalPledgeRow,
-  MissionaryPortalPostRow,
   MissionaryPortalProfileRow,
   MissionaryPortalSnapshot,
   MissionaryPortalTask,
@@ -152,21 +151,6 @@ interface OwnTaskRpcRow {
   donor_named_to_worker?: boolean | null;
 }
 
-interface WrittenTaskRow {
-  id: string;
-  donor_id: string | null;
-  title: string;
-  description: string | null;
-  task_type: string | null;
-  status: string | null;
-  priority: string | null;
-  sort_key: number | null;
-  due_date: string | null;
-  completed_at: string | null;
-  created_at: string;
-  updated_at: string | null;
-}
-
 function assertResult<T>(
   result: SupabaseResult<T>,
   fallbackMessage: string,
@@ -179,7 +163,7 @@ function assertResult<T>(
     throw toApiHttpError(result.error, fallbackMessage);
   }
 
-  if (!result.data) {
+  if (result.data === null) {
     throw new ApiHttpError(404, fallbackMessage);
   }
 
@@ -276,21 +260,17 @@ export async function getMissionaryPortalSnapshot(
       .select(DONATION_SELECT)
       .eq("tenant_id", input.tenantId)
       .order("gift_date", { ascending: false })
-      .limit(250) as unknown as Promise<
-      SupabaseResult<MissionaryPortalDonationRow[]>
-    >,
+      .limit(250),
     loadPostedEffectiveLinesForMissionary(input.sessionClient),
     input.sessionClient
       .rpc("missionary_own_partners")
       .order("last_gift_date", { ascending: false, nullsFirst: false })
-      .limit(250) as unknown as Promise<
-      SupabaseResult<MissionaryPortalDonorRow[]>
-    >,
+      .limit(250),
     readAllPages<OwnTaskRpcRow>(async (from, to) => {
-      const page = (await input.sessionClient
+      const page = await input.sessionClient
         .rpc("missionary_own_tasks")
         .order("id", { ascending: true })
-        .range(from, to)) as unknown as SupabaseResult<OwnTaskRpcRow[]>;
+        .range(from, to);
 
       return {
         data: assertArrayResult(page, "Unable to load missionary tasks"),
@@ -303,9 +283,7 @@ export async function getMissionaryPortalSnapshot(
       .eq("tenant_id", input.tenantId)
       .eq("ministry_assignment_id", rawMissionary.id)
       .order("created_at", { ascending: false })
-      .limit(10) as unknown as Promise<
-      SupabaseResult<MissionaryPortalPostRow[]>
-    >,
+      .limit(10),
     input.assignment
       ? loadPortalFieldPolicy(input.sessionClient, "missionary", "donors")
       : Promise.resolve(null),
@@ -324,7 +302,7 @@ export async function getMissionaryPortalSnapshot(
       policies: missionaryPolicies,
       assignment: input.assignment,
       readableFields: MISSIONARY_PROJECTED_SELF_FIELDS,
-      row: rawMissionary as unknown as Record<string, unknown>,
+      row: rawMissionary,
     });
 
     missionary = {
@@ -333,22 +311,15 @@ export async function getMissionaryPortalSnapshot(
       worker_public_profile: rawMissionary.worker_public_profile ?? null,
       timezone: rawMissionary.timezone ?? null,
       region: rawMissionary.region ?? null,
-      bio: (projectedSelf.bio as string | null | undefined) ?? null,
-      mission_field:
-        (projectedSelf.mission_field as string | null | undefined) ?? null,
-      funding_goal:
-        (projectedSelf.funding_goal as number | null | undefined) ?? null,
-      current_funding:
-        (projectedSelf.current_funding as number | null | undefined) ?? null,
-      tagline: (projectedSelf.tagline as string | null | undefined) ?? null,
-      location: (projectedSelf.location as string | null | undefined) ?? null,
-      phone: (projectedSelf.phone as string | null | undefined) ?? null,
-      cover_url: (projectedSelf.cover_url as string | null | undefined) ?? null,
-      social_links:
-        (projectedSelf.social_links as
-          | Record<string, unknown>
-          | null
-          | undefined) ?? null,
+      bio: projectedSelf.bio ?? null,
+      mission_field: projectedSelf.mission_field ?? null,
+      funding_goal: projectedSelf.funding_goal ?? null,
+      current_funding: projectedSelf.current_funding ?? null,
+      tagline: projectedSelf.tagline ?? null,
+      location: projectedSelf.location ?? null,
+      phone: projectedSelf.phone ?? null,
+      cover_url: projectedSelf.cover_url ?? null,
+      social_links: projectedSelf.social_links ?? null,
     };
   }
 
@@ -467,32 +438,28 @@ export async function getMissionaryPortalSnapshot(
       readableFields: MISSIONARY_PROJECTED_DONOR_FIELDS,
       anonymous,
       identityFields: MISSIONARY_DONOR_IDENTITY_FIELDS,
-      row: mergedDonor as unknown as Record<string, unknown>,
+      row: mergedDonor,
     });
 
     return {
       id: mergedDonor.id,
       status: null,
-      tags: Array.isArray(projected.tags) ? (projected.tags as string[]) : [],
+      tags: Array.isArray(projected.tags) ? projected.tags : [],
       named_to_worker: mergedDonor.named_to_worker ?? null,
       donor_is_restricted_party: mergedDonor.donor_is_restricted_party,
-      name: (projected.name as string | null | undefined) ?? null,
-      email: (projected.email as string | null | undefined) ?? null,
-      phone: (projected.phone as string | null | undefined) ?? null,
-      mobile: (projected.mobile as string | null | undefined) ?? null,
-      preferred_contact:
-        (projected.preferred_contact as string | null | undefined) ?? null,
-      avatar_url: (projected.avatar_url as string | null | undefined) ?? null,
-      location: (projected.location as string | null | undefined) ?? null,
-      total_given: (projected.total_given as number | null | undefined) ?? null,
-      last_gift_date:
-        (projected.last_gift_date as string | null | undefined) ?? null,
-      last_gift_amount:
-        (projected.last_gift_amount as number | null | undefined) ?? null,
-      gift_count: (projected.gift_count as number | null | undefined) ?? null,
-      frequency: (projected.frequency as string | null | undefined) ?? null,
-      has_active_pledge:
-        (projected.has_active_pledge as boolean | null | undefined) ?? null,
+      name: projected.name ?? null,
+      email: projected.email ?? null,
+      phone: projected.phone ?? null,
+      mobile: projected.mobile ?? null,
+      preferred_contact: projected.preferred_contact ?? null,
+      avatar_url: projected.avatar_url ?? null,
+      location: projected.location ?? null,
+      total_given: projected.total_given ?? null,
+      last_gift_date: projected.last_gift_date ?? null,
+      last_gift_amount: projected.last_gift_amount ?? null,
+      gift_count: projected.gift_count ?? null,
+      frequency: projected.frequency ?? null,
+      has_active_pledge: projected.has_active_pledge ?? null,
     };
   });
 
@@ -514,11 +481,19 @@ export async function getMissionaryPortalSnapshot(
     }
 
     const page = assertArrayResult(
-      (await query) as unknown as SupabaseResult<PledgePageRow[]>,
+      await query,
       "Unable to load missionary pledges",
     );
 
-    pledges.push(...page);
+    for (const row of page) {
+      if (row.donor_id !== null) {
+        pledges.push({
+          ...row,
+          donor_id: row.donor_id,
+        });
+      }
+    }
+
     const last = page.at(-1);
 
     if (!last || page.length < PLEDGE_PAGE_SIZE) {
@@ -579,7 +554,7 @@ export async function listMissionaryTasks(
   }
 
   const rows = assertArrayResult(
-    (await query) as unknown as SupabaseResult<OwnTaskRpcRow[]>,
+    await query,
     "Unable to load missionary tasks",
   );
 
@@ -592,46 +567,65 @@ export async function writeMissionaryTask(
   input: ScopedClient,
   operation: "create" | "update" | "delete",
   id: string | null,
-  patch: Record<string, unknown> = {},
-) {
-  const row = assertResult(
-    (await input.sessionClient
-      .rpc(
-        "write_missionary_task",
-        rpcArgs("write_missionary_task", {
-          p_tenant_id: input.tenantId,
-          p_operation: operation,
-          p_task_id: id,
-          p_patch: toJsonObject(patch),
-        }),
-      )
-      .select(
-        operation === "delete"
-          ? "id"
-          : "id, donor_id, title, description, task_type, status, priority, sort_key, due_date, completed_at, created_at, updated_at",
-      )
-      .single()) as unknown as SupabaseResult<WrittenTaskRow>,
-    "Missionary task or donor relationship not found",
-  );
+  patch: JsonObject = {},
+): Promise<MissionaryPortalTask | null> {
+  const args = rpcArgs("write_missionary_task", {
+    p_tenant_id: input.tenantId,
+    p_operation: operation,
+    p_task_id: id,
+    p_patch: toJsonObject(patch),
+  });
 
   if (operation === "delete") {
-    return;
+    assertResult(
+      await input.sessionClient
+        .rpc("write_missionary_task", args)
+        .select("id")
+        .single(),
+      "Missionary task or donor relationship not found",
+    );
+
+    return null;
+  }
+
+  const writeRes = await input.sessionClient
+    .rpc("write_missionary_task", args)
+    .select(
+      "id, donor_id, title, description, task_type, status, priority, sort_key, due_date, completed_at, created_at, updated_at",
+    )
+    .single();
+
+  if (writeRes.error?.code === "PGRST116") {
+    throw new ApiHttpError(
+      404,
+      "Missionary task or donor relationship not found",
+    );
+  }
+
+  if (writeRes.error) {
+    throw toApiHttpError(
+      writeRes.error,
+      "Missionary task or donor relationship not found",
+    );
+  }
+
+  const row = writeRes.data;
+
+  if (Object.is(row, null) || Object.is(row, undefined)) {
+    throw new ApiHttpError(
+      404,
+      "Missionary task or donor relationship not found",
+    );
   }
 
   let donor: MissionaryPortalTaskRow["donor"] = null;
 
   if (row.donor_id) {
     try {
-      const partnerRes = (await input.sessionClient
+      const partnerRes = await input.sessionClient
         .rpc("missionary_own_partners", { p_donor_ids: [row.donor_id] })
         .select("id, name, email, avatar_url, named_to_worker")
-        .maybeSingle()) as unknown as SupabaseResult<{
-        id: string;
-        name: string | null;
-        email: string | null;
-        avatar_url: string | null;
-        named_to_worker?: boolean | null;
-      }>;
+        .maybeSingle();
 
       if (partnerRes.error && partnerRes.error.code !== "PGRST116") {
         logApiError(
@@ -651,9 +645,12 @@ export async function writeMissionaryTask(
     }
   }
 
+  const createdAt = row.created_at ?? new Date(0).toISOString();
+
   return mapMissionaryTask({
     ...row,
-    updated_at: row.updated_at ?? row.created_at,
+    created_at: createdAt,
+    updated_at: row.updated_at ?? createdAt,
     donor,
   });
 }

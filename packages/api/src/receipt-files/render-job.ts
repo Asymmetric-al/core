@@ -12,7 +12,6 @@ import {
   resolvePdfStudioDocRaptorRuntime,
 } from "../pdf-templates/docraptor";
 import { ApiHttpError } from "../shared/http-errors";
-import { isRecord } from "../shared/json-coerce";
 import {
   RECEIPT_FILE_MAX_BYTES,
   readReceiptFile,
@@ -22,6 +21,7 @@ import {
 import type { ReceiptFileStoreClient } from "../storage/receipt-file-store";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { Json, JsonObject } from "@asym/database/types";
 import type { DocRaptorClient } from "@asym/docraptor-client";
 
 export const RECEIPT_FILE_JOB_LIMIT = 10;
@@ -65,18 +65,18 @@ export function receiptFileRenderingOn(
 }
 
 export interface ReceiptRenderer {
-  render(input: {
+  render: (input: {
     html: string;
     title: string;
     fileId: string;
     tenantId: string;
-  }): Promise<Uint8Array>;
+  }) => Promise<Uint8Array>;
 }
 
 export type ReceiptFileJobClient = ReceiptFileStoreClient & {
   rpc: (
     fn: string,
-    args?: Record<string, unknown>,
+    args?: JsonObject,
   ) => PromiseLike<{
     data: unknown;
     error: { code?: string; message?: string } | null;
@@ -85,27 +85,31 @@ export type ReceiptFileJobClient = ReceiptFileStoreClient & {
 
 type ReceiptFileJobDbClient = AdminSupabaseClient | ReceiptFileJobClient;
 
-type ReceiptFileRpcName =
-  | "gift_receipt_file_hold"
-  | "gift_receipt_file_claim"
-  | "gift_receipt_file_finish"
-  | "gift_receipt_file_fail";
+type ReceiptFileRpcCall =
+  | { fn: "gift_receipt_file_hold"; args: Record<string, never> }
+  | { fn: "gift_receipt_file_claim"; args: { p_limit: number } }
+  | {
+      fn: "gift_receipt_file_finish";
+      args: {
+        p_file_id: string;
+        p_claim_token: string;
+        p_sha256: string;
+        p_byte_size: number;
+      };
+    }
+  | {
+      fn: "gift_receipt_file_fail";
+      args: {
+        p_file_id: string;
+        p_claim_token: string;
+        p_reason: string;
+      };
+    };
 
-type ReceiptFileRpcArgs = {
-  gift_receipt_file_hold: Record<string, never>;
-  gift_receipt_file_claim: { p_limit: number };
-  gift_receipt_file_finish: {
-    p_file_id: string;
-    p_claim_token: string;
-    p_sha256: string;
-    p_byte_size: number;
-  };
-  gift_receipt_file_fail: {
-    p_file_id: string;
-    p_claim_token: string;
-    p_reason: string;
-  };
-};
+const jsonObjectSchema: z.ZodType<JsonObject> = z.record(
+  z.string(),
+  z.json().optional(),
+);
 
 export type ReceiptFileJobResult =
   | { outcome: "held"; held: number }
@@ -182,7 +186,7 @@ export async function resolveProductionReceiptRenderer(
         idempotency: { key, scope: "gift-receipt-file", recordId: fileId },
       });
 
-      if (result.request?.test === true) {
+      if (result.request.test) {
         throw new Error("The PDF provider rendered in test mode.");
       }
 
@@ -191,35 +195,56 @@ export async function resolveProductionReceiptRenderer(
   };
 }
 
-async function call<Fn extends ReceiptFileRpcName>(
+async function call(
   client: ReceiptFileJobDbClient,
-  fn: Fn,
-  args: ReceiptFileRpcArgs[Fn],
-): Promise<Record<string, unknown>> {
-  const { data, error } = await ("from" in client
-    ? fn === "gift_receipt_file_hold"
-      ? client.rpc("gift_receipt_file_hold")
-      : fn === "gift_receipt_file_claim"
-        ? client.rpc(
-            "gift_receipt_file_claim",
-            args as ReceiptFileRpcArgs["gift_receipt_file_claim"],
-          )
-        : fn === "gift_receipt_file_finish"
-          ? client.rpc(
-              "gift_receipt_file_finish",
-              args as ReceiptFileRpcArgs["gift_receipt_file_finish"],
-            )
-          : client.rpc(
-              "gift_receipt_file_fail",
-              args as ReceiptFileRpcArgs["gift_receipt_file_fail"],
-            )
-    : client.rpc(fn, args));
+  request: ReceiptFileRpcCall,
+): Promise<JsonObject> {
+  let response: {
+    data: unknown;
+    error: { code?: string; message?: string } | null;
+  };
 
-  if (error || !isRecord(data)) {
-    throw new Error(`${fn}: ${error?.message ?? "no answer"}`);
+  if ("from" in client) {
+    switch (request.fn) {
+      case "gift_receipt_file_hold": {
+        response = await client.rpc("gift_receipt_file_hold");
+        break;
+      }
+
+      case "gift_receipt_file_claim": {
+        response = await client.rpc("gift_receipt_file_claim", request.args);
+        break;
+      }
+
+      case "gift_receipt_file_finish": {
+        response = await client.rpc("gift_receipt_file_finish", request.args);
+        break;
+      }
+
+      case "gift_receipt_file_fail": {
+        response = await client.rpc("gift_receipt_file_fail", request.args);
+        break;
+      }
+
+      default: {
+        const exhaustive: never = request;
+
+        throw new Error(
+          `Unexpected receipt file RPC: ${JSON.stringify(exhaustive)}`,
+        );
+      }
+    }
+  } else {
+    response = await client.rpc(request.fn, request.args);
   }
 
-  return data;
+  const parsed = jsonObjectSchema.safeParse(response.data);
+
+  if (response.error || !parsed.success) {
+    throw new Error(`${request.fn}: ${response.error?.message ?? "no answer"}`);
+  }
+
+  return parsed.data;
 }
 
 async function giveBack(
@@ -227,10 +252,13 @@ async function giveBack(
   file: ClaimIdentity,
   reason: "render_failed" | "template_unknown",
 ) {
-  await call(client, "gift_receipt_file_fail", {
-    p_file_id: file.id,
-    p_claim_token: file.claimToken,
-    p_reason: reason,
+  await call(client, {
+    fn: "gift_receipt_file_fail",
+    args: {
+      p_file_id: file.id,
+      p_claim_token: file.claimToken,
+      p_reason: reason,
+    },
   }).catch(() => null);
 }
 
@@ -239,7 +267,7 @@ type FileOutcome = "ready" | "failed" | "skipped";
 async function makeFile(
   client: ReceiptFileJobDbClient,
   renderer: ReceiptRenderer,
-  value: unknown,
+  value: Json,
 ): Promise<FileOutcome> {
   const parsed = claimedFileSchema.safeParse(value);
 
@@ -262,11 +290,7 @@ async function makeFile(
   const file = parsed.data;
 
   try {
-    let bytes: Uint8Array | null;
-
-    if (file.stored) {
-      bytes = await readReceiptFile(client, file.storageKey);
-    } else {
+    if (!file.stored) {
       const template = receiptFileTemplate(file.templateVersion);
 
       if (!template) {
@@ -293,23 +317,29 @@ async function makeFile(
         file.storageKey,
         rendered,
         receiptProjectionDigest(
-          file.input.lines
-            .filter((line) => line.kind === "worker")
-            .map((line) => [line.line_number, receiptFileLineName(line)]),
+          file.input.lines.flatMap((line) =>
+            line.kind === "worker"
+              ? [[line.line_number, receiptFileLineName(line)] as const]
+              : [],
+          ),
         ),
       );
-      bytes = await readReceiptFile(client, file.storageKey);
     }
+
+    const bytes = await readReceiptFile(client, file.storageKey);
 
     if (!bytes) {
       throw new Error("No object is stored at the file's key.");
     }
 
-    const finished = await call(client, "gift_receipt_file_finish", {
-      p_file_id: file.id,
-      p_claim_token: file.claimToken,
-      p_sha256: receiptFileSha256(bytes),
-      p_byte_size: bytes.byteLength,
+    const finished = await call(client, {
+      fn: "gift_receipt_file_finish",
+      args: {
+        p_file_id: file.id,
+        p_claim_token: file.claimToken,
+        p_sha256: receiptFileSha256(bytes),
+        p_byte_size: bytes.byteLength,
+      },
     });
 
     if (finished.outcome === "ready" || finished.outcome === "already_ready") {
@@ -323,7 +353,9 @@ async function makeFile(
       return "skipped";
     }
 
-    throw new Error(`gift_receipt_file_finish: ${String(finished.outcome)}`);
+    throw new Error(
+      `gift_receipt_file_finish: ${JSON.stringify(finished.outcome)}`,
+    );
   } catch {
     await giveBack(client, file, "render_failed");
 
@@ -342,11 +374,16 @@ export async function runReceiptFileJob(input: {
   const renderer = await input.resolveRenderer();
 
   if (!renderer) {
-    const held = await call(client, "gift_receipt_file_hold", {});
+    const held = await call(client, {
+      fn: "gift_receipt_file_hold",
+      args: {},
+    });
+
+    const heldCount = z.number().safeParse(held.held);
 
     return {
       outcome: "held",
-      held: typeof held.held === "number" ? held.held : 0,
+      held: heldCount.success ? heldCount.data : 0,
     };
   }
 
@@ -363,8 +400,9 @@ export async function runReceiptFileJob(input: {
   };
 
   while (result.claimed < limit && now() < deadline) {
-    const claim = await call(client, "gift_receipt_file_claim", {
-      p_limit: 1,
+    const claim = await call(client, {
+      fn: "gift_receipt_file_claim",
+      args: { p_limit: 1 },
     });
 
     const rows = Array.isArray(claim.rows) ? claim.rows : [];

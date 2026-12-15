@@ -1,5 +1,18 @@
 import { createHash } from "node:crypto";
 
+import { z } from "zod";
+
+import type {
+  FrozenRendererQualificationCharter,
+  HeldBackEvaluationAccessRecord,
+  RemediationCycleRecord,
+  RendererAdapterContract,
+  RendererCandidateLock,
+  RendererQualificationCharterInput,
+  SealedCandidateSubmission,
+  SyntheticCorpusProof,
+} from "./types";
+
 /**
  * Canonical serialization for charter digests. Object keys sort recursively;
  * arrays keep their declared order. Order-insensitive collections (candidates,
@@ -10,6 +23,43 @@ import { createHash } from "node:crypto";
  */
 
 export const RENDERER_QUALIFICATION_SERIALIZER_VERSION = "1";
+
+export type CanonicalQualificationValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | FrozenRendererQualificationCharter
+  | RendererQualificationCharterInput
+  | RendererAdapterContract
+  | RendererCandidateLock
+  | SyntheticCorpusProof
+  | Partial<SyntheticCorpusProof>
+  | SyntheticCorpusProof["procedure"]
+  | SealedCandidateSubmission
+  | RemediationCycleRecord
+  | HeldBackEvaluationAccessRecord
+  | readonly CanonicalQualificationValue[]
+  | { readonly [key: string]: CanonicalQualificationValue };
+
+const canonicalQualificationValueSchema: z.ZodType<CanonicalQualificationValue> =
+  z.lazy(() =>
+    z.union([
+      z.string(),
+      z.number(),
+      z.boolean(),
+      z.null(),
+      z.undefined(),
+      z.array(canonicalQualificationValueSchema),
+      z.record(z.string(), canonicalQualificationValueSchema),
+    ]),
+  );
+
+const canonicalQualificationRecordSchema = z.record(
+  z.string(),
+  canonicalQualificationValueSchema,
+);
 
 /**
  * Locale-independent ordering. `String.prototype.localeCompare` depends on the
@@ -29,28 +79,36 @@ export function compareQualificationKeys(left: string, right: string): number {
   return 0;
 }
 
-function canonicalize(value: unknown): unknown {
+function canonicalize(
+  value: CanonicalQualificationValue,
+): CanonicalQualificationValue {
   if (Array.isArray(value)) {
     return value.map(canonicalize);
   }
 
-  if (typeof value !== "object" || value === null) {
+  const parsedRecord = canonicalQualificationRecordSchema.safeParse(value);
+
+  if (!parsedRecord.success) {
     return value;
   }
 
   return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
+    Object.entries(parsedRecord.data)
       .filter(([, child]) => child !== undefined)
       .sort(([left], [right]) => compareQualificationKeys(left, right))
       .map(([key, child]) => [key, canonicalize(child)]),
   );
 }
 
-export function canonicalizeQualificationValue(value: unknown): string {
+export function canonicalizeQualificationValue(
+  value: CanonicalQualificationValue,
+): string {
   return JSON.stringify(canonicalize(value));
 }
 
-export function digestQualificationValue(value: unknown): string {
+export function digestQualificationValue(
+  value: CanonicalQualificationValue,
+): string {
   return createHash("sha256")
     .update(canonicalizeQualificationValue(value))
     .digest("hex");

@@ -51,16 +51,22 @@ const LEGACY_ATTESTATION_FIELDS = [
   "attestationContext",
 ] as const;
 
+function isNumber(value: number | undefined): value is number {
+  return typeof value === "number";
+}
+
 function checkLegacyAttestation(
   proof: DocumentCutoverEnvironmentProof,
 ): DocumentCutoverProofVerificationFailure[] {
-  const record = proof as unknown as Record<string, unknown>;
-
-  return LEGACY_ATTESTATION_FIELDS.filter((field) => field in record).map(
-    (field) => ({
-      code: "legacy_attestation",
-      detail: `The proof carries a self-declared \`${field}\` attestation; only the owner's PR review of the committed proof approves it.`,
-    }),
+  return LEGACY_ATTESTATION_FIELDS.flatMap((field) =>
+    field in proof
+      ? [
+          {
+            code: "legacy_attestation" as const,
+            detail: `The proof carries a self-declared \`${field}\` attestation; only the owner's PR review of the committed proof approves it.`,
+          },
+        ]
+      : [],
   );
 }
 
@@ -79,12 +85,16 @@ function checkEnvironmentMatchesTarget(
 
   const recorded = proof.environment;
 
-  return DOCUMENT_CUTOVER_VERIFIED_ENVIRONMENT_FIELDS.filter(
-    (field) => recorded[field] !== target[field],
-  ).map((field) => ({
-    code: "environment_mismatch",
-    detail: `The proof's ${field} (${recorded[field]}) differs from the current target (${target[field]}).`,
-  }));
+  return DOCUMENT_CUTOVER_VERIFIED_ENVIRONMENT_FIELDS.flatMap((field) =>
+    recorded[field] === target[field]
+      ? []
+      : [
+          {
+            code: "environment_mismatch" as const,
+            detail: `The proof's ${field} (${recorded[field]}) differs from the current target (${target[field]}).`,
+          },
+        ],
+  );
 }
 
 function checkCleanOutcomeConsistency(
@@ -144,7 +154,7 @@ function checkCleanOutcomeConsistency(
     }
 
     for (const [key, count] of Object.entries(evidence.relianceCounts)) {
-      if (typeof count === "number" && count !== 0) {
+      if (isNumber(count) && count !== 0) {
         inconsistent(
           count < 0
             ? `Evidence for ${evidence.surfaceKind}:${evidence.surfaceId} reports impossible negative ${key} (${count}).`

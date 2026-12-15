@@ -1,4 +1,3 @@
-import type { AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -35,9 +34,9 @@ const createTaskSchema = z
     task_type: taskTypeSchema.default("to_do"),
     status: taskStatusSchema.default("not_started"),
     priority: taskPrioritySchema.default("none"),
-    due_date: z.string().datetime().nullable().optional(),
-    donor_id: z.string().uuid().nullable().optional(),
-    sort_key: z.number().finite().optional(),
+    due_date: z.iso.datetime().nullable().optional(),
+    donor_id: z.uuid().nullable().optional(),
+    sort_key: z.number().optional(),
   })
   .strict();
 
@@ -46,7 +45,7 @@ export function createMissionaryTasksGetHandler(deps?: {
 }) {
   return withOperation(
     async ({ sessionClient, auth, request }) => {
-      const ctx = auth as AuthenticatedContext;
+      const ctx = auth;
       const donorId = new URL(request.url).searchParams.get("donorId");
 
       const tasks = await listMissionaryTasks({
@@ -66,7 +65,7 @@ export const GET = createMissionaryTasksGetHandler();
 
 export const POST = withOperation(
   async ({ sessionClient, auth, request }) => {
-    const ctx = auth as AuthenticatedContext;
+    const ctx = auth;
     const scope = missionaryScope(ctx);
     const input = createTaskSchema.parse(await ensureJsonBody(request));
 
