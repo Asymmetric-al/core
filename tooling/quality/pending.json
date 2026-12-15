@@ -549,12 +549,6 @@
     "count": 1
   },
   {
-    "rule": "react/incompatible-library",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 1
-  },
-  {
     "rule": "react/no-clone-element",
     "task": "RS-react",
     "count": 6
@@ -804,12 +798,6 @@
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 15
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 3
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",

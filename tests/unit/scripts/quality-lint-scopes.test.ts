@@ -2063,6 +2063,21 @@ describe("lint scopes through the real root config", () => {
     () => {
       const seeds: readonly Seed[] = [
         {
+          rule: "typescript/no-unsafe-type-assertion",
+          file: "packages/ui/design.ts",
+          typed: true,
+          fail: "export function design(input: string | null) { return input as string; }\n",
+          clean:
+            "export function design(input: string | null) { return input ?? ''; }\n",
+        },
+        {
+          rule: "react/incompatible-library",
+          file: "packages/ui/virtual-rows.ts",
+          fail: 'import { useVirtualizer } from "@tanstack/react-virtual";\n\nexport function useRows() {\n  const rows = useVirtualizer({ count: 1, estimateSize: () => 40, getScrollElement: () => null });\n\n  return rows.getTotalSize();\n}\n',
+          clean:
+            "export function totalHeight(count: number, height: number) { return count * height; }\n",
+        },
+        {
           rule: "anti-slop/no-unknown-parameters",
           file: "packages/lib/display-label.ts",
           fail: "export function display(value: unknown) { return String(value); }\n",

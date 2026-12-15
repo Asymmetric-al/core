@@ -34,7 +34,6 @@ import { cn } from "@asym/ui/lib/utils";
 
 import type {
   UnlayerDesignJSON,
-  UnlayerOptions,
   UnlayerExportHTML,
   UnlayerMergeTags,
   UnlayerAppearance,
@@ -59,6 +58,10 @@ type UnlayerExportHtmlCallbackData = Parameters<
 type UnlayerTemplateJson = UnlayerExportHtmlCallbackData["design"];
 
 type UnlayerEmbedOptions = NonNullable<UnlayerEmailEditorProps["options"]>;
+
+type StockImageOptions = NonNullable<
+  UnlayerEmbedOptions["features"]
+>["stockImages"];
 
 const EmailEditor = dynamic<
   UnlayerEmailEditorProps & RefAttributes<EditorRef<UnlayerDisplayMode>>
@@ -369,7 +372,8 @@ function useLegacyUnlayerController({
     const unlayer = emailEditorRef.current?.editor;
 
     if (unlayer && designLoadedRef.current) {
-      unlayer.loadDesign(design as never);
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- AL-2728: pass legacy rows intact, including designs that omit counters and body.values.
+      unlayer.loadDesign(design as UnlayerTemplateJson);
     } else {
       pendingDesignRef.current = design;
     }
@@ -588,7 +592,8 @@ export function LegacyUnlayerEmailEditor({
         const designToLoad =
           pendingDesignRef.current ?? initialDesign ?? DEFAULT_BLANK_DESIGN;
 
-        unlayer.loadDesign(designToLoad as never);
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- AL-2728: queued and initial designs keep their original Unlayer schema, including absent counters and body.values.
+        unlayer.loadDesign(designToLoad as UnlayerTemplateJson);
         designLoadedRef.current = true;
         pendingDesignRef.current = null;
       }
@@ -632,7 +637,7 @@ export function LegacyUnlayerEmailEditor({
     };
   }, [readyEditor, onDesignUpdate]);
 
-  const editorOptions: UnlayerOptions = useMemo(
+  const editorOptions: UnlayerEmbedOptions = useMemo(
     () => ({
       projectId: resolvedProjectId,
       displayMode: mode,
@@ -652,10 +657,11 @@ export function LegacyUnlayerEmailEditor({
         preview: studioConfig.features.preview,
         imageEditor: studioConfig.features.imageEditor,
         undoRedo: studioConfig.features.undoRedo,
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- AL-2728: preserve both enabled states and safe search. The SDK type requires enabled: true and a search term the embed does not receive.
         stockImages: {
           enabled: studioConfig.features.stockImages,
           safeSearch: true,
-        },
+        } as StockImageOptions,
         userUploads: studioConfig.features.userUploads,
       },
       tools: {
@@ -805,7 +811,7 @@ export function LegacyUnlayerEmailEditor({
           editorId={stableEditorId}
           onLoad={handleEditorLoad}
           onReady={handleEditorReady}
-          options={editorOptions as UnlayerEmbedOptions}
+          options={editorOptions}
           style={{
             width: "100%",
             opacity: loadingState === "ready" ? 1 : 0,
