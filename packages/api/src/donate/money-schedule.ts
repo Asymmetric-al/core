@@ -319,6 +319,13 @@ class ListingFailed extends Error {
 }
 
 const REPEATED_CURSOR = "comparison_refused repeated_cursor";
+const RUN_FAILURE_ERROR = /^comparison_(refused|unrecorded)/;
+const MALFORMED_LISTING_ERROR = /^provider_listing_malformed(?:\s|$)/;
+
+const repeatedCursor = (
+  kind: "payment_intent" | ReversalKind,
+  cursor: string,
+) => `${REPEATED_CURSOR} ${kind} ${cursor}`;
 
 export type ProviderReadFailure = "access_lost" | "read_failed";
 
@@ -546,6 +553,12 @@ export async function runMoneySchedule(
         });
       } catch (error) {
         if (classifyProviderReadFailure(error) !== "access_lost") {
+          const text = message(error);
+
+          if (MALFORMED_LISTING_ERROR.test(text)) {
+            throw new Error(`comparison_refused ${text}`);
+          }
+
           throw error;
         }
 
@@ -555,8 +568,11 @@ export async function runMoneySchedule(
       const last = page.payments.at(-1)?.id ?? null;
       const complete = !page.hasMore || last === null;
 
-      if (!complete && cursor !== null && last === cursor) {
-        throw new Error(REPEATED_CURSOR);
+      if (
+        cursor !== null &&
+        page.payments.some((payment) => payment.id === cursor)
+      ) {
+        throw new Error(repeatedCursor("payment_intent", cursor));
       }
 
       if (!withinBudget(databaseReserve)) {
@@ -734,8 +750,8 @@ export async function runMoneySchedule(
       const last = page.items.at(-1)?.id ?? null;
       const complete = !page.hasMore || last === null;
 
-      if (!complete && cursor !== null && last === cursor) {
-        throw new ListingFailed(REPEATED_CURSOR);
+      if (cursor !== null && page.items.some((item) => item.id === cursor)) {
+        throw new ListingFailed(repeatedCursor(kind, cursor));
       }
 
       if (!withinBudget(databaseReserve)) {
@@ -817,7 +833,13 @@ export async function runMoneySchedule(
           throw error;
         }
 
-        listingFailed ??= error;
+        if (
+          listingFailed === null ||
+          (!RUN_FAILURE_ERROR.test(listingFailed.message) &&
+            RUN_FAILURE_ERROR.test(error.message))
+        ) {
+          listingFailed = error;
+        }
 
         return true;
       }
@@ -831,61 +853,80 @@ export async function runMoneySchedule(
       throw listingFailed;
     };
 
-    if (reconciled.payments_cursor === null) {
+    const keptRefusal = (): ListingFailed | null =>
+      listingFailed !== null && RUN_FAILURE_ERROR.test(listingFailed.message)
+        ? listingFailed
+        : null;
+
+    try {
+      if (reconciled.payments_cursor === null) {
+        for (const kind of REVERSAL_KINDS) {
+          if (!reversalList(kind)) {
+            continue;
+          }
+
+          if (!withinBudget(databaseReserve + pageReserve)) {
+            if (listingFailed !== null) {
+              break;
+            }
+
+            return settle("deferred");
+          }
+
+          const pass = await probeReversalPass(accountRow, reconciled, kind);
+
+          if (pass === "no_binding") {
+            return "stopped";
+          }
+
+          passes.set(kind, pass);
+
+          if (pass.cursor === null && !pass.due) {
+            continue;
+          }
+
+          const step = await reversals(kind, pass);
+
+          if (step !== true) {
+            return settle(step);
+          }
+
+          done.add(kind);
+        }
+      }
+
+      const payments = await compareAccountPayments(
+        accountRow,
+        account,
+        reconciled,
+      );
+
+      if (payments !== "complete") {
+        return settle(payments);
+      }
+
       for (const kind of REVERSAL_KINDS) {
-        if (!reversalList(kind)) {
+        if (done.has(kind)) {
           continue;
         }
 
-        if (!withinBudget(databaseReserve + pageReserve)) {
-          return settle("deferred");
-        }
-
-        const pass = await probeReversalPass(accountRow, reconciled, kind);
-
-        if (pass === "no_binding") {
-          return "stopped";
-        }
-
-        passes.set(kind, pass);
-
-        if (pass.cursor === null && !pass.due) {
-          continue;
-        }
-
-        const step = await reversals(kind, pass);
+        const step = await reversals(kind, passes.get(kind));
 
         if (step !== true) {
           return settle(step);
         }
-
-        done.add(kind);
-      }
-    }
-
-    const payments = await compareAccountPayments(
-      accountRow,
-      account,
-      reconciled,
-    );
-
-    if (payments !== "complete") {
-      return settle(payments);
-    }
-
-    for (const kind of REVERSAL_KINDS) {
-      if (done.has(kind)) {
-        continue;
       }
 
-      const step = await reversals(kind, passes.get(kind));
+      return settle(true);
+    } catch (error) {
+      const refusal = keptRefusal();
 
-      if (step !== true) {
-        return settle(step);
+      if (refusal !== null) {
+        throw refusal;
       }
-    }
 
-    return settle(true);
+      throw error;
+    }
   }
 
   async function compareEndedBinding(bindingId: string): Promise<StepResult> {
@@ -980,6 +1021,12 @@ export async function runMoneySchedule(
           listed_at: listedAt,
         };
       } else {
+        const text = message(error);
+
+        if (MALFORMED_LISTING_ERROR.test(text)) {
+          throw new Error(`comparison_unrecorded ${text}`);
+        }
+
         throw error;
       }
     }
