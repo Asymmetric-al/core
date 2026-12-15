@@ -211,7 +211,7 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<{ ok: boolean; code?: string; hint?: string }> {
       await resetRole(db);
 
-      return db.query(sql, params).then(
+      return await db.query(sql, params).then(
         () => ({ ok: true }),
         (error: { code?: string; hint?: string }) => ({
           ok: false,
@@ -289,7 +289,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(status?.actual).toEqual(status?.expected);
 
-      const plainWorker = await one<Record<string, unknown>>(
+      const plainWorker = await one(
         `SELECT m.import_batch_id, m.legal_entity_id, m.profile_id, p.display_name, p.public_alias,
                 p.security_level, p.security_level_source, p.import_batch_id AS party_batch,
                 r.legal_name
@@ -312,7 +312,7 @@ describe.skipIf(!ADMIN_URL)(
         legal_name: "Legal w-plain",
       });
 
-      const restrictedWorker = await one<Record<string, unknown>>(
+      const restrictedWorker = await one(
         `SELECT p.display_name, p.public_alias, p.security_level, p.security_level_source
            FROM public.missionaries AS m JOIN public.parties AS p ON p.id = m.party_id
           WHERE m.tenant_id = $1 AND m.id = $2`,
@@ -351,7 +351,7 @@ describe.skipIf(!ADMIN_URL)(
         hint: "worker_unreviewed_security_level",
       });
 
-      const importedFund = await one<Record<string, unknown>>(
+      const importedFund = await one(
         `SELECT fund_kind, public_visibility, restriction_class, currency, legal_entity_id,
                 import_batch_id, is_active, missionary_id, name
            FROM public.funds WHERE tenant_id = $1 AND id = $2`,
@@ -370,7 +370,7 @@ describe.skipIf(!ADMIN_URL)(
         name: "Fund f-general",
       });
 
-      const importedDonor = await one<Record<string, unknown>>(
+      const importedDonor = await one(
         `SELECT d.name, d.email, d.status, d.import_batch_id, p.display_name,
                 p.import_batch_id AS party_batch, prov.email_source
            FROM public.donors AS d
@@ -653,7 +653,7 @@ describe.skipIf(!ADMIN_URL)(
         [notedDonor.id]: ["active", false],
       });
 
-      const archivedWorker = await one<Record<string, unknown>>(
+      const archivedWorker = await one(
         `SELECT p.import_archived_at IS NOT NULL AS archived, r.legal_name
            FROM public.missionaries AS m
            JOIN public.parties AS p ON p.id = m.party_id
