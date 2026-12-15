@@ -27,10 +27,7 @@ import {
 
 import { resolveCorrectionApprovalPolicy } from "../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { buildContributionDetail } from "../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import {
-  projectContributionDetailForViewer,
-  projectCorrectionRequestsForViewer,
-} from "../../../../packages/api/src/admin/contribution-operations/viewer-projection";
+import { projectContributionDetailForViewer } from "../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 import { buildContributionGridRow } from "../../../../packages/api/src/admin/contributions/model";
 import { buildCrmGiftHistoryRow } from "../../../../packages/api/src/admin/crm/detail/gift-history";
 import { buildCrmGridRow } from "../../../../packages/api/src/admin/crm/model";
@@ -313,9 +310,6 @@ const STAFF = {
   owen: { name: "Owen Fitzgerald", profileId: fixtureUuid("staff:owen") },
 } as const;
 type StaffKey = keyof typeof STAFF;
-const STAFF_NAME_BY_PROFILE_ID = new Map<string, string>(
-  Object.values(STAFF).map((staff) => [staff.profileId, staff.name]),
-);
 
 // ---------------------------------------------------------------------------
 // Donors (CRM records)
@@ -3010,19 +3004,7 @@ function buildContributionDetailBody(
         status: request.status,
         reason: request.reason,
         requestedByProfileId: request.requested_by_profile_id,
-        requestedByName:
-          STAFF_NAME_BY_PROFILE_ID.get(request.requested_by_profile_id) ?? null,
         createdAt: request.created_at,
-        receiptDeliveryProposal: request.receipt_delivery_proposal,
-        proposedChange: null,
-        receiptAffectedFields:
-          request.action_type === "amount_correction" ||
-          request.action_type === "refund"
-            ? ["amount"]
-            : request.action_type === "fund_correction" ||
-                request.action_type === "designation_correction"
-              ? ["designation"]
-              : [],
       })),
     adjustments,
     allocations: staged
@@ -3069,13 +3051,8 @@ function buildContributionDetailBody(
       providerDashboardTestMode: true,
     },
   );
-  const correctionRequests =
-    projected.correctionRequests.length > 0
-      ? projectCorrectionRequestsForViewer(detail.correctionRequests)
-      : [];
   return {
     ...projected,
-    correctionRequests,
     receiptDelivery: null,
   } satisfies ViewerProjectedContributionDetail;
 }

@@ -1,4 +1,29 @@
-import type { SanitizedPermissions } from "payload";
+import { isPlainObject } from "../../../../lib/value-guards";
+
+import type { Permission, SanitizedPermissions } from "payload";
+
+type CollectionActionPermission = Permission | boolean | undefined;
+
+type CollectionPermissionsMap =
+  | Pick<SanitizedPermissions, "collections">
+  | {
+      collections?: Record<
+        string,
+        {
+          read?: CollectionActionPermission;
+          create?: CollectionActionPermission;
+          update?: CollectionActionPermission;
+        }
+      >;
+    };
+
+function hasCollectionPermission(value: CollectionActionPermission): boolean {
+  if (value === true) {
+    return true;
+  }
+
+  return isPlainObject(value) && value.permission;
+}
 
 /**
  * Payload's own nav rule: a collection is listed when the user may read any
@@ -7,20 +32,10 @@ import type { SanitizedPermissions } from "payload";
  * would hide these lists from every tenant admin.
  */
 export function canReadCollection(
-  permissions: Pick<SanitizedPermissions, "collections"> | null | undefined,
+  permissions: CollectionPermissionsMap | null | undefined,
   slug: string,
 ): boolean {
-  const read: unknown = permissions?.collections?.[slug]?.read;
-
-  if (read === true) {
-    return true;
-  }
-
-  return Boolean(
-    read &&
-    typeof read === "object" &&
-    (read as { permission?: unknown }).permission === true,
-  );
+  return hasCollectionPermission(permissions?.collections?.[slug]?.read);
 }
 
 /**
@@ -28,35 +43,15 @@ export function canReadCollection(
  * `create` permission, `true` or `{ permission: true }`.
  */
 export function canCreateCollection(
-  permissions: Pick<SanitizedPermissions, "collections"> | null | undefined,
+  permissions: CollectionPermissionsMap | null | undefined,
   slug: string,
 ): boolean {
-  const create: unknown = permissions?.collections?.[slug]?.create;
-
-  if (create === true) {
-    return true;
-  }
-
-  return Boolean(
-    create &&
-    typeof create === "object" &&
-    (create as { permission?: unknown }).permission === true,
-  );
+  return hasCollectionPermission(permissions?.collections?.[slug]?.create);
 }
 
 export function canUpdateCollection(
-  permissions: Pick<SanitizedPermissions, "collections"> | null | undefined,
+  permissions: CollectionPermissionsMap | null | undefined,
   slug: string,
 ): boolean {
-  const update: unknown = permissions?.collections?.[slug]?.update;
-
-  if (update === true) {
-    return true;
-  }
-
-  return Boolean(
-    update &&
-    typeof update === "object" &&
-    (update as { permission?: unknown }).permission === true,
-  );
+  return hasCollectionPermission(permissions?.collections?.[slug]?.update);
 }

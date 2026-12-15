@@ -248,7 +248,7 @@ describe("backfill database runner", () => {
       return "ok \n";
     });
 
-    await expect(run("SELECT 1;")).resolves.toBe("ok \n");
+    expect(await run("SELECT 1;")).toBe("ok \n");
     expect(calls).toEqual([
       {
         databaseUrl: local,

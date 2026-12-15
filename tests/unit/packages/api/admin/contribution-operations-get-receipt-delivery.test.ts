@@ -44,6 +44,7 @@ const replayFixture = vi.hoisted(() => ({
   parent: "80000000-0000-4000-8000-000000000004",
   audit: vi.fn(),
   auditFilters: [] as Record<string, unknown>[],
+  adminFroms: [] as string[],
 }));
 
 const recordedDelivery = vi.hoisted(() => ({
@@ -69,177 +70,178 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: {
       from: (table: string) => {
-        if (table === "posted_gifts") {
-          return strictTableClient({
-            posted_gifts: [
-              {
-                id: "posted-1",
-                tenant_id: "tenant-1",
-                donation_id: CONTRIBUTION_ID,
-              },
-              {
-                id: "posted-foreign",
-                tenant_id: "tenant-2",
-                donation_id: CONTRIBUTION_ID,
-              },
-            ],
-          }).from(table);
-        }
+        replayFixture.adminFroms.push(table);
 
-        if (table === "gift_receipt_facts") {
-          return strictTableClient({
-            gift_receipt_facts: [
-              {
-                id: "facts-1",
-                tenant_id: "tenant-1",
-                posted_gift_id: "posted-1",
-              },
-              {
-                id: "facts-foreign",
-                tenant_id: "tenant-2",
-                posted_gift_id: "posted-1",
-              },
-            ],
-          }).from(table);
-        }
-
-        if (table === "contribution_receipt_snapshots") {
-          throw new Error(
-            "GET must not query retired contribution_receipt_snapshots",
-          );
-        }
-
-        if (table === "contribution_operation_audit_events") {
-          const filters: Record<string, unknown> = {};
-
-          const seededRows = replayFixture.key
-            ? [
-                {
-                  id: "foreign-audit",
-                  tenant_id: "tenant-2",
-                  donation_id: CONTRIBUTION_ID,
-                  staged_gift_id: replayFixture.gift,
-                  operation: "resend_receipt",
-                  "downstream_effects->>linkedReceiptRequestKey":
-                    replayFixture.key,
-                  "downstream_effects->>reviewedDeliveryId":
-                    replayFixture.parent,
-                },
-                {
-                  id: "other-parent-audit",
-                  tenant_id: "tenant-1",
-                  donation_id: CONTRIBUTION_ID,
-                  staged_gift_id: replayFixture.gift,
-                  operation: "resend_receipt",
-                  "downstream_effects->>linkedReceiptRequestKey":
-                    replayFixture.key,
-                  "downstream_effects->>reviewedDeliveryId":
-                    "80000000-0000-4000-8000-0000000000ff",
-                },
-                {
-                  id: "original-audit",
-                  tenant_id: "tenant-1",
-                  donation_id: CONTRIBUTION_ID,
-                  staged_gift_id: replayFixture.gift,
-                  operation: "resend_receipt",
-                  "downstream_effects->>linkedReceiptRequestKey":
-                    replayFixture.key,
-                  "downstream_effects->>reviewedDeliveryId":
-                    replayFixture.parent,
-                },
-              ]
-            : [];
-
-          const query = {
-            select: () => query,
-            eq: (column: string, value: unknown) => {
-              filters[column] = value;
-
-              return query;
-            },
-            order: () => query,
-            limit: () => query,
-            maybeSingle: async () => {
-              replayFixture.auditFilters.push({ ...filters });
-
-              const match = seededRows.find((row) =>
-                Object.entries(filters).every(
-                  ([column, value]) =>
-                    (row as Record<string, unknown>)[column] === value,
-                ),
-              );
-
-              return {
-                data: match ? { id: match.id } : null,
-                error: null,
-              };
-            },
-          };
-
-          return query;
-        }
-
-        if (table === "email_send_logs") {
-          const current = {
-            id: "80000000-0000-4000-8000-000000000001",
-            tenant_id: "tenant-1",
-            staged_gift_id: "staged-1",
-            ...recordedDelivery,
-            recipient_id: "donor-1",
-            requested_at: "2026-01-01",
-          };
-
-          return strictTableClient({
-            email_send_logs: [
-              current,
-              ...(replayFixture.key
-                ? [
-                    {
-                      ...current,
-                      id: "child",
-                      staged_gift_id: replayFixture.gift,
-                      resend_of: replayFixture.parent,
-                      metadata: {
-                        receipt_resend_request_key: replayFixture.key,
-                      },
-                      status: "sent",
-                      requested_at: "2027-01-01",
-                    },
-                  ]
-                : []),
-              {
-                ...current,
-                id: "other",
-                tenant_id: "tenant-2",
-                requested_at: "2026-02-01",
-              },
-              {
-                ...current,
-                id: "auth",
-                purpose: "auth_recovery",
-                requested_at: "2026-03-01",
-              },
-            ],
-          }).from(table);
-        }
-
-        const answer =
-          table === "donors"
-            ? { data: { email: "donor@example.test", do_not_email: false } }
-            : { data: null };
-
-        const chain = {
-          select: () => chain,
-          eq: () => chain,
-          maybeSingle: async () => ({ ...answer, error: null }),
-        };
-
-        return chain;
+        return fixtureTable(table);
       },
     },
     error: null,
   }),
 }));
+
+function fixtureTable(table: string) {
+  if (table === "posted_gifts") {
+    return strictTableClient({
+      posted_gifts: [
+        {
+          id: "posted-1",
+          tenant_id: "tenant-1",
+          donation_id: CONTRIBUTION_ID,
+        },
+        {
+          id: "posted-foreign",
+          tenant_id: "tenant-2",
+          donation_id: CONTRIBUTION_ID,
+        },
+      ],
+    }).from(table);
+  }
+
+  if (table === "gift_receipt_facts") {
+    return strictTableClient({
+      gift_receipt_facts: [
+        {
+          id: "facts-1",
+          tenant_id: "tenant-1",
+          posted_gift_id: "posted-1",
+        },
+        {
+          id: "facts-foreign",
+          tenant_id: "tenant-2",
+          posted_gift_id: "posted-1",
+        },
+      ],
+    }).from(table);
+  }
+
+  if (table === "contribution_receipt_snapshots") {
+    throw new Error(
+      "GET must not query retired contribution_receipt_snapshots",
+    );
+  }
+
+  if (table === "contribution_operation_audit_events") {
+    const filters: Record<string, unknown> = {};
+
+    const seededRows = replayFixture.key
+      ? [
+          {
+            id: "foreign-audit",
+            tenant_id: "tenant-2",
+            donation_id: CONTRIBUTION_ID,
+            staged_gift_id: replayFixture.gift,
+            operation: "resend_receipt",
+            "downstream_effects->>linkedReceiptRequestKey": replayFixture.key,
+            "downstream_effects->>reviewedDeliveryId": replayFixture.parent,
+          },
+          {
+            id: "other-parent-audit",
+            tenant_id: "tenant-1",
+            donation_id: CONTRIBUTION_ID,
+            staged_gift_id: replayFixture.gift,
+            operation: "resend_receipt",
+            "downstream_effects->>linkedReceiptRequestKey": replayFixture.key,
+            "downstream_effects->>reviewedDeliveryId":
+              "80000000-0000-4000-8000-0000000000ff",
+          },
+          {
+            id: "original-audit",
+            tenant_id: "tenant-1",
+            donation_id: CONTRIBUTION_ID,
+            staged_gift_id: replayFixture.gift,
+            operation: "resend_receipt",
+            "downstream_effects->>linkedReceiptRequestKey": replayFixture.key,
+            "downstream_effects->>reviewedDeliveryId": replayFixture.parent,
+          },
+        ]
+      : [];
+
+    const query = {
+      select: () => query,
+      eq: (column: string, value: unknown) => {
+        filters[column] = value;
+
+        return query;
+      },
+      order: () => query,
+      limit: () => query,
+      maybeSingle: async () => {
+        replayFixture.auditFilters.push({ ...filters });
+
+        const match = seededRows.find((row) =>
+          Object.entries(filters).every(
+            ([column, value]) =>
+              (row as Record<string, unknown>)[column] === value,
+          ),
+        );
+
+        return {
+          data: match ? { id: match.id } : null,
+          error: null,
+        };
+      },
+    };
+
+    return query;
+  }
+
+  if (table === "email_send_logs") {
+    const current = {
+      id: "80000000-0000-4000-8000-000000000001",
+      tenant_id: "tenant-1",
+      staged_gift_id: "staged-1",
+      ...recordedDelivery,
+      recipient_id: "donor-1",
+      requested_at: "2026-01-01",
+    };
+
+    return strictTableClient({
+      email_send_logs: [
+        current,
+        ...(replayFixture.key
+          ? [
+              {
+                ...current,
+                id: "child",
+                staged_gift_id: replayFixture.gift,
+                resend_of: replayFixture.parent,
+                metadata: {
+                  receipt_resend_request_key: replayFixture.key,
+                },
+                status: "sent",
+                requested_at: "2027-01-01",
+              },
+            ]
+          : []),
+        {
+          ...current,
+          id: "other",
+          tenant_id: "tenant-2",
+          requested_at: "2026-02-01",
+        },
+        {
+          ...current,
+          id: "auth",
+          purpose: "auth_recovery",
+          requested_at: "2026-03-01",
+        },
+      ],
+    }).from(table);
+  }
+
+  const answer =
+    table === "donors"
+      ? { data: { email: "donor@example.test", do_not_email: false } }
+      : { data: null };
+
+  const chain = {
+    select: () => chain,
+    eq: () => chain,
+    maybeSingle: async () => ({ ...answer, error: null }),
+  };
+
+  return chain;
+}
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContext>()),
@@ -351,13 +353,25 @@ function amountRequest(id: string, requestedByProfileId: string) {
     reason: "Bank statement shows a different amount",
     requestedByProfileId,
     createdAt: "2026-05-02T00:00:00.000Z",
-    receiptDeliveryProposal: { choice: "pdf" as const, deferReason: null },
-    receiptAffectedFields: ["amount"],
   };
+}
+
+const detailSession = { from: fixtureTable, rpc: vi.fn() };
+
+async function onSession() {
+  const auth = await getAuthContextMock();
+
+  getAuthContextMock.mockResolvedValue({
+    ...auth,
+    assignment: { tenantId: auth.tenantId, assignmentId: "assignment-1" },
+  });
+  command.session.mockResolvedValue(detailSession);
+  replayFixture.adminFroms = [];
 }
 
 async function contributionOf(input: Parameters<typeof detail>[0]) {
   loadContributionDetailMock.mockResolvedValue(detail(input));
+  await onSession();
 
   const response = await GET(
     new NextRequest(
@@ -367,12 +381,13 @@ async function contributionOf(input: Parameters<typeof detail>[0]) {
   );
 
   expect(response.status).toBe(200);
+  expect(replayFixture.adminFroms).toEqual([]);
 
   const body = (await response.json()) as {
     contribution: {
       receiptDelivery: Record<string, unknown> | null;
       receiptFileVisible?: boolean;
-      correctionRequests: { id: string; viewerCanDecide: boolean }[];
+      correctionRequests: Record<string, unknown>[];
     };
   };
 
@@ -958,47 +973,25 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     },
   );
 
-  it("GET answers viewerCanDecide false for every legacy correction request, even for an administrator viewing another requester's pending request", async () => {
-    const decidable = async () =>
-      (
-        await contributionOf({
-          receiptStatus: "sent",
-          correctionRequests: [
-            amountRequest("request-own", "profile-1"),
-            amountRequest("request-other", "profile-2"),
-          ],
-        })
-      ).correctionRequests.map(({ id, viewerCanDecide }) => [
-        id,
-        viewerCanDecide,
-      ]);
-
-    await expect(decidable()).resolves.toEqual([
-      ["request-own", false],
-      ["request-other", false],
-    ]);
-
-    getAuthContextMock.mockResolvedValue({
-      userId: "user-1",
-      email: "admin@example.test",
-      tenantId: "tenant-1",
-      role: "staff",
-      memberships: [
-        {
-          tenantId: "tenant-1",
-          role: "staff",
-          staffRole: "finance",
-          isActive: true,
-          isTenantAdmin: true,
-        },
+  it("GET answers each legacy correction request with its id, action, status, reason, requester id and time alone: no decision flag, requester name, proposed change or receipt proposal", async () => {
+    const answered = await contributionOf({
+      receiptStatus: "sent",
+      correctionRequests: [
+        amountRequest("request-own", "profile-1"),
+        amountRequest("request-other", "profile-2"),
       ],
-      profileId: "profile-1",
-      isAuthenticated: true,
     });
-    await expect(decidable()).resolves.toEqual([
-      ["request-own", false],
-      ["request-other", false],
-    ]);
+
+    expect(answered.correctionRequests).toEqual(
+      ["request-own", "request-other"].map((id) => ({
+        id,
+        actionType: "amount_correction",
+        status: "pending",
+        reason: "Bank statement shows a different amount",
+        requestedByProfileId: id === "request-own" ? "profile-1" : "profile-2",
+        createdAt: "2026-05-02T00:00:00.000Z",
+      })),
+    );
   });
 
   it("(note 9) GET answers receiptFileVisible true for staff who hold the organization's PDF capability, with or without a delivery block", async () => {
@@ -1078,7 +1071,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     ).toBe(false);
   });
 
-  it("(AL-2681 Q1, second ruling) GET still reads the detail on the service-role client and answers a held gift's holds: the detail's move to the staff session waits for a caller-checked holds reader", async () => {
+  it("(AL-2681) GET reads the detail, the crm approval policy and the receipt attempt on the caller's session, never a service-role client, and answers a held gift's holds", async () => {
     const hold = {
       id: "hold-1",
       reason: "restricted_worker",
@@ -1097,6 +1090,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       ...held,
       stagedGift: { ...held.stagedGift!, holds: [hold] },
     });
+    await onSession();
 
     const response = await GET(
       new NextRequest(
@@ -1106,12 +1100,16 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     );
 
     expect(response.status).toBe(200);
-    expect(loadContributionDetailMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        supabaseAdmin: expect.objectContaining({ from: expect.any(Function) }),
-        tenantId: "tenant-1",
-        contributionId: CONTRIBUTION_ID,
-      }),
+    expect(replayFixture.adminFroms).toEqual([]);
+    expect(loadContributionDetailMock).toHaveBeenCalledWith({
+      sessionClient: detailSession,
+      tenantId: "tenant-1",
+      contributionId: CONTRIBUTION_ID,
+    });
+    expect(loadCorrectionApprovalPolicyMock).toHaveBeenCalledWith(
+      detailSession,
+      "tenant-1",
+      "crm",
     );
 
     const body = (await response.json()) as {

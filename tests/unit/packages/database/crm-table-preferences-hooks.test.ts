@@ -133,4 +133,31 @@ describe("useSaveCrmTenantDefault", () => {
       "Forbidden: requires crm.gift_history.manage_view_defaults",
     );
   });
+
+  it("refuses a saved tenant default whose sort field the table does not offer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          tenantDefault: {
+            actionId: "resend_receipt",
+            schemaVersion: 1,
+            settings: { filtersSort: { sortField: "createdAt" } },
+          },
+        }),
+      }),
+    );
+
+    const { result } = renderTenantDefaultHook();
+
+    act(() => {
+      result.current.mutate({ pinnedActionId: "resend_receipt" });
+    });
+
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+    expect(result.current.data).toBeUndefined();
+  });
 });

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
 import { getQueryClient } from "../providers/query-client";
 
@@ -202,6 +203,21 @@ function storedNameParts(profile: DonorPortalSnapshot["profile"] | null) {
   };
 }
 
+function patchedDonorAddress(
+  current: DonorPortalAddress | null,
+  patch: DonorPortalPatch["address"],
+): DonorPortalAddress | null {
+  if (patch === undefined) {
+    return current;
+  }
+
+  if (patch === null) {
+    return null;
+  }
+
+  return { ...(current ?? EMPTY_DONOR_PORTAL_ADDRESS), ...patch };
+}
+
 export function applyCommittedDonorPortalPatch(
   snapshot: DonorPortalSnapshot,
   patch: DonorPortalPatch,
@@ -243,82 +259,56 @@ export function applyCommittedDonorPortalPatch(
       ? [firstName, lastName].filter(Boolean).join(" ") || null
       : (snapshot.profile?.fullName ?? null));
 
-  const nextProfile = snapshot.profile
-    ? {
-        ...snapshot.profile,
-        displayName:
-          patch.displayName === undefined
-            ? personalNameChanged &&
-              !snapshot.donor?.name &&
-              !explicitDisplayName
-              ? [firstName, lastName].filter(Boolean).join(" ") ||
-                snapshot.profile.displayName
-              : snapshot.profile.displayName
-            : patch.displayName,
-        firstName,
-        lastName,
-        ...(nextFullName === (snapshot.profile.fullName ?? null)
-          ? {}
-          : { fullName: nextFullName }),
-        phone: patch.phone === undefined ? snapshot.profile.phone : patch.phone,
-        avatarUrl:
-          patch.avatarUrl === undefined
-            ? snapshot.profile.avatarUrl
-            : patch.avatarUrl,
-      }
-    : snapshot.profile;
+  const next: DonorPortalSnapshot = { ...snapshot };
 
-  const nextDonor = snapshot.donor
-    ? {
-        ...snapshot.donor,
-        preferredContact:
-          patch.preferredContact === undefined
-            ? snapshot.donor.preferredContact
-            : patch.preferredContact,
-        receiptEmailFrequency:
-          patch.receiptEmailFrequency === undefined
-            ? snapshot.donor.receiptEmailFrequency
-            : patch.receiptEmailFrequency,
-        defaultUpdateFrequency:
-          patch.defaultUpdateFrequency === undefined
-            ? snapshot.donor.defaultUpdateFrequency
-            : patch.defaultUpdateFrequency,
-        preferredLanguage:
-          patch.preferredLanguage === undefined
-            ? snapshot.donor.preferredLanguage
-            : patch.preferredLanguage,
-        doNotContact:
-          patch.doNotContact === undefined
-            ? snapshot.donor.doNotContact
-            : patch.doNotContact,
-        doNotEmail:
-          patch.doNotEmail === undefined
-            ? snapshot.donor.doNotEmail
-            : patch.doNotEmail,
-        givingPreferences:
-          patch.givingPreferences === undefined
-            ? snapshot.donor.givingPreferences
-            : {
-                ...snapshot.donor.givingPreferences,
-                ...patch.givingPreferences,
-              },
-        address:
-          patch.address === undefined
-            ? snapshot.donor.address
-            : patch.address === null
-              ? null
-              : {
-                  ...(snapshot.donor.address ?? EMPTY_DONOR_PORTAL_ADDRESS),
-                  ...patch.address,
-                },
-      }
-    : snapshot.donor;
+  const {
+    profile,
+    donor,
+  }: Partial<Pick<DonorPortalSnapshot, "profile" | "donor">> = snapshot;
 
-  return {
-    ...snapshot,
-    ...(nextProfile === undefined ? {} : { profile: nextProfile }),
-    ...(nextDonor === undefined ? {} : { donor: nextDonor }),
-  };
+  if (profile !== undefined && profile !== null) {
+    const derivedDisplayName =
+      personalNameChanged && !donor?.name && !explicitDisplayName
+        ? [firstName, lastName].filter(Boolean).join(" ") || profile.displayName
+        : profile.displayName;
+
+    next.profile = {
+      ...profile,
+      displayName: patch.displayName ?? derivedDisplayName,
+      firstName,
+      lastName,
+      phone: patch.phone === undefined ? profile.phone : patch.phone,
+      avatarUrl:
+        patch.avatarUrl === undefined ? profile.avatarUrl : patch.avatarUrl,
+    };
+
+    if (nextFullName !== (profile.fullName ?? null)) {
+      next.profile.fullName = nextFullName;
+    }
+  }
+
+  if (donor !== undefined && donor !== null) {
+    next.donor = {
+      ...donor,
+      preferredContact: patch.preferredContact ?? donor.preferredContact,
+      receiptEmailFrequency:
+        patch.receiptEmailFrequency ?? donor.receiptEmailFrequency,
+      defaultUpdateFrequency:
+        patch.defaultUpdateFrequency === undefined
+          ? donor.defaultUpdateFrequency
+          : patch.defaultUpdateFrequency,
+      preferredLanguage: patch.preferredLanguage ?? donor.preferredLanguage,
+      doNotContact: patch.doNotContact ?? donor.doNotContact,
+      doNotEmail: patch.doNotEmail ?? donor.doNotEmail,
+      givingPreferences:
+        patch.givingPreferences === undefined
+          ? donor.givingPreferences
+          : { ...donor.givingPreferences, ...patch.givingPreferences },
+      address: patchedDonorAddress(donor.address, patch.address),
+    };
+  }
+
+  return next;
 }
 
 const donorPortalMutationGenerations = new WeakMap<QueryClient, number>();
@@ -337,14 +327,19 @@ function bumpDonorPortalMutationGeneration(queryClient: QueryClient): number {
 export async function fetchDonorPortalSnapshot(
   signal?: AbortSignal,
 ): Promise<DonorPortalSnapshot> {
-  const response = await ownApiFetch("/api/donor/portal", {
+  const init: RequestInit = {
     credentials: "same-origin",
     headers: {
       Accept: "application/json",
     },
     method: "GET",
-    ...(signal ? { signal } : {}),
-  });
+  };
+
+  if (signal !== undefined) {
+    init.signal = signal;
+  }
+
+  const response = await ownApiFetch("/api/donor/portal", init);
 
   const payload = await parseJsonResponse<{ portal: DonorPortalSnapshot }>(
     response,
@@ -443,7 +438,9 @@ export function useUpdateDonorPortal() {
         (current) =>
           current ? applyCommittedDonorPortalPatch(current, patch) : current,
       );
-      void queryClient.invalidateQueries({ queryKey: DONOR_PORTAL_QUERY_KEY });
+      runDetached(
+        queryClient.invalidateQueries({ queryKey: DONOR_PORTAL_QUERY_KEY }),
+      );
     },
   });
 }
@@ -469,11 +466,20 @@ export type DonorBillingPortalSession =
   | { url: string; stripeManaged: true }
   | { status: "unavailable" };
 
-function isBillingUnavailable(error: unknown): boolean {
+interface BillingUnavailableFailure {
+  status: 503;
+  code: "billing_unavailable";
+}
+
+function isBillingUnavailable(
+  error: unknown,
+): error is Error & BillingUnavailableFailure {
   return (
     error instanceof Error &&
-    (error as { status?: unknown }).status === 503 &&
-    (error as { code?: unknown }).code === "billing_unavailable"
+    "status" in error &&
+    error.status === 503 &&
+    "code" in error &&
+    error.code === "billing_unavailable"
   );
 }
 

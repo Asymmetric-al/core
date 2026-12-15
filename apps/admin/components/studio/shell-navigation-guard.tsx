@@ -28,6 +28,8 @@ import {
 } from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { isNumber, isPlainObject } from "@/lib/value-guards";
+
 interface ShellNavigation {
   requestAction: (action: () => void) => void;
   registerDirty: (id: string, dirty: boolean) => void;
@@ -37,7 +39,17 @@ interface ShellNavigation {
 
 const ShellNavigationContext = createContext<ShellNavigation | null>(null);
 const runAction = (action: () => void) => action();
-const noop = () => {};
+const noop = () => undefined;
+
+function hasCoreShellIndex(
+  state: unknown,
+): state is { coreShellIndex: number } {
+  return (
+    isPlainObject(state) &&
+    "coreShellIndex" in state &&
+    isNumber(state.coreShellIndex)
+  );
+}
 
 const unguarded: ShellNavigation = {
   requestAction: runAction,
@@ -69,7 +81,7 @@ export function useStudioFullscreen(
   const { setFullscreen } = useShellNavigation();
   useEffect(() => {
     if (!fullscreen || !rootRef.current) {
-      return;
+      return () => undefined;
     }
 
     const previous = document.activeElement;
@@ -187,45 +199,57 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
   }, [requestAction, router]);
 
   useEffect(() => {
-    const originalPush = history.pushState;
-    const originalReplace = history.replaceState;
+    const originalPush = history.pushState.bind(history);
+    const originalReplace = history.replaceState.bind(history);
+    const initialHistoryState: unknown = history.state;
 
-    let currentIndex =
-      typeof history.state?.coreShellIndex === "number"
-        ? history.state.coreShellIndex
-        : 0;
+    let currentIndex = hasCoreShellIndex(initialHistoryState)
+      ? initialHistoryState.coreShellIndex
+      : 0;
 
     let active = true;
     let restoring = false;
     let approved = false;
     let afterRestore: (() => void) | null = null;
-    originalReplace.call(
-      history,
-      { ...history.state, coreShellIndex: currentIndex },
+    originalReplace(
+      isPlainObject(initialHistoryState)
+        ? { ...initialHistoryState, coreShellIndex: currentIndex }
+        : { coreShellIndex: currentIndex },
       "",
     );
 
-    const pushState: History["pushState"] = function (data, unused, url) {
+    const pushState: History["pushState"] = (data, unused, url) => {
       if (!active) {
-        return originalPush.call(history, data, unused, url);
+        originalPush(data, unused, url);
+
+        return;
       }
 
-      originalPush.call(
-        history,
-        { ...data, coreShellIndex: ++currentIndex },
+      const rawData: unknown = data;
+      const nextIndex = ++currentIndex;
+
+      originalPush(
+        isPlainObject(rawData)
+          ? { ...rawData, coreShellIndex: nextIndex }
+          : { coreShellIndex: nextIndex },
         unused,
         url,
       );
     };
 
-    const replaceState: History["replaceState"] = function (data, unused, url) {
+    const replaceState: History["replaceState"] = (data, unused, url) => {
       if (!active) {
-        return originalReplace.call(history, data, unused, url);
+        originalReplace(data, unused, url);
+
+        return;
       }
 
-      originalReplace.call(
-        history,
-        { ...data, coreShellIndex: currentIndex },
+      const rawData: unknown = data;
+
+      originalReplace(
+        isPlainObject(rawData)
+          ? { ...rawData, coreShellIndex: currentIndex }
+          : { coreShellIndex: currentIndex },
         unused,
         url,
       );
@@ -235,7 +259,11 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
     history.replaceState = replaceState;
 
     const onPopState = (event: PopStateEvent) => {
-      const nextIndex: unknown = event.state?.coreShellIndex;
+      const eventState: unknown = event.state;
+
+      const nextIndex = hasCoreShellIndex(eventState)
+        ? eventState.coreShellIndex
+        : null;
 
       if (restoring) {
         restoring = false;
@@ -246,7 +274,7 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      if (typeof nextIndex !== "number") {
+      if (nextIndex === null) {
         return;
       }
 

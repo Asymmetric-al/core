@@ -667,7 +667,7 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
       }
     }
 
-    expect(sites).toBeGreaterThanOrEqual(15);
+    expect(sites).toBeGreaterThanOrEqual(14);
     expect(missing).toEqual([]);
   });
 

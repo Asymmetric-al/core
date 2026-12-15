@@ -12,6 +12,10 @@ export interface AddressRow {
 
 type RoleClass = MembershipRole;
 
+function subRoleRank(subRole: StaffSubrole | null): number {
+  return subRole === null ? -1 : STAFF_SUBROLES.indexOf(subRole);
+}
+
 function rowsInTenant<Row extends AddressRow>(
   assignments: readonly Row[],
   roleClass: RoleClass,
@@ -20,10 +24,6 @@ function rowsInTenant<Row extends AddressRow>(
   return assignments
     .filter((a) => a.membershipRole === roleClass && a.tenantId === tenantId)
     .sort((a, b) => subRoleRank(a.staffRole) - subRoleRank(b.staffRole));
-}
-
-function subRoleRank(subRole: StaffSubrole | null): number {
-  return subRole === null ? -1 : STAFF_SUBROLES.indexOf(subRole);
 }
 
 function prefixFor(row: AddressRow, rowsInItsTenant: number): string {
@@ -46,8 +46,9 @@ export function decideTenantAddress<Row extends AddressRow>(input: {
   subRole: StaffSubrole | null;
 }): TenantAddressDecision<Row> {
   const rows = rowsInTenant(input.assignments, input.roleClass, input.tenantId);
+  const [first] = rows;
 
-  if (rows.length === 0) {
+  if (first === undefined) {
     return { kind: "refuse", reason: "no_assignment" };
   }
 
@@ -55,7 +56,7 @@ export function decideTenantAddress<Row extends AddressRow>(input: {
     const prefix = buildTenantPrefix(input.tenantId, null);
 
     return input.subRole === null
-      ? { kind: "allow", assignment: rows[0]!, prefix }
+      ? { kind: "allow", assignment: first, prefix }
       : { kind: "canonical", prefix };
   }
 
@@ -90,7 +91,9 @@ export function decideLanding(input: {
     (a) => a.membershipRole === input.roleClass,
   );
 
-  if (rows.length === 0) {
+  const [first] = rows;
+
+  if (first === undefined) {
     return { kind: "refuse" };
   }
 
@@ -101,10 +104,10 @@ export function decideLanding(input: {
   }
 
   if (rows.length > 1) {
-    return { kind: "choose", tenantId: rows[0]!.tenantId };
+    return { kind: "choose", tenantId: first.tenantId };
   }
 
-  return { kind: "enter", prefix: buildTenantPrefix(rows[0]!.tenantId, null) };
+  return { kind: "enter", prefix: buildTenantPrefix(first.tenantId, null) };
 }
 
 export interface AddressChoice {
@@ -159,7 +162,9 @@ export function decideNameAddress<Row extends AddressRow>(input: {
     input.nameTenantId,
   );
 
-  if (rows.length === 0) {
+  const [first] = rows;
+
+  if (first === undefined) {
     return { kind: "refuse" };
   }
 
@@ -169,7 +174,7 @@ export function decideNameAddress<Row extends AddressRow>(input: {
     }
 
     return rows.length === 1
-      ? { kind: "allow", assignment: rows[0]!, prefix: "" }
+      ? { kind: "allow", assignment: first, prefix: "" }
       : { kind: "refuse" };
   }
 

@@ -2,6 +2,11 @@
 
 import { useAuth, useDocumentInfo } from "@payloadcms/ui";
 
+import {
+  isJsonBodyRecord,
+  isPlainObject,
+  isString,
+} from "../../../../../lib/value-guards";
 import { getWebStudioCollectionConfig } from "../../collections/config";
 import { NativeCollectionEditView } from "../../collections/shared/document-workspace/NativeCollectionEditView";
 import { useRouter } from "../../routing";
@@ -10,22 +15,26 @@ import {
   MediaDeleteButton,
 } from "../media-library-controls";
 
-import type { DocumentViewClientProps } from "payload";
+import type { JsonBodyValue } from "../../../../../lib/value-guards";
+import type { AuthenticatedUser, DocumentViewClientProps } from "payload";
 
-export function canContainMediaAsset(user: unknown): boolean {
-  return (
-    Boolean(user) &&
-    typeof user === "object" &&
-    (user as { canPublish?: unknown }).canPublish === true
-  );
+export function canContainMediaAsset(
+  user: AuthenticatedUser | JsonBodyValue,
+): boolean {
+  return isJsonBodyRecord(user) && user.canPublish === true;
 }
 
 export function MediaNativeEditView(props: DocumentViewClientProps) {
   const { user } = useAuth();
   const { id, data, docPermissions } = useDocumentInfo();
   const router = useRouter();
-  const alt = (data as { alt?: unknown } | undefined)?.alt;
-  const label = typeof alt === "string" && alt.trim() ? alt : "This image";
+
+  const alt =
+    isPlainObject(data) && "alt" in data && isString(data.alt)
+      ? data.alt
+      : null;
+
+  const label = alt && alt.trim() ? alt : "This image";
   const canContain = canContainMediaAsset(user);
 
   return (
@@ -33,7 +42,7 @@ export function MediaNativeEditView(props: DocumentViewClientProps) {
       {...props}
       studioCollection="media"
       documentActions={
-        typeof id === "string" && docPermissions?.update ? (
+        isString(id) && docPermissions?.update ? (
           <div className="flex flex-wrap items-center gap-2">
             {canContain ? (
               <MediaContainButton

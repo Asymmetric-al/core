@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { LOOPBACK_DATABASE_HOSTS } from "../../env/src/database-url.mjs";
-import type { Database } from "../types";
+import type { Database, Json } from "../types";
 
 type DemoRole =
   | "admin"
@@ -69,13 +69,21 @@ function toDisplayName(role: DemoRole) {
 }
 
 const platformHealthSchema = z.object({
-  environment: z.unknown(),
+  environment: z.string(),
 });
 
-export function parsePlatformHealthEnvironment(data: unknown): unknown {
+export function parsePlatformHealthEnvironment(
+  data: Json | null,
+): string | null {
   const parsed = platformHealthSchema.safeParse(data);
 
   return parsed.success ? parsed.data.environment : null;
+}
+
+function seedRefusal(databaseState: string): Error {
+  return new Error(
+    `Refusing to seed demo users: the database ${databaseState}. Only a database marked disposable is reseeded (plan 7.5).`,
+  );
 }
 
 /**
@@ -90,15 +98,15 @@ async function requireDisposableEnvironment(
 
   const environment = parsePlatformHealthEnvironment(data);
 
-  if (error || environment !== "disposable") {
-    throw new Error(
-      `Refusing to seed demo users: the database ${
-        error
-          ? `has no readable environment marker (${error.message})`
-          : environment
-            ? `is marked ${String(environment)}`
-            : "has no environment marker"
-      }. Only a database marked disposable is reseeded (plan 7.5).`,
+  if (error !== null) {
+    throw seedRefusal(`has no readable environment marker (${error.message})`);
+  }
+
+  if (environment !== "disposable") {
+    throw seedRefusal(
+      environment === null || environment === ""
+        ? "has no environment marker"
+        : `is marked ${environment}`,
     );
   }
 }
@@ -283,9 +291,11 @@ async function run() {
 }
 
 if (import.meta.main) {
-  void run().catch((error: unknown) => {
+  try {
+    await run();
+  } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     console.error(`[seed-demo-users] ${message}`);
     process.exit(1);
-  });
+  }
 }

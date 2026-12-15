@@ -32,6 +32,7 @@ import {
   useState,
 } from "react";
 
+import { isText } from "./guards";
 import {
   isOutsideTenantSegment,
   nameAddressSegmentOf,
@@ -63,16 +64,6 @@ const NAME_EMPTY_PREFIX_SEGMENT: DocumentSegment = {
   contains: (pathname) => nameAddressSegmentOf(pathname) === "",
 };
 
-function loadedSegment(): string | null | undefined {
-  const pathname = loadedPathname();
-
-  if (pathname === undefined) {
-    return undefined;
-  }
-
-  return documentPrefixOf(pathname);
-}
-
 function loadedPathname(): string | undefined {
   if (typeof window === "undefined") {
     return undefined;
@@ -89,6 +80,16 @@ function loadedPathname(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function loadedSegment(): string | null | undefined {
+  const pathname = loadedPathname();
+
+  if (pathname === undefined) {
+    return undefined;
+  }
+
+  return documentPrefixOf(pathname);
 }
 
 function addressPathname(): string | undefined {
@@ -137,6 +138,27 @@ function loadedAddressSegment(): string | null | undefined {
   return pathname === undefined ? undefined : addressSegmentOf(pathname);
 }
 
+function SegmentCrossingWatcher({
+  documentSegment,
+  onCrossed,
+}: {
+  documentSegment: string | null | undefined;
+  onCrossed: (crossed: true) => void;
+}) {
+  const addressSegment = addressSegmentOf(usePathname() ?? "/");
+
+  const crossed =
+    documentSegment !== undefined && addressSegment !== documentSegment;
+
+  useEffect(() => {
+    if (crossed) {
+      onCrossed(true);
+    }
+  }, [crossed, onCrossed]);
+
+  return null;
+}
+
 export function TenantSegmentBoundary({ children }: { children: ReactNode }) {
   const documentSegment = useMemo(() => loadedAddressSegment(), []);
 
@@ -162,27 +184,6 @@ export function TenantSegmentBoundary({ children }: { children: ReactNode }) {
       {crossed ? <ScopeReloadNotice /> : children}
     </SegmentContext.Provider>
   );
-}
-
-function SegmentCrossingWatcher({
-  documentSegment,
-  onCrossed,
-}: {
-  documentSegment: string | null | undefined;
-  onCrossed: (crossed: true) => void;
-}) {
-  const addressSegment = addressSegmentOf(usePathname() ?? "/");
-
-  const crossed =
-    documentSegment !== undefined && addressSegment !== documentSegment;
-
-  useEffect(() => {
-    if (crossed) {
-      onCrossed(true);
-    }
-  }, [crossed, onCrossed]);
-
-  return null;
 }
 
 export function PathSegmentBoundary({
@@ -229,6 +230,26 @@ function policyPageOf(pages: readonly string[], pathname: string): string {
   );
 }
 
+function PolicyPageWatcher({
+  pages,
+  documentPage,
+  onCrossed,
+}: {
+  pages: readonly string[];
+  documentPage: string | undefined;
+  onCrossed: (crossed: true) => void;
+}) {
+  const page = policyPageOf(pages, usePathname() ?? "/");
+  const crossed = documentPage !== undefined && page !== documentPage;
+  useEffect(() => {
+    if (crossed) {
+      onCrossed(true);
+    }
+  }, [crossed, onCrossed]);
+
+  return null;
+}
+
 export function DocumentPolicyBoundary({
   pages,
   children,
@@ -266,26 +287,6 @@ export function DocumentPolicyBoundary({
       {crossed ? <ScopeReloadNotice /> : children}
     </SegmentContext.Provider>
   );
-}
-
-function PolicyPageWatcher({
-  pages,
-  documentPage,
-  onCrossed,
-}: {
-  pages: readonly string[];
-  documentPage: string | undefined;
-  onCrossed: (crossed: true) => void;
-}) {
-  const page = policyPageOf(pages, usePathname() ?? "/");
-  const crossed = documentPage !== undefined && page !== documentPage;
-  useEffect(() => {
-    if (crossed) {
-      onCrossed(true);
-    }
-  }, [crossed, onCrossed]);
-
-  return null;
 }
 
 export function ReloadAcrossSegment() {
@@ -331,6 +332,30 @@ export class TenantScopeMismatchError extends Error {
     );
     this.name = "TenantScopeMismatchError";
   }
+}
+
+function neverFixedScope(): boolean {
+  return !isDocumentScopeFixed();
+}
+
+function isAtLoadedAddress(addressPrefix: string | null): boolean {
+  if (typeof window === "undefined") {
+    return true;
+  }
+
+  const loaded = loadedSegment();
+
+  return loaded !== undefined && loaded === addressPrefix;
+}
+
+function loadedElsewhere(prefix: string): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+
+  const loaded = loadedSegment();
+
+  return loaded !== undefined && loaded !== prefix;
 }
 
 export function TenantDocument({
@@ -384,30 +409,6 @@ export function TenantDocument({
   );
 }
 
-function neverFixedScope(): boolean {
-  return !isDocumentScopeFixed();
-}
-
-function isAtLoadedAddress(addressPrefix: string | null): boolean {
-  if (typeof window === "undefined") {
-    return true;
-  }
-
-  const loaded = loadedSegment();
-
-  return loaded !== undefined && loaded === addressPrefix;
-}
-
-function loadedElsewhere(prefix: string): boolean {
-  if (typeof window === "undefined") {
-    return false;
-  }
-
-  const loaded = loadedSegment();
-
-  return loaded !== undefined && loaded !== prefix;
-}
-
 export function useTenantHref(): (href: string) => string {
   const scope = useDocumentScope();
 
@@ -425,7 +426,7 @@ function withEntryQuery(
   query: Exclude<LinkHref, string>["query"],
   entry: Record<string, string>,
 ): Exclude<LinkHref, string>["query"] {
-  if (typeof query === "string") {
+  if (isText(query)) {
     const params = new URLSearchParams(query);
 
     for (const [name, value] of Object.entries(entry)) {
@@ -449,7 +450,7 @@ function prefixLinkHref(
   toHref: (href: string) => string,
   scope: DocumentScope | null,
 ): LinkHref {
-  if (typeof href === "string") {
+  if (isText(href)) {
     return toHref(href);
   }
 
@@ -459,7 +460,7 @@ function prefixLinkHref(
     );
   }
 
-  if (typeof href.pathname !== "string") {
+  if (!isText(href.pathname)) {
     return href;
   }
 
@@ -480,7 +481,7 @@ function prefixLinkHref(
     return { ...href, pathname };
   }
 
-  if (typeof href.search === "string") {
+  if (isText(href.search)) {
     const search = new URLSearchParams(href.search);
 
     for (const [name, value] of Object.entries(entry)) {
@@ -494,11 +495,11 @@ function prefixLinkHref(
 }
 
 function linkPathname(href: LinkHref): string | null {
-  if (typeof href === "string") {
+  if (isText(href)) {
     return href;
   }
 
-  return typeof href.pathname === "string" ? href.pathname : null;
+  return isText(href.pathname) ? href.pathname : null;
 }
 
 function anchorAddress(anchor: HTMLAnchorElement): string | null {

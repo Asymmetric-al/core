@@ -1,4 +1,5 @@
 import { sql } from "@payloadcms/db-postgres";
+import { z } from "zod";
 
 import type { MigrateDownArgs, MigrateUpArgs } from "@payloadcms/db-postgres";
 
@@ -196,10 +197,21 @@ export const BOOKKEEPING_TABLES: readonly string[] = [
 
 type Db = MigrateUpArgs["db"];
 
+const nameRowsResultSchema = z.object({
+  rows: z.array(z.object({ name: z.string() })),
+});
+
+const countRowsResultSchema = z.object({
+  rows: z.array(
+    z.object({
+      name: z.string(),
+      rows: z.union([z.string(), z.number()]),
+    }),
+  ),
+});
+
 async function names(db: Db, query: ReturnType<typeof sql>): Promise<string[]> {
-  const result = (await db.execute(query)) as unknown as {
-    rows: { name: string }[];
-  };
+  const result = nameRowsResultSchema.parse(await db.execute(query));
 
   return result.rows.map((row) => row.name);
 }
@@ -213,12 +225,12 @@ function difference(
   const present = new Set(found);
 
   return [
-    ...found
-      .filter((name) => !wanted.has(name))
-      .map((name) => `extra ${kind} cms.${name}`),
-    ...expected
-      .filter((name) => !present.has(name))
-      .map((name) => `missing ${kind} cms.${name}`),
+    ...found.flatMap((name) =>
+      wanted.has(name) ? [] : [`extra ${kind} cms.${name}`],
+    ),
+    ...expected.flatMap((name) =>
+      present.has(name) ? [] : [`missing ${kind} cms.${name}`],
+    ),
   ];
 }
 
@@ -259,20 +271,23 @@ export async function guardPrototypeCatalog(db: Db): Promise<void> {
     (table) => !BOOKKEEPING_TABLES.includes(table),
   );
 
-  const counts = (await db.execute(
-    sql.raw(
-      counted
-        .map(
-          (table) =>
-            `SELECT '${table}'::text AS name, count(*)::bigint AS rows FROM "cms"."${table}"`,
-        )
-        .join(" UNION ALL "),
+  const counts = countRowsResultSchema.parse(
+    await db.execute(
+      sql.raw(
+        counted
+          .map(
+            (table) =>
+              `SELECT '${table}'::text AS name, count(*)::bigint AS rows FROM "cms"."${table}"`,
+          )
+          .join(" UNION ALL "),
+      ),
     ),
-  )) as unknown as { rows: { name: string; rows: string | number }[] };
+  );
 
   const occupied = counts.rows
-    .filter((row) => Number(row.rows) > 0)
-    .map((row) => `cms.${row.name}: ${row.rows}`)
+    .flatMap((row) =>
+      Number(row.rows) > 0 ? [`cms.${row.name}: ${row.rows}`] : [],
+    )
     .sort();
 
   if (occupied.length > 0) {

@@ -396,7 +396,8 @@ describe.skipIf(!ADMIN_URL)(
                 pending_reason = NULL,
                 sha256 = $2,
                 byte_size = 64,
-                rendered_at = clock_timestamp()
+                rendered_at = clock_timestamp(),
+                prior_delivery_checked_at = coalesce(prior_delivery_checked_at, clock_timestamp())
           WHERE facts_id = $1`,
         [factsId, HASH_A],
       );

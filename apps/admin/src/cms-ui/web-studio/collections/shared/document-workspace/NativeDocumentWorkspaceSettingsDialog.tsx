@@ -14,6 +14,9 @@ import { usePreferences } from "@payloadcms/ui";
 import { useId, useEffect, useState } from "react";
 import { z } from "zod";
 
+import { runDetached } from "../../../../../../lib/detached";
+import { isBoolean } from "../../../../../../lib/value-guards";
+
 type WorkspaceValues = {
   inspectorOpen: boolean;
   showSlugChip: boolean;
@@ -35,99 +38,6 @@ type NativeDocumentWorkspaceSettingsDialogProps = {
   sectionLabel: string;
   onOpenChange: (open: boolean) => void;
 };
-
-export function NativeDocumentWorkspaceSettingsDialog({
-  open,
-  preferenceKey,
-  sectionLabel,
-  onOpenChange,
-}: NativeDocumentWorkspaceSettingsDialogProps) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{sectionLabel} workspace</DialogTitle>
-          <DialogDescription>
-            Choose what the document workspace shows. Saved to your account.
-          </DialogDescription>
-        </DialogHeader>
-
-        {open ? (
-          <WorkspaceSettingsInner
-            preferenceKey={preferenceKey}
-            onDismiss={() => onOpenChange(false)}
-          />
-        ) : null}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function WorkspaceSettingsInner({
-  preferenceKey,
-  onDismiss,
-}: {
-  preferenceKey: string;
-  onDismiss: () => void;
-}) {
-  const { getPreference } = usePreferences();
-
-  const [initialValues, setInitialValues] = useState<WorkspaceValues | null>(
-    null,
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-
-    void (async () => {
-      try {
-        const pref =
-          await getPreference<Partial<WorkspaceValues>>(preferenceKey);
-
-        if (cancelled) {
-          return;
-        }
-
-        setInitialValues({
-          inspectorOpen:
-            typeof pref?.inspectorOpen === "boolean"
-              ? pref.inspectorOpen
-              : defaultWorkspace.inspectorOpen,
-          showSlugChip:
-            typeof pref?.showSlugChip === "boolean"
-              ? pref.showSlugChip
-              : defaultWorkspace.showSlugChip,
-        });
-      } catch {
-        if (!cancelled) {
-          setInitialValues(defaultWorkspace);
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [getPreference, preferenceKey]);
-
-  if (!initialValues) {
-    return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Loading preferences…
-      </p>
-    );
-  }
-
-  return (
-    <WorkspaceSettingsForm
-      key={`${initialValues.inspectorOpen}-${initialValues.showSlugChip}`}
-      initialValues={initialValues}
-      preferenceKey={preferenceKey}
-      onSaved={onDismiss}
-      onCancel={onDismiss}
-    />
-  );
-}
 
 function WorkspaceSettingsForm({
   initialValues,
@@ -163,7 +73,7 @@ function WorkspaceSettingsForm({
       onSubmit={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        void form.handleSubmit();
+        runDetached(form.handleSubmit());
       }}
     >
       <form.AppField name="inspectorOpen">
@@ -209,5 +119,98 @@ function WorkspaceSettingsForm({
         </form.Subscribe>
       </DialogFooter>
     </form>
+  );
+}
+
+function WorkspaceSettingsInner({
+  preferenceKey,
+  onDismiss,
+}: {
+  preferenceKey: string;
+  onDismiss: () => void;
+}) {
+  const { getPreference } = usePreferences();
+
+  const [initialValues, setInitialValues] = useState<WorkspaceValues | null>(
+    null,
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    runDetached(
+      (async () => {
+        try {
+          const pref =
+            await getPreference<Partial<WorkspaceValues>>(preferenceKey);
+
+          if (cancelled) {
+            return;
+          }
+
+          setInitialValues({
+            inspectorOpen: isBoolean(pref?.inspectorOpen)
+              ? pref.inspectorOpen
+              : defaultWorkspace.inspectorOpen,
+            showSlugChip: isBoolean(pref?.showSlugChip)
+              ? pref.showSlugChip
+              : defaultWorkspace.showSlugChip,
+          });
+        } catch {
+          if (!cancelled) {
+            setInitialValues(defaultWorkspace);
+          }
+        }
+      })(),
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [getPreference, preferenceKey]);
+
+  if (!initialValues) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        Loading preferences…
+      </p>
+    );
+  }
+
+  return (
+    <WorkspaceSettingsForm
+      key={`${initialValues.inspectorOpen}-${initialValues.showSlugChip}`}
+      initialValues={initialValues}
+      preferenceKey={preferenceKey}
+      onSaved={onDismiss}
+      onCancel={onDismiss}
+    />
+  );
+}
+
+export function NativeDocumentWorkspaceSettingsDialog({
+  open,
+  preferenceKey,
+  sectionLabel,
+  onOpenChange,
+}: NativeDocumentWorkspaceSettingsDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{sectionLabel} workspace</DialogTitle>
+          <DialogDescription>
+            Choose what the document workspace shows. Saved to your account.
+          </DialogDescription>
+        </DialogHeader>
+
+        {open ? (
+          <WorkspaceSettingsInner
+            preferenceKey={preferenceKey}
+            onDismiss={() => onOpenChange(false)}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 }

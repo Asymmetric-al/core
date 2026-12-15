@@ -1,5 +1,8 @@
 import config from "@payload-config";
-import { RootPage, generatePageMetadata } from "@payloadcms/next/views";
+import {
+  RootPage as renderRootPage,
+  generatePageMetadata,
+} from "@payloadcms/next/views";
 import { connection } from "next/server";
 
 import { importMap } from "../importMap";
@@ -45,7 +48,7 @@ const Page = async ({ params, searchParams }: Args) => {
 
   return (
     <WebStudioPageScope scope={access.scope}>
-      {await RootPage({ config, importMap, params, searchParams })}
+      {await renderRootPage({ config, importMap, params, searchParams })}
     </WebStudioPageScope>
   );
 };

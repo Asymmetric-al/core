@@ -1,0 +1,158 @@
+import { NextResponse } from "next/server";
+
+import type { ContributionDetailAnswer } from "./answers";
+import {
+  currentLegacyReceiptEligible,
+  loadCorrectionApprovalPolicy,
+  loadReceiptDeliveryContext,
+} from "./operations";
+import { resolveContributionCapabilities } from "./permissions";
+import { holdsReceiptSnapshotPdfCapability } from "./receipt-delivery";
+import { loadContributionDetailFromSupabase } from "./store";
+import { projectContributionDetailForViewer } from "./viewer-projection";
+import { readStaffGiftReceiptAttempt } from "../../giving/receipt-attempt";
+import { receiptWithheld } from "../../giving/receipt-withheld";
+import { needsCorrectedReceiptFile } from "../../receipt-files/mail-attachment";
+import { ApiHttpError, toErrorResponse } from "../../shared/http-errors";
+import { withOperation } from "../../shared/with-operation";
+import type { OperationRouteContext } from "../../shared/with-operation";
+
+async function contributionIdOf(
+  routeContext: OperationRouteContext | undefined,
+): Promise<string> {
+  const params = await routeContext?.params;
+  const value = params?.contributionId;
+  const resolved = Array.isArray(value) ? value[0] : value;
+
+  if (!resolved) {
+    throw new ApiHttpError(400, "Missing contribution id.");
+  }
+
+  return resolved;
+}
+
+export const GET = withOperation(
+  async ({ sessionClient, auth, requestId, routeContext }) => {
+    try {
+      const contributionId = await contributionIdOf(routeContext);
+
+      const [detail, approvalPolicy] = await Promise.all([
+        loadContributionDetailFromSupabase({
+          sessionClient,
+          tenantId: auth.tenantId,
+          contributionId,
+        }),
+        loadCorrectionApprovalPolicy(sessionClient, auth.tenantId, "crm"),
+      ]);
+
+      const viewerCapabilities = resolveContributionCapabilities(auth);
+
+      const projected = projectContributionDetailForViewer(
+        detail,
+        viewerCapabilities,
+        { approvalPolicy },
+      );
+
+      const receiptContext = await loadReceiptDeliveryContext({
+        sessionClient,
+        tenantId: auth.tenantId,
+        donorId: null,
+      });
+
+      const attempt =
+        detail.stagedGift &&
+        viewerCapabilities.includes("contributions.manage_receipts")
+          ? await readStaffGiftReceiptAttempt(
+              sessionClient,
+              auth.tenantId,
+              detail.stagedGift.id,
+            )
+          : null;
+
+      const refusal =
+        attempt?.status === "not_sent" &&
+        attempt.recipient_id === detail.donor?.id &&
+        (attempt.error_code === "corrected_receipt_file_unavailable" ||
+          attempt.error_code === "receipt_delivery_requires_review")
+          ? attempt.error_code
+          : undefined;
+
+      const pdfVisible = holdsReceiptSnapshotPdfCapability({
+        policy: receiptContext.policy,
+        viewerCapabilities,
+      });
+
+      const manages = viewerCapabilities.includes(
+        "contributions.manage_receipts",
+      );
+
+      const eligible = currentLegacyReceiptEligible(detail);
+
+      const mayReview =
+        attempt?.status === "unknown" &&
+        !!detail.donor &&
+        attempt.recipient_id === detail.donor.id &&
+        manages &&
+        eligible;
+
+      const needsCorrectedFile = needsCorrectedReceiptFile(detail.adjustments);
+
+      const postedFileUnlinked =
+        mayReview &&
+        detail.isLineBasedGift &&
+        (attempt.purpose === "updated_receipt" || needsCorrectedFile);
+
+      const reconciliation =
+        !mayReview || postedFileUnlinked
+          ? undefined
+          : attempt.purpose === "receipt" &&
+              !needsCorrectedFile &&
+              detail.stagedGift &&
+              receiptWithheld({
+                intakeFormat: detail.isLineBasedGift ? "line_based" : null,
+                status: detail.stagedGift.status ?? "received",
+                correctedPaymentStatus: detail.effective.paymentStatus,
+              }) === null
+            ? { kind: "ordinary" as const }
+            : undefined;
+
+      const contribution = {
+        ...projected,
+        canReviewPostedChanges:
+          detail.isPostedLineBasedGift &&
+          viewerCapabilities.some(
+            (cap) =>
+              cap === "contributions.request_corrections" ||
+              cap === "contributions.approve_corrections",
+          ),
+        canResolveHolds:
+          Boolean(detail.stagedGift) &&
+          viewerCapabilities.includes("contributions.apply_corrections"),
+        receiptDelivery: null,
+        correctedReceiptPending: detail.isLineBasedGift && needsCorrectedFile,
+        receiptAttempt: attempt
+          ? {
+              id: attempt.id,
+              status: attempt.status,
+              refusal,
+              reconciliation,
+              ...(postedFileUnlinked ? { postedFileUnlinked: true } : {}),
+            }
+          : null,
+        receiptFileVisible: pdfVisible,
+      };
+
+      return NextResponse.json({
+        contribution,
+        requestId,
+      } satisfies ContributionDetailAnswer);
+    } catch (error) {
+      return toErrorResponse(
+        error,
+        "Failed to load contribution operation detail.",
+        requestId,
+      );
+    }
+  },
+  { capability: "admin.gifts.manage" },
+);

@@ -1,9 +1,11 @@
+import { isObjectValue, isText, isTruthValue } from "../guards";
 import { STAFF_SUBROLES } from "../staff-subroles";
 
 import type {
   ActiveAssignment,
   AssignmentDenyReason,
   AssignmentReader,
+  AssignmentRow,
   HumanPrincipal,
   ResolveAssignmentInput,
   ResolveAssignmentResult,
@@ -21,26 +23,27 @@ const STAFF_ROLE_REQUIRED: Readonly<Record<MembershipRole, boolean>> = {
   staff: true,
 };
 
-function isCanonicalUuid(value: unknown): value is string {
-  return typeof value === "string" && CANONICAL_UUID.test(value);
+function isCanonicalUuid<T>(value: T): value is T & string {
+  return isText(value) && CANONICAL_UUID.test(value);
 }
 
-function isMembershipRole(value: unknown): value is MembershipRole {
-  return typeof value === "string" && Object.hasOwn(STAFF_ROLE_REQUIRED, value);
+function isMembershipRole<T>(value: T): value is T & MembershipRole {
+  return isText(value) && Object.hasOwn(STAFF_ROLE_REQUIRED, value);
 }
 
-function isStaffSubrole(value: unknown): value is StaffSubrole {
-  return (
-    typeof value === "string" &&
-    (STAFF_SUBROLES as readonly string[]).includes(value)
-  );
+function isStaffSubrole<T>(value: T): value is T & StaffSubrole {
+  return isText(value) && STAFF_SUBROLES.some((listed) => listed === value);
+}
+
+function isRowList(rows: readonly AssignmentRow[]): boolean {
+  return Array.isArray(rows);
 }
 
 function toActiveAssignment(
-  raw: unknown,
+  raw: AssignmentRow,
   userId: string,
 ): ActiveAssignment | null {
-  if (raw === null || typeof raw !== "object") {
+  if (!isObjectValue(raw)) {
     return null;
   }
 
@@ -52,7 +55,7 @@ function toActiveAssignment(
     staff_role: staffValue,
     is_tenant_admin: isTenantAdmin,
     updated_at: revision,
-  } = raw as Record<string, unknown>;
+  } = raw;
 
   if (!isCanonicalUuid(id) || !isCanonicalUuid(tenantId)) {
     return null;
@@ -66,22 +69,17 @@ function toActiveAssignment(
     return null;
   }
 
-  const staffRole =
-    staffValue === null
-      ? null
-      : isStaffSubrole(staffValue)
-        ? staffValue
-        : undefined;
-
-  if (staffRole === undefined) {
+  if (staffValue !== null && !isStaffSubrole(staffValue)) {
     return null;
   }
+
+  const staffRole = staffValue;
 
   if (STAFF_ROLE_REQUIRED[membershipRole] !== (staffRole !== null)) {
     return null;
   }
 
-  if (typeof isTenantAdmin !== "boolean") {
+  if (!isTruthValue(isTenantAdmin)) {
     return null;
   }
 
@@ -89,7 +87,7 @@ function toActiveAssignment(
     return null;
   }
 
-  if (typeof revision !== "string" || revision.length === 0) {
+  if (!isText(revision) || revision.length === 0) {
     return null;
   }
 
@@ -105,10 +103,10 @@ function toActiveAssignment(
 }
 
 function toActiveAssignments(
-  rows: unknown,
+  rows: readonly AssignmentRow[],
   userId: string,
 ): ActiveAssignment[] | null {
-  if (!Array.isArray(rows)) {
+  if (!isRowList(rows)) {
     return null;
   }
 
@@ -147,7 +145,7 @@ export async function readActiveAssignments(
     return { ok: false, reason: "reader_error" };
   }
 
-  let rows: unknown;
+  let rows: readonly AssignmentRow[];
 
   try {
     rows = await reader.listActiveAssignments();
@@ -230,15 +228,17 @@ export function selectAssignment(
       (expectedTenantId === undefined || a.tenantId === expectedTenantId),
   );
 
-  if (candidates.length === 0) {
+  const [sole, ...others] = candidates;
+
+  if (sole === undefined) {
     return deny("no_assignment");
   }
 
-  if (candidates.length > 1) {
+  if (others.length > 0) {
     return deny("ambiguous");
   }
 
-  return { ok: true, assignment: candidates[0]!, selection: "sole" };
+  return { ok: true, assignment: sole, selection: "sole" };
 }
 
 export async function resolveActiveAssignment(

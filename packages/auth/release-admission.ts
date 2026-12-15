@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { hasValidStampKey } from "./front-stamp";
+import { isNumeric, isObjectValue, isText, isTruthValue } from "./guards";
 import { VERIFIED_NAME_TIMEOUT_MS } from "./verified-name";
 
 import { rpcArgs } from "@asym/database/types";
@@ -38,10 +39,22 @@ export type PublicAdmission =
 type Answer = { data: unknown; error: unknown };
 
 export interface PublicAdmissionClient {
-  rpc(
+  rpc: (
     fn: "admit_public_request_v2",
     args: AdmissionFunction["Args"],
-  ): { abortSignal(signal: AbortSignal): PromiseLike<Answer> };
+  ) => { abortSignal: (signal: AbortSignal) => PromiseLike<Answer> };
+}
+
+type AdmissionRow = {
+  readonly tenant_id?: unknown;
+  readonly release_id?: unknown;
+  readonly listed?: unknown;
+  readonly site_id?: unknown;
+  readonly generation?: unknown;
+};
+
+function isAdmissionRow(value: unknown): value is AdmissionRow {
+  return isObjectValue(value);
 }
 
 const UNAVAILABLE = { kind: "unavailable" } as const;
@@ -57,13 +70,13 @@ function toBase64Url(bytes: ArrayBuffer): string {
   let binary = "";
 
   for (const byte of new Uint8Array(bytes)) {
-    binary += String.fromCharCode(byte);
+    binary += String.fromCodePoint(byte);
   }
 
   return btoa(binary)
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replace(/=+$/, "");
+    .replace(/[=]+$/, "");
 }
 
 function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
@@ -75,7 +88,11 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
   const bytes = new Uint8Array(new ArrayBuffer(binary.length));
 
   for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
+    const code = binary.codePointAt(index);
+
+    if (code !== undefined) {
+      bytes[index] = code;
+    }
   }
 
   return bytes;
@@ -246,26 +263,20 @@ export async function withinPublicReadDeadline<T>(
   }
 }
 
-function admittedRow(raw: unknown, path: string | null): PublicAdmission {
-  if (raw === null || typeof raw !== "object") {
-    return UNAVAILABLE;
-  }
-
+function admittedRow(row: AdmissionRow, path: string | null): PublicAdmission {
   const {
     tenant_id: tenantId,
     release_id: releaseId,
     listed,
     site_id: siteId,
     generation,
-  } = raw as Record<string, unknown>;
+  } = row;
 
   const validSiteId =
-    typeof siteId === "string" && CANONICAL_ID.test(siteId) ? siteId : null;
+    isText(siteId) && CANONICAL_ID.test(siteId) ? siteId : null;
 
   const validGeneration =
-    typeof generation === "number" &&
-    Number.isSafeInteger(generation) &&
-    generation > 0
+    isNumeric(generation) && Number.isSafeInteger(generation) && generation > 0
       ? generation
       : null;
 
@@ -283,7 +294,7 @@ function admittedRow(raw: unknown, path: string | null): PublicAdmission {
       : UNAVAILABLE;
   }
 
-  if (typeof tenantId !== "string" || !CANONICAL_ID.test(tenantId)) {
+  if (!isText(tenantId) || !CANONICAL_ID.test(tenantId)) {
     return UNAVAILABLE;
   }
 
@@ -301,9 +312,9 @@ function admittedRow(raw: unknown, path: string | null): PublicAdmission {
   }
 
   if (
-    typeof releaseId !== "string" ||
+    !isText(releaseId) ||
     !CANONICAL_ID.test(releaseId) ||
-    typeof listed !== "boolean"
+    !isTruthValue(listed)
   ) {
     return UNAVAILABLE;
   }
@@ -352,7 +363,7 @@ export async function admitPublicRequest(
     return UNAVAILABLE;
   }
 
-  if (!answer || answer.error || !Array.isArray(answer.data)) {
+  if (!answer || Boolean(answer.error) || !Array.isArray(answer.data)) {
     return UNAVAILABLE;
   }
 
@@ -364,5 +375,7 @@ export async function admitPublicRequest(
     return UNAVAILABLE;
   }
 
-  return admittedRow(answer.data[0], path);
+  const row: unknown = answer.data[0];
+
+  return isAdmissionRow(row) ? admittedRow(row, path) : UNAVAILABLE;
 }

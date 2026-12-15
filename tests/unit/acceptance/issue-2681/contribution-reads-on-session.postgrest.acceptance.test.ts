@@ -17,6 +17,7 @@ import {
   uniqueEmail,
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side } from "./wp8a-rest1-harness";
+import { GET as detailGET } from "../../../../packages/api/src/admin/contribution-operations/route";
 import { loadSharedContributionRowInputs } from "../../../../packages/api/src/admin/contribution-shared/row-inputs";
 import { GET as listGET } from "../../../../packages/api/src/admin/contributions";
 import { parseAdminContributionsParams } from "../../../../packages/api/src/admin/contributions/query";
@@ -84,7 +85,7 @@ type Caller = {
 };
 
 describe.skipIf(!ready)(
-  "AL-2681 P1-7: the staff contribution list and summary read through the caller's session under row security, two organizations, the real loaders and PostgREST (the fixture commits and is removed in afterAll); the gift detail stays on the service role (Q1, second ruling)",
+  "AL-2681: the staff contribution list, summary and gift detail read through the caller's session under row security, two organizations, the real loaders and PostgREST (the fixture commits and is removed in afterAll)",
   () => {
     const db = new pg.Client({ connectionString: database });
 
@@ -336,7 +337,51 @@ describe.skipIf(!ready)(
 
         await pay(db, held);
         ids.heldGift = held.donationId;
+
+        await db.query(
+          "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
+          [fx.A.entity],
+        );
+
+        const toPost = await giftIntake(db, fx.A, {
+          lines: [
+            { fund: fx.A.fund, amount: 4000 },
+            { fund: ids.feeFund, amount: 120, fee: true },
+          ],
+        });
+
+        await pay(db, toPost);
+        ids.postedGift = toPost.donationId;
       });
+
+      const stagedOf = async (donationId: string) =>
+        (
+          await db.query(
+            "SELECT id, updated_at::text AS updated_at FROM public.staged_gifts WHERE donation_id = $1",
+            [donationId],
+          )
+        ).rows[0] as { id: string; updated_at: string };
+
+      ids.heldStaged = (await stagedOf(ids.heldGift!)).id;
+
+      const unposted = await stagedOf(ids.postedGift!);
+
+      const approved = await sessionOf(callers.financeA!).rpc(
+        "approve_and_post_staged_gift",
+        {
+          p_tenant_id: fx.A.tenant,
+          p_staged_gift_id: unposted.id,
+          p_expected_updated_at: unposted.updated_at,
+          p_idempotency_key: randomUUID(),
+          p_reason: "Posted for the session detail read",
+        },
+      );
+
+      if (approved.error) {
+        throw new Error(
+          `approve_and_post_staged_gift: ${approved.error.code} ${approved.error.message}`,
+        );
+      }
     }, 300_000);
 
     afterAll(async () => {
@@ -346,9 +391,19 @@ describe.skipIf(!ready)(
         }
 
         if (createdUsers.length) {
-          await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
-            createdUsers,
-          ]);
+          await db.query(
+            `DELETE FROM auth.users AS created_login
+              WHERE created_login.id = ANY($1::uuid[])
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.account_links AS kept_link
+                   WHERE kept_link.user_id = created_login.id
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM authz.memberships AS kept_membership
+                   WHERE kept_membership.user_id = created_login.id
+                )`,
+            [createdUsers],
+          );
         }
       } finally {
         await db.end();
@@ -395,9 +450,13 @@ describe.skipIf(!ready)(
         },
       }) as AuthContext;
 
-    async function as<T>(caller: Caller, run: () => Promise<T>) {
+    async function as<T>(
+      caller: Caller,
+      run: () => Promise<T>,
+      sessionTenant = caller.tenant,
+    ) {
       s.auth = authOf(caller);
-      s.session = sessionOf(caller);
+      s.session = sessionOf(caller, sessionTenant);
       s.adminClients = 0;
       const value = await run();
       expect(s.adminClients).toBe(0);
@@ -475,6 +534,51 @@ describe.skipIf(!ready)(
         .map((row) => row.id as string)
         .toSorted();
     }
+
+    type DetailLine = { fundId: string | null; fundName: string };
+
+    type DetailBody = {
+      error?: string;
+      contribution?: {
+        isPostedLineBasedGift: boolean;
+        stagedGift: { holds?: { id: string; reason: string }[] } | null;
+        designations: {
+          lines: DetailLine[];
+          issues: string[];
+          reconcilesToGiftAmount: boolean;
+        };
+      };
+    };
+
+    async function detail(
+      caller: Caller,
+      id: string,
+      sessionTenant = caller.tenant,
+    ) {
+      return await as(
+        caller,
+        async () => {
+          const response = await detailGET(
+            new NextRequest(
+              `http://localhost/api/admin/contribution-operations/${id}`,
+              { headers: bearer(caller) },
+            ),
+            { params: Promise.resolve({ contributionId: id }) },
+          );
+
+          return {
+            status: response.status,
+            body: (await response.json()) as DetailBody,
+          };
+        },
+        sessionTenant,
+      );
+    }
+
+    const feeLineOf = (body: DetailBody) =>
+      body.contribution?.designations.lines.find(
+        (line) => line.fundId === ids.feeFund,
+      );
 
     const donorIdsOf = (rows: { donorId: string | null }[]) =>
       [...new Set(rows.map((row) => row.donorId).filter(Boolean))].toSorted();
@@ -655,26 +759,26 @@ describe.skipIf(!ready)(
 
       const byEmail = ids.shownEmail!.slice(0, 12);
 
-      await expect(search(byEmail)).resolves.toEqual(
+      expect(await search(byEmail)).toEqual(
         await todaySearch(fx.A.tenant, byEmail),
       );
-      await expect(search(byEmail)).resolves.toEqual([ids.shownDonor]);
+      expect(await search(byEmail)).toEqual([ids.shownDonor]);
 
       const today = await todaySearch(fx.A.tenant, "zephyrine");
       expect(today).toEqual(
         [ids.shownDonor!, ids.leftDonor!, ids.recordDonor!].toSorted(),
       );
-      await expect(search("zephyrine")).resolves.toEqual(
+      expect(await search("zephyrine")).toEqual(
         today.filter((id) => id !== ids.leftDonor),
       );
-      await expect(search("Record Left")).resolves.toEqual([ids.leftDonor]);
+      expect(await search("Record Left")).toEqual([ids.leftDonor]);
 
-      await expect(todaySearch(fx.A.tenant, "quillon")).resolves.toEqual([
+      expect(await todaySearch(fx.A.tenant, "quillon")).toEqual([
         ids.hiddenDonor,
       ]);
-      await expect(search("quillon")).resolves.toEqual([]);
-      await expect(search("bobby")).resolves.toEqual([ids.hiddenDonor]);
-      await expect(search("Record Hidden")).resolves.toEqual([ids.hiddenDonor]);
+      expect(await search("quillon")).toEqual([]);
+      expect(await search("bobby")).toEqual([ids.hiddenDonor]);
+      expect(await search("Record Hidden")).toEqual([ids.hiddenDonor]);
     });
 
     it("donor login labels come from the member directory and every avatar is null", async () => {
@@ -690,6 +794,409 @@ describe.skipIf(!ready)(
           (row) => (row as { donorAvatar?: unknown }).donorAvatar === null,
         ),
       ).toBe(true);
+    });
+
+    it("staff of A load a held gift's detail on their session with no service-role client: its holds come from the caller-checked reader, its fee-cover line reads Fee cover with zero designation issues, and the session reads the fee-cover flag", async () => {
+      const held = await detail(callers.financeA!, ids.heldGift!);
+
+      expect(held.status).toBe(200);
+      expect(held.body.contribution?.stagedGift?.holds?.length).toBeGreaterThan(
+        0,
+      );
+      expect(feeLineOf(held.body)).toMatchObject({ fundName: "Fee cover" });
+      expect(held.body.contribution?.designations.issues).toEqual([]);
+      expect(held.body.contribution?.designations.reconcilesToGiftAmount).toBe(
+        true,
+      );
+
+      const flag = await db.query(
+        `SELECT privilege_type FROM information_schema.column_privileges
+          WHERE table_schema = 'public' AND table_name = 'staged_gift_allocations'
+            AND column_name = 'is_fee_cover' AND grantee = 'authenticated'`,
+      );
+
+      expect(flag.rows).toEqual([{ privilege_type: "SELECT" }]);
+    });
+
+    it("staff of A load a posted gift's detail on their session: its posted lines, the fee-cover line Fee cover with zero designation issues", async () => {
+      const posted = await detail(callers.financeA!, ids.postedGift!);
+
+      expect(posted.status).toBe(200);
+      expect(posted.body.contribution?.isPostedLineBasedGift).toBe(true);
+      expect(feeLineOf(posted.body)).toMatchObject({ fundName: "Fee cover" });
+      expect(posted.body.contribution?.designations.issues).toEqual([]);
+    });
+
+    it("staff of B get for A's held and posted gifts the exact 404 a random id gets, 404 Contribution not found. with only error and requestId in the body, and read no rows of A's holds", async () => {
+      const random = await detail(callers.financeB!, randomUUID());
+
+      expect(random.status).toBe(404);
+      expect(random.body.error).toBe("Contribution not found.");
+      expect(Object.keys(random.body).sort()).toEqual(["error", "requestId"]);
+
+      for (const id of [ids.heldGift!, ids.postedGift!]) {
+        const foreign = await detail(callers.financeB!, id);
+
+        expect(foreign.status).toBe(404);
+        expect(foreign.body.error).toBe("Contribution not found.");
+        expect(Object.keys(foreign.body).sort()).toEqual(
+          Object.keys(random.body).sort(),
+        );
+      }
+
+      const holds = await sessionOf(callers.financeB!).rpc(
+        "staff_staged_gift_holds",
+        { p_staged_gift_id: ids.heldStaged! },
+      );
+
+      expect(holds.error).toBeNull();
+      expect(holds.data).toEqual([]);
+    });
+
+    it("a donor or worker membership of A is refused A's gift detail 403 and the holds reader 42501, and A's staff assignment under a header naming B is refused the holds reader 42501", async () => {
+      for (const caller of [callers.donorA!, callers.workerA!]) {
+        const refused = await detail(caller, ids.heldGift!);
+
+        expect(refused.status).toBe(403);
+
+        const holds = await sessionOf(caller).rpc("staff_staged_gift_holds", {
+          p_staged_gift_id: ids.heldStaged!,
+        });
+
+        expect(holds.error?.code).toBe("42501");
+      }
+
+      const forged = await sessionOf(callers.financeA!, fx.B.tenant).rpc(
+        "staff_staged_gift_holds",
+        { p_staged_gift_id: ids.heldStaged! },
+      );
+
+      expect(forged.error?.code).toBe("42501");
+    });
+
+    it("A's staff whose session names organization B get A's gift detail as 404 Contribution not found. with only error and requestId, because row security resolves no organization for the mismatched header", async () => {
+      const forged = await detail(
+        callers.financeA!,
+        ids.heldGift!,
+        fx.B.tenant,
+      );
+
+      expect(forged.status).toBe(404);
+      expect(forged.body.error).toBe("Contribution not found.");
+      expect(Object.keys(forged.body).sort()).toEqual(["error", "requestId"]);
+    });
+
+    describe("AL-2681: the list takes a search term and a cursor as data, never as filter text", () => {
+      const tag = `p17c-${randomUUID().slice(0, 8)}`;
+
+      const PAGING_ROWS: [
+        number,
+        string | null,
+        string | null,
+        string | null,
+        string | null,
+        string | null,
+      ][] = [
+        [1000, "card", "completed", "direct", "1 day", "Xlit"],
+        [2500, "ach", "completed", "campaign", "2 days", "_lit"],
+        [2500, null, null, null, null, null],
+        [50, "card", "failed", "api", "2 days", "%pct"],
+        [75, "Credit Card", null, "campaign", null, null],
+        [75, "Credit Card", "refunded", null, "1 day", "Xpct"],
+      ];
+
+      const named: Record<string, string> = {
+        underscore: `${tag} a_b`,
+        percent: `${tag} a%b`,
+        backslash: `${tag} a\\b`,
+        quote: `${tag} a"b`,
+        comma: `${tag} a,b`,
+        parenthesis: `${tag} a(b`,
+        closing: `${tag} a)b`,
+      };
+
+      const wildcardOnly = `${tag} aXb`;
+      const donorByName: Record<string, string> = {};
+      const intent = tag.replaceAll("-", "");
+      const giftByIntent: Record<string, string> = {};
+      const spacedMethodGifts: string[] = [];
+
+      type Page = {
+        rows: { id: string }[];
+        nextCursor: string | null;
+        hasMore: boolean;
+      };
+
+      async function listBody(caller: Caller, query: string) {
+        const listed = await list(caller, query);
+
+        return { status: listed.status, body: listed.body as unknown as Page };
+      }
+
+      const listOfB = async () =>
+        (await listBody(callers.financeB!, "limit=100")).body.rows.map(
+          (row) => row.id,
+        );
+
+      beforeAll(async () => {
+        await commit(async () => {
+          for (const name of [...Object.values(named), wildcardOnly]) {
+            donorByName[name] = await linkedDonor(
+              fx.A,
+              { name, email: "" },
+              null,
+            );
+          }
+
+          for (const [amount, method, status, source, age, pi] of PAGING_ROWS) {
+            const gift = (
+              await db.query(
+                `INSERT INTO public.donations (tenant_id, fund_id, amount, currency, status, payment_method, source, created_at, stripe_payment_intent_id, gift_date)
+                 VALUES ($1, $2, $3, 'usd', $4, $5, $6, now() - $7::interval, $8, now() - interval '3 days')
+                 RETURNING id`,
+                [
+                  fx.A.tenant,
+                  fx.A.fund,
+                  amount,
+                  status,
+                  method,
+                  source,
+                  age,
+                  pi === null ? null : `pi_${intent}${pi}`,
+                ],
+              )
+            ).rows[0].id as string;
+
+            if (pi !== null) {
+              giftByIntent[pi] = gift;
+            }
+
+            if (method === "Credit Card") {
+              spacedMethodGifts.push(gift);
+            }
+          }
+        });
+      }, 120_000);
+
+      it.each([
+        ["_", "_lit", "Xlit"],
+        ["%", "%pct", "Xpct"],
+      ])(
+        "a search for a payment intent holding a literal %s returns exactly that gift, never the gift that matches only if it were a wildcard; B's list is unchanged",
+        async (_character, literal, wildcardOnlyIntent) => {
+          const before = await listOfB();
+
+          const found = await listBody(
+            callers.financeA!,
+            `limit=100&q=${encodeURIComponent(`pi_${intent}${literal}`)}`,
+          );
+
+          expect(found.status).toBe(200);
+          expect(found.body.rows.map((row) => row.id)).toEqual([
+            giftByIntent[literal],
+          ]);
+          expect(
+            found.body.rows.map((row) => row.id),
+            "the wildcard-only gift is not found",
+          ).not.toContain(giftByIntent[wildcardOnlyIntent]);
+          expect(await listOfB()).toEqual(before);
+        },
+      );
+
+      it.each(Object.keys(named))(
+        "a search for the donor whose name holds a literal %s returns exactly that donor's gift with 200, and never the donor that would match only if _ or % were a wildcard; B's list is unchanged",
+        async (key) => {
+          const before = await listOfB();
+          const name = named[key]!;
+
+          const found = await listBody(
+            callers.financeA!,
+            `limit=100&q=${encodeURIComponent(name)}`,
+          );
+
+          expect(found.status).toBe(200);
+          expect(
+            donorIdsOf(found.body.rows as { donorId: string | null }[]),
+          ).toEqual([donorByName[name]]);
+          expect(await listOfB()).toEqual(before);
+        },
+      );
+
+      it("PostgREST reads * in a search as %: the running version gives no escape for a literal *, so a term with * also finds the names it stands in for; B's list is unchanged", async () => {
+        const before = await listOfB();
+
+        const found = await listBody(
+          callers.financeA!,
+          `limit=100&q=${encodeURIComponent(`${tag} a*b`)}`,
+        );
+
+        expect(found.status).toBe(200);
+        expect(
+          donorIdsOf(found.body.rows as { donorId: string | null }[]),
+        ).toEqual(
+          [...Object.values(named), wildcardOnly]
+            .map((name) => donorByName[name])
+            .toSorted(),
+        );
+        expect(await listOfB()).toEqual(before);
+      });
+
+      it("a search for a lone double quote answers 200 (it was a 5xx); B's list is unchanged", async () => {
+        const before = await listOfB();
+
+        const found = await listBody(
+          callers.financeA!,
+          `limit=100&q=${encodeURIComponent('"')}`,
+        );
+
+        expect(found.status).toBe(200);
+        expect(
+          donorIdsOf(found.body.rows as { donorId: string | null }[]),
+        ).toEqual([donorByName[named.quote!]]);
+        expect(await listOfB()).toEqual(before);
+      });
+
+      async function pageThrough(sort: string) {
+        const whole = await listBody(callers.financeA!, `limit=100&${sort}`);
+
+        expect(whole.status).toBe(200);
+        expect(whole.body.hasMore).toBe(false);
+
+        const visited: string[] = [];
+        let after: string | null = null;
+
+        for (let page = 0; page < 100; page += 1) {
+          const query: string = after
+            ? `limit=3&${sort}&after=${encodeURIComponent(after)}`
+            : `limit=3&${sort}`;
+
+          const next = await listBody(callers.financeA!, query);
+
+          expect(next.status, `page ${page} of ${sort}`).toBe(200);
+          visited.push(...next.body.rows.map((row) => row.id));
+
+          if (!next.body.hasMore) {
+            break;
+          }
+
+          after = next.body.nextCursor;
+        }
+
+        return { visited, whole: whole.body.rows.map((row) => row.id) };
+      }
+
+      it.each(
+        [
+          "giftDate",
+          "createdAt",
+          "amount",
+          "status",
+          "paymentMethod",
+          "source",
+        ].flatMap((field) => [
+          `sort=${field}&dir=asc`,
+          `sort=${field}&dir=desc`,
+        ]),
+      )(
+        "paging all of A's list with limit=3 in %s (rows with no value, distinct values and ties in created_at, status, payment_method and source) visits every row exactly once, in the order of one large page; B's list is unchanged",
+        async (sort) => {
+          const before = await listOfB();
+          const { visited, whole } = await pageThrough(sort);
+
+          expect(whole.length).toBeGreaterThan(6);
+          expect(visited).toEqual(whole);
+          expect(new Set(visited).size).toBe(visited.length);
+          expect(await listOfB()).toEqual(before);
+        },
+      );
+
+      it.each(["asc", "desc"])(
+        "paging by payment method %s passes the stored values that hold a space (Credit Card) exactly once each",
+        async (direction) => {
+          const { visited, whole } = await pageThrough(
+            `sort=paymentMethod&dir=${direction}`,
+          );
+
+          expect(visited).toEqual(whole);
+
+          for (const gift of spacedMethodGifts) {
+            expect(visited.filter((id) => id === gift)).toEqual([gift]);
+          }
+        },
+      );
+
+      it('a forged status cursor whose value is "),or(tenant_id.neq.… answers 200 as one quoted value, and returns only rows of A and none of B', async () => {
+        const rowsOfB = await listOfB();
+        const { whole } = await pageThrough("sort=status&dir=asc");
+
+        const after = Buffer.from(
+          JSON.stringify({
+            id: randomUUID(),
+            field: "status",
+            direction: "asc",
+            value: `"),or(tenant_id.neq.${randomUUID()}`,
+          }),
+        ).toString("base64url");
+
+        const forged = await listBody(
+          callers.financeA!,
+          `limit=100&sort=status&dir=asc&after=${after}`,
+        );
+
+        expect(forged.status).toBe(200);
+
+        const returned = forged.body.rows.map((row) => row.id);
+
+        expect(returned.length).toBeGreaterThan(0);
+        expect(
+          returned.filter((id) => rowsOfB.includes(id)),
+          "no row of organization B",
+        ).toEqual([]);
+        expect(
+          returned.filter((id) => !whole.includes(id)),
+          "every row is one of A's own",
+        ).toEqual([]);
+        expect(await listOfB()).toEqual(rowsOfB);
+      });
+
+      it.each([
+        [
+          "an id carrying ),or(tenant_id.neq.…)",
+          {
+            id: `${randomUUID()}),or(tenant_id.neq.${randomUUID()})`,
+            field: "giftDate",
+            direction: "desc",
+            value: "2026-10-02",
+          },
+        ],
+        [
+          "a value carrying a comma and a parenthesis",
+          {
+            id: randomUUID(),
+            field: "giftDate",
+            direction: "desc",
+            value: "2026-10-02),or(id.neq.x,",
+          },
+        ],
+      ])(
+        "a forged after with %s answers 400 INVALID_CURSOR; B's list is unchanged",
+        async (_title, cursor) => {
+          const before = await listOfB();
+
+          const after = Buffer.from(JSON.stringify(cursor)).toString(
+            "base64url",
+          );
+
+          const refused = await list(
+            callers.financeA!,
+            `limit=3&sort=giftDate&dir=desc&after=${after}`,
+          );
+
+          expect(refused.status).toBe(400);
+          expect(refused.body).toMatchObject({ code: "INVALID_CURSOR" });
+          expect(await listOfB()).toEqual(before);
+        },
+      );
     });
   },
 );

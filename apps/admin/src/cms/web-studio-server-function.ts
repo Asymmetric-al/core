@@ -9,6 +9,7 @@ import {
 } from "./auth/web-studio-refusal";
 import type { WebStudioRefusal } from "./auth/web-studio-refusal";
 import { readWebStudioSelection } from "./web-studio-access";
+import { WebStudioServerFunctionUnavailableError } from "./web-studio-server-function-unavailable-error";
 
 import type { WebStudioSelectionState } from "./web-studio-access";
 
@@ -32,29 +33,29 @@ import type { WebStudioSelectionState } from "./web-studio-access";
  */
 
 /** A refused server function: Next keeps the digest, which names the refusal. */
-export class WebStudioServerFunctionRefusal extends Error {
+export class WebStudioServerFunctionRefusalError extends Error {
   readonly digest: string;
+  readonly refusal: WebStudioRefusal;
 
-  constructor(readonly refusal: WebStudioRefusal) {
+  constructor(refusal: WebStudioRefusal) {
     super(WEB_STUDIO_REFUSAL_MESSAGES[refusal]);
-    this.name = "WebStudioServerFunctionRefusal";
+    this.name = "WebStudioServerFunctionRefusalError";
     this.digest = webStudioRefusalDigest(refusal);
+    this.refusal = refusal;
   }
 }
+
+export { WebStudioServerFunctionRefusalError as WebStudioServerFunctionRefusal };
 
 /**
  * The person's rows could not be read: an ordinary failure, with no refusal
  * in its digest, so the document asks nobody to choose again and the person
  * can retry (JR2's rule; last read of the first release, L3).
  */
-export class WebStudioServerFunctionUnavailable extends Error {
-  constructor() {
-    super(
-      "Web Studio could not check your organization just now. Please try again.",
-    );
-    this.name = "WebStudioServerFunctionUnavailable";
-  }
-}
+export {
+  WebStudioServerFunctionUnavailableError,
+  WebStudioServerFunctionUnavailableError as WebStudioServerFunctionUnavailable,
+} from "./web-studio-server-function-unavailable-error";
 
 /** Why a server function with these claims may not run, or `null` when it may. */
 export function webStudioServerFunctionRefusal(
@@ -94,13 +95,13 @@ export async function runForWebStudioDocument<T>(
   const selection = await readWebStudioSelection();
 
   if (selection.kind === "unavailable") {
-    throw new WebStudioServerFunctionUnavailable();
+    throw new WebStudioServerFunctionUnavailableError();
   }
 
   const refusal = webStudioServerFunctionRefusal(await headers(), selection);
 
   if (refusal) {
-    throw new WebStudioServerFunctionRefusal(refusal);
+    throw new WebStudioServerFunctionRefusalError(refusal);
   }
 
   return await run();

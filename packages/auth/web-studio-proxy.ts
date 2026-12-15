@@ -64,8 +64,8 @@ export async function refreshWebStudioApiSession(
       return request.cookies.getAll();
     },
     setAll(cookiesToSet, cacheHeaders) {
-      cookiesToSet.forEach(({ name, value }) => {
-        request.cookies.set(name, value);
+      cookiesToSet.forEach(({ name: cookieName, value }) => {
+        request.cookies.set(cookieName, value);
       });
       const cookieHeader = request.headers.get("cookie");
 
@@ -77,15 +77,17 @@ export async function refreshWebStudioApiSession(
 
       const previousCookies = response.cookies.getAll();
       response = NextResponse.next({ request: { headers: requestHeaders } });
-      previousCookies.forEach((cookie) => response.cookies.set(cookie));
-      cookiesToSet.forEach(({ name, value, options }) => {
-        response.cookies.set(name, value, options);
+      previousCookies.forEach((cookie) => {
+        response.cookies.set(cookie);
       });
-      Object.entries(cacheHeaders).forEach(([name, value]) => {
-        refreshHeaders.set(name, value);
+      cookiesToSet.forEach(({ name: cookieName, value, options }) => {
+        response.cookies.set(cookieName, value, options);
       });
-      refreshHeaders.forEach((value, name) => {
-        response.headers.set(name, value);
+      Object.entries(cacheHeaders).forEach(([headerName, value]) => {
+        refreshHeaders.set(headerName, value);
+      });
+      refreshHeaders.forEach((value, headerName) => {
+        response.headers.set(headerName, value);
       });
     },
   });
@@ -125,6 +127,43 @@ export function webStudioChooserUrl(
 
 const CANONICAL_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function nameEntryRedirect(
+  request: NextRequest,
+  pathname: string,
+  decision: WebStudioDecision,
+  search: URLSearchParams,
+): URL | null {
+  if (!search.has(WEB_STUDIO_ENTRY_ROLE_PARAM)) {
+    return null;
+  }
+
+  if (decision.kind === "refuse") {
+    return null;
+  }
+
+  const roles = search.getAll(WEB_STUDIO_ENTRY_ROLE_PARAM);
+  search.delete(WEB_STUDIO_ENTRY_ROLE_PARAM);
+  const query = search.toString();
+  const address = query ? `${pathname}?${query}` : pathname;
+
+  if (
+    roles.length === 1 &&
+    decision.kind === "allow" &&
+    decision.assignment.staffRole === roles[0]
+  ) {
+    const base = request.nextUrl.basePath || "";
+
+    return new URL(`${base}${address}`, request.nextUrl.origin);
+  }
+
+  return webStudioChooserUrl(
+    request,
+    address,
+    null,
+    decision.kind === "choose" && decision.refused === true,
+  );
+}
 
 export function webStudioEntryRedirect(
   request: NextRequest,
@@ -173,43 +212,6 @@ export function webStudioEntryRedirect(
       (nameTenantId === undefined || tenantId === nameTenantId)
       ? tenantId
       : null,
-    decision.kind === "choose" && decision.refused === true,
-  );
-}
-
-function nameEntryRedirect(
-  request: NextRequest,
-  pathname: string,
-  decision: WebStudioDecision,
-  search: URLSearchParams,
-): URL | null {
-  if (!search.has(WEB_STUDIO_ENTRY_ROLE_PARAM)) {
-    return null;
-  }
-
-  if (decision.kind === "refuse") {
-    return null;
-  }
-
-  const roles = search.getAll(WEB_STUDIO_ENTRY_ROLE_PARAM);
-  search.delete(WEB_STUDIO_ENTRY_ROLE_PARAM);
-  const query = search.toString();
-  const address = query ? `${pathname}?${query}` : pathname;
-
-  if (
-    roles.length === 1 &&
-    decision.kind === "allow" &&
-    decision.assignment.staffRole === roles[0]
-  ) {
-    const base = request.nextUrl.basePath || "";
-
-    return new URL(`${base}${address}`, request.nextUrl.origin);
-  }
-
-  return webStudioChooserUrl(
-    request,
-    address,
-    null,
     decision.kind === "choose" && decision.refused === true,
   );
 }

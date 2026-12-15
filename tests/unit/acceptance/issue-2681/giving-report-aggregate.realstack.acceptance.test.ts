@@ -1661,7 +1661,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await legacy(B, giverB, 7000);
 
-        await expect(report(financeA, "donors")).resolves.toEqual(before);
+        expect(await report(financeA, "donors")).toEqual(before);
 
         const pageB = await report(financeB, "donors", MARCH, {}, null, 1);
         expect(pageB.next_key).not.toBeNull();
@@ -2997,12 +2997,12 @@ describe.skipIf(!ADMIN_URL)(
           }
         }
 
-        await expect(
-          members(approver, "funds", project, "usd", period, filters),
-        ).resolves.toEqual([]);
-        await expect(
-          members(approver, "funds", first, null, period, filters),
-        ).resolves.toEqual([]);
+        expect(
+          await members(approver, "funds", project, "usd", period, filters),
+        ).toEqual([]);
+        expect(
+          await members(approver, "funds", first, null, period, filters),
+        ).toEqual([]);
       }));
 
     it("returns the gifts behind missionary and donor report rows, including donor-paid fees on donors and excluding them on missionaries", () =>
@@ -3143,26 +3143,18 @@ describe.skipIf(!ADMIN_URL)(
           }
         }
 
-        await expect(
-          members(financeB, "missionaries", workerA, "usd"),
-        ).resolves.toEqual([]);
-        await expect(
-          members(financeB, "donors", giverA, "usd"),
-        ).resolves.toEqual([]);
-        await expect(
-          members(finance, "missionaries", workerB, "usd"),
-        ).resolves.toEqual([]);
-        await expect(
-          members(finance, "donors", giverB, "usd"),
-        ).resolves.toEqual([]);
-        await expect(
-          members(financeB, "missionaries", workerB, "usd"),
-        ).resolves.toEqual([
-          memberRow("posted", giftB.id, null, "2026-03-04", "usd", 9000),
-        ]);
-        await expect(
-          members(financeB, "donors", giverB, "usd"),
-        ).resolves.toEqual([
+        expect(await members(financeB, "missionaries", workerA, "usd")).toEqual(
+          [],
+        );
+        expect(await members(financeB, "donors", giverA, "usd")).toEqual([]);
+        expect(await members(finance, "missionaries", workerB, "usd")).toEqual(
+          [],
+        );
+        expect(await members(finance, "donors", giverB, "usd")).toEqual([]);
+        expect(await members(financeB, "missionaries", workerB, "usd")).toEqual(
+          [memberRow("posted", giftB.id, null, "2026-03-04", "usd", 9000)],
+        );
+        expect(await members(financeB, "donors", giverB, "usd")).toEqual([
           memberRow("posted", giftB.id, null, "2026-03-04", "usd", 9250),
         ]);
       }));
@@ -3249,9 +3241,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(result.rows, hiddenId).toEqual([]);
         }
 
-        await expect(
-          members(restricted, "donors", visible, "usd"),
-        ).resolves.toEqual([
+        expect(await members(restricted, "donors", visible, "usd")).toEqual([
           memberRow(
             "posted",
             visiblePosted.id,
@@ -3262,9 +3252,9 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ]);
 
-        await expect(
-          members(restricted, "donors", "unassigned", "usd"),
-        ).resolves.toEqual(
+        expect(
+          await members(restricted, "donors", "unassigned", "usd"),
+        ).toEqual(
           byMemberKey([
             memberRow("posted", postedAnon.id, null, "2026-03-02", "usd", 1150),
             memberRow(
@@ -3309,9 +3299,9 @@ describe.skipIf(!ADMIN_URL)(
               true,
             );
             expect(hiddenPostedResult.rows).toEqual([]);
-            await expect(
-              members(settings, "donors", hiddenLegacy, "usd"),
-            ).resolves.toEqual([
+            expect(
+              await members(settings, "donors", hiddenLegacy, "usd"),
+            ).toEqual([
               memberRow(
                 "legacy",
                 legacyAnon,
@@ -3321,9 +3311,9 @@ describe.skipIf(!ADMIN_URL)(
                 1200,
               ),
             ]);
-            await expect(
-              members(settings, "donors", "unassigned", "usd"),
-            ).resolves.toEqual([
+            expect(
+              await members(settings, "donors", "unassigned", "usd"),
+            ).toEqual([
               memberRow(
                 "posted",
                 postedAnon.id,
@@ -3336,14 +3326,10 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
 
-        await expect(
-          members(finance, "donors", hiddenPosted, "usd"),
-        ).resolves.toEqual([
+        expect(await members(finance, "donors", hiddenPosted, "usd")).toEqual([
           memberRow("posted", postedAnon.id, null, "2026-03-02", "usd", 1150),
         ]);
-        await expect(
-          members(finance, "donors", hiddenLegacy, "usd"),
-        ).resolves.toEqual([
+        expect(await members(finance, "donors", hiddenLegacy, "usd")).toEqual([
           memberRow(
             "legacy",
             legacyAnon,
@@ -3353,9 +3339,7 @@ describe.skipIf(!ADMIN_URL)(
             1200,
           ),
         ]);
-        await expect(
-          members(finance, "donors", prefPublic, "usd"),
-        ).resolves.toEqual([
+        expect(await members(finance, "donors", prefPublic, "usd")).toEqual([
           memberRow(
             "legacy",
             legacyPublic,
@@ -3365,9 +3349,7 @@ describe.skipIf(!ADMIN_URL)(
             1300,
           ),
         ]);
-        await expect(
-          members(finance, "donors", prefRecipient, "usd"),
-        ).resolves.toEqual([
+        expect(await members(finance, "donors", prefRecipient, "usd")).toEqual([
           memberRow(
             "legacy",
             legacyRecipient,
@@ -3385,14 +3367,12 @@ describe.skipIf(!ADMIN_URL)(
           prefRecipient,
           visible,
         ]) {
-          await expect(
-            members(financeB, "donors", aDonor, "usd"),
-          ).resolves.toEqual([]);
+          expect(await members(financeB, "donors", aDonor, "usd")).toEqual([]);
         }
 
-        await expect(
-          members(restrictedB, "donors", "unassigned", "usd"),
-        ).resolves.toEqual([
+        expect(
+          await members(restrictedB, "donors", "unassigned", "usd"),
+        ).toEqual([
           memberRow("posted", giftBAnon.id, null, "2026-03-02", "usd", 9900),
         ]);
       }));
@@ -3461,11 +3441,9 @@ describe.skipIf(!ADMIN_URL)(
         const donorNull = await members(finance, "donors", giverA, null, MARCH);
         expect(donorNull).toEqual(wantNull);
 
-        await expect(
-          members(finance, "funds", orgFundA, "usd", MARCH),
-        ).resolves.toEqual([
-          memberRow("legacy", usdGift, usdGift, "2026-03-06", "usd", 2000),
-        ]);
+        expect(await members(finance, "funds", orgFundA, "usd", MARCH)).toEqual(
+          [memberRow("legacy", usdGift, usdGift, "2026-03-06", "usd", 2000)],
+        );
 
         const firstNullPage = await members(
           finance,
@@ -3493,20 +3471,18 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(secondNullPage).toEqual([wantNull[1]!]);
 
-        await expect(
-          members(financeB, "funds", orgFundA, null, MARCH),
-        ).resolves.toEqual([]);
-        await expect(
-          members(financeB, "donors", giverA, null, MARCH),
-        ).resolves.toEqual([]);
-        await expect(
-          members(finance, "funds", orgFundB, null, MARCH),
-        ).resolves.toEqual([]);
-        await expect(
-          members(financeB, "funds", orgFundB, null, MARCH),
-        ).resolves.toEqual([
-          memberRow("legacy", oddB, oddB, "2026-03-04", null, 7000),
-        ]);
+        expect(await members(financeB, "funds", orgFundA, null, MARCH)).toEqual(
+          [],
+        );
+        expect(await members(financeB, "donors", giverA, null, MARCH)).toEqual(
+          [],
+        );
+        expect(await members(finance, "funds", orgFundB, null, MARCH)).toEqual(
+          [],
+        );
+        expect(await members(financeB, "funds", orgFundB, null, MARCH)).toEqual(
+          [memberRow("legacy", oddB, oddB, "2026-03-04", null, 7000)],
+        );
       }));
 
     it("follows partial and full refunds driven through the product refund command in report rows and members", () =>
@@ -3542,9 +3518,9 @@ describe.skipIf(!ADMIN_URL)(
         const period = [day, nextDay(day)] as const;
         const filters = { fundKind: "organization" };
 
-        await expect(
-          members(approver, "funds", first, "usd", period, filters),
-        ).resolves.toEqual(
+        expect(
+          await members(approver, "funds", first, "usd", period, filters),
+        ).toEqual(
           byMemberKey([
             memberRow("posted", split.id, split.donation, day, "usd", 6000),
             memberRow(
@@ -3557,9 +3533,9 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ]),
         );
-        await expect(
-          members(approver, "donors", split.donor, "usd", period),
-        ).resolves.toEqual([
+        expect(
+          await members(approver, "donors", split.donor, "usd", period),
+        ).toEqual([
           memberRow("posted", split.id, split.donation, day, "usd", 10_300),
         ]);
 
@@ -3578,9 +3554,9 @@ describe.skipIf(!ADMIN_URL)(
           [first, 7000, 2],
           [second, 4000, 1],
         ]);
-        await expect(
-          members(approver, "funds", first, "usd", period, filters),
-        ).resolves.toEqual(
+        expect(
+          await members(approver, "funds", first, "usd", period, filters),
+        ).toEqual(
           byMemberKey([
             memberRow("posted", split.id, split.donation, day, "usd", 4000),
             memberRow(
@@ -3593,14 +3569,14 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ]),
         );
-        await expect(
-          members(approver, "funds", second, "usd", period, filters),
-        ).resolves.toEqual([
+        expect(
+          await members(approver, "funds", second, "usd", period, filters),
+        ).toEqual([
           memberRow("posted", split.id, split.donation, day, "usd", 4000),
         ]);
-        await expect(
-          members(approver, "donors", split.donor, "usd", period),
-        ).resolves.toEqual([
+        expect(
+          await members(approver, "donors", split.donor, "usd", period),
+        ).toEqual([
           memberRow("posted", split.id, split.donation, day, "usd", 8300),
         ]);
 
@@ -3615,23 +3591,23 @@ describe.skipIf(!ADMIN_URL)(
             [second, 4000, 1],
           ].sort((x, y) => ((x[0] as string) < (y[0] as string) ? -1 : 1)),
         );
-        await expect(
-          members(approver, "funds", first, "usd", period, filters),
-        ).resolves.toEqual([
+        expect(
+          await members(approver, "funds", first, "usd", period, filters),
+        ).toEqual([
           memberRow("posted", split.id, split.donation, day, "usd", 4000),
         ]);
-        await expect(
-          members(approver, "donors", fullGift.donor, "usd", period),
-        ).resolves.toEqual([]);
+        expect(
+          await members(approver, "donors", fullGift.donor, "usd", period),
+        ).toEqual([]);
 
-        await expect(
-          members(financeB, "funds", first, "usd", period, filters),
-        ).resolves.toEqual([]);
-        await expect(
-          members(financeB, "donors", split.donor, "usd", period),
-        ).resolves.toEqual([]);
-        await expect(
-          members(
+        expect(
+          await members(financeB, "funds", first, "usd", period, filters),
+        ).toEqual([]);
+        expect(
+          await members(financeB, "donors", split.donor, "usd", period),
+        ).toEqual([]);
+        expect(
+          await members(
             financeB,
             "funds",
             fundB,
@@ -3639,7 +3615,7 @@ describe.skipIf(!ADMIN_URL)(
             [giftB.date, nextDay(giftB.date)],
             filters,
           ),
-        ).resolves.toEqual([
+        ).toEqual([
           memberRow(
             "posted",
             giftB.id,
@@ -3762,9 +3738,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect((await report(financeB, "funds")).rows).toEqual([]);
-        await expect(
-          members(financeB, "funds", A.fund, "usd"),
-        ).resolves.toEqual([]);
+        expect(await members(financeB, "funds", A.fund, "usd")).toEqual([]);
 
         const gift = randomUUID();
 
@@ -3811,12 +3785,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(refused.code, label).toBe("22023");
         }
 
-        await expect(
-          members(finance, "funds", A.fund, "usd", MARCH, {}, [
+        expect(
+          await members(finance, "funds", A.fund, "usd", MARCH, {}, [
             "posted",
             "ffffffff-ffff-ffff-ffff-ffffffffffff",
           ]),
-        ).resolves.toEqual([]);
+        ).toEqual([]);
       }));
 
     it("gives a caller of one organization nothing of another's from either function, by group, currency or cursor", () =>
@@ -3849,10 +3823,10 @@ describe.skipIf(!ADMIN_URL)(
           [giverB, "usd"],
         ] as const) {
           for (const slice of ["funds", "donors"]) {
-            await expect(
-              members(financeA, slice, group, currency),
+            expect(
+              await members(financeA, slice, group, currency),
               `${slice} ${group} ${currency}`,
-            ).resolves.toEqual([]);
+            ).toEqual([]);
           }
         }
 
@@ -4394,18 +4368,18 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        await expect(
-          members(financeB, "donors", giver, "usd", [
+        expect(
+          await members(financeB, "donors", giver, "usd", [
             "2026-03-10",
             "2026-03-11",
           ]),
-        ).resolves.toEqual([]);
-        await expect(
-          members(financeB, "funds", A.fund, "usd", [
+        ).toEqual([]);
+        expect(
+          await members(financeB, "funds", A.fund, "usd", [
             "2026-03-10",
             "2026-03-11",
           ]),
-        ).resolves.toEqual([]);
+        ).toEqual([]);
       }));
 
     it("leaves the readers it builds on unchanged from before the report to after it, and each Down restores the catalog a fresh replay of its base gives", () =>
@@ -4457,10 +4431,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(downBody(BASE_MIGRATION)!);
         const beforeUp = await readers();
         expect(beforeUp).toEqual(afterUp);
-        await expect(catalog()).resolves.toHaveLength(restored.length - 3);
+        expect(await catalog()).toHaveLength(restored.length - 3);
 
         await db.query(upBody(BASE_MIGRATION));
-        await expect(catalog()).resolves.toEqual(restored);
+        expect(await catalog()).toEqual(restored);
       }));
   },
 );

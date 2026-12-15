@@ -33,6 +33,8 @@ import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { ShieldAlert, Trash2, Upload } from "lucide-react";
 import { useId, useState } from "react";
 
+import { runDetached } from "../../../../lib/detached";
+import { isString } from "../../../../lib/value-guards";
 import {
   containMediaFile,
   deleteMediaFile,
@@ -42,12 +44,13 @@ import {
   registerUploadedMedia,
   uploadMediaFile,
 } from "./media-upload";
+
+import type { JsonBodyObject } from "../../../../lib/value-guards";
 import type { MediaDetails, MediaUploadOutcome } from "./media-upload";
+import type { SubmitEvent } from "react";
 
-import type { FormEvent } from "react";
-
-export function mediaThumbnail(doc: Record<string, unknown>): string | null {
-  return typeof doc.id === "string" ? mediaAddress(doc.id, "w320") : null;
+export function mediaThumbnail(doc: JsonBodyObject): string | null {
+  return isString(doc.id) ? mediaAddress(doc.id, "w320") : null;
 }
 
 type Pending = { assetId: string; details: MediaDetails } | null;
@@ -61,7 +64,7 @@ const NOT_UPLOADED = "The image was not uploaded. Try again.";
 const trimmedOrNull = (value: string) => {
   const text = value.trim();
 
-  return text ? text : null;
+  return text || null;
 };
 
 async function settled(
@@ -147,7 +150,7 @@ export function MediaUploadButton({
     );
   };
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     const details: MediaDetails = {
@@ -157,9 +160,12 @@ export function MediaUploadButton({
     };
 
     const errors: Partial<Record<Field, string>> = {
-      ...(file ? {} : { file: "Choose an image to upload." }),
       ...mediaDetailsErrors(details),
     };
+
+    if (!file) {
+      errors.file = "Choose an image to upload.";
+    }
 
     setFieldErrors(errors);
     setFailure(null);
@@ -167,7 +173,9 @@ export function MediaUploadButton({
 
     if (!file || firstInvalid) {
       if (firstInvalid) {
-        document.getElementById(ids[firstInvalid])?.focus();
+        document
+          .querySelector<HTMLElement>(`[id="${ids[firstInvalid]}"]`)
+          ?.focus();
       }
 
       return;
@@ -231,7 +239,14 @@ export function MediaUploadButton({
         }
       />
       <DialogContent scrollable>
-        <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        <form
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            runDetached(submit(event));
+          }}
+          className="flex flex-col gap-4"
+        >
           <DialogHeader>
             <DialogTitle>Upload image</DialogTitle>
             <DialogDescription>
@@ -297,7 +312,13 @@ export function MediaUploadButton({
               Cancel
             </DialogClose>
             {pending ? (
-              <Button type="button" disabled={busy} onClick={retry}>
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  runDetached(retry());
+                }}
+              >
                 {busy ? <Spinner aria-hidden="true" /> : null}
                 {busy ? "Adding…" : "Try again"}
               </Button>
@@ -387,7 +408,13 @@ export function MediaDeleteButton({
         ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <Button variant="destructive" disabled={busy} onClick={confirm}>
+          <Button
+            variant="destructive"
+            disabled={busy}
+            onClick={() => {
+              runDetached(confirm());
+            }}
+          >
             {busy ? <Spinner aria-hidden="true" /> : null}
             {busy ? "Deleting…" : "Delete"}
           </Button>
@@ -420,7 +447,7 @@ export function MediaContainButton({
     setFailure(null);
   };
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     if (busy) {
@@ -481,7 +508,14 @@ export function MediaContainButton({
         }
       />
       <AlertDialogContent>
-        <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        <form
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            runDetached(submit(event));
+          }}
+          className="flex flex-col gap-4"
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>Contain this image?</AlertDialogTitle>
             <AlertDialogDescription>

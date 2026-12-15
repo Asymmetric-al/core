@@ -199,7 +199,9 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     const session = vi
       .fn<() => Promise<Response>>()
       .mockImplementationOnce(reads.session)
-      .mockResolvedValueOnce(Response.json({ user: { id: "signed-in" } }));
+      .mockResolvedValueOnce(
+        Response.json({ user: { id: "signed-in", email: null } }),
+      );
 
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -223,6 +225,7 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     );
     expect(client.getQueryData(["auth", "session-existing"])).toEqual({
       id: "signed-in",
+      email: null,
     });
     expect(screen.queryByRole("button", { name: "Demo access" })).toBeNull();
     expect(router.replace).toHaveBeenCalledOnce();
@@ -235,7 +238,9 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     const session = vi
       .fn<() => Promise<Response>>()
       .mockImplementationOnce(reads.session)
-      .mockResolvedValueOnce(Response.json({ user: { id: "new" } }));
+      .mockResolvedValueOnce(
+        Response.json({ user: { id: "new", email: null } }),
+      );
 
     const availability = vi.fn(async () =>
       Response.json({ roles: { donor: true } }),
@@ -382,7 +387,7 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
 
   it("reads an existing session from Core's session route, never the provider, and continues", async () => {
     const routes = coreRoutes({
-      session: () => Response.json({ user: { id: "signed-in" } }),
+      session: () => Response.json({ user: { id: "signed-in", email: null } }),
     });
 
     vi.stubGlobal("fetch", routes.fetch);

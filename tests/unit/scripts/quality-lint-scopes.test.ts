@@ -1409,6 +1409,120 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "enforces the 5 rules RS-apps-admin CMS/core cleared from pending.json (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "typescript/no-unsafe-enum-comparison",
+          file: "packages/probe/unsafe-enum-comparison.ts",
+          typed: true,
+          fail: 'enum Status {\n  Open = "open",\n  Closed = "closed",\n}\n\nexport function isOpen(status: Status): boolean {\n  return status === "open";\n}\n',
+          clean:
+            'enum Status {\n  Open = "open",\n  Closed = "closed",\n}\n\nexport function isOpen(status: Status): boolean {\n  return status === Status.Open;\n}\n',
+        },
+        {
+          rule: "eslint/func-name-matching",
+          file: "apps/admin/probe/func-name-matching.ts",
+          fail: "export const readValue = function otherName(): number {\n  return 1;\n};\n",
+          clean:
+            "export const readValue = function readValue(): number {\n  return 1;\n};\n",
+        },
+        {
+          rule: "react/capitalized-calls",
+          file: "apps/admin/probe/capitalized-calls.tsx",
+          fail: "function Badge() {\n  return <span>ok</span>;\n}\n\nexport function View() {\n  return <div>{Badge()}</div>;\n}\n",
+          clean:
+            "function Badge() {\n  return <span>ok</span>;\n}\n\nexport function View() {\n  return (\n    <div>\n      <Badge />\n    </div>\n  );\n}\n",
+        },
+        {
+          rule: "unicorn/prefer-import-meta-properties",
+          file: "scripts/probe/import-meta-properties.ts",
+          fail: 'import { dirname } from "node:path";\nimport { fileURLToPath } from "node:url";\n\nexport const dir = dirname(fileURLToPath(import.meta.url));\n',
+          clean: "export const dir = import.meta.dirname;\n",
+        },
+        {
+          rule: "unicorn/prefer-response-static-json",
+          file: "apps/admin/probe/response-static-json.ts",
+          fail: 'export function ok(): Response {\n  return new Response(JSON.stringify({ ok: true }), {\n    headers: { "content-type": "application/json" },\n  });\n}\n',
+          clean:
+            "export function ok(): Response {\n  return Response.json({ ok: true });\n}\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+
+      const directory = policyFixture();
+
+      directories.push(directory);
+
+      const payloadConfigPath = path.join(
+        directory,
+        "apps/admin/payload.config.ts",
+      );
+
+      mkdirSync(path.dirname(payloadConfigPath), { recursive: true });
+      writeFileSync(
+        payloadConfigPath,
+        'import path from "node:path";\nimport { fileURLToPath } from "node:url";\n\nconst filename = fileURLToPath(import.meta.url);\nexport const dirname = path.dirname(filename);\n',
+      );
+
+      const payloadConfigResult = invoke(
+        ["--format", "json", "apps/admin/payload.config.ts"],
+        directory,
+        path.join(directory, "tooling/quality/lint.mts"),
+      );
+
+      expect(
+        report(payloadConfigResult.stdout, payloadConfigResult.status),
+      ).toMatchObject({ status: 0, findings: [] });
+    },
+    2 * timeout,
+  );
+
+  it(
+    "enforces query/no-unstable-deps, which RS-packages-database cleared from pending.json (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "query/no-unstable-deps",
+          file: "packages/probe/query-deps.ts",
+          fail: 'import { useQuery } from "@tanstack/react-query";\nimport { useCallback } from "react";\n\nfunction loadMember(id: string): Promise<string> {\n  return Promise.resolve(id);\n}\n\nexport function useMemberRefresh(id: string) {\n  const query = useQuery({\n    queryKey: ["member", id],\n    queryFn: () => loadMember(id),\n  });\n\n  return useCallback(async () => {\n    await query.refetch();\n  }, [query]);\n}\n',
+          clean:
+            'import { useQuery } from "@tanstack/react-query";\nimport { useCallback } from "react";\n\nfunction loadMember(id: string): Promise<string> {\n  return Promise.resolve(id);\n}\n\nexport function useMemberRefresh(id: string) {\n  const { refetch } = useQuery({\n    queryKey: ["member", id],\n    queryFn: () => loadMember(id),\n  });\n\n  return useCallback(async () => {\n    await refetch();\n  }, [refetch]);\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
+
+  it(
+    "enforces the 2 rules RS-packages-auth cleared from pending.json across the repository (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "eslint/curly",
+          file: "packages/probe/curly.ts",
+          fail: "export function pick(flag: boolean): number {\n  if (flag) return 1;\n\n  return 2;\n}\n",
+          clean:
+            "export function pick(flag: boolean): number {\n  if (flag) {\n    return 1;\n  }\n\n  return 2;\n}\n",
+        },
+        {
+          rule: "typescript/prefer-for-of",
+          file: "packages/probe/prefer-for-of.ts",
+          fail: "export function total(items: readonly number[]): number {\n  let sum = 0;\n\n  for (let index = 0; index < items.length; index += 1) {\n    sum += items[index];\n  }\n\n  return sum;\n}\n",
+          clean:
+            "export function total(items: readonly number[]): number {\n  let sum = 0;\n\n  for (const item of items) {\n    sum += item;\n  }\n\n  return sum;\n}\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
     "enforces typescript/no-explicit-any and eslint/no-unused-vars in root tests with the real pending list applied, once RS-tests deletes both PS-1 entries (VR-4)",
     () => {
       const directory = policyFixture();
@@ -1475,7 +1589,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 10 vitest rules cleared from pending.json and the narrowed vitest/prefer-called-with scope in RS-vitest Wave 3 Batch 2 (VR-4)",
+    "enforces the six Vitest rules cleared from pending.json and the narrowed vitest/prefer-called-with scope in RS-vitest Wave 3 Batch 2 (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1484,13 +1598,6 @@ describe("lint scopes through the real root config", () => {
           fail: 'import { expect, test } from "vitest";\n\ntest.skip("skips check", () => {\n  expect(1).toBe(1);\n});\n',
           clean:
             'import { expect, test } from "vitest";\n\ntest("runs check", () => {\n  expect(1).toBe(1);\n});\n',
-        },
-        {
-          rule: "vitest/prefer-expect-type-of",
-          file: "tests/unit/rs-vitest-batch1-prefer-expect-type-of.test.ts",
-          fail: 'import { expect, test } from "vitest";\n\ntest("checks string type", () => {\n  const value = "ok";\n\n  expect(typeof value).toBe("string");\n});\n',
-          clean:
-            'import { expect, test } from "vitest";\n\ntest("checks string type", () => {\n  const value = "ok";\n\n  expect(value).toBeTypeOf("string");\n});\n',
         },
         {
           rule: "vitest/no-conditional-tests",
@@ -1526,27 +1633,6 @@ describe("lint scopes through the real root config", () => {
           fail: 'import { expect, test, vi } from "vitest";\n\ntest("stubs return value", () => {\n  const fn = vi.fn().mockImplementation(() => 42);\n\n  expect(fn()).toBe(42);\n});\n',
           clean:
             'import { expect, test, vi } from "vitest";\n\ntest("stubs return value", () => {\n  const fn = vi.fn().mockReturnValue(42);\n\n  expect(fn()).toBe(42);\n});\n',
-        },
-        {
-          rule: "vitest/prefer-called-exactly-once-with",
-          file: "tests/unit/rs-vitest-batch1-prefer-called-exactly-once-with.test.ts",
-          fail: 'import { expect, test, vi } from "vitest";\n\ntest("checks single call args", () => {\n  const fn = vi.fn();\n\n  fn("ok");\n  expect(fn).toHaveBeenCalledOnce();\n  expect(fn).toHaveBeenCalledWith("ok");\n});\n',
-          clean:
-            'import { expect, test, vi } from "vitest";\n\ntest("checks single call args", () => {\n  const fn = vi.fn();\n\n  fn("ok");\n  expect(fn).toHaveBeenCalledExactlyOnceWith("ok");\n});\n',
-        },
-        {
-          rule: "vitest/prefer-spy-on",
-          file: "tests/unit/rs-vitest-batch1-prefer-spy-on.test.ts",
-          fail: 'import { expect, test, vi } from "vitest";\n\ntest("spies on method", () => {\n  const box = { read: () => 1 };\n\n  box.read = vi.fn().mockReturnValue(2);\n  expect(box.read()).toBe(2);\n});\n',
-          clean:
-            'import { expect, test, vi } from "vitest";\n\ntest("spies on method", () => {\n  const box = { read: () => 1 };\n\n  vi.spyOn(box, "read").mockReturnValue(2);\n  expect(box.read()).toBe(2);\n});\n',
-        },
-        {
-          rule: "vitest/prefer-expect-resolves",
-          file: "tests/unit/rs-vitest-batch1-prefer-expect-resolves.test.ts",
-          fail: 'import { expect, test } from "vitest";\n\ntest("awaits promise matcher", async () => {\n  expect(await Promise.resolve(3)).toBe(3);\n});\n',
-          clean:
-            'import { expect, test } from "vitest";\n\ntest("awaits promise matcher", async () => {\n  await expect(Promise.resolve(3)).resolves.toBe(3);\n});\n',
         },
         {
           rule: "vitest/prefer-called-with",

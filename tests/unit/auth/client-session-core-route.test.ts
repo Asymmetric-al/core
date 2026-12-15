@@ -19,8 +19,25 @@ const PERSON_B = {
   email: "bea@example.test",
 };
 
-const PROFILE_A = { user_id: PERSON_A.id, first_name: "Ada" };
-const PROFILE_B = { user_id: PERSON_B.id, first_name: "Bea" };
+const PROFILE_A = {
+  id: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  user_id: PERSON_A.id,
+  email: PERSON_A.email,
+  first_name: "Ada",
+  last_name: null,
+  display_name: null,
+  avatar_url: null,
+};
+
+const PROFILE_B = {
+  id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+  user_id: PERSON_B.id,
+  email: PERSON_B.email,
+  first_name: "Bea",
+  last_name: null,
+  display_name: null,
+  avatar_url: null,
+};
 
 async function signal(userId: string | null) {
   document.cookie = "asym-session=; max-age=0; path=/";

@@ -11,19 +11,36 @@ type Translate = DocumentTabServerProps["req"]["i18n"]["t"];
  */
 const TAB_BASE_CLASS = "whitespace-nowrap";
 
-/** Payload's own document tabs, keyed by the view path Payload passes in. */
-const DOCUMENT_TABS: Record<
-  string,
-  { href: string; label: (t: Translate) => string; versionCount?: true }
-> = {
-  "/": { href: "", label: (t) => t("general:edit") },
-  "/versions": {
-    href: "/versions",
-    label: (t) => t("version:versions"),
-    versionCount: true,
-  },
-  "/api": { href: "/api", label: () => "API" },
+type DocumentTabDefinition = {
+  href: string;
+  label: (t: Translate) => string;
+  versionCount?: true;
 };
+
+/** Payload's own document tabs, keyed by the view path Payload passes in. */
+function documentTabFor(path: string): DocumentTabDefinition | undefined {
+  switch (path) {
+    case "/": {
+      return { href: "", label: (t) => t("general:edit") };
+    }
+
+    case "/versions": {
+      return {
+        href: "/versions",
+        label: (t) => t("version:versions"),
+        versionCount: true,
+      };
+    }
+
+    case "/api": {
+      return { href: "/api", label: () => "API" };
+    }
+
+    default: {
+      return undefined;
+    }
+  }
+}
 
 /**
  * Payload `views.edit.<view>.tab.Component` for Studio documents (see
@@ -33,7 +50,7 @@ const DOCUMENT_TABS: Record<
  * active-tab and locale handling.
  */
 export function StudioDocumentTab({ path, req }: DocumentTabServerProps) {
-  const tab = DOCUMENT_TABS[path];
+  const tab = documentTabFor(path);
 
   if (!tab) {
     return null;

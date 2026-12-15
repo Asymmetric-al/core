@@ -1,5 +1,10 @@
 import { APIError } from "payload";
+import { z } from "zod";
 
+import { isPlainObject, isString } from "../../../lib/value-guards";
+import { readEditingActor } from "../access/tenant-context";
+import { logCmsChangeAudit, logCmsDeleteAudit } from "../hooks/audit";
+import { isServicePortRequest } from "../ports/service-port";
 import { hasLiveSiteHead, openCoreSession } from "./core-session";
 import {
   CANONICAL_UUID,
@@ -8,11 +13,9 @@ import {
   idOf,
 } from "./reference-guard";
 import { refuse } from "./refusal";
-import type { FieldRefusal } from "./refusal";
-import { readEditingActor } from "../access/tenant-context";
-import { logCmsChangeAudit, logCmsDeleteAudit } from "../hooks/audit";
-import { isServicePortRequest } from "../ports/service-port";
 
+import type { JsonBodyObject, JsonBodyValue } from "../../../lib/value-guards";
+import type { FieldRefusal } from "./refusal";
 import type {
   Access,
   CollectionAfterDeleteHook,
@@ -26,12 +29,25 @@ import type {
   PayloadRequest,
 } from "payload";
 
+export type DocumentData = JsonBodyObject;
+
+type TenantDocument = {
+  id: number | string;
+  tenant?: JsonBodyValue;
+  site?: JsonBodyValue;
+  [key: string]: JsonBodyValue;
+};
+
+const beforeOperationSchema = z.object({
+  operation: z.string(),
+});
+
 export type DocumentRule = (args: {
   req: PayloadRequest;
   operation: "create" | "update";
-  data: Record<string, unknown>;
-  merged: Record<string, unknown>;
-  originalDoc: Record<string, unknown> | undefined;
+  data: DocumentData;
+  merged: DocumentData;
+  originalDoc: DocumentData | undefined;
   tenant: string;
   asActor: boolean;
 }) => Promise<FieldRefusal[]> | FieldRefusal[];
@@ -70,26 +86,29 @@ const nobody: Access = () => false;
 export function discardSuppliedId(
   keepsServiceId: boolean,
 ): CollectionBeforeOperationHook {
-  return ({ args, operation, req }) => {
-    if (operation !== "create") {
+  return (hookArg) => {
+    const { args, req } = hookArg;
+    const parsedOp = beforeOperationSchema.safeParse(hookArg);
+
+    if (!parsedOp.success || parsedOp.data.operation !== "create") {
       return args;
     }
 
-    const data = (args as { data?: Record<string, unknown> }).data;
-
     if (
-      data &&
-      "id" in data &&
+      isPlainObject(args) &&
+      "data" in args &&
+      isPlainObject(args.data) &&
+      "id" in args.data &&
       !(keepsServiceId && isServicePortRequest(req))
     ) {
-      delete data.id;
+      Reflect.deleteProperty(args.data, "id");
     }
 
     return args;
   };
 }
 
-export const keepTenant: CollectionBeforeValidateHook = ({
+export const keepTenant: CollectionBeforeValidateHook<TenantDocument> = ({
   collection,
   data,
   operation,
@@ -118,7 +137,7 @@ export const keepTenant: CollectionBeforeValidateHook = ({
       refuse(req, collection.slug, [{ path: "tenant", message: NO_ACTOR }]);
     }
 
-    if (typeof data.tenant !== "string" || !CANONICAL_UUID.test(data.tenant)) {
+    if (!isString(data.tenant) || !CANONICAL_UUID.test(data.tenant)) {
       refuse(req, collection.slug, [
         { path: "tenant", message: "The organization ID is not valid." },
       ]);
@@ -134,66 +153,6 @@ export const keepTenant: CollectionBeforeValidateHook = ({
   return data;
 };
 
-export function guardReferences(
-  rules: DocumentRule[] = [],
-): CollectionBeforeChangeHook {
-  return async ({ collection, data, operation, originalDoc, req }) => {
-    const actor = readEditingActor(req);
-    const service = isServicePortRequest(req);
-
-    if (!actor && !service) {
-      refuse(req, collection.slug, [{ path: "tenant", message: NO_ACTOR }]);
-    }
-
-    const original = originalDoc as Record<string, unknown> | undefined;
-    const incoming = data as Record<string, unknown>;
-    const merged = { ...original, ...incoming };
-
-    const tenantValue =
-      operation === "create" ? incoming.tenant : original?.tenant;
-
-    if (typeof tenantValue !== "string") {
-      refuse(req, collection.slug, [{ path: "tenant", message: NO_ACTOR }]);
-    }
-
-    const tenant = tenantValue;
-
-    const { references, refusals } = collectReferences(
-      collection.fields,
-      merged,
-      (req.payload.config.blocks ?? []) as never,
-    );
-
-    refusals.push(
-      ...(await checkReferences(req, references, {
-        tenant,
-        site: idOf(merged.site),
-        asActor: actor !== null,
-      })),
-    );
-
-    for (const rule of rules) {
-      refusals.push(
-        ...(await rule({
-          req,
-          operation: operation as "create" | "update",
-          data: incoming,
-          merged,
-          originalDoc: original,
-          tenant,
-          asActor: actor !== null,
-        })),
-      );
-    }
-
-    if (refusals.length > 0) {
-      refuse(req, collection.slug, firstRefusalPerPath(refusals));
-    }
-
-    return data;
-  };
-}
-
 function firstRefusalPerPath(refusals: FieldRefusal[]): FieldRefusal[] {
   const seen = new Set<string>();
 
@@ -206,6 +165,68 @@ function firstRefusalPerPath(refusals: FieldRefusal[]): FieldRefusal[] {
 
     return true;
   });
+}
+
+export function guardReferences(
+  rules: DocumentRule[] = [],
+): CollectionBeforeChangeHook<TenantDocument> {
+  return async ({ collection, data, operation, originalDoc, req }) => {
+    const actor = readEditingActor(req);
+    const service = isServicePortRequest(req);
+
+    if (!actor && !service) {
+      refuse(req, collection.slug, [{ path: "tenant", message: NO_ACTOR }]);
+    }
+
+    const original: DocumentData | undefined = originalDoc;
+    const incoming: DocumentData = data;
+    const merged: DocumentData = { ...original, ...incoming };
+
+    const tenantValue =
+      operation === "create" ? incoming.tenant : original?.tenant;
+
+    if (!isString(tenantValue)) {
+      refuse(req, collection.slug, [{ path: "tenant", message: NO_ACTOR }]);
+    }
+
+    const tenant = tenantValue;
+
+    const { references, refusals } = collectReferences(
+      collection.fields,
+      merged,
+      req.payload.config.blocks ?? [],
+    );
+
+    refusals.push(
+      ...(await checkReferences(req, references, {
+        tenant,
+        site: idOf(merged.site),
+        asActor: actor !== null,
+      })),
+    );
+
+    if (operation === "create" || operation === "update") {
+      for (const rule of rules) {
+        refusals.push(
+          ...(await rule({
+            req,
+            operation,
+            data: incoming,
+            merged,
+            originalDoc: original,
+            tenant,
+            asActor: actor !== null,
+          })),
+        );
+      }
+    }
+
+    if (refusals.length > 0) {
+      refuse(req, collection.slug, firstRefusalPerPath(refusals));
+    }
+
+    return data;
+  };
 }
 
 async function assertDeleteAllowed(
@@ -264,12 +285,11 @@ function guardLiveSiteHeadDelete(
 
 const liveHeadDeleteAborts = new WeakMap<PayloadRequest, unknown>();
 
-const clearLiveHeadDeleteAbort: CollectionBeforeOperationHook = ({
-  args,
-  operation,
-  req,
-}) => {
-  if (operation === "delete") {
+const clearLiveHeadDeleteAbort: CollectionBeforeOperationHook = (hookArg) => {
+  const { args, req } = hookArg;
+  const parsedOp = beforeOperationSchema.safeParse(hookArg);
+
+  if (parsedOp.success && parsedOp.data.operation === "delete") {
     liveHeadDeleteAborts.delete(req);
   }
 
@@ -278,7 +298,7 @@ const clearLiveHeadDeleteAbort: CollectionBeforeOperationHook = ({
 
 function guardLiveSiteHeadAfterDelete(
   docKind: "page" | "navigation",
-): CollectionAfterDeleteHook {
+): CollectionAfterDeleteHook<TenantDocument> {
   return async ({ id, doc, req }) => {
     try {
       await assertDeleteAllowed(docKind, id, req);
@@ -305,26 +325,30 @@ const guardLiveSiteHeadAfterDeleteOperation: CollectionAfterOperationHook = ({
   return result;
 };
 
+function liveHeadDocKind(slug: string): "page" | "navigation" | null {
+  if (slug === "pages") {
+    return "page";
+  }
+
+  if (slug === "navigation") {
+    return "navigation";
+  }
+
+  return null;
+}
+
 export function tenantScoped(
   config: CollectionConfig,
   options: TenantScopedOptions,
 ): CollectionConfig {
-  const liveHeadBeforeGuard =
-    config.slug === "pages"
-      ? [guardLiveSiteHeadDelete("page")]
-      : config.slug === "navigation"
-        ? [guardLiveSiteHeadDelete("navigation")]
-        : [];
+  const docKind = liveHeadDocKind(config.slug);
+  const hasLiveHeadGuard = docKind !== null;
 
-  const hasLiveHeadGuard =
-    config.slug === "pages" || config.slug === "navigation";
+  const liveHeadBeforeGuard = docKind ? [guardLiveSiteHeadDelete(docKind)] : [];
 
-  const liveHeadAfterGuard =
-    config.slug === "pages"
-      ? [guardLiveSiteHeadAfterDelete("page")]
-      : config.slug === "navigation"
-        ? [guardLiveSiteHeadAfterDelete("navigation")]
-        : [];
+  const liveHeadAfterGuard = docKind
+    ? [guardLiveSiteHeadAfterDelete(docKind)]
+    : [];
 
   return {
     ...config,

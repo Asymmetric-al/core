@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   DOCUMENT_RELOAD_CLAIM_KEYS,
   pruneRefusedDocumentReloadClaims,
@@ -54,42 +56,46 @@ function listStorageKeys(storage: Storage): string[] {
   return keys;
 }
 
-function safeRemove(storage: Storage, key: string): void {
+function safeRemove(storage: Storage, key: string): boolean {
   try {
     storage.removeItem(key);
+
+    return true;
   } catch {
-    return;
+    return false;
   }
 }
 
-function parseJsonRecord(raw: string | null): Record<string, unknown> | null {
-  if (!raw) {
+const checkoutRecordSchema = z.object({
+  mode: z.string().optional(),
+  target: z.string().optional().catch(undefined),
+  owner: z.string().min(1).nullable().catch(null),
+  key: z.string().min(1).nullable().catch(null),
+});
+
+type CheckoutRecord = z.output<typeof checkoutRecordSchema>;
+
+function parseCheckoutRecord(raw: string | null): CheckoutRecord | null {
+  if (raw === null || raw === "") {
     return null;
   }
 
   try {
-    const parsed: unknown = JSON.parse(raw);
+    const parsed = checkoutRecordSchema.safeParse(JSON.parse(raw));
 
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
 }
 
 function shouldClearSignedInCheckoutRecord(
-  recordOwner: unknown,
+  entryOwner: string | null,
   retiringOwner: string | null,
   liveOwner: string | null,
   hasDifferentLiveSession: boolean,
 ): boolean {
-  const entryOwner =
-    typeof recordOwner === "string" && recordOwner.length > 0
-      ? recordOwner
-      : null;
-
-  if (entryOwner) {
+  if (entryOwner !== null) {
     if (
       liveOwner !== null &&
       entryOwner === liveOwner &&
@@ -121,7 +127,9 @@ export function registerScopedStateCleanup(cleanup: () => void) {
 export function clearScopedBrowserStorage(
   options: ClearScopedBrowserStorageOptions = {},
 ): void {
-  for (const cleanup of [...scopedStateCleanups]) {
+  const cleanups = [...scopedStateCleanups];
+
+  for (const cleanup of cleanups) {
     cleanup();
   }
 
@@ -164,16 +172,16 @@ export function clearScopedBrowserStorage(
           raw = null;
         }
 
-        const entry = parseJsonRecord(raw);
+        const entry = parseCheckoutRecord(raw);
 
-        if (!entry) {
+        if (entry === null) {
           continue;
         }
 
         const legacySignedIn =
           entry.mode === undefined &&
           !hasDifferentLiveSession &&
-          typeof entry.target === "string" &&
+          entry.target !== undefined &&
           (entry.target.startsWith("user:") ||
             entry.target.startsWith("login:"));
 
@@ -187,7 +195,7 @@ export function clearScopedBrowserStorage(
           );
 
         if (legacySignedIn || retiringSignedIn) {
-          if (typeof entry.key === "string" && entry.key !== "") {
+          if (entry.key !== null) {
             removedSignedInGiftKeys.add(entry.key);
           }
 
@@ -216,9 +224,9 @@ export function clearScopedBrowserStorage(
       rawPayment = null;
     }
 
-    const payment = parseJsonRecord(rawPayment);
+    const payment = parseCheckoutRecord(rawPayment);
 
-    if (payment && payment.mode !== "guest") {
+    if (payment !== null && payment.mode !== "guest") {
       const clearSignedIn =
         payment.mode === "signed_in" &&
         shouldClearSignedInCheckoutRecord(
@@ -231,8 +239,7 @@ export function clearScopedBrowserStorage(
       const clearLegacyUntagged =
         payment.mode === undefined &&
         ((explicitSignOut && !hasDifferentLiveSession) ||
-          (typeof payment.key === "string" &&
-            removedSignedInGiftKeys.has(payment.key)));
+          (payment.key !== null && removedSignedInGiftKeys.has(payment.key)));
 
       if (clearSignedIn || clearLegacyUntagged) {
         safeRemove(session, CHECKOUT_GIFT_PAYMENT_KEY);

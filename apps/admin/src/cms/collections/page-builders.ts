@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { readEditingActor } from "../access/tenant-context";
 import { coreRichTextDocumentSchema } from "../rich-text-document-schema";
 import { idOf } from "../tenancy/reference-guard";
@@ -26,25 +28,50 @@ export const PAGE_FAMILY_OPTIONS = [
   { label: "Project page", value: "project" },
 ] as const;
 
-function documentTenant(data: unknown, req: PayloadRequest) {
-  const tenant = (data as { tenant?: unknown } | undefined)?.tenant;
+const tenantFilterDataSchema = z.object({
+  tenant: z.string().min(1),
+});
 
-  if (typeof tenant === "string" && tenant.length > 0) {
-    return tenant;
+const siteFilterDataSchema = z.object({
+  site: z.union([
+    z.string(),
+    z.number(),
+    z.object({ id: z.union([z.string(), z.number()]) }),
+  ]),
+});
+
+function resolveDocumentTenant(
+  parsedTenant: string | null,
+  req: PayloadRequest,
+): string | null {
+  if (parsedTenant !== null) {
+    return parsedTenant;
   }
 
   return readEditingActor(req)?.tenantId ?? null;
 }
 
 export const sameTenantOptions: FilterOptions = ({ data, req }) => {
-  const tenant = documentTenant(data, req);
+  const parsedTenant = tenantFilterDataSchema.safeParse(data);
+
+  const tenant = resolveDocumentTenant(
+    parsedTenant.success ? parsedTenant.data.tenant : null,
+    req,
+  );
 
   return tenant ? { tenant: { equals: tenant } } : false;
 };
 
 export const sameSitePageOptions: FilterOptions = ({ data, req }) => {
-  const tenant = documentTenant(data, req);
-  const site = idOf((data as { site?: unknown } | undefined)?.site);
+  const parsedTenant = tenantFilterDataSchema.safeParse(data);
+
+  const tenant = resolveDocumentTenant(
+    parsedTenant.success ? parsedTenant.data.tenant : null,
+    req,
+  );
+
+  const parsedSite = siteFilterDataSchema.safeParse(data);
+  const site = parsedSite.success ? idOf(parsedSite.data.site) : null;
 
   if (!tenant || !site) {
     return false;

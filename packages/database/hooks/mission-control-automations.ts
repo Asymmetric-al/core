@@ -4,7 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { readErrorText } from "../http/parse-json-response";
+
 import type { MissionControlAutomationActivationStatus } from "@asym/database/mission-control-automations";
+import type { JsonObject } from "../types/json";
 
 export type { MissionControlAutomationActivationStatus } from "@asym/database/mission-control-automations";
 
@@ -13,8 +16,8 @@ export interface MissionControlAutomationRuleDto {
   name: string;
   mode: "simple" | "advanced";
   trigger: { kind: string };
-  conditions: Record<string, unknown>[];
-  actions: Record<string, unknown>[];
+  conditions: JsonObject[];
+  actions: JsonObject[];
   runMode: "automatic" | "review_first";
   enabled: boolean;
   activationStatus?: MissionControlAutomationActivationStatus;
@@ -66,11 +69,9 @@ async function loadMissionControlAutomations(): Promise<MissionControlAutomation
   });
 
   if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-
-    throw new Error(body?.error ?? "Could not load automations.");
+    throw new Error(
+      await readErrorText(response, "Could not load automations."),
+    );
   }
 
   return (await response.json()) as MissionControlAutomationsResponse;

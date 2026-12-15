@@ -1103,7 +1103,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("the rollback, run after the forward migration and after the later recovery migration is rolled back first, restores each previous body exactly and keeps every case, resolution and audit row", () =>
+    it("the rollback, run after the forward migration and after the later recovery migration is rolled back first, restores each previous body exactly and keeps every case, resolution and audit row (D-18, AL-2681 reconciliation worker guards: the later worker-guards migration is rolled back before the recovery migration and applied again last)", () =>
       inTx(async () => {
         const { A } = await seedTwoTenants(db);
         const rowA = await accountRowOf(A.tenant);
@@ -1125,6 +1125,11 @@ describe.skipIf(!ADMIN_URL)(
         const cases = await casesOf(A.tenant);
         expect(cases).toHaveLength(1);
 
+        await db.query(
+          migration(
+            "rollback_20270203010000_al2681_reconciliation_worker_guards.sql",
+          ),
+        );
         await db.query(
           migration(
             "rollback_20270198010000_al2681_reconciliation_recovery.sql",
@@ -1167,6 +1172,9 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query(
           migration("20270198010000_al2681_reconciliation_recovery.sql"),
+        );
+        await db.query(
+          migration("20270203010000_al2681_reconciliation_worker_guards.sql"),
         );
         await expect(catalog()).resolves.toEqual(forward);
       }));

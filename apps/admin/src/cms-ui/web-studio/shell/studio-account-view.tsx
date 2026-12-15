@@ -5,17 +5,7 @@ import { AccountView } from "@payloadcms/ui/views/Account";
 import { StudioLayout } from "./studio-layout";
 import "./studio-stock-views.css";
 
-import type { AdminViewServerProps, DocumentViewClientProps } from "payload";
-import type { ComponentType } from "react";
-
-/*
- * Payload's AccountView renders its fallback form with no client props
- * (RenderServerComponent's `clientProps` default, `{}`); the form reads the
- * document from the provider AccountView sets up. Typed the way it is called.
- */
-const AccountForm = DefaultEditView as ComponentType<
-  Partial<DocumentViewClientProps>
->;
+import type { AdminViewServerProps } from "payload";
 
 type StudioAccountViewProps = AdminViewServerProps & {
   /** Set only when Payload's AccountView renders this as its edit form. */
@@ -36,7 +26,18 @@ type StudioAccountViewProps = AdminViewServerProps & {
  */
 export function StudioAccountView(props: StudioAccountViewProps) {
   if (props.doc !== undefined) {
-    return <AccountForm />;
+    /*
+     * Payload's AccountView renders its fallback form with no client props
+     * (RenderServerComponent's `clientProps` default, `{}`); the form reads the
+     * document from the provider AccountView sets up. Typed the way it is called.
+     */
+    return (
+      <DefaultEditView
+        documentSubViewType="default"
+        formState={{}}
+        viewType="document"
+      />
+    );
   }
 
   return (

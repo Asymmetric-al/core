@@ -354,7 +354,7 @@ describe("mission control automation preview and evaluation", () => {
         action: "create_task",
       }),
     );
-    expect(fetchCandidates).toHaveBeenCalledWith();
+    expect(fetchCandidates).toHaveBeenCalled();
   });
 
   it("does not match records from the wrong trigger kind", () => {

@@ -14,6 +14,7 @@ import {
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { useId } from "react";
 
+import { isPlainObject } from "../../../../../../lib/value-guards";
 import { DocumentThumbnailSource } from "./document-thumbnail-source";
 import { getStudioListConfig } from "./list-config";
 import type { StudioListCollectionSlug } from "./list-config";
@@ -22,70 +23,22 @@ import { resolveDocumentThumbnail } from "./payload-list-grid";
 import { Link } from "../../../routing";
 import { StudioLayout } from "../../../shell/studio-layout";
 
-import type {
-  ListViewGroup,
-  QueryPreset,
-  ResolvedFilterOptions,
-  SanitizedCollectionPermission,
-  ViewTypes,
-} from "payload";
-import type { ComponentProps } from "react";
+import type { JsonBodyObject } from "../../../../../../lib/value-guards";
+import type { ListViewClientProps } from "payload";
 
-type TableColumnsProviderProps = ComponentProps<typeof TableColumnsProvider>;
-
-export type NativeCollectionListViewProps = {
-  AfterList?: React.ReactNode;
-  AfterListTable?: React.ReactNode;
-  beforeActions?: React.ReactNode[];
-  BeforeList?: React.ReactNode;
-  BeforeListTable?: React.ReactNode;
+export type NativeCollectionListViewProps = Omit<
+  ListViewClientProps,
+  "collectionSlug" | "Table"
+> & {
   /** When set, overrides `createHref` from collection config and Payload default create URL */
   createHrefOverride?: string;
   collectionSlug: StudioListCollectionSlug;
-  columnState: TableColumnsProviderProps["columnState"];
-  Description?: React.ReactNode;
-  disableBulkDelete?: boolean;
-  disableBulkEdit?: boolean;
-  disableQueryPresets?: boolean;
-  enableRowSelections?: boolean;
-  hasCreatePermission: boolean;
-  hasDeletePermission?: boolean;
-  hasTrashPermission?: boolean;
-  listMenuItems?: React.ReactNode[];
-  newDocumentURL: string;
-  queryPreset?: QueryPreset;
-  queryPresetPermissions?: SanitizedCollectionPermission;
-  renderedFilters?: Map<string, React.ReactNode>;
-  resolvedFilterOptions?: Map<string, ResolvedFilterOptions>;
-  Table?: React.ReactNode | React.ReactNode[];
   /** Payload's grouped documents while the list has a groupBy. */
-  groupedData?: ListViewGroup[];
-  viewType: ViewTypes;
+  groupedData?: ListViewClientProps["groupedData"];
+  Table?: React.ReactNode | React.ReactNode[];
   studioActions?: React.ReactNode;
-  thumbnail?: (doc: Record<string, unknown>) => string | null;
+  thumbnail?: (doc: JsonBodyObject) => string | null;
 };
-
-/**
- * Payload list view override shared by every native Web Studio collection.
- * Payload owns the query (URL + preferences), access, column state and cell
- * rendering; Mission Control owns the page shell, toolbar and ReUI grid.
- *
- * Payload also renders this view inside its list drawers (choosing an
- * existing upload, pinning documents). There a row must select rather than
- * navigate and a second Studio chrome would nest, so drawers get Payload's
- * stock list, which already implements selection.
- */
-export function NativeCollectionListView(props: NativeCollectionListViewProps) {
-  const { isInDrawer } = useListDrawerContext();
-
-  if (isInDrawer) {
-    return (
-      <DefaultListView {...(props as ComponentProps<typeof DefaultListView>)} />
-    );
-  }
-
-  return <StudioCollectionListView {...props} />;
-}
 
 function StudioCollectionListView({
   AfterList,
@@ -121,14 +74,14 @@ function StudioCollectionListView({
     ? (createHrefOverride ?? studioConfig.createHref ?? newDocumentURL)
     : null;
 
-  const useAsTitle = String(collectionConfig?.admin?.useAsTitle ?? "id");
+  const useAsTitle = collectionConfig?.admin?.useAsTitle ?? "id";
   const trash = viewType === "trash";
   const trashEnabled = Boolean(collectionConfig?.trash);
   const noun = title.toLowerCase();
 
   // Payload's bulk actions, as its own list view offers them.
   const bulk =
-    enableRowSelections && collectionConfig
+    enableRowSelections === true && isPlainObject(collectionConfig)
       ? {
           collection: collectionConfig,
           disableBulkDelete,
@@ -138,6 +91,14 @@ function StudioCollectionListView({
         }
       : null;
 
+  let description = studioConfig.description;
+
+  if (trash) {
+    description = trashEnabled
+      ? `Deleted ${noun}. Open one to restore it or delete it permanently.`
+      : `${title} are deleted permanently, so nothing is kept here.`;
+  }
+
   return (
     <StudioLayout
       recordsId={recordsId}
@@ -146,13 +107,7 @@ function StudioCollectionListView({
     >
       <PageShell
         title={trash ? `${title} trash` : title}
-        description={
-          trash
-            ? trashEnabled
-              ? `Deleted ${noun}. Open one to restore it or delete it permanently.`
-              : `${title} are deleted permanently, so nothing is kept here.`
-            : studioConfig.description
-        }
+        description={description}
         density="compact"
         actions={
           trash ? (
@@ -230,4 +185,32 @@ function StudioCollectionListView({
       </PageShell>
     </StudioLayout>
   );
+}
+
+/**
+ * Payload list view override shared by every native Web Studio collection.
+ * Payload owns the query (URL + preferences), access, column state and cell
+ * rendering; Mission Control owns the page shell, toolbar and ReUI grid.
+ *
+ * Payload also renders this view inside its list drawers (choosing an
+ * existing upload, pinning documents). There a row must select rather than
+ * navigate and a second Studio chrome would nest, so drawers get Payload's
+ * stock list, which already implements selection.
+ */
+export function NativeCollectionListView(props: NativeCollectionListViewProps) {
+  const { isInDrawer } = useListDrawerContext();
+
+  if (isInDrawer) {
+    const {
+      createHrefOverride: _createHrefOverride,
+      studioActions: _studioActions,
+      thumbnail: _thumbnail,
+      Table = null,
+      ...defaultProps
+    } = props;
+
+    return <DefaultListView {...defaultProps} Table={Table} />;
+  }
+
+  return <StudioCollectionListView {...props} />;
 }

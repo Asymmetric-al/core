@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { getSupabasePublicConfig } from "./supabase/config";
 
 import type { GetAllCookies } from "@supabase/ssr";
@@ -5,11 +7,11 @@ import type { GetAllCookies } from "@supabase/ssr";
 export const SESSION_CACHE_CONTROL =
   "private, no-cache, no-store, must-revalidate, max-age=0";
 
-export const SESSION_CACHE_HEADERS: Readonly<Record<string, string>> = {
+export const SESSION_CACHE_HEADERS = {
   "Cache-Control": SESSION_CACHE_CONTROL,
   Expires: "0",
   Pragma: "no-cache",
-};
+} as const satisfies Readonly<Record<string, string>>;
 
 const HOST_PREFIX = "__Host-";
 const SIGNAL = "asym-session";
@@ -63,7 +65,7 @@ interface PolicyOptions {
 }
 
 interface HeaderReader {
-  get(name: string): string | null;
+  get: (name: string) => string | null;
 }
 
 function asciiLower(text: string): string {
@@ -258,6 +260,10 @@ function clearOf(
   return null;
 }
 
+function isCookieName(entry: string | { name: string }): entry is string {
+  return typeof entry === "string";
+}
+
 export function sessionCookieClears(
   policy: SessionCookiePolicy,
   cookies: Iterable<string | { name: string }>,
@@ -266,7 +272,7 @@ export function sessionCookieClears(
   const seen = new Set<string>();
 
   for (const entry of cookies) {
-    const name = typeof entry === "string" ? entry : entry.name;
+    const name = isCookieName(entry) ? entry : entry.name;
 
     if (seen.has(name)) {
       continue;
@@ -286,10 +292,18 @@ export function sessionCookieClears(
 function decodeBase64Url(value: string): string {
   const base64 = value.replaceAll("-", "+").replaceAll("_", "/");
   const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
-  const bytes = Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
+
+  const bytes = Uint8Array.from(
+    atob(padded),
+    (char) => char.codePointAt(0) ?? 0,
+  );
 
   return new TextDecoder().decode(bytes);
 }
+
+const sessionTokenSchema = z.object({ access_token: z.string() });
+
+const sessionClaimsSchema = z.object({ session_id: z.string().min(1) });
 
 function sessionIdOf(
   policy: SessionCookiePolicy,
@@ -316,20 +330,19 @@ function sessionIdOf(
       ? decodeBase64Url(raw.slice("base64-".length))
       : raw;
 
-    const token = (JSON.parse(json) as { access_token?: unknown } | null)
-      ?.access_token;
+    const session = sessionTokenSchema.safeParse(JSON.parse(json));
 
-    if (typeof token !== "string") {
+    if (!session.success) {
       return null;
     }
 
-    const claims = JSON.parse(decodeBase64Url(token.split(".")[1] ?? "")) as {
-      session_id?: unknown;
-    } | null;
+    const claims = sessionClaimsSchema.safeParse(
+      JSON.parse(
+        decodeBase64Url(session.data.access_token.split(".")[1] ?? ""),
+      ),
+    );
 
-    return typeof claims?.session_id === "string" && claims.session_id
-      ? claims.session_id
-      : null;
+    return claims.success ? claims.data.session_id : null;
   } catch {
     return null;
   }
@@ -343,10 +356,10 @@ async function sessionSignalFor(sessionId: string): Promise<string> {
     ),
   );
 
-  return btoa(String.fromCharCode(...digest))
+  return btoa(String.fromCodePoint(...digest))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replace(/=+$/, "")
+    .replace(/[=]+$/, "")
     .slice(0, 22);
 }
 
@@ -357,16 +370,16 @@ export async function sessionSignalOfCookies(
   const jar = new Map<string, string>();
 
   for (const cookie of cookies) {
-    if (typeof cookie.value === "string") {
+    if (cookie.value !== undefined) {
       jar.set(cookie.name, cookie.value);
     }
   }
 
   const sessionId = sessionIdOf(policy, jar);
 
-  return typeof sessionId === "string"
-    ? await sessionSignalFor(sessionId)
-    : null;
+  return sessionId === null || sessionId === undefined
+    ? null
+    : await sessionSignalFor(sessionId);
 }
 
 async function companions(
@@ -377,7 +390,7 @@ async function companions(
   const jar = new Map<string, string>();
 
   for (const cookie of current) {
-    if (typeof cookie.value === "string") {
+    if (cookie.value !== undefined) {
       jar.set(cookie.name, cookie.value);
     }
   }
@@ -398,7 +411,7 @@ async function companions(
   const sessionId = sessionIdOf(policy, jar);
   const present = jar.get(policy.signalName);
 
-  if (typeof sessionId === "string") {
+  if (sessionId !== null && sessionId !== undefined) {
     const signal = await sessionSignalFor(sessionId);
 
     if (present !== signal) {
@@ -427,7 +440,7 @@ function normalized(
 ): SessionCookieWrite {
   const options = attributes(policy, true);
 
-  if (typeof cookie.options?.maxAge === "number") {
+  if (cookie.options?.maxAge !== undefined) {
     options.maxAge = cookie.options.maxAge;
   }
 

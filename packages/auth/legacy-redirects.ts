@@ -33,9 +33,9 @@ function matchSource(
   const params: Record<string, string> = {};
 
   for (const [index, part] of pattern.entries()) {
-    const rest = REST_PARAM.exec(part);
+    const [, restName] = REST_PARAM.exec(part) ?? [];
 
-    if (rest) {
+    if (restName !== undefined) {
       if (index !== pattern.length - 1) {
         return null;
       }
@@ -46,7 +46,7 @@ function matchSource(
         return null;
       }
 
-      params[rest[1]!] = remainder.join("/");
+      params[restName] = remainder.join("/");
 
       return params;
     }
@@ -57,25 +57,25 @@ function matchSource(
       return null;
     }
 
-    const patterned = PATTERN_PARAM.exec(part);
+    const [, patternedName, patternSource] = PATTERN_PARAM.exec(part) ?? [];
 
-    if (patterned) {
-      if (!new RegExp(`^(?:${patterned[2]})$`, "i").test(segment)) {
+    if (patternedName !== undefined && patternSource !== undefined) {
+      if (!new RegExp(`^(?:${patternSource})$`, "i").test(segment)) {
         return null;
       }
 
-      params[patterned[1]!] = segment;
+      params[patternedName] = segment;
       continue;
     }
 
-    const named = NAMED_PARAM.exec(part);
+    const [, namedName] = NAMED_PARAM.exec(part) ?? [];
 
-    if (named) {
+    if (namedName !== undefined) {
       if (segment === "") {
         return null;
       }
 
-      params[named[1]!] = segment;
+      params[namedName] = segment;
       continue;
     }
 
@@ -94,10 +94,10 @@ function compileDestination(
   const parts: string[] = [];
 
   for (const part of destination.split("/")) {
-    const rest = REST_PARAM.exec(part);
+    const [, restName] = REST_PARAM.exec(part) ?? [];
 
-    if (rest) {
-      const value = params[rest[1]!] ?? "";
+    if (restName !== undefined) {
+      const value = params[restName] ?? "";
 
       if (value !== "") {
         parts.push(value);
@@ -106,8 +106,8 @@ function compileDestination(
       continue;
     }
 
-    const named = NAMED_PARAM.exec(part);
-    parts.push(named ? (params[named[1]!] ?? "") : part);
+    const [, namedName] = NAMED_PARAM.exec(part) ?? [];
+    parts.push(namedName === undefined ? part : (params[namedName] ?? ""));
   }
 
   const compiled = parts.join("/");
