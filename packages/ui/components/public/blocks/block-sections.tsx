@@ -1,4 +1,7 @@
-import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
+import {
+  isLexicalObject,
+  renderPublicCmsPageContent,
+} from "@asym/lib/cms/public-page-renderer";
 
 import type {
   CallToActionBlockData,
@@ -67,7 +70,11 @@ export function RichTextSection({
   data,
   blockKey,
 }: PublicBlockSectionProps<RichTextBlockData>) {
-  const body = renderPublicCmsPageContent(data.body, blockKey);
+  const content = data.body;
+
+  const body = isLexicalObject(content)
+    ? renderPublicCmsPageContent(content, blockKey)
+    : null;
 
   return (
     <section className="rounded-lg border border-border bg-card p-6">

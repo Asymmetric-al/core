@@ -9,7 +9,9 @@ export function isReleaseAssetId(value: unknown): value is string {
   );
 }
 
-function isStringValue(value: unknown): value is string {
+type ReleaseImageAlt = string | number | null | undefined;
+
+function isStringValue(value: ReleaseImageAlt): value is string {
   return typeof value === "string";
 }
 
@@ -21,7 +23,7 @@ function isReleaseAssetText(value: string | null | undefined): value is string {
 
 export function readReleaseImage(
   assetId: string | null | undefined,
-  alt: unknown,
+  alt: ReleaseImageAlt,
 ): ReleaseImage | null {
   return isReleaseAssetText(assetId)
     ? { assetId, alt: isStringValue(alt) ? alt : "" }

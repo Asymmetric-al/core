@@ -2063,6 +2063,20 @@ describe("lint scopes through the real root config", () => {
     () => {
       const seeds: readonly Seed[] = [
         {
+          rule: "anti-slop/no-unknown-parameters",
+          file: "packages/lib/display-label.ts",
+          fail: "export function display(value: unknown) { return String(value); }\n",
+          clean:
+            "export function display(value: string) { return value.trim(); }\n",
+        },
+        {
+          rule: "anti-slop/no-unknown-parameters",
+          file: "packages/ui/display-label.ts",
+          fail: "export function display(value: unknown) { return String(value); }\n",
+          clean:
+            "export function display(value: string) { return value.trim(); }\n",
+        },
+        {
           rule: "typescript/no-unsafe-type-assertion",
           file: "packages/lib/network-result.ts",
           typed: true,
