@@ -513,4 +513,80 @@ describe("posted line-based gift availability guidance", () => {
         ?.blockedReason,
     ).toBe("This gift has no payment provider charge to refund against.");
   });
+
+  describe("an unposted line-based gift whose whole amount went back", () => {
+    const closedReason =
+      "This gift is closed: its whole amount went back before posting.";
+
+    const closedNextStep =
+      "No action is left on it. Its history and holds stay as a record.";
+
+    const buildFor = (status: string, refundedAmountCents = 0) =>
+      buildContributionActionAvailability({
+        stagedGift: { id: "staged-1", status, receiptStatus: "pending" },
+        paymentStatus: "completed",
+        isLineBasedGift: true,
+        isPostedLineBasedGift: false,
+        refund: {
+          amountCents: 10_000,
+          refundedAmountCents,
+          hasProviderCharge: true,
+        },
+      });
+
+    it.each([
+      ["refunded", 10_000],
+      ["voided", 0],
+      ["voided", 4000],
+    ] as const)(
+      "on a %s gift (refunded %d) blocks approve, receipt and refund with one closed reason",
+      (status, refunded) => {
+        const entries = buildFor(status, refunded);
+
+        for (const actionType of [
+          "approve_staged_gift",
+          "resend_receipt",
+          "refund",
+        ]) {
+          const entry = availabilityFor(entries, actionType);
+          expect(entry.available).toBe(false);
+          expect(entry.blockedReason).toBe(closedReason);
+          expect(entry.nextStep).toBe(closedNextStep);
+        }
+      },
+    );
+
+    it("keeps a reopened gift in review on its usual answers", () => {
+      const entries = buildFor("needs_review", 4000);
+
+      expect(availabilityFor(entries, "approve_staged_gift").available).toBe(
+        true,
+      );
+      expect(availabilityFor(entries, "resend_receipt").blockedReason).toMatch(
+        /until it is approved and posted/i,
+      );
+      expect(availabilityFor(entries, "refund").blockedReason).toMatch(
+        /direct legacy refunds are retired/i,
+      );
+    });
+
+    it("keeps a legacy gift's answers when its staged status is voided", () => {
+      const entries = buildContributionActionAvailability({
+        stagedGift: { id: "staged-1", status: "voided", receiptStatus: "sent" },
+        paymentStatus: "completed",
+        refund: {
+          amountCents: 10_000,
+          refundedAmountCents: 0,
+          hasProviderCharge: true,
+        },
+      });
+
+      expect(
+        availabilityFor(entries, "approve_staged_gift").blockedReason,
+      ).toMatch(/current workflow state: voided/i);
+      expect(availabilityFor(entries, "refund").blockedReason).toMatch(
+        /direct legacy refunds are retired/i,
+      );
+    });
+  });
 });

@@ -1,5 +1,8 @@
 import {
+  CLOSED_RETURNED_GIFT_NEXT_STEP,
+  CLOSED_RETURNED_GIFT_REASON,
   getContributionReceiptSendBlock,
+  isClosedReturnedLineBasedGift,
   isCompletedContributionPaymentStatus,
 } from "./catalog";
 import { getContributionActionRiskLevel } from "./policy";
@@ -119,6 +122,16 @@ function entry(
     nextStep: result.available ? null : result.nextStep,
     riskLevel: getContributionActionRiskLevel(actionType),
   };
+}
+
+function blockedAsClosedReturnedGift(
+  actionType: ContributionActionType,
+): ContributionActionAvailability {
+  return entry(actionType, {
+    available: false,
+    blockedReason: CLOSED_RETURNED_GIFT_REASON,
+    nextStep: CLOSED_RETURNED_GIFT_NEXT_STEP,
+  });
 }
 
 function blockedWithoutStagedGift(
@@ -301,6 +314,21 @@ export function buildContributionActionAvailability(
         isPostedLineBasedGift,
       }),
   );
+
+  if (
+    stagedGift &&
+    isClosedReturnedLineBasedGift({
+      isLineBasedGift,
+      stagedGiftStatus: stagedGift.status,
+    })
+  ) {
+    return [
+      blockedAsClosedReturnedGift("approve_staged_gift"),
+      blockedAsClosedReturnedGift("resend_receipt"),
+      blockedAsClosedReturnedGift("refund"),
+      ...legacyCorrectionEntries,
+    ];
+  }
 
   if (!stagedGift) {
     return [

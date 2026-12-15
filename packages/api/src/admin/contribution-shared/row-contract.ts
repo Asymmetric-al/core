@@ -140,6 +140,7 @@ export const SHARED_PAYMENT_STATUS_LABELS: Record<
   pending: "Pending",
   failed: "Failed",
   refunded: "Refunded",
+  reversed: "Reversed",
 };
 
 export const SHARED_RECEIPT_STATUS_LABELS: Record<
@@ -426,9 +427,11 @@ export function buildSharedContributionRowFields(
       ? summarizeContributionDesignationSet(input.designationSet)
       : buildFallbackDesignationSummary({ donation, fund, missionary }),
     paymentStatus:
-      refundState === "refunded"
-        ? "refunded"
-        : normalizeSharedPaymentStatus(donation.status),
+      stagedGift?.status === "voided"
+        ? "reversed"
+        : refundState === "refunded"
+          ? "refunded"
+          : normalizeSharedPaymentStatus(donation.status),
     receiptStatus: normalizeSharedReceiptStatus(stagedGift?.receipt_status),
     crmPostStatus: normalizeSharedCrmPostStatus(stagedGift?.crm_post_status),
     refundState,

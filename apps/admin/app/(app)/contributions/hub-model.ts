@@ -189,7 +189,10 @@ export function summarizeContributions(
     }
 
     if (contribution.status === "completed") {
-      if (contribution.shared.paymentStatus !== "refunded") {
+      if (
+        contribution.shared.paymentStatus !== "refunded" &&
+        contribution.shared.paymentStatus !== "reversed"
+      ) {
         const receivedCents = contribution.shared.amountNetOfRefunds
           ? Math.max(0, cents)
           : Math.max(0, cents - refundedCents);
@@ -235,8 +238,10 @@ export function summarizeContributions(
 export function effectiveContributionStatus(
   contribution: Contribution,
 ): Contribution["status"] {
-  return contribution.shared.paymentStatus === "refunded"
-    ? "refunded"
+  const { paymentStatus } = contribution.shared;
+
+  return paymentStatus === "refunded" || paymentStatus === "reversed"
+    ? paymentStatus
     : contribution.status;
 }
 
