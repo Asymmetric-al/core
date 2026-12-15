@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "6847cc8ee266630936ba9fe87608bea7d42ae0b7",
+  "revision": "e73fe71bfd90e44525f33c86b4f25dcfa6aafbf3",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -523,12 +523,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 1
-    },
-    {
-      "rule": "eslint/no-template-curly-in-string",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 419
     },
     {
       "rule": "eslint/no-throw-literal",
