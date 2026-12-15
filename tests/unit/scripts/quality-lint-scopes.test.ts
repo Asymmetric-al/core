@@ -2059,6 +2059,39 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "checks sign-out, capability inputs and the backfill yield (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "eslint/no-alert",
+          file: "packages/auth/notify.ts",
+          fail: "export function notify(text: string) { window.alert(text); }\n",
+          clean:
+            "export function notify(text: string, show: (value: string) => void) { show(text); }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-type-assertion",
+          file: "packages/auth/grant.ts",
+          typed: true,
+          fail: "export function grant(input: string | null) { return input as string; }\n",
+          clean:
+            "export function grant(input: string | null) { return input?.trim(); }\n",
+        },
+        {
+          rule: "eslint/no-promise-executor-return",
+          file: "scripts/db/yield.mjs",
+          fail: "export function pause() { return new Promise((resolve) => setImmediate(resolve)); }\n",
+          clean:
+            "export function pause() { return new Promise((resolve) => { setImmediate(resolve); }); }\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
     "checks each retired UI and library policy in its workspace (VR-4)",
     () => {
       const seeds: readonly Seed[] = [

@@ -52,7 +52,9 @@ export const USAGE =
   "         [--batch-size 1..16, default 16] and the other options above\n" +
   "Set BACKFILL_DATABASE_URL (and BACKFILL_SUPABASE_PROJECT_REF for a hosted address); never put an address or a password on the command line.";
 
-export class UsageError extends Error {}
+export class UsageError extends Error {
+  name = "UsageError";
+}
 
 const looksLikeSecret = (value) =>
   /:\/\/|password|^postgres(ql)?:|@[^\s]*:/i.test(value);
@@ -681,7 +683,9 @@ export async function main(
     return await backfill(options, {
       run: async (sql) => {
         const out = await run(sql);
-        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => {
+          setImmediate(resolve);
+        });
 
         return out;
       },

@@ -14,10 +14,8 @@ import {
 } from "../../capabilities/effective-capabilities";
 import type {
   AssignmentGrantSource,
-  DormantTenantOverrides,
   GrantSource,
   NamedGrantSource,
-  SelectedAssignment,
   SelectedGrantContext,
 } from "../../capabilities/effective-capabilities";
 import { CapabilityResolutionError } from "../../capabilities/errors";
@@ -441,7 +439,8 @@ const resolveContext = (
   observe(
     "resolved",
     outcomeOf(() =>
-      resolveEffectiveCapabilities(plan.context as SelectedGrantContext),
+      // @ts-expect-error The oracle submits untrusted contexts directly to the resolver.
+      resolveEffectiveCapabilities(plan.context),
     ),
   );
 
@@ -1882,10 +1881,8 @@ const resolveWithOverride = (
   observe(
     "resolved",
     outcomeOf(() =>
-      resolveEffectiveCapabilities(
-        plan.context,
-        plan.override as DormantTenantOverrides,
-      ),
+      // @ts-expect-error A non-undefined override must be refused even when supplied by an untyped caller.
+      resolveEffectiveCapabilities(plan.context, plan.override),
     ),
   );
 
@@ -2291,7 +2288,8 @@ const resolveUntypedAssignment = (
   observe(
     "resolved",
     outcomeOf(() =>
-      resolveAssignmentCapabilities(history.assignment as SelectedAssignment),
+      // @ts-expect-error The invalid assignments must reach the resolver without being narrowed.
+      resolveAssignmentCapabilities(history.assignment),
     ),
   );
 

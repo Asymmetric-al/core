@@ -1,14 +1,14 @@
 {
   "summary": {
-    "total": 2589,
-    "moduleMocks": 2589,
+    "total": 2588,
+    "moduleMocks": 2588,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1971,
+      "core-internal": 1970,
       "external-boundary": 617,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2563, "packages/api": 26 },
+    "byWorkspace": { "tests": 2562, "packages/api": 26 },
     "byExternalSpecifier": {
       "@supabase/ssr": 86,
       "next/navigation": 85,
@@ -12861,16 +12861,6 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "@asym/database/own-api",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/auth/client-session.test.ts",
-      "line": 11,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/providers",
       "category": "core-internal"
     },
     {
