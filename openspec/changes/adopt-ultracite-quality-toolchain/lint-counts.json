@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "622e28d59d00f151a0c0953cfce5a49113a810f8",
+  "revision": "4c27f435d980d948aa3a61d770989867909510bd",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -78,7 +78,7 @@
       "rule": "anti-slop/no-module-mocking",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2563
+      "count": 2562
     },
     {
       "rule": "anti-slop/no-object-parameters",
@@ -219,12 +219,6 @@
       "count": 10
     },
     {
-      "rule": "eslint/no-alert",
-      "workspace": "packages/auth",
-      "scope": "product",
-      "count": 1
-    },
-    {
       "rule": "eslint/no-constant-binary-expression",
       "workspace": "tests",
       "scope": "tests",
@@ -355,12 +349,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 4
-    },
-    {
-      "rule": "eslint/no-promise-executor-return",
-      "workspace": "scripts",
-      "scope": "scripts",
-      "count": 1
     },
     {
       "rule": "eslint/no-promise-executor-return",
@@ -1024,12 +1012,6 @@
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
-      "workspace": "packages/auth",
-      "scope": "tests",
-      "count": 3
-    },
-    {
-      "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "packages/database",
       "scope": "product",
       "count": 15
@@ -1204,12 +1186,6 @@
     },
     {
       "rule": "unicorn/custom-error-definition",
-      "workspace": "scripts",
-      "scope": "scripts",
-      "count": 1
-    },
-    {
-      "rule": "unicorn/custom-error-definition",
       "workspace": "tests",
       "scope": "tests",
       "count": 28
@@ -1374,7 +1350,7 @@
       "rule": "unicorn/prefer-event-target",
       "workspace": "tests",
       "scope": "tests",
-      "count": 42
+      "count": 25
     },
     {
       "rule": "unicorn/prefer-logical-operator-over-ternary",
