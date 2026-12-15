@@ -1,13 +1,65 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { GET, PATCH, POST } from "../../src/admin/source-codes/route";
 
-const authState = vi.hoisted(() => ({
+type SourceCodeFixtureRow = {
+  id: string;
+  tenant_id: string;
+  code: string;
+  label: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+type SourceCodeRpcArgs = {
+  p_tenant_id: string;
+  p_code?: string;
+  p_source_code_id?: string;
+  p_label?: string | null;
+  p_is_active?: boolean | null;
+  p_reason: string;
+};
+
+type SourceCodeRpcResponse = {
+  data: {
+    source_code_id: string;
+    tenant_id: string;
+    code: string;
+    label: string;
+    is_active: boolean;
+    changed?: boolean;
+  } | null;
+  error: { code?: string; message: string } | null;
+};
+
+type FakeSessionClient = {
+  from: (table: string) => {
+    select: () => {
+      order: () => Promise<{ data: SourceCodeFixtureRow[]; error: null }>;
+    };
+  };
+  rpc: (fn: string, args: SourceCodeRpcArgs) => Promise<SourceCodeRpcResponse>;
+};
+
+const listResponseSchema = z.object({
+  sourceCodes: z.array(z.object({ code: z.string(), label: z.string() })),
+});
+
+type SourceCodeAuthState = {
+  tenantId: string;
+  userId: string;
+  sessionClient: FakeSessionClient | null;
+  capturedCapabilities: (string | undefined)[];
+};
+
+const authState = vi.hoisted((): SourceCodeAuthState => ({
   tenantId: "00000000-0000-0000-0000-000000000001",
   userId: "11111111-1111-1111-1111-111111111111",
-  sessionClient: null as unknown,
-  capturedCapabilities: [] as (string | undefined)[],
+  sessionClient: null,
+  capturedCapabilities: [],
 }));
 
 vi.mock("../../src/shared/with-operation", () => ({
@@ -16,7 +68,7 @@ vi.mock("../../src/shared/with-operation", () => ({
       auth: { tenantId: string; userId: string };
       request: NextRequest;
       requestId: string;
-      sessionClient: unknown;
+      sessionClient: FakeSessionClient | null;
     }) => Promise<Response>,
     options?: { capability?: string },
   ) => {
@@ -33,25 +85,13 @@ vi.mock("../../src/shared/with-operation", () => ({
 }));
 
 function makeFakeSession(options: {
-  rows?: Record<string, unknown>[];
+  rows?: SourceCodeFixtureRow[];
   rpcHandler?: (
     fn: string,
-    args: Record<string, unknown>,
-  ) => Promise<{
-    data: unknown;
-    error: { code?: string; message: string } | null;
-  }>;
-}) {
+    args: SourceCodeRpcArgs,
+  ) => Promise<SourceCodeRpcResponse>;
+}): FakeSessionClient {
   const rows = options.rows ?? [];
-
-  const builder = {
-    select: () => builder,
-    order: () => builder,
-    then: (
-      resolve: (value: { data: unknown[]; error: null }) => unknown,
-      reject?: (reason: unknown) => unknown,
-    ) => Promise.resolve({ data: rows, error: null }).then(resolve, reject),
-  };
 
   return {
     from: vi.fn((table: string) => {
@@ -59,9 +99,13 @@ function makeFakeSession(options: {
         throw new Error(`Unexpected table ${table}`);
       }
 
-      return builder;
+      return {
+        select: () => ({
+          order: async () => ({ data: rows, error: null }),
+        }),
+      };
     }),
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    rpc: vi.fn(async (fn: string, args: SourceCodeRpcArgs) => {
       if (options.rpcHandler) {
         return await options.rpcHandler(fn, args);
       }
@@ -101,9 +145,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
 
     expect(res.status).toBe(200);
 
-    const body = (await res.json()) as {
-      sourceCodes: { code: string; label: string }[];
-    };
+    const body = listResponseSchema.parse(await res.json());
 
     expect(body.sourceCodes).toHaveLength(1);
     expect(body.sourceCodes[0]).toMatchObject({
@@ -113,25 +155,30 @@ describe("Mission Control giving source codes route (Item 8)", () => {
   });
 
   it("creates a source code via create_giving_source_code RPC and maps validation/conflict errors", async () => {
-    const rpc = vi.fn(async (_fn: string, args: Record<string, unknown>) => {
-      if (args.p_code === "duplicate") {
-        return {
-          data: null,
-          error: { code: "23505", message: "duplicate code" },
-        };
-      }
+    const rpc = vi.fn(
+      async (
+        _fn: string,
+        args: SourceCodeRpcArgs,
+      ): Promise<SourceCodeRpcResponse> => {
+        if (args.p_code === "duplicate") {
+          return {
+            data: null,
+            error: { code: "23505", message: "duplicate code" },
+          };
+        }
 
-      return {
-        data: {
-          source_code_id: "00000000-0000-0000-0000-000000000202",
-          tenant_id: args.p_tenant_id,
-          code: String(args.p_code).trim().toLowerCase(),
-          label: args.p_label,
-          is_active: true,
-        },
-        error: null,
-      };
-    });
+        return {
+          data: {
+            source_code_id: "00000000-0000-0000-0000-000000000202",
+            tenant_id: args.p_tenant_id,
+            code: (args.p_code ?? "").trim().toLowerCase(),
+            label: args.p_label ?? "",
+            is_active: true,
+          },
+          error: null,
+        };
+      },
+    );
 
     authState.sessionClient = makeFakeSession({ rpcHandler: rpc });
 
@@ -188,23 +235,28 @@ describe("Mission Control giving source codes route (Item 8)", () => {
     const missingId = "00000000-0000-0000-0000-000000000999";
     const okId = "00000000-0000-0000-0000-000000000201";
 
-    const rpc = vi.fn(async (_fn: string, args: Record<string, unknown>) => {
-      if (args.p_source_code_id === missingId) {
-        return { data: null, error: { code: "P0002", message: "not found" } };
-      }
+    const rpc = vi.fn(
+      async (
+        _fn: string,
+        args: SourceCodeRpcArgs,
+      ): Promise<SourceCodeRpcResponse> => {
+        if (args.p_source_code_id === missingId) {
+          return { data: null, error: { code: "P0002", message: "not found" } };
+        }
 
-      return {
-        data: {
-          changed: true,
-          source_code_id: args.p_source_code_id,
-          tenant_id: args.p_tenant_id,
-          code: "spring_2026",
-          label: args.p_label ?? "Spring Appeal",
-          is_active: args.p_is_active ?? true,
-        },
-        error: null,
-      };
-    });
+        return {
+          data: {
+            changed: true,
+            source_code_id: args.p_source_code_id ?? okId,
+            tenant_id: args.p_tenant_id,
+            code: "spring_2026",
+            label: args.p_label ?? "Spring Appeal",
+            is_active: args.p_is_active ?? true,
+          },
+          error: null,
+        };
+      },
+    );
 
     authState.sessionClient = makeFakeSession({ rpcHandler: rpc });
 
