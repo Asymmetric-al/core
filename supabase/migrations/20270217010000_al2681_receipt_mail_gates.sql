@@ -18,8 +18,9 @@
 --
 -- private.due_receipt_reissues: a label row whose successor already has a
 -- waiting label request is left alone (neither listed nor marked), so the next
--- label reissue still inherits its unsent first or money reason. A finished
--- label row whose successor a newer fact overtook is closed as ineligible.
+-- label reissue still inherits its unsent first or money reason, also when that
+-- request commits after the page is read. A finished label row whose successor
+-- a newer fact overtook is closed as ineligible.
 --
 -- A log with metadata receipt_target opens a target (trigger open_receipt_target,
 -- private.register_receipt_target_delivery): under the gift lock it refuses
@@ -34,9 +35,12 @@
 --
 -- public.mail_delivery_claim, for a target log only, replaces the refund, legacy
 -- adjustment and history checks with authz.receipt_target_withhold under the
--- gift lock: receipt_proof_failed when the link or a pin no longer matches,
--- receipt_superseded when a newer version or a label reissue overtook it,
--- receipt_not_due when the head is a void or the version is no longer current.
+-- gift lock and a share lock on the version's file rows, so a restriction that
+-- holds the file commits first and is seen: receipt_proof_failed when the link
+-- or a pin no longer matches, receipt_superseded when a newer version or a label
+-- reissue overtook it, receipt_not_due when the head is a void or the version
+-- is no longer current. It then reads the clock again: a log past its 23 hours
+-- by then is not claimed, and claimed_at takes that later time.
 -- An unpinned log keeps every check it had, so the legacy drain is unchanged.
 -- public.receipt_attempt_can_project lets a target log show on the gift only
 -- while its version is the current head (authz.receipt_target_log_current).
@@ -952,7 +956,7 @@ BEGIN
         FOR UPDATE SKIP LOCKED
    );
   FOR task IN
-    SELECT q.id, q.tenant_id, q.successor_facts_id, g.staged_gift_id, f.donor_id
+    SELECT q.id, q.tenant_id, q.posted_gift_id, q.successor_facts_id, g.staged_gift_id, f.donor_id
       FROM private.receipt_reissues q
       JOIN public.posted_gifts g ON (g.tenant_id, g.id) = (q.tenant_id, q.posted_gift_id)
       JOIN public.gift_receipt_facts f ON (f.tenant_id, f.id) = (q.tenant_id, q.successor_facts_id)
@@ -976,6 +980,15 @@ BEGIN
      FOR UPDATE OF q SKIP LOCKED
   LOOP
     IF authz.receipt_version_obsolete(task.tenant_id, task.staged_gift_id, task.successor_facts_id::text) THEN
+      IF EXISTS (
+        SELECT 1
+          FROM private.receipt_reissues w
+         WHERE (w.tenant_id, w.posted_gift_id) = (task.tenant_id, task.posted_gift_id)
+           AND w.previous_facts_id = task.successor_facts_id
+           AND w.completed_at IS NULL
+      ) THEN
+        CONTINUE;
+      END IF;
       decision := 'ineligible';
     ELSE
       decision := private.reissue_delivery_disposition(task.tenant_id, task.staged_gift_id, task.donor_id);
@@ -1331,6 +1344,11 @@ BEGIN
   PERFORM pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended(target.posted_gift_id::text, 2681)
   );
+  PERFORM r.id
+     FROM public.gift_receipt_files r
+    WHERE (r.tenant_id, r.facts_id) = (p_tenant, target.successor_facts_id)
+    ORDER BY r.id
+      FOR SHARE;
   SELECT a.* INTO admission
     FROM private.receipt_target_admission(p_tenant, target.successor_facts_id) a;
   IF admission.facts_version IS NULL OR admission.staged_gift_id IS DISTINCT FROM mail.staged_gift_id THEN
@@ -1453,6 +1471,13 @@ BEGIN
   IF v_row.purpose = 'receipt' AND v_row.metadata ? 'receipt_target' THEN
     IF v_withhold IS NULL THEN
       v_withhold := authz.receipt_target_withhold(p_tenant_id, v_row.id);
+    END IF;
+    v_now := pg_catalog.clock_timestamp();
+    IF v_withhold IS NULL AND v_row.requested_at <= v_now - INTERVAL '23 hours' THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'id', v_row.id, 'claimed', false, 'status', v_row.status,
+        'error_code', v_row.error_code, 'message_id', v_row.resend_message_id
+      );
     END IF;
   ELSE
     IF v_donation IS NOT NULL THEN
