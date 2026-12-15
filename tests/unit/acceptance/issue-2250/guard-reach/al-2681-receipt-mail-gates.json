@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2681 receipt mail gates: the anchored claim and the receipt projection check a pinned receipt mail against its exact current version. Both helpers read only the stored organization's mail log, queued receipt and receipt version, and the claim helper takes the gift lock before it decides."
+  ],
+  "entries": [
+    "authz.receipt_target_log_current(uuid,uuid) EXECUTE",
+    "authz.receipt_target_withhold(uuid,uuid) EXECUTE"
+  ]
+}

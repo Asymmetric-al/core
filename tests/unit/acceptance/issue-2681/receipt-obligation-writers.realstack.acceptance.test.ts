@@ -642,7 +642,7 @@ describe.skipIf(!ADMIN_URL)(
         await expectNoMail(A.tenant, B.tenant);
       }));
 
-    it("records a money target for an amount correction and a source correction for a fund correction", () =>
+    it("records a money target for an amount correction and carries that unsent money receipt through a fund correction that keeps the total (D-18, AL-2681 receipt mail gates: a correction that keeps the total carries the reason of an unsent first or money receipt, where it used to record a source correction and lose the owed receipt)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const control = await populateControl(B);
@@ -701,14 +701,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(await queueOf(A.tenant, gift)).toEqual([
           target(1, "initial", "first", "superseded"),
           target(2, "correction", "money", "superseded"),
-          target(3, "correction", "source_correction"),
+          target(3, "correction", "money"),
         ]);
         expect(await tenantQueue(B.tenant)).toEqual(control.queue);
         expect(await tenantLogs(B.tenant)).toEqual(control.logs);
         await expectNoMail(A.tenant, B.tenant);
       }));
 
-    it("records a source correction for a designation correction whose total does not change", () =>
+    it("carries the unsent first receipt through a designation correction whose total does not change (D-18, AL-2681 receipt mail gates: a correction that keeps the total carries the reason of an unsent first or money receipt, where it used to record a source correction and lose the owed receipt)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const control = await populateControl(B);
@@ -752,7 +752,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ label: "Updated mission designation" }]);
         expect(await queueOf(A.tenant, gift)).toEqual([
           target(1, "initial", "first", "superseded"),
-          target(2, "correction", "source_correction"),
+          target(2, "correction", "first"),
         ]);
         expect(await tenantQueue(B.tenant)).toEqual(control.queue);
         expect(await tenantLogs(B.tenant)).toEqual(control.logs);

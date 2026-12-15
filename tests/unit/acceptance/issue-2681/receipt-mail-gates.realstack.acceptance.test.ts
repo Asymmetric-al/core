@@ -577,6 +577,21 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0] as { id: string; status: string; error_code: string | null };
     }
 
+    async function missedByCancel(id: string) {
+      expect(
+        (
+          await db.query(
+            "select status, error_code from public.email_send_logs where id=$1",
+            [id],
+          )
+        ).rows[0],
+      ).toEqual({ status: "not_sent", error_code: "receipt_superseded" });
+      await db.query(
+        "update public.email_send_logs set status='pending', error_code=null where id=$1",
+        [id],
+      );
+    }
+
     async function inSavepoint<T>(name: string, fn: () => Promise<T>) {
       await db.query(`savepoint ${name}`);
 
@@ -903,7 +918,6 @@ describe.skipIf(!ADMIN_URL)(
         const [v1, v2] = await facts(s);
         expect(v2!.reason).toBe("refund");
         await markFileReady(v2!.id);
-        await release(v2!.id);
         const pins = await pinsOf(v2!.id);
 
         const legacy = await plainLog(s, v2!.id);
@@ -913,6 +927,8 @@ describe.skipIf(!ADMIN_URL)(
           withheld: true,
           error_code: "receipt_superseded",
         });
+
+        await release(v2!.id);
 
         const opened = await openTarget(s, v2!.id, pins);
         expect(opened.ok, JSON.stringify(opened)).toBe(true);
@@ -940,6 +956,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await inSavepoint("claim_superseded", async () => {
           await refund(s, 1000);
+          await missedByCancel(id);
           expect(await claim(s, id)).toMatchObject({
             claimed: false,
             withheld: true,
@@ -951,6 +968,7 @@ describe.skipIf(!ADMIN_URL)(
         await inSavepoint("claim_withdrawn", async () => {
           await refund(s, 7000);
           expect((await facts(s)).at(-1)!.reason).toBe("void");
+          await missedByCancel(id);
           expect(await claim(s, id)).toMatchObject({
             claimed: false,
             withheld: true,
