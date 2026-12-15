@@ -249,6 +249,7 @@ const reversalPosition = z.union([
     kind: z.enum(REVERSAL_KINDS),
     cursor: reversalCursor,
     created_gte: z.number().int().nonnegative().nullable(),
+    due: z.boolean().optional(),
   }),
 ]);
 
@@ -310,6 +311,15 @@ function dueRows(data: unknown): Due[] | null {
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+class ListingFailed extends Error {
+  constructor(error: unknown) {
+    super(message(error));
+    this.name = "ListingFailed";
+  }
+}
+
+const REPEATED_CURSOR = "comparison_refused repeated_cursor";
+
 export type ProviderReadFailure = "access_lost" | "read_failed";
 
 export function classifyProviderReadFailure(
@@ -357,7 +367,7 @@ const POSTING_SETTLED = new Set([
 
 const POSTING_LATER = new Set(["waiting", "auto_posting_off"]);
 
-type StepResult = boolean | "deferred";
+type StepResult = boolean | "deferred" | "stopped";
 
 export const INLINE_SEND_BUDGET_MS = 25_000;
 
@@ -503,7 +513,9 @@ export async function runMoneySchedule(
       return false;
     }
 
-    return flaggedAccount(readReconcileAnswer(flagged.data));
+    return flaggedAccount(readReconcileAnswer(flagged.data))
+      ? "stopped"
+      : false;
   }
 
   async function compareAccountPayments(
@@ -540,12 +552,16 @@ export async function runMoneySchedule(
         return await flagLostAccess(accountRow, account);
       }
 
+      const last = page.payments.at(-1)?.id ?? null;
+      const complete = !page.hasMore || last === null;
+
+      if (!complete && cursor !== null && last === cursor) {
+        throw new Error(REPEATED_CURSOR);
+      }
+
       if (!withinBudget(databaseReserve)) {
         return "deferred";
       }
-
-      const last = page.payments.at(-1)?.id ?? null;
-      const complete = !page.hasMore || last === null;
 
       const compared = await bounded("compare_provider_payments", {
         p_account_id: accountRow,
@@ -576,7 +592,7 @@ export async function runMoneySchedule(
 
       switch (answer.outcome) {
         case "no_binding": {
-          return true;
+          return "stopped";
         }
 
         case "unknown_anchor": {
@@ -603,7 +619,11 @@ export async function runMoneySchedule(
     return "deferred";
   }
 
-  type ReversalPass = { cursor: string | null; createdGte: number | null };
+  type ReversalPass = {
+    cursor: string | null;
+    createdGte: number | null;
+    due: boolean;
+  };
 
   function reversalList(kind: ReversalKind) {
     const reader = paymentReader?.();
@@ -650,6 +670,7 @@ export async function runMoneySchedule(
     return {
       cursor: position.data.cursor,
       createdGte: position.data.created_gte,
+      due: position.data.due === true,
     };
   }
 
@@ -676,7 +697,7 @@ export async function runMoneySchedule(
       const position = await probeReversalPass(accountRow, reconciled, kind);
 
       if (position === "no_binding") {
-        return true;
+        return "stopped";
       }
 
       pass = position;
@@ -704,18 +725,22 @@ export async function runMoneySchedule(
         });
       } catch (error) {
         if (classifyProviderReadFailure(error) !== "access_lost") {
-          throw error;
+          throw new ListingFailed(error);
         }
 
         return await flagLostAccess(accountRow, account);
       }
 
+      const last = page.items.at(-1)?.id ?? null;
+      const complete = !page.hasMore || last === null;
+
+      if (!complete && cursor !== null && last === cursor) {
+        throw new ListingFailed(REPEATED_CURSOR);
+      }
+
       if (!withinBudget(databaseReserve)) {
         return "deferred";
       }
-
-      const last = page.items.at(-1)?.id ?? null;
-      const complete = !page.hasMore || last === null;
 
       const compared = await bounded("compare_provider_reversals", {
         p_account_id: accountRow,
@@ -744,7 +769,7 @@ export async function runMoneySchedule(
       const answer = parsed.data;
 
       if (answer.outcome === "no_binding") {
-        return true;
+        return "stopped";
       }
 
       if (answer.outcome === "unknown_anchor") {
@@ -775,7 +800,36 @@ export async function runMoneySchedule(
     reconciled: ReconciledAccount,
   ): Promise<StepResult> {
     const passes = new Map<ReversalKind, ReversalPass>();
-    const resumed = new Set<ReversalKind>();
+    const done = new Set<ReversalKind>();
+    let listingFailed: ListingFailed | null = null;
+
+    const reversals = async (kind: ReversalKind, pass?: ReversalPass) => {
+      try {
+        return await compareAccountReversals(
+          accountRow,
+          account,
+          reconciled,
+          kind,
+          pass,
+        );
+      } catch (error) {
+        if (!(error instanceof ListingFailed)) {
+          throw error;
+        }
+
+        listingFailed ??= error;
+
+        return true;
+      }
+    };
+
+    const settle = (step: StepResult): StepResult => {
+      if (step === "stopped" || listingFailed === null) {
+        return step;
+      }
+
+      throw listingFailed;
+    };
 
     if (reconciled.payments_cursor === null) {
       for (const kind of REVERSAL_KINDS) {
@@ -784,34 +838,28 @@ export async function runMoneySchedule(
         }
 
         if (!withinBudget(databaseReserve + pageReserve)) {
-          return "deferred";
+          return settle("deferred");
         }
 
         const pass = await probeReversalPass(accountRow, reconciled, kind);
 
         if (pass === "no_binding") {
-          return true;
+          return "stopped";
         }
 
         passes.set(kind, pass);
 
-        if (pass.cursor === null) {
+        if (pass.cursor === null && !pass.due) {
           continue;
         }
 
-        const step = await compareAccountReversals(
-          accountRow,
-          account,
-          reconciled,
-          kind,
-          pass,
-        );
+        const step = await reversals(kind, pass);
 
         if (step !== true) {
-          return step;
+          return settle(step);
         }
 
-        resumed.add(kind);
+        done.add(kind);
       }
     }
 
@@ -822,28 +870,22 @@ export async function runMoneySchedule(
     );
 
     if (payments !== "complete") {
-      return payments;
+      return settle(payments);
     }
 
     for (const kind of REVERSAL_KINDS) {
-      if (resumed.has(kind)) {
+      if (done.has(kind)) {
         continue;
       }
 
-      const step = await compareAccountReversals(
-        accountRow,
-        account,
-        reconciled,
-        kind,
-        passes.get(kind),
-      );
+      const step = await reversals(kind, passes.get(kind));
 
       if (step !== true) {
-        return step;
+        return settle(step);
       }
     }
 
-    return true;
+    return settle(true);
   }
 
   async function compareEndedBinding(bindingId: string): Promise<StepResult> {

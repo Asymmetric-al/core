@@ -13,7 +13,6 @@ export {
 
 export {
   assertCanDecideCorrectionRequest,
-  canDecideCorrectionRequest,
   correctionRequiresApproval,
   resolveCorrectionApprovalPolicy,
   type CorrectionApprovalOwnershipMode,
@@ -104,13 +103,11 @@ export {
 export {
   projectContributionActionResultForViewer,
   projectContributionDetailForViewer,
-  projectCorrectionRequestsForViewer,
   type ContributionProviderProof,
   type ContributionReceiptDeliveryView,
   type ContributionViewerProjectionOptions,
   type ProjectContributionDetailOptions,
   type ViewerProjectedContributionDetail,
-  type ViewerProjectedCorrectionRequest,
 } from "./viewer-projection";
 
 export type {

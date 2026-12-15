@@ -5,6 +5,7 @@ import type {
 } from "./designation-set";
 import {
   deriveEffectiveContribution,
+  effectiveDesignationAllocations,
   mapContributionAdjustmentRow,
 } from "./effective-values";
 import type { EffectiveContributionResult } from "./effective-values";
@@ -229,15 +230,13 @@ export function buildSharedContributionDesignationSets(input: {
     };
 
     const stagedGiftId = stagedGiftIdByDonationId.get(donation.id);
+    const postedRow = input.postedRowsByDonationId?.get(donation.id);
 
     const allocations = effectiveResult?.effectiveDesignationLines
-      ? effectiveResult.effectiveDesignationLines.map((line) => ({
-          id: line.id,
-          amount: line.amountCents,
-          fund_id: line.fundId,
-          missionary_id: line.missionaryId,
-          memo: line.memo,
-        }))
+      ? effectiveDesignationAllocations(
+          effectiveResult.effectiveDesignationLines,
+          postedRow?.lines,
+        )
       : stagedGiftId
         ? (input.allocationsByStagedGiftId.get(stagedGiftId) ?? [])
         : [];
@@ -255,8 +254,6 @@ export function buildSharedContributionDesignationSets(input: {
       funds: input.funds,
       missionaries: input.missionaries,
     });
-
-    const postedRow = input.postedRowsByDonationId?.get(donation.id);
 
     if (postedRow) {
       for (const [index, posted] of postedRow.lines.entries()) {

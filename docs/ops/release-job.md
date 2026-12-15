@@ -30,6 +30,8 @@ For an existing database, run these read-only checks before the push to
 `production` or manual dispatch that will first apply the migrations.
 The push starts the release automatically.
 
+Before `20270205010000`, which gives no receipt file to a gift whose ledger disagrees with its receipt facts, count receipt heads by decision and organization with the read-only receipt-file census `SELECT g.tenant_id, s.decision, count(*) AS heads FROM public.posted_gifts g CROSS JOIN LATERAL private.current_receipt_source(g.tenant_id, g.id) s GROUP BY 1, 2 ORDER BY 1, 2;` and review every `inconsistent` row before the release.
+
 Before `20270152010000`–`20270152020000`, count cross-tenant mismatches across
 all ten batch-key child-to-parent foreign-key pairs. Expect `0` mismatches for
 every constraint. If any count is above zero, stop and reconcile those rows out

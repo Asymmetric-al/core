@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { receiptProjectionDigest } from "./publication";
 import {
+  RECEIPT_FILE_HIGHEST_TEMPLATE,
   receiptFileFactsSchema,
   receiptFileLineSchema,
   receiptFileLineName,
@@ -93,7 +94,7 @@ type ReceiptFileRpcName =
 
 type ReceiptFileRpcArgs = {
   gift_receipt_file_hold: Record<string, never>;
-  gift_receipt_file_claim: { p_limit: number };
+  gift_receipt_file_claim: { p_limit: number; p_max_template: number };
   gift_receipt_file_finish: {
     p_file_id: string;
     p_claim_token: string;
@@ -130,7 +131,15 @@ const claimedFileSchema = claimIdentitySchema
     stored: z.boolean(),
     facts: receiptFileFactsSchema,
     lines: z.array(receiptFileLineSchema),
+    replaces_prior: z.boolean().optional(),
   })
+  .refine(
+    (row) =>
+      row.template_version < 2 ||
+      receiptFileTemplate(row.template_version) === null ||
+      row.replaces_prior !== undefined,
+    { message: "A template-2 claim states whether it replaces a receipt." },
+  )
   .transform((row) => ({
     id: row.id,
     tenantId: row.tenant_id,
@@ -138,7 +147,11 @@ const claimedFileSchema = claimIdentitySchema
     storageKey: row.storage_key,
     claimToken: row.claim_token,
     stored: row.stored,
-    input: { facts: row.facts, lines: row.lines },
+    input: {
+      facts: row.facts,
+      lines: row.lines,
+      replacesPrior: row.replaces_prior ?? false,
+    },
   }));
 
 type ClaimedFile = z.infer<typeof claimedFileSchema>;
@@ -365,6 +378,7 @@ export async function runReceiptFileJob(input: {
   while (result.claimed < limit && now() < deadline) {
     const claim = await call(client, "gift_receipt_file_claim", {
       p_limit: 1,
+      p_max_template: RECEIPT_FILE_HIGHEST_TEMPLATE,
     });
 
     const rows = Array.isArray(claim.rows) ? claim.rows : [];

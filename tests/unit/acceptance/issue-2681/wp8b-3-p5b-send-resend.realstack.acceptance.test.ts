@@ -604,7 +604,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           sha(new TextEncoder().encode('[[1,"Project"]]')),
         );
         await db.query(
-          "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3 WHERE id=$1",
+          "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3,prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE id=$1",
           [row.id, sha(bytes), bytes.length],
         );
       }
@@ -697,7 +697,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         sha(new TextEncoder().encode('[[1,"Project"]]')),
       );
       await db.query(
-        "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3 WHERE id=$1",
+        "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3,prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE id=$1",
         [row.id, sha(bytes), bytes.length],
       );
     }
@@ -854,7 +854,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       );
       const storedSha = isCorrupt ? "0".repeat(64) : sha(bytes);
       await db.query(
-        "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3 WHERE id=$1",
+        "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3,prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE id=$1",
         [row.id, storedSha, bytes.length],
       );
     }

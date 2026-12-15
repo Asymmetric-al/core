@@ -43,6 +43,7 @@ import {
   encodeContributionCursor,
   parseAdminContributionsParams,
 } from "../../../../../packages/api/src/admin/contributions/query";
+import type { ContributionSortField } from "../../../../../packages/api/src/admin/contributions/query";
 
 describe("api/admin/contributions/query", () => {
   it("uses stable defaults for the initial admin grid request", () => {
@@ -128,26 +129,262 @@ describe("api/admin/contributions/query", () => {
     });
   });
 
-  it("round-trips a contribution cursor safely", () => {
+  it("round-trips a contribution cursor for its own sort (D-18: the id must now be a UUID and the cursor must belong to the request's sort, so the old non-UUID id is replaced)", () => {
     const encoded = encodeContributionCursor({
-      id: "donation-123",
+      id: GIFT_ID,
       direction: "desc",
       field: "giftDate",
       value: "2026-04-08",
     });
 
-    expect(decodeContributionCursor(encoded)).toEqual({
-      id: "donation-123",
+    expect(
+      decodeContributionCursor(encoded, {
+        field: "giftDate",
+        direction: "desc",
+      }),
+    ).toEqual({
+      id: GIFT_ID,
       direction: "desc",
       field: "giftDate",
       value: "2026-04-08",
     });
   });
 
-  it("rejects malformed cursors instead of throwing", () => {
-    expect(decodeContributionCursor("not-a-real-cursor")).toBeNull();
+  it("refuses a malformed cursor without throwing (D-18: decoding now takes the request's sort; a refusal is still null, and the list answers it 400 INVALID_CURSOR instead of ignoring it)", () => {
+    expect(
+      decodeContributionCursor("not-a-real-cursor", {
+        field: "giftDate",
+        direction: "desc",
+      }),
+    ).toBeNull();
+  });
+
+  it.each(VALID_CURSORS)(
+    "accepts what encodeContributionCursor produces for %s %s with value %j",
+    (field, direction, value) => {
+      const cursor = { id: GIFT_ID, field, direction, value };
+
+      expect(
+        decodeContributionCursor(encodeContributionCursor(cursor), {
+          field,
+          direction,
+        }),
+      ).toEqual(cursor);
+    },
+  );
+
+  it("accepts a UUID id in upper case", () => {
+    const cursor = {
+      id: GIFT_ID.toUpperCase(),
+      field: "amount" as const,
+      direction: "asc" as const,
+      value: 2500,
+    };
+
+    expect(
+      decodeContributionCursor(encodeContributionCursor(cursor), {
+        field: "amount",
+        direction: "asc",
+      }),
+    ).toEqual(cursor);
+  });
+
+  it.each(Object.entries(REFUSED_AFTER))("refuses %s", (_title, after) => {
+    expect(
+      decodeContributionCursor(after, { field: "giftDate", direction: "desc" }),
+    ).toBeNull();
+  });
+
+  it.each(REFUSED_FOR_SORT)(
+    "refuses %s for its own sort",
+    (_title, overrides, query) => {
+      const params = new URLSearchParams(query);
+
+      expect(
+        decodeContributionCursor(rawCursor({ id: GIFT_ID, ...overrides }), {
+          field: params.get("sort") as ContributionSortField,
+          direction: params.get("dir") === "asc" ? "asc" : "desc",
+        }),
+      ).toBeNull();
+    },
+  );
+
+  it("refuses an amount that JSON reads as an infinite number", () => {
+    const after = Buffer.from(
+      `{"id":"${GIFT_ID}","field":"amount","direction":"desc","value":1e999}`,
+    ).toString("base64url");
+
+    expect(
+      decodeContributionCursor(after, { field: "amount", direction: "desc" }),
+    ).toBeNull();
+  });
+
+  it("refuses a cursor whose field or direction is not the request's sort", () => {
+    const after = rawCursor({
+      id: GIFT_ID,
+      field: "giftDate",
+      direction: "desc",
+      value: "2026-10-02",
+    });
+
+    expect(
+      decodeContributionCursor(after, { field: "giftDate", direction: "asc" }),
+    ).toBeNull();
+    expect(
+      decodeContributionCursor(after, {
+        field: "createdAt",
+        direction: "desc",
+      }),
+    ).toBeNull();
+  });
+
+  it("reads an absent or empty after as page one", () => {
+    expect(parseAdminContributionsParams(new URLSearchParams()).cursor).toBe(
+      null,
+    );
+    expect(
+      parseAdminContributionsParams(new URLSearchParams("after=")).cursor,
+    ).toBe(null);
   });
 });
+
+const GIFT_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+const VALID_CURSORS: [
+  ContributionSortField,
+  "asc" | "desc",
+  string | number | null,
+][] = [
+  ["giftDate", "desc", "2026-10-02"],
+  ["giftDate", "asc", "2026-02-28"],
+  ["createdAt", "desc", "2026-10-02T10:00:00+00:00"],
+  ["createdAt", "asc", "2026-10-02T10:00:00.123456+00:00"],
+  ["createdAt", "desc", "2026-10-02T10:00:00.5-05:30"],
+  ["createdAt", "asc", "2026-10-02T10:00:00+15:59"],
+  ["createdAt", "asc", null],
+  ["amount", "desc", 2500],
+  ["amount", "asc", 12.5],
+  ["amount", "desc", 0],
+  ["status", "desc", "completed"],
+  ["status", "asc", null],
+  ["paymentMethod", "desc", "card"],
+  ["paymentMethod", "asc", null],
+  ["source", "desc", "stripe.web-v2_import"],
+  ["source", "asc", null],
+  ["paymentMethod", "asc", "Credit Card"],
+  ["status", "desc", 'held "manual" \\ review'],
+  ["source", "asc", '"),or(tenant_id.neq.x'],
+  ["paymentMethod", "desc", "x".repeat(255)],
+];
+
+function rawCursor(value: unknown) {
+  return Buffer.from(JSON.stringify(value), "utf-8").toString("base64url");
+}
+
+const giftDateCursor = (overrides: Record<string, unknown>) =>
+  rawCursor({
+    id: GIFT_ID,
+    field: "giftDate",
+    direction: "desc",
+    value: "2026-10-02",
+    ...overrides,
+  });
+
+const REFUSED_AFTER: Record<string, string> = {
+  "a non-UUID id": giftDateCursor({ id: "donation-123" }),
+  "an id carrying a closing parenthesis": giftDateCursor({
+    id: `${GIFT_ID})`,
+  }),
+  "an id carrying a comma": giftDateCursor({ id: `${GIFT_ID},x` }),
+  "an id carrying or(": giftDateCursor({
+    id: `${GIFT_ID}),or(tenant_id.neq.${GIFT_ID}`,
+  }),
+  "a UUID without its dashes": giftDateCursor({
+    id: GIFT_ID.replaceAll("-", ""),
+  }),
+  "a numeric id": giftDateCursor({ id: 7 }),
+  "a giftDate value that is a number": giftDateCursor({ value: 1 }),
+  "a giftDate value that is null (the column is never null)": giftDateCursor({
+    value: null,
+  }),
+  "a giftDate value in another form": giftDateCursor({ value: "02/10/2026" }),
+  "a giftDate value that is no calendar day": giftDateCursor({
+    value: "2026-02-30",
+  }),
+  "a giftDate value carrying a comma and a parenthesis": giftDateCursor({
+    value: "2026-10-02),or(id.neq.x",
+  }),
+  "a field that is not a sort field": giftDateCursor({ field: "donorName" }),
+  "a direction that is not asc or desc": giftDateCursor({
+    direction: "sideways",
+  }),
+  "a JSON array": rawCursor([GIFT_ID]),
+  "a JSON null": rawCursor(null),
+  "a text that is not JSON":
+    Buffer.from("not json at all").toString("base64url"),
+  "a text that is not base64": "!!!not*base64",
+  "a text carrying base64 padding": `${giftDateCursor({})}=`,
+};
+
+const REFUSED_FOR_SORT: [string, Record<string, unknown>, string][] = [
+  [
+    "an amount value that is a string",
+    { field: "amount", direction: "desc", value: "2500" },
+    "sort=amount&dir=desc",
+  ],
+  [
+    "an amount value that is null (the column is never null)",
+    { field: "amount", direction: "asc", value: null },
+    "sort=amount&dir=asc",
+  ],
+  [
+    "a createdAt timestamp with Z instead of the offset the list emits",
+    { field: "createdAt", direction: "desc", value: "2026-10-02T10:00:00Z" },
+    "sort=createdAt&dir=desc",
+  ],
+  [
+    "a createdAt timestamp with a space instead of T",
+    {
+      field: "createdAt",
+      direction: "desc",
+      value: "2026-10-02 10:00:00+00:00",
+    },
+    "sort=createdAt&dir=desc",
+  ],
+  [
+    "a createdAt offset of +16:00, past the largest offset Postgres reads",
+    {
+      field: "createdAt",
+      direction: "asc",
+      value: "2026-10-02T10:00:00+16:00",
+    },
+    "sort=createdAt&dir=asc",
+  ],
+  [
+    "a createdAt offset of +00:60, minutes out of range",
+    {
+      field: "createdAt",
+      direction: "asc",
+      value: "2026-10-02T10:00:00+00:60",
+    },
+    "sort=createdAt&dir=asc",
+  ],
+  [
+    "a status value that is not a string",
+    { field: "status", direction: "asc", value: 7 },
+    "sort=status&dir=asc",
+  ],
+  [
+    "a source value of 256 characters, longer than any value the list pages past",
+    { field: "source", direction: "asc", value: "a".repeat(256) },
+    "sort=source&dir=asc",
+  ],
+  [
+    "a paymentMethod value holding NUL, which no Postgres text row can hold",
+    { field: "paymentMethod", direction: "asc", value: "card\u0000x" },
+    "sort=paymentMethod&dir=asc",
+  ],
+];
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const TENANT_B = "99999999-9999-4999-8999-999999999999";
@@ -333,7 +570,11 @@ const DIRECTORY: Record<
   ],
 };
 
-function sessionOf(tenantId: string, directory: typeof DIRECTORY = DIRECTORY) {
+function sessionOf(
+  tenantId: string,
+  directory: typeof DIRECTORY = DIRECTORY,
+  donorMatches: string[] = [],
+) {
   const tables = Object.fromEntries(
     Object.entries(ROWS).map(([table, rows]) => [
       table,
@@ -344,6 +585,7 @@ function sessionOf(tenantId: string, directory: typeof DIRECTORY = DIRECTORY) {
   const strict = strictTableClient(tables);
   const read: string[] = [];
   const donationSearches: string[] = [];
+  const donorSearches: string[] = [];
 
   const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
     if (args.p_tenant_id !== tenantId) {
@@ -381,6 +623,7 @@ function sessionOf(tenantId: string, directory: typeof DIRECTORY = DIRECTORY) {
     read,
     rpc,
     donationSearches,
+    donorSearches,
     from(table: string) {
       read.push(table);
       const query = strict.from(table);
@@ -401,8 +644,14 @@ function sessionOf(tenantId: string, directory: typeof DIRECTORY = DIRECTORY) {
 
       if (table === "donors") {
         return Object.assign(query, {
-          or() {
-            return strictTableClient({ donors: [] }).from("donors");
+          or(filter: string) {
+            donorSearches.push(filter);
+
+            return strictTableClient({
+              donors: (tables.donors ?? []).filter((row) =>
+                donorMatches.includes(String(row.id)),
+              ),
+            }).from("donors");
           },
         });
       }
@@ -563,4 +812,168 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
     expect(routeMocks.createRequestSessionClient).not.toHaveBeenCalled();
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
+});
+
+const SEARCH_PATTERN_BY_CHARACTER: [string, string][] = [
+  ["_", String.raw`"%x\\_y%"`],
+  ["%", String.raw`"%x\\%y%"`],
+  ["\\", String.raw`"%x\\\\y%"`],
+  ['"', String.raw`"%x\"y%"`],
+  [",", String.raw`"%x,y%"`],
+  ["(", String.raw`"%x(y%"`],
+  [")", String.raw`"%x)y%"`],
+  [".", String.raw`"%x.y%"`],
+  [":", String.raw`"%x:y%"`],
+  ["*", String.raw`"%x*y%"`],
+];
+
+async function listAs(session: ReturnType<typeof sessionOf>, query: string) {
+  routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
+  routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
+  routeMocks.createRequestSessionClient.mockResolvedValue(session);
+
+  return await contributionsGET(
+    new NextRequest(`http://localhost:3030/api/admin/contributions?${query}`),
+  );
+}
+
+describe("GET /api/admin/contributions takes the search term and the cursor as data, never as filter text (AL-2681)", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(SEARCH_PATTERN_BY_CHARACTER)(
+    "a term holding %s is sent as one quoted, LIKE-escaped value in all three or(...) filters",
+    async (character, quoted) => {
+      const session = sessionOf(TENANT_A, DIRECTORY, ["donor-a2"]);
+
+      const response = await listAs(
+        session,
+        `q=${encodeURIComponent(`x${character}y`)}`,
+      );
+
+      expect(response.status).toBe(200);
+      expect(session.donorSearches).toEqual([
+        `name.ilike.${quoted},email.ilike.${quoted},organization.ilike.${quoted}`,
+      ]);
+      expect(session.donationSearches).toContain(
+        `donor_id.in.(donor-a2),stripe_payment_intent_id.ilike.${quoted},stripe_charge_id.ilike.${quoted}`,
+      );
+    },
+  );
+
+  it("a transaction search with no matching donor sends the two transaction filters only, quoted", async () => {
+    const session = sessionOf(TENANT_A);
+
+    const response = await listAs(session, "q=pi_3x");
+
+    expect(response.status).toBe(200);
+    expect(session.donationSearches).toContain(
+      String.raw`stripe_payment_intent_id.ilike."%pi\\_3x%",stripe_charge_id.ilike."%pi\\_3x%"`,
+    );
+  });
+
+  it.each([
+    [
+      "giftDate desc",
+      "sort=giftDate&dir=desc",
+      "2026-10-02",
+      `gift_date.lt."2026-10-02",and(gift_date.eq."2026-10-02",id.lt.${GIFT_ID})`,
+    ],
+    [
+      "amount asc",
+      "sort=amount&dir=asc",
+      2500,
+      `amount.gt.2500,and(amount.eq.2500,id.gt.${GIFT_ID})`,
+    ],
+    [
+      "createdAt desc",
+      "sort=createdAt&dir=desc",
+      "2026-10-02T10:00:00.5+00:00",
+      `created_at.lt."2026-10-02T10:00:00.5+00:00",and(created_at.eq."2026-10-02T10:00:00.5+00:00",id.lt.${GIFT_ID}),created_at.is.null`,
+    ],
+    [
+      "status desc, a nullable column, so the rows with no status follow",
+      "sort=status&dir=desc",
+      "completed",
+      `status.lt."completed",and(status.eq."completed",id.lt.${GIFT_ID}),status.is.null`,
+    ],
+    [
+      "paymentMethod asc from a stored value holding a space",
+      "sort=paymentMethod&dir=asc",
+      "Credit Card",
+      `payment_method.gt."Credit Card",and(payment_method.eq."Credit Card",id.gt.${GIFT_ID}),payment_method.is.null`,
+    ],
+    [
+      "status desc from a stored value holding a double quote and a backslash",
+      "sort=status&dir=desc",
+      'held "manual" \\ review',
+      String.raw`status.lt."held \"manual\" \\ review",and(status.eq."held \"manual\" \\ review",id.lt.${GIFT_ID}),status.is.null`,
+    ],
+    [
+      "source asc from a forged value carrying a quote and ),or(, which stays one quoted value",
+      "sort=source&dir=asc",
+      '"),or(tenant_id.neq.x',
+      String.raw`source.gt."\"),or(tenant_id.neq.x",and(source.eq."\"),or(tenant_id.neq.x",id.gt.${GIFT_ID}),source.is.null`,
+    ],
+    [
+      "source asc from a row with no source, so only later rows with no source follow",
+      "sort=source&dir=asc",
+      null,
+      `and(source.is.null,id.gt.${GIFT_ID})`,
+    ],
+  ])(
+    "a valid cursor for %s becomes an or(...) of validated values, strings quoted",
+    async (_title, sort, value, filter) => {
+      const params = new URLSearchParams(sort);
+      const session = sessionOf(TENANT_A);
+
+      const after = encodeContributionCursor({
+        id: GIFT_ID,
+        field: params.get("sort") as ContributionSortField,
+        direction: params.get("dir") === "asc" ? "asc" : "desc",
+        value,
+      });
+
+      const response = await listAs(session, `${sort}&after=${after}`);
+
+      expect(response.status).toBe(200);
+      expect(session.donationSearches).toContain(filter);
+    },
+  );
+
+  it.each([
+    ...Object.entries(REFUSED_AFTER).map(
+      ([title, after]) => [title, "sort=giftDate&dir=desc", after] as const,
+    ),
+    ...REFUSED_FOR_SORT.map(
+      ([title, overrides, sort]) =>
+        [title, sort, rawCursor({ id: GIFT_ID, ...overrides })] as const,
+    ),
+    [
+      "a cursor of another sort direction",
+      "sort=giftDate&dir=asc",
+      giftDateCursor({}),
+    ] as const,
+    [
+      "a cursor of another sort field",
+      "sort=createdAt&dir=desc",
+      giftDateCursor({}),
+    ] as const,
+  ])(
+    "answers %s with 400 INVALID_CURSOR and calls no client method",
+    async (_title, sort, after) => {
+      const session = sessionOf(TENANT_A);
+
+      const response = await listAs(
+        session,
+        `${sort}&after=${encodeURIComponent(after)}`,
+      );
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "INVALID_CURSOR" });
+      expect(session.read).toEqual([]);
+      expect(session.rpc).not.toHaveBeenCalled();
+    },
+  );
 });
