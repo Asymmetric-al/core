@@ -10,6 +10,7 @@ export const sharedContributionPaymentStatusSchema = z.enum([
   "pending",
   "failed",
   "refunded",
+  "reversed",
 ]);
 
 export const sharedContributionReceiptStatusSchema = z.enum([

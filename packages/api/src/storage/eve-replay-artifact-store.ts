@@ -1,8 +1,20 @@
+import { z } from "zod";
+
 import { ApiHttpError } from "../shared/api-http-error";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const EVE_REPLAY_BUCKET = "eve-replay-artifacts";
+
+const storageErrorStatusSchema = z.object({
+  status: z.number(),
+});
+
+function readErrorStatus(cause: unknown): number | undefined {
+  const parsed = storageErrorStatusSchema.safeParse(cause);
+
+  return parsed.success ? parsed.data.status : undefined;
+}
 
 const EVE_REPLAY_PATH_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[a-z0-9]+$/i;
@@ -62,10 +74,7 @@ export async function runRemoveEveReplayArtifactObject(
     error: error
       ? {
           message: error.message,
-          status:
-            typeof (error as { status?: unknown }).status === "number"
-              ? (error as { status: number }).status
-              : undefined,
+          status: readErrorStatus(error),
         }
       : null,
   };
@@ -115,10 +124,7 @@ export async function runRemoveExpiredEveReplayArtifactObject(
     error: error
       ? {
           message: error.message,
-          status:
-            typeof (error as { status?: unknown }).status === "number"
-              ? (error as { status: number }).status
-              : undefined,
+          status: readErrorStatus(error),
         }
       : null,
   };

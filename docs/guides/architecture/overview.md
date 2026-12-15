@@ -85,7 +85,16 @@ and the assistant's `/eve/v1/*` routes, which on Vercel `withEve` mounts at the
 root of the staff deployment ahead of the app, so the staff proxy never runs
 there; the assistant's service judges those requests itself (below).
 
-The dormant dashboard path also looks up the stamped host through `public.resolve_verified_host`. Its generation claim and `scope_mismatch` checks are covered by the local `bun run test:e2e:n2-on` harness. A passing harness establishes behavior of the switched build only. On Core origins, an ambiguous donor membership remains refused. Web Studio keeps its selected membership in its path-scoped cookie and checks writes against the document scope.
+The dormant dashboard path also looks up the stamped host through
+`public.resolve_verified_host`. The unit suites
+`supabase-strategy-generation.test.ts` and `web-studio-api-claim-gate.test.ts`
+check the generation claim and `scope_mismatch`. The older switched-build
+harness (`bun run test:e2e:n2-on`) still assumes signed-in access on
+organization names in several journeys. The [2 December amendment](../../../openspec/changes/adopt-tenant-owned-domains/proposal.md)
+removed that premise. Use the Core-origin auth-mail and Web Studio suites
+for current signed-in journeys. On Core origins, an ambiguous donor
+membership remains refused. Web Studio keeps its selected membership in its
+path-scoped cookie and checks writes against the document scope.
 
 An organization's name serves only its public website: sign-in, registration,
 recovery, invitations, mailed links, session paths, account APIs and dashboards

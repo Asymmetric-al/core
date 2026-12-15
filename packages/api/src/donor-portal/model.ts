@@ -476,6 +476,13 @@ function donationStatus(
 
   if (
     donation.intake_format === "line_based" &&
+    donation.staged_gift?.status === "voided"
+  ) {
+    return "Reversed";
+  }
+
+  if (
+    donation.intake_format === "line_based" &&
     normalized === "completed" &&
     donation.staged_gift?.status !== "posted"
   ) {

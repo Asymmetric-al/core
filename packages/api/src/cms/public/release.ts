@@ -4,6 +4,7 @@ import {
 } from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/server";
 import { cacheLife, cacheTag } from "next/cache";
+import { z } from "zod";
 
 import { publicSiteGenerationTag } from "./cache-tags";
 
@@ -27,34 +28,35 @@ const UNAVAILABLE = "public_release_unavailable";
 const CANONICAL_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function optionalText(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
+const nonBlankStringSchema = z.string().refine((value) => value.trim() !== "");
 
-function releasePage(body: unknown): PublicReleasePage {
-  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+const optionalNonBlankStringSchema = nonBlankStringSchema
+  .nullable()
+  .catch(null);
+
+const releasePageBodySchema = z.object({
+  family: z.enum(["standard", "missionary", "project"]).catch("standard"),
+  title: nonBlankStringSchema,
+  summary: optionalNonBlankStringSchema,
+  seoDescription: optionalNonBlankStringSchema,
+  blocks: z.array(z.unknown()),
+  content: z.unknown().optional(),
+});
+
+function releasePage(row: ReleaseRead["Returns"][number]): PublicReleasePage {
+  const parsed = releasePageBodySchema.safeParse(row.body);
+
+  if (!parsed.success) {
     throw new Error(UNAVAILABLE);
   }
-
-  const page = body as Record<string, unknown>;
-  const title = optionalText(page.title);
-
-  if (title === null || !Array.isArray(page.blocks)) {
-    throw new Error(UNAVAILABLE);
-  }
-
-  const summary = optionalText(page.summary);
 
   return {
-    family:
-      page.family === "missionary" || page.family === "project"
-        ? page.family
-        : "standard",
-    title,
-    summary,
-    description: optionalText(page.seoDescription) ?? summary,
-    blocks: page.blocks,
-    content: page.content ?? null,
+    family: parsed.data.family,
+    title: parsed.data.title,
+    summary: parsed.data.summary,
+    description: parsed.data.seoDescription ?? parsed.data.summary,
+    blocks: parsed.data.blocks,
+    content: parsed.data.content ?? null,
   };
 }
 
@@ -135,7 +137,7 @@ export async function readPublicRelease(
     return null;
   }
 
-  const page = releasePage(row.body);
+  const page = releasePage(row);
   cacheTag(publicSiteGenerationTag(siteId, generation));
   cacheLife("max");
 

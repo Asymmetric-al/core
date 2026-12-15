@@ -193,6 +193,63 @@ const typedSend = (
   hooks: Hooks = {},
 ) => evaluateEmailConsent(consentInput(world, messageType, hooks));
 
+describe.each(["single donor", "shared address"])(
+  "independent donor opt-outs for a %s",
+  (recipient) => {
+    it.each([
+      {
+        messageType: "transactional",
+        reason: "do_not_contact",
+        do_not_contact: true,
+        do_not_email: "bad",
+      },
+      {
+        messageType: "marketing",
+        reason: "do_not_email",
+        do_not_contact: "bad",
+        do_not_email: true,
+      },
+    ] as const)(
+      "honors $reason with an unreadable sibling flag",
+      async ({ messageType, reason, do_not_contact, do_not_email }) => {
+        const input = consentInput(
+          {
+            donors: [
+              donor({ id: "other", email_normalized: KEY }),
+              donor({
+                id: "target",
+                email_normalized: KEY,
+                do_not_contact,
+                do_not_email,
+              }),
+            ],
+          },
+          messageType,
+        );
+
+        const expected = {
+          allowed: false,
+          reason,
+          flags: {
+            donor_found: true,
+            do_not_contact: do_not_contact === true,
+            do_not_email: do_not_email === true,
+          },
+        };
+
+        const request =
+          recipient === "single donor"
+            ? { ...input, donorId: "target", everyDonorAtAddress: false }
+            : input;
+
+        await expect(
+          evaluateEmailConsentRecord(request),
+        ).resolves.toMatchObject(expected);
+      },
+    );
+  },
+);
+
 describe("evaluateEmailConsent for a typed address: every donor of the organization reachable at it", () => {
   it("refuses when the donor whose stored address has the typed address's key asked for no contact", async () => {
     await expect(

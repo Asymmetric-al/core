@@ -1,10 +1,10 @@
 import { z } from "zod";
 
 export interface CommentsForReaderRpcClient {
-  rpc(
+  rpc: (
     fn: "post_comments_for_reader",
     args: { p_post_id: string },
-  ): PromiseLike<{ data: unknown; error: unknown }>;
+  ) => PromiseLike<{ data: unknown; error: unknown }>;
 }
 
 const commentForReaderSchema = z.object({
@@ -37,7 +37,7 @@ export async function readCommentsForReader(
     p_post_id: postId,
   });
 
-  if (error) {
+  if (error !== null && error !== undefined) {
     throw new CommentsForReaderError("post_comments_for_reader failed", {
       cause: error,
     });

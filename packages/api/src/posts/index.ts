@@ -1,5 +1,4 @@
 import { hasContextRoleClass } from "@asym/auth/context";
-import type { AuthenticatedContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
 import {
   fetchUserPostInteractions,
@@ -32,16 +31,6 @@ const feedPostAuthorRowSchema = z.object({
 
 const feedPostAuthorsSchema = z.array(feedPostAuthorRowSchema);
 
-type PostAuthorRpcClient = {
-  rpc(
-    fn: "feed_post_authors",
-    args: { p_post_ids: string[] },
-  ): PromiseLike<{
-    data: unknown;
-    error: { code?: string; message: string } | null;
-  }>;
-};
-
 async function withPostAuthors<T extends FeedPostRow>(
   sessionClient: RequestSessionClient,
   posts: T[],
@@ -50,11 +39,12 @@ async function withPostAuthors<T extends FeedPostRow>(
     return [];
   }
 
-  const rpcClient = sessionClient as unknown as PostAuthorRpcClient;
-
-  const { data, error: readError } = await rpcClient.rpc("feed_post_authors", {
-    p_post_ids: posts.map((post) => post.id),
-  });
+  const { data, error: readError } = await sessionClient.rpc(
+    "feed_post_authors",
+    {
+      p_post_ids: posts.map((post) => post.id),
+    },
+  );
 
   if (readError) {
     throw readError;
@@ -81,7 +71,7 @@ async function withPostAuthors<T extends FeedPostRow>(
 }
 
 export const GET = withOperation(async ({ sessionClient, auth, request }) => {
-  const ctx = auth as AuthenticatedContext;
+  const ctx = auth;
   const { searchParams } = new URL(request.url);
 
   const { limit, offset, status, id } = postsQuerySchema.parse({
@@ -125,10 +115,8 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
     throw error;
   }
 
-  const posts = await withPostAuthors(
-    sessionClient,
-    (data ?? []) as unknown as FeedPostRow[],
-  );
+  const postRows: FeedPostRow[] = data ?? [];
+  const posts = await withPostAuthors(sessionClient, postRows);
 
   if (posts.length === 0) {
     return NextResponse.json({ posts: [] }, { headers: NO_STORE });
@@ -155,7 +143,7 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
 
 export const POST = withOperation(
   async ({ sessionClient, auth, request }) => {
-    const ctx = auth as AuthenticatedContext;
+    const ctx = auth;
     const parsed = postWriteSchema.safeParse(await readJsonBodyOrNull(request));
 
     if (!parsed.success) {
@@ -180,20 +168,23 @@ export const POST = withOperation(
       );
     }
 
-    const unnamed = {
+    const unnamed: Awaited<ReturnType<typeof withPostAuthors>>[number] = {
       ...result.post,
       author: null,
       post_author_public_name: null,
     };
 
-    const post = await withPostAuthors(sessionClient, [result.post]).then(
-      ([named]) => named ?? unnamed,
-      (error: unknown) => {
-        logApiError("posts.create.author_name", error);
+    let post = unnamed;
 
-        return unnamed;
-      },
-    );
+    try {
+      const [named] = await withPostAuthors(sessionClient, [result.post]);
+
+      if (named) {
+        post = named;
+      }
+    } catch (error) {
+      logApiError("posts.create.author_name", error);
+    }
 
     return NextResponse.json(
       result.revision ? { post, revision: result.revision } : { post },

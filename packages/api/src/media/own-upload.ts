@@ -15,8 +15,13 @@ import {
 import { finalizeMediaUpload, issueSignedUpload } from "../storage/media-store";
 
 import type { CommandRefusal } from "../posts/command-client";
+import type { Json } from "@asym/database/types";
 
 const NOT_STORED = "The image could not be stored.";
+
+const startedAssetSchema = z.object({
+  asset_id: z.string(),
+});
 
 const startBody = z
   .object({
@@ -52,17 +57,14 @@ function refused(error: CommandRefusal): never {
   throw new ApiHttpError(500, NOT_STORED);
 }
 
-function startedAsset(data: unknown): string {
-  const assetId =
-    data && typeof data === "object" && "asset_id" in data
-      ? data.asset_id
-      : null;
+function startedAsset(data: Json | undefined): string {
+  const parsed = startedAssetSchema.safeParse(data);
 
-  if (typeof assetId !== "string") {
+  if (!parsed.success) {
     throw new ApiHttpError(500, NOT_STORED);
   }
 
-  return assetId;
+  return parsed.data.asset_id;
 }
 
 export const startPOST = withOperation(

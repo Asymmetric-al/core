@@ -466,5 +466,21 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
         expect(getHubPaymentStatusFacetValues(row)).toEqual(matched);
       }
     });
+
+    it("counts a reversed gift under its shared status even while its grid status is processing", () => {
+      const reversedWhileProcessing = makeContribution(
+        { paymentStatus: "reversed" },
+        { status: "processing" },
+      );
+
+      expect(getHubPaymentStatusFacetValues(reversedWhileProcessing)).toEqual([
+        "reversed",
+      ]);
+      expect(
+        matchesHubPaymentStatusSelection(reversedWhileProcessing, [
+          "processing",
+        ]),
+      ).toBe(false);
+    });
   });
 });

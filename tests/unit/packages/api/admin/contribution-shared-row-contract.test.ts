@@ -255,6 +255,7 @@ describe("admin/contribution-shared/row-contract", () => {
       pending: "Pending",
       failed: "Failed",
       refunded: "Refunded",
+      reversed: "Reversed",
     });
     expect(SHARED_RECEIPT_STATUS_LABELS).toEqual({
       sent: "Sent",
@@ -342,5 +343,56 @@ describe("admin/contribution-shared/row-contract", () => {
     expect(posted.refundedAmountCents).toBe(1500);
     expect(posted.refundState).toBe("partial_refund");
     expect(posted.paymentStatus).toBe("completed");
+  });
+
+  describe("an unposted gift whose whole amount went back", () => {
+    const buildClosed = (
+      status: string,
+      donation: Parameters<typeof makeDonation>[0] = {},
+    ) =>
+      buildSharedContributionRowFields({
+        donation: makeDonation(donation),
+        donor: null,
+        profile: null,
+        fund: null,
+        missionary: null,
+        stagedGift: {
+          id: "staged-1",
+          status,
+          receipt_status: null,
+          crm_post_status: null,
+        },
+      });
+
+    it("reads reversed when a lost dispute closed it, with no refund", () => {
+      const shared = buildClosed("voided", { refund_amount: 0 });
+
+      expect(shared.paymentStatus).toBe("reversed");
+      expect(shared.refundState).toBe("none");
+      expect(shared.refundedAmountCents).toBe(0);
+    });
+
+    it("reads reversed when a lost dispute and a partial refund closed it, keeping the partial refund", () => {
+      const shared = buildClosed("voided", { refund_amount: 5000 });
+
+      expect(shared.paymentStatus).toBe("reversed");
+      expect(shared.refundState).toBe("partial_refund");
+      expect(shared.refundedAmountCents).toBe(5000);
+    });
+
+    it("reads refunded when refunds alone closed it", () => {
+      const shared = buildClosed("refunded", { refund_amount: 25_000 });
+
+      expect(shared.paymentStatus).toBe("refunded");
+      expect(shared.refundState).toBe("refunded");
+    });
+
+    it("keeps an open or posted gift on its payment status", () => {
+      expect(buildClosed("needs_review").paymentStatus).toBe("completed");
+      expect(buildClosed("posted").paymentStatus).toBe("completed");
+      expect(
+        buildClosed("needs_review", { refund_amount: 5000 }).paymentStatus,
+      ).toBe("completed");
+    });
   });
 });

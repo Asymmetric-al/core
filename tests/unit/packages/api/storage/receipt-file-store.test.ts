@@ -162,4 +162,29 @@ describe("AL-2681 WP8b P4a: the receipt file store", () => {
       createHash("sha256").update(BYTES).digest("hex"),
     );
   });
+
+  it("checks each chunk of an ordinary stream and cancels on non-byte data", async () => {
+    const cancel = vi.fn();
+
+    const data = new ReadableStream<Uint8Array | string>({
+      start(controller) {
+        controller.enqueue(BYTES);
+        controller.enqueue("not PDF bytes");
+      },
+      cancel,
+    });
+
+    const stream = await openReceiptFileStream(
+      client({ stream: { data, error: null } }).client,
+      KEY,
+    );
+
+    const reader = stream?.getReader();
+    await expect(reader?.read()).resolves.toEqual({
+      done: false,
+      value: BYTES,
+    });
+    await expect(reader?.read()).rejects.toThrow("receipt file");
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
+  });
 });

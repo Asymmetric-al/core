@@ -54,6 +54,13 @@ export class AuthMailStoreUnavailableError extends Error {
 
 type AdminClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
 
+const errorWithCodeSchema = z.object({ code: z.string() });
+
+const dispatchContextSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.boolean(), z.null()]),
+);
+
 function adminClient(): AdminClient {
   const { client } = getAdminClient();
 
@@ -141,11 +148,13 @@ async function refusalOf(
       });
     }
 
-    if (typeof data !== "string" || !data) {
+    const parsedSourceId = z.string().min(1).safeParse(data);
+
+    if (!parsedSourceId.success) {
       throw new AuthMailStoreUnavailableError();
     }
 
-    sourceId = data;
+    sourceId = parsedSourceId.data;
   }
 
   return {
@@ -241,13 +250,12 @@ export async function deliverAuthMail(
   try {
     source = await refusalOf(client, request, anchor);
   } catch (error) {
+    const parsedError = errorWithCodeSchema.safeParse(error);
+
     if (
       !anchor ||
       !("selector" in anchor) ||
-      (typeof error === "object" &&
-        error !== null &&
-        "code" in error &&
-        error.code === "42501")
+      (parsedError.success && parsedError.data.code === "42501")
     ) {
       throw error;
     }
@@ -313,11 +321,19 @@ export async function handOffMemberInvitation(
       return;
     }
 
+    const parsedContext = dispatchContextSchema.safeParse(data.context);
+
+    const row: WorkflowDispatchRequestRow = {
+      ...data,
+      status: data.status,
+      context: parsedContext.success ? parsedContext.data : {},
+    };
+
     const dispatchClaim = deps?.dispatchWithWorkClaim ?? dispatchWithWorkClaim;
 
     const handoff = await dispatchClaim(
       { client },
-      mapWorkflowDispatchRequestRow(data as WorkflowDispatchRequestRow),
+      mapWorkflowDispatchRequestRow(row),
       "members",
     );
 
@@ -435,9 +451,12 @@ export async function recordInvitationFailure(
   }
 }
 
-function parseMintResult(data: unknown, ref: InvitationDispatchRef) {
-  const parsed = mintResult.safeParse(data);
+type MintResult = z.infer<typeof mintResult>;
 
+function assertMintRef(
+  parsed: z.ZodSafeParseResult<MintResult>,
+  ref: InvitationDispatchRef,
+): MintResult {
   if (
     !parsed.success ||
     parsed.data.tenant_id !== ref.tenantId ||
@@ -499,14 +518,14 @@ export async function mintDispatchedInvitation(
       throw new AuthMailStoreUnavailableError();
     }
 
-    return parseMintResult(retried.data, ref);
+    return assertMintRef(mintResult.safeParse(retried.data), ref);
   }
 
   if (minted.error) {
     throw new AuthMailStoreUnavailableError();
   }
 
-  return parseMintResult(minted.data, ref);
+  return assertMintRef(mintResult.safeParse(minted.data), ref);
 }
 
 export async function invitationInviterProfile(userId: string | null) {
@@ -520,7 +539,7 @@ export async function invitationInviterProfile(userId: string | null) {
     throw new AuthMailStoreUnavailableError();
   }
 
-  return data.id as string;
+  return data.id;
 }
 
 export async function invitationSubmissionStatus(ref: InvitationDispatchRef) {
@@ -538,7 +557,11 @@ export async function invitationSubmissionStatus(ref: InvitationDispatchRef) {
     throw new AuthMailStoreUnavailableError();
   }
 
-  switch (data?.status) {
+  if (!data) {
+    return null;
+  }
+
+  switch (data.status) {
     case "sent":
     case "delivered":
     case "bounced":
@@ -546,14 +569,7 @@ export async function invitationSubmissionStatus(ref: InvitationDispatchRef) {
     case "suppressed":
     case "failed":
     case "not_sent": {
-      return data.status as
-        | "sent"
-        | "delivered"
-        | "bounced"
-        | "complained"
-        | "suppressed"
-        | "failed"
-        | "not_sent";
+      return data.status;
     }
 
     case "unknown":
@@ -566,7 +582,7 @@ export async function invitationSubmissionStatus(ref: InvitationDispatchRef) {
     }
 
     default: {
-      return data ? "uncertain" : null;
+      return "uncertain";
     }
   }
 }

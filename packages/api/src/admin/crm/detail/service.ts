@@ -157,6 +157,10 @@ function giftTimelineTitle(
       return "Gift refunded";
     }
 
+    case "reversed": {
+      return "Gift reversed";
+    }
+
     case "failed": {
       return "Gift failed";
     }

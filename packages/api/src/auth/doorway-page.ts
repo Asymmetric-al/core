@@ -40,16 +40,16 @@ export interface DoorwayView {
   link?: { href: string; label: string };
 }
 
-const ESCAPES: Record<string, string> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
+const ESCAPES = new Map<string, string>([
+  ["&", "&amp;"],
+  ["<", "&lt;"],
+  [">", "&gt;"],
+  ['"', "&quot;"],
+  ["'", "&#39;"],
+]);
 
 const escape = (value: string) =>
-  value.replaceAll(/[&<>"']/g, (c) => ESCAPES[c]!);
+  value.replaceAll(/[&<>"']/g, (c) => ESCAPES.get(c) ?? c);
 
 function formHtml(form: DoorwayForm): string {
   const fields = [
@@ -164,7 +164,7 @@ const SURFACE_OF_ROLE_CLASS = {
 } as const satisfies Readonly<Record<string, DoorwaySurface>>;
 
 export function surfaceOfRequest(request: {
-  headers: { get(name: string): string | null };
+  headers: { get: (name: string) => string | null };
 }): DoorwaySurface | null {
   const roleClass = parseRoleClass(request.headers.get(ROLE_CLASS_HEADER));
 
@@ -185,15 +185,15 @@ export interface DoorwayContext {
 
 export interface DoorwayProducer {
   kind: string;
-  admit?(
+  admit?: (
     recipientUserId: string | null,
     recoveryPath: string,
-  ): Promise<Response | null>;
-  landing(
+  ) => Promise<Response | null>;
+  landing: (
     context: DoorwayContext,
     error?: string,
-  ): DoorwayView | Promise<DoorwayView>;
-  act(context: DoorwayContext, form: URLSearchParams): Promise<Response>;
+  ) => DoorwayView | Promise<DoorwayView>;
+  act: (context: DoorwayContext, form: URLSearchParams) => Promise<Response>;
 }
 
 export function refusedView(recoveryPath: string): DoorwayView {

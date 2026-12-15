@@ -26,9 +26,11 @@ import type { EmailTemplateRow } from "./template-store";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
+import type { JsonObject } from "@asym/database/types";
+
 const emailBuilderSchema = z.enum(["unlayer", "react_email"]);
 const emailCategorySchema = z.enum(["transactional", "campaign", "system"]);
-const jsonRecordSchema = z.record(z.string(), z.unknown());
+const jsonRecordSchema: z.ZodType<JsonObject> = z.record(z.string(), z.json());
 
 const templateMutationSchema = z.object({
   name: z.string().min(1, "Template name is required").max(160),
@@ -51,12 +53,46 @@ const templatePatchSchema = templateMutationSchema.partial().extend({
   name: z.string().min(1, "Template name is required").max(160).optional(),
 });
 
+export function validateEmailTemplateForActivation(input: {
+  htmlContent?: string | null;
+  textContent?: string | null;
+  editorMetadata?: JsonObject;
+  isActive?: boolean;
+}) {
+  const binding = getContributionCorrectionTemplateBinding(
+    input.editorMetadata,
+  );
+
+  if (!binding) {
+    return;
+  }
+
+  if (!isContributionCorrectionTemplateFamily(binding.family)) {
+    throw new ApiHttpError(
+      400,
+      "Unknown contribution correction template family.",
+    );
+  }
+
+  const validation = validateContributionCorrectionTemplate({
+    family: binding.family,
+    variant: binding.variant,
+    html: input.htmlContent ?? "",
+    text: input.textContent ?? "",
+    active: input.isActive !== false,
+  });
+
+  if (!validation.valid) {
+    throw new ApiHttpError(400, validation.errors.join("; "));
+  }
+}
+
 function validateTemplateMergeTags(input: {
   htmlContent?: string | null;
   textContent?: string | null;
   defaultSubject?: string | null;
   defaultPreheader?: string | null;
-  editorMetadata?: Record<string, unknown>;
+  editorMetadata?: JsonObject;
   isActive?: boolean;
 }) {
   const validation = validateMergeTags(
@@ -107,46 +143,17 @@ function buildEffectiveTemplateValidationInput(
       patch.defaultPreheader === undefined
         ? current.default_preheader
         : patch.defaultPreheader,
-    editorMetadata:
-      patch.editorMetadata === undefined
-        ? current.editor_metadata
-        : patch.editorMetadata,
-    isActive: patch.isActive === undefined ? current.is_active : patch.isActive,
+    editorMetadata: patch.editorMetadata ?? current.editor_metadata,
+    isActive: patch.isActive ?? current.is_active,
   };
 }
 
-export function validateEmailTemplateForActivation(input: {
-  htmlContent?: string | null;
-  textContent?: string | null;
-  editorMetadata?: Record<string, unknown>;
-  isActive?: boolean;
-}) {
-  const binding = getContributionCorrectionTemplateBinding(
-    input.editorMetadata,
-  );
-
-  if (!binding) {
-    return;
+function requireRouteContext<T>(context: T | undefined): T {
+  if (context === undefined) {
+    throw new ApiHttpError(400, "Missing template route parameters");
   }
 
-  if (!isContributionCorrectionTemplateFamily(binding.family)) {
-    throw new ApiHttpError(
-      400,
-      "Unknown contribution correction template family.",
-    );
-  }
-
-  const validation = validateContributionCorrectionTemplate({
-    family: binding.family,
-    variant: binding.variant,
-    html: input.htmlContent ?? "",
-    text: input.textContent ?? "",
-    active: input.isActive !== false,
-  });
-
-  if (!validation.valid) {
-    throw new ApiHttpError(400, validation.errors.join("; "));
-  }
+  return context;
 }
 
 type TemplateContext = { params: Promise<{ templateId: string }> };
@@ -185,7 +192,7 @@ export const POST = withOperation(async ({ auth, request, sessionClient }) => {
 
 export const GET_TEMPLATE = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
-    const { templateId } = await context!.params;
+    const { templateId } = await requireRouteContext(context).params;
 
     const template = await readEmailTemplate(
       sessionClient,
@@ -204,7 +211,7 @@ export const GET_TEMPLATE = withOperation<TemplateContext>(
 
 export const PATCH_TEMPLATE = withOperation<TemplateContext>(
   async ({ auth, request, sessionClient }, context) => {
-    const { templateId } = await context!.params;
+    const { templateId } = await requireRouteContext(context).params;
     const body = templatePatchSchema.parse(await ensureJsonBody(request));
 
     validateTemplateMergeTags(body);
@@ -242,7 +249,7 @@ export const PATCH_TEMPLATE = withOperation<TemplateContext>(
 
 export const DELETE_TEMPLATE = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
-    const { templateId } = await context!.params;
+    const { templateId } = await requireRouteContext(context).params;
     await deleteEmailTemplate(sessionClient, auth.tenantId, templateId);
 
     return new NextResponse(null, { status: 204 });
@@ -252,7 +259,7 @@ export const DELETE_TEMPLATE = withOperation<TemplateContext>(
 
 export const POST_DUPLICATE = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
-    const { templateId } = await context!.params;
+    const { templateId } = await requireRouteContext(context).params;
 
     const result = await duplicateEmailTemplate({
       client: sessionClient,
@@ -267,7 +274,7 @@ export const POST_DUPLICATE = withOperation<TemplateContext>(
 
 export const POST_EXPORT = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
-    const { templateId } = await context!.params;
+    const { templateId } = await requireRouteContext(context).params;
 
     const template = await requireEmailTemplate(
       sessionClient,
@@ -304,7 +311,7 @@ export const POST_EXPORT = withOperation<TemplateContext>(
 
 export const GET_VERSIONS = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
-    const { templateId } = await context!.params;
+    const { templateId } = await requireRouteContext(context).params;
     await requireEmailTemplate(sessionClient, auth.tenantId, templateId);
 
     const versions = await listEmailTemplateVersions(
@@ -320,7 +327,7 @@ export const GET_VERSIONS = withOperation<TemplateContext>(
 
 export const POST_RESTORE = withOperation<RestoreContext>(
   async ({ auth, sessionClient }, context) => {
-    const { templateId, version } = await context!.params;
+    const { templateId, version } = await requireRouteContext(context).params;
     const parsedVersion = Number.parseInt(version, 10);
 
     if (!Number.isInteger(parsedVersion) || parsedVersion <= 0) {
