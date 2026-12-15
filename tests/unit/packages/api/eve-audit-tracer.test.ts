@@ -15,6 +15,7 @@ import {
   redactEveAuditValue,
   redactEveReplayValue,
 } from "../../../../packages/api/src/eve/audit/redaction";
+import { isPlainObject } from "../../../../packages/api/src/eve/value-guards";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 
@@ -287,7 +288,7 @@ describe("Eve audit tracer", () => {
 
     const redactedValue = redactEveAuditValue(payload);
 
-    assert.isObject(redactedValue);
+    assert(isPlainObject(redactedValue));
 
     expect(Object.hasOwn(redactedValue, "__proto__")).toBe(true);
     expect(Object.getPrototypeOf(redactedValue)).toBe(Object.prototype);
