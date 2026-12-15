@@ -65,7 +65,10 @@ function named(schema: string, fn: string, args: Record<string, unknown>) {
     params: keys.map((key) => {
       const value = args[key];
 
-      return value !== null && typeof value === "object"
+      const textArray =
+        Array.isArray(value) && value.every((item) => typeof item === "string");
+
+      return value !== null && typeof value === "object" && !textArray
         ? JSON.stringify(value)
         : value;
     }),
