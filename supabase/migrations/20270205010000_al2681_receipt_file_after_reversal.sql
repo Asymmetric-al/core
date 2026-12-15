@@ -99,12 +99,17 @@
 --
 -- Down: run rollback_20270205010000_al2681_receipt_file_after_reversal.sql,
 -- after rolling the application back first. It drops the evidence check
--- gift_receipt_files_prior_delivery_check and keeps the two columns and every
--- row, so the previous claim can claim a template-2 row without breaking the
--- check. The previous worker answers such a row with template_unknown (it
--- knows template 1 alone); the previous fail parks it (pending_reason
--- template_unknown, no retry time) and the previous pick never takes it again,
--- so it costs one claim once and blocks no row behind it.
+-- gift_receipt_files_prior_delivery_check (so re-applying this migration can
+-- add and validate it cleanly), keeps the two columns and every row, and adds
+-- AND r.template_version = 1 to the restored claim's picked query. The
+-- previous worker therefore renders template-1 files only and leaves pending
+-- and recoverable stale rendering template-2 rows untouched (never parking
+-- them as template_unknown or leaving them rendering without evidence), so
+-- template-1 rows behind them are never blocked and re-applying this
+-- migration claims those template-2 rows with no hand repair. The restored
+-- claim's give-up UPDATE is unchanged: a stale rendering template-2 row that
+-- already exhausted its retry budget moves to pending/render_failed while
+-- keeping its frozen check time, which the re-applied check accepts.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
