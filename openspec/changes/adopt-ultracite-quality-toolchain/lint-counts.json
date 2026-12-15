@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "38db0eab09204c70a23820320f79304d40bba942",
+  "revision": "7fb1d9730a6f6c1eaed1cb6f6f4a2416c8d78791",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -25,12 +25,6 @@
       "workspace": "packages/api",
       "scope": "tests",
       "count": 1
-    },
-    {
-      "rule": "anti-slop/no-chained-type-assertions",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 4
     },
     {
       "rule": "anti-slop/no-chained-type-assertions",
@@ -162,13 +156,13 @@
       "rule": "anti-slop/no-unknown-parameters",
       "workspace": "packages/lib",
       "scope": "product",
-      "count": 7
+      "count": 5
     },
     {
       "rule": "anti-slop/no-unknown-parameters",
       "workspace": "packages/ui",
       "scope": "product",
-      "count": 2
+      "count": 1
     },
     {
       "rule": "anti-slop/no-unknown-returns",
@@ -199,12 +193,6 @@
       "workspace": "packages/database",
       "scope": "product",
       "count": 3
-    },
-    {
-      "rule": "anti-slop/no-unsafe-dictionary-type",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 9
     },
     {
       "rule": "anti-slop/no-unsafe-dictionary-type",
@@ -616,12 +604,6 @@
     },
     {
       "rule": "jsx-a11y/click-events-have-key-events",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "jsx-a11y/click-events-have-key-events",
       "workspace": "tests",
       "scope": "tests",
       "count": 1
@@ -629,12 +611,6 @@
     {
       "rule": "jsx-a11y/no-noninteractive-element-interactions",
       "workspace": "apps/admin",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "jsx-a11y/no-noninteractive-element-interactions",
-      "workspace": "packages/ui",
       "scope": "product",
       "count": 1
     },
@@ -714,7 +690,7 @@
       "rule": "promise/prefer-await-to-callbacks",
       "workspace": "tests",
       "scope": "tests",
-      "count": 152
+      "count": 149
     },
     {
       "rule": "promise/prefer-catch",
@@ -733,12 +709,6 @@
       "workspace": "apps/admin",
       "scope": "product",
       "count": 5
-    },
-    {
-      "rule": "react/exhaustive-effect-dependencies",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "react/hooks",
@@ -760,12 +730,6 @@
     },
     {
       "rule": "react/no-clone-element",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "react/no-clone-element",
       "workspace": "tests",
       "scope": "tests",
       "count": 3
@@ -775,12 +739,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 3
-    },
-    {
-      "rule": "react/no-react-children",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 2
     },
     {
       "rule": "react/state-in-constructor",
@@ -1018,12 +976,6 @@
     },
     {
       "rule": "typescript/no-unnecessary-type-parameters",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "typescript/no-unnecessary-type-parameters",
       "workspace": "tests",
       "scope": "tests",
       "count": 9
@@ -1128,7 +1080,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "packages/ui",
       "scope": "product",
-      "count": 13
+      "count": 3
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
