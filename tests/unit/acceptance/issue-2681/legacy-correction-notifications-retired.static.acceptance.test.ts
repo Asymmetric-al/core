@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -86,5 +87,27 @@ describe("AL-2681: legacy correction notifications, approval email, and legacy a
     ].filter((name) => new RegExp(`\\b${name}\\b`).test(barrelSource));
 
     expect(leakedNames).toEqual([]);
+  });
+
+  it("leaves no automation label naming the deleted correction notification sender anywhere in the API source", () => {
+    const search = spawnSync(
+      "git",
+      [
+        "grep",
+        "-l",
+        "-z",
+        "-w",
+        "-F",
+        "-e",
+        "sendContributionCorrectionNotification",
+        "--",
+        "packages/api/src/*.ts",
+        "packages/api/src/*.tsx",
+      ],
+      { encoding: "utf-8" },
+    );
+
+    expect(search.status, search.stderr).toBe(1);
+    expect(search.stdout.split("\0").filter(Boolean)).toEqual([]);
   });
 });

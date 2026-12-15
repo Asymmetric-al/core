@@ -316,7 +316,7 @@ describe.skipIf(!ready)(
              tenant_id, donation_id, adjustment_type, status, effective_values,
              reason, actor_profile_id, source_surface
            )
-           VALUES ($1, $2, 'amount_correction', 'applied', '{"amountCents": 4200}'::jsonb,
+           VALUES ($1, $2, 'amount_correction', 'applied', '{"amountCents": 4650}'::jsonb,
                    'Bank statement differs', NULL, 'contribution_hub')`,
           [fx.A.tenant, ids.lineGift],
         );
@@ -592,7 +592,10 @@ describe.skipIf(!ready)(
         | { id: string; amount: number }
         | undefined;
 
-      expect(row?.amount).toBe(4200);
+      expect(
+        row?.amount,
+        "the applied amount correction (4,650), not the lines' total (4,200), so the case fails when adjustments are not applied",
+      ).toBe(4650);
       expect(donorIdsOf(listed.body.rows)).not.toContain(ids.foreignDonor);
 
       const figures = await summary(callers.financeA!);

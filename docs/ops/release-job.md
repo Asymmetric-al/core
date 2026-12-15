@@ -316,8 +316,9 @@ file applied and not recorded, and the next run applies it again (see
    individually over `exec_simple_query` with no outer transaction wrapper and
    writes the ledger row in a separate extended-protocol `INSERT` transaction
    afterwards, each concurrent statement commits on its own (`20260704140000`,
-   `20270152000100`–`20270152000500`, `20270155010000`, and `20270157010000`
-   apply this way) and nothing later in the file can roll it back. A build that
+   `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
+   and `20270207010000` apply this way) and nothing later in the file can
+   roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
    and marked invalid (`pg_index.indisvalid` false), and, like any migration
    that fails, the file has no ledger row, so the next dispatch applies it
@@ -351,6 +352,18 @@ file applied and not recorded, and the next run applies it again (see
    fresh dispatch. For any other file, stop and use its own recovery steps.
    The replay and the gates (step 4) refuse any invalid index in a schema
    the migrations own, so a release never records its heads over one.
+   `20270207010000` (AL-2681) builds `public.posted_gifts_tenant_gift_date_idx`
+   this way. While it runs it holds `SHARE UPDATE EXCLUSIVE` on
+   `public.posted_gifts`: reads, new gifts and postings go on, while other
+   DDL, `VACUUM` and `ANALYZE` on the table wait, and each of the build's two
+   phases first waits for the transactions already open. It reads the table
+   twice and sorts it, so it takes longer the more rows the table holds, and
+   the file sets no timeout. If it is cancelled or interrupted, it leaves the
+   index with `indisvalid = false` and no ledger row: inspect it with the
+   query above, never mark it applied while the index is invalid, resolve
+   what stopped it, and start a fresh dispatch. Its leading
+   `DROP INDEX CONCURRENTLY IF EXISTS` clears the invalid index and builds it
+   again, and step 4 (`INVALID_INDEX_SQL`) refuses any invalid index.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -1206,6 +1219,7 @@ WP7 4b's committed-check (`20261208010000`, in its header) answers `false` once 
 **Batch tenant key (`20270152000100`–`20270152020000`) and donor key (`20270155010000`–`20270157010000`) recovery (AL-2671).**
 
 - **`20270152000100`–`20270152000500`, `20270152020000`, `20270155010000`, and `20270157010000` are idempotent on direct fresh dispatch**, even after a commit-before-ledger-write gap or an interrupted concurrent build or drop. `20270152000100`–`20270152000500` and `20270155010000` drop any invalid or unattached index before rebuilding concurrently; `20270152020000` repeats `VALIDATE CONSTRAINT` as a no-op on already-validated constraints; `20270157010000` drops `public.donors_tenant_party_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`. Resolve any blocking cause (for example duplicate donor rows or lock contention) and start a fresh dispatch rather than repairing the ledger. **Never** mark a concurrent-build migration applied with `supabase migration repair --status applied` when its index has `indisvalid = false` (`to_regclass(...) IS NOT NULL` still returns `true` for an invalid index, and marking it applied makes `20270152010000` or `20270156010000` fail with `SQLSTATE 55000`, `index "..." is not valid`).
+- **`20270207010000` (AL-2681) is idempotent on direct fresh dispatch** in the same way: it drops `public.posted_gifts_tenant_gift_date_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gifts`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270152010000` requires a committed-check before ledger repair.** Because it attaches five `UNIQUE` constraints using the indexes from `20270152000100`–`20270152000500` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "staged_gifts_tenant_id_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270152010000` with `supabase migration repair --status applied 20270152010000` only when both `unique_constraints_attached` and `composite_fks_present` read `t`:
 
   ```sql
@@ -3061,9 +3075,19 @@ in `BACKFILL_SUPABASE_PROJECT_REF`, never on the command line; the password
 stays in `PGPASSWORD`:
 
 ```sh
-export BACKFILL_DATABASE_URL="$DB" BACKFILL_SUPABASE_PROJECT_REF=<ref>
+PROJECT_REF='the project ref'
+export BACKFILL_DATABASE_URL="$DB" BACKFILL_SUPABASE_PROJECT_REF="$PROJECT_REF"
 node scripts/db/backfill-donor-giving.mjs --all-tenants
 ```
+
+Each call to the database is started with psql's `--no-password`, so a
+missing password fails at once instead of waiting at a prompt, and ends after
+`--client-timeout` seconds (900 by default, from 30 to 7200). A call ended
+that way stops the run with exit `1`. A batch prints that its outcome is
+unknown (it may have committed) and the line to resume from, and the cursor
+does not move. A check prints that the organization is not verified and the
+line to check it again. The list of organizations prints that nothing was
+rebuilt.
 
 Each batch of donors (`--batch-size`, 200 by default) is one committed
 transaction that waits at most `--lock-timeout` milliseconds (2000) for a
@@ -3071,17 +3095,30 @@ row lock and holds nothing after it commits. A batch that meets a
 serialization failure, a lock timeout or a deadlock (`40001`, `55P03`,
 `40P01`) runs again, up to `--max-retries` times (5); any other error stops
 the run. To stop, press Ctrl+C: the run stops between batches, prints the
-last committed donor and exits non-zero. Resume one organization with
+last committed donor and exits non-zero. A batch already running is left to
+finish; a stop during the pause before a retry ends the pause at once and
+starts no further call. Resume one organization with
 `--tenant-id <uuid> --after-donor <uuid>` as printed, or simply run the same
-command again: a second pass changes nothing.
+command again: a second pass leaves every figure as it was (it still sets
+each row's `updated_at`).
 
 At the end the script calls `private.check_donor_giving_coverage` for each
 organization under `--check-timeout` milliseconds (300000). It prints counts
 and IDs only, never a name or an amount. A complete organization prints
 `complete=true` with `missing=0 extra=0 unready=0 mismatched=0`, the last line
 is `coverage: complete` and the script exits `0`. Anything else, including a
-check that runs past its timeout ("not verified"), exits non-zero. To check
-again without rebuilding, add `--verify-only`.
+check that runs past its timeout ("not verified"), exits non-zero. A stop
+during the checks starts no further check, never prints `coverage: complete`
+and exits non-zero. It names the organization whose check was running, or the
+next one if that check had answered, as not verified. If the last
+organization's check had already answered, it names that organization and
+says coverage is not reported. Each of these prints the line to check again.
+To check again without rebuilding, add `--verify-only`.
+
+`--all-tenants` reads the list of organizations once and checks each one at
+its own moment. A currency added to a legal entity after the run began, or an
+organization created after the list was read, needs another pass before any
+reader moves to the summary table.
 
 Donor creation writes each new donor a ready row at zero in every currency of
 its organization's legal entities, so a donor created after a run needs no

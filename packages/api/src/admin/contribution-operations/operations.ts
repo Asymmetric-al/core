@@ -414,6 +414,57 @@ function mapCrmLinks(rows: unknown): CrmPostLinkInput[] {
   return Array.from(new Map(links.map((link) => [link.id, link])).values());
 }
 
+const HISTORY_LIMIT = 50;
+
+const COMMAND_HISTORY_ACTIONS: Readonly<Record<string, string>> = {
+  staged_gift_posted: "approve_staged_gift",
+  staged_gift_donor_relinked: "donor_relink",
+  receipt_resend_requested: "resend_receipt",
+};
+
+async function loadCommandHistory(input: {
+  sessionClient: RequestSessionClient;
+  tenantId: string;
+  contributionId: string;
+  stagedGiftId: string;
+}): Promise<ContributionDetail["auditEvents"]> {
+  const postedGiftId = await findPostedGiftId({
+    supabaseAdmin: input.sessionClient,
+    tenantId: input.tenantId,
+    contributionId: input.contributionId,
+  });
+
+  const { data, error } = await input.sessionClient
+    .from("audit_logs")
+    .select("id, action, details, created_at")
+    .eq("tenant_id", input.tenantId)
+    .in(
+      "resource_id",
+      postedGiftId ? [input.stagedGiftId, postedGiftId] : [input.stagedGiftId],
+    )
+    .in("action", Object.keys(COMMAND_HISTORY_ACTIONS))
+    .order("created_at", { ascending: false })
+    .limit(HISTORY_LIMIT);
+
+  assertNoError(error, "Failed to load contribution history.");
+
+  return (data ?? []).flatMap((row) => {
+    const details = isRecord(row.details) ? row.details : {};
+
+    return row.created_at
+      ? [
+          {
+            id: row.id,
+            actionType: COMMAND_HISTORY_ACTIONS[row.action] ?? row.action,
+            sourceSurface: asString(details.source_surface) ?? "api",
+            reason: null,
+            createdAt: row.created_at,
+          },
+        ]
+      : [];
+  });
+}
+
 type ContributionDetailReadInput = ContributionDetailReader & {
   tenantId: string;
   contributionId: string;
@@ -739,6 +790,30 @@ async function loadContributionOperationDetail(
       ) ?? null)
     : null;
 
+  const operationEvents = ((auditResult.data ?? []) as JsonRecord[]).map(
+    (event) => ({
+      id: asString(event.id) ?? "",
+      actionType: asString(event.operation) ?? "unknown",
+      sourceSurface: asString(event.source_surface) ?? "api",
+      reason: asString(event.reason),
+      createdAt: asString(event.created_at) ?? new Date(0).toISOString(),
+    }),
+  );
+
+  const commandEvents =
+    input.sessionClient && stagedGift?.id
+      ? await loadCommandHistory({
+          sessionClient: input.sessionClient,
+          tenantId: input.tenantId,
+          contributionId: input.contributionId,
+          stagedGiftId: stagedGift.id,
+        })
+      : [];
+
+  const auditEvents = [...commandEvents, ...operationEvents]
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+    .slice(0, HISTORY_LIMIT);
+
   return buildContributionDetail({
     postedLines,
     postedCorrectionState,
@@ -771,13 +846,7 @@ async function loadContributionOperationDetail(
       ? { id: primaryMissionary.id, name: primaryMissionary.display_name }
       : null,
     stagedGift,
-    auditEvents: ((auditResult.data ?? []) as JsonRecord[]).map((event) => ({
-      id: asString(event.id) ?? "",
-      actionType: asString(event.operation) ?? "unknown",
-      sourceSurface: asString(event.source_surface) ?? "api",
-      reason: asString(event.reason),
-      createdAt: asString(event.created_at) ?? new Date(0).toISOString(),
-    })),
+    auditEvents,
     corrections: ((correctionResult.data ?? []) as JsonRecord[]).map(
       (correction) => ({
         id: asString(correction.id) ?? "",

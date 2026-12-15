@@ -40,10 +40,14 @@ import {
 } from "../../shared/request-session-client";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import { withPlatformOperation } from "../../shared/with-operation";
+import type { OperationRouteContext } from "../../shared/with-operation";
+import { sessionActionPOST } from "./session-actions";
 
 export { GET } from "./detail-get";
 
 export { projectContributionActionResultForViewer } from "./viewer-projection";
+
+export { sessionActionRequestSchema } from "./session-actions";
 
 const actionTypeSchema = z.enum(CONTRIBUTION_ACTION_TYPES);
 
@@ -72,8 +76,6 @@ function isValidCurrentReceiptEmailSelection(value: unknown): boolean {
 
 export const actionRequestSchema = z
   .object({
-    // GUID shape, not strict RFC UUIDs: seeded and imported gifts use ids
-    // outside the RFC version range, and the detail overlay opens them.
     contributionId: z.guid(),
     stagedGiftId: z.guid().nullable().optional(),
     actionType: actionTypeSchema,
@@ -123,20 +125,15 @@ function actorPermissionsFromAuth(
     : [];
 }
 
-function actionRequiresCallerSession(actionType: string): boolean {
-  return actionType === "approve_staged_gift" || actionType === "donor_relink";
-}
-
 async function resolveCallerSessionForAction(input: {
-  actionType: string;
-  reconcile?: boolean;
+  reconcile: boolean;
   request: NextRequest;
   auth: AuthenticatedContext;
 }): Promise<
   | { ok: true; sessionClient: RequestSessionClient | undefined }
   | { ok: false; response: NextResponse }
 > {
-  if (!input.reconcile && !actionRequiresCallerSession(input.actionType)) {
+  if (!input.reconcile) {
     return { ok: true, sessionClient: undefined };
   }
 
@@ -215,7 +212,7 @@ function receiptAuthorizationError(code: string, hint?: unknown) {
   }
 }
 
-export const POST = withPlatformOperation(
+export const receiptResendPOST = withPlatformOperation(
   async ({ request, supabaseAdmin, auth, requestId }) => {
     let evidenceCommand = false;
 
@@ -237,7 +234,6 @@ export const POST = withPlatformOperation(
       }
 
       const callerSession = await resolveCallerSessionForAction({
-        actionType: body.actionType,
         reconcile: linkedEvidenceResend,
         request,
         auth,
@@ -254,9 +250,7 @@ export const POST = withPlatformOperation(
         auth.tenantId,
       );
 
-      const dependencies = createContributionActionDependencies(supabaseAdmin, {
-        sessionClient: callerSession.sessionClient,
-      });
+      const dependencies = createContributionActionDependencies(supabaseAdmin);
 
       let replayed = false;
       let expectedRevision = body.expectedRevision ?? null;
@@ -425,6 +419,25 @@ export const POST = withPlatformOperation(
   },
   { capability: "admin.gifts.manage" },
 );
+
+async function namesReceiptResend(request: NextRequest): Promise<boolean> {
+  try {
+    const body = await ensureJsonBody(request.clone());
+
+    return isRecord(body) && body.actionType === "resend_receipt";
+  } catch {
+    return false;
+  }
+}
+
+export async function POST(
+  request: NextRequest,
+  routeContext?: OperationRouteContext,
+) {
+  return (await namesReceiptResend(request))
+    ? await receiptResendPOST(request, routeContext)
+    : await sessionActionPOST(request, routeContext);
+}
 
 export {
   postedPolicyPUT,

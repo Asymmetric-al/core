@@ -14,7 +14,6 @@ import {
 } from "../../../../../packages/api/src/admin/mission-control-automations/store";
 import {
   planContributionAutomationAction,
-  planDonorNotificationAutomationAction,
   planTaskAutomationAction,
 } from "../../../../../packages/api/src/admin/mission-control-automations/adapters";
 import {
@@ -534,23 +533,25 @@ describe("mission control automation preview and evaluation", () => {
     expect(savedRule.activationStatus).toBe("paused");
   });
 
-  it("plans donor email actions through Email Studio notification service only", () => {
+  it("parses a stored donor notification rule and plans nothing for it: no send, no error and no failure log (D-18, AL-2681: the correction notification sender is gone, so the kind stays readable but plans no action)", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const rule = automationRuleSchema.parse({
+      name: "Notify donor",
+      mode: "advanced",
+      trigger: { kind: "contribution_action_completed" },
+      conditions: [{ kind: "always" }],
+      actions: [
+        { kind: "send_donor_notification", actionType: "refund" },
+        { kind: "create_task", issueType: "receipt_failed" },
+      ],
+      runMode: "review_first",
+      enabled: true,
+    });
+
     const result = evaluateAutomationRule({
-      rule: {
-        id: "rule_1",
-        name: "Notify donor",
-        mode: "advanced",
-        trigger: { kind: "contribution_action_completed" },
-        conditions: [{ kind: "always" }],
-        actions: [
-          {
-            kind: "send_donor_notification",
-            actionType: "refund",
-          },
-        ],
-        runMode: "review_first",
-        enabled: true,
-      },
+      rule,
       record: {
         id: "record_1",
         eventKind: "contribution_action_completed",
@@ -558,12 +559,18 @@ describe("mission control automation preview and evaluation", () => {
       },
     });
 
+    expect(result.matches).toBe(true);
     expect(result.plannedActions).toEqual([
       expect.objectContaining({
-        service: "email_studio_notifications",
-        method: "sendContributionCorrectionNotification",
+        kind: "create_task",
+        method: "createMissionControlTask",
       }),
     ]);
+    expect(JSON.stringify(result)).not.toContain("notification");
+    expect(errors).not.toHaveBeenCalled();
+    expect(warnings).not.toHaveBeenCalled();
+    errors.mockRestore();
+    warnings.mockRestore();
   });
 
   it("plans supported contribution actions through the shared contribution service", () => {
@@ -598,7 +605,7 @@ describe("mission control automation preview and evaluation", () => {
     ]);
   });
 
-  it("domain adapters point automations at shared services", () => {
+  it("domain adapters point automations at shared services (D-18, AL-2681: the donor notification adapter is deleted with the sender it named)", () => {
     expect(
       planContributionAutomationAction({
         actionType: "amount_correction",
@@ -607,16 +614,6 @@ describe("mission control automation preview and evaluation", () => {
     ).toMatchObject({
       service: "contribution_operations",
       method: "executeContributionAction",
-    });
-
-    expect(
-      planDonorNotificationAutomationAction({
-        actionType: "refund",
-        contributionId: "donation_1",
-      }),
-    ).toMatchObject({
-      service: "email_studio_notifications",
-      method: "sendContributionCorrectionNotification",
     });
 
     expect(

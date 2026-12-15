@@ -25,6 +25,10 @@ import {
   uniqueEmail,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  approveStagedGiftArgs,
+  closeReturnedGiftArgs,
+} from "../../../../packages/api/src/admin/contribution-operations/session-command-args";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -32,6 +36,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
 
 const MIGRATION = "20270202010000_al2681_returned_gift_closing_state.sql";
 const ROLLBACK = `rollback_${MIGRATION}`;
+const FOLLOW_UP = "20270210010000_al2681_returned_gift_closing_follow_up.sql";
+const FOLLOW_UP_ROLLBACK = `rollback_${FOLLOW_UP}`;
 
 const migrationSql = (name: string) =>
   readFileSync(
@@ -299,6 +305,37 @@ describe.skipIf(!ADMIN_URL)(
           "Post returned gift check",
         ],
       );
+    }
+
+    async function addHold(s: Stage, reason: string) {
+      await role(db, null);
+      await db.query("set local session_replication_role = replica");
+
+      const id = (
+        await db.query(
+          "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,$5,'{}') returning id",
+          [s.side.tenant, s.stageId, s.donation, s.side.entity, reason],
+        )
+      ).rows[0].id as string;
+
+      await db.query("set local session_replication_role = origin");
+
+      return id;
+    }
+
+    async function rollbackRows(tenant: string) {
+      return (
+        await db.query(
+          `select resource_id, user_id, details from public.audit_logs
+            where tenant_id=$1 and action='staged_gift_reopened_after_reversal'
+              and details->>'trigger'='rollback'`,
+          [tenant],
+        )
+      ).rows as {
+        resource_id: string;
+        user_id: string | null;
+        details: Record<string, unknown>;
+      }[];
     }
 
     const resolveHold = (s: Stage, hold: string) =>
@@ -816,6 +853,91 @@ describe.skipIf(!ADMIN_URL)(
         expect(await ledgerRows(A.tenant)).toBe(0);
       }));
 
+    it("closes a stuck exhausted gift with two open holds only on its last hold, answers a retry of a resolved hold as already resolved, and still refuses an open hold on a closed gift", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const bTwin = await twin(B, true);
+
+        const stuck = await stage(A, "StuckTwoHolds");
+        await change(stuck, "dispute", 6000, "lost");
+        await change(stuck, "refund", 4000, "succeeded");
+        await db.query(
+          "update public.staged_gifts set status='needs_review', review_reason='held' where tenant_id=$1 and id=$2",
+          [A.tenant, stuck.stageId],
+        );
+        const large = await addHold(stuck, "large_gift");
+        const holds = await openHolds(stuck);
+        expect(holds.map((h) => h.reason).sort()).toEqual([
+          "dispute_review",
+          "large_gift",
+        ]);
+        const dispute = holds.find((h) => h.reason === "dispute_review")!.id;
+        const closesBefore = (await history(stuck)).length;
+
+        expect(outcomeOf(await resolveHold(stuck, large))).toMatchObject({
+          hold_id: large,
+          open_holds: 1,
+        });
+        expect((await state(stuck)).status).toBe("needs_review");
+        expect(await history(stuck)).toHaveLength(closesBefore);
+        expect(await openHolds(stuck)).toEqual([
+          { id: dispute, reason: "dispute_review" },
+        ]);
+        await bTwin.untouched();
+
+        expect(outcomeOf(await resolveHold(stuck, dispute))).toMatchObject({
+          hold_id: dispute,
+          open_holds: 0,
+        });
+        expect(await state(stuck)).toMatchObject({
+          status: "voided",
+          review_reason: REASON.both,
+        });
+        expect(
+          (await history(stuck)).find(
+            (e) => e.details.trigger === "hold_resolved",
+          ),
+        ).toMatchObject({
+          action: "staged_gift_closed_returned",
+          user_id: stuck.finance.user,
+          details: { previous_status: "needs_review", status: "voided" },
+        });
+
+        for (const hold of [large, dispute]) {
+          expect(await resolveHold(stuck, hold)).toMatchObject({
+            ok: false,
+            code: "55000",
+            message: "gift_hold_already_resolved",
+          });
+        }
+
+        const refunded = await stage(A, "RefundedOpenHold");
+        await change(refunded, "refund", 6000, "succeeded");
+        await change(refunded, "refund", 4000, "succeeded");
+        expect((await state(refunded)).status).toBe("refunded");
+        const late = await addHold(refunded, "large_gift");
+
+        const disputed = await stage(A, "VoidedOpenHold");
+        await change(disputed, "dispute", 10_000, "lost");
+        expect((await state(disputed)).status).toBe("voided");
+        const [disputeHold] = await openHolds(disputed);
+
+        for (const [s, hold] of [
+          [refunded, late],
+          [disputed, disputeHold!.id],
+        ] as const) {
+          expect(await resolveHold(s, hold)).toMatchObject({
+            ok: false,
+            code: "23514",
+            message: CLOSED,
+          });
+          expect((await openHolds(s)).map((h) => h.id)).toEqual([hold]);
+        }
+
+        await bTwin.untouched();
+        expect(await ledgerRows(A.tenant)).toBe(0);
+      }));
+
     it("gives staff one command that closes a stuck exhausted gift, leaves others alone, changes nothing twice and refuses anyone without the posting capability in the organization", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
@@ -925,7 +1047,91 @@ describe.skipIf(!ADMIN_URL)(
         expect(await ledgerRows(A.tenant)).toBe(0);
       }));
 
-    it("keeps the helpers off every request role, and its rollback restores the previous catalog exactly", () =>
+    it("the route's approve arguments meet the exact returned-money refusal, and its close arguments then close the gift once, only in the caller's organization", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const stuck = await stage(A, "RouteArguments");
+        await change(stuck, "refund", 6000, "succeeded");
+        await change(stuck, "refund", 4000, "succeeded");
+        await role(db, null);
+        await db.query(
+          "update public.staged_gifts set status='needs_review', review_reason='held' where tenant_id=$1 and id=$2",
+          [A.tenant, stuck.stageId],
+        );
+        await db.query(
+          "update public.donations set refund_amount=0, refunded_at=null where tenant_id=$1 and id=$2",
+          [A.tenant, stuck.donation],
+        );
+
+        const rev = (
+          await db.query(
+            "select updated_at::text rev from public.staged_gifts where id=$1",
+            [stuck.stageId],
+          )
+        ).rows[0].rev as string;
+
+        const namedCall = (fn: string, args: Record<string, unknown>) => ({
+          sql: `select public.${fn}(${Object.keys(args)
+            .map((key, index) => `${key} => $${index + 1}`)
+            .join(", ")}) r`,
+          params: Object.values(args),
+        });
+
+        const approveCall = namedCall(
+          "approve_and_post_staged_gift",
+          approveStagedGiftArgs({
+            tenantId: A.tenant,
+            stagedGiftId: stuck.stageId,
+            expectedUpdatedAt: rev,
+            idempotencyKey: randomUUID(),
+            reason: "",
+          }),
+        );
+
+        const refused = await asCaller(
+          db,
+          stuck.finance,
+          approveCall.sql,
+          approveCall.params,
+        );
+
+        expect(refused).toMatchObject({
+          ok: false,
+          code: "23514",
+          message: EXHAUSTED,
+        });
+
+        const close = (who: Staff, tenant: string) => {
+          const call = namedCall(
+            "close_returned_staged_gift",
+            closeReturnedGiftArgs({
+              tenantId: tenant,
+              stagedGiftId: stuck.stageId,
+            }),
+          );
+
+          return asCaller(db, who, call.sql, call.params);
+        };
+
+        const otherStaff = await staff(db, B, "finance");
+        const crossOrg = await close(otherStaff, A.tenant);
+        expect(crossOrg.ok).toBe(false);
+        expect(crossOrg.code).toBe("42501");
+        expect((await state(stuck)).status).toBe("needs_review");
+
+        expect(outcomeOf(await close(stuck.finance, A.tenant))).toMatchObject({
+          staged_gift_id: stuck.stageId,
+          status: "refunded",
+          changed: true,
+        });
+        expect(outcomeOf(await close(stuck.finance, A.tenant))).toMatchObject({
+          status: "refunded",
+          changed: false,
+        });
+        expect(await ledgerRows(A.tenant)).toBe(0);
+      }));
+
+    it("keeps the helpers off every request role, and its rollback restores the previous catalog exactly (the follow-up 20270210010000 patches resolve_gift_hold, so it is unwound first and re-applied last)", () =>
       inTx(db, async () => {
         const may = async (fn: string, who: string) =>
           (
@@ -968,6 +1174,7 @@ describe.skipIf(!ADMIN_URL)(
           forward.map((r) => BASE_DEFINITIONS[r.fn]),
         );
 
+        await db.query(migrationSql(FOLLOW_UP_ROLLBACK));
         await db.query(migrationSql(ROLLBACK));
 
         const restored = await catalog();
@@ -987,7 +1194,58 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe(0);
 
         await db.query(migrationSql(MIGRATION));
+        await db.query(migrationSql(FOLLOW_UP));
         await expect(catalog()).resolves.toEqual(forward);
+      }));
+
+    it("its rollback reopens, with one audit entry each, the unposted gifts it voided for a lost dispute, so a dispute won afterwards can still be posted, and leaves the other organization's gifts and audit entries alone", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const bTwin = await twin(B, false);
+
+        const lost = await stage(A, "LostThenWon");
+        const dispute = await change(lost, "dispute", 10_000, "lost");
+        expect(await state(lost)).toMatchObject({
+          status: "voided",
+          review_reason: REASON.dispute,
+        });
+
+        await role(db, null);
+        await db.query(migrationSql(FOLLOW_UP_ROLLBACK));
+        await db.query(migrationSql(ROLLBACK));
+
+        expect(await state(lost)).toMatchObject({
+          status: "needs_review",
+          review_reason: "held",
+        });
+        expect(await rollbackRows(A.tenant)).toEqual([
+          {
+            resource_id: lost.stageId,
+            user_id: null,
+            details: {
+              donation_id: lost.donation,
+              previous_status: "voided",
+              status: "needs_review",
+              refunded_cents: 0,
+              disputed_cents: 10_000,
+              trigger: "rollback",
+            },
+          },
+        ]);
+        expect(await rollbackRows(B.tenant)).toEqual([]);
+        await bTwin.untouched();
+
+        await change(lost, "dispute", 10_000, "won", dispute.id);
+        expect((await state(lost)).status).toBe("needs_review");
+
+        for (const hold of await openHolds(lost)) {
+          outcomeOf(await resolveHold(lost, hold.id));
+        }
+
+        outcomeOf(await approve(lost));
+        expect((await state(lost)).status).toBe("posted");
+        expect(await ledgerRows(A.tenant)).toBe(1);
+        await bTwin.untouched();
       }));
   },
 );

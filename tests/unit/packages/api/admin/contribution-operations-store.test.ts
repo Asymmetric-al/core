@@ -870,6 +870,146 @@ function correctionRecordInput(
   };
 }
 
+describe("the detail's history on the caller's session", () => {
+  it("merges the gift's staff commands from audit_logs with the operation audit events, newest first", async () => {
+    const tenantId = "00000000-0000-4000-8000-000000000001";
+    const donationId = "00000000-0000-4000-8000-000000000002";
+    const stagedGiftId = "00000000-0000-4000-8000-000000000003";
+    const postedGiftId = "00000000-0000-4000-8000-000000000004";
+    const auditReads: SupabaseQueryState[] = [];
+
+    const sessionClient = createSupabaseStub({
+      donations: {
+        data: {
+          id: donationId,
+          tenant_id: tenantId,
+          amount: 5000,
+          currency: "usd",
+          status: "completed",
+          donation_type: "one_time",
+          payment_method: "card",
+          is_recurring: false,
+          refund_amount: 0,
+          created_at: "2026-05-01T00:00:00.000Z",
+          updated_at: "2026-05-01T00:00:00.000Z",
+        },
+        error: null,
+      },
+      contribution_adjustments: emptyRows,
+      ...baseContributionTables(),
+      staged_gifts: {
+        data: {
+          id: stagedGiftId,
+          donation_id: donationId,
+          status: "posted",
+          updated_at: "2026-05-04T00:00:00.000Z",
+        },
+        error: null,
+      },
+      posted_gifts: { data: { id: postedGiftId }, error: null },
+      staged_gift_allocations: emptyRows,
+      contribution_operation_audit_events: {
+        data: [
+          {
+            id: "operation-1",
+            operation: "resend_receipt",
+            source_surface: "contribution_hub",
+            reason: null,
+            created_at: "2026-05-02T00:00:00.000Z",
+          },
+        ],
+        error: null,
+      },
+      audit_logs: (query) => {
+        auditReads.push(query);
+
+        return {
+          data: [
+            {
+              id: "log-relink",
+              action: "staged_gift_donor_relinked",
+              details: { source_surface: "donor_crm_record" },
+              created_at: "2026-05-03T00:00:00.000Z",
+            },
+            {
+              id: "log-posted",
+              action: "staged_gift_posted",
+              details: { staged_gift_id: stagedGiftId },
+              created_at: "2026-05-05T00:00:00.000Z",
+            },
+            {
+              id: "log-resend",
+              action: "receipt_resend_requested",
+              details: { source_surface: "contribution_hub" },
+              created_at: "2026-05-06T00:00:00.000Z",
+            },
+          ],
+          error: null,
+        };
+      },
+    });
+
+    const detail = await loadContributionDetailFromSupabase({
+      sessionClient: sessionClient as never,
+      tenantId,
+      contributionId: donationId,
+      withHolds: false,
+    });
+
+    expect(auditReads).toHaveLength(1);
+    expect(auditReads[0]!.eqFilters.get("tenant_id")).toBe(tenantId);
+    expect(new Set(auditReads[0]!.inFilters.get("resource_id"))).toEqual(
+      new Set([stagedGiftId, postedGiftId]),
+    );
+    expect(new Set(auditReads[0]!.inFilters.get("action"))).toEqual(
+      new Set([
+        "staged_gift_posted",
+        "staged_gift_donor_relinked",
+        "receipt_resend_requested",
+      ]),
+    );
+    expect(
+      detail.auditEvents.map(({ id, actionType, sourceSurface }) => [
+        id,
+        actionType,
+        sourceSurface,
+      ]),
+    ).toEqual([
+      ["log-resend", "resend_receipt", "contribution_hub"],
+      ["log-posted", "approve_staged_gift", "api"],
+      ["log-relink", "donor_relink", "donor_crm_record"],
+      ["operation-1", "resend_receipt", "contribution_hub"],
+    ]);
+  });
+
+  it("an admin read of the detail does not read audit_logs", async () => {
+    const supabaseAdmin = createSupabaseStub({
+      donations: {
+        data: {
+          id: "00000000-0000-4000-8000-000000000002",
+          tenant_id: "00000000-0000-4000-8000-000000000001",
+          amount: 5000,
+          currency: "usd",
+          status: "completed",
+          created_at: "2026-05-01T00:00:00.000Z",
+          updated_at: "2026-05-01T00:00:00.000Z",
+        },
+        error: null,
+      },
+      contribution_adjustments: emptyRows,
+      ...baseContributionTables(),
+    });
+
+    await expect(
+      loadContributionDetailFromSupabase({
+        supabaseAdmin,
+        tenantId: "00000000-0000-4000-8000-000000000001",
+        contributionId: "00000000-0000-4000-8000-000000000002",
+      }),
+    ).resolves.toMatchObject({ auditEvents: [] });
+  });
+});
+
 describe("createContributionCorrectionRecord", () => {
   it("stamps applied_at for applied corrections (including the default status)", async () => {
     const explicit = createCorrectionInsertStub();

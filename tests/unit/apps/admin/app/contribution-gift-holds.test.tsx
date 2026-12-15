@@ -58,9 +58,11 @@ const resolvedHold = {
 function detailAnswer({
   holds,
   canResolveHolds,
+  status = "needs_review",
 }: {
   holds: (typeof openHold | typeof resolvedHold)[];
   canResolveHolds?: boolean;
+  status?: string;
 }) {
   const base = fullContributionDetail(DONATION_ID);
 
@@ -71,7 +73,7 @@ function detailAnswer({
       ...(canResolveHolds === undefined ? {} : { canResolveHolds }),
       stagedGift: {
         id: STAGED_GIFT_ID,
-        status: "needs_review",
+        status,
         receiptStatus: "pending",
         crmPostStatus: null,
         reviewReason: null,
@@ -311,6 +313,36 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
         name: "Large gift",
       });
 
+      expect(within(card).queryByLabelText("Resolution reason")).toBeNull();
+      expect(
+        within(card).queryByRole("button", { name: "Resolve hold" }),
+      ).toBeNull();
+    },
+  );
+
+  it.each(["refunded", "voided", "failed"])(
+    "on a %s gift says the gift is closed and its holds stay as evidence, and offers no resolve control",
+    async (status) => {
+      stubRoutes({
+        detailReads: [
+          detailAnswer({ holds: [openHold], canResolveHolds: true, status }),
+        ],
+      });
+      const view = renderOverlay();
+
+      const region = await holdsRegion(view);
+      const card = within(region).getByRole("group", { name: "Large gift" });
+
+      expect(
+        within(region).getByText(
+          "This gift is closed. Its holds stay as evidence.",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(region).queryByText(
+          "Approve and post stays blocked until every hold is resolved.",
+        ),
+      ).toBeNull();
       expect(within(card).queryByLabelText("Resolution reason")).toBeNull();
       expect(
         within(card).queryByRole("button", { name: "Resolve hold" }),
