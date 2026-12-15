@@ -6747,7 +6747,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 913,
+    "line": 959,
     "column": 11,
     "kind": "call",
     "name": "mailClient",

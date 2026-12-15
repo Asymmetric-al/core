@@ -219,6 +219,26 @@ describe("api/admin/contributions/query", () => {
     ).toBeNull();
   });
 
+  it("refuses a raw JSON amount that parses to Infinity", () => {
+    const after = Buffer.from(
+      `{"id":"${GIFT_ID}","field":"amount","direction":"desc","value":1e400}`,
+    ).toString("base64url");
+
+    expect(
+      decodeContributionCursor(after, { field: "amount", direction: "desc" }),
+    ).toBeNull();
+  });
+
+  it("refuses a raw JSON amount of -0, which neither BIGINT nor encodeContributionCursor emits", () => {
+    const after = Buffer.from(
+      `{"id":"${GIFT_ID}","field":"amount","direction":"desc","value":-0}`,
+    ).toString("base64url");
+
+    expect(
+      decodeContributionCursor(after, { field: "amount", direction: "desc" }),
+    ).toBeNull();
+  });
+
   it("refuses a cursor whose field or direction is not the request's sort", () => {
     const after = rawCursor({
       id: GIFT_ID,
@@ -263,7 +283,6 @@ const VALID_CURSORS: [
   ["createdAt", "asc", "2026-10-02T10:00:00+15:59"],
   ["createdAt", "asc", null],
   ["amount", "desc", 2500],
-  ["amount", "asc", 12.5],
   ["amount", "desc", 0],
   ["status", "desc", "completed"],
   ["status", "asc", null],
@@ -336,6 +355,30 @@ const REFUSED_FOR_SORT: [string, Record<string, unknown>, string][] = [
     "an amount value that is null (the column is never null)",
     { field: "amount", direction: "asc", value: null },
     "sort=amount&dir=asc",
+  ],
+  [
+    "an amount value of 12.5 (D-18: moved from accepted fixtures because public.donations.amount is BIGINT cents, so Postgres rejects fractional amounts with 22P02)",
+    { field: "amount", direction: "asc", value: 12.5 },
+    "sort=amount&dir=asc",
+  ],
+  [
+    "an amount value of 1e100, outside safe integers and BIGINT range",
+    { field: "amount", direction: "desc", value: 1e100 },
+    "sort=amount&dir=desc",
+  ],
+  [
+    "an amount value above Number.MAX_SAFE_INTEGER",
+    {
+      field: "amount",
+      direction: "desc",
+      value: Number.MAX_SAFE_INTEGER + 1,
+    },
+    "sort=amount&dir=desc",
+  ],
+  [
+    "a negative amount value (public.donations.amount carries CHECK (amount >= 0))",
+    { field: "amount", direction: "desc", value: -1 },
+    "sort=amount&dir=desc",
   ],
   [
     "a createdAt timestamp with Z instead of the offset the list emits",
@@ -959,6 +1002,20 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
       "a cursor of another sort field",
       "sort=createdAt&dir=desc",
       giftDateCursor({}),
+    ] as const,
+    [
+      "a raw JSON amount that parses to Infinity",
+      "sort=amount&dir=desc",
+      Buffer.from(
+        `{"id":"${GIFT_ID}","field":"amount","direction":"desc","value":1e400}`,
+      ).toString("base64url"),
+    ] as const,
+    [
+      "a raw JSON amount of -0, which neither BIGINT nor encodeContributionCursor emits",
+      "sort=amount&dir=desc",
+      Buffer.from(
+        `{"id":"${GIFT_ID}","field":"amount","direction":"desc","value":-0}`,
+      ).toString("base64url"),
     ] as const,
   ])(
     "answers %s with 400 INVALID_CURSOR and calls no client method",
