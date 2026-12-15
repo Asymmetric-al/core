@@ -4,37 +4,40 @@ import { z } from "zod";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
+import type { Json } from "@asym/database/types";
+
 const deleteMediaAssetBodySchema = z
   .object({
     assetId: z.guid().transform((value) => value.toLowerCase()),
   })
   .strict();
 
-function parseDeleteRpcPayload(data: unknown): {
+const deleteRpcPayloadSchema = z.object({
+  asset_id: z.string(),
+  deleted_at: z.string(),
+  purge_after: z.string(),
+  already_deleted: z.unknown().optional(),
+});
+
+interface DeletedMediaAsset {
   assetId: string;
   deletedAt: string;
   purgeAfter: string;
   alreadyDeleted: boolean;
-} {
-  if (!data || typeof data !== "object") {
-    throw new ApiHttpError(500, "Failed to delete media asset");
-  }
+}
 
-  const record = data as Record<string, unknown>;
+function parseDeleteRpcPayload(data: Json): DeletedMediaAsset {
+  const parsed = deleteRpcPayloadSchema.safeParse(data);
 
-  if (
-    typeof record.asset_id !== "string" ||
-    typeof record.deleted_at !== "string" ||
-    typeof record.purge_after !== "string"
-  ) {
+  if (!parsed.success) {
     throw new ApiHttpError(500, "Failed to delete media asset");
   }
 
   return {
-    assetId: record.asset_id,
-    deletedAt: record.deleted_at,
-    purgeAfter: record.purge_after,
-    alreadyDeleted: Boolean(record.already_deleted),
+    assetId: parsed.data.asset_id,
+    deletedAt: parsed.data.deleted_at,
+    purgeAfter: parsed.data.purge_after,
+    alreadyDeleted: Boolean(parsed.data.already_deleted),
   };
 }
 

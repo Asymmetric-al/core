@@ -20,7 +20,7 @@ const EXTENSION_BY_TYPE = {
 export type ProfileImageType = keyof typeof EXTENSION_BY_TYPE;
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const ascii = (text: string) => [...text].map((char) => char.charCodeAt(0));
+const ascii = (text: string) => [...Buffer.from(text, "ascii")];
 
 function startsWith(bytes: Uint8Array, expected: number[], offset = 0) {
   return (
@@ -60,6 +60,10 @@ export function matchesImageSignature(
       return (
         startsWith(bytes, ascii("RIFF")) && startsWith(bytes, ascii("WEBP"), 8)
       );
+    }
+
+    default: {
+      return false;
     }
   }
 }

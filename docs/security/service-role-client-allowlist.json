@@ -42,7 +42,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        120
+        217
       ],
       "path_ref": "P14",
       "reason": "Demo-user cleanup (#2250 P14): GoTrue deletes cannot run inside a guarded RPC. Frozen by Q4; follow-up #2265.",
@@ -53,8 +53,8 @@
       "kind": "visitor_forwarding_fetch",
       "count": 2,
       "lines": [
-        397,
-        491
+        509,
+        651
       ],
       "path_ref": "Auth doorway (AL-2671)",
       "reason": "A caller of the Auth module's visitorForwardingFetch, which attaches the provider's secret key to the visitor's own GoTrue calls; counted as a visitor_forwarding_fetch site, its own kind so that service_role_key keeps meaning a file that names the secret key, under coordinator rulings D-2910 and D-16 (AL-2910, audit 2 finding M-2, 9 December 2026). The fetch forwards the key only to the GoTrue paths on its allowlist (token, user, otp, verify, recover, factors), throws for /auth/v1/admin/* and refuses redirects; the doorway password flow uses it for the signing-key watch and for its sign-in client. Pinned by tests/unit/auth/auth-links.test.ts and tests/unit/scripts/service-role-client-gate.test.ts.",
@@ -65,8 +65,8 @@
       "kind": "visitor_forwarding_fetch",
       "count": 2,
       "lines": [
-        208,
-        279
+        316,
+        408
       ],
       "path_ref": "Auth password (AL-2671)",
       "reason": "A caller of the Auth module's visitorForwardingFetch, which attaches the provider's secret key to the visitor's own GoTrue calls; counted as a visitor_forwarding_fetch site, its own kind so that service_role_key keeps meaning a file that names the secret key, under coordinator rulings D-2910 and D-16 (AL-2910, audit 2 finding M-2, 9 December 2026). The fetch forwards the key only to the GoTrue paths on its allowlist (token, user, otp, verify, recover, factors), throws for /auth/v1/admin/* and refuses redirects; the password reset and change flows use it for their per-request Auth clients. Pinned by tests/unit/auth/auth-links.test.ts and tests/unit/scripts/service-role-client-gate.test.ts.",
@@ -77,7 +77,7 @@
       "kind": "visitor_forwarding_fetch",
       "count": 1,
       "lines": [
-        102
+        138
       ],
       "path_ref": "Auth sign-in (AL-2671)",
       "reason": "A caller of the Auth module's visitorForwardingFetch, which attaches the provider's secret key to the visitor's own GoTrue calls; counted as a visitor_forwarding_fetch site, its own kind so that service_role_key keeps meaning a file that names the secret key, under coordinator rulings D-2910 and D-16 (AL-2910, audit 2 finding M-2, 9 December 2026). The fetch forwards the key only to the GoTrue paths on its allowlist (token, user, otp, verify, recover, factors), throws for /auth/v1/admin/* and refuses redirects; the password sign-in uses it for its per-request Auth client. Pinned by tests/unit/auth/auth-links.test.ts and tests/unit/scripts/service-role-client-gate.test.ts.",
@@ -88,7 +88,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        97
+        106
       ],
       "path_ref": "P-cms-publish-fulfil",
       "reason": "The Web Studio publish fulfillment module admitted under coordinator ruling W7-R1 (1 December 2026): outside withOperation, reads or writes no table directly, and calls only public.fulfil_site_publish on a verified publish intent created by the actor's caller-token request_site_publish.",
@@ -121,7 +121,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        857
+        751
       ],
       "path_ref": "P9",
       "reason": "No-JWT path P9 from #2250 still uses the service-role client. Frozen by Q4; follow-up #2261.",
@@ -154,7 +154,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        57
+        65
       ],
       "path_ref": "identity module",
       "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the auth mail store writes the e-mail send log and the dispatch request and mints member invitations through mint_member_invitation. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
@@ -165,7 +165,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        55
+        110
       ],
       "path_ref": "identity module",
       "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the domain worker calls issue_domain_check_start, record_domain_check and claim_verified_domain. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
@@ -187,7 +187,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        40
+        64
       ],
       "path_ref": "identity module",
       "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the protected-link store calls its named service-role functions. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
@@ -198,7 +198,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        8
+        9
       ],
       "path_ref": "identity module",
       "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the staff proof calls record_staff_proof. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
@@ -209,7 +209,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        23
+        27
       ],
       "path_ref": "identity module",
       "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the sign-in limit ledger calls its named service-role functions. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
@@ -220,7 +220,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        67
+        189
       ],
       "path_ref": "identity module",
       "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: withTenant resolves its service-role client here when the caller passes none. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
@@ -231,7 +231,7 @@
       "kind": "visitor_forwarding_fetch",
       "count": 1,
       "lines": [
-        85
+        106
       ],
       "path_ref": "Operator MFA (ADR-0241)",
       "reason": "A caller of the Auth module's visitorForwardingFetch, which attaches the provider's secret key to the visitor's own GoTrue calls; counted as a visitor_forwarding_fetch site, its own kind so that service_role_key keeps meaning a file that names the secret key, under coordinator rulings D-2910 and D-16 (AL-2910, audit 2 finding M-2, 9 December 2026). The fetch forwards the key only to the GoTrue paths on its allowlist (token, user, otp, verify, recover, factors), throws for /auth/v1/admin/* and refuses redirects; the operator second-factor challenge and verification use it for their per-request Auth client. Pinned by tests/unit/auth/auth-links.test.ts and tests/unit/scripts/service-role-client-gate.test.ts.",
@@ -276,7 +276,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        312
+        425
       ],
       "path_ref": "P media storage (plan 6.6, 7.2; W6-R3 amended)",
       "reason": "Single platform-lane media storage and Sharp sanitization module (plan 6.6, 7.2; coordinator ruling W6-R3 amended, 23 November 2026); every request-reachable export derives tenantId from admitted AuthenticatedContext.",

@@ -89,8 +89,8 @@ export interface MailedLink {
   lifetimeSeconds: number;
   surfaces: readonly ProtectedSurface[];
   needsEntrySite: boolean;
-  admit(request: LinkRequest): Promise<boolean>;
-  mail(organization: string | null, url: string): AuthMail;
+  admit: (request: LinkRequest) => Promise<boolean>;
+  mail: (organization: string | null, url: string) => AuthMail;
   answers: {
     sent: { ok: true; message: string };
     invalid: Refusal;
@@ -100,53 +100,6 @@ export interface MailedLink {
 
 const purposeOf = (link: MailedLink) =>
   link.kind === "recovery" ? "auth_recovery" : "auth_registration";
-
-export async function issueMailedLink(
-  request: LinkRequest,
-  link: MailedLink,
-): Promise<string> {
-  if (!request.address) {
-    return "no-address";
-  }
-
-  if (
-    !(await takeLinkIssuance(signInAccountKey(request.email), request.address))
-  ) {
-    return "limited";
-  }
-
-  const consent = await authMailConsent({
-    tenantId: request.tenantId,
-    purpose: purposeOf(link),
-    email: request.email,
-  });
-
-  if (!consent.allowed) {
-    return "suppressed";
-  }
-
-  if (!(await link.admit(request))) {
-    return "not-admitted";
-  }
-
-  const lease = await takeLinkIssuanceLease(request.email);
-
-  if (!lease) {
-    return "leased";
-  }
-
-  try {
-    return await issueAndSend(request, link, () =>
-      extendLinkIssuanceLease(request.email, lease, SEND_LEASE_SECONDS),
-    );
-  } finally {
-    try {
-      await releaseLinkIssuanceLease(request.email, lease);
-    } catch {
-      console.error(`[auth] ${link.kind}_lease_not_released`);
-    }
-  }
-}
 
 async function issueAndSend(
   request: LinkRequest,
@@ -229,6 +182,53 @@ async function issueAndSend(
   } finally {
     if (!asked) {
       await endUnsentLink(issuedLink, link.kind);
+    }
+  }
+}
+
+export async function issueMailedLink(
+  request: LinkRequest,
+  link: MailedLink,
+): Promise<string> {
+  if (!request.address) {
+    return "no-address";
+  }
+
+  if (
+    !(await takeLinkIssuance(signInAccountKey(request.email), request.address))
+  ) {
+    return "limited";
+  }
+
+  const consent = await authMailConsent({
+    tenantId: request.tenantId,
+    purpose: purposeOf(link),
+    email: request.email,
+  });
+
+  if (!consent.allowed) {
+    return "suppressed";
+  }
+
+  if (!(await link.admit(request))) {
+    return "not-admitted";
+  }
+
+  const lease = await takeLinkIssuanceLease(request.email);
+
+  if (!lease) {
+    return "leased";
+  }
+
+  try {
+    return await issueAndSend(request, link, () =>
+      extendLinkIssuanceLease(request.email, lease, SEND_LEASE_SECONDS),
+    );
+  } finally {
+    try {
+      await releaseLinkIssuanceLease(request.email, lease);
+    } catch {
+      console.error(`[auth] ${link.kind}_lease_not_released`);
     }
   }
 }

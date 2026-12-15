@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { resolveDeploymentEnvironment } from "@asym/env/target-env";
 import { connection } from "next/server";
+import { z } from "zod";
 
 import {
   CMS_POOL_VERDICTS,
@@ -13,6 +14,7 @@ import {
 } from "./release-contract.mjs";
 import type {
   CmsPoolVerdict,
+  EnvironmentMarker,
   MigrationHeadComparison,
 } from "./release-contract.mjs";
 
@@ -35,10 +37,34 @@ import type {
 type Surface = "admin" | "donor" | "missionary";
 
 interface RpcClient {
-  rpc(name: string): PromiseLike<{
+  rpc: (name: string) => PromiseLike<{
     data: unknown;
     error: { code?: string; message: string } | null;
   }>;
+}
+
+type HealthDetailExtra =
+  | { error: { code: string } }
+  | {
+      database: {
+        supabaseProjectRef: string | null;
+        environment: EnvironmentMarker | null;
+      };
+      migrations: MigrationHeadComparison["ledgers"];
+    };
+
+interface HealthDetailBody {
+  status: "ok" | "behind" | "unknown" | "error";
+  surface: Surface;
+  checkedAt: string;
+  release: ReturnType<MigrationHealthDeps["readRelease"]>;
+  cmsPool?: CmsPoolVerdict;
+  error?: { code: string };
+  database?: {
+    supabaseProjectRef: string | null;
+    environment: EnvironmentMarker | null;
+  };
+  migrations?: MigrationHeadComparison["ledgers"];
 }
 
 export interface RpcClientResult {
@@ -65,7 +91,7 @@ export interface MigrationHealthDeps {
 export const CMS_POOL_CHECK_TIMEOUT_MS = 15_000;
 
 async function boundedCmsPoolVerdict(
-  read: () => Promise<unknown>,
+  read: () => Promise<CmsPoolVerdict>,
 ): Promise<CmsPoolVerdict> {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -170,21 +196,32 @@ export function createMigrationHealthHandler(
 
     const respond = (
       status: "ok" | "behind" | "unknown" | "error",
-      extra: Record<string, unknown>,
-    ) =>
-      Response.json(
-        detail
-          ? {
-              status,
-              surface,
-              checkedAt: new Date().toISOString(),
-              release: deps.readRelease(),
-              ...(cmsPool === undefined ? {} : { cmsPool }),
-              ...extra,
-            }
-          : { status },
-        { status: status === "ok" ? 200 : 503, headers: NO_STORE },
-      );
+      extra: HealthDetailExtra,
+    ) => {
+      if (!detail) {
+        return Response.json(
+          { status },
+          { status: status === "ok" ? 200 : 503, headers: NO_STORE },
+        );
+      }
+
+      const body: HealthDetailBody = {
+        status,
+        surface,
+        checkedAt: new Date().toISOString(),
+        release: deps.readRelease(),
+        ...extra,
+      };
+
+      if (cmsPool !== undefined) {
+        body.cmsPool = cmsPool;
+      }
+
+      return Response.json(body, {
+        status: status === "ok" ? 200 : 503,
+        headers: NO_STORE,
+      });
+    };
 
     const { client } = deps.getClient();
 
@@ -204,10 +241,16 @@ export function createMigrationHealthHandler(
       return respond("error", { error: { code } });
     }
 
+    const jsonData = z.json().safeParse(data);
+
+    if (!jsonData.success) {
+      return respond("error", { error: { code: "malformed_release_health" } });
+    }
+
     let health;
 
     try {
-      health = parseReleaseHealth(data);
+      health = parseReleaseHealth(jsonData.data);
     } catch {
       return respond("error", { error: { code: "malformed_release_health" } });
     }

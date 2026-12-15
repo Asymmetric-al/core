@@ -79,6 +79,16 @@ const refuseInvitation = (
   body: InvitationRefusalBody,
 ): InvitationRefusal => ({ refusal: { status, body: { ...body } } });
 
+export async function readInvitationSender(
+  tenantId: string,
+): Promise<AuthSender | null | "unavailable"> {
+  try {
+    return await readAuthSender(tenantId);
+  } catch {
+    return "unavailable";
+  }
+}
+
 export async function readyToInvite(
   request: Request,
   tenantId: string,
@@ -101,16 +111,6 @@ export async function readyToInvite(
   return { sender };
 }
 
-export async function readInvitationSender(
-  tenantId: string,
-): Promise<AuthSender | null | "unavailable"> {
-  try {
-    return await readAuthSender(tenantId);
-  } catch {
-    return "unavailable";
-  }
-}
-
 export const deliveryOf = (
   outcome: InvitationMailOutcome,
 ):
@@ -120,15 +120,18 @@ export const deliveryOf = (
     ? { delivery: "mailed" }
     : { delivery: "not-mailed", reason: outcome };
 
-const refusedFor = (outcome: {
+function refusedFor(outcome: {
   status: string;
   consent: { reason?: string | null };
-}): InvitationMailReason =>
-  outcome.status === "suppressed"
-    ? outcome.consent.reason === "do_not_contact"
-      ? "do_not_contact"
-      : "suppressed"
-    : "unavailable";
+}): InvitationMailReason {
+  if (outcome.status !== "suppressed") {
+    return "unavailable";
+  }
+
+  return outcome.consent.reason === "do_not_contact"
+    ? "do_not_contact"
+    : "suppressed";
+}
 
 function lifetimeOf(expiresAt: string): number {
   const left = Math.floor((Date.parse(expiresAt) - Date.now()) / 1000);
@@ -240,11 +243,14 @@ export async function mailInvitationLink(
         return "unavailable";
       }
 
-      const base = isServeUnderPathsEnabled()
-        ? surface === "staff"
-          ? APP_BASE_PATHS.admin
-          : APP_BASE_PATHS.missionary
-        : "";
+      let base = "";
+
+      if (isServeUnderPathsEnabled()) {
+        base =
+          surface === "staff"
+            ? APP_BASE_PATHS.admin
+            : APP_BASE_PATHS.missionary;
+      }
 
       const url = `${linkOrigin(issued.host)}${base}/${delivery.dispatch ? "invite" : "auth/link"}/${selector}#v1.${verifier}`;
       let asked = false;

@@ -40,17 +40,25 @@ function associatedData(context: LinkContext): Buffer {
   );
 }
 
-export function isLinkSecret(value: unknown): value is string {
+export interface LinkSecrets {
+  selector: string;
+  verifier: string;
+}
+
+function isValidLinkSecretText(value: string): boolean {
   return (
-    typeof value === "string" &&
     LINK_SECRET.test(value) &&
     Buffer.from(value, "base64url").toString("base64url") === value
   );
 }
 
+export function isLinkSecret(value: unknown): value is string {
+  return typeof value === "string" && isValidLinkSecretText(value);
+}
+
 const newSecret = () => randomBytes(SECRET_BYTES).toString("base64url");
 
-export function newLinkSecrets(): { selector: string; verifier: string } {
+export function newLinkSecrets(): LinkSecrets {
   return { selector: newSecret(), verifier: newSecret() };
 }
 
@@ -138,7 +146,7 @@ export function openWithVerifier(
   verifier: string,
   context: LinkContext,
 ): string | null {
-  if (!isLinkSecret(verifier)) {
+  if (!isValidLinkSecretText(verifier)) {
     return null;
   }
 
@@ -162,7 +170,7 @@ export function openWithLanding(
   landingId: string,
   context: LinkContext,
 ): string | null {
-  if (!isLinkSecret(landingId)) {
+  if (!isValidLinkSecretText(landingId)) {
     return null;
   }
 

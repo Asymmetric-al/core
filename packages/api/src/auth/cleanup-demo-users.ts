@@ -20,17 +20,6 @@ type QueryResult<T> = PromiseLike<{
   error: { message: string } | null;
 }>;
 
-type CleanupRpcs = {
-  rpc(
-    fn: "actor_gifts_without_donor",
-    args: { p_tenant_id: string; p_user_id: string },
-  ): QueryResult<string>;
-  rpc(
-    fn: "user_membership_tenants",
-    args: { p_user_id: string },
-  ): QueryResult<string>;
-};
-
 const DONOR_MONEY_TABLES = [
   "donations",
   "donor_pledges",
@@ -100,6 +89,10 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
           .in(column, values);
         break;
       }
+
+      default: {
+        throw new Error(`Unexpected money table: ${String(table)}`);
+      }
     }
 
     const { count, error } = await query;
@@ -110,8 +103,6 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
 
     return (count ?? 0) > 0;
   };
-
-  const rpcs = supabase as unknown as CleanupRpcs;
 
   const [
     links,
@@ -126,7 +117,9 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
         .select("party_id, tenant_id")
         .eq("user_id", userId),
     ),
-    rowsOf<string>(rpcs.rpc("user_membership_tenants", { p_user_id: userId })),
+    rowsOf<string>(
+      supabase.rpc("user_membership_tenants", { p_user_id: userId }),
+    ),
     rowsOf<{ id: string }>(
       supabase.from("missionaries").select("id").eq("profile_id", userId),
     ),
@@ -192,7 +185,7 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
 
   for (const tenantId of tenantIds) {
     const gifts = await rowsOf(
-      rpcs.rpc("actor_gifts_without_donor", {
+      supabase.rpc("actor_gifts_without_donor", {
         p_tenant_id: tenantId,
         p_user_id: userId,
       }),

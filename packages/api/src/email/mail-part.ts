@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   abandonMail,
   deliverMail,
@@ -10,18 +12,35 @@ import {
   prepareStagedGiftReceipt,
   rebuildStagedGiftReceipt,
 } from "../giving/receipts";
-import { asString, isRecord } from "../shared/json-coerce";
 
-import type { ReceiptReissueDue } from "@asym/database/types";
+import type { Json, ReceiptReissueDue } from "@asym/database/types";
 
-function isReissueDue(value: unknown): value is ReceiptReissueDue {
-  return (
-    isRecord(value) &&
-    typeof value.tenant_id === "string" &&
-    typeof value.staged_gift_id === "string" &&
-    typeof value.facts_id === "string"
-  );
-}
+const nonBlankStringSchema = z
+  .string()
+  .refine((value) => value.trim().length > 0);
+
+const sweptRecordSchema = z.object({
+  id: nonBlankStringSchema,
+  tenant_id: nonBlankStringSchema,
+  purpose: nonBlankStringSchema,
+  source_kind: nonBlankStringSchema,
+  source_id: nonBlankStringSchema,
+  recipient_kind: nonBlankStringSchema,
+  recipient_id: nonBlankStringSchema,
+  submission_key: nonBlankStringSchema,
+});
+
+const reissueDueSchema: z.ZodType<ReceiptReissueDue> = z.object({
+  tenant_id: z.string(),
+  staged_gift_id: z.string(),
+  facts_id: z.string(),
+});
+
+const sweepResponseSchema = z.object({
+  expired: z.number().catch(0),
+  rows: z.array(z.json()).catch([]),
+  reissues: z.array(z.json()).catch([]),
+});
 
 export const MAIL_PART_LIMIT = 25;
 
@@ -48,25 +67,23 @@ interface SweptRecord {
   submissionKey: string;
 }
 
-function sweptRecord(value: unknown): SweptRecord | null {
-  if (!isRecord(value)) {
+function sweptRecord(value: Json): SweptRecord | null {
+  const parsed = sweptRecordSchema.safeParse(value);
+
+  if (!parsed.success) {
     return null;
   }
 
-  const record = {
-    id: asString(value.id),
-    tenantId: asString(value.tenant_id),
-    purpose: asString(value.purpose),
-    sourceKind: asString(value.source_kind),
-    sourceId: asString(value.source_id),
-    recipientKind: asString(value.recipient_kind),
-    recipientId: asString(value.recipient_id),
-    submissionKey: asString(value.submission_key),
+  return {
+    id: parsed.data.id,
+    tenantId: parsed.data.tenant_id,
+    purpose: parsed.data.purpose,
+    sourceKind: parsed.data.source_kind,
+    sourceId: parsed.data.source_id,
+    recipientKind: parsed.data.recipient_kind,
+    recipientId: parsed.data.recipient_id,
+    submissionKey: parsed.data.submission_key,
   };
-
-  return Object.values(record).every((field) => field !== null)
-    ? (record as SweptRecord)
-    : null;
 }
 
 export async function runMailPart(input: {
@@ -96,15 +113,17 @@ export async function runMailPart(input: {
     p_source_kind: "staged_gift",
   });
 
-  if (error || !isRecord(data)) {
+  const parsedSweep = sweepResponseSchema.safeParse(data);
+
+  if (error || !parsedSweep.success) {
     return {
       ...result,
       error: `mail_delivery_sweep: ${error?.message ?? "no answer"}`,
     };
   }
 
-  result.expired = typeof data.expired === "number" ? data.expired : 0;
-  const rows = Array.isArray(data.rows) ? data.rows : [];
+  result.expired = parsedSweep.data.expired;
+  const rows = parsedSweep.data.rows;
   result.listed = rows.length;
 
   for (const value of rows) {
@@ -116,8 +135,14 @@ export async function runMailPart(input: {
     }
 
     try {
+      if (!("from" in input.supabaseAdmin)) {
+        throw new Error(
+          "An admin database client is required to rebuild staged gift receipts.",
+        );
+      }
+
       const { withheld, submission: rebuilt } = await rebuildStagedGiftReceipt({
-        supabaseAdmin: input.supabaseAdmin as never,
+        supabaseAdmin: input.supabaseAdmin,
         tenantId: row.tenantId,
         stagedGiftId: row.sourceId,
       });
@@ -194,14 +219,24 @@ export async function runMailPart(input: {
     }
   }
 
-  for (const task of Array.isArray(data.reissues) ? data.reissues : []) {
-    if (!isReissueDue(task)) {
+  for (const rawTask of parsedSweep.data.reissues) {
+    const parsedTask = reissueDueSchema.safeParse(rawTask);
+
+    if (!parsedTask.success) {
       continue;
     }
 
+    const task = parsedTask.data;
+
     try {
+      if (!("from" in input.supabaseAdmin)) {
+        throw new Error(
+          "An admin database client is required to prepare staged gift receipts.",
+        );
+      }
+
       const submission = await prepareStagedGiftReceipt({
-        supabaseAdmin: input.supabaseAdmin as never,
+        supabaseAdmin: input.supabaseAdmin,
         tenantId: task.tenant_id,
         stagedGiftId: task.staged_gift_id,
       });
@@ -229,12 +264,12 @@ export async function runMailPart(input: {
       if (outcome.called && outcome.status === "sent") {
         result.sent++;
       }
-    } catch (error) {
+    } catch (error_) {
       result.failures++;
       console.warn("Receipt reissue could not be opened", {
         factsId: task.facts_id,
         error: withoutAddress(
-          error instanceof Error ? error.message : String(error),
+          error_ instanceof Error ? error_.message : String(error_),
         ),
       });
     }

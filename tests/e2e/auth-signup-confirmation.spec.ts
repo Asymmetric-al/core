@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
-import type { TestInfo } from "@playwright/test";
+import type { BrowserContext, Page, TestInfo } from "@playwright/test";
 
 import {
   AUTH_MAIL_TENANT_ID,
+  createConfirmedUser,
   deleteUser,
   findUserIdByEmail,
   passwordSignInStatus,
@@ -13,10 +14,13 @@ import {
 } from "./helpers/auth-mail";
 import type { AuthMailEnv } from "./helpers/auth-mail";
 import {
+  CORE_SENDER,
+  CORE_SENDER_NAME,
   coreMailFor,
   entrySiteOf,
   pressCoreLink,
 } from "./helpers/auth-mail-core";
+import { ownerIds } from "./helpers/request-scope-reads";
 
 /**
  * WP1.4 acceptance, AL-2671, on the local stack with the switch off: a new
@@ -34,18 +38,20 @@ test.beforeAll(async () => {
   const { project } = test.info();
 
   if (env && project.name === "auth-mail-donor" && project.use.baseURL) {
-    await warmUpRoutes(project.use.baseURL, ["/register", "/donor-dashboard"]);
+    await warmUpRoutes(project.use.baseURL, [
+      "/register",
+      "/login",
+      "/donor-dashboard",
+      "/donor-dashboard/settings",
+    ]);
   }
 });
 
 const authCookie = (cookies: { name: string }[]) =>
   cookies.some((cookie) => /^sb-.+-auth-token(\.\d+)?$/.test(cookie.name));
 
-function requireSignupRun(testInfo: TestInfo) {
-  test.skip(
-    testInfo.project.name !== "auth-mail-donor",
-    "Registration is open in the donor portal only.",
-  );
+function requireDonorRun(testInfo: TestInfo, reason: string) {
+  test.skip(testInfo.project.name !== "auth-mail-donor", reason);
   test.skip(!env, "Needs a local Supabase stack.");
 
   if (!env) {
@@ -72,10 +78,54 @@ async function deleteUserByEmailIfExists(
   }
 }
 
+async function signInThroughTheForm(
+  page: Page,
+  email: string,
+  password: string,
+) {
+  await page.goto("/login");
+  await waitForHydratedForm(page);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+const mailTo = (address: string) =>
+  mail.stub().sent.filter((one) => one.body.to[0] === address);
+
+const signInEmailOf = (activeEnv: AuthMailEnv, userId: string) =>
+  ownerIds(activeEnv, "select email from auth.users where id = $1", [userId]);
+
+function expectLinkOnOrigin(
+  sent: { link: string; path: string },
+  origin: string,
+) {
+  expect(new URL(sent.link).origin, "the link opens on Core's donor name").toBe(
+    origin,
+  );
+  expect(new URL(sent.link).search).toBe("");
+  expect(sent.path).toMatch(/^\/auth\/link\/[A-Za-z0-9_-]{43}$/);
+}
+
+async function noticeTo(address: string) {
+  await expect.poll(() => mailTo(address).length, { timeout: 120_000 }).toBe(2);
+  expect(mail.stub().refused, "every mail request was well formed").toEqual([]);
+  const notice = mailTo(address)[1];
+
+  if (!notice) {
+    throw new Error(`Expected the notice to ${address}.`);
+  }
+
+  return notice;
+}
+
 test("a new address registers only after arriving from the organization's website, by Core's mailed link, and lands signed in", async ({
   browser,
 }, testInfo) => {
-  const { activeEnv, baseURL } = requireSignupRun(testInfo);
+  const { activeEnv, baseURL } = requireDonorRun(
+    testInfo,
+    "Registration is open in the donor portal only.",
+  );
 
   const origin = new URL(baseURL).origin;
 
@@ -139,5 +189,148 @@ test("a new address registers only after arriving from the organization's websit
     await asking.close();
     await pressing.close();
     await deleteUserByEmailIfExists(activeEnv, email);
+  }
+});
+
+test("a signed-in donor changes the sign-in e-mail on Core's donor name: the settings mail both links from the organization, a press signed out spends nothing, the address changes only after both are confirmed in the signed-in browser, the old address is told without a link, and the new address signs in", async ({
+  browser,
+}, testInfo) => {
+  const { activeEnv, baseURL } = requireDonorRun(
+    testInfo,
+    "The change of sign-in e-mail is proved in the donor portal.",
+  );
+
+  const origin = new URL(baseURL).origin;
+  const email = uniqueTestEmail("al2728-change-from");
+  const newEmail = uniqueTestEmail("al2728-change-to");
+  const password = "change my sign-in phrase";
+
+  const contexts: BrowserContext[] = [];
+  const profileOrigin = new URL(activeEnv.supabaseUrl).origin;
+  const unexpected: string[] = [];
+  let issued = 0;
+
+  const openPage = async () => {
+    const context = await browser.newContext({ baseURL: origin });
+    contexts.push(context);
+    context.on("request", (request) => {
+      const url = new URL(request.url());
+
+      if (url.origin === origin) {
+        if (
+          request.method() === "POST" &&
+          url.pathname === "/api/auth/email-change"
+        ) {
+          issued += 1;
+        }
+
+        return;
+      }
+
+      if (
+        url.origin === profileOrigin &&
+        url.pathname === "/rest/v1/profiles" &&
+        request.method() === "GET" &&
+        request.resourceType() === "fetch" &&
+        !request.isNavigationRequest()
+      ) {
+        return;
+      }
+
+      unexpected.push(`${request.method()} ${request.resourceType()}`);
+    });
+
+    return await context.newPage();
+  };
+
+  const userId = await createConfirmedUser(activeEnv, {
+    email,
+    password,
+    membership: { role: "donor" },
+  });
+
+  try {
+    const page = await openPage();
+    await signInThroughTheForm(page, email, password);
+    await expect(page).toHaveURL(`${origin}/donor-dashboard`);
+    await page.goto("/donor-dashboard/settings");
+    await waitForHydratedForm(page);
+    await page.getByRole("tab", { name: /security/i }).click();
+    const form = page.getByRole("form", { name: "Change sign-in e-mail" });
+    await form.getByLabel("New sign-in e-mail").fill(newEmail);
+    await form.getByLabel("Current password").fill(password);
+    await form.getByRole("button", { name: "Send confirmation links" }).click();
+    await expect(form.getByRole("status")).toHaveText(
+      "We’ve sent a link to your current address and one to the new address. Open both to change your sign-in e-mail.",
+    );
+
+    const toCurrent = await mail.link(email);
+    expect(toCurrent.subject).toBe("Confirm the change of your sign-in e-mail");
+    expectLinkOnOrigin(toCurrent, origin);
+    const toNew = await mail.link(newEmail);
+    expect(toNew.subject).toBe("Confirm your new sign-in e-mail");
+    expectLinkOnOrigin(toNew, origin);
+    expect(mailTo(email).map((one) => one.body.to)).toEqual([[email]]);
+    expect(mailTo(newEmail).map((one) => one.body.to)).toEqual([[newEmail]]);
+
+    const signedOut = await openPage();
+    expect(await pressCoreLink(signedOut, toNew.link, toNew.path)).toBe(401);
+    await expect(
+      signedOut.getByRole("heading", { name: "Sign in to continue" }),
+    ).toBeVisible();
+
+    expect(await pressCoreLink(page, toCurrent.link, toCurrent.path)).toBe(200);
+    await expect(
+      page.getByRole("heading", {
+        name: "Confirm the change of your sign-in e-mail",
+      }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Confirm" }).click();
+    await expect(
+      page.getByRole("heading", { name: "One more step" }),
+    ).toBeVisible();
+    expect(
+      await signInEmailOf(activeEnv, userId),
+      "one link alone changes nothing",
+    ).toEqual([email]);
+
+    expect(await pressCoreLink(page, toNew.link, toNew.path)).toBe(200);
+    await expect(
+      page.getByRole("heading", { name: "Confirm your new sign-in e-mail" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Confirm" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Your sign-in e-mail is changed" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(`From now on, sign in with ${newEmail}.`),
+    ).toBeVisible();
+    expect(await signInEmailOf(activeEnv, userId)).toEqual([newEmail]);
+
+    const notice = await noticeTo(email);
+    expect(notice.authorization).toBe(`Bearer ${mail.senderKey}`);
+    expect(notice.body.from).toBe(`${CORE_SENDER_NAME} <${CORE_SENDER}>`);
+    expect(notice.body.to).toEqual([email]);
+    expect(notice.body.subject).toBe("Your sign-in e-mail was changed");
+    expect(notice.body.text).not.toMatch(/https?:\/\//);
+    expect(notice.body.html).not.toContain("href=");
+    expect(mailTo(newEmail)).toHaveLength(1);
+
+    const check = await openPage();
+    await signInThroughTheForm(check, newEmail, password);
+    await expect(check).toHaveURL(`${origin}/donor-dashboard`);
+    expect(await passwordSignInStatus(activeEnv, newEmail, password)).toBe(200);
+    expect(await passwordSignInStatus(activeEnv, email, password)).toBe(400);
+    expect(issued, "one request for both links on the donor origin").toBe(1);
+    expect(
+      unexpected,
+      "only the settings profile read may leave Core's donor origin",
+    ).toEqual([]);
+  } finally {
+    try {
+      await Promise.all(contexts.map((context) => context.close()));
+    } finally {
+      await deleteUser(activeEnv, userId);
+    }
   }
 });

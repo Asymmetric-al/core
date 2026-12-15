@@ -3470,3 +3470,38 @@ the temporary step. The restored workflow matched both `712f389f07` and
 `dbca54c6fa` byte for byte (SHA-256
 `ce3c147efaf49906f08828afe24730fdcb756f1512b78a2fd80eb7db1f00ac30`).
 The clean revision needs the ordinary three-shard run before landing.
+
+## E126. Restored compiler checks and current sign-in origins [X, I]
+
+On 15 December 2026 the [normal run](https://github.com/Asymmetric-al/core/actions/runs/49525684394)
+on `198087494ab7473bf3f4d268c2f9664af6062482` passed all three ordinary
+unit shards after E125's temporary step was removed. All eight required
+checks, the end-to-end suite and the integration gate passed. [Pull request
+#3268](https://github.com/Asymmetric-al/core/pull/3268) merged as
+`998dba7b72c6ddeae4ddee44721dbab2af9e98e3` on `0c859e163f`.
+The head and merge have tree `9e2a0491dbaa7a81a357651027870df8bd474190`.
+The workflow has the SHA-256 recorded in E125. This completes TS-3.
+Compiling the central tests remains separate in #2732.
+
+The platform and CMS verification exposed a limitation of the legacy
+switched-build check. At `450cb5398e`, all three builds succeeded after
+the generated Payload types were checked. The local `bun run test:e2e:n2-on`
+run had **four passes and 19 failures**. The reserved-address and operations
+cases passed. The remaining cases assume session routes on
+`give-hope-demo.localhost`, which the donor proxy treats as an organization
+name. [Item 61](../adopt-tenant-owned-domains/proposal.md) and the
+[protected-link amendment](../../../packages/auth/docs/adr/0020-protected-links-on-the-organization-name.md)
+reserve those routes for Core. The old cases remain visible. The decision
+about removing dormant routing belongs to the tenant domains change.
+
+At `585771b260`, the donor project in
+`tests/e2e/auth-signup-confirmation.spec.ts` passed both Chromium journeys
+locally on 394 migrations. The change-of-address case creates an enrolled
+donor. The adjacent case proves registration. Both confirmation links open
+on the donor origin. A signed-out attempt leaves the link usable, one
+confirmation leaves the stored address unchanged, and the second changes
+it. The old inbox receives a link-free notice. The new address signs in
+and the old address is refused. The browser issued one request for the
+links and stayed on the donor origin except for the permitted profile read.
+The ordinary auth-mail workflow already selects this file. This run covers
+the local Core origin only. The hosted domain check remains with N8.

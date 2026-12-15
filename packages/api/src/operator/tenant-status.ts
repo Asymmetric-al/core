@@ -21,33 +21,19 @@ const setTenantStatusAnswerSchema = z.object({
   updatedAt: z.string().min(1),
 });
 
-type TenantStatusRpcError = { code?: string; message?: string } | null;
-
-interface OperatorTenantStatusClient {
-  rpc(
-    fn: "set_tenant_status",
-    args: {
-      p_tenant_id: string;
-      p_status: z.infer<typeof tenantStatusSchema>;
-      p_reason: string;
-    },
-  ): PromiseLike<{
-    data: unknown;
-    error: TenantStatusRpcError;
-  }>;
-}
+type TenantStatusRpcError = { code?: string; message?: string };
 
 async function extractTenantId(
   routeContext?: OperatorRouteContext,
 ): Promise<string> {
   const params = routeContext?.params ? await routeContext.params : undefined;
-  const raw = params?.tenantId;
+  const parsed = z.string().safeParse(params?.tenantId);
 
-  return typeof raw === "string" ? raw : "";
+  return parsed.success ? parsed.data : "";
 }
 
 function mapTenantStatusRpcError(
-  error: NonNullable<TenantStatusRpcError>,
+  error: TenantStatusRpcError,
   requestId: string,
 ): NextResponse {
   if (error.code === "42501") {
@@ -173,9 +159,7 @@ export const POST = withOperatorOperation(
       );
     }
 
-    const client = sessionClient as unknown as OperatorTenantStatusClient;
-
-    const { data, error } = await client.rpc("set_tenant_status", {
+    const { data, error } = await sessionClient.rpc("set_tenant_status", {
       p_tenant_id: parsedTenantId.data,
       p_status: parsedBody.data.status,
       p_reason: parsedBody.data.reason,

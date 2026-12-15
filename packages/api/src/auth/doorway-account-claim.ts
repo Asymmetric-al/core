@@ -1,6 +1,7 @@
 import { TENANT_HEADER } from "@asym/auth/request-headers";
 import { appBasePath } from "@asym/database/app-base-path";
 import { createClient } from "@asym/database/supabase/server";
+import { z } from "zod";
 
 import {
   clearLanding,
@@ -87,6 +88,8 @@ async function signedInAs(recipientUserId: string): Promise<Supabase | null> {
   }
 }
 
+const redeemStatusSchema = z.object({ status: z.string() });
+
 async function redeem(
   context: DoorwayContext,
   supabase: Supabase,
@@ -104,7 +107,9 @@ async function redeem(
       return "unavailable";
     }
 
-    return (data as { status?: unknown } | null)?.status === "linked"
+    const parsed = redeemStatusSchema.safeParse(data);
+
+    return parsed.success && parsed.data.status === "linked"
       ? "linked"
       : "refused";
   } catch {

@@ -68,15 +68,15 @@ export interface PasswordLanding {
   passwordLabel?: string;
   checkHeldRecovery?: boolean;
   replaceEarlierPassword?: boolean;
-  tokenOf(
+  tokenOf: (
     credential: string,
     visitor: string | null,
-  ): string | null | Promise<string | null | "unavailable">;
-  afterSave?(
+  ) => string | null | Promise<string | null>;
+  afterSave?: (
     context: DoorwayContext,
     client: VerifiedClient,
     credential: string,
-  ): Promise<Response | null>;
+  ) => Promise<Response | null>;
   home?: (surface: string) => string;
 }
 
@@ -121,8 +121,18 @@ type Tokens = { access_token: string; refresh_token: string };
 
 type Session = {
   client: VerifiedClient;
-  end(): Promise<void>;
+  end: () => Promise<void>;
 };
+
+function parseStash(text: string): z.infer<typeof stashSchema> | null {
+  try {
+    const parsed = stashSchema.safeParse(JSON.parse(text));
+
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
 
 const ATTEMPTS = 3;
 
@@ -171,10 +181,14 @@ async function endVerifiedSession(
   client: VerifiedClient,
   kind: string,
 ): Promise<void> {
-  const ended = await client.auth.signOut({ scope: "local" }).then(
-    ({ error }) => !error,
-    () => false,
-  );
+  let ended = false;
+
+  try {
+    const { error } = await client.auth.signOut({ scope: "local" });
+    ended = !error;
+  } catch {
+    ended = false;
+  }
 
   if (!ended) {
     console.error(`[auth] ${kind}_session_not_ended`);
@@ -201,13 +215,18 @@ export async function endLandingSession(
   supabase: Supabase,
   kind: string,
 ): Promise<void> {
+  let ended = false;
+
   try {
     const { error } = await supabase.auth.signOut({ scope: "local" });
+    ended = !error;
+  } catch {
+    ended = false;
+  }
 
-    if (!error) {
-      return;
-    }
-  } catch {}
+  if (ended) {
+    return;
+  }
 
   console.error(`[auth] ${kind}_session_not_ended`);
   const jar = await cookies();
@@ -512,14 +531,14 @@ export function passwordLandingProducer(
         stashLinkOf(context, spec.kind),
       );
 
-      const read = stashSchema.safeParse(stashed ? safeJson(stashed) : null);
+      const read = stashed ? parseStash(stashed) : null;
 
-      if (!read.success) {
+      if (!read) {
         return refused(context);
       }
 
-      credential = read.data.credential;
-      tokens = read.data;
+      credential = read.credential;
+      tokens = read;
     } else {
       const opened = openWithLanding(
         opening.sealed,
@@ -609,13 +628,13 @@ export function passwordLandingProducer(
 
       if (stashed === "unavailable") {
         restash = async () => {
-          const again = await stash();
+          const retried = await stash();
 
-          if (again !== "unavailable") {
+          if (retried !== "unavailable") {
             restash = null;
           }
 
-          return again === true;
+          return retried === true;
         };
       }
     }
@@ -700,12 +719,4 @@ export function passwordLandingProducer(
   }
 
   return { kind: spec.kind, landing: landingView, act };
-}
-
-function safeJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
 }

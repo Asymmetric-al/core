@@ -18,6 +18,7 @@ import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { serverEnv } from "@asym/env";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { refuseUnlessCoreName } from "./core-name-only";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
@@ -49,18 +50,16 @@ type PendingCookie = {
   };
 };
 
-function normalizeCookieOptions(options?: PendingCookie["options"]) {
-  if (!options) {
-    return undefined;
-  }
-
+function normalizeCookieOptions(
+  options: NonNullable<PendingCookie["options"]>,
+) {
   const { sameSite, ...rest } = options;
 
-  if (typeof sameSite === "boolean") {
+  if (sameSite === true || sameSite === false || sameSite === undefined) {
     return rest;
   }
 
-  return sameSite ? { ...rest, sameSite } : rest;
+  return { ...rest, sameSite };
 }
 
 function parseCookieHeader(cookieHeader: string | null) {
@@ -218,19 +217,44 @@ function isDemoEndpointEnabled() {
   return true;
 }
 
+interface DemoAvailabilityResponse {
+  enabled: boolean;
+  roles: DemoAvailability;
+  reason?: string;
+  availableRoles: DemoAvailability;
+}
+
+interface E2EDemoAvailabilityResponse {
+  availableRoles: {
+    admin: boolean;
+    missionary: boolean;
+    donor: boolean;
+  };
+  reason?: string;
+}
+
+const demoRoleBodySchema = z.object({
+  role: z.enum(APP_ROLES),
+});
+
 function buildAvailabilityResponse(
   availability: DemoAvailability,
   reason?: string,
-) {
-  return {
+): DemoAvailabilityResponse {
+  const response: DemoAvailabilityResponse = {
     enabled: Object.values(availability).some(Boolean),
     roles: availability,
-    ...(reason ? { reason } : {}),
     // Same value as `roles` under its older name. Readers still use it (the
     // demo-account hook and LoginScreen as a fallback, .oss-scanner/smoke.mjs
     // and e2e demo helpers), so keep both until they read only `roles`.
     availableRoles: availability,
   };
+
+  if (reason) {
+    response.reason = reason;
+  }
+
+  return response;
 }
 
 function toSafeDemoError(rawMessage: string | undefined) {
@@ -254,16 +278,19 @@ export async function GET(request: Request) {
     const readiness = getE2EBypassReadiness();
     const available = readiness.ready;
 
-    return NextResponse.json({
+    const payload: E2EDemoAvailabilityResponse = {
       availableRoles: {
         admin: available,
         missionary: available,
         donor: available,
       },
-      ...(readiness.ready
-        ? {}
-        : { reason: `E2E bypass misconfigured: ${readiness.reason}` }),
-    });
+    };
+
+    if (!readiness.ready) {
+      payload.reason = `E2E bypass misconfigured: ${readiness.reason}`;
+    }
+
+    return NextResponse.json(payload);
   }
 
   if (!isDemoEndpointEnabled()) {
@@ -299,9 +326,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { role } = (await ensureJsonBody(request)) as { role?: AppRole };
+    const parsedRole = demoRoleBodySchema.safeParse(
+      await ensureJsonBody(request),
+    );
 
-    if (!role || !APP_ROLES.includes(role)) {
+    if (!parsedRole.success) {
       return NextResponse.json(
         {
           ok: false,
@@ -311,6 +340,8 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+
+    const { role } = parsedRole.data;
 
     if (isE2EAuthBypassEnabled()) {
       // Fail fast (and consistently with the verifiers) rather than minting a
@@ -427,7 +458,7 @@ export async function POST(request: Request) {
       response.cookies.set(
         cookie.name,
         cookie.value,
-        normalizeCookieOptions(cookie.options),
+        cookie.options ? normalizeCookieOptions(cookie.options) : undefined,
       );
     });
 

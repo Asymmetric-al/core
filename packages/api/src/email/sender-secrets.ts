@@ -15,7 +15,7 @@ import type { TenantEmailSettingsRow } from "./settings-store";
 import { deliverTestSend, statusFromErrorCode } from "./test-send-mail";
 import { ApiHttpError } from "../shared/http-errors";
 
-import type { MailContent, MailSender, MailSubmission } from "./gateway";
+import type { MailContent, MailSender, MailSubmission } from "./gateway-core";
 import type { StoredTenantEmailKeys } from "./key-rotation";
 import type { ResendValidationSnapshot } from "@asym/email/types";
 

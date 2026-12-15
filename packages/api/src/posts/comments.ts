@@ -93,7 +93,7 @@ export async function GET(
       throw error;
     }
 
-    if (error.cause) {
+    if (error.cause !== undefined) {
       logApiError("posts.comments.read", error.cause);
     }
 

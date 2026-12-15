@@ -160,12 +160,12 @@ async function openAndSend(
     }
 
     return mailed.status === "suppressed" ? "suppressed" : "send-failed";
-  } catch (error) {
+  } catch (error_) {
     if (!providerCalled) {
       await endUnsentLink(issuedLink, KIND);
     }
 
-    throw error;
+    throw error_;
   }
 }
 
