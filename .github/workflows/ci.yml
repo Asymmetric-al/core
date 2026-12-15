@@ -316,6 +316,56 @@ jobs:
       - run: bun ci --no-cache --backend=copyfile
       - name: Verify installed canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh verify
+      - name: Exercise the complete compiler shard with a TS-3 error
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          NO_COLOR: "1"
+          CONTROL: ${{ matrix.shard }}
+        run: |
+          set -Eeuo pipefail
+          if [[ "$GITHUB_HEAD_REF" == "chore/AL-2728-workflow-evidence" ]]; then
+            invalid() {
+              echo "::error title=VR-7 control $CONTROL invalid::$1"
+              exit 3
+            }
+            trap 'invalid "command failed at line $LINENO"' ERR
+            case "$CONTROL" in
+              1) file=oxfmt.config.mts; config=tsconfig.root.json ;;
+              2) file=scripts/verify/typescript-programs.mts; config=scripts/tsconfig.json ;;
+              3) file=tooling/quality/lint.mts; config=tooling/tsconfig.json ;;
+              *) invalid "unknown program" ;;
+            esac
+            work=$(mktemp -d "$RUNNER_TEMP/ts3.XXXXXXXX")
+            node tests/unit/scripts/support/vitest-run-files.mjs '["run","--coverage","--exclude","tests/unit/acceptance/**","--shard=1/3"]' > "$work/selection"
+            grep -Fq '"tests/unit/scripts/typescript-root-programs.test.ts"' "$work/selection" || invalid "root program test outside shard 1"
+            cp "$file" "$work/original"
+            trap 'cp "$work/original" "$file"' EXIT
+            echo 'export const coreProgramControl: string = 42;' >> "$file"
+            diagnostic="$file($(wc -l < "$file"),14): error TS2322:"
+            typecheck=0
+            unit=0
+            bun run typecheck --cache=local:rw --cache-dir="$work/cache" --concurrency=3 > "$work/typecheck.log" 2>&1 || typecheck=$?
+            bun run test:unit --shard=1/3 > "$work/unit.log" 2>&1 || unit=$?
+            cp "$work/original" "$file"
+            cmp "$work/original" "$file" || invalid "source restoration failed"
+            trap - EXIT
+            echo "VR-7 $file typecheck=$typecheck shard=1/3 unit=$unit restored=yes"
+            for log in typecheck unit; do
+              echo "::group::$log diagnostics"
+              grep -E 'TS2322:|^ *FAIL |^ *Test Files |^ *Tests +' "$work/$log.log" | cut -c1-300 || invalid "missing diagnostic output"
+              echo "::endgroup::"
+            done
+            test "$typecheck" = 2 || invalid "unexpected typecheck status"
+            test "$unit" = 1 || invalid "unexpected unit status"
+            grep -Fq "$diagnostic" "$work/typecheck.log" || invalid "missing typecheck diagnostic"
+            grep -Fq "$diagnostic" "$work/unit.log" || invalid "missing unit diagnostic"
+            grep -Fq "typescript-root-programs.test.ts > programs outside the workspaces compile > $config compiles without errors" "$work/unit.log" || invalid "wrong failing case"
+            grep -Eq 'Test Files +1 failed \| [0-9]+ passed' "$work/unit.log" || invalid "wrong failing file count"
+            grep -Eq 'Tests +1 failed \| [0-9]+ passed' "$work/unit.log" || invalid "wrong failing test count"
+            echo "::notice title=VR-7 control $CONTROL verified::$diagnostic typecheck=$typecheck shard=1/3 unit=$unit restored=yes merge=$(git rev-parse HEAD)"
+            exit "$unit"
+          fi
       - name: Run unit tests
         run: bun run test:unit --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       # Each shard's coverage covers only its own files. Nothing merges or
