@@ -1690,13 +1690,21 @@ examples:
   the ledger, so `newest` reads `f` and the guard of step 2 stops this
   procedure without removing anything.
 
-On `preview`, check one thing before step 1: the migration's forward file must
-be on the `production` branch. **Release** runs from `production` alone, so the
-dispatch of step 4 cannot apply a file that only an unreleased commit carries,
-and the preview database records such versions after a rehearsal (see
-**Rehearsing an unreleased commit** above). If the file is not on `production`,
-remove nothing and rehearse that commit again instead: the `preview-database`
-job rebuilds the preview database.
+On `preview`, check one thing before step 1: every version the preview database
+records must have its file on the `production` branch, the rolled-back
+migration's forward file included. Compare the versions in
+`supabase_migrations.schema_migrations` with the files of
+`supabase/migrations/` on `production`. **Release** runs from `production`
+alone: the dispatch of step 4 cannot apply a file that only an unreleased commit
+carries, and its migration-order check (`scripts/release/migration-heads.mjs`)
+refuses a database that records a version, at or before the newest file of
+`production`, that `production` does not hold. The preview database records
+such versions after a rehearsal (see **Rehearsing an unreleased commit** above).
+If any recorded version is missing from `production`, remove nothing and rebuild
+preview with a rehearsal instead: the `preview-database` job resets and replays
+the preview database. A rehearsal by commit takes only the head of a branch, so
+when the commit rehearsed before is no longer one, rehearse the branch's current
+head.
 
 Fix what made you roll back first, then follow these steps in order:
 
@@ -1816,10 +1824,9 @@ step 2 read `t`, `f` and `f`, and step 3 removed nothing and ended with status
   or a failed concurrent index build (see **Migrate** above).
 - Removing a ledger row directly with SQL or reverting a version out of order
   while newer versions remain recorded.
-- A `preview` database that records a version whose forward file is not on the
+- A `preview` database that records any version whose file is not on the
   `production` branch (a rehearsal of an unreleased commit records such
-  versions): rehearse that commit again instead, which rebuilds the preview
-  database.
+  versions): rebuild preview with a rehearsal of a branch head instead.
 
 ### Tenant records and giving targets (WP3a part 1a: 20261120130001 to 20261120130006)
 
