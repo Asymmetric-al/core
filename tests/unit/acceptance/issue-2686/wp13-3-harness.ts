@@ -436,7 +436,7 @@ export async function donorViewer(
   return { actor: { user, assignment, tenant: side.tenant, email }, donor };
 }
 
-export async function annualActivity(
+export function annualActivity(
   db: pg.Client,
   viewer: ImportActor,
   year: number,
