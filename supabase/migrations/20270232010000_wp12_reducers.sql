@@ -672,9 +672,10 @@ DECLARE
   v_mismatch text;
   v_gift jsonb;
   v_next text;
-  v_outcome text := 'recorded';
+  v_outcome text;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
+  v_outcome := 'recorded';
 
   v_ev := private.recurring_event_open(p_tenant_id, p_event, p_attempt);
   IF v_ev ? 'replayed' THEN
@@ -1292,8 +1293,8 @@ DECLARE
   inv record;
   k record;
   v_line jsonb;
-  v_lines jsonb := '[]'::jsonb;
-  v_total bigint := 0;
+  v_lines jsonb;
+  v_total bigint;
   v_fund uuid;
   v_worker uuid;
   v_cents bigint;
@@ -1305,6 +1306,8 @@ BEGIN
     RAISE EXCEPTION 'Select an assignment' USING ERRCODE = '42501';
   END IF;
   PERFORM tenant_guard.lock_live_assignment(ctx, 'contributions.use_provider_actions');
+  v_lines := '[]'::jsonb;
+  v_total := 0;
 
   v_reason := pg_catalog.btrim(p_reason);
   IF (pg_catalog.char_length(v_reason) BETWEEN 3 AND 500) IS NOT TRUE THEN
