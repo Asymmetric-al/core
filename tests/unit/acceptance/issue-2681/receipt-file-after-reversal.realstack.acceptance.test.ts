@@ -727,7 +727,62 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
+    async function parkForeignQueue(excludeTenants: string[] = []) {
+      await role(db, null);
+
+      await db.query(
+        `update private.receipt_reissue_rollout
+            set finished = true
+          where not finished`,
+      );
+
+      await db.query(
+        `update private.receipt_reissues
+            set completed_at = now()
+          where completed_at is null
+            and not (tenant_id = any($1::uuid[]))`,
+        [excludeTenants],
+      );
+
+      await db.query(
+        `insert into public.gift_receipt_files
+           (tenant_id, facts_id, template_version, status, pending_reason)
+         select f.tenant_id, f.id, private.receipt_file_template(f.facts_version), 'pending', 'render_failed'
+           from public.gift_receipt_facts f
+          where f.fact_reason <> 'void'
+            and not (f.tenant_id = any($1::uuid[]))
+            and not exists (
+              select 1 from public.gift_receipt_files r
+               where r.tenant_id = f.tenant_id
+                 and r.facts_id = f.id
+                 and (r.status = 'ready'
+                      or r.template_version = private.receipt_file_template(f.facts_version))
+            )
+            and not exists (
+              select 1 from public.gift_receipt_facts n
+               where n.tenant_id = f.tenant_id
+                 and n.posted_gift_id = f.posted_gift_id
+                 and n.facts_version > f.facts_version
+            )
+         on conflict on constraint gift_receipt_files_facts_template_key do nothing`,
+        [excludeTenants],
+      );
+
+      await db.query(
+        `update public.gift_receipt_files
+            set status = 'pending',
+                pending_reason = 'render_failed',
+                claim_token = null,
+                claimed_at = null,
+                next_attempt_at = null
+          where status <> 'ready'
+            and not (tenant_id = any($1::uuid[]))`,
+        [excludeTenants],
+      );
+    }
+
     async function world() {
+      await parkForeignQueue();
       const { A, B } = await seedTwoTenants(db);
       const control = await k.control(B);
       const before = await k.tenantState(B.tenant);
@@ -1330,6 +1385,7 @@ describe.skipIf(!ADMIN_URL)(
           expect((await k.facts(g)).map((f) => f.v)).toEqual([1, 2]);
           expect(await k.files(g)).toEqual([]);
 
+          await parkForeignQueue([A.tenant, B.tenant]);
           await k.post(await k.stage(B, "Control"));
           await db.query(
             "update public.gift_receipt_files set created_at = timestamptz '2999-01-01' where tenant_id=$1",
