@@ -6373,7 +6373,6 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       }
     } finally {
       createStripeClientMock.mockReset();
-      createStripeClientMock.mockImplementation(() => ({}));
     }
   });
 
@@ -6426,7 +6425,6 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       ).resolves.toBe(ordinaryResult);
     } finally {
       createStripeClientMock.mockReset();
-      createStripeClientMock.mockImplementation(() => ({}));
     }
   });
 
@@ -6508,7 +6506,6 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       ).resolves.toBe(ordinaryResult);
     } finally {
       createStripeClientMock.mockReset();
-      createStripeClientMock.mockImplementation(() => ({}));
     }
   });
 
@@ -6948,7 +6945,6 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       );
     } finally {
       createStripeClientMock.mockReset();
-      createStripeClientMock.mockImplementation(() => ({}));
     }
   });
 });
