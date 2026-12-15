@@ -227,42 +227,6 @@
     "database": "generated"
   },
   {
-    "file": "packages/api/src/admin/contribution-batches/route.ts",
-    "scope": "production",
-    "line": 189,
-    "column": 1,
-    "kind": "wrapper",
-    "name": "callerSession",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/contribution-batches/route.ts",
-    "scope": "production",
-    "line": 203,
-    "column": 10,
-    "kind": "call",
-    "name": "createRequestSessionClient",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/contribution-batches/route.ts",
-    "scope": "production",
-    "line": 452,
-    "column": 21,
-    "kind": "call",
-    "name": "callerSession",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/contribution-batches/route.ts",
-    "scope": "production",
-    "line": 591,
-    "column": 19,
-    "kind": "call",
-    "name": "callerSession",
-    "database": "generated"
-  },
-  {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
     "line": 53,

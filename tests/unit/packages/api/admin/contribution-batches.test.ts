@@ -1,4 +1,8 @@
+import { createHash } from "node:crypto";
+
 import { describe, expect, it, vi } from "vitest";
+
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import {
   getBulkContributionActionPolicy,
@@ -15,7 +19,189 @@ import {
   processPersistedContributionBatch,
 } from "../../../../../packages/api/src/admin/contribution-batches/process-batch";
 
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import {
+  StrictTableQuery,
+  strictTableClient,
+} from "../../../../../packages/api/tests/fixtures/strict-table-client";
+
+const spies = vi.hoisted(() => ({
+  proof: vi.fn(),
+  action: vi.fn(),
+  task: vi.fn(),
+}));
+
+vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
+  withPlatformOperation: (handler: unknown) => handler,
+}));
+
+vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
+  requireFreshProof: spies.proof,
+}));
+
+vi.mock(
+  "../../../../../packages/api/src/admin/contribution-operations/actions",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    executeContributionAction: spies.action,
+  }),
+);
+
+vi.mock(
+  "../../../../../packages/api/src/admin/mission-control-tasks/store",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createMissionControlTaskInSupabase: spies.task,
+  }),
+);
+
+type MemoryRow = Record<string, unknown>;
+
+function memoryClient(tables: Record<string, MemoryRow[]>) {
+  const calls: string[] = [];
+  const writes: { table: string; kind: string; rows: unknown }[] = [];
+
+  const rowsOf = (table: string) => {
+    const rows = tables[table];
+
+    if (!rows) {
+      throw new Error(`memory client: unknown table "${table}"`);
+    }
+
+    return rows;
+  };
+
+  return {
+    calls,
+    writes,
+    tables,
+    rpc(name: string) {
+      writes.push({ table: `rpc:${name}`, kind: "rpc", rows: null });
+
+      return Promise.resolve({ data: null, error: { message: "no rpc" } });
+    },
+    from(table: string) {
+      calls.push(`from:${table}`);
+      const rows = rowsOf(table);
+
+      return Object.assign(new StrictTableQuery(table, rows), {
+        insert(values: MemoryRow | MemoryRow[]) {
+          writes.push({ table, kind: "insert", rows: values });
+
+          const added = [values].flat().map((value) => ({
+            id: `${table}_${rows.length + 1}`,
+            created_at: new Date().toISOString(),
+            ...value,
+          }));
+
+          rows.push(...added);
+
+          const settled = Promise.resolve({ data: null, error: null });
+
+          return Object.assign(settled, {
+            select: () => ({
+              single: async () => ({ data: added[0], error: null }),
+            }),
+          });
+        },
+        update(payload: MemoryRow) {
+          writes.push({ table, kind: "update", rows: payload });
+          const filters: ((row: MemoryRow) => boolean)[] = [];
+
+          const apply = () => {
+            const matched = rows.filter((row) =>
+              filters.every((keep) => keep(row)),
+            );
+
+            for (const row of matched) {
+              Object.assign(row, payload);
+            }
+
+            return {
+              data: matched.map((row) => ({ id: row.id })),
+              error: null,
+            };
+          };
+
+          const chain = {
+            eq(column: string, value: unknown) {
+              filters.push((row) => row[column] === value);
+
+              return chain;
+            },
+            in(column: string, values: unknown[]) {
+              filters.push((row) => values.includes(row[column]));
+
+              return chain;
+            },
+            select() {
+              return chain;
+            },
+            then<A>(resolve: (value: ReturnType<typeof apply>) => A) {
+              return Promise.resolve(apply()).then(resolve);
+            },
+          };
+
+          return chain;
+        },
+      });
+    },
+  };
+}
+
+const ROUTE_TENANT = "tenant_route";
+const ROUTE_ACTOR = "profile_route";
+const ROUTE_TOKEN = "7a000000-0000-4000-8000-000000000001";
+
+const routeGift = (n: number) =>
+  `da000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+
+const routeStaged = (n: number) =>
+  `5a000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+
+const routeAuth = {
+  tenantId: ROUTE_TENANT,
+  profileId: ROUTE_ACTOR,
+  userId: "user_route",
+  role: "admin",
+  isAuthenticated: true,
+  memberships: membershipsForRole("admin", ROUTE_TENANT),
+};
+
+function routeTables(count: number) {
+  return {
+    donations: Array.from({ length: count }, (_, i) => ({
+      id: routeGift(i + 1),
+      tenant_id: ROUTE_TENANT,
+    })),
+    staged_gifts: Array.from({ length: count }, (_, i) => ({
+      id: routeStaged(i + 1),
+      tenant_id: ROUTE_TENANT,
+      donation_id: routeGift(i + 1),
+    })),
+    posted_gifts: [],
+    contribution_operation_batches: [],
+    contribution_operation_batch_items: [],
+  } as Record<string, MemoryRow[]>;
+}
+
+async function routeModule() {
+  process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+
+  const route =
+    await import("../../../../../packages/api/src/admin/contribution-batches/route");
+
+  return route as unknown as Record<
+    "POST" | "POST_PROCESS_BATCH",
+    (context: unknown) => Promise<Response>
+  >;
+}
+
+const RETIRED_REFUND_TEXT =
+  "Legacy direct refunds are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift refunds.";
+
+const RETIRED_CORRECTION_TEXT =
+  "Legacy contribution corrections are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift corrections, or allocation review before posting.";
 
 function unwrittenBatchFixture(operation: string, ageMinutes: number) {
   const batchUpdates: Record<string, unknown>[] = [];
@@ -240,34 +426,6 @@ describe("bulk contribution preview and execution", () => {
     expect(result.status).toBe("complete");
   });
 
-  it("skips destructive corrections when required payload is missing", async () => {
-    const executeContributionAction = vi.fn();
-
-    const result = await processContributionBatch({
-      tenantId: "tenant_1",
-      actorProfileId: "actor_1",
-      actionType: "fund_correction",
-      sourceSurface: "contribution_hub",
-      reason: "Correct designation",
-      confirmationToken: "confirm",
-      actorPermissions: ["finance:manage_contributions"],
-      records: [{ id: "donation_1", stagedGiftId: null, payload: {} }],
-      executeContributionAction,
-    });
-
-    expect(executeContributionAction).not.toHaveBeenCalled();
-    expect(result.results[0]).toEqual(
-      expect.objectContaining({
-        contributionId: "donation_1",
-        status: "skipped",
-        skipReason: "Missing payload.fundId for fund correction.",
-      }),
-    );
-    expect(result.summary).toEqual(
-      expect.objectContaining({ processed: 1, skipped: 1, succeeded: 0 }),
-    );
-  });
-
   it("preserves explicit correction payload for executable records", async () => {
     const executeContributionAction = vi
       .fn()
@@ -334,11 +492,11 @@ describe("bulk contribution preview and execution", () => {
     expect(result.results[0]?.taskId).toBe("task_1");
   });
 
-  it("accepts high-risk and large background route inputs", async () => {
+  it("refuses a refund batch input, because the batch API sends receipts only and a posted refund goes through the posted-gift panel", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
 
-    const { batchRequestSchema, createContributionBatchSelectionHash } =
+    const { batchRequestSchema } =
       await import("../../../../../packages/api/src/admin/contribution-batches/route");
 
     const records = [
@@ -349,25 +507,18 @@ describe("bulk contribution preview and execution", () => {
       },
     ];
 
-    const parsed = batchRequestSchema.parse({
-      actionType: "refund",
-      confirmationToken: "12345678-0000-4000-8000-123456789abc",
-      reason: "Bulk refund review",
-      previewSnapshot: {
-        previewId: "preview_1",
-        totalCount: records.length,
-        selectionHash: createContributionBatchSelectionHash({
-          actionType: "refund",
-          records,
-        }),
-      },
-      records,
-    });
-
-    expect(parsed.records[0]?.payload).toEqual({ amount: 2500 });
     expect(
-      batchRequestSchema.safeParse({ ...parsed, confirmationToken: "confirm" })
-        .success,
+      batchRequestSchema.safeParse({
+        actionType: "refund",
+        confirmationToken: "12345678-0000-4000-8000-123456789abc",
+        reason: "Bulk refund review",
+        previewSnapshot: {
+          previewId: "preview_1",
+          totalCount: records.length,
+          selectionHash: "reviewed",
+        },
+        records,
+      }).success,
     ).toBe(false);
   }, 30_000);
 
@@ -394,7 +545,7 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it.each(["allocation_correction", "payment_state_correction"] as const)(
-    "rejects retired %s batch inputs and skips them in preview",
+    "rejects retired %s batch inputs (the process step, not the preview, now answers a stored batch of this kind)",
     async (actionType) => {
       process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
@@ -416,19 +567,6 @@ describe("bulk contribution preview and execution", () => {
       });
 
       expect(parsed.success).toBe(false);
-
-      const preview = createContributionBatchPreview({
-        actionType,
-        records: [{ id: "donation_1", stagedGiftId: null, payload: {} }],
-      });
-
-      expect(preview.affectedRecords).toEqual([]);
-      expect(preview.skippedRecords).toEqual([
-        {
-          contributionId: "donation_1",
-          reason: `${actionType} is not supported for bulk batch execution.`,
-        },
-      ]);
     },
   );
 
@@ -453,95 +591,33 @@ describe("bulk contribution preview and execution", () => {
     expect(parsed.success).toBe(true);
   });
 
-  it("rejects duplicate contribution ids in a batch request", async () => {
+  it("rejects duplicate contribution ids in a batch request (shown on resend_receipt, now the only batch action)", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
 
-    const { batchRequestSchema, createContributionBatchSelectionHash } =
+    const { batchRequestSchema } =
       await import("../../../../../packages/api/src/admin/contribution-batches/route");
 
     const records = [
       {
         id: "00000000-0000-4000-8000-000000000001",
-        stagedGiftId: null,
-        payload: { amount: 2500 },
+        stagedGiftId: "00000000-0000-4000-8000-000000000002",
+        payload: {},
       },
       {
         id: "00000000-0000-4000-8000-000000000001",
-        stagedGiftId: null,
-        payload: { amount: 5000 },
+        stagedGiftId: "00000000-0000-4000-8000-000000000003",
+        payload: {},
       },
     ];
 
     expect(() =>
       batchRequestSchema.parse({
-        actionType: "refund",
+        actionType: "resend_receipt",
         confirmationToken: "confirm",
-        reason: "Bulk refund review",
-        previewSnapshot: {
-          previewId: "preview_1",
-          totalCount: records.length,
-          selectionHash: createContributionBatchSelectionHash({
-            actionType: "refund",
-            records,
-          }),
-        },
         records,
       }),
     ).toThrow("Duplicate contribution id in batch request.");
-  });
-
-  it("rejects mismatched high-risk preview snapshots", async () => {
-    process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
-
-    const {
-      assertPreviewSnapshotMatchesBatchSelection,
-      createContributionBatchSelectionHash,
-    } =
-      await import("../../../../../packages/api/src/admin/contribution-batches/route");
-
-    const records = [
-      {
-        id: "00000000-0000-4000-8000-000000000001",
-        stagedGiftId: null,
-        payload: { amount: 2500 },
-      },
-    ];
-
-    expect(() =>
-      assertPreviewSnapshotMatchesBatchSelection({
-        actionType: "refund",
-        previewSnapshot: {
-          previewId: "preview_1",
-          totalCount: records.length,
-          selectionHash: "wrong-hash",
-        },
-        records,
-      }),
-    ).toThrow("Preview snapshot does not match the selected contributions.");
-
-    const originalSelectionHash = createContributionBatchSelectionHash({
-      actionType: "refund",
-      records,
-    });
-
-    expect(() =>
-      assertPreviewSnapshotMatchesBatchSelection({
-        actionType: "refund",
-        previewSnapshot: {
-          previewId: "preview_1",
-          totalCount: records.length,
-          selectionHash: originalSelectionHash,
-        },
-        records: [
-          {
-            ...records[0]!,
-            payload: { amount: 5000 },
-          },
-        ],
-      }),
-    ).toThrow("Preview snapshot does not match the selected contributions.");
   });
 
   it("executes persisted batches with stored reason and confirmation", async () => {
@@ -584,7 +660,7 @@ describe("bulk contribution preview and execution", () => {
           single: async () => ({
             data: {
               id: "batch_1",
-              operation: "refund",
+              operation: "resend_receipt",
               source_surface: "bulk_action",
               status: "running",
               reason: "bulk refund",
@@ -871,7 +947,7 @@ describe("bulk contribution preview and execution", () => {
           single: async () => ({
             data: {
               id: "batch_1",
-              operation: "refund",
+              operation: "resend_receipt",
               source_surface: "bulk_action",
               status: "running",
               reason: "bulk refund",
@@ -1023,7 +1099,7 @@ describe("bulk contribution preview and execution", () => {
           single: async () => ({
             data: {
               id: "batch_1",
-              operation: "refund",
+              operation: "resend_receipt",
               source_surface: "bulk_action",
               status: "running",
               reason: "bulk refund",
@@ -1163,7 +1239,7 @@ describe("bulk contribution preview and execution", () => {
           single: async () => ({
             data: {
               id: "batch_1",
-              operation: "refund",
+              operation: "resend_receipt",
               source_surface: "bulk_action",
               status: "running",
               reason: "bulk refund",
@@ -1410,7 +1486,7 @@ describe("bulk contribution preview and execution", () => {
           single: async () => ({
             data: {
               id: "batch_1",
-              operation: "refund",
+              operation: "resend_receipt",
               source_surface: "contribution_hub",
               status: "running",
               processed_count: 1,
@@ -1515,7 +1591,7 @@ describe("bulk contribution preview and execution", () => {
             single: async () => ({
               data: {
                 id: "batch_1",
-                operation: "refund",
+                operation: "resend_receipt",
                 source_surface: "contribution_hub",
                 status: "running",
                 reason: "bulk refund",
@@ -1629,7 +1705,7 @@ describe("bulk contribution preview and execution", () => {
           single: async () => ({
             data: {
               id: "batch_1",
-              operation: "refund",
+              operation: "resend_receipt",
               source_surface: "bulk_action",
               status: "running",
               reason: "bulk refund",
@@ -1796,7 +1872,7 @@ describe("bulk contribution preview and execution", () => {
           single: async () => ({
             data: {
               id: "batch_1",
-              operation: "refund",
+              operation: "resend_receipt",
               source_surface: "bulk_action",
               status: "running",
               reason: "bulk refund",
@@ -1917,7 +1993,7 @@ describe("bulk contribution preview and execution", () => {
           single: async () => ({
             data: {
               id: "batch_1",
-              operation: "refund",
+              operation: "resend_receipt",
               source_surface: "bulk_action",
               status: "running",
               reason: "bulk refund",
@@ -2185,4 +2261,410 @@ describe("bulk contribution results", () => {
       followUpTasksCreated: 0,
     });
   });
+});
+
+describe("AL-2681: the contribution batch API sends receipts only", () => {
+  it.each([
+    "refund",
+    "donor_relink",
+    "amount_correction",
+    "designation_correction",
+    "fund_correction",
+  ])(
+    "answers 400 to a %s batch and writes no batch, item, task or audit row",
+    async (actionType) => {
+      const { POST } = await routeModule();
+      const client = memoryClient(routeTables(1));
+      spies.proof.mockReset().mockResolvedValue(null);
+      spies.action.mockReset().mockResolvedValue({ auditEventId: "audit" });
+      spies.task.mockReset().mockResolvedValue({ taskId: "task" });
+
+      const records = [
+        {
+          id: routeGift(1),
+          stagedGiftId: null,
+          payload: {
+            amount: 2500,
+            donorId: routeGift(9),
+            fundId: routeGift(8),
+            revision: 0,
+          },
+        },
+      ];
+
+      const selectionHash = createHash("sha256")
+        .update(JSON.stringify({ actionType, records }))
+        .digest("hex");
+
+      const response = await POST({
+        auth: routeAuth,
+        requestId: "request_route",
+        supabaseAdmin: client,
+        request: new Request(
+          "https://admin.example.test/api/admin/contribution-batches",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              actionType,
+              confirmationToken: ROUTE_TOKEN,
+              reason: "Reviewed batch",
+              previewSnapshot: {
+                previewId: "preview_route",
+                totalCount: 1,
+                selectionHash,
+              },
+              records,
+            }),
+          },
+        ),
+      });
+
+      expect(response.status, "only resend_receipt is a batch action").toBe(
+        400,
+      );
+      expect(await response.json()).toEqual({
+        error: 'Invalid input: expected "resend_receipt"',
+        requestId: "request_route",
+      });
+      expect(client.writes, "no batch, item, task or audit row").toEqual([]);
+      expect(spies.action).not.toHaveBeenCalled();
+      expect(spies.task).not.toHaveBeenCalled();
+    },
+    30_000,
+  );
+
+  it("answers a resend_receipt batch of 3 gifts at once, as before", async () => {
+    const { POST } = await routeModule();
+    const client = memoryClient(routeTables(3));
+    spies.proof.mockReset().mockResolvedValue(null);
+    spies.action.mockReset().mockResolvedValue({ auditEventId: "audit" });
+    spies.task.mockReset().mockResolvedValue({ taskId: "task" });
+
+    const response = await POST({
+      auth: routeAuth,
+      requestId: "request_route",
+      supabaseAdmin: client,
+      request: new Request(
+        "https://admin.example.test/api/admin/contribution-batches",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            actionType: "resend_receipt",
+            confirmationToken: ROUTE_TOKEN,
+            records: [1, 2, 3].map((n) => ({
+              id: routeGift(n),
+              stagedGiftId: routeStaged(n),
+              payload: {},
+            })),
+          }),
+        },
+      ),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      batch: {
+        results: [1, 2, 3].map((n) => ({
+          batchItemId: undefined,
+          contributionId: routeGift(n),
+          action: "resend_receipt",
+          status: "succeeded",
+          auditEventId: "audit",
+          taskId: null,
+          timestamp: expect.any(String),
+        })),
+        summary: {
+          processed: 3,
+          succeeded: 3,
+          skipped: 0,
+          failed: 0,
+          followUpTasksCreated: 0,
+        },
+        status: "complete",
+      },
+      requestId: "request_route",
+    });
+    expect(spies.action).toHaveBeenCalledTimes(3);
+    expect(spies.proof).not.toHaveBeenCalled();
+    expect(client.writes.map(({ table, kind }) => `${kind}:${table}`)).toEqual([
+      "insert:contribution_operation_batches",
+      "update:contribution_operation_batches",
+    ]);
+    expect(client.tables.contribution_operation_batches).toEqual([
+      expect.objectContaining({
+        id: ROUTE_TOKEN,
+        operation: "resend_receipt",
+        risk_level: "low",
+        execution_mode: "immediate",
+        status: "complete",
+        succeeded_count: 3,
+      }),
+    ]);
+  }, 30_000);
+
+  it("answers a resend_receipt batch of 11 gifts with a background batch and its next step, as before", async () => {
+    const { POST } = await routeModule();
+    const client = memoryClient(routeTables(11));
+    spies.proof.mockReset().mockResolvedValue(null);
+    spies.action.mockReset().mockResolvedValue({ auditEventId: "audit" });
+    spies.task.mockReset().mockResolvedValue({ taskId: "task" });
+
+    const response = await POST({
+      auth: routeAuth,
+      requestId: "request_route",
+      supabaseAdmin: client,
+      request: new Request(
+        "https://admin.example.test/api/admin/contribution-batches",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            actionType: "resend_receipt",
+            confirmationToken: ROUTE_TOKEN,
+            records: Array.from({ length: 11 }, (_, i) => ({
+              id: routeGift(i + 1),
+              stagedGiftId: routeStaged(i + 1),
+              payload: {},
+            })),
+          }),
+        },
+      ),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      batch: {
+        id: ROUTE_TOKEN,
+        status: "running",
+        executionMode: "background",
+        summary: {
+          processed: 0,
+          succeeded: 0,
+          skipped: 0,
+          failed: 0,
+          followUpTasksCreated: 0,
+        },
+      },
+      nextAction: {
+        method: "POST",
+        href: `/api/admin/contribution-batches/${ROUTE_TOKEN}/process`,
+      },
+      requestId: "request_route",
+    });
+    expect(spies.action).not.toHaveBeenCalled();
+    expect(client.writes.map(({ table, kind }) => `${kind}:${table}`)).toEqual([
+      "insert:contribution_operation_batches",
+      "insert:contribution_operation_batch_items",
+    ]);
+    expect(client.tables.contribution_operation_batch_items).toHaveLength(11);
+  }, 30_000);
+});
+
+describe("AL-2681: /process closes a batch of another kind without acting", () => {
+  function previousReleaseBatch(operation: string, payload: MemoryRow) {
+    const tables = routeTables(3);
+    const createdAt = new Date().toISOString();
+
+    tables.contribution_operation_batches!.push({
+      id: ROUTE_TOKEN,
+      tenant_id: ROUTE_TENANT,
+      operation,
+      risk_level: "high",
+      source_surface: "bulk_action",
+      status: "running",
+      execution_mode: "background",
+      total_count: 3,
+      processed_count: 0,
+      succeeded_count: 0,
+      skipped_count: 0,
+      failed_count: 0,
+      follow_up_task_count: 0,
+      reason: "Reviewed batch",
+      selection_snapshot: { records: [] },
+      preview_snapshot: { previewId: "preview_route" },
+      confirmation_snapshot: { confirmationToken: ROUTE_TOKEN },
+      created_by_profile_id: ROUTE_ACTOR,
+      started_at: createdAt,
+      created_at: createdAt,
+      finished_at: null,
+    });
+
+    for (const n of [1, 2, 3]) {
+      tables.contribution_operation_batch_items!.push({
+        id: `item_${n}`,
+        batch_id: ROUTE_TOKEN,
+        tenant_id: ROUTE_TENANT,
+        record_index: n - 1,
+        resource_type: "donation",
+        resource_id: routeGift(n),
+        donation_id: routeGift(n),
+        staged_gift_id: null,
+        payload,
+        status: "pending",
+        skip_reason: null,
+        error_message: null,
+        task_id: null,
+        result: {},
+        updated_at: createdAt,
+      });
+    }
+
+    tables.posted_gifts!.push(
+      ...[1, 2, 3].map((n) => ({
+        id: routeStaged(n),
+        tenant_id: ROUTE_TENANT,
+        donation_id: routeGift(n),
+      })),
+    );
+
+    return memoryClient(tables);
+  }
+
+  it.each([
+    ["refund", { amount: 2500, revision: 0 }, RETIRED_REFUND_TEXT],
+    [
+      "amount_correction",
+      { amount: 1000, revision: 0 },
+      RETIRED_CORRECTION_TEXT,
+    ],
+    [
+      "donor_relink",
+      { donorId: routeGift(9) },
+      "Contribution operation dependency missing: relinkDonor",
+    ],
+  ])(
+    "fails each item of a running %s batch with the base's answer and one task, calls no action, reads no gift, and finalizes the batch",
+    async (operation, payload, text) => {
+      const { POST_PROCESS_BATCH } = await routeModule();
+      const client = previousReleaseBatch(operation, payload);
+      spies.proof.mockReset().mockResolvedValue(null);
+      spies.action.mockReset().mockResolvedValue({ auditEventId: "audit" });
+      spies.task.mockReset();
+
+      for (const n of [1, 2, 3]) {
+        spies.task.mockResolvedValueOnce({ taskId: `task_${n}` });
+      }
+
+      const response = await POST_PROCESS_BATCH({
+        auth: routeAuth,
+        requestId: "request_route",
+        supabaseAdmin: client,
+        routeContext: { params: Promise.resolve({ batchId: ROUTE_TOKEN }) },
+        request: new Request(
+          `https://admin.example.test/api/admin/contribution-batches/${ROUTE_TOKEN}/process`,
+          { method: "POST" },
+        ),
+      });
+
+      expect(response.status).toBe(200);
+      expect(
+        spies.action,
+        "no action runs for a closed batch",
+      ).not.toHaveBeenCalled();
+      expect(client.writes.filter(({ kind }) => kind === "rpc")).toEqual([]);
+      expect(
+        spies.proof,
+        "closing a batch needs no refund proof",
+      ).not.toHaveBeenCalled();
+      expect(client.calls, "no gift is read").not.toContain(
+        "from:posted_gifts",
+      );
+      expect(await response.json()).toEqual({
+        batch: {
+          results: [],
+          status: "failed",
+          summary: {
+            processed: 3,
+            succeeded: 0,
+            skipped: 0,
+            failed: 3,
+            followUpTasksCreated: 3,
+          },
+        },
+        requestId: "request_route",
+      });
+      expect(
+        client.tables.contribution_operation_batch_items!.map((item) => ({
+          status: item.status,
+          error_message: item.error_message,
+          task_id: item.task_id,
+        })),
+      ).toEqual(
+        [1, 2, 3].map((n) => ({
+          status: "failed",
+          error_message: text,
+          task_id: `task_${n}`,
+        })),
+      );
+      expect(spies.task).toHaveBeenCalledTimes(3);
+
+      for (const n of [1, 2, 3]) {
+        expect(spies.task).toHaveBeenCalledWith({
+          supabaseAdmin: client,
+          tenantId: ROUTE_TENANT,
+          title: "Resolve bulk contribution action failure",
+          description: text,
+          issueType: "provider_failed",
+          actorProfileId: ROUTE_ACTOR,
+          linkedRecords: [{ type: "contribution", id: routeGift(n) }],
+        });
+      }
+
+      expect(client.tables.contribution_operation_batches![0]).toMatchObject({
+        status: "failed",
+        processed_count: 3,
+        failed_count: 3,
+        follow_up_task_count: 3,
+        finished_at: expect.any(String),
+      });
+    },
+    30_000,
+  );
+
+  it("skips each item of a running receipt_correction batch with the base's answer and opens no task", async () => {
+    const { POST_PROCESS_BATCH } = await routeModule();
+    const client = previousReleaseBatch("receipt_correction", {});
+    spies.proof.mockReset().mockResolvedValue(null);
+    spies.action.mockReset().mockResolvedValue({ auditEventId: "audit" });
+    spies.task.mockReset().mockResolvedValue({ taskId: "task" });
+
+    const response = await POST_PROCESS_BATCH({
+      auth: routeAuth,
+      requestId: "request_route",
+      supabaseAdmin: client,
+      routeContext: { params: Promise.resolve({ batchId: ROUTE_TOKEN }) },
+      request: new Request(
+        `https://admin.example.test/api/admin/contribution-batches/${ROUTE_TOKEN}/process`,
+        { method: "POST" },
+      ),
+    });
+
+    expect(response.status).toBe(200);
+    expect(spies.action).not.toHaveBeenCalled();
+    expect(spies.task).not.toHaveBeenCalled();
+    expect(await response.json()).toMatchObject({
+      batch: {
+        status: "complete_with_issues",
+        summary: {
+          processed: 3,
+          skipped: 3,
+          failed: 0,
+          followUpTasksCreated: 0,
+        },
+      },
+    });
+    expect(
+      client.tables.contribution_operation_batch_items!.map((item) => [
+        item.status,
+        item.skip_reason,
+      ]),
+    ).toEqual(
+      [1, 2, 3].map(() => [
+        "skipped",
+        "receipt_correction is not supported for bulk batch execution.",
+      ]),
+    );
+  }, 30_000);
 });
