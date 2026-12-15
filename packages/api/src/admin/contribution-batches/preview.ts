@@ -17,62 +17,12 @@ export function asPayload(value: unknown): JsonRecord {
   return isRecord(value) ? value : {};
 }
 
-export function hasNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0;
-}
-
-function hasPositiveFiniteNumber(value: unknown): boolean {
-  return typeof value === "number" && Number.isFinite(value) && value > 0;
-}
-
-function hasNonNegativeFiniteNumber(value: unknown): boolean {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
 function getSkipReason(
   actionType: ContributionActionType,
   record: ContributionBatchRecord,
 ): string | null {
-  const payload = asPayload(record.payload);
-
   if (actionType === "resend_receipt" && !record.stagedGiftId) {
     return "Missing staged gift id.";
-  }
-
-  if (actionType === "refund" && !hasPositiveFiniteNumber(payload.amount)) {
-    return "Missing payload.amount for refund.";
-  }
-
-  if (actionType === "donor_relink" && !hasNonEmptyString(payload.donorId)) {
-    return "Missing payload.donorId for donor relink.";
-  }
-
-  if (
-    actionType === "amount_correction" &&
-    !hasNonNegativeFiniteNumber(payload.amount)
-  ) {
-    return "Missing payload.amount for amount correction.";
-  }
-
-  if (
-    actionType === "designation_correction" &&
-    !hasNonEmptyString(payload.designation) &&
-    !hasNonEmptyString(payload.fundId)
-  ) {
-    return "Missing payload.fundId for designation correction.";
-  }
-
-  if (actionType === "fund_correction" && !hasNonEmptyString(payload.fundId)) {
-    return "Missing payload.fundId for fund correction.";
-  }
-
-  if (
-    actionType === "allocation_correction" ||
-    actionType === "payment_state_correction" ||
-    actionType === "receipt_correction" ||
-    actionType === "statement_correction"
-  ) {
-    return `${actionType} is not supported for bulk batch execution.`;
   }
 
   return null;
