@@ -1,0 +1,94 @@
+import { randomUUID } from "node:crypto";
+
+import { NextRequest } from "next/server";
+import { expect, it, vi } from "vitest";
+
+import { GET, POST } from "../../../../../packages/api/src/admin/crm/imports";
+
+const { rpc, sign, gates } = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  sign: vi.fn(),
+  gates: [] as unknown[],
+}));
+
+vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
+  withOperation: (
+    handler: (context: unknown) => Promise<Response>,
+    gate: unknown,
+  ) => {
+    gates.push(gate);
+
+    return (request: Request) => handler({ sessionClient: { rpc }, request });
+  },
+}));
+
+vi.mock("../../../../../packages/api/src/storage/import-store", () => ({
+  signImportUpload: sign,
+}));
+
+const url = "http://localhost:3030/api/admin/crm/imports";
+const batch_id = randomUUID();
+
+it("gates both handlers and reads only through the scoped caller RPC", async () => {
+  const access = {
+    capability: "imports.commit",
+    roleClasses: ["staff"],
+    tenantAdministrator: true,
+  };
+
+  expect(gates).toEqual([access, access]);
+
+  const data = {
+    batch_id,
+    state: "uploading",
+    phase: null,
+    cursor: 0,
+    digest: null,
+    expected: null,
+    actual: null,
+    rejected: 0,
+    errors: [],
+    problem: null,
+    reverse_until: null,
+  };
+
+  rpc.mockResolvedValueOnce({
+    data: { ...data, payload: "private" },
+    error: null,
+  });
+
+  const result = await GET(
+    new NextRequest(`${url}?batch_id=${batch_id}&after=5`),
+  );
+
+  expect(result.headers.get("cache-control")).toContain("no-store");
+  expect(await result.json()).toEqual(data);
+  expect(rpc).toHaveBeenCalledWith("read_import_batch", {
+    p_batch_id: batch_id,
+    p_after: 5,
+  });
+});
+
+it("never signs on an RPC refusal and returns the same safe response for foreign and absent batches", async () => {
+  const args = { p_source: "legacy", p_request_id: randomUUID() };
+
+  for (const code of ["42501", "P0002"]) {
+    rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code, message: "private" },
+    });
+
+    const result = await POST(
+      new NextRequest(url, {
+        method: "POST",
+        body: JSON.stringify({ method: "issue_import_upload", args }),
+      }),
+    );
+
+    expect(result.status).toBe(403);
+    expect(result.headers.get("cache-control")).toContain("no-store");
+    expect(await result.json()).toEqual({ error: "Import request refused." });
+  }
+
+  expect(sign).not.toHaveBeenCalled();
+});

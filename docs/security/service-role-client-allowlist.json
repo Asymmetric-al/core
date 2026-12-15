@@ -272,6 +272,15 @@
       "follow_up": "#2263"
     },
     {
+      "file": "packages/api/src/storage/import-store.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [12],
+      "path_ref": "AL-2686 import storage",
+      "reason": "Only sign the fixed private upload returned by the administrator command and read bounded ranges from a worker claim. No table access, listing or overwrite.",
+      "follow_up": "#2686"
+    },
+    {
       "file": "packages/api/src/storage/media-store.ts",
       "kind": "admin_client",
       "count": 1,
@@ -336,6 +345,15 @@
       "path_ref": "P8",
       "reason": "Workflow step (P8) gets the service-role client through requireWorkflowAdminClient and writes exclusively through anchored public.inbound_email_* worker commands (AL-2677 WP4b PR 2). Frozen by Q4; follow-up #2261.",
       "follow_up": "#2261"
+    },
+    {
+      "file": "packages/api/src/workflows/functions/import-schedule.ts",
+      "kind": "workflow_admin_wrapper",
+      "count": 1,
+      "lines": [16],
+      "path_ref": "AL-2686 import schedule",
+      "reason": "The ten-minute schedule has no input and calls only claim_import_chunk, stage_import_chunk, apply_import_chunk and reverse_import_chunk. The batch chooses tenant and assignment.",
+      "follow_up": "#2686"
     },
     {
       "file": "packages/api/src/workflows/functions/mail-schedule.ts",

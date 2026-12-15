@@ -1,0 +1,164 @@
+import { randomUUID } from "node:crypto";
+import { afterEach, describe, it, expect, vi } from "vitest";
+
+import {
+  changeImport,
+  readImport,
+} from "../../../../../packages/api/src/admin/crm/imports/service";
+import {
+  importStore,
+  signImportUpload,
+} from "../../../../../packages/api/src/storage/import-store";
+import type {
+  Claim,
+  HumanImports,
+} from "../../../../../packages/api/src/admin/crm/imports/contract";
+
+const bucket = vi.hoisted(() => ({
+  createSignedUploadUrl: vi.fn(),
+  createSignedUrl: vi.fn(),
+}));
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: () => ({
+    client: {
+      storage: {
+        from: (name: string) => {
+          expect(name).toBe("core-imports");
+
+          return bucket;
+        },
+      },
+    },
+  }),
+}));
+
+const batch_id = randomUUID();
+const object_key = `${randomUUID()}/${batch_id}/input.ndjson`;
+
+const claim: Claim = {
+  batch_id,
+  object_key,
+  phase: "validate",
+  attempt: 2,
+  cursor: 1,
+  byte_offset: 10,
+};
+
+const session = (): HumanImports => ({
+  issue_import_upload: vi.fn(async () => ({ batch_id, object_key })),
+  read_import_batch: vi.fn(),
+  commit_import: vi.fn(),
+  reverse_import: vi.fn(),
+  start_import_dry_run: vi.fn(),
+  resume_import: vi.fn(),
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe("private import files", () => {
+  it("signs only the command result with overwrite disabled and returns no object key", async () => {
+    const db = session();
+    const args = { p_request_id: randomUUID(), p_source: "legacy" };
+    const method = "issue_import_upload";
+    bucket.createSignedUploadUrl.mockResolvedValue({
+      data: { signedUrl: "upload" },
+    });
+    await expect(
+      changeImport(db, signImportUpload, {
+        method,
+        args: { ...args, object_key },
+      }),
+    ).rejects.toThrow();
+    expect(db.issue_import_upload).not.toHaveBeenCalled();
+    await expect(
+      changeImport(db, signImportUpload, { method, args }),
+    ).resolves.toEqual({ batch_id, signedUrl: "upload" });
+    expect(bucket.createSignedUploadUrl).toHaveBeenCalledWith(object_key, {
+      upsert: false,
+    });
+    await expect(
+      signImportUpload({ batch_id: randomUUID(), object_key }),
+    ).rejects.toThrow();
+    expect(bucket.createSignedUploadUrl).toHaveBeenCalledOnce();
+  });
+
+  it("keeps batch reads out of POST and validates the reject cursor", async () => {
+    const db = session();
+    await expect(
+      changeImport(db, signImportUpload, {
+        method: "read_import_batch",
+        args: { p_batch_id: batch_id, p_after: 0 },
+      }),
+    ).rejects.toThrow();
+    expect(() =>
+      readImport(db, new URLSearchParams({ batch_id, after: "-1" })),
+    ).toThrow();
+    await readImport(db, new URLSearchParams({ batch_id, after: "50" }));
+    expect(db.read_import_batch).toHaveBeenCalledExactlyOnceWith({
+      p_batch_id: batch_id,
+      p_after: 50,
+    });
+  });
+
+  it.each([
+    [206, "bytes 10-12/13", "abc", true],
+    [206, "bytes 10-13/16", "abcd", false],
+    [200, "bytes 10-13/14", "abcd", null],
+    [206, "bytes 11-13/14", "abc", null],
+    [206, "bytes 10-11/16", "ab", null],
+    [206, "bytes 10-13/14", "abc", null],
+    [206, "bytes 10-13/14", "abcde", null],
+    [206, "bytes 10-13/*", "abcd", null],
+  ] as const)(
+    "verifies range %i %s and body %s",
+    async (status, range, body, eof) => {
+      bucket.createSignedUrl.mockResolvedValue({ data: { signedUrl: "read" } });
+
+      const request = vi.fn(
+        async () =>
+          new Response(body, { status, headers: { "Content-Range": range } }),
+      );
+
+      vi.stubGlobal("fetch", request);
+      const result = importStore.read(claim, 4);
+
+      if (eof === null) {
+        await expect(result).rejects.toThrow();
+      } else {
+        await expect(result).resolves.toEqual({
+          bytes: new TextEncoder().encode(body),
+          eof,
+        });
+      }
+
+      expect(request).toHaveBeenCalledWith(
+        "read",
+        expect.objectContaining({
+          headers: expect.objectContaining({ Range: "bytes=10-13" }),
+          redirect: "error",
+          cache: "no-store",
+        }),
+      );
+    },
+  );
+
+  it("recognizes empty objects only at the initial offset", async () => {
+    bucket.createSignedUrl.mockResolvedValue({ data: { signedUrl: "read" } });
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(null, {
+          status: 416,
+          headers: { "Content-Range": "bytes */0" },
+        }),
+    );
+    await expect(importStore.read(claim, 10)).rejects.toThrow();
+    await expect(
+      importStore.read({ ...claim, byte_offset: 0 }, 10),
+    ).resolves.toEqual({ bytes: new Uint8Array(), eof: true });
+  });
+});

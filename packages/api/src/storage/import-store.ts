@@ -1,0 +1,152 @@
+import "server-only";
+
+import { getAdminClient } from "@asym/database/supabase/admin";
+
+import {
+  IMPORT_BUCKET,
+  IMPORT_MAX_CHUNK_BYTES,
+} from "../admin/crm/imports/contract";
+import type { ImportStore, Upload } from "../admin/crm/imports/contract";
+
+function bucket() {
+  const { client } = getAdminClient();
+
+  if (!client) {
+    throw new Error("import_storage_unavailable");
+  }
+
+  return client.storage.from(IMPORT_BUCKET);
+}
+
+function objectKey(batch: string, key: string | null) {
+  const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+
+  if (
+    !key ||
+    !uuid.test(batch) ||
+    !uuid.test(key.split("/")[0] ?? "") ||
+    key !== `${key.split("/")[0]}/${batch}/input.ndjson`
+  ) {
+    throw new Error("invalid_import_key");
+  }
+
+  return key;
+}
+
+export async function signImportUpload(upload: Upload) {
+  const key = objectKey(upload.batch_id, upload.object_key);
+
+  const { data, error } = await bucket().createSignedUploadUrl(key, {
+    upsert: false,
+  });
+
+  if (error || !data?.signedUrl) {
+    throw new Error("import_sign_failed");
+  }
+
+  return { signedUrl: data.signedUrl };
+}
+
+async function exactBytes(response: Response, length: number) {
+  const reader = response.body?.getReader();
+
+  if (!reader) {
+    throw new Error("invalid_import_body");
+  }
+
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+
+  try {
+    while (true) {
+      const part = await reader.read();
+
+      if (part.done) {
+        break;
+      }
+
+      if (part.value.length > length - offset) {
+        throw new Error("invalid_import_length");
+      }
+
+      bytes.set(part.value, offset);
+      offset += part.value.length;
+    }
+
+    if (offset !== length) {
+      throw new Error("invalid_import_length");
+    }
+
+    return bytes;
+  } finally {
+    await reader.cancel();
+  }
+}
+
+export const importStore: ImportStore = {
+  sign: signImportUpload,
+  async read(claim, maxBytes) {
+    const key = objectKey(claim.batch_id, claim.object_key);
+    const start = claim.byte_offset;
+
+    if (
+      claim.phase !== "validate" ||
+      !Number.isSafeInteger(start) ||
+      start < 0 ||
+      !Number.isSafeInteger(maxBytes) ||
+      maxBytes < 1 ||
+      maxBytes > IMPORT_MAX_CHUNK_BYTES ||
+      !Number.isSafeInteger(start + maxBytes)
+    ) {
+      throw new Error("invalid_import_range");
+    }
+
+    const { data, error } = await bucket().createSignedUrl(key, 60);
+
+    if (error || !data?.signedUrl) {
+      throw new Error("import_read_failed");
+    }
+
+    const response = await fetch(data.signedUrl, {
+      headers: {
+        Range: `bytes=${start}-${start + maxBytes - 1}`,
+        "Accept-Encoding": "identity",
+      },
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+
+    const range = response.headers.get("content-range");
+
+    if (start === 0 && response.status === 416 && range === "bytes */0") {
+      await response.body?.cancel();
+
+      return { bytes: new Uint8Array(), eof: true };
+    }
+
+    const parts = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(range ?? "");
+    const total = Number(parts?.[3]);
+    const end = Number(parts?.[2]);
+
+    if (
+      response.status !== 206 ||
+      !Number.isSafeInteger(total) ||
+      Number(parts?.[1]) !== start ||
+      end < start ||
+      end !== Math.min(total, start + maxBytes) - 1 ||
+      (response.headers.get("content-encoding") ?? "identity") !== "identity"
+    ) {
+      await response.body?.cancel();
+      throw new Error("invalid_import_range");
+    }
+
+    return {
+      bytes: await exactBytes(response, end - start + 1),
+      eof: end + 1 === total,
+    };
+  },
+  async remove() {
+    throw new Error("import_purge_disabled");
+  },
+};

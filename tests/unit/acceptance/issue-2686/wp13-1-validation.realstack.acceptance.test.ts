@@ -11,6 +11,7 @@ import {
   it,
 } from "vitest";
 
+import { runImports } from "../../../../packages/api/src/admin/crm/imports/run";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -19,6 +20,7 @@ import {
   deactivateTestBatches,
   issueImportUploadRpc,
   readImportBatchRpc,
+  revokeAssignment,
   seedImportWorld,
   setImportsEnabled,
   sha256Hex,
@@ -277,6 +279,130 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     ]);
 
     expect(status.errors.map((e) => e.row_no)).toEqual([1, 3, 6]);
+  });
+
+  it("resolves an existing fund and refuses foreign, inactive, system and wrong-kind targets", async () => {
+    async function createFund(
+      side: ImportWorld["A"],
+      active: boolean,
+      purpose: string | null,
+    ) {
+      return (
+        await db.query(
+          "insert into public.funds (tenant_id,legal_entity_id,name,is_active,system_purpose,currency) values ($1,$2,'Fixture',$3,$4,'usd') returning id",
+          [side.tenant, side.entity, active, purpose],
+        )
+      ).rows[0].id as string;
+    }
+
+    const local = await createFund(world.A, true, null);
+    const foreign = await createFund(world.B, true, null);
+    const inactive = await createFund(world.A, false, null);
+    const system = await createFund(world.A, true, "fee_cover");
+
+    const rows: ImportGiftFileRow[] = [
+      local,
+      foreign,
+      inactive,
+      system,
+      local,
+    ].map((id, i) => ({
+      ...gift,
+      external_id: `G${i}`,
+      lines: [
+        {
+          kind: i === 4 ? "worker" : "fund",
+          target_ref: `core:${id}`,
+          amount: gift.amount,
+        },
+      ],
+    }));
+
+    const status = await stage([donor, ...rows]);
+    expect(status.errors.map((e) => e.row_no)).toEqual([3, 4, 5, 6]);
+    expect((await stored())[1].payload.lines[0].target_ref).toBe(local);
+  });
+
+  it("reuses a permanent donor binding and rejects new IDs that match a known email", async () => {
+    const party = randomUUID();
+    const id = randomUUID();
+    const tenant = world.A.tenant;
+    await db.query(
+      "insert into public.parties (id,tenant_id,display_name) values ($1,$2,'Fixture')",
+      [party, tenant],
+    );
+    await db.query(
+      "insert into public.donors (id,tenant_id,party_id,name,email) values ($1,$2,$3,$4,$5)",
+      [id, tenant, party, donor.name, donor.email],
+    );
+
+    const prior = value(
+      await issueImportUploadRpc(db, world.A.admin, {
+        p_request_id: randomUUID(),
+        p_source: source,
+      }),
+    );
+
+    await db.query(
+      `insert into private.import_bindings (tenant_id,source,external_id,kind,batch_id,row_no,target_id,party_id,row_hash)
+      values ($1,$2,'D','donor',$3,1,$4,$5,encode(sha256(convert_to($6::jsonb::text,'UTF8')),'hex'))`,
+      [tenant, source, prior.batch_id, id, party, JSON.stringify(donor)],
+    );
+
+    const status = await stage([
+      { ...donor, external_id: "other" },
+      { ...donor, name: "Changed" },
+      donor,
+    ]);
+
+    expect(status.errors.map((e) => e.row_no)).toEqual([1, 2]);
+    expect(status.expected).toMatchObject({ created: 0, unchanged: 1 });
+    expect((await stored())[2].payload.id).toBe(id);
+  });
+
+  it("pauses before staging if the administrator is revoked during the range read", async () => {
+    const unexpected = async (): Promise<never> => {
+      throw new Error("Unexpected operation");
+    };
+
+    await runImports(
+      {
+        claim_import_chunk: async (args) =>
+          args.p_phase === "validate"
+            ? value(await claimImportChunkRpc(db, args))
+            : null,
+        stage_import_chunk: async (args) =>
+          value(await stageImportChunkRpc(db, args)),
+        apply_import_chunk: unexpected,
+        reverse_import_chunk: unexpected,
+      },
+      {
+        sign: unexpected,
+        remove: unexpected,
+        read: async (claim) => {
+          expect(claim.batch_id).toBe(batch);
+          await revokeAssignment(db, world.A.admin.assignment);
+
+          return {
+            bytes: Buffer.from(`${JSON.stringify(worker)}\n`),
+            eof: true,
+          };
+        },
+      },
+    );
+    expect(
+      value(
+        await readImportBatchRpc(db, world.A.secondAdmin, {
+          p_batch_id: batch,
+          p_after: 0,
+        }),
+      ),
+    ).toMatchObject({
+      state: "paused",
+      problem: "authority_revoked",
+      cursor: 0,
+    });
+    expect(await stored()).toEqual([]);
   });
 
   it("refuses a signed-in member a direct read of the stored object", async () => {
