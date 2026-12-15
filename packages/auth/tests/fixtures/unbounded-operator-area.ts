@@ -4,7 +4,9 @@ import {
   sessionCookieClient,
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
+import type { SessionCookieWrite } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
+import type { Database } from "@asym/database/types";
 import { parseOperationsNames } from "@asym/env/operations-names";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
@@ -17,6 +19,7 @@ import {
   frontNotFound,
   frontRefusal,
 } from "../../front";
+import { isTruthValue } from "../../guards";
 import { isOperationsAddress } from "../../operations-address";
 import {
   parseSubRoleAddress,
@@ -30,14 +33,8 @@ export const OPERATOR_API_ROOT = "/api/operator";
 const ASYM_HEADER_PREFIX = "x-asym-";
 const AREA_CACHE_CONTROL = "private, no-store, no-transform, max-age=0";
 
-interface RefreshedCookie {
-  name: string;
-  value: string;
-  options?: Record<string, unknown>;
-}
-
 interface Refresh {
-  cookies: RefreshedCookie[];
+  cookies: SessionCookieWrite[];
   headers: Headers;
 }
 
@@ -62,7 +59,7 @@ function underRoot(pathname: string, root: string): boolean {
 
 function decodeAsciiEscapes(pathname: string): string {
   return pathname.replaceAll(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
-    String.fromCharCode(Number.parseInt(hex, 16)),
+    String.fromCodePoint(Number.parseInt(hex, 16)),
   );
 }
 
@@ -98,10 +95,10 @@ export function canonicalPath(pathname: string): string {
 
 export function transportTargets(pathname: string): string[] {
   const targets = [pathname];
-  const data = DATA_ROUTE.exec(pathname);
+  const dataTarget = DATA_ROUTE.exec(pathname)?.[1];
 
-  if (data) {
-    targets.push(data[1]!);
+  if (dataTarget !== undefined) {
+    targets.push(dataTarget);
   }
 
   for (const marker of pathname.matchAll(SEGMENTS_MARKER)) {
@@ -201,6 +198,18 @@ export function isEvePath(pathname: string): boolean {
   return isUnderAny(pathname, [EVE_API_ROOT, EVE_PAGE_ROOT]);
 }
 
+export function operationsNamesFromEnv(
+  env: Record<string, string | undefined>,
+): string[] {
+  const { names, problem } = parseOperationsNames(env.OPERATIONS_NAMES);
+
+  if (problem) {
+    logOnce(problem, `[operator] OPERATIONS_NAMES is ${problem}`);
+  }
+
+  return names;
+}
+
 export function refuseEveOffOperations(
   request: NextRequest,
   env: Record<string, string | undefined>,
@@ -222,18 +231,6 @@ export function refuseEveOffOperations(
   }
 
   return null;
-}
-
-export function operationsNamesFromEnv(
-  env: Record<string, string | undefined>,
-): string[] {
-  const { names, problem } = parseOperationsNames(env.OPERATIONS_NAMES);
-
-  if (problem) {
-    logOnce(problem, `[operator] OPERATIONS_NAMES is ${problem}`);
-  }
-
-  return names;
 }
 
 function unavailable(): NextResponse {
@@ -271,10 +268,12 @@ function signInRedirect(request: NextRequest, refresh: Refresh): NextResponse {
 function withoutAsymHeaders(request: NextRequest): Headers {
   const headers = new Headers(request.headers);
 
-  for (const name of [...headers.keys()]) {
-    if (name.toLowerCase().startsWith(ASYM_HEADER_PREFIX)) {
-      headers.delete(name);
-    }
+  const asymNames = [...headers.keys()].filter((name) =>
+    name.toLowerCase().startsWith(ASYM_HEADER_PREFIX),
+  );
+
+  for (const name of asymNames) {
+    headers.delete(name);
   }
 
   const cookie = request.headers.get("cookie");
@@ -327,7 +326,7 @@ function sessionFor(request: NextRequest, refresh: Refresh) {
   });
 
   return {
-    supabase: createServerClient(url, key, session.options),
+    supabase: createServerClient<Database>(url, key, session.options),
     settle: session.settle,
   };
 }
@@ -497,7 +496,7 @@ export async function admitOperatorArea(
 
     const { data, error } = await supabase.rpc("caller_is_platform_operator");
 
-    if (error || typeof data !== "boolean") {
+    if (error || !isTruthValue(data)) {
       console.error(
         `[operator] the operator list read failed (${error?.code ?? "not a boolean"}).`,
       );

@@ -17,13 +17,14 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import { isCoreName } from "./core-names";
+import { isObjectValue, isText } from "./guards";
 import { requestOrigin } from "./request-headers";
 
 interface Rpc {
-  rpc(
+  rpc: (
     name: "check_staff_session",
     args: { p_tenant_id: string | null; p_touch?: boolean },
-  ): PromiseLike<{ data: unknown; error: unknown }>;
+  ) => PromiseLike<{ data: unknown; error: unknown }>;
 }
 
 type StaffSessionClient = SupabaseClient<Database> | Rpc;
@@ -86,38 +87,42 @@ export async function readStaffSession(
           p_touch: touch,
         }));
 
-    if (!error && data && typeof data === "object" && "state" in data) {
-      if (
-        data.state === "expired" ||
-        data.state === "forbidden" ||
-        data.state === "unrestricted"
-      ) {
-        return { state: data.state };
-      }
-
-      if (
-        data.state === "active" &&
-        "user_id" in data &&
-        typeof data.user_id === "string" &&
-        "session_id" in data &&
-        typeof data.session_id === "string"
-      ) {
-        const proof = "proof" in data ? data.proof : null;
-
-        return {
-          state: "active",
-          userId: data.user_id,
-          sessionId: data.session_id,
-          proof: typeof proof === "string" ? proof : null,
-          deadlines: staffDeadlinesOf({
-            idleEndsAt: "idle_ends_at" in data ? data.idle_ends_at : null,
-            endsAt: "ends_at" in data ? data.ends_at : null,
-            checkedAt: "checked_at" in data ? data.checked_at : null,
-          }),
-        };
-      }
+    if (Boolean(error) || !isObjectValue(data) || !("state" in data)) {
+      return { state: "unavailable" };
     }
-  } catch {}
+
+    if (
+      data.state === "expired" ||
+      data.state === "forbidden" ||
+      data.state === "unrestricted"
+    ) {
+      return { state: data.state };
+    }
+
+    if (
+      data.state === "active" &&
+      "user_id" in data &&
+      isText(data.user_id) &&
+      "session_id" in data &&
+      isText(data.session_id)
+    ) {
+      const proof = "proof" in data ? data.proof : null;
+
+      return {
+        state: "active",
+        userId: data.user_id,
+        sessionId: data.session_id,
+        proof: isText(proof) ? proof : null,
+        deadlines: staffDeadlinesOf({
+          idleEndsAt: "idle_ends_at" in data ? data.idle_ends_at : null,
+          endsAt: "ends_at" in data ? data.ends_at : null,
+          checkedAt: "checked_at" in data ? data.checked_at : null,
+        }),
+      };
+    }
+  } catch {
+    return { state: "unavailable" };
+  }
 
   return { state: "unavailable" };
 }
@@ -154,6 +159,18 @@ export function sessionUnavailable(): NextResponse {
   );
 }
 
+async function endedQuietly(
+  endSession: () => Promise<{ error: unknown }>,
+): Promise<boolean> {
+  try {
+    await endSession();
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function staffSessionRefusal(
   request: NextRequest,
   client: StaffSessionClient,
@@ -161,7 +178,7 @@ export async function staffSessionRefusal(
     api: boolean;
     policy: SessionCookiePolicy;
     touch: boolean;
-    endSession?: () => Promise<unknown>;
+    endSession?: () => Promise<{ error: unknown }>;
     onActive?: (session: ActiveStaffSession) => void;
   },
 ): Promise<NextResponse | null> {
@@ -199,9 +216,7 @@ export async function staffSessionRefusal(
       request.cookies.getAll(),
     );
 
-    try {
-      await options.endSession();
-    } catch {}
+    await endedQuietly(options.endSession);
 
     for (const clear of clears) {
       response.cookies.set(clear.name, clear.value, clear.options);

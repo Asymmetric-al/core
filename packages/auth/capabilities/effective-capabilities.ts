@@ -69,21 +69,42 @@ type SourceSnapshot =
       readonly subject: unknown;
     };
 
+type TableEntry = readonly BundleKey[] | GrantSubjectKey;
+
 function fail(code: CapabilityResolutionErrorCode): never {
   throw new CapabilityResolutionError(code);
 }
 
-function lookup<T>(table: Readonly<Record<string, T>>, key: unknown) {
-  return typeof key === "string" && Object.hasOwn(table, key)
-    ? table[key]
-    : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord<T>(value: T): value is T & object {
   return typeof value === "object" && value !== null;
 }
 
-function snapshotSource(source: unknown): SourceSnapshot {
+function isString<T>(value: T): value is T & string {
+  return typeof value === "string";
+}
+
+function isEntryKey<K extends string>(
+  table: Readonly<Record<K, TableEntry>>,
+  key: unknown,
+): key is K {
+  return typeof key === "string" && Object.hasOwn(table, key);
+}
+
+function isSubjectKey(subject: string): subject is GrantSubjectKey {
+  return Object.hasOwn(ROLE_DEFAULT_BUNDLES, subject);
+}
+
+function roleBundles(subject: string) {
+  return isSubjectKey(subject) ? ROLE_DEFAULT_BUNDLES[subject] : undefined;
+}
+
+function isSourceList(
+  sources: Partial<SelectedGrantContext>["sources"],
+): sources is readonly GrantSource[] {
+  return Array.isArray(sources);
+}
+
+function snapshotSource(source: GrantSource | undefined): SourceSnapshot {
   if (!isRecord(source)) {
     fail("missing_context");
   }
@@ -105,18 +126,18 @@ function snapshotSource(source: unknown): SourceSnapshot {
   return { kind, tenantId, active, subject };
 }
 
-function snapshotContext(context: unknown) {
+function snapshotContext(context: Partial<SelectedGrantContext>) {
   if (!isRecord(context)) {
     fail("missing_context");
   }
 
   const { tenantId, sources } = context;
 
-  if (typeof tenantId !== "string" || tenantId === "") {
+  if (!isString(tenantId) || tenantId === "") {
     fail("missing_context");
   }
 
-  if (!Array.isArray(sources)) {
+  if (!isSourceList(sources)) {
     fail("missing_context");
   }
 
@@ -132,25 +153,30 @@ function snapshotContext(context: unknown) {
 
 type AssignmentSnapshot = Extract<SourceSnapshot, { kind: "assignment" }>;
 
+type NamedSnapshot = Extract<SourceSnapshot, { kind: "named" }>;
+
 function assignmentBundles({ role, staffRole }: AssignmentSnapshot) {
-  if (staffRole !== null && typeof staffRole !== "string") {
-    return undefined;
+  if (staffRole === null) {
+    return isEntryKey(UNSPECIALIZED_ASSIGNMENT_BUNDLES, role)
+      ? UNSPECIALIZED_ASSIGNMENT_BUNDLES[role]
+      : undefined;
   }
 
-  const unspecialized = lookup(UNSPECIALIZED_ASSIGNMENT_BUNDLES, role);
+  return isString(staffRole) &&
+    isEntryKey(UNSPECIALIZED_ASSIGNMENT_BUNDLES, role)
+    ? roleBundles(`${role}:${staffRole}`)
+    : undefined;
+}
 
-  if (unspecialized === undefined || staffRole === null) {
-    return unspecialized;
-  }
-
-  return lookup(ROLE_DEFAULT_BUNDLES, `${role}:${staffRole}`);
+function namedBundles({ subject }: NamedSnapshot) {
+  return isEntryKey(NAMED_SUBJECTS, subject)
+    ? roleBundles(NAMED_SUBJECTS[subject])
+    : undefined;
 }
 
 function bundlesFor(source: SourceSnapshot): readonly BundleKey[] {
   const bundles =
-    source.kind === "named"
-      ? lookup(ROLE_DEFAULT_BUNDLES, lookup(NAMED_SUBJECTS, source.subject))
-      : assignmentBundles(source);
+    source.kind === "named" ? namedBundles(source) : assignmentBundles(source);
 
   return bundles ?? fail("unknown_subject");
 }
