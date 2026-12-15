@@ -1,4 +1,67 @@
+import { z } from "zod";
+
+import { StaffCommitment } from "../../donate/recurring-contract";
+import type {
+  RecurringDispatchPort,
+  StaffCommitmentRow,
+} from "../../donate/recurring-contract";
+import { staffRefusalError } from "../../identity/staff-refusal";
+import { ApiHttpError } from "../../shared/api-http-error";
+import { logApiError, toApiHttpError } from "../../shared/http-errors";
+
 export const STAFF_COMMITMENT_LIMIT = 50;
+
+export const COMMITMENT_STATUSES = [
+  "pending",
+  "active",
+  "past_due",
+  "stop_pending",
+  "cancelled",
+  "not_started",
+] as const;
+
+type DatabaseError = { code?: string; message: string; hint?: string };
+
+export interface RecurringSession {
+  rpc(
+    fn: string,
+    args: Record<string, unknown>,
+  ): PromiseLike<{ data: unknown; error: DatabaseError | null }>;
+}
+
+const REFUSALS: Readonly<Record<string, { status: number; message: string }>> =
+  {
+    "40001": {
+      status: 409,
+      message: "This monthly gift changed. Reload it and try again.",
+    },
+    "55000": {
+      status: 409,
+      message:
+        "Core no longer controls this monthly gift. Cancel it in the payment provider's dashboard.",
+    },
+    P0002: { status: 404, message: "Monthly gift not found." },
+    "22023": { status: 400, message: "Invalid request." },
+  };
+
+export function recurringRefusal(
+  error: DatabaseError,
+  fallback: string,
+): ApiHttpError {
+  const staff = staffRefusalError(error);
+
+  if (staff) {
+    return staff;
+  }
+
+  const refusal = error.code ? REFUSALS[error.code] : undefined;
+
+  if (refusal) {
+    return new ApiHttpError(refusal.status, refusal.message);
+  }
+
+  return toApiHttpError(error, fallback);
+}
 
 export function staffCommitmentsArgs(
   tenantId: string,
@@ -24,4 +87,110 @@ export function staffCancelArgs(
     p_rev: input.revision,
     p_key: input.key,
   };
+}
+
+export async function listStaffCommitments(
+  session: RecurringSession,
+  tenantId: string,
+  filter: { donorId?: string | null; status?: string | null },
+): Promise<StaffCommitmentRow[]> {
+  const { data, error } = await session.rpc(
+    "staff_recurring_commitments",
+    staffCommitmentsArgs(tenantId, filter),
+  );
+
+  if (error) {
+    throw recurringRefusal(error, "Failed to load monthly gifts.");
+  }
+
+  const parsed = z.array(StaffCommitment).safeParse(data);
+
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Failed to load monthly gifts.");
+  }
+
+  return parsed.data;
+}
+
+const cancelAnswer = z.object({
+  outcome: z.enum(["stop_requested", "already_stopping", "already_ended"]),
+  group_id: z.uuid(),
+  status: z.enum(COMMITMENT_STATUSES),
+  revision: z.int().nonnegative(),
+  op_id: z.uuid().nullable(),
+});
+
+export type StaffCancelAnswer = z.infer<typeof cancelAnswer>;
+
+export async function cancelCommitmentAsStaff(
+  session: RecurringSession,
+  tenantId: string,
+  groupId: string,
+  input: { reason: string; revision: number; key: string },
+  dispatch?: RecurringDispatchPort,
+): Promise<StaffCancelAnswer> {
+  const { data, error } = await session.rpc(
+    "cancel_recurring_staff",
+    staffCancelArgs(tenantId, groupId, input),
+  );
+
+  if (error) {
+    throw recurringRefusal(error, "Failed to cancel the monthly gift.");
+  }
+
+  const parsed = cancelAnswer.safeParse(data);
+
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Failed to cancel the monthly gift.");
+  }
+
+  if (dispatch && parsed.data.op_id) {
+    try {
+      await dispatch.sendOperation(parsed.data.op_id);
+    } catch (sendError) {
+      logApiError("recurring.staff_cancel.dispatch", sendError);
+    }
+  }
+
+  return parsed.data;
+}
+
+export const adoptLine = z.object({
+  line_id: z.uuid(),
+  amount_cents: z.int().positive(),
+});
+
+const adoptAnswer = z.object({
+  outcome: z.string(),
+  case_id: z.uuid(),
+  donation_id: z.uuid().nullable(),
+  staged_gift_id: z.uuid().nullable(),
+});
+
+export type AdoptCaseAnswer = z.infer<typeof adoptAnswer>;
+
+export async function adoptInvoiceCase(
+  session: RecurringSession,
+  tenantId: string,
+  caseId: string,
+  input: { lines: z.infer<typeof adoptLine>[]; reason: string },
+): Promise<AdoptCaseAnswer> {
+  const { data, error } = await session.rpc("adopt_recurring_invoice_case", {
+    p_tenant: tenantId,
+    p_case: caseId,
+    p_lines: input.lines,
+    p_reason: input.reason,
+  });
+
+  if (error) {
+    throw recurringRefusal(error, "Failed to adopt the invoice.");
+  }
+
+  const parsed = adoptAnswer.safeParse(data);
+
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Failed to adopt the invoice.");
+  }
+
+  return parsed.data;
 }

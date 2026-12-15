@@ -118,6 +118,7 @@ import {
   ContributionNeedsAttentionPanel,
   needsAttentionGroupLabel,
 } from "./needs-attention-panel";
+import { RecurringCommitmentsPanel } from "./recurring-commitments-panel";
 import {
   hubSharedContributionFilterChips,
   hubSharedFilterColumnVisibility,
@@ -1991,6 +1992,8 @@ export function ContributionsMainBody({
         }}
         onShowInGrid={showNeedsAttentionInGrid}
       />
+
+      <RecurringCommitmentsPanel />
 
       {/* With no gifts at all the grid's empty state says so once; a
           Summary over nothing would repeat it. Freshness after an action
