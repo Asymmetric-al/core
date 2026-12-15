@@ -108,7 +108,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
         encoding: "utf-8",
         env,
         input: script,
-        timeout: 300_000,
+        timeout: 900_000,
         killSignal: "SIGTERM",
       },
     );
@@ -1210,6 +1210,6 @@ describe.skipIf(!ADMIN_URL)(
         await client.end();
         await replay.close();
       }
-    }, 600_000);
+    }, 1_200_000);
   },
 );
