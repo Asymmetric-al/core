@@ -5,42 +5,28 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { executeContributionAction } from "./actions";
-import type {
-  ContributionActionAnswer,
-  ContributionDetailAnswer,
-} from "./answers";
+import type { ContributionActionAnswer } from "./answers";
 import { parseContributionCommand } from "./command";
 import { createContributionActionDependencies } from "./dependencies";
-import {
-  currentLegacyReceiptEligible,
-  loadCorrectionApprovalPolicy,
-  loadReceiptDeliveryContext,
-} from "./operations";
+import { loadCorrectionApprovalPolicy } from "./operations";
 import {
   hasContributionPermission,
   resolveContributionCapabilities,
 } from "./permissions";
-import { holdsReceiptSnapshotPdfCapability } from "./receipt-delivery";
 import { requireRefundProof } from "./refund-proof";
-import { loadContributionDetailFromSupabase } from "./store";
 import {
   CONTRIBUTION_ACTION_TYPES,
   CONTRIBUTION_SOURCE_SURFACES,
 } from "./types";
 import type { ContributionPermission } from "./types";
-import {
-  projectContributionActionResultForViewer,
-  projectContributionDetailForViewer,
-  projectCorrectionRequestsForViewer,
-} from "./viewer-projection";
+import { projectContributionActionResultForViewer } from "./viewer-projection";
 import {
   isLinkedReceiptReplay,
   readGiftReceiptAttempt,
 } from "../../giving/receipt-attempt";
-import { receiptWithheld, sendStagedGiftReceipt } from "../../giving/receipts";
+import { sendStagedGiftReceipt } from "../../giving/receipts";
 import type { LinkedReceiptAuthorization } from "../../giving/receipts";
 import { staffRefusalError } from "../../identity/staff-refusal";
-import { needsCorrectedReceiptFile } from "../../receipt-files/mail-attachment";
 import { revalidateAdminContributionsCache } from "../../shared/cache-tags";
 import {
   ApiHttpError,
@@ -54,7 +40,8 @@ import {
 } from "../../shared/request-session-client";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import { withPlatformOperation } from "../../shared/with-operation";
-import type { OperationRouteContext } from "../../shared/with-operation";
+
+export { GET } from "./detail-get";
 
 export { projectContributionActionResultForViewer } from "./viewer-projection";
 
@@ -128,22 +115,6 @@ export const actionRequestSchema = z
       : body,
   );
 
-async function getRouteParam(
-  routeContext: OperationRouteContext | undefined,
-  paramName: string,
-  missingMessage: string,
-): Promise<string> {
-  const params = await routeContext?.params;
-  const value = params?.[paramName];
-  const resolved = Array.isArray(value) ? value[0] : value;
-
-  if (!resolved) {
-    throw new ApiHttpError(400, missingMessage);
-  }
-
-  return resolved;
-}
-
 function actorPermissionsFromAuth(
   auth: AuthenticatedContext,
 ): ContributionPermission[] {
@@ -151,153 +122,6 @@ function actorPermissionsFromAuth(
     ? ["finance:manage_contributions"]
     : [];
 }
-
-export const GET = withPlatformOperation(
-  async ({ supabaseAdmin, auth, request, requestId, routeContext }) => {
-    try {
-      const contributionId = await getRouteParam(
-        routeContext,
-        "contributionId",
-        "Missing contribution id.",
-      );
-
-      const scope = requestScopeOf(auth);
-
-      const postedClient =
-        scope && requestCarriesSupabaseSession(request)
-          ? await createRequestSessionClient(request, scope)
-          : undefined;
-
-      // The approval policy shapes which correction/replay request entries
-      // the viewer projection appends (#270), mirroring CRM inline actions,
-      // so it is loaded alongside the detail read on every request.
-      const [detail, approvalPolicy] = await Promise.all([
-        loadContributionDetailFromSupabase({
-          supabaseAdmin,
-          tenantId: auth.tenantId,
-          contributionId,
-          postedClient,
-        }),
-        loadCorrectionApprovalPolicy(supabaseAdmin, auth.tenantId),
-      ]);
-
-      const viewerCapabilities = resolveContributionCapabilities(auth);
-
-      const projected = projectContributionDetailForViewer(
-        detail,
-        viewerCapabilities,
-        { approvalPolicy },
-      );
-
-      const correctionRequests =
-        projected.correctionRequests.length > 0
-          ? projectCorrectionRequestsForViewer(projected.correctionRequests)
-          : [];
-
-      const receiptContext = await loadReceiptDeliveryContext({
-        supabaseAdmin,
-        tenantId: auth.tenantId,
-        donorId: null,
-      });
-
-      const attempt =
-        detail.stagedGift &&
-        viewerCapabilities.includes("contributions.manage_receipts")
-          ? await readGiftReceiptAttempt(
-              supabaseAdmin,
-              auth.tenantId,
-              detail.stagedGift.id,
-            )
-          : null;
-
-      const refusal =
-        attempt?.status === "not_sent" &&
-        attempt.recipient_id === detail.donor?.id &&
-        (attempt.error_code === "corrected_receipt_file_unavailable" ||
-          attempt.error_code === "receipt_delivery_requires_review")
-          ? attempt.error_code
-          : undefined;
-
-      const pdfVisible = holdsReceiptSnapshotPdfCapability({
-        policy: receiptContext.policy,
-        viewerCapabilities,
-      });
-
-      const manages = viewerCapabilities.includes(
-        "contributions.manage_receipts",
-      );
-
-      const eligible = currentLegacyReceiptEligible(detail);
-
-      const mayReview =
-        attempt?.status === "unknown" &&
-        !!detail.donor &&
-        attempt.recipient_id === detail.donor.id &&
-        manages &&
-        eligible;
-
-      const needsCorrectedFile = needsCorrectedReceiptFile(detail.adjustments);
-
-      const postedFileUnlinked =
-        mayReview &&
-        detail.isLineBasedGift &&
-        (attempt.purpose === "updated_receipt" || needsCorrectedFile);
-
-      const reconciliation =
-        !mayReview || postedFileUnlinked
-          ? undefined
-          : attempt.purpose === "receipt" &&
-              !needsCorrectedFile &&
-              detail.stagedGift &&
-              receiptWithheld({
-                intakeFormat: detail.isLineBasedGift ? "line_based" : null,
-                status: detail.stagedGift.status ?? "received",
-                correctedPaymentStatus: detail.effective.paymentStatus,
-              }) === null
-            ? { kind: "ordinary" as const }
-            : undefined;
-
-      const contribution = {
-        ...projected,
-        canReviewPostedChanges:
-          detail.isPostedLineBasedGift &&
-          viewerCapabilities.some(
-            (cap) =>
-              cap === "contributions.request_corrections" ||
-              cap === "contributions.approve_corrections",
-          ),
-        canResolveHolds:
-          Boolean(detail.stagedGift) &&
-          viewerCapabilities.includes("contributions.apply_corrections"),
-        correctionRequests,
-        receiptDelivery: null,
-        correctedReceiptPending: detail.isLineBasedGift && needsCorrectedFile,
-        receiptAttempt: attempt
-          ? {
-              id: attempt.id,
-              status: attempt.status,
-              refusal,
-              reconciliation,
-              ...(postedFileUnlinked ? { postedFileUnlinked: true } : {}),
-            }
-          : null,
-        receiptFileVisible: pdfVisible,
-      };
-
-      return NextResponse.json({
-        contribution,
-        requestId,
-      } satisfies ContributionDetailAnswer);
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to load contribution operation detail.",
-        requestId,
-      );
-    }
-  },
-  { capability: "admin.gifts.manage" },
-);
 
 function actionRequiresCallerSession(actionType: string): boolean {
   return actionType === "approve_staged_gift" || actionType === "donor_relink";

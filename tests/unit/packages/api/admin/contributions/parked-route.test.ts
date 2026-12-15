@@ -118,4 +118,53 @@ describe("parked provider command routes", () => {
     ).toBe(400);
     expect(rpc).not.toHaveBeenCalled();
   });
+
+  it("answers an adoption refused for a payment the provider reported canceled with its own 409, and any other 55000 with the generic one", async () => {
+    const adopt = () =>
+      parkedPOST(
+        new NextRequest(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            kind: "event_case",
+            id: "00000000-0000-4000-8000-000000000001",
+            generation: 0,
+            action: "adopt",
+            reason: "Provider listing shows the collection",
+            confirmed: true,
+            lines: [
+              {
+                fund_id: "00000000-0000-4000-8000-000000000002",
+                amount: 10_300,
+              },
+            ],
+          }),
+        }),
+      );
+
+    for (const [hint, error] of [
+      [
+        "PARKED_PAYMENT_CANCELED",
+        "The provider reported this payment as canceled, so nothing was posted. Check it, then dismiss the case with a reason.",
+      ],
+      [
+        null,
+        "The item changed or the evidence does not support this decision. Refresh and review it.",
+      ],
+    ]) {
+      rpc.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: "55000",
+          hint,
+          message: "Payment canceled at the provider",
+        },
+      });
+
+      const res = await adopt();
+
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toMatchObject({ error });
+    }
+  });
 });

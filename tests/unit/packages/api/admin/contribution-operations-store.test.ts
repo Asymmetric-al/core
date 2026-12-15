@@ -262,7 +262,7 @@ describe("contribution operations store", () => {
     );
   });
 
-  it("describes each pending correction request's own change and requester", async () => {
+  it("answers each correction request with its id, action, status, reason, requester id and time alone, and reads no profile (AL-2681)", async () => {
     const tenantId = "00000000-0000-4000-8000-000000000001";
     const donationId = "00000000-0000-4000-8000-000000000002";
     const currentFundId = "00000000-0000-4000-8000-000000000010";
@@ -301,10 +301,6 @@ describe("contribution operations store", () => {
         },
         profiles: (query) => {
           queriedProfileIds.push(query.inFilters.get("id") ?? []);
-          // AL-2675 (WP2a sweep; NR-68): the requester belongs to the tenant
-          // by membership (the stub's members below); profiles are read by id
-          // alone, never filtered on the profile's tenant column.
-          expect(query.eqFilters.has("tenant_id")).toBe(false);
 
           return {
             data: [{ id: requesterId, display_name: "Joel Ramirez" }],
@@ -345,20 +341,25 @@ describe("contribution operations store", () => {
       contributionId: donationId,
     });
 
-    expect(queriedProfileIds).toEqual([[requesterId]]);
-
-    const byId = new Map(
-      detail.correctionRequests.map((request) => [request.id, request]),
-    );
-
-    expect(byId.get("request_amount")).toMatchObject({
-      requestedByName: "Joel Ramirez",
-      proposedChange: null,
-    });
-    expect(byId.get("request_fund")).toMatchObject({
-      requestedByName: "Joel Ramirez",
-      proposedChange: null,
-    });
+    expect(queriedProfileIds).toEqual([]);
+    expect(detail.correctionRequests).toEqual([
+      {
+        id: "request_amount",
+        actionType: "amount_correction",
+        status: "pending",
+        reason: "Donor sent a larger check",
+        requestedByProfileId: requesterId,
+        createdAt: "2026-05-06T00:00:00.000Z",
+      },
+      {
+        id: "request_fund",
+        actionType: "fund_correction",
+        status: "pending",
+        reason: "Wrong fund",
+        requestedByProfileId: requesterId,
+        createdAt: "2026-05-07T00:00:00.000Z",
+      },
+    ]);
   });
 
   it("hydrates donor, CRM, correction request, and recurring agreement detail (D-18, AL-2681: the detail also reads the staged gift's holds, answered empty here)", async () => {
@@ -664,14 +665,7 @@ describe("contribution operations store", () => {
         status: "pending",
         reason: "Needs review",
         requestedByProfileId: "profile_requester",
-        // Not a profile UUID, so there is no name to look up.
-        requestedByName: null,
         createdAt: "2026-05-06T00:00:00.000Z",
-        receiptDeliveryProposal: null,
-        receiptAffectedFields: [],
-        // The stored payload is empty, so the change cannot be described
-        // and the approver is not offered approval.
-        proposedChange: null,
       },
     ]);
     expect(detail.payment.stripe).toMatchObject({

@@ -100,6 +100,13 @@ function response(
       );
     }
 
+    if (error.code === "55000" && error.hint === "PARKED_PAYMENT_CANCELED") {
+      throw new ApiHttpError(
+        409,
+        "The provider reported this payment as canceled, so nothing was posted. Check it, then dismiss the case with a reason.",
+      );
+    }
+
     if (error.code === "P0002") {
       throw new ApiHttpError(404, "Item or evidence unavailable.");
     }

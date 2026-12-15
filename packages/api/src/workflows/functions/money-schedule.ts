@@ -97,21 +97,102 @@ function objectId(value: unknown): string | null {
   return typeof id === "string" ? id : null;
 }
 
+const LAST_LISTED_SECOND = 99_999_999_999;
+
+function malformed(item: Record<string, unknown>, problem: string) {
+  return new Error(
+    `provider_listing_malformed ${String(item.object)} ${String(item.id)} ${problem}`,
+  );
+}
+
+function wholeSecond(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= LAST_LISTED_SECOND
+  );
+}
+
 function listedCreated(item: Record<string, unknown>): number {
-  if (typeof item.created !== "number") {
-    throw new Error(
-      `provider_listing_malformed ${String(item.object)} ${String(item.id)} has no creation time`,
-    );
+  const { created } = item;
+
+  if (!wholeSecond(created)) {
+    throw malformed(item, "has no creation time in whole seconds");
   }
 
-  return item.created;
+  return created;
+}
+
+function listedStatus(item: Record<string, unknown>): string {
+  const { status } = item;
+
+  if (typeof status !== "string" || status === "") {
+    throw malformed(item, "has no status");
+  }
+
+  return status;
+}
+
+function listedMode(item: Record<string, unknown>): boolean {
+  const { livemode } = item;
+
+  if (typeof livemode !== "boolean") {
+    throw malformed(item, "states no mode");
+  }
+
+  return livemode;
+}
+
+function listedObject<T extends string>(
+  item: Record<string, unknown>,
+  object: T,
+): T {
+  if (item.object !== object) {
+    throw malformed(item, `is not a ${object}`);
+  }
+
+  return object;
+}
+
+function listedPaidAt(item: Record<string, unknown>): number | null {
+  const charge = item.latest_charge;
+
+  const paidAt =
+    typeof charge === "object" && charge !== null && "created" in charge
+      ? charge.created
+      : null;
+
+  if (typeof paidAt !== "number") {
+    return null;
+  }
+
+  if (!wholeSecond(paidAt)) {
+    throw malformed(item, "has no payment time in whole seconds");
+  }
+
+  return paidAt;
+}
+
+function listedPayment(intent: Record<string, unknown>): ProviderPayment {
+  return {
+    id: String(intent.id),
+    object: listedObject(intent, "payment_intent"),
+    status: listedStatus(intent),
+    amount: asListed(intent.amount),
+    amount_received: asListed(intent.amount_received),
+    currency: String(intent.currency),
+    livemode: listedMode(intent),
+    created: listedCreated(intent),
+    paid_at: listedPaidAt(intent),
+  };
 }
 
 function providerRefund(refund: Record<string, unknown>): ProviderRefund {
   return {
     id: String(refund.id),
-    object: refund.object as ProviderRefund["object"],
-    status: refund.status as ProviderRefund["status"],
+    object: listedObject(refund, "refund"),
+    status: listedStatus(refund),
     amount: asListed(refund.amount),
     currency: String(refund.currency),
     payment_intent: objectId(refund.payment_intent),
@@ -122,12 +203,12 @@ function providerRefund(refund: Record<string, unknown>): ProviderRefund {
 function providerDispute(dispute: Record<string, unknown>): ProviderDispute {
   return {
     id: String(dispute.id),
-    object: dispute.object as ProviderDispute["object"],
-    status: dispute.status as ProviderDispute["status"],
+    object: listedObject(dispute, "dispute"),
+    status: listedStatus(dispute),
     amount: asListed(dispute.amount),
     currency: String(dispute.currency),
     payment_intent: objectId(dispute.payment_intent),
-    livemode: dispute.livemode as boolean,
+    livemode: listedMode(dispute),
     created: listedCreated(dispute),
   };
 }
@@ -177,7 +258,7 @@ export function paymentReaderFor(secretKey: string): Required<PaymentReader> {
       );
 
       return {
-        payments: listed.data.map(providerPayment),
+        payments: listed.data.map(listedPayment),
         hasMore: listed.has_more === true,
       };
     },
