@@ -129,11 +129,11 @@ describe("shadcn registry smoke helpers", () => {
       collectEnvRefs({
         url: "https://example.test/r/{name}.json",
         params: {
-          email: "${EMAIL}",
-          license_key: "${LICENSE_KEY}",
+          email: `\${EMAIL}`,
+          license_key: `\${LICENSE_KEY}`,
         },
         headers: {
-          Authorization: "Bearer ${REGISTRY_TOKEN}",
+          Authorization: `Bearer \${REGISTRY_TOKEN}`,
         },
       }),
     ).toEqual(["EMAIL", "LICENSE_KEY", "REGISTRY_TOKEN"]);
@@ -143,10 +143,10 @@ describe("shadcn registry smoke helpers", () => {
     expect(
       collectEnvRefs({
         headers: {
-          Authorization: "Bearer ${registryToken}",
+          Authorization: `Bearer \${registryToken}`,
         },
         params: {
-          tenant: "${Registry_Tenant_1}",
+          tenant: `\${Registry_Tenant_1}`,
         },
       }),
     ).toEqual(["Registry_Tenant_1", "registryToken"]);
@@ -158,7 +158,7 @@ describe("shadcn registry smoke helpers", () => {
         "@shadcnuikit": {
           url: "https://shadcnuikit.com/r/{name}.json",
           headers: {
-            Authorization: "Bearer ${REGISTRY_TOKEN}",
+            Authorization: `Bearer \${REGISTRY_TOKEN}`,
           },
         },
       },
@@ -181,7 +181,7 @@ describe("shadcn registry smoke helpers", () => {
         "@shadcnuikit": {
           url: "https://shadcnuikit.com/r/{name}.json",
           headers: {
-            Authorization: "Bearer ${REGISTRY_TOKEN}",
+            Authorization: `Bearer \${REGISTRY_TOKEN}`,
           },
         },
       },
@@ -206,7 +206,7 @@ describe("shadcn registry smoke helpers", () => {
         "@efferd": {
           url: "https://efferd.com/r/{style}/{name}.json",
           headers: {
-            Authorization: "Bearer ${EFFERD_REGISTRY_TOKEN}",
+            Authorization: `Bearer \${EFFERD_REGISTRY_TOKEN}`,
           },
         },
       },

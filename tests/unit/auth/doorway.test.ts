@@ -280,7 +280,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     const policy = first.headers.get("content-security-policy")!;
     const nonce = POLICY.exec(policy)?.[1];
     expect(nonce).toBeTruthy();
-    expect(policy).not.toContain("${nonce}");
+    expect(policy).not.toContain(`\${nonce}`);
     const html = await first.text();
     expect(html.match(/<script nonce="([^"]+)">/g)).toEqual([
       `<script nonce="${nonce}">`,

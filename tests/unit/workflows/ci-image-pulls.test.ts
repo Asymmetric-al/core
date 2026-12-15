@@ -257,7 +257,7 @@ function registryLoginProblems(job: Job, script: string): string[] {
     problems.push(`it pulls ${pulled}, not stack.mjs's ${scripted}`);
   }
 
-  if (step.env?.REGISTRY_TOKEN !== "${{ github.token }}") {
+  if (step.env?.REGISTRY_TOKEN !== `\${{ github.token }}`) {
     problems.push("the token is not the workflow's own");
   }
 
@@ -400,7 +400,7 @@ describe("API contract: the registry token is gone before any code of the pull r
       "a token in a later step",
       editStep(
         (steps) =>
-          void (steps.at(-1)!.env = { GHCR_TOKEN: "${{ github.token }}" }),
+          void (steps.at(-1)!.env = { GHCR_TOKEN: `\${{ github.token }}` }),
       ),
     ],
   ])("fails with %s", (_, mutated) => {

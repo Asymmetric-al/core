@@ -65,7 +65,7 @@ function runSeed(mode: string, env: Record<string, string> = {}) {
 
   // One log line per call; newlines inside arguments (psql -c SQL) are flattened.
   const stub =
-    '#!/usr/bin/env bash\nargs="$*"\nprintf \'%s %s\\n\' "$(basename "$0")" "${args//$\'\\n\'/ }" >> "$WP0_STUB_LOG"\n' +
+    `#!/usr/bin/env bash\nargs="$*"\nprintf '%s %s\\n' "$(basename "$0")" "\${args//$'\\n'/ }" >> "$WP0_STUB_LOG"\n` +
     // PR #2714 review: each call's PG* environment, one line per call.
     "printf '%s\\n' \"$(env | grep '^PG' | sort | tr '\\n' ' ')\" >> \"$WP0_STUB_LOG.env\"\n";
 

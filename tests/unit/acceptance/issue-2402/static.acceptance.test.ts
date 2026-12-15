@@ -149,7 +149,7 @@ describe("#2402 static contract", () => {
 
   it("16: the tenant isolation migrate step runs the #2402 real-stack file", () => {
     expectRealstackStep("Verify tenant isolation (real stack)", [REAL], {
-      TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
+      TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
     });
   });
 

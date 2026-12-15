@@ -329,8 +329,12 @@ describe("e2e-dev-server.sh", () => {
         'curl -sf --connect-timeout "$connect_timeout" --max-time "$max_time" "$url"',
       );
       expect(source).toContain("local remaining=$((deadline - SECONDS))");
-      expect(source).toContain('probe_url "$deadline" "${base}${health_path}"');
-      expect(source).toContain('probe_url "$deadline" "${base}${extra_path}"');
+      expect(source).toContain(
+        `probe_url "$deadline" "\${base}\${health_path}"`,
+      );
+      expect(source).toContain(
+        `probe_url "$deadline" "\${base}\${extra_path}"`,
+      );
       expect(source).not.toMatch(/^\s*if curl -sf "/m);
       expect(source).not.toContain('seq 1 "$max_seconds"');
     });
@@ -440,7 +444,7 @@ describe("e2e-dev-server.sh", () => {
 
     it("keeps pid and log files under RUNNER_TEMP and stops only that process group", async () => {
       const source = readFileSync(SCRIPT, "utf-8");
-      expect(source).toContain('TMP_DIR="${RUNNER_TEMP:-/tmp}"');
+      expect(source).toContain(`TMP_DIR="\${RUNNER_TEMP:-/tmp}"`);
       expect(source.match(/\/tmp\//g) ?? []).toEqual([]);
       const dir = mkdtempSync(path.join(tmpdir(), "e2e-dev-server-test-"));
 
@@ -482,8 +486,10 @@ describe("e2e-dev-server.sh", () => {
         throw new Error("no TMP_DIR assignment");
       }
 
-      if (!source.includes('local log="${TMP_DIR}/${APP}-dev.log"')) {
-        throw new Error("start_app no longer writes ${TMP_DIR}/${APP}-dev.log");
+      if (!source.includes(`local log="\${TMP_DIR}/\${APP}-dev.log"`)) {
+        throw new Error(
+          `start_app no longer writes \${TMP_DIR}/\${APP}-dev.log`,
+        );
       }
 
       return `${tmpDir}/${app}-dev.log`;
@@ -544,14 +550,14 @@ describe("e2e-dev-server.sh", () => {
     it("each tail is exactly where e2e-dev-server.sh writes that app's log", () => {
       expect(startedApps()).toEqual(["donor", "admin"]);
       expect(scriptLogPath("donor", source())).toBe(
-        "${RUNNER_TEMP:-/tmp}/donor-dev.log",
+        `\${RUNNER_TEMP:-/tmp}/donor-dev.log`,
       );
       expect(tailProblems(realRun(), startedApps(), source())).toEqual([]);
       expect(realRun()).toContain(
-        'tail -n 150 "${RUNNER_TEMP:-/tmp}/donor-dev.log" || true',
+        `tail -n 150 "\${RUNNER_TEMP:-/tmp}/donor-dev.log" || true`,
       );
       expect(realRun()).toContain(
-        'tail -n 150 "${RUNNER_TEMP:-/tmp}/admin-dev.log" || true',
+        `tail -n 150 "\${RUNNER_TEMP:-/tmp}/admin-dev.log" || true`,
       );
     });
 
@@ -560,7 +566,7 @@ describe("e2e-dev-server.sh", () => {
       expect(apps).toEqual(["donor", "admin", "missionary"]);
       const steps = jobOf("test-e2e").steps!;
       const show = steps.find((step) => step.name === STEP);
-      expect(show?.if).toBe("${{ failure() || cancelled() }}");
+      expect(show?.if).toBe(`\${{ failure() || cancelled() }}`);
       expect(tailProblems(show?.run ?? "", apps, source())).toEqual([]);
 
       const reportUploadIndex = steps.findIndex(
@@ -569,7 +575,7 @@ describe("e2e-dev-server.sh", () => {
 
       expect(reportUploadIndex).toBeGreaterThan(-1);
       const reportUpload = steps[reportUploadIndex]!;
-      expect(reportUpload.if).toBe("${{ failure() || cancelled() }}");
+      expect(reportUpload.if).toBe(`\${{ failure() || cancelled() }}`);
 
       const reportPaths = String(reportUpload.with?.path ?? "")
         .trim()
@@ -591,7 +597,7 @@ describe("e2e-dev-server.sh", () => {
         "test-e2e has an Upload dev server logs on failure step",
       ).toBeGreaterThan(-1);
       const logsUpload = steps[logsUploadIndex]!;
-      expect(logsUpload.if).toBe("${{ failure() || cancelled() }}");
+      expect(logsUpload.if).toBe(`\${{ failure() || cancelled() }}`);
       expect(logsUpload.uses).toBe(reportUpload.uses);
       expect(logsUpload.with?.name).toBe("test-e2e-dev-logs");
       expect(logsUpload.with?.name).not.toBe(reportUpload.with?.name);
@@ -625,23 +631,23 @@ describe("e2e-dev-server.sh", () => {
     it.each([
       [
         "back to /tmp",
-        '"${RUNNER_TEMP:-/tmp}/donor-dev.log"',
+        `"\${RUNNER_TEMP:-/tmp}/donor-dev.log"`,
         "/tmp/donor-dev.log",
       ],
       [
         "a different file name",
-        '"${RUNNER_TEMP:-/tmp}/donor-dev.log"',
-        '"${RUNNER_TEMP:-/tmp}/donor-dev-old.log"',
+        `"\${RUNNER_TEMP:-/tmp}/donor-dev.log"`,
+        `"\${RUNNER_TEMP:-/tmp}/donor-dev-old.log"`,
       ],
       [
         "admin swapped to the donor path",
-        '"${RUNNER_TEMP:-/tmp}/admin-dev.log"',
-        '"${RUNNER_TEMP:-/tmp}/donor-dev.log"',
+        `"\${RUNNER_TEMP:-/tmp}/admin-dev.log"`,
+        `"\${RUNNER_TEMP:-/tmp}/donor-dev.log"`,
       ],
       [
         "|| true dropped",
-        '"${RUNNER_TEMP:-/tmp}/admin-dev.log" || true',
-        '"${RUNNER_TEMP:-/tmp}/admin-dev.log"',
+        `"\${RUNNER_TEMP:-/tmp}/admin-dev.log" || true`,
+        `"\${RUNNER_TEMP:-/tmp}/admin-dev.log"`,
       ],
     ])("a tail mutated %s is caught", (_label, from, to) => {
       const run = realRun();
@@ -653,7 +659,7 @@ describe("e2e-dev-server.sh", () => {
 
     it("the expected path follows the script: a script back on /tmp no longer matches", () => {
       const drifted = source().replace(
-        'TMP_DIR="${RUNNER_TEMP:-/tmp}"',
+        `TMP_DIR="\${RUNNER_TEMP:-/tmp}"`,
         'TMP_DIR="/tmp"',
       );
 

@@ -1324,7 +1324,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
 
     expect(steps).toHaveLength(1);
     expect(steps[0]!.env?.MIGRATION_EXPAND_ONLY_PUSHED_FROM).toBe(
-      "${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && (github.event.before || 'missing-before') || '' }}",
+      `\${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && (github.event.before || 'missing-before') || '' }}`,
     );
     expect(steps[0]!.run).toBe(
       "bun run verify:migration-expand-only -- --require-base",

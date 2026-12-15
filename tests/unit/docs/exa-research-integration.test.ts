@@ -181,7 +181,7 @@ describe("Exa external research integration", () => {
       "Standalone Claude Code url",
     );
     expect(claudeConfig.mcpServers.exa.headers["x-api-key"]).toBe(
-      "${EXA_API_KEY}",
+      `\${EXA_API_KEY}`,
     );
 
     const cursorConfig = jsonClientExampleSchema.parse(
@@ -193,7 +193,7 @@ describe("Exa external research integration", () => {
       "Standalone Cursor url",
     );
     expect(cursorConfig.mcpServers.exa.headers["x-api-key"]).toBe(
-      "${env:EXA_API_KEY}",
+      `\${env:EXA_API_KEY}`,
     );
 
     const codexBlock = extractClientBlock(exaGuide, "Standalone Codex", "toml");

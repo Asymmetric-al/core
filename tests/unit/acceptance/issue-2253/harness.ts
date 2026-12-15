@@ -34,7 +34,7 @@ export const REALSTACK =
 /** Lead's ruling: #2253's own migrate step, by exact path (#2706: its position is not pinned). */
 export const CI_STEP = {
   name: "Verify RLS catalog gate (real stack)",
-  env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+  env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
 };
 
 export const FACTORY = "@asym/database/supabase/admin";

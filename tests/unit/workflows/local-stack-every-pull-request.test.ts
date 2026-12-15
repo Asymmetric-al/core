@@ -80,7 +80,7 @@ describe("AL-2671 lane A3: the local-stack suites run and report on every pull r
       };
 
       expect(document.concurrency?.["cancel-in-progress"], workflow).toBe(
-        "${{ github.event_name == 'pull_request' }}",
+        `\${{ github.event_name == 'pull_request' }}`,
       );
     }
   });
@@ -91,7 +91,7 @@ describe("AL-2671 lane A3: the local-stack suites run and report on every pull r
     };
 
     expect(concurrency.group).toBe(
-      "local-supabase-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}",
+      `local-supabase-\${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}`,
     );
   });
 

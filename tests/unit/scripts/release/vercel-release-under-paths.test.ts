@@ -149,7 +149,7 @@ describe("runCli hands its request and sleep to every step that calls out", () =
     );
 
     expect(step).toContain(
-      "VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET }}",
+      `VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: \${{ secrets.VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET }}`,
     );
     expect(step.match(/\$\{\{ secrets\./g)).toHaveLength(1);
   });
@@ -1038,7 +1038,7 @@ it("passes the configured state to deployment steps and each existing bypass to 
   );
 
   expect(job.split("    steps:")[0]).toContain(
-    "CORE_SERVE_UNDER_PATHS: ${{ vars.CORE_SERVE_UNDER_PATHS }}",
+    `CORE_SERVE_UNDER_PATHS: \${{ vars.CORE_SERVE_UNDER_PATHS }}`,
   );
 
   const plan = job.slice(

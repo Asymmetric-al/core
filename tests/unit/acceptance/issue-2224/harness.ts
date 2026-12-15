@@ -2456,7 +2456,7 @@ export const IMAGE_UTILS_MUTANTS: {
   {
     id: "too-large-message",
     why: "the file_too_large product message changes",
-    from: "File is extremely large (>${MAX_SAFEGUARD_SIZE_MB}MB). Please use a smaller image.",
+    from: `File is extremely large (>\${MAX_SAFEGUARD_SIZE_MB}MB). Please use a smaller image.`,
     to: "Too large.",
   },
   {

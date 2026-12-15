@@ -216,7 +216,7 @@ describe("#2221 criterion 7: no secrets; github.token through GH_TOKEN only", ()
     expect(JSON.stringify(H.commentJob())).not.toContain("secrets");
   });
 
-  it("the run step sets GH_TOKEN: ${{ github.token }}", () => {
+  it(`the run step sets GH_TOKEN: \${{ github.token }}`, () => {
     const [step] = H.runSteps(H.commentJob());
     const value = String(step?.env?.GH_TOKEN ?? "");
     expect(W.stripExpressionWrapper(value)).toBe("github.token");

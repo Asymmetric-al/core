@@ -1183,11 +1183,11 @@ const FAILS: [string, string][] = [
   ],
   [
     "a missionaries embed whose hint is interpolated before its parenthesis (C1b)",
-    'export const go = (db, h) => db.from("donations").select(`*, missionary:missionaries!${h}(*, profile:profiles(display_name))`);',
+    `export const go = (db, h) => db.from("donations").select(\`*, missionary:missionaries!\${h}(*, profile:profiles(display_name))\`);`,
   ],
   [
     "a profiles embed whose hint is interpolated before its parenthesis (C1b)",
-    'export const go = (db, h) => db.from("missionaries").select(`id, profile:profiles!${h}(display_name)`);',
+    `export const go = (db, h) => db.from("missionaries").select(\`id, profile:profiles!\${h}(display_name)\`);`,
   ],
 ];
 
@@ -1351,7 +1351,7 @@ const R2A_FAILS: [string, string, string | null][] = [
   ],
   [
     "P18 (F3.1): a commenter's profile in a post_comments embed whose hint is interpolated before its parenthesis",
-    'export const go = (db, h) => db.from("tenants").select(`id, comments:post_comments!${h}(id, author:profiles(display_name))`);',
+    `export const go = (db, h) => db.from("tenants").select(\`id, comments:post_comments!\${h}(id, author:profiles(display_name))\`);`,
     null,
   ],
   [
@@ -1433,7 +1433,7 @@ const R2A_FAILS: [string, string, string | null][] = [
   ],
   [
     "P32 (C3): a worker embed whose hint is interpolated with no ! before its parenthesis",
-    'export const go = (db, h) => db.from("donations").select(`id, missionary:missionaries${h}(*, profile:profiles(display_name))`);',
+    `export const go = (db, h) => db.from("donations").select(\`id, missionary:missionaries\${h}(*, profile:profiles(display_name))\`);`,
     null,
   ],
   [

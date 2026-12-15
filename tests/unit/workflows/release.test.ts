@@ -21,7 +21,7 @@ describe("release workflow (plan 7.4)", () => {
 
   it("never cancels a release, and shares the preview database's group for preview operations", () => {
     expect(workflow).toContain(
-      "group: ${{ inputs.environment == 'preview' && 'preview-database' || 'release-production' }}",
+      `group: \${{ inputs.environment == 'preview' && 'preview-database' || 'release-production' }}`,
     );
     expect(workflow).toContain("cancel-in-progress: false");
     expect(workflow).not.toContain("cancel-in-progress: true");
@@ -31,7 +31,7 @@ describe("release workflow (plan 7.4)", () => {
   // waiting before it. The preview job's group queues, so this one does too.
   it("queues waiting runs in the workflow's group, as the preview-database job does in the same group", () => {
     expect(workflow).toContain(
-      "concurrency:\n  group: ${{ inputs.environment == 'preview' && 'preview-database' || 'release-production' }}\n  cancel-in-progress: false\n  queue: max\n",
+      `concurrency:\n  group: \${{ inputs.environment == 'preview' && 'preview-database' || 'release-production' }}\n  cancel-in-progress: false\n  queue: max\n`,
     );
 
     const preview = readFileSync(
@@ -79,8 +79,10 @@ describe("release workflow (plan 7.4)", () => {
       /outputs:\n\s+attempt: \$\{\{ steps\.approve\.outputs\.attempt \}\}/,
     );
     expect(approval).toMatch(/- name: Record the approval\n\s+id: approve\n/);
-    expect(approval).toContain("ATTEMPT: ${{ github.run_attempt }}");
-    expect(approval).toContain('echo "attempt=${ATTEMPT}" >> "$GITHUB_OUTPUT"');
+    expect(approval).toContain(`ATTEMPT: \${{ github.run_attempt }}`);
+    expect(approval).toContain(
+      `echo "attempt=\${ATTEMPT}" >> "$GITHUB_OUTPUT"`,
+    );
 
     const sameAttempt =
       "needs.owner-approval.result == 'success' &&\\s+needs.owner-approval.outputs.attempt == github.run_attempt";
@@ -103,13 +105,13 @@ describe("release workflow (plan 7.4)", () => {
     const step = (name: string) => steps.find((s) => s.includes(name))!;
     const rebuild = step("release-database.mjs first-rebuild");
     expect(rebuild).toContain(
-      "RELEASE_SEED_LOGIN_PASSWORD: ${{ secrets.RELEASE_SEED_LOGIN_PASSWORD }}",
+      `RELEASE_SEED_LOGIN_PASSWORD: \${{ secrets.RELEASE_SEED_LOGIN_PASSWORD }}`,
     );
     expect(rebuild).toContain(
-      "RELEASE_DATABASE_SSL_CA: ${{ secrets.RELEASE_DATABASE_SSL_CA }}",
+      `RELEASE_DATABASE_SSL_CA: \${{ secrets.RELEASE_DATABASE_SSL_CA }}`,
     );
     expect(step("release-database.mjs migrate")).toContain(
-      "RELEASE_DATABASE_SSL_CA: ${{ secrets.RELEASE_DATABASE_SSL_CA }}",
+      `RELEASE_DATABASE_SSL_CA: \${{ secrets.RELEASE_DATABASE_SSL_CA }}`,
     );
     // Amended by council round 3 (lens 2 I2; record D-18): the seed password
     // has a second holder, the repair operation below. Each holder is named,
@@ -118,7 +120,7 @@ describe("release workflow (plan 7.4)", () => {
       2,
     );
     expect(job("seeded-login-passwords")).toContain(
-      "RELEASE_SEED_LOGIN_PASSWORD: ${{ secrets.RELEASE_SEED_LOGIN_PASSWORD }}",
+      `RELEASE_SEED_LOGIN_PASSWORD: \${{ secrets.RELEASE_SEED_LOGIN_PASSWORD }}`,
     );
   });
 
@@ -145,7 +147,7 @@ describe("release workflow (plan 7.4)", () => {
       "secrets.RELEASE_SEED_LOGIN_PASSWORD",
     ]);
     expect(repair).toContain(
-      "environment: ${{ inputs.environment == 'preview' && 'release-preview' || 'release-production' }}",
+      `environment: \${{ inputs.environment == 'preview' && 'release-preview' || 'release-production' }}`,
     );
   });
 
@@ -307,7 +309,7 @@ describe("release workflow (plan 7.4)", () => {
 
     expect(planStep).toBeDefined();
     expect(planStep).toContain(
-      "RELEASE_APPS_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.apps || 'changed' }}",
+      `RELEASE_APPS_MODE: \${{ github.event_name == 'workflow_dispatch' && inputs.apps || 'changed' }}`,
     );
     expect(planStep).toContain(
       "run: node scripts/release/vercel-release.mjs plan",
@@ -378,7 +380,7 @@ describe("the project's CA in release.yml", () => {
 
     for (const step of steps) {
       expect(step, step.split("\n")[0]).toContain(
-        "RELEASE_DATABASE_SSL_CA: ${{ secrets.RELEASE_DATABASE_SSL_CA }}",
+        `RELEASE_DATABASE_SSL_CA: \${{ secrets.RELEASE_DATABASE_SSL_CA }}`,
       );
     }
   });

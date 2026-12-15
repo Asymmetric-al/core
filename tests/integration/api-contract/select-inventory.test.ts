@@ -36,13 +36,13 @@ describe("inventorySelectsInSource", () => {
     ]);
   });
 
-  it("resolves a same-file const, a template and a ${CONST} substitution", () => {
+  it(`resolves a same-file const, a template and a \${CONST} substitution`, () => {
     const sites = one(
       [
         'const DONOR = "id, name";',
         "const TASK_SELECT = `",
         "  id,",
-        "  donor:donors!missionary_tasks_donor_id_fkey(${DONOR})",
+        `  donor:donors!missionary_tasks_donor_id_fkey(\${DONOR})`,
         "` as const;",
         'const read = (c) => c.from("missionary_tasks").select(TASK_SELECT);',
       ].join("\n"),

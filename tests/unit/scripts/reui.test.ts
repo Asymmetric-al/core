@@ -217,7 +217,7 @@ function fixture() {
     registries: {
       "@reui": {
         url: "https://reui.io/r/{style}/{name}.json",
-        headers: { Authorization: "Bearer ${REUI_LICENSE_KEY}" },
+        headers: { Authorization: `Bearer \${REUI_LICENSE_KEY}` },
       },
     },
   };
@@ -229,7 +229,7 @@ function fixture() {
         type: "http",
         url: "https://mcp.reui.io",
         headers: {
-          Authorization: "Bearer ${REUI_LICENSE_KEY}",
+          Authorization: `Bearer \${REUI_LICENSE_KEY}`,
           "X-Reui-Style": "base-maia",
         },
       },
@@ -241,7 +241,7 @@ function fixture() {
         type: "http",
         url: "https://mcp.reui.io",
         headers: {
-          Authorization: "Bearer ${env:REUI_LICENSE_KEY}",
+          Authorization: `Bearer \${env:REUI_LICENSE_KEY}`,
           "X-Reui-Style": "base-maia",
         },
       },
@@ -780,7 +780,7 @@ describe("ReUI readiness verification", () => {
         mcpServers: {
           reui: {
             url: "https://mcp.reui.io",
-            headers: { Authorization: "Bearer ${REUI_LICENSE_KEY}" },
+            headers: { Authorization: `Bearer \${REUI_LICENSE_KEY}` },
           },
         },
       },

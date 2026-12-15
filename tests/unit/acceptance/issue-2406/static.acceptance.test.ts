@@ -412,7 +412,7 @@ describe("#2406 static contract", () => {
   it("#2406 criterion 22: the tenant isolation migrate step runs the #2406 real-stack file", () => {
     // The shared check also fails, naming the step, when the file is missing.
     expectRealstackStep(STEP, [H.REALSTACK], {
-      TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
+      TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
     });
   });
 

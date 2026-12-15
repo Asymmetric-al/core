@@ -50,7 +50,7 @@ describe("N5 part 2 invariant 4 (AL-2671): the public website carries no static 
     expect(refusedLiterals('<Link href="/donor-dashboard">')).toEqual([
       "/donor-dashboard",
     ]);
-    expect(refusedLiterals("href={`/login?next=${next}`}")).toEqual([
+    expect(refusedLiterals(`href={\`/login?next=\${next}\`}`)).toEqual([
       "/login?next=",
     ]);
     expect(refusedLiterals("{ href: '/register' }")).toEqual(["/register"]);

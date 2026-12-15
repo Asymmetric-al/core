@@ -35,8 +35,8 @@ const run =
 /** The step's command for one shard, as GitHub expands it. */
 function shardArguments(shard: number): string[] {
   const command = run
-    .replaceAll("${{ matrix.shard }}", String(shard))
-    .replaceAll("${{ strategy.job-total }}", String(count));
+    .replaceAll(`\${{ matrix.shard }}`, String(shard))
+    .replaceAll(`\${{ strategy.job-total }}`, String(count));
 
   const [bun, verb, script, ...args] = command.trim().split(/\s+/);
   expect([bun, verb, script]).toEqual(["bun", "run", "test:unit"]);

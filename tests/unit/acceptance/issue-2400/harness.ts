@@ -48,9 +48,9 @@ export const ROLLBACK_REST = [
  */
 export const PASS_LINES = [
   // D-18: derived export fields have policy rows but are not physical columns; pin the separate inventories.
-  "field-policy manifest: ${physicalTypes} physical types (${physical.length} columns), ${derivedTypes} derived types (${columns.length - physical.length} fields), five surfaces, same-name floors, processor locks, reserved receipts and pinned sources.",
-  "the migrated columns of the ${physicalTypes} physical types equal the manifest's ${physical.length} physical columns; reserved and derived relations are absent.",
-  "all ${columns.length * SURFACES.length} public.field_policies rows equal the manifest's flags and categories.",
+  `field-policy manifest: \${physicalTypes} physical types (\${physical.length} columns), \${derivedTypes} derived types (\${columns.length - physical.length} fields), five surfaces, same-name floors, processor locks, reserved receipts and pinned sources.`,
+  `the migrated columns of the \${physicalTypes} physical types equal the manifest's \${physical.length} physical columns; reserved and derived relations are absent.`,
+  `all \${columns.length * SURFACES.length} public.field_policies rows equal the manifest's flags and categories.`,
 ].map((l) => `PASS: ${l}`);
 
 /**
@@ -59,7 +59,7 @@ export const PASS_LINES = [
  * `PINNED <path> changed`; until then the census said "v3 source_sha256
  * mismatch for <path>".
  */
-export const MISMATCH = '"PINNED", `${source.path} changed';
+export const MISMATCH = `"PINNED", \`\${source.path} changed`;
 
 /** Statements: comments stripped, split on `;`, whitespace collapsed (literals kept). */
 export const stmts = (sql: string) =>

@@ -26,7 +26,7 @@ export const CI_STEP_FILE =
 /** Samson's CI-step ruling: #2255's own migrate step (#2706: its position is not pinned). */
 export const CI_STEP = {
   name: "Verify claim tables (real stack)",
-  env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+  env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
 };
 
 export const CLAIMS = "account_claim_requests";

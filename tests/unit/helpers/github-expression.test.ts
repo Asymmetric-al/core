@@ -18,8 +18,7 @@ const evalIn = (expr: string, github: Record<string, unknown>) =>
 
 describe("github-expression parser/evaluator", () => {
   it("&& / || return operands (ternary idiom)", () => {
-    const expr =
-      "${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('[\"a\",\"b\"]') }}";
+    const expr = `\${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["a","b"]') }}`;
 
     expect(evalIn(expr, { event_name: "pull_request" })).toBe("ubuntu-latest");
     expect(evalIn(expr, { event_name: "push" })).toEqual(["a", "b"]);

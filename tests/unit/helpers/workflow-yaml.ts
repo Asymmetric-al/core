@@ -587,7 +587,7 @@ export const PINNED_STEP_BODIES: Record<
       index: 14,
       run: "bun x vitest run tests/unit/acceptance/issue-2067/reader-role.integration.acceptance.test.ts",
       env: {
-        DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
+        DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
       },
     },
     "name:Verify identity email normalizer and donor keys (real stack)": {
@@ -598,32 +598,32 @@ export const PINNED_STEP_BODIES: Record<
     "name:Verify tenant isolation (real stack)": {
       index: 16,
       run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts",
-      env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+      env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
     },
     "name:Verify authz EXECUTE grants (real stack)": {
       index: 17,
       run: "bun x vitest run tests/unit/acceptance/issue-2270/authz-execute-grants.realstack.acceptance.test.ts",
-      env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+      env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
     },
     "name:Verify tenant table RLS posture (real stack)": {
       index: 18,
       run: "bun x vitest run tests/unit/acceptance/issue-2251/rls-posture.realstack.acceptance.test.ts",
-      env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+      env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
     },
     "name:Verify claim tables (real stack)": {
       index: 19,
       run: "bun x vitest run tests/unit/acceptance/issue-2255/claim-tables.realstack.acceptance.test.ts",
-      env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+      env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
     },
     "name:Verify donor spine composite FKs (real stack)": {
       index: 20,
       run: "bun x vitest run tests/unit/acceptance/issue-2252/donor-spine-fk.realstack.acceptance.test.ts",
-      env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+      env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
     },
     "name:Verify RLS catalog gate (real stack)": {
       index: 21,
       run: "bun x vitest run tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts",
-      env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+      env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
     },
   },
   ...Object.fromEntries(
@@ -634,7 +634,7 @@ export const PINNED_STEP_BODIES: Record<
           index: 12,
           run: `bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-${pattern}/*.realstack.acceptance.test.ts`,
           env: {
-            TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
+            TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
           },
         },
       },
@@ -646,14 +646,14 @@ export const PINNED_STEP_BODIES: Record<
         index: 12,
         run: "bun x vitest run --no-file-parallelism tests/unit/scripts/release/release-database.realstack.test.ts tests/unit/scripts/release/schema-fingerprint.realstack.test.ts tests/unit/cms/cms-database-roles.realstack.test.ts",
         env: {
-          RELEASE_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
-          TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
+          RELEASE_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
+          TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
         },
       },
     "name:Qualify the pinned Payload release (cms:qualify)": {
       index: 13,
       run: "bun run cms:qualify -- --database=payload_qualification",
-      env: { PAYLOAD_QUALIFICATION_ADMIN_URL: "${{ env.DATABASE_URL }}" },
+      env: { PAYLOAD_QUALIFICATION_ADMIN_URL: `\${{ env.DATABASE_URL }}` },
     },
   },
 };
@@ -1754,8 +1754,8 @@ const JOB_LEVEL_KEYS_EXCLUDING_STEPS = (job: WorkflowJob) =>
   Object.fromEntries(Object.entries(job).filter(([key]) => key !== "steps"));
 
 export const PINNED_SERVICE_CREDENTIALS = {
-  username: "${{ github.actor }}",
-  password: "${{ github.token }}",
+  username: `\${{ github.actor }}`,
+  password: `\${{ github.token }}`,
 } as const;
 
 export function isPinnedServiceCredentials(value: unknown): boolean {

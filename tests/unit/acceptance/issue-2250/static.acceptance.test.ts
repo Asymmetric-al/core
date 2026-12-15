@@ -103,7 +103,7 @@ describe("#2250 CI step (criterion 11)", () => {
 
   it(`'${STEP}' is a blocking migrate step that runs ${REALSTACK} against the job's database`, () => {
     expectRealstackStep(STEP, [REALSTACK], {
-      TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
+      TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
     });
   });
 

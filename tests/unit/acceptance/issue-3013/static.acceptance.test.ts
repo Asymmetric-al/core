@@ -25,7 +25,7 @@ const migration = () => {
 describe("#3013: the dispatch outcome command is proved where it runs", () => {
   it("runs its real-database suite in the tenant isolation step of the required migrate job", () => {
     expectRealstackStep("Verify tenant isolation (real stack)", [REALSTACK], {
-      TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
+      TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
     });
   });
 

@@ -100,10 +100,10 @@ describe("#2180 criterion 2: R1 runs-on mutations fail, naming file and job", ()
     ["proxmox alone", "proxmox"],
     ["a custom label", "build-box-7"],
     ["{group: proxmox}", "\n      group: proxmox"],
-    ["${{ vars.RUNNER }}", "${{ vars.RUNNER }}"],
+    [`\${{ vars.RUNNER }}`, `\${{ vars.RUNNER }}`],
     [
       "an expression that evaluates hosted (fails closed)",
-      "${{ 'ubuntu-latest' }}",
+      `\${{ 'ubuntu-latest' }}`,
     ],
     ["a non-ubuntu hosted label (OQ-4)", "windows-latest"],
     ["macos (OQ-4)", "macos-latest"],
@@ -133,7 +133,7 @@ describe("#2180 criterion 2: R1 runs-on mutations fail, naming file and job", ()
     const tree = mutated(
       "shadscan.yml",
       "  report:\n    runs-on: ubuntu-latest\n",
-      "  report:\n    strategy:\n      matrix:\n        runner: [ubuntu-latest]\n    runs-on: ${{ matrix.runner }}\n",
+      `  report:\n    strategy:\n      matrix:\n        runner: [ubuntu-latest]\n    runs-on: \${{ matrix.runner }}\n`,
     );
 
     expectProblem(

@@ -177,7 +177,7 @@ describe("requiredCheckProblems (fixtures)", () => {
     it("an expression-valued continue-on-error on a needed job", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "test-e2e-smoke")["continue-on-error"] =
-          "${{ github.event_name == 'push' }}";
+          `\${{ github.event_name == 'push' }}`;
       });
 
       expect(problems).toEqual([
@@ -279,7 +279,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       "bun run start # || true",
       'if [ "$a" = b ] || [ "$c" = d ]; then exit 1; fi',
       "[[ $a == b || $c == d ]] && bun run start",
-      "echo \"${{ needs.migrate.result || 'none' }}\"\nbun run start",
+      `echo "\${{ needs.migrate.result || 'none' }}"\nbun run start`,
       "bun run start\nexit 0",
     ])("a smoke step running %j is allowed", (run) => {
       const problems = problemsAfter((w) => {
@@ -299,9 +299,9 @@ describe("requiredCheckProblems (fixtures)", () => {
   describe("a step or a required job can be skipped", () => {
     it.each<[string, WorkflowStep["if"]]>([
       ["if: false", false],
-      ["if: ${{ false }}", "${{ false }}"],
+      [`if: \${{ false }}`, `\${{ false }}`],
       ["a condition no modelled event meets", "github.event_name == 'release'"],
-      ["!always()", "${{ !always() }}"],
+      ["!always()", `\${{ !always() }}`],
     ])("a real-stack step with %s never runs", (_label, condition) => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "migrate").steps![2]!.if = condition;
@@ -396,8 +396,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         const step = jobOf(w, CI, "ci-gate").steps![0]!;
         step.env = {
-          CI_RESULTS:
-            '{"plan":"${{ needs.compilation-plan.result }}","unit":"${{ needs.test-unit.result }}"}',
+          CI_RESULTS: `{"plan":"\${{ needs.compilation-plan.result }}","unit":"\${{ needs.test-unit.result }}"}`,
         };
       });
 
@@ -411,11 +410,11 @@ describe("requiredCheckProblems (fixtures)", () => {
     it.each([
       [
         "only logs the results",
-        'echo "migrate: ${{ needs.migrate.result }}"\necho "smoke: ${{ needs.smoke.result }}"\necho "test-e2e-smoke: ${{ needs[\'test-e2e-smoke\'].result }}"',
+        `echo "migrate: \${{ needs.migrate.result }}"\necho "smoke: \${{ needs.smoke.result }}"\necho "test-e2e-smoke: \${{ needs['test-e2e-smoke'].result }}"`,
       ],
       [
         "tests a result but never exits non-zero",
-        '[ "${{ needs.migrate.result }}" = success ] || exit 1\n[ "${{ needs.smoke.result }}" = success ] || exit 1\nif [ "${{ needs[\'test-e2e-smoke\'].result }}" != success ]; then echo "E2E smoke failed"; fi',
+        `[ "\${{ needs.migrate.result }}" = success ] || exit 1\n[ "\${{ needs.smoke.result }}" = success ] || exit 1\nif [ "\${{ needs['test-e2e-smoke'].result }}" != success ]; then echo "E2E smoke failed"; fi`,
       ],
     ])("e2e-smoke-gate %s", (_label, run) => {
       const problems = problemsAfter((w) => {

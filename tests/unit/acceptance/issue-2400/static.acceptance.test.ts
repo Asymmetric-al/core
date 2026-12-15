@@ -86,7 +86,7 @@ describe("#2400 criteria 1-2: parallel real-stack isolation", () => {
   it.each([
     ["M1: #2260 back on the shared URL", "connectionString: url.toString() });\n  let created", "connectionString: ADMIN_URL });\n  let created"],
     ["no template0", "TEMPLATE template0`", "`"],
-    ["no WITH (FORCE)", "${database} WITH (FORCE)", "${database}"],
+    ["no WITH (FORCE)", `\${database} WITH (FORCE)`, `\${database}`],
   ])("#2400 criterion 1 (%s) fails the guard", (_n, from, to) => {
     const own = H.read(F2260);
     expect(own, "mutation applies").toContain(from);
@@ -96,7 +96,7 @@ describe("#2400 criteria 1-2: parallel real-stack isolation", () => {
 
   it("#2400 criterion 2: #2260 runs on acc2260_<uuid> and keeps every case and assertion", () => {
     const t = H.read(F2260);
-    expect(t).toContain('`acc2260_${randomUUID().replaceAll("-", "")}`');
+    expect(t).toContain(`\`acc2260_\${randomUUID().replaceAll("-", "")}\``);
     expect(t).toMatch(/"scripts\/sql\/supabase-compat-bootstrap\.sql"/);
     expect(t).toMatch(/"supabase\/seed\.sql"/);
     expect(t).toMatch(
@@ -245,7 +245,9 @@ describe("#2400 criteria 5-6: doc and census chain", () => {
     const mjs = H.read(CENSUS);
     expect(H.censusProblems(mjs)).toEqual([]);
     expect(
-      H.censusProblems(mjs.replaceAll(H.MISMATCH, '"PINNED", `${source.path}')),
+      H.censusProblems(
+        mjs.replaceAll(H.MISMATCH, `"PINNED", \`\${source.path}`),
+      ),
     ).toEqual(["§1.5 message"]);
   });
 });

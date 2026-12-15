@@ -92,7 +92,7 @@ describe("approved Node runtime", () => {
       `  build:\n    runs-on: ubuntu-latest\n${extra}    steps:\n${steps}`;
 
     it.each<[string, string]>([
-      ["the workflow's NODE_VERSION", setupNode("${{ env.NODE_VERSION }}")],
+      ["the workflow's NODE_VERSION", setupNode(`\${{ env.NODE_VERSION }}`)],
       ["the pin itself", setupNode(`"${pin}"`)],
     ])("passes a setup-node step that reads %s", (_name, steps) => {
       expect(nodeVersionProblems(workflow(job(steps)), pin)).toEqual([]);
@@ -103,7 +103,7 @@ describe("approved Node runtime", () => {
         "a matrix value",
         workflow(
           job(
-            setupNode("${{ matrix.node }}"),
+            setupNode(`\${{ matrix.node }}`),
             "    strategy:\n      matrix:\n        node: [22, 24]\n",
           ),
         ),
@@ -112,7 +112,7 @@ describe("approved Node runtime", () => {
       [
         "a NODE_VERSION that is not the pin",
         workflow(
-          job(setupNode("${{ env.NODE_VERSION }}")),
+          job(setupNode(`\${{ env.NODE_VERSION }}`)),
           'env:\n  NODE_VERSION: "24.22.1"\n',
         ),
       ],
@@ -120,14 +120,14 @@ describe("approved Node runtime", () => {
         "a job-level NODE_VERSION that is not the pin",
         workflow(
           job(
-            setupNode("${{ env.NODE_VERSION }}"),
+            setupNode(`\${{ env.NODE_VERSION }}`),
             '    env:\n      NODE_VERSION: "22.0.0"\n',
           ),
         ),
       ],
       [
         "env.NODE_VERSION with no NODE_VERSION set",
-        workflow(job(setupNode("${{ env.NODE_VERSION }}")), ""),
+        workflow(job(setupNode(`\${{ env.NODE_VERSION }}`)), ""),
       ],
       [
         "a setup-node step with no version",
@@ -167,7 +167,7 @@ describe("approved Node runtime", () => {
         "a Node service image",
         workflow(
           job(
-            setupNode("${{ env.NODE_VERSION }}"),
+            setupNode(`\${{ env.NODE_VERSION }}`),
             "    services:\n      app:\n        image: node:22-alpine\n",
           ),
         ),
@@ -204,7 +204,7 @@ describe("approved Node runtime", () => {
         runsNodeWithoutSetup(
           workflow(
             job(
-              `${setupNode("${{ env.NODE_VERSION }}")}      - run: node -v\n`,
+              `${setupNode(`\${{ env.NODE_VERSION }}`)}      - run: node -v\n`,
             ),
           ),
         ),

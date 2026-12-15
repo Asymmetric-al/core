@@ -108,7 +108,7 @@ export const CI_STEP_FILE =
 /** Samson's Q7 ruling: #2252's own migrate step (#2706: its position is not pinned). */
 export const CI_STEP = {
   name: "Verify donor spine composite FKs (real stack)",
-  env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+  env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
 };
 
 export const read = (f: string) =>

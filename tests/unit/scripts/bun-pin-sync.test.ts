@@ -110,7 +110,7 @@ function writeIsolatedWorkflow(
       "    steps:",
       "      - uses: oven-sh/setup-bun@v2",
       "        with:",
-      "          bun-version: ${{ env.BUN_VERSION }}",
+      `          bun-version: \${{ env.BUN_VERSION }}`,
       "",
     ].join("\n"),
   );
@@ -347,8 +347,7 @@ describe("workflow setup-bun step ownership", () => {
   const prefix =
     'env:\n  BUN_VERSION: "1.4.0"\njobs:\n  check:\n    runs-on: ubuntu-latest\n';
 
-  const pinnedStep =
-    "      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: ${{ env.BUN_VERSION }}\n";
+  const pinnedStep = `      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: \${{ env.BUN_VERSION }}\n`;
 
   const badStep =
     '      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: "9.9.9"\n';

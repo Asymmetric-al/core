@@ -53,7 +53,7 @@ function expectTimeoutWrappedInstall(script: string) {
 
 function expectPositiveInstallTimeoutValidatedBeforeRetry(script: string) {
   const defaultIndex = script.indexOf(
-    'APT_GET_INSTALL_TIMEOUT_SECONDS="${APT_GET_INSTALL_TIMEOUT_SECONDS:-240}"',
+    `APT_GET_INSTALL_TIMEOUT_SECONDS="\${APT_GET_INSTALL_TIMEOUT_SECONDS:-240}"`,
   );
 
   const validationIndex = script.indexOf(POSITIVE_INSTALL_TIMEOUT_PATTERN);
@@ -67,7 +67,7 @@ function expectPositiveInstallTimeoutValidatedBeforeRetry(script: string) {
 
 function expectPositiveUpdateTimeoutValidatedBeforeRetry(script: string) {
   const defaultIndex = script.indexOf(
-    'APT_GET_TIMEOUT_SECONDS="${APT_GET_TIMEOUT_SECONDS:-180}"',
+    `APT_GET_TIMEOUT_SECONDS="\${APT_GET_TIMEOUT_SECONDS:-180}"`,
   );
 
   const validationIndex = script.indexOf(POSITIVE_UPDATE_TIMEOUT_PATTERN);

@@ -33,7 +33,7 @@ const synthetic = (on: string, value: string) =>
     "    steps:",
     "      - name: Report",
     "        env:",
-    "          EVENT_ACTION: ${{ github.event.action }}",
+    `          EVENT_ACTION: \${{ github.event.action }}`,
     '        run: echo "$EVENT_ACTION"',
     "",
   ].join("\n");
@@ -162,7 +162,7 @@ const MUTATIONS: [label: string, edit: (s: string) => string, slot: Slot][] = [
   [
     "(e) secrets.X reference",
     step(
-      "      - name: Leak\n        env:\n          X: ${{ secrets.X }}\n        run: echo ok",
+      `      - name: Leak\n        env:\n          X: \${{ secrets.X }}\n        run: echo ok`,
     ),
     "job",
   ],
@@ -183,11 +183,11 @@ const MUTATIONS: [label: string, edit: (s: string) => string, slot: Slot][] = [
   ],
   [
     "(f) github.event.pull_request.title in run:",
-    run("${{ github.event.pull_request.title }}"),
+    run(`\${{ github.event.pull_request.title }}`),
     "job",
   ],
-  ["(f) github.head_ref in run:", run("${{ github.head_ref }}"), "job"],
-  ["(f) inputs.* in run:", run("${{ inputs.name }}"), "job"],
+  ["(f) github.head_ref in run:", run(`\${{ github.head_ref }}`), "job"],
+  ["(f) inputs.* in run:", run(`\${{ inputs.name }}`), "job"],
 ];
 
 describe("#2180 criterion 5: R3 privileged-trigger hygiene", () => {
@@ -231,7 +231,7 @@ describe("#2180 criterion 5: R3 privileged-trigger hygiene", () => {
 
   it("github.token stays allowed under read-only permissions (release-source.yml)", async () => {
     const g = await guard();
-    expect(realTree()["release-source.yml"]).toContain("${{ github.token }}");
+    expect(realTree()["release-source.yml"]).toContain(`\${{ github.token }}`);
     expect(g.selfHostedRunnerProblems(realTree())).toEqual([]);
   });
 });

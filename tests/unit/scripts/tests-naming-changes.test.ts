@@ -255,7 +255,7 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
   it("searches a root file whose name others share only where the root file is meant", () => {
     for (const named of [
       'readFileSync("AGENTS.md")',
-      "`${root}/AGENTS.md`",
+      `\`\${root}/AGENTS.md\``,
       'resolve("../../AGENTS.md")',
     ]) {
       expect(matches("AGENTS.md", named), named).toBe(true);
@@ -809,10 +809,10 @@ describe("the search does not take a longer path for the file (AL-2671, fix roun
     const file = "packages/api/src/admin/users.ts";
 
     for (const other of [
-      "fetch(`${url}/auth/v1/admin/users/${id}`)",
+      `fetch(\`\${url}/auth/v1/admin/users/\${id}\`)`,
       'fetch("/auth/v1/admin/users/42")',
       'created = await api("auth/v1/admin/users", body)',
-      "await fetch(`${API}/auth/v1/admin/users`, init)",
+      `await fetch(\`\${API}/auth/v1/admin/users\`, init)`,
       'request("http://localhost:3030/api/admin/users")',
       'page.goto("/admin/users")',
       'from "../../packages/api/src/admin/users/list"',
@@ -825,7 +825,7 @@ describe("the search does not take a longer path for the file (AL-2671, fix roun
       'from "../../packages/api/src/admin/users.ts"',
       'join(API, "admin/users.ts")',
       'readFileSync("src/admin/users.ts")',
-      "`${root}/packages/api/src/admin/users.ts`",
+      `\`\${root}/packages/api/src/admin/users.ts\``,
       "see packages/api/src/admin/users.",
     ]) {
       expect(names(file, named), named).toBe(true);

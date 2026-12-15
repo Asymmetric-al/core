@@ -167,8 +167,8 @@ describe("#2201 criteria 9-12: threat-model invariants pinned at b17ce79e", () =
 
   it("concurrency unchanged; merge_group group is unique and never cancels", () => {
     for (const prefix of ["ci-", "ci-integration-"]) {
-      const cancel = "${{ github.event_name == 'pull_request' }}";
-      const groupExpr = "${{ github.event.pull_request.number || github.ref }}";
+      const cancel = `\${{ github.event_name == 'pull_request' }}`;
+      const groupExpr = `\${{ github.event.pull_request.number || github.ref }}`;
       expect(doc(prefix === "ci-" ? CI : CII).concurrency).toStrictEqual({
         group: prefix + groupExpr,
         "cancel-in-progress": cancel,

@@ -795,8 +795,7 @@ describe("lint scopes through the real root config", () => {
           rule: "eslint/prefer-template",
           file: "packages/probe/prefer-template.ts",
           fail: 'export function greet(name: string) {\n  return "hello " + name;\n}\n',
-          clean:
-            "export function greet(name: string) {\n  return `hello ${name}`;\n}\n",
+          clean: `export function greet(name: string) {\n  return \`hello \${name}\`;\n}\n`,
         },
         {
           rule: "eslint/unicode-bom",

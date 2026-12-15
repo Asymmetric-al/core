@@ -103,7 +103,7 @@ describe("the gap job", () => {
     );
 
     expect(upload?.if).toBe("always()");
-    expect(upload?.with?.path).toBe("${{ runner.temp }}/oracle-gaps/");
+    expect(upload?.with?.path).toBe(`\${{ runner.temp }}/oracle-gaps/`);
     expect(commands("gaps").join("\n")).toContain(
       'echo "TMPDIR=$RUNNER_TEMP/oracle-gaps" >> "$GITHUB_ENV"',
     );

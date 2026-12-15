@@ -34,7 +34,7 @@ const F2250 = `${A}/issue-2250/tenant-guard.realstack.acceptance.test.ts`;
 const F2260 = `${A}/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts`;
 const F2364 = `${A}/issue-2364/missionaries-reads.realstack.acceptance.test.ts`;
 const STEP = "Verify tenant isolation (real stack)";
-const ENV = { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" };
+const ENV = { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` };
 const RUN = `bun x vitest run ${F2250} ${F2364}`;
 
 /** A `migrate` job's steps with the real-stack step written as `run`. */
@@ -199,7 +199,7 @@ describe("realstackStepProblems (fixtures)", () => {
     });
 
     it("allows DATABASE_URL when the caller expects that exact value", () => {
-      const env = { DATABASE_URL: "${{ env.DATABASE_URL }}" };
+      const env = { DATABASE_URL: `\${{ env.DATABASE_URL }}` };
       expect(
         realstackStepProblems(stepsWith(RUN, { env }), STEP, [F2364], env),
       ).toEqual([]);
@@ -461,9 +461,9 @@ describe("database URL inputs", () => {
   });
 
   it("recognizes a read inside a template substitution", () => {
-    expect(readDatabaseUrlVariables("`${process.env.DATABASE_URL}`")).toEqual([
-      "DATABASE_URL",
-    ]);
+    expect(
+      readDatabaseUrlVariables(`\`\${process.env.DATABASE_URL}\``),
+    ).toEqual(["DATABASE_URL"]);
   });
 
   it("ignores unrelated variables and longer names", () => {
@@ -508,7 +508,7 @@ describe("every real-database test file runs in a blocking migrate step (#2706)"
     const env = Object.fromEntries(
       variables
         .filter((variable) => variable !== "DATABASE_URL")
-        .map((variable) => [variable, "${{ env.DATABASE_URL }}"]),
+        .map((variable) => [variable, `\${{ env.DATABASE_URL }}`]),
     );
 
     expect(
@@ -561,7 +561,7 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
 });
 
 describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
-  const MIGRATED = "${{ env.DATABASE_URL }}";
+  const MIGRATED = `\${{ env.DATABASE_URL }}`;
 
   it.each([
     ["2670-2674", /\/issue-267[0-4]\//],

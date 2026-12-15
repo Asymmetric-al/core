@@ -36,13 +36,11 @@ const SETUP_AND_TEARDOWN: Record<string, string | null> = {
   "Wait for donor health endpoint": null,
   "Start admin app": null,
   "Wait for admin health endpoint": null,
-  "Start missionary app":
-    "${{ !cancelled() && steps.chromium.outcome == 'success' }}",
-  "Wait for missionary health endpoint":
-    "${{ !cancelled() && steps.missionary-start.outcome == 'success' }}",
-  "Show dev server logs on failure": "${{ failure() || cancelled() }}",
-  "Upload artifact on failure": "${{ failure() || cancelled() }}",
-  "Upload dev server logs on failure": "${{ failure() || cancelled() }}",
+  "Start missionary app": `\${{ !cancelled() && steps.chromium.outcome == 'success' }}`,
+  "Wait for missionary health endpoint": `\${{ !cancelled() && steps.missionary-start.outcome == 'success' }}`,
+  "Show dev server logs on failure": `\${{ failure() || cancelled() }}`,
+  "Upload artifact on failure": `\${{ failure() || cancelled() }}`,
+  "Upload dev server logs on failure": `\${{ failure() || cancelled() }}`,
 };
 
 const browser = steps.find((step) => step.id === "chromium")!;

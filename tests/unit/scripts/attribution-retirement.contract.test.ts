@@ -42,7 +42,7 @@ describe("commit metadata is not a development gate", () => {
     const releaseSource = read(".github/workflows/release-source.yml");
     expect(releaseSource).toContain("pull_request_target:");
     expect(releaseSource).toContain("contents: read");
-    expect(releaseSource).toContain("compare/${CORE_PR_HEAD_SHA}...develop");
+    expect(releaseSource).toContain(`compare/\${CORE_PR_HEAD_SHA}...develop`);
     expect(releaseSource).not.toContain("actions/checkout");
   });
 

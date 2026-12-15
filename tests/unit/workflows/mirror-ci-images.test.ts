@@ -168,8 +168,8 @@ describe("Mirror CI images workflow: the only writer of the organization's packa
       "node scripts/github/mirror-ci-images.mjs .github/ci-images.json",
     );
     expect(mirror[0]?.env).toStrictEqual({
-      REGISTRY_USER: "${{ github.actor }}",
-      REGISTRY_TOKEN: "${{ github.token }}",
+      REGISTRY_USER: `\${{ github.actor }}`,
+      REGISTRY_TOKEN: `\${{ github.token }}`,
     });
     expect(source).not.toMatch(/secrets\.|imagetools|docker push/);
     expect(

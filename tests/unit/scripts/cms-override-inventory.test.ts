@@ -252,7 +252,10 @@ describe("#2839 item 1 (WP6 rest, pull request 2): what the gate missed", () => 
       "a concatenated",
       'const port = await import("../ports/" + "service-port");',
     ],
-    ["a template", 'const port = await import(`../ports/${"service-port"}`);'],
+    [
+      "a template",
+      `const port = await import(\`../ports/\${"service-port"}\`);`,
+    ],
     [
       "a concatenated required",
       'const port = require("../ports/service" + "-port");',

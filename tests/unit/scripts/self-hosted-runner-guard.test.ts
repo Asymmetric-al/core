@@ -88,8 +88,8 @@ describe("R1 reachability allowlist", () => {
     for (const placement of [
       PROXMOX,
       "proxmox",
-      "${{ vars.RUNNER }}",
-      "${{ matrix.runner }}",
+      `\${{ vars.RUNNER }}`,
+      `\${{ matrix.runner }}`,
       "{group: proxmox}",
     ]) {
       it(`rejects reintroduced ${placement} placement in ${file}`, () => {
@@ -210,7 +210,7 @@ describe("R3 privileged-trigger hygiene", () => {
       "permissions:",
       "  contents: read",
       "env:",
-      "  T: ${{ secrets.T }}",
+      `  T: \${{ secrets.T }}`,
       "jobs:",
       job("report", "    runs-on: ubuntu-latest\n    secrets: inherit"),
       "",
@@ -274,7 +274,7 @@ describe("R3 privileged-trigger hygiene", () => {
   }
 
   it("allows github.token and env-passed event data (release-source.yml)", () => {
-    expect(real[release]).toContain("${{ github.token }}");
+    expect(real[release]).toContain(`\${{ github.token }}`);
     expect(
       selfHostedRunnerProblems(tree({ [release]: real[release]! })),
     ).toEqual([]);

@@ -148,7 +148,7 @@ describe("#2364 static [A][S]", () => {
       [
         "tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts",
       ],
-      { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+      { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
     );
   });
 });

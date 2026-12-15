@@ -584,7 +584,7 @@ describe("frozen ceiling", () => {
       ],
       [
         "template expression dynamic import",
-        'import {withOperation} from "../../shared/with-operation";\nexport const POST = withOperation(async () => { const mod = "media-store"; return import(`../../storage/${mod}`); });',
+        `import {withOperation} from "../../shared/with-operation";\nexport const POST = withOperation(async () => { const mod = "media-store"; return import(\`../../storage/\${mod}\`); });`,
       ],
       [
         "concatenated dynamic import",

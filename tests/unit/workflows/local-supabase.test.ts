@@ -180,7 +180,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     expect(replay).toContain(
       "run: node scripts/verify/supabase-migrations.mjs --hosted-defaults",
     );
-    expect(replay).toContain("DATABASE_URL: ${{ env.REPLAY_DATABASE_URL }}");
+    expect(replay).toContain(`DATABASE_URL: \${{ env.REPLAY_DATABASE_URL }}`);
   });
 
   it("fails the job when the replay's fingerprint differs from the stack's", () => {
@@ -741,17 +741,17 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
         "#!/usr/bin/env bash",
         "set -euo pipefail",
         `printf 'bun %s\\n' "$*" >> "${logFile}"`,
-        'if [[ "${1:-}" == "run" && "${2:-}" == "supabase" && "${3:-}" == "--" && "${4:-}" == "start" ]]; then',
+        `if [[ "\${1:-}" == "run" && "\${2:-}" == "supabase" && "\${3:-}" == "--" && "\${4:-}" == "start" ]]; then`,
         `  idx="$(cat "${startCountFile}")"`,
         `  echo "$((idx + 1))" > "${startCountFile}"`,
-        '  read -r -a codes <<< "${START_OUTCOMES}"',
-        '  exit "${codes[$idx]:-1}"',
+        `  read -r -a codes <<< "\${START_OUTCOMES}"`,
+        `  exit "\${codes[$idx]:-1}"`,
         "fi",
-        'if [[ "${1:-}" == "run" && "${2:-}" == "supabase" && "${3:-}" == "--" && "${4:-}" == "stop" ]]; then',
+        `if [[ "\${1:-}" == "run" && "\${2:-}" == "supabase" && "\${3:-}" == "--" && "\${4:-}" == "stop" ]]; then`,
         `  idx="$(cat "${stopCountFile}")"`,
         `  echo "$((idx + 1))" > "${stopCountFile}"`,
-        '  read -r -a codes <<< "${STOP_OUTCOMES:-0}"',
-        '  exit "${codes[$idx]:-0}"',
+        `  read -r -a codes <<< "\${STOP_OUTCOMES:-0}"`,
+        `  exit "\${codes[$idx]:-0}"`,
         "fi",
         "exit 99",
         "",

@@ -282,15 +282,15 @@ describe("Shadscan reporting workflow", () => {
     const options = upload.with as Record<string, unknown>;
     expect(options.name).toBe("shadscan-audit");
     expect(String(options.path).trim().split("\n")).toEqual([
-      "${{ runner.temp }}/shadscan/shadscan.raw.json",
-      "${{ runner.temp }}/shadscan/shadscan.summary.json",
+      `\${{ runner.temp }}/shadscan/shadscan.raw.json`,
+      `\${{ runner.temp }}/shadscan/shadscan.summary.json`,
     ]);
     expect(options["if-no-files-found"]).toBe("error");
     const download = stepWith((step) => step.id === "download", publishJob);
     expect(uses(download)).toMatch(/^actions\/download-artifact@[a-f0-9]{40}$/);
     expect(download.with).toEqual({
       name: options.name,
-      path: "${{ runner.temp }}/shadscan",
+      path: `\${{ runner.temp }}/shadscan`,
     });
   });
 
@@ -410,7 +410,7 @@ describe("Shadscan reporting workflow", () => {
       stepWith(publishUnavailable, publishJob),
     ]) {
       expect((step.env as Record<string, unknown>).GH_TOKEN).toBe(
-        "${{ github.token }}",
+        `\${{ github.token }}`,
       );
     }
 

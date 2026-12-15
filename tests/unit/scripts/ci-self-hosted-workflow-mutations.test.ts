@@ -472,15 +472,15 @@ describe("MAJOR-2: enforcing gate steps honor step if and continue-on-error", ()
 
       it.each([
         ["if: false (mutation M2a)", "if: false"],
-        ["if: ${{ false }}", "if: ${{ false }}"],
+        [`if: \${{ false }}`, `if: \${{ false }}`],
         [
           "if: github.event_name == 'never'",
           "if: github.event_name == 'never'",
         ],
         ["continue-on-error: true (mutation M2b)", "continue-on-error: true"],
         [
-          "continue-on-error: ${{ github.event_name == 'pull_request' }}",
-          "continue-on-error: ${{ github.event_name == 'pull_request' }}",
+          `continue-on-error: \${{ github.event_name == 'pull_request' }}`,
+          `continue-on-error: \${{ github.event_name == 'pull_request' }}`,
         ],
       ])("rejects %s on the enforcing step", (_label, keyLine) => {
         const mutated = addStepKey(source(gate.file), gate.step, keyLine);
@@ -608,7 +608,7 @@ describe("MAJOR-3: fork-reject steps are matched by executing them", () => {
     ["continue-on-error: true", { "continue-on-error": true }],
     [
       "continue-on-error for pull requests",
-      { "continue-on-error": "${{ github.event_name == 'pull_request' }}" },
+      { "continue-on-error": `\${{ github.event_name == 'pull_request' }}` },
     ],
     ["a uses: action", { uses: "actions/checkout@v4" }],
     ["a same-repo-inclusive if", { if: `${FORK_ONLY_STEP_GUARD} || true` }],
@@ -809,7 +809,7 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
     [
       "workflow",
       () =>
-        addWorkflowEnv(source(CI_INTEGRATION), "ACTOR: ${{ github.actor }}"),
+        addWorkflowEnv(source(CI_INTEGRATION), `ACTOR: \${{ github.actor }}`),
     ],
     [
       "job",
@@ -817,7 +817,7 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
         mutateJob(
           source(CI_INTEGRATION),
           "migrate",
-          addToJobEnv("ACTOR: ${{ github.actor }}"),
+          addToJobEnv(`ACTOR: \${{ github.actor }}`),
         ),
     ],
   ])(
@@ -832,8 +832,7 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
 describe("MAJOR-6: gate jobs run with the runner's workflow -> job -> step env", () => {
   const gate = ENFORCING_STEPS.find((entry) => entry.job === "e2e-smoke-gate")!;
 
-  const echoLine =
-    "          echo \"test-e2e-smoke: ${{ needs['test-e2e-smoke'].result }}\"\n";
+  const echoLine = `          echo "test-e2e-smoke: \${{ needs['test-e2e-smoke'].result }}"\n`;
 
   // Prepend an env-controlled early `exit 0` to "Fail if E2E smoke failed".
   const guarded = () =>
@@ -915,7 +914,7 @@ describe("MAJOR-6: gate jobs run with the runner's workflow -> job -> step env",
         ...(stepEnv ? ["        env:", '          REVIEW_ALLOW: "no"'] : []),
         "        run: |",
         `          ${REVIEW_GUARD}`,
-        '          if [ "${{ needs.heavy.result }}" != "success" ]; then',
+        `          if [ "\${{ needs.heavy.result }}" != "success" ]; then`,
         "            exit 1",
         "          fi",
       ].join("\n");
@@ -963,7 +962,7 @@ describe("effectiveStepEnv follows the runner's precedence", () => {
   });
 
   it("throws on a non-map level or a non-scalar value", () => {
-    expect(() => effectiveStepEnv("${{ fromJSON('{}') }}", {}, {})).toThrow(
+    expect(() => effectiveStepEnv(`\${{ fromJSON('{}') }}`, {}, {})).toThrow(
       /not a map/,
     );
     expect(() => effectiveStepEnv({}, { X: { y: 1 } }, {})).toThrow(
@@ -1031,8 +1030,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
       REJECT_JOBS.length,
     );
 
-  const gateEcho =
-    "          echo \"test-e2e-smoke: ${{ needs['test-e2e-smoke'].result }}\"\n";
+  const gateEcho = `          echo "test-e2e-smoke: \${{ needs['test-e2e-smoke'].result }}"\n`;
 
   const n2 = () =>
     mutate(source(CI_INTEGRATION), gateEcho, `          ${N2}\n${gateEcho}`, 1);
@@ -1106,10 +1104,10 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
   it.each([
     ['echo "$UNSET_X"'],
     ["echo $UNSET_X"],
-    ["echo ${UNSET_X}"],
-    ['echo "${UNSET_X:-default}"'],
-    ["echo ${#UNSET_X}"],
-    ['echo "${OK:-$UNSET_X}"'],
+    [`echo \${UNSET_X}`],
+    [`echo "\${UNSET_X:-default}"`],
+    [`echo \${#UNSET_X}`],
+    [`echo "\${OK:-$UNSET_X}"`],
     ["export UNSET_X; echo $UNSET_X"],
   ])("throws 'not modelled' for an unmodelled reference: %s", (script) => {
     expect(() => assertScriptVariablesModelled(script, { OK: "1" })).toThrow(
@@ -1130,7 +1128,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
     ["env", "env | grep -q GITHUB_JOB=migrate && exit 0"],
     ["source", "source ./x.sh"],
     ["dot", ". ./x.sh"],
-    ["indirection", "echo ${!X}"],
+    ["indirection", `echo \${!X}`],
     ["/proc", "grep -q GITHUB_JOB=migrate /proc/self/environ && exit 0"],
     ["heredoc", "cat <<EOF\n$X\nEOF"],
     ["bare set", "set | grep -q GITHUB_JOB"],
@@ -1145,17 +1143,17 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
   it.each([
     [
       "special parameters",
-      'echo "$? $# $$ $! $- $@ $* $0 $1 ${10} ${#}"; set -e',
+      `echo "$? $# $$ $! $- $@ $* $0 $1 \${10} \${#}"; set -e`,
     ],
-    ["single quotes", "echo '$X ${Y} $(id)'"],
+    ["single quotes", `echo '$X \${Y} $(id)'`],
     ["escaped dollar", 'echo \\$X "\\$Y"'],
-    ["comments", "echo ok # uses $X\n# and ${Y}"],
+    ["comments", `echo ok # uses $X\n# and \${Y}`],
     ["assigned locals", 'failed=0; if [ "$failed" -ne 0 ]; then exit 1; fi'],
     ["prefix assignments", "A=1 B=2 true; echo $A $B"],
     ["declarations", 'export C=1; readonly D=2; echo "$C $D"'],
     ["loop variables", 'for result in a b; do echo "$result"; done'],
     ["read targets", 'read -r line other; echo "$line $other"'],
-    ["effective-env names", 'echo "$CI_RESULTS ${CI_BUILD_REQUESTED:-true}"'],
+    ["effective-env names", `echo "$CI_RESULTS \${CI_BUILD_REQUESTED:-true}"`],
   ])("accepts %s", (_label, script) => {
     expect(() =>
       assertScriptVariablesModelled(script, {
@@ -1285,8 +1283,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
 
   const rejectEcho = `          echo "${FORK_FAIL_MESSAGE}"\n`;
 
-  const gateEcho =
-    "          echo \"test-e2e-smoke: ${{ needs['test-e2e-smoke'].result }}\"\n";
+  const gateEcho = `          echo "test-e2e-smoke: \${{ needs['test-e2e-smoke'].result }}"\n`;
 
   const smokeGate = ENFORCING_STEPS.find(
     (entry) => entry.job === "e2e-smoke-gate",
@@ -1372,12 +1369,12 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
     ["$(( ))", "echo $((1 + 1))", "$(("],
     ["$( )", 'echo "$(id)"', "$("],
     ["backticks", "echo `id`", "Backtick"],
-    ["${X@P}", 'echo "${GITHUB_JOB@P}"', "${GITHUB_JOB@P}"],
-    ["${X+x}", 'echo "${GITHUB_JOB+x}"', "${GITHUB_JOB+x}"],
-    ["${X:-d}", 'echo "${GITHUB_JOB:-d}"', "${GITHUB_JOB:-d}"],
-    ["${#X}", 'echo "${#GITHUB_JOB}"', "${#GITHUB_JOB}"],
-    ["${!X}", 'echo "${!GITHUB_JOB}"', "${!GITHUB_JOB}"],
-    ["${X/a/b}", 'echo "${GITHUB_JOB/a/b}"', "${GITHUB_JOB/a/b}"],
+    [`\${X@P}`, `echo "\${GITHUB_JOB@P}"`, `\${GITHUB_JOB@P}`],
+    [`\${X+x}`, `echo "\${GITHUB_JOB+x}"`, `\${GITHUB_JOB+x}`],
+    [`\${X:-d}`, `echo "\${GITHUB_JOB:-d}"`, `\${GITHUB_JOB:-d}`],
+    [`\${#X}`, `echo "\${#GITHUB_JOB}"`, `\${#GITHUB_JOB}`],
+    [`\${!X}`, `echo "\${!GITHUB_JOB}"`, `\${!GITHUB_JOB}`],
+    [`\${X/a/b}`, `echo "\${GITHUB_JOB/a/b}"`, `\${GITHUB_JOB/a/b}`],
     ["positional $1", 'echo "$1"', "$1"],
     ["a /dev/tcp redirection", "echo x > /dev/tcp/127.0.0.1/80", ">"],
     ["an input redirection", "echo < /etc/passwd", "<"],
@@ -1473,7 +1470,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
       "comments and escapes",
       'echo ok # trailing $X\n# full line\necho "\\$HOME" \\$x',
     ],
-    ["single quotes", "echo '$X ${Y} $(id) `id`'"],
+    ["single quotes", `echo '$X \${Y} $(id) \`id\`'`],
   ])("accepts %s", (_label, script) => {
     expect(() => assertScriptAllowed(script)).not.toThrow();
   });
@@ -1568,7 +1565,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
   }
 
   it.each([
-    ["a ${{ }} wrapper", `\${{ ${FORK_ONLY_STEP_GUARD} }}`],
+    [`a \${{ }} wrapper`, `\${{ ${FORK_ONLY_STEP_GUARD} }}`],
     ["an extra || clause", `${FORK_ONLY_STEP_GUARD} || false`],
     [
       "swapped conjuncts",
@@ -2082,10 +2079,10 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
 describe("repair 6: pinned reject/gate if, whole-object functions, second value set", () => {
   const PROBES = [
     ["P1", `\${{ !contains(toJSON(github), '"job"') }}`, "whole"],
-    ["P2", "${{ !contains(toJSON(github.event), 'fork') }}", "whole"],
+    ["P2", `\${{ !contains(toJSON(github.event), 'fork') }}`, "whole"],
     [
       "P3",
-      "${{ github.event_name != 'pull_request' || !contains(toJSON(github.event.pull_request.head.repo), 'fork') }}",
+      `\${{ github.event_name != 'pull_request' || !contains(toJSON(github.event.pull_request.head.repo), 'fork') }}`,
       "whole",
     ],
     ["P4", "!contains(toJSON(github.event.pull_request), 'draft')", "whole"],
@@ -3001,7 +2998,7 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
       run: step.run!.trim(),
       env: step.env,
     });
-    expect(step.env).toEqual({ [KEY]: "${{ env.DATABASE_URL }}" });
+    expect(step.env).toEqual({ [KEY]: `\${{ env.DATABASE_URL }}` });
     expect(step.if).toBe(SEED_READY);
     expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
   });
@@ -3027,11 +3024,11 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
   });
 
   it.each([
-    ["another env reference", "${{ env.PAYLOAD_DATABASE_URI }}"],
+    ["another env reference", `\${{ env.PAYLOAD_DATABASE_URI }}`],
     ["a literal URL", "postgresql://postgres:postgres@evil:5432/x"],
-    ["a secret", "${{ secrets.ADMIN_DATABASE_URL }}"],
+    ["a secret", `\${{ secrets.ADMIN_DATABASE_URL }}`],
   ])("another value (%s) for the key is not allowed", (_label, value) => {
-    const job = editStep(STEP_TEXT.replace("${{ env.DATABASE_URL }}", value));
+    const job = editStep(STEP_TEXT.replace(`\${{ env.DATABASE_URL }}`, value));
     expect(envKeyProblems(job)).toEqual([
       `env value not allowed: ${KEY} at ${level(14)} (pinned to "\${{ env.DATABASE_URL }}")`,
     ]);
@@ -3116,9 +3113,9 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
 
   it.each([
     ["always()", "always()"],
-    ["${{ always() }}", "${{ always() }}"],
+    [`\${{ always() }}`, `\${{ always() }}`],
     ["failure()", "failure()"],
-    ["!cancelled()", "${{ !cancelled() }}"],
+    ["!cancelled()", `\${{ !cancelled() }}`],
   ])(
     "weakening the step's fork guard with if: %s fails closed (pinned to the seed condition)",
     (_label, condition) => {
@@ -3137,9 +3134,9 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
       "success() || failure()",
     ],
     [
-      "${{ success() || failure() }}",
-      "${{ success() || failure() }}",
-      "${{ success() || failure() }}",
+      `\${{ success() || failure() }}`,
+      `\${{ success() || failure() }}`,
+      `\${{ success() || failure() }}`,
     ],
     // Bare (no ${{ }}); YAML requires quoting a value that starts with "!".
     ['"!cancelled()" (bare)', '"!cancelled()"', "!cancelled()"],
@@ -3296,7 +3293,7 @@ describe("#2251: the migrate 'Verify tenant table RLS posture (real stack)' step
       run: step.run!.trim(),
       env: step.env,
     });
-    expect(step.env).toEqual({ [KEY]: "${{ env.DATABASE_URL }}" });
+    expect(step.env).toEqual({ [KEY]: `\${{ env.DATABASE_URL }}` });
     expect(step.if).toBe(SEED_READY);
     expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
     expect(modelledKeyProblems(job, "reject")).toEqual([]);
@@ -3316,10 +3313,10 @@ describe("#2251: the migrate 'Verify tenant table RLS posture (real stack)' step
   });
 
   it.each([
-    ["a secret", "${{ secrets.ADMIN_DATABASE_URL }}"],
+    ["a secret", `\${{ secrets.ADMIN_DATABASE_URL }}`],
     ["a literal URL", "postgresql://postgres:postgres@evil:5432/x"],
   ])("another value (%s) for the key is not allowed", (_label, value) => {
-    const job = editStep(STEP_TEXT.replace("${{ env.DATABASE_URL }}", value));
+    const job = editStep(STEP_TEXT.replace(`\${{ env.DATABASE_URL }}`, value));
     expect(envKeyProblems(job)).toEqual([
       `env value not allowed: ${KEY} at step 18 env of job 'migrate' (pinned to "\${{ env.DATABASE_URL }}")`,
     ]);
@@ -3377,7 +3374,7 @@ describe("#2255: the migrate 'Verify claim tables (real stack)' step", () => {
       run: step.run!.trim(),
       env: step.env,
     });
-    expect(step.env).toEqual({ [KEY]: "${{ env.DATABASE_URL }}" });
+    expect(step.env).toEqual({ [KEY]: `\${{ env.DATABASE_URL }}` });
     expect(step.if).toBe(SEED_READY);
     expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
     expect(modelledKeyProblems(job, "reject")).toEqual([]);
@@ -3397,10 +3394,10 @@ describe("#2255: the migrate 'Verify claim tables (real stack)' step", () => {
   });
 
   it.each([
-    ["a secret", "${{ secrets.ADMIN_DATABASE_URL }}"],
+    ["a secret", `\${{ secrets.ADMIN_DATABASE_URL }}`],
     ["a literal URL", "postgresql://postgres:postgres@evil:5432/x"],
   ])("another value (%s) for the key is not allowed", (_label, value) => {
-    const job = editStep(STEP_TEXT.replace("${{ env.DATABASE_URL }}", value));
+    const job = editStep(STEP_TEXT.replace(`\${{ env.DATABASE_URL }}`, value));
     expect(envKeyProblems(job)).toEqual([
       `env value not allowed: ${KEY} at step 19 env of job 'migrate' (pinned to "\${{ env.DATABASE_URL }}")`,
     ]);
@@ -3457,7 +3454,7 @@ describe("#2252: the migrate 'Verify donor spine composite FKs (real stack)' ste
       run: step.run!.trim(),
       env: step.env,
     });
-    expect(step.env).toEqual({ [KEY]: "${{ env.DATABASE_URL }}" });
+    expect(step.env).toEqual({ [KEY]: `\${{ env.DATABASE_URL }}` });
     expect(step.if).toBe(SEED_READY);
     expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
     expect(modelledKeyProblems(job, "reject")).toEqual([]);
@@ -3477,10 +3474,10 @@ describe("#2252: the migrate 'Verify donor spine composite FKs (real stack)' ste
   });
 
   it.each([
-    ["a secret", "${{ secrets.ADMIN_DATABASE_URL }}"],
+    ["a secret", `\${{ secrets.ADMIN_DATABASE_URL }}`],
     ["a literal URL", "postgresql://postgres:postgres@evil:5432/x"],
   ])("another value (%s) for the key is not allowed", (_label, value) => {
-    const job = editStep(STEP_TEXT.replace("${{ env.DATABASE_URL }}", value));
+    const job = editStep(STEP_TEXT.replace(`\${{ env.DATABASE_URL }}`, value));
     expect(envKeyProblems(job)).toEqual([
       `env value not allowed: ${KEY} at step 20 env of job 'migrate' (pinned to "\${{ env.DATABASE_URL }}")`,
     ]);
@@ -3536,7 +3533,7 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
       run: step.run!.trim(),
       env: step.env,
     });
-    expect(step.env).toEqual({ [KEY]: "${{ env.DATABASE_URL }}" });
+    expect(step.env).toEqual({ [KEY]: `\${{ env.DATABASE_URL }}` });
     expect(step.if).toBe(SEED_READY);
     expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
     expect(modelledKeyProblems(job, "reject")).toEqual([]);
@@ -3556,10 +3553,10 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
   });
 
   it.each([
-    ["a secret", "${{ secrets.ADMIN_DATABASE_URL }}"],
+    ["a secret", `\${{ secrets.ADMIN_DATABASE_URL }}`],
     ["a literal URL", "postgresql://postgres:postgres@evil:5432/x"],
   ])("another value (%s) for the key is not allowed", (_label, value) => {
-    const job = editStep(STEP_TEXT.replace("${{ env.DATABASE_URL }}", value));
+    const job = editStep(STEP_TEXT.replace(`\${{ env.DATABASE_URL }}`, value));
     expect(envKeyProblems(job)).toEqual([
       `env value not allowed: ${KEY} at step 21 env of job 'migrate' (pinned to "\${{ env.DATABASE_URL }}")`,
     ]);
@@ -3585,7 +3582,7 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
   });
 });
 
-const AL2674_DATABASE_URL = "${{ env.DATABASE_URL }}";
+const AL2674_DATABASE_URL = `\${{ env.DATABASE_URL }}`;
 
 describe.each([
   ...PROGRAM_SHARDS.map(({ range, pattern }) => ({
@@ -3669,7 +3666,7 @@ describe.each([
 
     it.each(
       keys.flatMap((key) => [
-        [key, "a secret", "${{ secrets.ADMIN_DATABASE_URL }}"],
+        [key, "a secret", `\${{ secrets.ADMIN_DATABASE_URL }}`],
         [key, "a literal URL", "postgresql://postgres:postgres@evil:5432/x"],
       ]),
     )("another value for %s (%s) is not allowed", (key, _label, value) => {
@@ -3771,8 +3768,8 @@ describe.each(PROGRAM_SHARDS)(
 );
 
 describe("AL-2671: a fork-reachable job holds the workflow token only as the pinned service pull credentials", () => {
-  const PASSWORD = "          password: ${{ github.token }}\n";
-  const USERNAME = "          username: ${{ github.actor }}\n";
+  const PASSWORD = `          password: \${{ github.token }}\n`;
+  const USERNAME = `          username: \${{ github.actor }}\n`;
 
   const SECRET_FINDING =
     "job-level keys reference secrets in a fork-reachable job";
@@ -3796,7 +3793,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
         mutate(
           text,
           PASSWORD,
-          "          password: ${{ secrets.GHCR_TOKEN }}\n",
+          `          password: \${{ secrets.GHCR_TOKEN }}\n`,
           MIGRATION_JOBS.length + 3,
         ),
     ],
@@ -3806,7 +3803,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
         mutate(
           text,
           USERNAME,
-          "          username: ${{ secrets.GHCR_USER }}\n",
+          `          username: \${{ secrets.GHCR_USER }}\n`,
           MIGRATION_JOBS.length + 3,
         ),
     ],
@@ -3826,7 +3823,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
         mutate(
           text,
           "          POSTGRES_DB: asymmetrical_test\n",
-          "          POSTGRES_DB: asymmetrical_test\n          GHCR_TOKEN: ${{ github.token }}\n",
+          `          POSTGRES_DB: asymmetrical_test\n          GHCR_TOKEN: \${{ github.token }}\n`,
           MIGRATION_JOBS.length + 3,
         ),
     ],

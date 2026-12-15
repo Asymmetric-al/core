@@ -1234,7 +1234,7 @@ describe("harness hook configuration", () => {
       type: "command",
       command: "node",
       args: [
-        "${CLAUDE_PROJECT_DIR}/scripts/agent-hooks/after-edit.mjs",
+        `\${CLAUDE_PROJECT_DIR}/scripts/agent-hooks/after-edit.mjs`,
         "claude",
       ],
     });

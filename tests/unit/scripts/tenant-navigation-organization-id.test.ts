@@ -17,15 +17,15 @@ const RULE = "tenant-navigation(no-prefixless-navigation)";
 const BUILT_WITH_AN_ID: readonly [string, string][] = [
   [
     "a template starting with the tenant",
-    "export const a = (tenantId: string) => `/${tenantId}/donors`;",
+    `export const a = (tenantId: string) => \`/\${tenantId}/donors\`;`,
   ],
   [
     "a template that is the tenant alone",
-    "export const a = (payload: { tenant_id: string }) => `/${payload.tenant_id}`;",
+    `export const a = (payload: { tenant_id: string }) => \`/\${payload.tenant_id}\`;`,
   ],
   [
     "a template starting with the organization",
-    "export const a = (organizationId: string) => `/${organizationId}~finance`;",
+    `export const a = (organizationId: string) => \`/\${organizationId}~finance\`;`,
   ],
   [
     "a concatenation",
@@ -33,36 +33,39 @@ const BUILT_WITH_AN_ID: readonly [string, string][] = [
   ],
   [
     "an organization's id",
-    "export const a = (organization: { id: string }) => `/${organization.id}/donors`;",
+    `export const a = (organization: { id: string }) => \`/\${organization.id}/donors\`;`,
   ],
   [
     "a tenant ID in capitals",
-    "export const a = (tenantID: string) => `/${tenantID}`;",
+    `export const a = (tenantID: string) => \`/\${tenantID}\`;`,
   ],
 ];
 
 const NOT_AN_ID_PATH: readonly [string, string][] = [
   [
     "an API path naming the tenant later",
-    "export const a = (tenantId: string) => `/api/tenants/${tenantId}`;",
+    `export const a = (tenantId: string) => \`/api/tenants/\${tenantId}\`;`,
   ],
   [
     "a page path naming the tenant later",
-    "export const a = (tenantId: string) => `/donors/${tenantId}`;",
+    `export const a = (tenantId: string) => \`/donors/\${tenantId}\`;`,
   ],
-  ["a slug", "export const a = (slug: string) => `/${slug}`;"],
-  ["a storage key", "export const a = (tenantId: string) => `${tenantId}/x`;"],
+  ["a slug", `export const a = (slug: string) => \`/\${slug}\`;`],
+  [
+    "a storage key",
+    `export const a = (tenantId: string) => \`\${tenantId}/x\`;`,
+  ],
   [
     "an organization slug (base: reported)",
-    "export const a = (organizationSlug: string) => `/${organizationSlug}`;",
+    `export const a = (organizationSlug: string) => \`/\${organizationSlug}\`;`,
   ],
   [
     "a tenant slug (base: reported)",
-    "export const a = (tenantSlug: string) => `/${tenantSlug}/donors`;",
+    `export const a = (tenantSlug: string) => \`/\${tenantSlug}/donors\`;`,
   ],
   [
     "a tenant slug field (base: reported)",
-    "export const a = (payload: { tenant_slug: string }) => `/${payload.tenant_slug}`;",
+    `export const a = (payload: { tenant_slug: string }) => \`/\${payload.tenant_slug}\`;`,
   ],
   [
     "a tenant name (base: reported)",
@@ -110,7 +113,7 @@ describe("an organization ID built into a path", () => {
 
     samples.set(
       "packages/auth/tenant-probe.ts",
-      "export const a = (tenantId: string) => `/${tenantId}`;",
+      `export const a = (tenantId: string) => \`/\${tenantId}\`;`,
     );
     samples.set("apps/donor/components/probe.ts", BUILT_WITH_AN_ID[0]![1]);
     findings = lintSamples(directory, samples, 1);
@@ -160,7 +163,7 @@ describe("an organization ID built into a path", () => {
           new Map([
             [
               "packages/auth/tenant-address.ts",
-              "export function other(tenantId: string) { return `/${tenantId}`; }",
+              `export function other(tenantId: string) { return \`/\${tenantId}\`; }`,
             ],
           ]),
           1,

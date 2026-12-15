@@ -31,8 +31,8 @@ function components() {
 }
 
 const studioParams = {
-  email: "${SHADCN_STUDIO_EMAIL}",
-  license_key: "${SHADCN_STUDIO_LICENSE_KEY}",
+  email: `\${SHADCN_STUDIO_EMAIL}`,
+  license_key: `\${SHADCN_STUDIO_LICENSE_KEY}`,
 };
 
 describe("shadcn MCP launcher", () => {
@@ -155,8 +155,8 @@ describe("registry environment", () => {
   const components = JSON.stringify({
     style: "base-maia",
     registries: {
-      "@a": { url: "https://a.test/{name}", params: { key: "${A_KEY}" } },
-      "@b": { headers: { Authorization: "Bearer ${B_TOKEN}" } },
+      "@a": { url: "https://a.test/{name}", params: { key: `\${A_KEY}` } },
+      "@b": { headers: { Authorization: `Bearer \${B_TOKEN}` } },
     },
   });
 

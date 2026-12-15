@@ -28,7 +28,7 @@ const isSupabaseCli = (step: WorkflowStep) =>
 const isRepositoryBun = (step: WorkflowStep) =>
   typeof step.uses === "string" &&
   step.uses.startsWith("oven-sh/setup-bun@") &&
-  step.with?.["bun-version"] === "${{ env.BUN_VERSION }}";
+  step.with?.["bun-version"] === `\${{ env.BUN_VERSION }}`;
 
 const isRuntimeGuard = (step: WorkflowStep) =>
   typeof step.run === "string" && step.run.trim() === RUNTIME_GUARD;
@@ -199,8 +199,7 @@ describe("the runtime order check", () => {
   const cli =
     "      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359\n        with:\n          version: 2.121.0\n";
 
-  const bun =
-    "      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6\n        with:\n          bun-version: ${{ env.BUN_VERSION }}\n";
+  const bun = `      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6\n        with:\n          bun-version: \${{ env.BUN_VERSION }}\n`;
 
   const guard = `      - name: Require the repository's Bun and Node.js\n        run: ${RUNTIME_GUARD}\n`;
 

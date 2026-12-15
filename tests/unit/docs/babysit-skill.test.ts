@@ -222,7 +222,7 @@ describe("babysit skill", () => {
     expect(babysitterGroup?.[1]).toContain('ref: "main"');
     expect(babysitterGroup?.[1]).not.toContain('ref: "develop"');
     expect(babysitterGroup?.[1]).toContain(
-      "https://github.com/a5c-ai/babysitter-cursor/tree/main/skills/${skillName}",
+      `https://github.com/a5c-ai/babysitter-cursor/tree/main/skills/\${skillName}`,
     );
   });
 
@@ -250,7 +250,7 @@ describe("babysit skill", () => {
       "reviewed Babysitter upstream block",
     ).not.toBeNull();
     expect(upstreamBlockMatch?.[1]).toContain(
-      "\\${CURSOR_PLUGIN_ROOT}/versions.json",
+      `\\\${CURSOR_PLUGIN_ROOT}/versions.json`,
     );
     expect(upstreamBlockMatch?.[1]).toContain("||'latest'");
     expect(upstreamBlockMatch?.[1]).toContain(

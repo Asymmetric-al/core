@@ -284,7 +284,7 @@ describe("#2256 seams, readers and writers", () => {
     const planted = [
       'await admin.from("profiles").select("id").eq("tenant_id", tenantId);',
       'await admin.from("profiles").select("id").in("role", ["admin", "super_admin"]);',
-      "await admin.from('profiles').select('*').or(`tenant_id.eq.${t},role.eq.staff`);",
+      `await admin.from('profiles').select('*').or(\`tenant_id.eq.\${t},role.eq.staff\`);`,
       'let query = admin.from("profiles").select("*");\nif (role) query = query.eq("role", role);',
       'const rows = await selectTenantRows(supabase, "profiles", tenantId);',
       'await admin.from("profiles").select("id").match({ tenant_id: t });',
@@ -292,7 +292,7 @@ describe("#2256 seams, readers and writers", () => {
       // another table, by dotted column or by the referenced-table option.
       'await admin.from("donors").select("id, profiles!inner(id)").eq("profiles.tenant_id", tenantId);',
       'await admin.from("donors").select("id, profiles(role)").in("profiles.role", ["admin"]);',
-      'await admin.from("donors").select("id, profiles(id)").or(`tenant_id.eq.${t}`, { referencedTable: "profiles" });',
+      `await admin.from("donors").select("id, profiles(id)").or(\`tenant_id.eq.\${t}\`, { referencedTable: "profiles" });`,
       'await admin.from("donors").select("id, profiles(id)").or("role.eq.admin", { foreignTable: "profiles" });',
     ];
 

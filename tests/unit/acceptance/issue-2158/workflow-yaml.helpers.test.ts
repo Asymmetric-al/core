@@ -64,7 +64,7 @@ describe("containsSameRepoGuard", () => {
     ).toBe(false);
   });
 
-  it("accepts G as one conjunct of a larger && chain, with or without ${{ }}", () => {
+  it(`accepts G as one conjunct of a larger && chain, with or without \${{ }}`, () => {
     expect(
       containsSameRepoGuard(
         `\${{ needs.compilation-plan.outputs.requested == 'true' && (${G}) }}`,
@@ -111,9 +111,8 @@ describe("ciGateFailsClosedWhenHeavyNeedsSkippedOnFork", () => {
       {
         name: "Validate correctness checks and requested compilation",
         env: {
-          CI_BUILD_REQUESTED: "${{ needs.compilation-plan.outputs.requested }}",
-          CI_RESULTS:
-            '{"plan":"${{ needs.compilation-plan.result }}","format":"${{ needs.format.result }}","integrity":"${{ needs.integrity.result }}","lint":"${{ needs.lint.result }}","typecheck":"${{ needs.typecheck.result }}","unit":"${{ needs.test-unit.result }}","build":"${{ needs.build.result }}"}',
+          CI_BUILD_REQUESTED: `\${{ needs.compilation-plan.outputs.requested }}`,
+          CI_RESULTS: `{"plan":"\${{ needs.compilation-plan.result }}","format":"\${{ needs.format.result }}","integrity":"\${{ needs.integrity.result }}","lint":"\${{ needs.lint.result }}","typecheck":"\${{ needs.typecheck.result }}","unit":"\${{ needs.test-unit.result }}","build":"\${{ needs.build.result }}"}`,
         },
         run: "node scripts/verify/ci-build-policy.mjs --gate",
       },
@@ -203,8 +202,7 @@ describe("requiredJobFailsClosedOnFork", () => {
 
   it("fails when only the step name mentions fork", () => {
     const nameOnly: WorkflowJob = {
-      "runs-on":
-        '${{ github.event_name == \'pull_request\' && github.event.pull_request.head.repo.full_name != github.repository && \'ubuntu-latest\' || fromJSON(\'["self-hosted", "linux", "x64", "proxmox"]\') }}',
+      "runs-on": `\${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON('["self-hosted", "linux", "x64", "proxmox"]') }}`,
       steps: [
         {
           name: "Detect fork",
@@ -221,7 +219,7 @@ describe("renderNeedsContextExpressions", () => {
   it("renders needs results and outputs", () => {
     expect(
       renderNeedsContextExpressions(
-        '{"unit":"${{ needs.test-unit.result }}"} ${{ needs.compilation-plan.outputs.requested }}',
+        `{"unit":"\${{ needs.test-unit.result }}"} \${{ needs.compilation-plan.outputs.requested }}`,
         {
           results: { "test-unit": "skipped" },
           outputs: { "compilation-plan": { requested: "true" } },
@@ -232,7 +230,7 @@ describe("renderNeedsContextExpressions", () => {
 
   it("throws when a need result is not supplied", () => {
     expect(() =>
-      renderNeedsContextExpressions("${{ needs.build.result }}", {
+      renderNeedsContextExpressions(`\${{ needs.build.result }}`, {
         results: {},
       }),
     ).toThrow(/needs\.build/);
@@ -240,7 +238,7 @@ describe("renderNeedsContextExpressions", () => {
 
   it("throws when a non-needs expression would be left unrendered", () => {
     expect(() =>
-      renderNeedsContextExpressions("${{ github.event_name }}", {
+      renderNeedsContextExpressions(`\${{ github.event_name }}`, {
         results: {},
       }),
     ).toThrow(/Unrendered expression/);
@@ -248,8 +246,8 @@ describe("renderNeedsContextExpressions", () => {
 });
 
 describe("stripExpressionWrapper", () => {
-  it("removes one ${{ }} wrapper and normalizes whitespace", () => {
-    expect(stripExpressionWrapper("${{  a ==\n  'b' }}")).toBe("a == 'b'");
+  it(`removes one \${{ }} wrapper and normalizes whitespace`, () => {
+    expect(stripExpressionWrapper(`\${{  a ==\n  'b' }}`)).toBe("a == 'b'");
   });
 
   it("leaves bare expressions unchanged apart from whitespace", () => {
@@ -258,7 +256,7 @@ describe("stripExpressionWrapper", () => {
 });
 
 describe("isAlwaysExpression", () => {
-  it.each(["always()", "${{ always() }}", " always( ) "])(
+  it.each(["always()", `\${{ always() }}`, " always( ) "])(
     "accepts %j",
     (expr) => {
       expect(isAlwaysExpression(expr)).toBe(true);
@@ -299,7 +297,7 @@ describe("isForkAwareRunsOnExpression (evaluated per event)", () => {
     ],
     [
       "substrings only (old helper accepted this)",
-      "${{ 'pull_request head.repo.full_name ubuntu-latest self-hosted proxmox' }}",
+      `\${{ 'pull_request head.repo.full_name ubuntu-latest self-hosted proxmox' }}`,
     ],
     ["static labels", ["self-hosted", "linux", "x64", "proxmox"]],
     ["ignores the GitHub-hosted fallback", NO_FALLBACK_RUNS_ON],
@@ -318,11 +316,11 @@ describe("isForkAwareRunsOnExpression (evaluated per event)", () => {
 
 describe("referencesSecrets", () => {
   it.each([
-    ["secrets.X", { env: { A: "${{ secrets.X }}" } }],
-    ["secrets['X']", { with: { token: "${{ secrets['X'] }}" } }],
-    ["github.token", { with: { token: "${{ github.token }}" } }],
-    ["github['token']", { env: { T: "${{ github['token'] }}" } }],
-    ["inside run", { run: 'echo "${{ format(secrets.X) }}"' }],
+    ["secrets.X", { env: { A: `\${{ secrets.X }}` } }],
+    ["secrets['X']", { with: { token: `\${{ secrets['X'] }}` } }],
+    ["github.token", { with: { token: `\${{ github.token }}` } }],
+    ["github['token']", { env: { T: `\${{ github['token'] }}` } }],
+    ["inside run", { run: `echo "\${{ format(secrets.X) }}"` }],
     ["secrets: inherit", { uses: "./x.yml", secrets: "inherit" }],
   ])("detects %s", (_label, value) => {
     expect(referencesSecrets(value)).toBe(true);
@@ -330,8 +328,8 @@ describe("referencesSecrets", () => {
 
   it.each([
     ["plain text mentioning secrets", { run: "echo secrets are not here" }],
-    ["vars context", { env: { A: "${{ vars.X }}" } }],
-    ["github.repository", { env: { A: "${{ github.repository }}" } }],
+    ["vars context", { env: { A: `\${{ vars.X }}` } }],
+    ["github.repository", { env: { A: `\${{ github.repository }}` } }],
   ])("ignores %s", (_label, value) => {
     expect(referencesSecrets(value)).toBe(false);
   });
@@ -352,7 +350,7 @@ describe("fork-reject step ordering and job-level secrets", () => {
   it("fails when a secret-using step precedes the reject step", () => {
     const job = forkJob({
       steps: [
-        { run: "echo ok", env: { T: "${{ secrets.TURBO_TOKEN }}" } },
+        { run: "echo ok", env: { T: `\${{ secrets.TURBO_TOKEN }}` } },
         REJECT_STEP,
       ],
     });
@@ -371,11 +369,11 @@ describe("fork-reject step ordering and job-level secrets", () => {
   });
 
   it.each([
-    ["env", { env: { T: "${{ secrets.TURBO_TOKEN }}" } }],
-    ["services", { services: { db: { env: { P: "${{ secrets.DB }}" } } } }],
+    ["env", { env: { T: `\${{ secrets.TURBO_TOKEN }}` } }],
+    ["services", { services: { db: { env: { P: `\${{ secrets.DB }}` } } } }],
     [
       "container",
-      { container: { credentials: { password: "${{ secrets.P }}" } } },
+      { container: { credentials: { password: `\${{ secrets.P }}` } } },
     ],
   ])("fails when job-level %s references secrets", (_label, overrides) => {
     const job = forkJob(overrides as Partial<WorkflowJob>);
@@ -406,7 +404,7 @@ describe("analyzeSelfHostedForkSafety", () => {
     const report = analyzeSelfHostedForkSafety({
       "runs-on": STATIC_SELF_HOSTED_RUNS_ON,
       if: `\${{ ${G} }}`,
-      env: { T: "${{ secrets.TURBO_TOKEN }}" },
+      env: { T: `\${{ secrets.TURBO_TOKEN }}` },
       steps: [{ run: "echo hi" }],
     });
 
@@ -489,7 +487,7 @@ describe("analyzeSelfHostedForkSafety", () => {
   it("rejects a job that never runs for same-repo events", () => {
     const report = analyzeSelfHostedForkSafety({
       "runs-on": PROXMOX,
-      if: "${{ false }}",
+      if: `\${{ false }}`,
       steps: [{ run: "echo hi" }],
     });
 

@@ -1,5 +1,4 @@
-export const SEED_READY =
-  "${{ !cancelled() && steps.seed.outcome == 'success' }}";
+export const SEED_READY = `\${{ !cancelled() && steps.seed.outcome == 'success' }}`;
 
 export const PROGRAM_SHARDS = [
   { range: "2670-2674", pattern: "267[0-4]" },

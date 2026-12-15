@@ -39,8 +39,8 @@ const checkoutOf = (job: WorkflowJob | undefined) =>
   stepsOf(job).find((step) => step.uses?.startsWith("actions/checkout@"));
 
 const PR_SHAS = {
-  CI_BASE_SHA: "${{ github.event.pull_request.base.sha }}",
-  CI_HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
+  CI_BASE_SHA: `\${{ github.event.pull_request.base.sha }}`,
+  CI_HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
 };
 
 describe("test-unit runs every unit test as shards", () => {
@@ -56,7 +56,7 @@ describe("test-unit runs every unit test as shards", () => {
 
   it("hands each shard its index and the shard count, and nothing else", () => {
     expect(tests?.run).toBe(
-      "bun run test:unit --shard=${{ matrix.shard }}/${{ strategy.job-total }}",
+      `bun run test:unit --shard=\${{ matrix.shard }}/\${{ strategy.job-total }}`,
     );
     expect(tests?.env).toBeUndefined();
     expect(tests?.if).toBeUndefined();
@@ -70,7 +70,7 @@ describe("test-unit runs every unit test as shards", () => {
 
     expect(upload?.if).toBe("always()");
     expect(String(upload?.with?.name)).toBe(
-      "unit-test-coverage-${{ matrix.shard }}",
+      `unit-test-coverage-\${{ matrix.shard }}`,
     );
   });
 
@@ -78,7 +78,7 @@ describe("test-unit runs every unit test as shards", () => {
     const gate = CI["ci-gate"]!;
     expect(needsList(gate)).toContain("test-unit");
     expect(JSON.stringify(gate.steps)).toContain(
-      '\\"unit\\":\\"${{ needs.test-unit.result }}\\"',
+      `\\"unit\\":\\"\${{ needs.test-unit.result }}\\"`,
     );
   });
 });
@@ -108,10 +108,8 @@ describe("lint enforces the design-system configuration", () => {
     expect(step.if).toBeUndefined();
     expect(step["continue-on-error"]).toBeUndefined();
     expect(step.env).toEqual({
-      SERVICE_ROLE_CEILING_BASE:
-        "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}",
-      SERVICE_ROLE_CEILING_PUSHED_FROM:
-        "${{ github.event_name == 'push' && github.event.before || '' }}",
+      SERVICE_ROLE_CEILING_BASE: `\${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}`,
+      SERVICE_ROLE_CEILING_PUSHED_FROM: `\${{ github.event_name == 'push' && github.event.before || '' }}`,
     });
 
     const ratchet = steps.findIndex(

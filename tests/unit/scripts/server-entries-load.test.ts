@@ -337,8 +337,7 @@ describe("AL-2671 issue 2874 item 32 fix round R2: what an entry imports from an
   it("loads a named export a CommonJS module sets at run time and a default written the Babel way, in a type: module package, and still fails the dual package", () => {
     const root = fixture({
       "package.json": JSON.stringify({ name: "fixture", type: "module" }),
-      "pool.ts":
-        'import { Pool } from "pg-fixture";\nif (typeof Pool !== "function") throw new Error(`Pool is ${typeof Pool}`);\nexport const pool = Pool;\n',
+      "pool.ts": `import { Pool } from "pg-fixture";\nif (typeof Pool !== "function") throw new Error(\`Pool is \${typeof Pool}\`);\nexport const pool = Pool;\n`,
       "make.ts":
         'import Make, { helper } from "babel-fixture";\nif (Make() !== 1) throw new Error("Make is not the default");\nif (helper !== 2) throw new Error("helper is not named");\nexport const made = Make();\n',
       "dual.ts": 'import dual from "dual-fixture";\nexport default dual;\n',
@@ -442,8 +441,8 @@ describe("AL-2671 issue 2874 item 32 addendum A2: an entry receives the external
         'check(JSON.stringify({ ...plain }) === \'{"a":1,"b":2}\', "a spread lost its keys");',
         'check(Make.tag === "fn", "the default\'s own tag was shadowed");',
         'check(data.answer === 42, "the JSON import did not load");',
-        'check(Object.keys(ns).sort().join() === "default,tag", `the namespace has ${Object.keys(ns).sort().join()}`);',
-        'check(Object.keys(plainNs).sort().join() === "a,b,default", `the plain namespace has ${Object.keys(plainNs).sort().join()}`);',
+        `check(Object.keys(ns).sort().join() === "default,tag", \`the namespace has \${Object.keys(ns).sort().join()}\`);`,
+        `check(Object.keys(plainNs).sort().join() === "a,b,default", \`the plain namespace has \${Object.keys(plainNs).sort().join()}\`);`,
         "export const checked = true;",
         "",
       ].join("\n"),
@@ -584,8 +583,7 @@ describe("AL-2671 issue 2874 item 32 final list F1: a dynamic import() of an ext
   it("reads a named export of an ES-module-only external and of a CommonJS one through a dynamic import at load", () => {
     const root = fixture({
       "package.json": JSON.stringify({ name: "fixture", type: "module" }),
-      "dynamic.ts":
-        'const esm = await import("esm-hello");\nif (esm.hello !== "hi") throw new Error(`hello is ${esm.hello}`);\nconst cjs = await import("cjs-named");\nif (cjs.foo !== 1) throw new Error(`foo is ${cjs.foo}`);\nexport const read = true;\n',
+      "dynamic.ts": `const esm = await import("esm-hello");\nif (esm.hello !== "hi") throw new Error(\`hello is \${esm.hello}\`);\nconst cjs = await import("cjs-named");\nif (cjs.foo !== 1) throw new Error(\`foo is \${cjs.foo}\`);\nexport const read = true;\n`,
       "node_modules/esm-hello/package.json": JSON.stringify({
         name: "esm-hello",
         type: "module",
@@ -614,8 +612,7 @@ describe("AL-2671 issue 2874 item 32 final list F2: a namespace import has the n
   it("leaves out __esModule of a Babel-style module and length, name and prototype of a class", () => {
     const root = fixture({
       "package.json": JSON.stringify({ name: "fixture", type: "module" }),
-      "names.ts":
-        'import * as babelNs from "babel-ns";\nimport * as classNs from "class-ns";\nconst babel = Object.keys(babelNs).sort().join();\nif (babel !== "default,helper") throw new Error(`babel namespace has ${babel}`);\nconst klass = Object.keys(classNs).sort().join();\nif (klass !== "default") throw new Error(`class namespace has ${klass}`);\nexport const named = true;\n',
+      "names.ts": `import * as babelNs from "babel-ns";\nimport * as classNs from "class-ns";\nconst babel = Object.keys(babelNs).sort().join();\nif (babel !== "default,helper") throw new Error(\`babel namespace has \${babel}\`);\nconst klass = Object.keys(classNs).sort().join();\nif (klass !== "default") throw new Error(\`class namespace has \${klass}\`);\nexport const named = true;\n`,
       "node_modules/babel-ns/package.json": JSON.stringify({
         name: "babel-ns",
         main: "./index.js",
@@ -842,8 +839,7 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
 describe("AL-2671 issue 2874 item 32 final list F6: require.resolve of an external is answered by the loader's own Node", () => {
   it("answers from the importing package's directory, a nested node_modules included", () => {
     const root = fixture({
-      "entry.ts":
-        'import { where } from "outer";\nif (!where.split(String.fromCharCode(92)).join(String.fromCharCode(47)).endsWith(["node_modules", "outer", "node_modules", "inner", "index.js"].join(String.fromCharCode(47)))) throw new Error(`resolved ${where}`);\nexport const resolved = where;\n',
+      "entry.ts": `import { where } from "outer";\nif (!where.split(String.fromCharCode(92)).join(String.fromCharCode(47)).endsWith(["node_modules", "outer", "node_modules", "inner", "index.js"].join(String.fromCharCode(47)))) throw new Error(\`resolved \${where}\`);\nexport const resolved = where;\n`,
       "node_modules/outer/package.json": JSON.stringify({
         name: "outer",
         main: "./index.js",

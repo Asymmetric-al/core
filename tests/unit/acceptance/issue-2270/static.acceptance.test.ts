@@ -187,7 +187,7 @@ describe("#2270 CI step (Samson's ruling: own explicit-path step)", () => {
       [
         "tests/unit/acceptance/issue-2270/authz-execute-grants.realstack.acceptance.test.ts",
       ],
-      { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+      { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
     );
   });
 });

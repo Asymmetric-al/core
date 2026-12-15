@@ -142,7 +142,7 @@ describe("bun version guard", () => {
         [
           "#!/usr/bin/env bash",
           "set -euo pipefail",
-          'if [[ "${1:-}" == "--version" ]]; then',
+          `if [[ "\${1:-}" == "--version" ]]; then`,
           '  echo "1.3.4"',
           "  exit 0",
           "fi",
@@ -183,7 +183,7 @@ describe("bun version guard", () => {
         [
           "#!/usr/bin/env bash",
           "set -euo pipefail",
-          'if [[ "${1:-}" == "--version" ]]; then',
+          `if [[ "\${1:-}" == "--version" ]]; then`,
           "  exit 1",
           "fi",
           "exit 42",
@@ -195,7 +195,7 @@ describe("bun version guard", () => {
         [
           "#!/usr/bin/env bash",
           "set -euo pipefail",
-          'if [[ "${1:-}" == "--version" ]]; then',
+          `if [[ "\${1:-}" == "--version" ]]; then`,
           `  echo "${expectedPackageManager.replace(/^bun@/, "")}"`,
           "  exit 0",
           "fi",

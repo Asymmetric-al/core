@@ -155,17 +155,13 @@ function scriptArgs(step: W.WorkflowStep, script: string) {
 
 // Check of the fix lists, JR12: a step that needs a server runs after an
 // earlier failure only when that server answered its health check.
-const ADMIN_READY =
-  "if: ${{ !cancelled() && steps.admin-ready.outcome == 'success' }}";
+const ADMIN_READY = `if: \${{ !cancelled() && steps.admin-ready.outcome == 'success' }}`;
 
-const MISSIONARY_READY =
-  "if: ${{ !cancelled() && steps.missionary-ready.outcome == 'success' }}";
+const MISSIONARY_READY = `if: \${{ !cancelled() && steps.missionary-ready.outcome == 'success' }}`;
 
-const DONOR_READY =
-  "if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' }}";
+const DONOR_READY = `if: \${{ !cancelled() && steps.donor-ready.outcome == 'success' }}`;
 
-const BOTH_READY =
-  "if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}";
+const BOTH_READY = `if: \${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}`;
 
 const HOSTED_ONLY_E2E_ENV_KEYS = [
   "E2E_AUTH_SECRET",
@@ -248,7 +244,7 @@ describe("ci-integration workflow contract", () => {
     expect(testE2e).not.toContain("next start");
 
     expect(testE2e).toContain(
-      "continue-on-error: ${{ (github.event_name == 'pull_request' && github.base_ref == 'develop') || (github.event_name == 'push' && github.ref == 'refs/heads/develop') }}",
+      `continue-on-error: \${{ (github.event_name == 'pull_request' && github.base_ref == 'develop') || (github.event_name == 'push' && github.ref == 'refs/heads/develop') }}`,
     );
     expect(testE2e).toContain(
       "NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co",
@@ -674,7 +670,7 @@ describe("ci-integration workflow contract", () => {
     // workflow syntax), and failure() is true only "when any previous step of
     // a job fails" (expressions, status check functions), so a job cut off
     // at its limit would otherwise lose its evidence.
-    expect(upload).toContain("if: ${{ failure() || cancelled() }}");
+    expect(upload).toContain(`if: \${{ failure() || cancelled() }}`);
     expect(testE2e).toContain("timeout-minutes: 10");
   });
 
@@ -721,10 +717,10 @@ describe("ci-integration workflow contract", () => {
     const missionaryPort = devServerPort(testE2e, "missionary");
 
     for (const harmless of [
-      withStep("Summarize the run", "${{ always() }}", 'echo "done"'),
+      withStep("Summarize the run", `\${{ always() }}`, 'echo "done"'),
       withStep(
         "Tail the donor log on failure",
-        "${{ failure() || cancelled() }}",
+        `\${{ failure() || cancelled() }}`,
         `curl -sf http://127.0.0.1:${donorPort}/api/health || true`,
       ),
     ]) {
@@ -747,7 +743,7 @@ describe("ci-integration workflow contract", () => {
     ] as const) {
       expect(
         laterStepsThatNeedServers(
-          withStep(name, "${{ !cancelled() }}", run),
+          withStep(name, `\${{ !cancelled() }}`, run),
           step,
           stopped,
         ),
@@ -919,11 +915,11 @@ describe("ci-integration workflow contract", () => {
     for (const [name, condition] of [
       [
         "Start missionary app",
-        "if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}",
+        `if: \${{ !cancelled() && steps.chromium.outcome == 'success' }}`,
       ],
       [
         "Wait for missionary health endpoint",
-        "if: ${{ !cancelled() && steps.missionary-start.outcome == 'success' }}",
+        `if: \${{ !cancelled() && steps.missionary-start.outcome == 'success' }}`,
       ],
     ] as const) {
       const start = testE2e.indexOf(`      - name: ${name}\n`);
@@ -971,7 +967,7 @@ describe("ci-integration workflow contract", () => {
 
     expect(smoke).toContain("e2e-dev-server.sh donor start 3005");
     expect(smoke).not.toContain("Build donor app (production)");
-    expect(testE2eSmoke).toContain("bun-version: ${{ env.BUN_VERSION }}");
+    expect(testE2eSmoke).toContain(`bun-version: \${{ env.BUN_VERSION }}`);
     expect(testE2eSmoke).toContain("run: bun ci --no-cache --backend=copyfile");
     expect(testE2eSmoke).not.toContain('bun-version: "1.3.4"');
     expect(testE2eSmoke).not.toContain("bun install --frozen-lockfile");

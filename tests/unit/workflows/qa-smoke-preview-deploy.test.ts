@@ -40,15 +40,15 @@ describe("qa smoke preview deployment workflow", () => {
   });
 
   it("skips non-develop, draft, fork, missing-label, and non-smoke-label PRs", () => {
-    expect(workflow).toContain('"${base_ref}" != "develop"');
-    expect(workflow).toContain('"${draft}" == "true"');
-    expect(workflow).toContain('"${head_repo}" != "${GITHUB_REPOSITORY}"');
-    expect(workflow).toContain('"${has_label}" != "true"');
-    expect(workflow).toContain('"${EVENT_LABEL_NAME}" != "qa:smoke"');
+    expect(workflow).toContain(`"\${base_ref}" != "develop"`);
+    expect(workflow).toContain(`"\${draft}" == "true"`);
+    expect(workflow).toContain(`"\${head_repo}" != "\${GITHUB_REPOSITORY}"`);
+    expect(workflow).toContain(`"\${has_label}" != "true"`);
+    expect(workflow).toContain(`"\${EVENT_LABEL_NAME}" != "qa:smoke"`);
   });
 
   it("checks out the PR head SHA and deploys preview targets only", () => {
-    expect(workflow).toContain("ref: ${{ steps.gate.outputs.head_sha }}");
+    expect(workflow).toContain(`ref: \${{ steps.gate.outputs.head_sha }}`);
     expect(workflow).toContain("persist-credentials: false");
     expect(workflow).toContain(
       "node scripts/qa/deploy-hosted-preview.mjs admin",
@@ -65,21 +65,21 @@ describe("qa smoke preview deployment workflow", () => {
 
   it("binds the exact checked-out commit and preview settings to the API-selected PR branch", () => {
     expect(workflow).toContain("head_ref=\"$(jq -r '.head.ref'");
-    expect(workflow).toContain('echo "head_ref=${head_ref}"');
+    expect(workflow).toContain(`echo "head_ref=\${head_ref}"`);
     expect(workflow).toContain(
-      "PR_HEAD_REF: ${{ steps.gate.outputs.head_ref }}",
+      `PR_HEAD_REF: \${{ steps.gate.outputs.head_ref }}`,
     );
     expect(workflow).toContain(
-      "PR_HEAD_SHA: ${{ steps.gate.outputs.head_sha }}",
+      `PR_HEAD_SHA: \${{ steps.gate.outputs.head_sha }}`,
     );
     expect(workflow).toContain(
-      'git check-ref-format --branch "${PR_HEAD_REF}"',
+      `git check-ref-format --branch "\${PR_HEAD_REF}"`,
     );
     expect(workflow).toContain(
-      'test "$(git rev-parse HEAD)" = "${PR_HEAD_SHA}"',
+      `test "$(git rev-parse HEAD)" = "\${PR_HEAD_SHA}"`,
     );
     expect(workflow).toContain(
-      'git switch --create "${PR_HEAD_REF}" "${PR_HEAD_SHA}"',
+      `git switch --create "\${PR_HEAD_REF}" "\${PR_HEAD_SHA}"`,
     );
     expect(
       workflow.match(
@@ -118,7 +118,9 @@ describe("qa smoke preview deployment workflow", () => {
       ),
     ).toHaveLength(4);
     expect(workflow).toContain("QA_PREVIEW_CREDENTIALS_PARTIAL:");
-    expect(workflow).toContain('"${QA_PREVIEW_CREDENTIALS_PARTIAL}" == "true"');
+    expect(workflow).toContain(
+      `"\${QA_PREVIEW_CREDENTIALS_PARTIAL}" == "true"`,
+    );
     expect(workflow).toContain(
       "Both QA_PREVIEW_TEST_EMAIL and QA_PREVIEW_TEST_PASSWORD must be configured together.",
     );
@@ -169,7 +171,7 @@ describe("qa smoke preview deployment workflow", () => {
 
     const bunVersion = packageManager.replace(/^bun@/, "");
     expect(workflow).toContain(`BUN_VERSION: "${bunVersion}"`);
-    expect(workflow).toContain("bun-version: ${{ env.BUN_VERSION }}");
+    expect(workflow).toContain(`bun-version: \${{ env.BUN_VERSION }}`);
     expect(workflow).toContain("bun ci --no-cache --backend=copyfile");
     expect(workflow).not.toContain('bun-version: "1.3.4"');
     expect(workflow).not.toContain("bun install --frozen-lockfile");
@@ -206,7 +208,7 @@ describe("qa smoke preview deployment workflow", () => {
     const deployJobText = workflow.split("\n  preview-database:")[0]!;
     expect(workflow).not.toMatch(/^concurrency:/m);
     expect(deployJobText).toContain(
-      "group: qa-smoke-preview-${{ github.event.pull_request.number || inputs.pr_number }}",
+      `group: qa-smoke-preview-\${{ github.event.pull_request.number || inputs.pr_number }}`,
     );
     expect(deployJobText).toContain("cancel-in-progress: true");
     expect(deployJobText).toContain(
@@ -255,10 +257,10 @@ describe("qa smoke preview deployment workflow", () => {
       .find((step) => step.includes("release-database.mjs preview-rebuild"))!;
 
     expect(rebuild).toContain(
-      "RELEASE_SEED_LOGIN_PASSWORD: ${{ secrets.RELEASE_SEED_LOGIN_PASSWORD }}",
+      `RELEASE_SEED_LOGIN_PASSWORD: \${{ secrets.RELEASE_SEED_LOGIN_PASSWORD }}`,
     );
     expect(rebuild).toContain(
-      "RELEASE_DATABASE_SSL_CA: ${{ secrets.RELEASE_DATABASE_SSL_CA }}",
+      `RELEASE_DATABASE_SSL_CA: \${{ secrets.RELEASE_DATABASE_SSL_CA }}`,
     );
   });
 
@@ -311,7 +313,7 @@ describe("the project's CA in qa-smoke-preview-deploy.yml", () => {
 
     for (const step of steps) {
       expect(step, step.split("\n")[0]).toContain(
-        "RELEASE_DATABASE_SSL_CA: ${{ secrets.RELEASE_DATABASE_SSL_CA }}",
+        `RELEASE_DATABASE_SSL_CA: \${{ secrets.RELEASE_DATABASE_SSL_CA }}`,
       );
     }
   });
@@ -419,20 +421,19 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
     expect(commentStep?.if).toBe("always()");
 
     const expectedEnv: Record<string, string> = {
-      JOB_STATUS: "${{ job.status }}",
+      JOB_STATUS: `\${{ job.status }}`,
       VERCEL_ENV_READY: `\${{ vars.${VERCEL_READY_VAR} }}`,
-      REPLAY_MIGRATIONS_OUTCOME: "${{ steps.replay_migrations.outcome }}",
-      REPLAY_PAYLOAD_OUTCOME: "${{ steps.replay_payload.outcome }}",
-      FINGERPRINT_REPLAY_OUTCOME: "${{ steps.fingerprint_replay.outcome }}",
-      REBUILD_OUTCOME: "${{ steps.rebuild_database.outcome }}",
-      GATES_OUTCOME: "${{ steps.gates_database.outcome }}",
-      RECORD_HEADS_OUTCOME: "${{ steps.record_heads.outcome }}",
-      DEPLOY_OUTCOME: "${{ steps.deploy_database.outcome }}",
-      SMOKE_OUTCOME: "${{ steps.smoke_database.outcome }}",
-      ADMIN_DEPLOYED_URL: "${{ steps.deploy_database.outputs.admin_deployed }}",
-      DONOR_DEPLOYED_URL: "${{ steps.deploy_database.outputs.donor_deployed }}",
-      MISSIONARY_DEPLOYED_URL:
-        "${{ steps.deploy_database.outputs.missionary_deployed }}",
+      REPLAY_MIGRATIONS_OUTCOME: `\${{ steps.replay_migrations.outcome }}`,
+      REPLAY_PAYLOAD_OUTCOME: `\${{ steps.replay_payload.outcome }}`,
+      FINGERPRINT_REPLAY_OUTCOME: `\${{ steps.fingerprint_replay.outcome }}`,
+      REBUILD_OUTCOME: `\${{ steps.rebuild_database.outcome }}`,
+      GATES_OUTCOME: `\${{ steps.gates_database.outcome }}`,
+      RECORD_HEADS_OUTCOME: `\${{ steps.record_heads.outcome }}`,
+      DEPLOY_OUTCOME: `\${{ steps.deploy_database.outcome }}`,
+      SMOKE_OUTCOME: `\${{ steps.smoke_database.outcome }}`,
+      ADMIN_DEPLOYED_URL: `\${{ steps.deploy_database.outputs.admin_deployed }}`,
+      DONOR_DEPLOYED_URL: `\${{ steps.deploy_database.outputs.donor_deployed }}`,
+      MISSIONARY_DEPLOYED_URL: `\${{ steps.deploy_database.outputs.missionary_deployed }}`,
     };
 
     for (const [matcher, id, envKey] of PRE_DB_SETUP_STEPS) {
@@ -456,9 +457,9 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
     );
 
     expect(smokeStep?.env).toMatchObject({
-      QA_ADMIN_BASE_URL: "${{ steps.deploy_database.outputs.admin }}",
-      QA_DONOR_BASE_URL: "${{ steps.deploy_database.outputs.donor }}",
-      QA_MISSIONARY_BASE_URL: "${{ steps.deploy_database.outputs.missionary }}",
+      QA_ADMIN_BASE_URL: `\${{ steps.deploy_database.outputs.admin }}`,
+      QA_DONOR_BASE_URL: `\${{ steps.deploy_database.outputs.donor }}`,
+      QA_MISSIONARY_BASE_URL: `\${{ steps.deploy_database.outputs.missionary }}`,
     });
     expect(JSON.stringify(smokeStep?.env ?? {})).not.toContain("_deployed");
   });
@@ -677,15 +678,17 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
 
     const checkoutStep = previewSteps[checkoutIdx]!;
     expect(checkoutStep.if).toBeUndefined();
-    expect(checkoutStep.with?.ref).toBe("${{ steps.target.outputs.head_sha }}");
+    expect(checkoutStep.with?.ref).toBe(
+      `\${{ steps.target.outputs.head_sha }}`,
+    );
     expect(checkoutStep.with?.["persist-credentials"]).toBe(false);
 
     const verifyStep = previewSteps[verifyIdx]!;
     expect(verifyStep.if).toBeUndefined();
     expect(verifyStep["continue-on-error"]).toBeUndefined();
     expect(verifyStep.env).toMatchObject({
-      REHEARSAL_MODE: "${{ steps.target.outputs.mode }}",
-      TARGET_HEAD_SHA: "${{ steps.target.outputs.head_sha }}",
+      REHEARSAL_MODE: `\${{ steps.target.outputs.mode }}`,
+      TARGET_HEAD_SHA: `\${{ steps.target.outputs.head_sha }}`,
     });
 
     for (const step of previewSteps.slice(targetIdx + 1, commentIdx)) {

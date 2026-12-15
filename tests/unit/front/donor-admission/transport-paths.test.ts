@@ -150,7 +150,7 @@ describe("on: Next.js App Router transport paths", () => {
     expect(nextTransport.segmentPrefixRsc).toContain("RSC_SEGMENTS_DIR_SUFFIX");
     expect(nextTransport.segmentPrefixRsc).toContain("RSC_SEGMENT_SUFFIX");
     expect(nextTransport.getPageStaticInfo).toContain(
-      "ROOT_APP_ROUTE_TRANSPORT_MATCHER = `/?index(?:${APP_ROUTE_TRANSPORT_SUFFIX_MATCHER})`",
+      `ROOT_APP_ROUTE_TRANSPORT_MATCHER = \`/?index(?:\${APP_ROUTE_TRANSPORT_SUFFIX_MATCHER})\``,
     );
     expect(nextTransport.buildComplete).toContain(
       "outputs.appRoutes.push(output)",

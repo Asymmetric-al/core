@@ -20,7 +20,7 @@ const ids = [
   "migrate-program-2680-2689",
 ];
 
-const condition = "${{ !cancelled() && steps.seed.outcome == 'success' }}";
+const condition = `\${{ !cancelled() && steps.seed.outcome == 'success' }}`;
 
 it("requires every database job to succeed before e2e-smoke-gate can pass", () => {
   const gate = jobs["e2e-smoke-gate"]!;
