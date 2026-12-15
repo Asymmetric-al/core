@@ -5,53 +5,47 @@ import * as React from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { readErrorText } from "../http/parse-json-response";
+
 import type { AdminCrmNoteCreateResponse } from "@asym/database/types";
 import type { UseMutationOptions } from "@tanstack/react-query";
 
 type Submission = { key: string; payload: string };
 
-function canonicalizeValue(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) =>
-      item === undefined ? null : canonicalizeValue(item),
-    );
-  }
+export type CrmNoteInput = {
+  body: string;
+  title: string;
+  linkedRecordId?: string | null;
+  linkedRecordLabel?: string | null;
+  linkedRecordType?:
+    | "donor_profile"
+    | "missionary_profile"
+    | "organization"
+    | null;
+  visibility?: "standard" | "restricted";
+};
 
-  if (value !== null && typeof value === "object") {
-    const sorted: Record<string, unknown> = {};
+type ExactCrmNoteInput<Input extends CrmNoteInput> = Input & {
+  [Key in Exclude<keyof Input, keyof CrmNoteInput>]: never;
+};
 
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-      const entry = (value as Record<string, unknown>)[key];
-
-      if (entry !== undefined) {
-        sorted[key] = canonicalizeValue(entry);
-      }
-    }
-
-    return sorted;
-  }
-
-  return value;
-}
-
-function canonicalPayload(input: object): string {
-  return JSON.stringify(canonicalizeValue(input));
-}
-
-async function parseJsonError(response: Response, fallback: string) {
-  const payload = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-
-  return payload?.error ?? fallback;
+function canonicalPayload(input: CrmNoteInput): string {
+  return JSON.stringify({
+    body: input.body,
+    linkedRecordId: input.linkedRecordId,
+    linkedRecordLabel: input.linkedRecordLabel,
+    linkedRecordType: input.linkedRecordType,
+    title: input.title,
+    visibility: input.visibility,
+  });
 }
 
 async function postCrmNote(
-  input: object,
+  payload: string,
   idempotencyKey: string,
 ): Promise<AdminCrmNoteCreateResponse> {
   const response = await ownApiFetch("/api/admin/crm/notes", {
-    body: JSON.stringify(input),
+    body: payload,
     credentials: "same-origin",
     headers: {
       Accept: "application/json",
@@ -63,7 +57,7 @@ async function postCrmNote(
 
   if (!response.ok) {
     throw new Error(
-      await parseJsonError(
+      await readErrorText(
         response,
         `Failed to save CRM note (${response.status})`,
       ),
@@ -73,15 +67,23 @@ async function postCrmNote(
   return (await response.json()) as AdminCrmNoteCreateResponse;
 }
 
-export function useCrmNoteSubmission<Input extends object>(
+export function useCrmNoteSubmission<Input extends CrmNoteInput = CrmNoteInput>(
   options: Omit<
-    UseMutationOptions<AdminCrmNoteCreateResponse, Error, Input>,
+    UseMutationOptions<
+      AdminCrmNoteCreateResponse,
+      Error,
+      ExactCrmNoteInput<Input>
+    >,
     "mutationFn"
   > = {},
 ) {
   const pending = React.useRef<Submission | null>(null);
 
-  return useMutation<AdminCrmNoteCreateResponse, Error, Input>({
+  return useMutation<
+    AdminCrmNoteCreateResponse,
+    Error,
+    ExactCrmNoteInput<Input>
+  >({
     ...options,
     mutationFn: (input) => {
       const payload = canonicalPayload(input);
@@ -93,7 +95,7 @@ export function useCrmNoteSubmission<Input extends object>(
 
       pending.current = submission;
 
-      return postCrmNote(input, submission.key);
+      return postCrmNote(payload, submission.key);
     },
     onSuccess: (...args) => {
       if (pending.current?.payload === canonicalPayload(args[1])) {

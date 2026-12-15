@@ -15,10 +15,18 @@ export interface UserPostInteractionSets {
   firedPostIds: Set<string>;
 }
 
-function normalizePostIds(postIds: string[]) {
-  return Array.from(
-    new Set(postIds.map((postId) => postId.trim()).filter(Boolean)),
-  );
+function normalizePostIds(postIds: string[]): string[] {
+  const normalized = new Set<string>();
+
+  for (const postId of postIds) {
+    const trimmed = postId.trim();
+
+    if (trimmed !== "") {
+      normalized.add(trimmed);
+    }
+  }
+
+  return [...normalized];
 }
 
 export function toUserPostInteractionSets(rows: UserPostInteractionRow[]) {

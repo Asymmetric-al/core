@@ -96,33 +96,6 @@ export function useReloadStuck(
   return useSyncExternalStore(subscribe, status.read, status.read);
 }
 
-export function ScopeReloadNotice({
-  requestReload = true,
-  cause = "crossing",
-  homeHref = "/",
-}: {
-  /**
-   * Whether the notice asks for the reload itself. `TenantDocument` asks for
-   * its own (it shows its error when the bound is reached).
-   */
-  requestReload?: boolean;
-  /** Why the reload is asked for, which sets its bound (JR3). */
-  cause?: DocumentReloadCause;
-  homeHref?: string;
-}) {
-  const stuck = useReloadStuck(requestReload, cause, STUCK_AFTER_MS);
-
-  const renderView = useContext(ScopeReloadViewContext);
-
-  const props = {
-    stuck,
-    reload: () => window.location.reload(),
-    homeHref: withAppBasePath(homeHref),
-  };
-
-  return renderView ? renderView(props) : <PlainScopeReloadView {...props} />;
-}
-
 /** The view without the app's components: the same content and roles. */
 function PlainScopeReloadView({
   stuck,
@@ -151,4 +124,31 @@ function PlainScopeReloadView({
       ) : null}
     </div>
   );
+}
+
+export function ScopeReloadNotice({
+  requestReload = true,
+  cause = "crossing",
+  homeHref = "/",
+}: {
+  /**
+   * Whether the notice asks for the reload itself. `TenantDocument` asks for
+   * its own (it shows its error when the bound is reached).
+   */
+  requestReload?: boolean;
+  /** Why the reload is asked for, which sets its bound (JR3). */
+  cause?: DocumentReloadCause;
+  homeHref?: string;
+}) {
+  const stuck = useReloadStuck(requestReload, cause, STUCK_AFTER_MS);
+
+  const renderView = useContext(ScopeReloadViewContext);
+
+  const props = {
+    stuck,
+    reload: () => window.location.reload(),
+    homeHref: withAppBasePath(homeHref),
+  };
+
+  return renderView ? renderView(props) : <PlainScopeReloadView {...props} />;
 }

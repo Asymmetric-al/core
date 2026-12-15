@@ -384,4 +384,25 @@ describe("TipTap JSON post content", () => {
 
     expect(postPlainText(content)).toBe("Clean water is flowing");
   });
+
+  it("ignores null text and null content fields in stored rich-text nodes", () => {
+    const content = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Hello" },
+            { type: "text", text: null },
+          ],
+        },
+        {
+          type: "paragraph",
+          content: null,
+        },
+      ],
+    });
+
+    expect(postPlainText(content)).toBe("Hello");
+  });
 });

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export const STAFF_ACTIVITY_PATH = "/api/auth/activity";
 
 export const STAFF_ACTIVITY_HEADER = "x-asym-activity";
@@ -10,22 +12,20 @@ export type StaffDeadlines = {
   checkedAt: string;
 };
 
-function isTime(value: unknown): value is string {
-  return typeof value === "string" && Number.isFinite(Date.parse(value));
-}
+const staffTimeSchema = z
+  .string()
+  .refine((value) => Number.isFinite(Date.parse(value)));
+
+const staffDeadlinesSchema = z.object({
+  idleEndsAt: staffTimeSchema,
+  endsAt: staffTimeSchema.nullable().catch(null),
+  checkedAt: staffTimeSchema,
+}) satisfies z.ZodType<StaffDeadlines>;
 
 export function staffDeadlinesOf(value: unknown): StaffDeadlines | null {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
+  const parsed = staffDeadlinesSchema.safeParse(value);
 
-  const { idleEndsAt, endsAt, checkedAt } = value as Record<string, unknown>;
-
-  if (!isTime(idleEndsAt) || !isTime(checkedAt)) {
-    return null;
-  }
-
-  return { idleEndsAt, endsAt: isTime(endsAt) ? endsAt : null, checkedAt };
+  return parsed.success ? parsed.data : null;
 }
 
 export function readStaffDeadlines(headers: Headers): StaffDeadlines | null {

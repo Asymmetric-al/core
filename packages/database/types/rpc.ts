@@ -21,12 +21,12 @@ export function rpcArgs<
   _fn: FnName,
   args: NullableRpcArgs<FnName, BigintKeys>,
 ): PublicFunctions[FnName]["Args"] {
-  return { ...args } as PublicFunctions[FnName]["Args"];
+  return { ...args };
 }
 
 export function partialRpcArgs<FnName extends RpcFunctionName>(
   _fn: FnName,
   args: Partial<NullableRpcArgs<FnName>>,
 ): PublicFunctions[FnName]["Args"] {
-  return { ...args } as PublicFunctions[FnName]["Args"];
+  return { ...args };
 }

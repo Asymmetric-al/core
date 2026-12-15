@@ -29,44 +29,41 @@ export const WORKER_RECORD_CHANGED = "WORKER_RECORD_CHANGED";
 export const WORKER_RECORD_CHANGED_MESSAGE =
   "Your worker record changed while this was saving. Nothing was saved: reload and try again.";
 
+const answeredCodeSchema = z.object({ code: z.string() });
+
+export function answeredCode(payload: unknown): string | undefined {
+  const parsed = answeredCodeSchema.safeParse(payload);
+
+  return parsed.success ? parsed.data.code : undefined;
+}
+
 export function isWorkerRecordNotSetUp(
   status: number | undefined,
   payload: unknown,
 ): boolean {
-  return (
-    status === 409 &&
-    typeof payload === "object" &&
-    payload !== null &&
-    (payload as { code?: unknown }).code === WORKER_RECORD_NOT_SET_UP
-  );
+  return status === 409 && answeredCode(payload) === WORKER_RECORD_NOT_SET_UP;
 }
 
-export function answeredCode(payload: unknown): string | undefined {
-  if (typeof payload !== "object" || payload === null) {
-    return undefined;
-  }
-
-  const code = (payload as { code?: unknown }).code;
-
-  return typeof code === "string" ? code : undefined;
+interface WorkerRecordNotSetUpFailure {
+  status: 409;
 }
 
-export function isWorkerRecordNotSetUpError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) {
+export function isWorkerRecordNotSetUpError(
+  error: unknown,
+): error is WorkerRecordNotSetUpFailure {
+  if (
+    typeof error !== "object" ||
+    error === null ||
+    !("status" in error) ||
+    typeof error.status !== "number"
+  ) {
     return false;
   }
 
-  const failure = error as {
-    status?: unknown;
-    code?: unknown;
-    payload?: unknown;
-  };
+  const code = "code" in error ? error.code : undefined;
+  const payload = "payload" in error ? error.payload : undefined;
 
-  if (typeof failure.status !== "number") {
-    return false;
-  }
-
-  return failure.code === WORKER_RECORD_NOT_SET_UP
-    ? failure.status === 409
-    : isWorkerRecordNotSetUp(failure.status, failure.payload);
+  return code === WORKER_RECORD_NOT_SET_UP
+    ? error.status === 409
+    : isWorkerRecordNotSetUp(error.status, payload);
 }
