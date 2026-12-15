@@ -1909,4 +1909,21 @@ describe("lint scopes through the real root config", () => {
     },
     2 * timeout,
   );
+
+  it(
+    "distinguishes interpolation mistakes from literal template fixtures (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "eslint/no-template-curly-in-string",
+          file: "tests/support/policy-scope/no-template-curly-in-string.ts",
+          fail: `export const greeting = "Hello \${name}";\n`,
+          clean: `export const greeting = (name: string) => \`Hello \${name}\`;\n`,
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
 });

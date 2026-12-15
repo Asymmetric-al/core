@@ -354,12 +354,6 @@
     "count": 1
   },
   {
-    "rule": "eslint/no-template-curly-in-string",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 251
-  },
-  {
     "rule": "eslint/no-throw-literal",
     "workspace": "tests",
     "task": "RS-tests",
