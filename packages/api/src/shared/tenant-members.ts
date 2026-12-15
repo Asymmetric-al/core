@@ -1,4 +1,13 @@
-import type { MembershipRole, StaffSubrole } from "@asym/database/types";
+import { rpcArgs } from "@asym/database/types";
+import { z } from "zod";
+
+import { STAFF_SUBROLES } from "../admin/members/command-answers";
+
+import type {
+  Database,
+  MembershipRole,
+  StaffSubrole,
+} from "@asym/database/types";
 
 /**
  * The people of one tenant, read from membership (AL-2675, the WP2a sweep;
@@ -46,35 +55,72 @@ export interface TenantMemberQuery {
  */
 export const TENANT_MEMBER_PAGE_SIZE = 500;
 
-/** The service-key client's RPC; the generated database types do not list it. */
-interface TenantMemberRpc {
-  rpc(
-    fn: "tenant_member_profiles",
-    args: {
-      p_tenant_id: string;
-      p_profile_ids: string[] | null;
-      p_user_ids: string[] | null;
-      p_include_revoked: boolean;
-      p_role: MembershipRole | null;
-      p_tenant_admin: boolean | null;
-      p_after_membership_id: string | null;
-      p_limit: number;
-    },
-  ): PromiseLike<{ data: unknown; error: { message: string } | null }>;
-}
+type TenantMemberProfilesArgs =
+  Database["public"]["Functions"]["tenant_member_profiles"]["Args"];
 
-type MemberRow = {
-  membership_id: string;
-  user_id: string;
-  profile_id: string;
-  role: MembershipRole;
-  staff_role: StaffSubrole | null;
-  is_tenant_admin: boolean;
-  is_live: boolean;
+const membershipRoleSchema: z.ZodType<MembershipRole> = z.enum([
+  "donor",
+  "missionary",
+  "staff",
+]);
+
+const staffSubroleSchema = z.enum(STAFF_SUBROLES);
+
+const tenantMemberRowSchema = z.object({
+  membership_id: z.string(),
+  user_id: z.string(),
+  profile_id: z.string(),
+  role: membershipRoleSchema,
+  staff_role: staffSubroleSchema.nullable(),
+  is_tenant_admin: z.boolean(),
+  is_live: z.boolean(),
+});
+
+const tenantMemberPageSchema = z.array(tenantMemberRowSchema);
+
+type TenantMemberResponse = {
+  data: unknown;
+  error: { message: string } | null;
 };
 
 /** Any service-key client: only its `rpc` is used. */
-export type TenantMemberClient = { rpc: unknown };
+export interface TenantMemberClient {
+  rpc: (
+    fn: "tenant_member_profiles",
+    args: TenantMemberProfilesArgs,
+  ) => PromiseLike<TenantMemberResponse>;
+}
+
+export function parseTenantMemberRows({
+  data,
+  error,
+}: TenantMemberResponse): TenantMember[] {
+  if (error) {
+    throw new Error(`tenant_member_profiles failed: ${error.message}`);
+  }
+
+  if (!Array.isArray(data)) {
+    throw new TypeError("tenant_member_profiles returned a non-array result");
+  }
+
+  const parsed = tenantMemberPageSchema.safeParse(data);
+
+  if (!parsed.success) {
+    throw new TypeError(
+      "tenant_member_profiles returned an invalid member row",
+    );
+  }
+
+  return parsed.data.map((row) => ({
+    membershipId: row.membership_id,
+    userId: row.user_id,
+    profileId: row.profile_id,
+    role: row.role,
+    staffRole: row.staff_role,
+    isTenantAdmin: row.is_tenant_admin,
+    isLive: row.is_live,
+  }));
+}
 
 export async function listTenantMembers(
   client: TenantMemberClient,
@@ -85,13 +131,13 @@ export async function listTenantMembers(
     return [];
   }
 
-  const rows: MemberRow[] = [];
+  const members: TenantMember[] = [];
   let after: string | null = null;
 
   for (;;) {
-    const { data, error } = await (client as TenantMemberRpc).rpc(
+    const response = await client.rpc(
       "tenant_member_profiles",
-      {
+      rpcArgs("tenant_member_profiles", {
         p_tenant_id: tenantId,
         p_profile_ids: query.profileIds ? [...new Set(query.profileIds)] : null,
         p_user_ids: query.userIds ? [...new Set(query.userIds)] : null,
@@ -100,25 +146,18 @@ export async function listTenantMembers(
         p_tenant_admin: query.tenantAdmin ?? null,
         p_after_membership_id: after,
         p_limit: TENANT_MEMBER_PAGE_SIZE,
-      },
+      }),
     );
 
-    if (error) {
-      throw new Error(`tenant_member_profiles failed: ${error.message}`);
-    }
+    const page = parseTenantMemberRows(response);
+    const lastRow = page.at(-1);
 
-    if (!Array.isArray(data)) {
-      throw new Error("tenant_member_profiles returned a non-array result");
-    }
-
-    const page = data as MemberRow[];
-
-    if (page.length === 0) {
+    if (!lastRow) {
       break;
     }
 
-    rows.push(...page);
-    const last = page[page.length - 1]!.membership_id;
+    members.push(...page);
+    const last = lastRow.membershipId;
 
     if (last === after) {
       throw new Error("tenant_member_profiles returned the same page twice");
@@ -127,15 +166,7 @@ export async function listTenantMembers(
     after = last;
   }
 
-  return rows.map((row) => ({
-    membershipId: row.membership_id,
-    userId: row.user_id,
-    profileId: row.profile_id,
-    role: row.role,
-    staffRole: row.staff_role,
-    isTenantAdmin: row.is_tenant_admin,
-    isLive: row.is_live,
-  }));
+  return members;
 }
 
 /** Those of `profileIds` whose login holds a membership in the tenant. */
