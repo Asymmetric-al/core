@@ -17,28 +17,88 @@
 --      to normalizeSharedReceiptStatus ('sent', 'failed', 'not_required' and
 --      'suppressed' -> 'not_sent', missing or other -> 'pending').
 --
--- Expand only: one new function, no table or index DDL, no policy or grant
--- removal, nothing dropped or renamed.
+-- 2. public.search_crm_donors(p_tenant_id uuid, p_term text):
+--    escapes LIKE metacharacters (\, %, _) in the materialized pattern CTE and
+--    matches with ESCAPE '\' so staff search text is always data. Keeps the
+--    exact signature, owner (postgres), language (sql), volatility (STABLE),
+--    parallelism (PARALLEL UNSAFE), security (SECURITY INVOKER), search_path
+--    (''), caller checks, and authenticated-only EXECUTE grant.
 --
--- Locks: CREATE FUNCTION, ALTER FUNCTION OWNER, and REVOKE/GRANT on the new
--- function take no lock on any table: pg_locks shows only AccessShareLock on
--- system catalogs and an object lock on the new function. Reads and writes of
--- donations, staged_gifts, posted_gifts, and contribution_adjustments are not
--- blocked.
+-- Expand only: one new function and one in-place function replacement, no table
+-- or index DDL, no policy or grant removal, nothing dropped or renamed.
+--
+-- Locks: CREATE FUNCTION, CREATE OR REPLACE FUNCTION, ALTER FUNCTION OWNER, and
+-- REVOKE/GRANT take no lock on any table: pg_locks shows only AccessShareLock
+-- on system catalogs and object locks on the two functions. Reads and writes of
+-- donations, staged_gifts, posted_gifts, contribution_adjustments, and donors
+-- are not blocked.
 --
 -- Read-only check:
 -- Check begins
--- SELECT to_regprocedure('public.staff_filtered_contributions(uuid[],uuid[],text[])') IS NOT NULL;
+-- SELECT to_regprocedure('public.staff_filtered_contributions(uuid[],uuid[],text[])') IS NOT NULL
+--    AND pg_get_functiondef('public.search_crm_donors(uuid,text)'::regprocedure) LIKE '%ESCAPE%';
 -- Check ends
 -- Expected: true.
 --
 -- Down: roll back the application first so no reader calls
--- public.staff_filtered_contributions(uuid[], uuid[], text[]), then run as the
--- migrating postgres role:
+-- public.staff_filtered_contributions(uuid[], uuid[], text[]) and CRM search
+-- resumes prior escaping, then run as the migrating postgres role:
 -- Down begins
 -- BEGIN;
 -- SET LOCAL lock_timeout = '5s';
 -- DROP FUNCTION IF EXISTS public.staff_filtered_contributions(uuid[], uuid[], text[]);
+-- CREATE OR REPLACE FUNCTION public.search_crm_donors(p_tenant_id uuid, p_term text)
+--  RETURNS TABLE(tenant_id uuid, id uuid, profile_id uuid, missionary_id uuid, name text, email text, phone text, avatar_url text, location text, type text, status text, total_given bigint, last_gift_date timestamp with time zone, tags text[], organization text, title text, notes text, created_at timestamp with time zone, updated_at timestamp with time zone, ministry_assignment_id uuid)
+--  LANGUAGE sql
+--  STABLE PARALLEL UNSAFE SECURITY INVOKER
+--  SET search_path TO ''
+-- AS $function$
+--   WITH pattern AS MATERIALIZED (
+--     SELECT '%' || pg_catalog.lower(p_term) || '%' AS p
+--   ), matched AS MATERIALIZED (
+--     SELECT d.tenant_id, d.id, d.party_id, d.missionary_id, d.name,
+--            d.email, d.phone, d.avatar_url, d.location, d.type,
+--            d.status, d.total_given, d.last_gift_date, d.tags, d.organization,
+--            d.title, d.notes, d.created_at, d.updated_at, d.ministry_assignment_id
+--       FROM public.donors AS d
+--      CROSS JOIN pattern
+--      WHERE d.tenant_id = p_tenant_id
+--        AND d.tenant_id = (SELECT authz.current_tenant_id())
+--        AND (SELECT authz.assignment_is('staff'))
+--        AND (
+--          pg_catalog.lower(d.name) LIKE pattern.p
+--          OR pg_catalog.lower(d.email) LIKE pattern.p
+--          OR pg_catalog.lower(d.organization) LIKE pattern.p
+--          OR pg_catalog.lower(d.phone) LIKE pattern.p
+--        )
+--   ),
+--   posted AS (
+--     SELECT s.donor_id, s.posted_cents, s.last_posted_at
+--       FROM public.crm_donor_posted_summaries(
+--              p_tenant_id,
+--              ARRAY(SELECT m.id FROM matched AS m)
+--            ) AS s
+--   )
+--   SELECT m.tenant_id, m.id,
+--          (SELECT CASE WHEN pg_catalog.count(*) = 1 THEN (pg_catalog.array_agg(al.user_id))[1] END
+--             FROM public.account_links AS al
+--            WHERE al.tenant_id = m.tenant_id
+--              AND al.party_id = m.party_id) AS profile_id,
+--          m.missionary_id, m.name,
+--          m.email, m.phone, m.avatar_url, m.location, m.type,
+--          m.status,
+--          (COALESCE(m.total_given, 0)::BIGINT + COALESCE(p.posted_cents, 0)::BIGINT)::BIGINT AS total_given,
+--          GREATEST(m.last_gift_date, p.last_posted_at) AS last_gift_date,
+--          m.tags, m.organization, m.title, m.notes, m.created_at, m.updated_at,
+--          m.ministry_assignment_id
+--     FROM matched AS m
+--     LEFT JOIN posted AS p
+--       ON p.donor_id = m.id;
+-- $function$;
+-- ALTER FUNCTION public.search_crm_donors(uuid, text) OWNER TO postgres;
+-- REVOKE ALL ON FUNCTION public.search_crm_donors(uuid, text)
+--   FROM PUBLIC, anon, tenant_guard;
+-- GRANT EXECUTE ON FUNCTION public.search_crm_donors(uuid, text) TO authenticated;
 -- NOTIFY pgrst, 'reload schema';
 -- COMMIT;
 -- Down ends
@@ -338,6 +398,70 @@ ALTER FUNCTION public.staff_filtered_contributions(uuid[], uuid[], text[]) OWNER
 REVOKE ALL ON FUNCTION public.staff_filtered_contributions(uuid[], uuid[], text[])
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION public.staff_filtered_contributions(uuid[], uuid[], text[]) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.search_crm_donors(p_tenant_id uuid, p_term text)
+ RETURNS TABLE(tenant_id uuid, id uuid, profile_id uuid, missionary_id uuid, name text, email text, phone text, avatar_url text, location text, type text, status text, total_given bigint, last_gift_date timestamp with time zone, tags text[], organization text, title text, notes text, created_at timestamp with time zone, updated_at timestamp with time zone, ministry_assignment_id uuid)
+ LANGUAGE sql
+ STABLE PARALLEL UNSAFE SECURITY INVOKER
+ SET search_path TO ''
+AS $function$
+  WITH pattern AS MATERIALIZED (
+    SELECT '%'
+           || pg_catalog.replace(
+                pg_catalog.replace(
+                  pg_catalog.replace(pg_catalog.lower(p_term), '\', '\\'),
+                  '%',
+                  '\%'
+                ),
+                '_',
+                '\_'
+              )
+           || '%' AS p
+  ), matched AS MATERIALIZED (
+    SELECT d.tenant_id, d.id, d.party_id, d.missionary_id, d.name,
+           d.email, d.phone, d.avatar_url, d.location, d.type,
+           d.status, d.total_given, d.last_gift_date, d.tags, d.organization,
+           d.title, d.notes, d.created_at, d.updated_at, d.ministry_assignment_id
+      FROM public.donors AS d
+     CROSS JOIN pattern
+     WHERE d.tenant_id = p_tenant_id
+       AND d.tenant_id = (SELECT authz.current_tenant_id())
+       AND (SELECT authz.assignment_is('staff'))
+       AND (
+         pg_catalog.lower(d.name) LIKE pattern.p ESCAPE '\'
+         OR pg_catalog.lower(d.email) LIKE pattern.p ESCAPE '\'
+         OR pg_catalog.lower(d.organization) LIKE pattern.p ESCAPE '\'
+         OR pg_catalog.lower(d.phone) LIKE pattern.p ESCAPE '\'
+       )
+  ),
+  posted AS (
+    SELECT s.donor_id, s.posted_cents, s.last_posted_at
+      FROM public.crm_donor_posted_summaries(
+             p_tenant_id,
+             ARRAY(SELECT m.id FROM matched AS m)
+           ) AS s
+  )
+  SELECT m.tenant_id, m.id,
+         (SELECT CASE WHEN pg_catalog.count(*) = 1 THEN (pg_catalog.array_agg(al.user_id))[1] END
+            FROM public.account_links AS al
+           WHERE al.tenant_id = m.tenant_id
+             AND al.party_id = m.party_id) AS profile_id,
+         m.missionary_id, m.name,
+         m.email, m.phone, m.avatar_url, m.location, m.type,
+         m.status,
+         (COALESCE(m.total_given, 0)::BIGINT + COALESCE(p.posted_cents, 0)::BIGINT)::BIGINT AS total_given,
+         GREATEST(m.last_gift_date, p.last_posted_at) AS last_gift_date,
+         m.tags, m.organization, m.title, m.notes, m.created_at, m.updated_at,
+         m.ministry_assignment_id
+    FROM matched AS m
+    LEFT JOIN posted AS p
+      ON p.donor_id = m.id;
+$function$;
+
+ALTER FUNCTION public.search_crm_donors(uuid, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.search_crm_donors(uuid, text)
+  FROM PUBLIC, anon, tenant_guard;
+GRANT EXECUTE ON FUNCTION public.search_crm_donors(uuid, text) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

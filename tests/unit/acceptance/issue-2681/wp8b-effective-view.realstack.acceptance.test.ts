@@ -4763,6 +4763,31 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
+        const gridFiltersSearchFile =
+          "supabase/migrations/20270221010000_al2681_contribution_grid_filters_and_search.sql";
+
+        const gridFiltersSearch = readFileSync(
+          resolve(process.cwd(), gridFiltersSearchFile),
+          "utf-8",
+        ).replaceAll("\r\n", "\n");
+
+        const gridFiltersSearchDown = gridFiltersSearch
+          .match(
+            /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
+          )?.[1]
+          ?.replaceAll(/^-- ?/gm, "");
+
+        expect(gridFiltersSearchDown).toBeTruthy();
+
+        const liveSearchBeforeUnwind = await fnState(
+          "public.search_crm_donors(uuid,text)",
+        );
+
+        expect(liveSearchBeforeUnwind.definition).toContain(
+          laterBody(gridFiltersSearchFile, "public.search_crm_donors"),
+        );
+        await db.query(gridFiltersSearchDown!);
+
         const g1 = readFileSync(resolve(process.cwd(), G1_FILE), "utf-8");
 
         const g1Down = g1

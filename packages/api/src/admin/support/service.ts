@@ -12,6 +12,11 @@ import type { Database } from "@asym/database/types";
 import { z } from "zod";
 
 import { ApiHttpError } from "../../shared/http-errors";
+import {
+  likeContainsPattern,
+  postgrestQuoted,
+  postgrestTextArray,
+} from "../shared/postgrest-filter-values";
 
 import type {
   CreateSupportTicketInput,
@@ -89,30 +94,18 @@ type SupportContactRow = {
   giving_summary: string | null;
 };
 
-function escapeSearchTerm(value: string) {
-  return value
-    .replaceAll(/[%(),{}\\"*]/g, " ")
-    .replaceAll(/\s+/g, " ")
-    .trim();
-}
-
 function supportTagSearchVariants(value: string): string[] {
-  const cleaned = escapeSearchTerm(value);
+  const trimmed = value.trim();
 
-  if (!cleaned) {
+  if (!trimmed) {
     return [];
   }
 
-  const lower = cleaned.toLowerCase();
-
-  if (lower === "null") {
-    return [];
-  }
-
-  const upper = cleaned.toUpperCase();
+  const lower = trimmed.toLowerCase();
+  const upper = trimmed.toUpperCase();
   const capitalized = `${lower.charAt(0).toUpperCase()}${lower.slice(1)}`;
 
-  return [...new Set([cleaned, lower, upper, capitalized])];
+  return [...new Set([trimmed, lower, upper, capitalized])];
 }
 
 type SupportQueryError = {
@@ -274,19 +267,21 @@ export async function listSupportTickets(
   }
 
   if (params.search) {
-    const term = escapeSearchTerm(params.search);
+    const term = params.search.trim();
 
     if (term) {
+      const pattern = postgrestQuoted(likeContainsPattern(term));
+
       const tagClauses = supportTagSearchVariants(term).map(
-        (variant) => `tags.cs.{${variant}}`,
+        (variant) => `tags.cs.${postgrestTextArray([variant])}`,
       );
 
       query = query.or(
         [
-          `subject.ilike.%${term}%`,
-          `summary.ilike.%${term}%`,
-          `contact_name_snapshot.ilike.%${term}%`,
-          `contact_email_snapshot.ilike.%${term}%`,
+          `subject.ilike.${pattern}`,
+          `summary.ilike.${pattern}`,
+          `contact_name_snapshot.ilike.${pattern}`,
+          `contact_email_snapshot.ilike.${pattern}`,
           ...tagClauses,
         ].join(","),
       );
