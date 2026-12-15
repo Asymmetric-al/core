@@ -498,7 +498,7 @@ bun run openspec:validate
 
 ### `typecheck`
 
-- _What it checks:_ Runs `bun run typecheck` (Turborepo → `tsc --noEmit` across all apps and packages).
+- _What it checks:_ Pull requests run Turbo's affected typechecks against the PR base. Other events run `bun run typecheck`. Workspace checks depend on `typecheck:programs` for root configuration, scripts and tooling. See [compiler ownership](guides/typescript-6-readiness.md#programs-outside-the-workspaces).
 - _Why it exists:_ Catches type errors that TypeScript strict mode would surface at compile time but not at runtime.
 - _Debug locally:_ Run `bun run typecheck`. Per-app: `bun run typecheck:donor`, `bun run typecheck:admin`, `bun run typecheck:missionary`.
 
