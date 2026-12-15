@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "28c8453bda071aa12507904a2cf3cf1c57ec0195",
+  "revision": "20c379fd1b50bd20372b217d22301c327ef1fb0f",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -276,7 +276,7 @@
       "rule": "anti-slop/no-runtime-typeof",
       "workspace": "tests",
       "scope": "tests",
-      "count": 482
+      "count": 483
     },
     {
       "rule": "anti-slop/no-shape-in-symbol-names",
@@ -1860,7 +1860,7 @@
       "rule": "typescript/no-unsafe-argument",
       "workspace": "tests",
       "scope": "tests",
-      "count": 687
+      "count": 688
     },
     {
       "rule": "typescript/no-unsafe-assignment",
@@ -1902,7 +1902,7 @@
       "rule": "typescript/no-unsafe-assignment",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2742
+      "count": 2743
     },
     {
       "rule": "typescript/no-unsafe-call",
