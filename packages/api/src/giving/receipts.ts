@@ -2,6 +2,8 @@ import {
   isLinkedReceiptReplay,
   readGiftReceiptAttempt,
 } from "./receipt-attempt";
+import { receiptWithheld } from "./receipt-withheld";
+import type { ReceiptWithheld } from "./receipt-withheld";
 import { loadStagedGiftById } from "./staged-gifts";
 import {
   UNPOSTED_LINE_BASED_RECEIPT_REASON,
@@ -489,27 +491,6 @@ function receiptSubmission(
     preCutoverContent: (requestedAt, timestamp, amount) =>
       frozenPreCutoverReceipt(requestedAt, timestamp, amount),
   };
-}
-
-export type ReceiptWithheld = "gift_refunded" | "gift_not_posted";
-
-export function receiptWithheld(gift: {
-  intakeFormat?: string | null;
-  status: string;
-  correctedPaymentStatus?: string | null;
-}): ReceiptWithheld | null {
-  if (
-    gift.status === "refunded" ||
-    gift.correctedPaymentStatus === "refunded"
-  ) {
-    return "gift_refunded";
-  }
-
-  if (gift.intakeFormat === "line_based" && gift.status !== "posted") {
-    return "gift_not_posted";
-  }
-
-  return null;
 }
 
 async function receiptClock(client: SupabaseAdminClient): Promise<string> {

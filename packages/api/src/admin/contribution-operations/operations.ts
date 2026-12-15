@@ -1,25 +1,20 @@
 import { resolveCorrectionApprovalPolicy } from "./approval-policy";
-import type {
-  CorrectionApprovalPolicy,
-  CorrectionApprovalPolicyRow,
-} from "./approval-policy";
+import type { CorrectionApprovalPolicy } from "./approval-policy";
 import { isCompletedContributionPaymentStatus } from "./catalog";
 import { mergeCrmPostLinksByAuthority } from "./crm-post-state";
 import { buildContributionDetail } from "./detail-read-model";
-import {
-  parseReceiptDeliverySelection,
-  resolveTenantReceiptDeliveryPolicy,
-} from "./receipt-delivery";
+import { resolveTenantReceiptDeliveryPolicy } from "./receipt-delivery";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
 import {
   isCountedIntake,
   loadGiftHolds,
   loadLineBasedGiftLines,
+  loadStaffGiftHolds,
 } from "../../shared/line-based-gifts";
 import type { LineBasedGiftLine } from "../../shared/line-based-gifts";
 import { missionariesWithLoginProfiles } from "../../shared/queries";
-import { tenantMemberProfileIds } from "../../shared/tenant-members";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
@@ -27,6 +22,7 @@ import {
 import { loadStaffPostedContributionRows } from "../contribution-shared/posted-rows";
 import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
 import { resolveContributionProfileLabel } from "../contribution-shared/profile-label";
+import { loadCrmMissionaryLabels } from "../crm/member-labels";
 
 import type { CrmPostLinkInput } from "./crm-post-state";
 import type { ContributionDetail } from "./detail-read-model";
@@ -43,6 +39,24 @@ import type { SharedContributionCorrectionState } from "../contribution-shared/r
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 type SupabaseAdmin = AdminSupabaseClient;
+
+type TableReader = Pick<SupabaseAdmin, "from">;
+
+export type ContributionDetailReader =
+  | { sessionClient: RequestSessionClient; supabaseAdmin?: undefined }
+  | { supabaseAdmin: SupabaseAdmin; sessionClient?: undefined };
+
+function tableReaderOf(input: ContributionDetailReader): TableReader {
+  return input.sessionClient ?? input.supabaseAdmin;
+}
+
+function detailReaderOf(
+  input: ContributionDetailReader,
+): ContributionDetailReader {
+  return input.sessionClient
+    ? { sessionClient: input.sessionClient }
+    : { supabaseAdmin: input.supabaseAdmin };
+}
 
 type JsonRecord = Record<string, unknown>;
 
@@ -117,7 +131,7 @@ function normalizeDonation(row: JsonRecord) {
 }
 
 export async function findPostedGiftId(input: {
-  supabaseAdmin: SupabaseAdmin;
+  supabaseAdmin: TableReader;
   tenantId: string;
   contributionId: string;
 }): Promise<string | null> {
@@ -148,31 +162,36 @@ export async function loadCorrectionApprovalPolicy(
   tenantId: string,
   purpose: "operations" | "crm" = "operations",
 ): Promise<CorrectionApprovalPolicy> {
-  const { data, error } = await client
-    .from("contribution_approval_policies")
-    .select(
-      purpose === "crm"
-        ? "ownership_mode, suppressed_gates, stronger_approval_categories"
-        : "ownership_mode, suppressed_gates, stronger_approval_categories, reminder_hours, escalation_hours",
-    )
-    .eq("tenant_id", tenantId)
-    .maybeSingle();
+  const { data, error } =
+    purpose === "crm"
+      ? await client
+          .from("contribution_approval_policies")
+          .select(
+            "ownership_mode, suppressed_gates, stronger_approval_categories",
+          )
+          .eq("tenant_id", tenantId)
+          .maybeSingle()
+      : await client
+          .from("contribution_approval_policies")
+          .select(
+            "ownership_mode, suppressed_gates, stronger_approval_categories, reminder_hours, escalation_hours",
+          )
+          .eq("tenant_id", tenantId)
+          .maybeSingle();
 
   if (error) {
     throw new Error(error.message);
   }
 
-  return resolveCorrectionApprovalPolicy(
-    (data as CorrectionApprovalPolicyRow | null) ?? null,
-  );
+  return resolveCorrectionApprovalPolicy(data);
 }
 
 async function loadContributionAdjustments(input: {
-  supabaseAdmin: SupabaseAdmin;
+  reader: TableReader;
   tenantId: string;
   contributionId: string;
 }): Promise<ContributionAdjustmentRecord[]> {
-  const { data, error } = await input.supabaseAdmin
+  const { data, error } = await input.reader
     .from("contribution_adjustments")
     .select(
       "id, adjustment_type, status, effective_values, reason, actor_profile_id, source_surface, created_at",
@@ -187,31 +206,38 @@ async function loadContributionAdjustments(input: {
 }
 
 async function maybeFetchTenantRow(input: {
-  supabaseAdmin: SupabaseAdmin;
+  reader: TableReader;
   table: "donors" | "donor_pledges";
   tenantId: string;
   id: string | null;
-  select: string;
 }): Promise<JsonRecord | null> {
   if (!input.id) {
     return null;
   }
 
-  const { data, error } = await (input.table === "donors"
-    ? input.supabaseAdmin
-        .from("donors")
-        .select(input.select)
-        .eq("tenant_id", input.tenantId)
-        .eq("id", input.id)
-        .maybeSingle()
-    : input.supabaseAdmin
-        .from("donor_pledges")
-        .select(input.select)
-        .eq("tenant_id", input.tenantId)
-        .eq("id", input.id)
-        .maybeSingle());
+  if (input.table === "donors") {
+    const { data, error } = await input.reader
+      .from("donors")
+      .select("id, name, email, phone, mobile, location, organization")
+      .eq("tenant_id", input.tenantId)
+      .eq("id", input.id)
+      .maybeSingle();
 
-  assertNoError(error, `Failed to load ${input.table}.`);
+    assertNoError(error, "Failed to load donors.");
+
+    return isRecord(data) ? data : null;
+  }
+
+  const { data, error } = await input.reader
+    .from("donor_pledges")
+    .select(
+      "id, status, frequency, amount, currency, fund_id, missionary_id, next_payment_date, next_charge_at, stripe_subscription_id",
+    )
+    .eq("tenant_id", input.tenantId)
+    .eq("id", input.id)
+    .maybeSingle();
+
+  assertNoError(error, "Failed to load donor_pledges.");
 
   return isRecord(data) ? data : null;
 }
@@ -224,22 +250,64 @@ function uniqueReferenceIds(ids: (string | null | undefined)[]): string[] {
   );
 }
 
-export async function loadDesignationSetData(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  stagedGiftId: string | null;
-  donationFundId: string | null;
-  extraFundIds: (string | null | undefined)[];
-  extraMissionaryIds: (string | null | undefined)[];
-}): Promise<{
+async function loadDesignationMissionaries(
+  input: ContributionDetailReader & { tenantId: string },
+  missionaryIds: string[],
+): Promise<{ id: string; display_name: string | null }[]> {
+  if (missionaryIds.length === 0) {
+    return [];
+  }
+
+  if (input.sessionClient) {
+    const labels = await loadCrmMissionaryLabels(
+      input.sessionClient,
+      input.tenantId,
+      missionaryIds,
+    );
+
+    return Array.from(labels, ([id, display_name]) => ({ id, display_name }));
+  }
+
+  const missionariesResult = await missionariesWithLoginProfiles(
+    input.supabaseAdmin,
+    input.tenantId,
+    missionaryIds,
+  );
+
+  assertNoError(
+    missionariesResult.error,
+    "Failed to load contribution missionary metadata.",
+  );
+
+  return ((missionariesResult.data ?? []) as JsonRecord[]).map((row) => ({
+    id: asString(row.id) ?? "",
+    display_name: resolveContributionProfileLabel(
+      isRecord(row.profile) ? row.profile : null,
+    ),
+  }));
+}
+
+export async function loadDesignationSetData(
+  input: ContributionDetailReader & {
+    tenantId: string;
+    stagedGiftId: string | null;
+    donationFundId: string | null;
+    extraFundIds: (string | null | undefined)[];
+    extraMissionaryIds: (string | null | undefined)[];
+  },
+): Promise<{
   allocations: DesignationAllocationInput[];
   funds: DesignationFundInput[];
   missionaries: { id: string; display_name: string | null }[];
 }> {
+  const reader = tableReaderOf(input);
+
   const allocationsResult = input.stagedGiftId
-    ? await input.supabaseAdmin
+    ? await reader
         .from("staged_gift_allocations")
-        .select("id, line_number, amount, fund_id, missionary_id, memo")
+        .select(
+          "id, line_number, amount, fund_id, missionary_id, memo, is_fee_cover",
+        )
         .eq("tenant_id", input.tenantId)
         .eq("staged_gift_id", input.stagedGiftId)
         .order("created_at", { ascending: true })
@@ -255,6 +323,8 @@ export async function loadDesignationSetData(input: {
       fund_id: asString(row.fund_id),
       missionary_id: asString(row.missionary_id),
       memo: asString(row.memo),
+      is_fee_cover:
+        typeof row.is_fee_cover === "boolean" ? row.is_fee_cover : null,
     }),
   );
 
@@ -272,9 +342,9 @@ export async function loadDesignationSetData(input: {
   const queryableFundIds = fundIds.filter(isUuid);
   const queryableMissionaryIds = missionaryIds.filter(isUuid);
 
-  const [fundsResult, missionariesResult] = await Promise.all([
+  const [fundsResult, missionaries] = await Promise.all([
     queryableFundIds.length > 0
-      ? input.supabaseAdmin
+      ? reader
           .from("funds")
           .select(
             "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind",
@@ -282,22 +352,12 @@ export async function loadDesignationSetData(input: {
           .eq("tenant_id", input.tenantId)
           .in("id", queryableFundIds)
       : Promise.resolve({ data: [], error: null }),
-    queryableMissionaryIds.length > 0
-      ? missionariesWithLoginProfiles(
-          input.supabaseAdmin,
-          input.tenantId,
-          queryableMissionaryIds,
-        )
-      : Promise.resolve({ data: [], error: null }),
+    loadDesignationMissionaries(input, queryableMissionaryIds),
   ]);
 
   assertNoError(
     fundsResult.error,
     "Failed to load contribution fund metadata.",
-  );
-  assertNoError(
-    missionariesResult.error,
-    "Failed to load contribution missionary metadata.",
   );
 
   const funds = ((fundsResult.data ?? []) as JsonRecord[]).map((row) => ({
@@ -310,15 +370,6 @@ export async function loadDesignationSetData(input: {
     system_purpose: asString(row.system_purpose),
     fund_kind: asString(row.fund_kind),
   }));
-
-  const missionaries = ((missionariesResult.data ?? []) as JsonRecord[]).map(
-    (row) => ({
-      id: asString(row.id) ?? "",
-      display_name: resolveContributionProfileLabel(
-        isRecord(row.profile) ? row.profile : null,
-      ),
-    }),
-  );
 
   return { allocations, funds, missionaries };
 }
@@ -363,14 +414,19 @@ function mapCrmLinks(rows: unknown): CrmPostLinkInput[] {
   return Array.from(new Map(links.map((link) => [link.id, link])).values());
 }
 
-async function loadContributionOperationDetail(input: {
-  supabaseAdmin: SupabaseAdmin;
+type ContributionDetailReadInput = ContributionDetailReader & {
   tenantId: string;
   contributionId: string;
   withHolds?: boolean;
   postedClient?: PostedContributionRowsSourceClient;
-}): Promise<ContributionDetail> {
-  const donationResult = await input.supabaseAdmin
+};
+
+async function loadContributionOperationDetail(
+  input: ContributionDetailReadInput,
+): Promise<ContributionDetail> {
+  const reader = tableReaderOf(input);
+
+  const donationResult = await reader
     .from("donations")
     .select(
       "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, stripe_refund_ids, refunded_at, refund_amount, source, created_at, updated_at, intake_format, provider_account_ref, livemode",
@@ -391,7 +447,12 @@ async function loadContributionOperationDetail(input: {
   }
 
   const donation = normalizeDonation(donationResult.data);
-  const adjustments = await loadContributionAdjustments(input);
+
+  const adjustments = await loadContributionAdjustments({
+    reader,
+    tenantId: input.tenantId,
+    contributionId: input.contributionId,
+  });
 
   const [
     donorRow,
@@ -404,14 +465,12 @@ async function loadContributionOperationDetail(input: {
     pledgeGiftHistoryResult,
   ] = await Promise.all([
     maybeFetchTenantRow({
-      supabaseAdmin: input.supabaseAdmin,
+      reader,
       table: "donors",
       tenantId: input.tenantId,
       id: donation.donorId,
-      select:
-        "id, profile_id, name, email, phone, mobile, location, organization",
     }),
-    input.supabaseAdmin
+    reader
       .from("staged_gifts")
       .select(
         "id, donation_id, status, review_reason, receipt_status, crm_post_status, twenty_record_id, updated_at",
@@ -419,7 +478,7 @@ async function loadContributionOperationDetail(input: {
       .eq("tenant_id", input.tenantId)
       .eq("donation_id", input.contributionId)
       .maybeSingle(),
-    input.supabaseAdmin
+    reader
       .from("contribution_operation_audit_events")
       .select(
         "id, operation, source_surface, reason, downstream_effects, created_at",
@@ -428,23 +487,23 @@ async function loadContributionOperationDetail(input: {
       .eq("donation_id", input.contributionId)
       .order("created_at", { ascending: false })
       .limit(50),
-    input.supabaseAdmin
+    reader
       .from("contribution_corrections")
       .select("id, correction_type, status")
       .eq("tenant_id", input.tenantId)
       .eq("donation_id", input.contributionId)
       .order("created_at", { ascending: false })
       .limit(50),
-    input.supabaseAdmin
+    reader
       .from("contribution_correction_requests")
       .select(
-        "id, action_type, status, reason, requested_by_profile_id, created_at, payload, receipt_delivery_proposal",
+        "id, action_type, status, reason, requested_by_profile_id, created_at",
       )
       .eq("tenant_id", input.tenantId)
       .eq("donation_id", input.contributionId)
       .order("created_at", { ascending: false })
       .limit(50),
-    input.supabaseAdmin
+    reader
       .from("donation_crm_links")
       .select(
         "id, scope, allocation_id, link_status, twenty_record_id, last_error",
@@ -453,18 +512,16 @@ async function loadContributionOperationDetail(input: {
       .eq("donation_id", input.contributionId)
       .order("created_at", { ascending: true }),
     maybeFetchTenantRow({
-      supabaseAdmin: input.supabaseAdmin,
+      reader,
       table: "donor_pledges",
       tenantId: input.tenantId,
       id: donation.pledgeId,
-      select:
-        "id, status, frequency, amount, currency, fund_id, missionary_id, next_payment_date, next_charge_at, stripe_subscription_id",
     }),
     // Gift-history context for the linked agreement (ADR-CD-007): the total
     // linked gift count plus the most recent gift date, without loading full
     // donation rows.
     donation.pledgeId
-      ? input.supabaseAdmin
+      ? reader
           .from("donations")
           .select("gift_date", { count: "exact" })
           .eq("tenant_id", input.tenantId)
@@ -485,52 +542,6 @@ async function loadContributionOperationDetail(input: {
     "Failed to load correction requests.",
   );
 
-  const correctionRequestRows = (
-    (correctionRequestResult.data ?? []) as JsonRecord[]
-  ).map((request) => ({
-    row: request,
-    actionType: asString(request.action_type) ?? "unknown",
-  }));
-
-  const requesterProfileIds = uniqueReferenceIds(
-    correctionRequestRows.map((request) =>
-      asString(request.row.requested_by_profile_id),
-    ),
-  ).filter(isUuid);
-
-  // A requester is named when their login holds a membership in this tenant,
-  // revoked ones included: the request is history (AL-2675, NR-68).
-  const requesterMemberIds = await tenantMemberProfileIds(
-    input.supabaseAdmin,
-    input.tenantId,
-    requesterProfileIds,
-    { includeRevoked: true },
-  );
-
-  const requesterProfilesResult =
-    requesterMemberIds.length > 0
-      ? await input.supabaseAdmin
-          .from("profiles")
-          .select("id, display_name, full_name, first_name, last_name, email")
-          .in("id", requesterMemberIds)
-      : { data: [], error: null };
-
-  assertNoError(
-    requesterProfilesResult.error,
-    "Failed to load correction requesters.",
-  );
-
-  const requesterNames = new Map(
-    ((requesterProfilesResult.data ?? []) as JsonRecord[]).flatMap(
-      (profile) => {
-        const id = asString(profile.id);
-        const label = resolveContributionProfileLabel(profile);
-
-        return id && label ? [[id, label] as const] : [];
-      },
-    ),
-  );
-
   assertNoError(crmLinksResult.error, "Failed to load CRM record links.");
   assertNoError(
     pledgeGiftHistoryResult.error,
@@ -549,11 +560,16 @@ async function loadContributionOperationDetail(input: {
         holds:
           input.withHolds === false
             ? []
-            : await loadGiftHolds(
-                input.supabaseAdmin,
-                input.tenantId,
-                asString(stagedGiftResult.data.id) ?? "",
-              ),
+            : input.sessionClient
+              ? await loadStaffGiftHolds(
+                  input.sessionClient,
+                  asString(stagedGiftResult.data.id) ?? "",
+                )
+              : await loadGiftHolds(
+                  input.supabaseAdmin,
+                  input.tenantId,
+                  asString(stagedGiftResult.data.id) ?? "",
+                ),
       }
     : null;
 
@@ -561,15 +577,24 @@ async function loadContributionOperationDetail(input: {
 
   const isPostedLineBasedGift =
     isLineBasedGift &&
-    (stagedGift?.status === "posted" || Boolean(await findPostedGiftId(input)));
+    (stagedGift?.status === "posted" ||
+      Boolean(
+        await findPostedGiftId({
+          supabaseAdmin: reader,
+          tenantId: input.tenantId,
+          contributionId: input.contributionId,
+        }),
+      ));
 
   let postedLines: LineBasedGiftLine[] | undefined;
   let postedCorrectionState: SharedContributionCorrectionState | undefined;
 
   if (isPostedLineBasedGift) {
-    if (input.postedClient) {
+    const postedClient = input.sessionClient ?? input.postedClient;
+
+    if (postedClient) {
       const postedRows = await loadStaffPostedContributionRows(
-        input.postedClient,
+        postedClient,
         input.tenantId,
         [input.contributionId],
       );
@@ -582,7 +607,7 @@ async function loadContributionOperationDetail(input: {
 
       postedLines = postedRow.lines;
       postedCorrectionState = postedRow.correctionState;
-    } else {
+    } else if (input.supabaseAdmin) {
       postedLines =
         (
           await loadLineBasedGiftLines(input.supabaseAdmin, input.tenantId, [
@@ -616,7 +641,7 @@ async function loadContributionOperationDetail(input: {
 
   const [designationData, stagedGiftParentCrmLinksResult] = await Promise.all([
     loadDesignationSetData({
-      supabaseAdmin: input.supabaseAdmin,
+      ...detailReaderOf(input),
       tenantId: input.tenantId,
       stagedGiftId: stagedGift?.id ?? null,
       donationFundId: donation.fundId,
@@ -627,7 +652,7 @@ async function loadContributionOperationDetail(input: {
       ],
     }),
     stagedGift?.id
-      ? input.supabaseAdmin
+      ? reader
           .from("donation_crm_links")
           .select(
             "id, scope, allocation_id, link_status, twenty_record_id, last_error",
@@ -650,7 +675,7 @@ async function loadContributionOperationDetail(input: {
 
   const designationCrmLinksResult =
     allocationIds.length > 0
-      ? await input.supabaseAdmin
+      ? await reader
           .from("donation_crm_links")
           .select(
             "id, scope, allocation_id, link_status, twenty_record_id, last_error",
@@ -721,7 +746,7 @@ async function loadContributionOperationDetail(input: {
     donor: donorRow
       ? {
           id: asString(donorRow.id) ?? donation.donorId ?? "",
-          profileId: asString(donorRow.profile_id),
+          profileId: null,
           name: asString(donorRow.name),
           email: asString(donorRow.email),
           phone: asString(donorRow.phone),
@@ -760,28 +785,16 @@ async function loadContributionOperationDetail(input: {
         status: asString(correction.status) ?? "pending",
       }),
     ),
-    correctionRequests: correctionRequestRows.map(
-      ({ row: request, actionType }) => {
-        const requestedByProfileId = asString(request.requested_by_profile_id);
-
-        return {
-          id: asString(request.id) ?? "",
-          actionType,
-          status: asString(request.status) ?? "pending",
-          reason: asString(request.reason) ?? "",
-          requestedByProfileId,
-          requestedByName: requestedByProfileId
-            ? (requesterNames.get(requestedByProfileId) ?? null)
-            : null,
-          createdAt: asString(request.created_at) ?? new Date(0).toISOString(),
-          receiptDeliveryProposal: parseReceiptDeliverySelection(
-            request.receipt_delivery_proposal,
-          ),
-          receiptAffectedFields: [],
-          proposedChange: null,
-        };
-      },
-    ),
+    correctionRequests: (
+      (correctionRequestResult.data ?? []) as JsonRecord[]
+    ).map((request) => ({
+      id: asString(request.id) ?? "",
+      actionType: asString(request.action_type) ?? "unknown",
+      status: asString(request.status) ?? "pending",
+      reason: asString(request.reason) ?? "",
+      requestedByProfileId: asString(request.requested_by_profile_id),
+      createdAt: asString(request.created_at) ?? new Date(0).toISOString(),
+    })),
     adjustments,
     allocations: designationData.allocations,
     allocationFunds: designationData.funds,
@@ -811,12 +824,9 @@ async function loadContributionOperationDetail(input: {
   });
 }
 
-export async function loadContributionDetailFromSupabase(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  contributionId: string;
-  postedClient?: PostedContributionRowsSourceClient;
-}): Promise<ContributionDetail> {
+export async function loadContributionDetailFromSupabase(
+  input: ContributionDetailReadInput,
+): Promise<ContributionDetail> {
   return await loadContributionOperationDetail(input);
 }
 
@@ -824,13 +834,16 @@ function isUuid(value: string): boolean {
   return UUID_PATTERN.test(value);
 }
 
-export async function loadReceiptDeliveryContext(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  donorId: string | null;
-}) {
+export async function loadReceiptDeliveryContext(
+  input: ContributionDetailReader & {
+    tenantId: string;
+    donorId: string | null;
+  },
+) {
+  const reader = tableReaderOf(input);
+
   const [policyResult, donorResult] = await Promise.all([
-    input.supabaseAdmin
+    reader
       .from("contribution_receipt_delivery_policies")
       .select(
         "default_choice, allow_defer, defer_reason_required, require_delivery_action, email_capability, pdf_capability",
@@ -838,7 +851,7 @@ export async function loadReceiptDeliveryContext(input: {
       .eq("tenant_id", input.tenantId)
       .maybeSingle(),
     input.donorId
-      ? input.supabaseAdmin
+      ? reader
           .from("donors")
           .select("email, do_not_email, do_not_contact")
           .eq("tenant_id", input.tenantId)

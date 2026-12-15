@@ -10,10 +10,7 @@ import {
   actionRequestSchema,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
-import {
-  projectContributionDetailForViewer,
-  projectCorrectionRequestsForViewer,
-} from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
+import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 import { GET as crmExportGET } from "../../../../../packages/api/src/admin/crm/reports/export";
 import { GET as donorStatementGET } from "../../../../../packages/api/src/donor-portal/statements";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
@@ -24,6 +21,14 @@ import type { ContributionDetailInput } from "../../../../../packages/api/src/ad
 const routeSource = readFileSync(
   new URL(
     "../../../../../packages/api/src/admin/contribution-operations/route.ts",
+    import.meta.url,
+  ),
+  "utf-8",
+);
+
+const detailGetSource = readFileSync(
+  new URL(
+    "../../../../../packages/api/src/admin/contribution-operations/detail-get.ts",
     import.meta.url,
   ),
   "utf-8",
@@ -106,11 +111,15 @@ describe("admin/contribution-operations route contract", () => {
     expect(routeSource).not.toContain("decisionRequestSchema");
   });
 
-  it("removes GET_RECEIPT_SNAPSHOT_PDF and keeps receiptFileVisible gated by tenant PDF capability", () => {
-    expect(routeSource).not.toContain("export const GET_RECEIPT_SNAPSHOT_PDF");
-    expect(routeSource).not.toContain("contribution_receipt_snapshots");
-    expect(routeSource).toContain("holdsReceiptSnapshotPdfCapability({");
-    expect(routeSource).toContain("receiptFileVisible: pdfVisible");
+  it("removes GET_RECEIPT_SNAPSHOT_PDF and keeps receiptFileVisible gated by tenant PDF capability in the detail GET, which the route re-exports", () => {
+    for (const source of [routeSource, detailGetSource]) {
+      expect(source).not.toContain("export const GET_RECEIPT_SNAPSHOT_PDF");
+      expect(source).not.toContain("contribution_receipt_snapshots");
+    }
+
+    expect(routeSource).toContain('export { GET } from "./detail-get";');
+    expect(detailGetSource).toContain("holdsReceiptSnapshotPdfCapability({");
+    expect(detailGetSource).toContain("receiptFileVisible: pdfVisible");
   });
 });
 
@@ -162,11 +171,9 @@ describe("admin/contribution-operations GET payload projections", () => {
     reason: "Donor reported a typo",
     requestedByProfileId: "profile-1",
     createdAt: "2026-05-02T00:00:00.000Z",
-    receiptDeliveryProposal: { choice: "pdf" as const, deferReason: null },
-    receiptAffectedFields: ["amount"],
   };
 
-  it("carries receiptDeliveryProposal and answers viewerCanDecide false for every legacy correction request", () => {
+  it("projects each correction request as its id, action, status, reason, requester id and time, and keeps the concurrency revision the detail had before the legacy request fields were retired", () => {
     const detail = buildContributionDetail(
       detailInputWithCorrectionRequests([pendingRequest]),
     );
@@ -175,35 +182,8 @@ describe("admin/contribution-operations GET payload projections", () => {
       "contributions.view_detail",
     ]);
 
-    const projectedRequests = projectCorrectionRequestsForViewer(
-      projected.correctionRequests,
-    );
-
-    expect(projectedRequests[0]).toMatchObject({
-      id: "req-1",
-      receiptDeliveryProposal: { choice: "pdf" },
-      receiptAffectedFields: ["amount"],
-      viewerCanDecide: false,
-    });
-  });
-
-  it("keeps the concurrency revision stable when display-only receipt fields change", () => {
-    const baseline = buildContributionDetail(
-      detailInputWithCorrectionRequests([pendingRequest]),
-    );
-
-    const displayOnlyChange = buildContributionDetail(
-      detailInputWithCorrectionRequests([
-        {
-          ...pendingRequest,
-          receiptDeliveryProposal: {
-            choice: "defer",
-            deferReason: "Donor asked us to wait",
-          },
-          receiptAffectedFields: ["amount", "designation"],
-        },
-      ]),
-    );
+    expect(projected.correctionRequests).toEqual([pendingRequest]);
+    expect(detail.revision).toBe("2026-05-01T00:00:00.000Z#0#8e94943a6dcbb7a6");
 
     const materialChange = buildContributionDetail(
       detailInputWithCorrectionRequests([
@@ -211,10 +191,7 @@ describe("admin/contribution-operations GET payload projections", () => {
       ]),
     );
 
-    // receiptDeliveryProposal / receiptAffectedFields are display-only
-    // context: they must never invalidate a concurrent save (ADR-CD-022).
-    expect(displayOnlyChange.revision).toBe(baseline.revision);
-    expect(materialChange.revision).not.toBe(baseline.revision);
+    expect(materialChange.revision).not.toBe(detail.revision);
   });
 });
 
