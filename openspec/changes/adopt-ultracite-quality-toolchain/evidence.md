@@ -3501,7 +3501,25 @@ donor. The adjacent case proves registration. Both confirmation links open
 on the donor origin. A signed-out attempt leaves the link usable, one
 confirmation leaves the stored address unchanged, and the second changes
 it. The old inbox receives a link-free notice. The new address signs in
-and the old address is refused. The browser issued one request for the
-links and stayed on the donor origin except for the permitted profile read.
-The ordinary auth-mail workflow already selects this file. This run covers
-the local Core origin only. The hosted domain check remains with N8.
+and the old address is refused. That version of the test allowed a profile
+read on the Supabase origin. It did not establish whether one occurred.
+
+At `dba4d00f28`, the same test has no profile exception. Each browser
+context observes all requests, including redirect destinations, and
+blocks direct requests away from the donor origin. After the contexts
+close, the test requires one submission for both links and no requests
+to a different origin. Recovery in all three apps starts at the account
+limit and checks that saving the new password clears just the active
+window. Existing invitees start signed out. New invitees must reach their
+organization signed in, and a fresh browser must refuse a replay.
+
+On an isolated local stack with 395 migrations, the following run passed
+all eight applicable Chromium cases with ten project exclusions and no
+retries. The ordinary auth-mail workflow selects these files.
+
+```sh
+node scripts/e2e/run-auth-mail.mjs tests/e2e/auth-password-recovery.spec.ts tests/e2e/auth-members-invitations.spec.ts tests/e2e/auth-signup-confirmation.spec.ts --workers=1 --retries=0 --reporter=line
+```
+
+The run covers local Core origins. It does not establish parity for every
+older journey or cover the hosted domain check in N8.

@@ -206,39 +206,36 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
   const password = "change my sign-in phrase";
 
   const contexts: BrowserContext[] = [];
-  const profileOrigin = new URL(activeEnv.supabaseUrl).origin;
   const unexpected: string[] = [];
   let issued = 0;
 
   const openPage = async () => {
-    const context = await browser.newContext({ baseURL: origin });
+    const context = await browser.newContext({
+      baseURL: origin,
+      serviceWorkers: "block",
+    });
+
     contexts.push(context);
     context.on("request", (request) => {
       const url = new URL(request.url());
 
-      if (url.origin === origin) {
-        if (
-          request.method() === "POST" &&
-          url.pathname === "/api/auth/email-change"
-        ) {
-          issued += 1;
-        }
-
-        return;
-      }
-
-      if (
-        url.origin === profileOrigin &&
-        url.pathname === "/rest/v1/profiles" &&
-        request.method() === "GET" &&
-        request.resourceType() === "fetch" &&
-        !request.isNavigationRequest()
+      if (url.origin !== origin) {
+        unexpected.push(
+          `${url.origin} ${request.method()} ${request.resourceType()}`,
+        );
+      } else if (
+        request.method() === "POST" &&
+        url.pathname === "/api/auth/email-change"
       ) {
-        return;
+        issued += 1;
       }
-
-      unexpected.push(`${request.method()} ${request.resourceType()}`);
     });
+    await context.route(
+      (url) => url.origin !== origin,
+      async (route) => {
+        await route.abort("blockedbyclient");
+      },
+    );
 
     return await context.newPage();
   };
@@ -321,11 +318,6 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
     await expect(check).toHaveURL(`${origin}/donor-dashboard`);
     expect(await passwordSignInStatus(activeEnv, newEmail, password)).toBe(200);
     expect(await passwordSignInStatus(activeEnv, email, password)).toBe(400);
-    expect(issued, "one request for both links on the donor origin").toBe(1);
-    expect(
-      unexpected,
-      "only the settings profile read may leave Core's donor origin",
-    ).toEqual([]);
   } finally {
     try {
       await Promise.all(contexts.map((context) => context.close()));
@@ -333,4 +325,10 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
       await deleteUser(activeEnv, userId);
     }
   }
+
+  expect(issued, "one request for both links on the donor origin").toBe(1);
+  expect(
+    unexpected,
+    "every browser request stays on Core's donor origin",
+  ).toEqual([]);
 });
