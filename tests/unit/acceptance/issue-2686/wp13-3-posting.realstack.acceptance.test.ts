@@ -14,7 +14,6 @@ import {
   readImportBatchRpc,
   resetRole,
   seedImportWorld,
-  setImportsEnabled,
 } from "./wp13-0-harness";
 import type { ImportActor, ImportWorld } from "./wp13-0-harness";
 import {
@@ -26,6 +25,7 @@ import {
   donorViewer,
   fileTotals,
   giftRow,
+  installPostingRelease,
   ok,
   sealGiftFile,
   seedGiftTargets,
@@ -63,7 +63,7 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       await db.connect();
-      await setImportsEnabled(db, true);
+      await installPostingRelease(db);
     });
 
     afterEach(async () => {

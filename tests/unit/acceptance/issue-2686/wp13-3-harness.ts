@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
 import type pg from "pg";
@@ -31,6 +32,16 @@ import type {
   ImportTenantFixture,
   RpcCallResult,
 } from "./wp13-0-harness";
+
+const POSTING_MIGRATION = new URL(
+  "../../../../supabase/migrations/20270243010000_al2686_wp13_posting.sql",
+  import.meta.url,
+);
+
+export async function installPostingRelease(db: pg.Client): Promise<void> {
+  await resetRole(db);
+  await db.query(readFileSync(POSTING_MIGRATION, "utf-8"));
+}
 
 export function ok<T>(result: RpcCallResult<T>): T {
   if (!result.ok) {
