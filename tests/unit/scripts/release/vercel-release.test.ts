@@ -910,7 +910,7 @@ describe("AL-2671 route probe fix round: the release job", () => {
       log: (line: string) => logs.push(line),
     });
 
-  for (const failing of ["donor", "missionary"]) {
+  describe.each(["donor", "missionary"])("%s", (failing) => {
     it(`stops before any promotion when the ${failing === "donor" ? "second" : "third"} app's probe fails (R6)`, async () => {
       const { call, calls } = fakeVercel();
       await expect(deploy(answers({ failing }), {}, [], call)).rejects.toThrow(
@@ -918,7 +918,7 @@ describe("AL-2671 route probe fix round: the release job", () => {
       );
       expect(calls.filter((c) => c.path.includes("/promote/"))).toEqual([]);
     });
-  }
+  });
 
   it("with the switch on, still asks, never says passed, and says the front answers before most handlers load (R2)", async () => {
     const { call, calls } = fakeVercel();
@@ -938,10 +938,10 @@ describe("AL-2671 route probe fix round: the release job", () => {
     );
   });
 
-  for (const [state, env, routeStatus, serveUnderPaths] of [
+  describe.each([
     ["on", { CORE_SERVE_UNDER_PATHS: "1" }, 403, true],
     ["off", {}, 401, false],
-  ] as const) {
+  ] as const)("%s", (state, env, routeStatus, serveUnderPaths) => {
     it.each([
       [
         "missing",
@@ -1003,7 +1003,7 @@ describe("AL-2671 route probe fix round: the release job", () => {
         "admin: Payload's pool ran its role check on a live connection, as cms_runtime.",
       );
     });
-  }
+  });
 
   it("with the switch on, a 500 still stops the promotion (R2)", async () => {
     const { call, calls } = fakeVercel();

@@ -1142,10 +1142,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
       await expect(changedAt()).resolves.toBe(originalTime);
       await expect(releaseCounts()).resolves.toEqual(expectedCounts);
-      expect(
-        (await deployedStore()) === beforeReplay,
+      await expect(
+        deployedStore(),
         "the migration case preserves the active inbound store",
-      ).toBe(true);
+      ).resolves.toBe(beforeReplay);
     } finally {
       try {
         await history.end();

@@ -126,7 +126,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.eqCalls.length = 0;
   mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
-  mocks.sessionFrom.mockImplementation(() => locationsQuery());
+  mocks.sessionFrom.mockImplementation(locationsQuery);
   mocks.sessionRpc.mockImplementation((fn: string) =>
     Promise.resolve(
       fn === "admin_missionary_directory_rows"

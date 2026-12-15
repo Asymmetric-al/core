@@ -368,7 +368,7 @@ describe("DataGrid context publication", () => {
         );
       });
 
-      expect(onSuspend).toHaveBeenCalled();
+      expect(onSuspend).toHaveBeenCalledWith();
       expect(screen.queryByText("Preparing grid")).toBeNull();
       expect(
         screen.getByRole("status", { name: "Rendered grid snapshot" })
@@ -444,7 +444,7 @@ describe("DataGrid context publication", () => {
         screen.getByRole("button", { name: "Prepare pending grid" }),
       );
     });
-    expect(onSuspend).toHaveBeenCalled();
+    expect(onSuspend).toHaveBeenCalledWith();
     fireEvent.click(
       screen.getByRole("button", { name: "Discard pending grid" }),
     );
@@ -453,7 +453,7 @@ describe("DataGrid context publication", () => {
       screen.getByRole("button", { name: "Read committed context" }),
     );
     const discarded = onRead.mock.calls[1]![0];
-    expect(discarded.context === committed.context).toBe(true);
+    expect(discarded.context).toBe(committed.context);
     expect(discarded.table.options.data).toBe(COMMITTED_ROWS);
     expect(discarded.props.emptyMessage).toBe("Committed prop");
     expect(discarded.i18n.labels.empty).toBe("Committed label");
@@ -518,17 +518,17 @@ describe("DataGrid context publication", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Change callback" }));
     });
-    expect(onSuspend).toHaveBeenCalled();
+    expect(onSuspend).toHaveBeenCalledWith();
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    expect(onRead.mock.calls[1]![0].props === committed.props).toBe(true);
+    expect(onRead.mock.calls[1]![0].props).toBe(committed.props);
     expect(onRowClick).toHaveBeenLastCalledWith(0, COMMITTED_ROWS[0]);
     await act(async () => work.resolve());
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    expect(onRead.mock.calls[2]![0].context === committed.context).toBe(true);
+    expect(onRead.mock.calls[2]![0].context).toBe(committed.context);
     expect(onRowClick).toHaveBeenLastCalledWith(1, COMMITTED_ROWS[0]);
     expect(onCommit).toHaveBeenCalledOnce();
   });
@@ -549,7 +549,7 @@ describe("DataGrid context publication", () => {
       screen.getByRole("button", { name: "Read committed context" }),
     );
     const resizing = onRead.mock.calls[1]![0];
-    expect(resizing.context === committed.context).toBe(true);
+    expect(resizing.context).toBe(committed.context);
     expect(resizing.table.state.columnSizing.name).toBe(240);
     expect(
       screen.getByRole("status", { name: "Live column size" }).textContent,
@@ -560,10 +560,10 @@ describe("DataGrid context publication", () => {
       screen.getByRole("button", { name: "Read committed context" }),
     );
     const finished = onRead.mock.calls[2]![0];
-    expect(finished.context === committed.context).toBe(false);
+    expect(finished.context).not.toBe(committed.context);
     expect(finished.table.state.columnSizing.name).toBe(240);
     expect(finished.context.gridId).toBe(committed.context.gridId);
-    expect(finished.context.autoSize === committed.context.autoSize).toBe(true);
+    expect(finished.context.autoSize).toBe(committed.context.autoSize);
     expect(onCommit).toHaveBeenCalledTimes(2);
   });
 

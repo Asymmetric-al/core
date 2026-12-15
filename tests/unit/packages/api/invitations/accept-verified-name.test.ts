@@ -92,10 +92,14 @@ function accept(headers: Record<string, string> = {}) {
   );
 }
 
+function answerWith(payload: ReturnType<typeof accepted>) {
+  return () => answering(payload);
+}
+
 beforeEach(() => {
   h.hasSession.mockReturnValue(true);
   setHeader = vi.fn();
-  rpc = vi.fn().mockImplementation(() => answering(accepted(TA)));
+  rpc = vi.fn().mockImplementation(answerWith(accepted(TA)));
   h.createSessionClient.mockResolvedValue({
     auth: {
       getUser: vi
@@ -104,17 +108,11 @@ beforeEach(() => {
     },
     rpc,
   });
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
-beforeEach(() => {
   vi.stubGlobal("fetch", network.fetchSpy);
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   expect(network.reached.splice(0)).toEqual([]);
 });
 
@@ -160,7 +158,7 @@ describe("on: an accepted invitation lands on the name's address", () => {
   });
 
   it("sends an invitation of another organization to /no-access", async () => {
-    rpc.mockImplementation(() => answering(accepted(TB)));
+    rpc.mockImplementation(answerWith(accepted(TB)));
     const response = await accept({ "x-asym-name-tenant": TA });
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({

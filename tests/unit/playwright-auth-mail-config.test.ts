@@ -142,6 +142,11 @@ describe("the auth email suite's dev servers", () => {
 describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
   const adminPort = Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130);
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
   it.each([
     ["**/auth-password-recovery.spec.ts", "an earlier journey"],
     ["**/auth-signup-confirmation.spec.ts", "an earlier journey"],
@@ -159,11 +164,6 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
     ["**/auth-session-cookie.spec.ts", "AL-2671 N6 pull request 1"],
   ])("runs %s beside the operator area journey (%s)", (pattern) => {
     expect(config.testMatch).toContain(pattern);
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    vi.resetModules();
   });
 
   it("gives only Mission Control's server an operations address, its own localhost port", () => {

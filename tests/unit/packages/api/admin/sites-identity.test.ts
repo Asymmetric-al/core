@@ -159,8 +159,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
         footer_credit: true,
       },
     });
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith("set_site_identity", {
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("set_site_identity", {
       p_tenant_id: TENANT,
       p_site_id: SITE,
       p_name: "Hope International",

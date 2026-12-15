@@ -219,7 +219,7 @@ function spyShadowed(subject: { run(): number }) {
 
 it("allows legitimate spies and namespace usage", () => {
   const local = { run: () => 1, mock: (_name: string) => undefined };
-  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const log = vi.spyOn(console, "error").mockReturnValue(undefined);
   const run = vi.spyOn(local, "run");
   const shadowed = spyShadowed(local);
   let target: { run(): number } = subject;
@@ -228,7 +228,7 @@ it("allows legitimate spies and namespace usage", () => {
 
   helper(local);
   local.mock("not-vitest");
-  expect(typeof subject).toBe("object");
+  expect(subject).toBeTypeOf("object");
   expect(local.run()).toBe(1);
   expect(log).toBeDefined();
   expect(run).toHaveBeenCalledOnce();

@@ -237,17 +237,11 @@ beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", "");
   selectApp("admin");
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
-beforeEach(() => {
   vi.stubGlobal("fetch", network.fetchSpy);
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   expect(network.reached.splice(0)).toEqual([]);
 });
 

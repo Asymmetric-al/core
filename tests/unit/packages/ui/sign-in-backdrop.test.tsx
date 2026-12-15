@@ -236,7 +236,14 @@ function renderBackdrop() {
 
 async function renderRevealedBackdrop() {
   const view = renderBackdrop();
-  await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+  await vi.waitFor(() =>
+    expect(fake.context.configure).toHaveBeenCalledWith(
+      expect.objectContaining({
+        device: fake.device,
+        format: "bgra8unorm",
+      }),
+    ),
+  );
   runFrames(1);
   await flush();
   expect(backdropLayer(view.container).dataset.state).toBe("animating");
@@ -400,7 +407,14 @@ describe("SignInBackdrop", () => {
 
     setReducedMotion(false);
 
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
     expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
   });
 
@@ -420,7 +434,14 @@ describe("SignInBackdrop", () => {
 
     setUltrawide(false);
 
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
     expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
   });
 
@@ -474,7 +495,7 @@ describe("SignInBackdrop", () => {
     await vi.waitFor(() =>
       expect(backdropLayer(container).dataset.state).toBe("failed"),
     );
-    expect(fake.device.destroy).toHaveBeenCalled();
+    expect(fake.device.destroy).toHaveBeenCalledWith();
     expect(fake.context.configure).not.toHaveBeenCalled();
   });
 
@@ -512,7 +533,14 @@ describe("SignInBackdrop", () => {
     const readBack = deferred<undefined>();
     fake.readback.held = readBack;
     const { container } = renderBackdrop();
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
 
     runFrames(1);
     await flush();
@@ -540,14 +568,21 @@ describe("SignInBackdrop", () => {
   it("keeps the still when the first frame comes back blank", async () => {
     fake.readback.pixel = [0, 0, 0, 255];
     const { container } = renderBackdrop();
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
 
     runFrames(1);
     await flush();
 
     expect(backdropLayer(container).dataset.state).toBe("failed");
-    expect(fake.context.unconfigure).toHaveBeenCalled();
-    expect(fake.device.destroy).toHaveBeenCalled();
+    expect(fake.context.unconfigure).toHaveBeenCalledWith();
+    expect(fake.device.destroy).toHaveBeenCalledWith();
     expect(frames.size).toBe(0);
   });
 
@@ -573,7 +608,7 @@ describe("SignInBackdrop", () => {
     );
     expect(backdropLayer(container).dataset.state).toBe("settled");
     expect(canvasClasses(container)).toContain("opacity-0");
-    expect(fake.context.unconfigure).toHaveBeenCalled();
+    expect(fake.context.unconfigure).toHaveBeenCalledWith();
     expect(fake.device.destroy).toHaveBeenCalledOnce();
     expect(frames.size).toBe(0);
   });
@@ -621,7 +656,7 @@ describe("SignInBackdrop", () => {
     );
     expect(fake.times().at(-1)).toBe(SIGN_IN_SHADER_STILL_TIME);
     expect(backdropLayer(container).dataset.state).toBe("settled");
-    expect(fake.device.destroy).toHaveBeenCalled();
+    expect(fake.device.destroy).toHaveBeenCalledWith();
   });
 
   it("returns to the still for good when the device is lost", async () => {
@@ -645,9 +680,9 @@ describe("SignInBackdrop", () => {
     const event = fake.raiseUncapturedError();
     await flush();
 
-    expect(event.preventDefault).toHaveBeenCalled();
+    expect(event.preventDefault).toHaveBeenCalledWith();
     expect(backdropLayer(container).dataset.state).toBe("failed");
-    expect(fake.device.destroy).toHaveBeenCalled();
+    expect(fake.device.destroy).toHaveBeenCalledWith();
   });
 
   it("stops drawing and holds its place while the tab is hidden", async () => {
@@ -692,7 +727,11 @@ describe("SignInBackdrop", () => {
     const adapterRequest = deferred<typeof fake.adapter | null>();
     fake.gpu.requestAdapter.mockReturnValue(adapterRequest.promise);
     const { unmount } = renderBackdrop();
-    await vi.waitFor(() => expect(fake.gpu.requestAdapter).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(fake.gpu.requestAdapter).toHaveBeenCalledWith(
+        expect.objectContaining({ powerPreference: "low-power" }),
+      ),
+    );
 
     unmount();
     adapterRequest.resolve(fake.adapter);
@@ -707,7 +746,9 @@ describe("SignInBackdrop", () => {
     fake.device.createRenderPipelineAsync.mockReturnValue(pipeline.promise);
     const { unmount } = renderBackdrop();
     await vi.waitFor(() =>
-      expect(fake.device.createRenderPipelineAsync).toHaveBeenCalled(),
+      expect(fake.device.createRenderPipelineAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ layout: "auto" }),
+      ),
     );
 
     unmount();
@@ -731,7 +772,14 @@ describe("SignInBackdrop", () => {
       </Profiler>,
     );
 
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
     runFrames(1);
     const layer = backdropLayer(container);
 
@@ -752,7 +800,14 @@ describe("SignInBackdrop", () => {
       </StrictMode>,
     );
 
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
     runFrames(1);
     await flush();
     runFrames(5);
@@ -772,7 +827,14 @@ describe("SignInBackdrop", () => {
         </SignInBackdrop>
       </Profiler>,
     );
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
     runFrames(1);
     await flush();
     const commits = onRender.mock.calls.length;
@@ -789,9 +851,9 @@ describe("SignInBackdrop", () => {
     unmount();
 
     expect(frames.size).toBe(0);
-    expect(fake.context.unconfigure).toHaveBeenCalled();
-    expect(fake.device.destroy).toHaveBeenCalled();
-    expect(resizeDisconnect).toHaveBeenCalled();
+    expect(fake.context.unconfigure).toHaveBeenCalledWith();
+    expect(fake.device.destroy).toHaveBeenCalledWith();
+    expect(resizeDisconnect).toHaveBeenCalledWith();
     expect(motionListeners.size).toBe(0);
   });
 });

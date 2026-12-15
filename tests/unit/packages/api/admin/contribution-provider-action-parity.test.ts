@@ -79,31 +79,40 @@ const POLICIES = [
  * provider and correction actions, and both approval-policy shapes.
  */
 describe("contribution action authorization parity", () => {
-  for (const { name: policyName, policy } of POLICIES) {
-    for (const actionType of PARITY_ACTION_TYPES) {
-      for (const { name: personaName, auth } of PERSONAS) {
-        it(`${actionType} under ${policyName}: viewer availability matches the route gate for ${personaName}`, () => {
-          const mode = correctionRequiresApproval({ actionType, policy })
-            ? "request"
-            : "direct";
+  it.each(
+    POLICIES.flatMap(({ name: policyName, policy }) =>
+      PARITY_ACTION_TYPES.flatMap((actionType) =>
+        PERSONAS.map(({ name: personaName, auth }) => ({
+          actionType,
+          policyName,
+          policy,
+          personaName,
+          auth,
+        })),
+      ),
+    ),
+  )(
+    "$actionType under $policyName: viewer availability matches the route gate for $personaName",
+    ({ actionType, policy, auth }) => {
+      const mode = correctionRequiresApproval({ actionType, policy })
+        ? "request"
+        : "direct";
 
-          let routeAllows = true;
+      let routeAllows = true;
 
-          try {
-            assertContributionActionPermission(auth, actionType, { mode });
-          } catch {
-            routeAllows = false;
-          }
-
-          const viewerAllows = viewerCanUseContributionOperation({
-            actionType,
-            approvalPolicy: policy,
-            viewerCapabilities: resolveContributionCapabilities(auth),
-          });
-
-          expect(viewerAllows).toBe(routeAllows);
-        });
+      try {
+        assertContributionActionPermission(auth, actionType, { mode });
+      } catch {
+        routeAllows = false;
       }
-    }
-  }
+
+      const viewerAllows = viewerCanUseContributionOperation({
+        actionType,
+        approvalPolicy: policy,
+        viewerCapabilities: resolveContributionCapabilities(auth),
+      });
+
+      expect(viewerAllows).toBe(routeAllows);
+    },
+  );
 });

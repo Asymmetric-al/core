@@ -438,8 +438,7 @@ describe("workflow dispatch ledger (#288)", () => {
         }),
       }),
     );
-    expect(mock.rpc).toHaveBeenCalledOnce();
-    expect(mock.rpc).toHaveBeenCalledWith(OUTCOME_COMMAND, {
+    expect(mock.rpc).toHaveBeenCalledExactlyOnceWith(OUTCOME_COMMAND, {
       p_request_id: REQUEST_ID,
       p_dispatched: true,
       p_event_ids: ["evt-9"],
@@ -1022,8 +1021,7 @@ describe("workflow dispatch ledger (#288)", () => {
     );
 
     expect(scan).toMatchObject({ scanned: 1, dispatched: 1 });
-    expect(dispatcher).toHaveBeenCalledOnce();
-    expect(dispatcher).toHaveBeenCalledWith(
+    expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         envelope: expect.objectContaining({ dispatchRequestId: longest!.id }),
       }),
@@ -1340,8 +1338,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     expect(result.request.eventIds).toEqual(["evt-invite-1"]);
     expect(fake.getRow().last_error_code).toBeNull();
     expect(fake.queriedTables).not.toContain("email_inbound_messages");
-    expect(dispatcher).toHaveBeenCalledOnce();
-    expect(dispatcher).toHaveBeenCalledWith(
+    expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         name: MEMBER_INVITATION_EVENT,
         dedupeId: `${MEMBER_INVITATION_EVENT}:${REQUEST_ID}`,

@@ -453,14 +453,15 @@ describe.skipIf(!ADMIN_URL)(
         await expect(postedOf(a.id)).resolves.toEqual([]);
       }));
 
-    for (const kind of [
+    it.each([
       "name_mismatch",
       "possible_duplicate",
       "restricted_worker",
       "high_risk_worker",
       "large_gift",
-    ] as const) {
-      it(`a gift held at intake (${kind}) never posts by the worker, while its hold is open or after a person resolves it, and money_due_work never lists it; a person can still approve it`, () =>
+    ] as const)(
+      "a gift held at intake (%s) never posts by the worker, while its hold is open or after a person resolves it, and money_due_work never lists it; a person can still approve it",
+      (kind) =>
         inTx(db, async () => {
           const { fx, adminA, financeA } = await world();
           await setting(adminA, true);
@@ -492,8 +493,8 @@ describe.skipIf(!ADMIN_URL)(
           await expect(postedOf(id)).resolves.toEqual([
             expect.objectContaining({ posted_by_mode: "human" }),
           ]);
-        }));
-    }
+        }),
+    );
 
     it("a gift held at intake stays with a person after its reason ceases: its worker made standard again, or the threshold raised above it", () =>
       inTx(db, async () => {

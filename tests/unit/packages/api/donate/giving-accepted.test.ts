@@ -55,8 +55,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     await expect(
       acceptedGivingTargets(HOST, [{ fund_id: FUND_A }], s.deps),
     ).resolves.toEqual(new Set([FUND_A]));
-    expect(s.rpc).toHaveBeenCalledOnce();
-    expect(s.rpc).toHaveBeenCalledWith(
+    expect(s.rpc).toHaveBeenCalledExactlyOnceWith(
       "checkout_giving_config",
       {
         p_host: HOST,

@@ -86,11 +86,12 @@ const rule: SupportAutomationRule = {
 };
 
 describe("editable automation row identity", () => {
-  for (const [retained, removed] of [
+  it.each([
     ["Beta", "Alpha"],
     ["Second label", "First label"],
-  ]) {
-    it(`retains the existing ${retained} control when the earlier row is removed`, () => {
+  ])(
+    "retains the existing %s control when the earlier row is removed",
+    (retained, removed) => {
       const view = render(
         <AutomationRuleForm
           rule={rule}
@@ -104,6 +105,6 @@ describe("editable automation row identity", () => {
       fireEvent.click(view.getByRole("button", { name: `Remove ${removed}` }));
       expect(view.getByRole("textbox", { name: retained })).toBe(input);
       expect(document.activeElement).toBe(input);
-    });
-  }
+    },
+  );
 });

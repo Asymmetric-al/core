@@ -38,7 +38,7 @@ function assertBuilderTypes(query: AdminSupabaseFilterBuilder<ExampleRow>) {
     AdminSupabaseFilterBuilder<ExampleRow>
   >();
 
-  expectTypeOf<"created_at">().toMatchTypeOf<SupabaseColumn<ExampleRow>>();
+  expectTypeOf<"created_at">().toExtend<SupabaseColumn<ExampleRow>>();
 
   // @ts-expect-error unknown table columns must not be accepted by filter helpers
   query.eq("missing_column", "value");
@@ -65,7 +65,7 @@ function assertSplitTableAndSelectedRows(
 ) {
   const selectedQuery = query.eq("tenant_id", "tenant-1");
 
-  expectTypeOf(selectedQuery).toMatchTypeOf<SelectedQuery>();
+  expectTypeOf(selectedQuery).toExtend<SelectedQuery>();
 
   // @ts-expect-error selected-only fields must not become filterable columns
   query.eq("display_name", "Ada");

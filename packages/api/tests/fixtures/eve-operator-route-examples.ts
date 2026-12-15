@@ -1,7 +1,10 @@
-export const admittedEveRouteExamples: Record<
-  string,
-  { status: number; firstCall: string | null; error: string | null }
-> = {
+type AdmittedEveRouteExample = {
+  status: number;
+  firstCall: string | null;
+  error: string | null;
+};
+
+const examples = {
   "GET /api/admin/eve/admin-memory": {
     status: 403,
     firstCall: "rpc tenant_member_directory",
@@ -110,4 +113,8 @@ export const admittedEveRouteExamples: Record<
     error:
       "Invalid discriminator value. Expected 'store_artifact' | 'download_artifact' | 'set_hold' | 'clear_hold' | 'run_expiry'",
   },
-};
+} satisfies Record<string, AdmittedEveRouteExample>;
+
+export const admittedEveRouteExamples = Object.fromEntries(
+  Object.entries(examples),
+);

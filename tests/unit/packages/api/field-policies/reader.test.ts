@@ -294,14 +294,14 @@ describe("loadFieldPolicies static ceiling", () => {
     expect(operations(policies.get("email"))).toEqual(denied);
   });
 
-  for (const fieldKey of [
+  describe.each([
     "stripe_charge_id",
     "stripe_customer_id",
     "stripe_subscription_id",
     "stripe_payment_intent_id",
     "stripe_payment_method_id",
     "stripe_refund_ids",
-  ]) {
+  ])("%s", (fieldKey) => {
     it.each(["donor", "missionary", "public", "export", "future_surface_491"])(
       `${fieldKey} cannot disclose through an erroneously permissive row on %s`,
       async (surface) => {
@@ -323,7 +323,7 @@ describe("loadFieldPolicies static ceiling", () => {
         expect(operations(policies.get(fieldKey))).toEqual(denied);
       },
     );
-  }
+  });
 
   it.each([
     "stripe_charge_id",
@@ -375,11 +375,11 @@ describe("loadFieldPolicies static ceiling", () => {
     expect(policies.get("stripe_refund_ids")?.editable ?? false).toBe(false);
   });
 
-  for (const recordType of [
+  describe.each([
     "receipts",
     "gift_receipt_records",
     "contribution_receipt_snapshots",
-  ]) {
+  ])("%s", (recordType) => {
     it.each([
       "mission_control",
       "donor",
@@ -416,5 +416,5 @@ describe("loadFieldPolicies static ceiling", () => {
         expect(operations(policies.get("amount"))).toEqual(denied);
       },
     );
-  }
+  });
 });

@@ -137,7 +137,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    for (const overload of [4, 3] as const) {
+    describe.each([4, 3] as const)("%s", (overload) => {
       it(
         overload === 4
           ? "through the 4-argument overload, any change to the fee line is 23514: its amount, its removal, its move to a donor fund, a second fee line"
@@ -182,7 +182,7 @@ describe.skipIf(!ADMIN_URL)(
             await expect(lines(gift.id as string)).resolves.toEqual(before);
           }),
       );
-    }
+    });
 
     it("a split whose donor lines do not sum to the gift is refused at commit by the balance (23514)", () =>
       inTx(db, async () => {

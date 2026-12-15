@@ -312,8 +312,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     expect(response.status).toBe(200);
     expectNoStore(response, "read");
     await expect(bodyOf(response)).resolves.toEqual(answer);
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith("tenant_site_settings_v2", {
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("tenant_site_settings_v2", {
       p_tenant_id: TENANT,
     });
   });
@@ -349,8 +348,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
         primary_domain: null,
       },
     });
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith("create_site", {
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("create_site", {
       p_tenant_id: TENANT,
       p_name: "Spanish site",
     });
@@ -846,8 +844,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
         primary_domain: null,
       },
     });
-    expect(step).toHaveBeenCalledOnce();
-    expect(step).toHaveBeenCalledWith(
+    expect(step).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ siteId: SITE, tenantId: TENANT }),
     );
     expect(seen).toEqual([{ id: SITE, tenantId: TENANT }, null]);

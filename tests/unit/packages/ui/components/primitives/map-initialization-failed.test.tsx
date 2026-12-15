@@ -80,7 +80,7 @@ describe("Map GPU initialization failure", () => {
   it("surfaces constructor GPUInitializationError instead of a loaded empty map", async () => {
     renderFailedMap();
 
-    expect(mapMocks.Map).toHaveBeenCalled();
+    expect(mapMocks.Map).toHaveBeenCalledWith(expect.any(Object));
     expect(mapMocks.Map.mock.results[0]?.type).toBe("throw");
     expect(mapMocks.Map.mock.results[0]?.value).toBeInstanceOf(
       mapMocks.GPUInitializationError,

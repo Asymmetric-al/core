@@ -2971,11 +2971,9 @@ describe("AL-2681 WP8c second addendum A10: a gift closed while its payment may 
   const ALREADY_RECEIVED =
     "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.";
 
-  for (const ending of [
-    "the cancel is confirmed",
-    "the late success arrives",
-  ]) {
-    it(`a fresh tab replays the gift's key and hears that the earlier payment is still being confirmed: the key is kept, nothing says the card wasn't charged, and the next Give sends the same key; then ${ending}`, async () => {
+  it.each(["the cancel is confirmed", "the late success arrives"])(
+    "a fresh tab replays the gift's key and hears that the earlier payment is still being confirmed: the key is kept, nothing says the card wasn't charged, and the next Give sends the same key; then %s",
+    async (ending) => {
       donateAnswers = [
         created(),
         { status: 409, body: { error: "payment_unconfirmed" } },
@@ -3027,8 +3025,8 @@ describe("AL-2681 WP8c second addendum A10: a gift closed while its payment may 
       }
 
       expect(stripe.confirms).toHaveLength(confirmed);
-    });
-  }
+    },
+  );
 });
 
 async function openedPanel() {
@@ -3595,8 +3593,9 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
     expect(screen.queryByText(CHECKOUT_WORDS.repeatStopped)).toBeNull();
   });
 
-  for (const change of ["an amount edited", "a press of the guest link"]) {
-    it(`B3: ${change} while the first request is in flight drops its answer: no prompt for the old terms, the lock is let go and the key is kept as the store held it (last list C1); on Core the guest link is inert while the gift is given (AL-2671 N5 part 2 PR 2)`, async () => {
+  it.each(["an amount edited", "a press of the guest link"])(
+    "B3: %s while the first request is in flight drops its answer: no prompt for the old terms, the lock is let go and the key is kept as the store held it (last list C1); on Core the guest link is inert while the gift is given (AL-2671 N5 part 2 PR 2)",
+    async (change) => {
       const gated = gateFirstDonate();
       donateAnswers = [paidPause];
 
@@ -3640,11 +3639,12 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
       expect(storedGiftKeys()).toContain(key);
       await waitFor(() => expect(pageLocks.held.size).toBe(0));
       expect(stripe.confirms).toEqual([]);
-    });
-  }
+    },
+  );
 
-  for (const field of ["checkout-amount", "checkout-cover"]) {
-    it(`B4: Escape with focus on #${field} stops the open prompt`, async () => {
+  it.each(["checkout-amount", "checkout-cover"])(
+    "B4: Escape with focus on #%s stops the open prompt",
+    async (field) => {
       donateAnswers = [paidPause];
       await signedInGive();
       const key = String(donates()[0]!.body.key);
@@ -3655,8 +3655,8 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
       await screen.findByText(CHECKOUT_WORDS.repeatStopped);
       await waitFor(() => expect(region()).toBeNull());
       await waitFor(() => expect(storedGiftKeys()).not.toContain(key));
-    });
-  }
+    },
+  );
 });
 
 describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's controls are inert while it is given, and the terms are everything the gift sends (C1, C2, C3)", () => {
@@ -4267,27 +4267,25 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
   });
 });
 
-function withCheckoutSessionSignal() {
-  beforeEach(async () => {
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+async function setupCheckoutSessionSignal() {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
 
-    const { browserSessionCookiePolicy } =
-      await import("../../../../packages/database/session-cookie");
+  const { browserSessionCookiePolicy } =
+    await import("../../../../packages/database/session-cookie");
 
-    const { signalName } = browserSessionCookiePolicy()!;
-    document.cookie = `${signalName}=checkout-session-a; Path=/`;
+  const { signalName } = browserSessionCookiePolicy()!;
+  document.cookie = `${signalName}=checkout-session-a; Path=/`;
 
-    return () => {
-      document.cookie = `${signalName}=; Path=/; Max-Age=0`;
-      vi.unstubAllEnvs();
-    };
-  });
+  return () => {
+    document.cookie = `${signalName}=; Path=/; Max-Age=0`;
+    vi.unstubAllEnvs();
+  };
 }
 
 describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's, and is read or confirmed only while that login may still give (H3, H4, A1, A2, N2, N17)", () => {
   const ORIGIN = "https://give.asymmetric.al";
   const WEBSITE = "www.hope-mission.org";
-  withCheckoutSessionSignal();
+  beforeEach(setupCheckoutSessionSignal);
   const DANA = "dana@example.test";
 
   const NO_ACCOUNT_UNCONFIRMED =
@@ -4640,7 +4638,7 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
 describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keeps every guest way and the hand-off closed, in this tab and the next, and a held payment is kept until its own login can be checked", () => {
   const ORIGIN = "https://give.asymmetric.al";
   const WEBSITE = "www.hope-mission.org";
-  withCheckoutSessionSignal();
+  beforeEach(setupCheckoutSessionSignal);
   const DANA = "dana@example.test";
 
   const NO_ACCOUNT_UNCONFIRMED =

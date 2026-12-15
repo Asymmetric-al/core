@@ -259,7 +259,7 @@ describe("useDonationMetrics", () => {
       { initialProps: { missionaryId: MISSIONARY_A } },
     );
 
-    await waitFor(() => expect(readLateLimited).toHaveBeenCalled());
+    await waitFor(() => expect(readLateLimited).toHaveBeenCalledWith());
     rerender({ missionaryId: MISSIONARY_B });
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);

@@ -25,6 +25,22 @@ function signedPayload(payload: string) {
   });
 }
 
+function verifyError(
+  input: Parameters<typeof constructVerifiedStripeEvent>[0],
+): StripeWebhookVerificationError {
+  try {
+    constructVerifiedStripeEvent(input);
+  } catch (error) {
+    if (error instanceof StripeWebhookVerificationError) {
+      return error;
+    }
+
+    throw error;
+  }
+
+  throw new Error("Expected constructVerifiedStripeEvent to throw");
+}
+
 describe("constructVerifiedStripeEvent", () => {
   const payload = JSON.stringify({
     id: "evt_1",
@@ -47,59 +63,39 @@ describe("constructVerifiedStripeEvent", () => {
 
   it("rejects a tampered payload as invalid_signature", () => {
     const signature = signedPayload(payload);
-    expect(() =>
-      constructVerifiedStripeEvent({
-        stripe,
-        rawBody: payload.replace("pi_1", "pi_ATTACKER"),
-        signature,
-        secret: HMAC_FIXTURE,
-      }),
-    ).toThrow(StripeWebhookVerificationError);
 
-    try {
-      constructVerifiedStripeEvent({
-        stripe,
-        rawBody: payload.replace("pi_1", "pi_ATTACKER"),
-        signature,
-        secret: HMAC_FIXTURE,
-      });
-    } catch (error) {
-      expect((error as StripeWebhookVerificationError).reason).toBe(
-        "invalid_signature",
-      );
-    }
+    const error = verifyError({
+      stripe,
+      rawBody: payload.replace("pi_1", "pi_ATTACKER"),
+      signature,
+      secret: HMAC_FIXTURE,
+    });
+
+    expect(error).toBeInstanceOf(StripeWebhookVerificationError);
+    expect(error.reason).toBe("invalid_signature");
   });
 
   it("rejects a missing signature header", () => {
-    try {
-      constructVerifiedStripeEvent({
-        stripe,
-        rawBody: payload,
-        signature: null,
-        secret: HMAC_FIXTURE,
-      });
-      throw new Error("should have thrown");
-    } catch (error) {
-      expect(error).toBeInstanceOf(StripeWebhookVerificationError);
-      expect((error as StripeWebhookVerificationError).reason).toBe(
-        "missing_signature",
-      );
-    }
+    const error = verifyError({
+      stripe,
+      rawBody: payload,
+      signature: null,
+      secret: HMAC_FIXTURE,
+    });
+
+    expect(error).toBeInstanceOf(StripeWebhookVerificationError);
+    expect(error.reason).toBe("missing_signature");
   });
 
   it("reports not_configured when the signing secret is absent", () => {
-    try {
-      constructVerifiedStripeEvent({
-        stripe,
-        rawBody: payload,
-        signature: signedPayload(payload),
-        secret: undefined,
-      });
-      throw new Error("should have thrown");
-    } catch (error) {
-      expect((error as StripeWebhookVerificationError).reason).toBe(
-        "not_configured",
-      );
-    }
+    const error = verifyError({
+      stripe,
+      rawBody: payload,
+      signature: signedPayload(payload),
+      secret: undefined,
+    });
+
+    expect(error).toBeInstanceOf(StripeWebhookVerificationError);
+    expect(error.reason).toBe("not_configured");
   });
 });

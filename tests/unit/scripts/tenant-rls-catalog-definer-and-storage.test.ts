@@ -187,8 +187,8 @@ const minimalSnapshot = (over: Record<string, unknown> = {}) => ({
 describe("definer caller-resolution rule: every request-callable SECURITY DEFINER resolves its caller or is excepted", () => {
   it("exports the rule helpers and derives command preambles directly from COMMAND_PREAMBLES", () => {
     expect(api.DEFINER_CALLER_CHECK_EXCEPTIONS_PATH).toBe(EXCEPTIONS_PATH);
-    expect(typeof api.callsApprovedCallerHelper).toBe("function");
-    expect(typeof api.evaluateDefinerCallerChecks).toBe("function");
+    expect(api.callsApprovedCallerHelper).toBeTypeOf("function");
+    expect(api.evaluateDefinerCallerChecks).toBeTypeOf("function");
     const approved = api.APPROVED_CALLER_RESOLUTION_HELPERS ?? [];
 
     for (const callPrefix of Object.values(api.COMMAND_PREAMBLES)) {
@@ -549,8 +549,8 @@ describe("the reviewed definer caller-check exceptions file", () => {
 describe("storage policy rule: every request-role storage.objects policy names its bucket and binds a tenant path segment", () => {
   it("is exception-free and ships no storage-policy-exceptions.json file", () => {
     expect(existsSync(STORAGE_EXCEPTIONS_PATH)).toBe(false);
-    expect(typeof api.evaluateStoragePolicies).toBe("function");
-    expect(typeof api.storagePolicyExpressionScoped).toBe("function");
+    expect(api.evaluateStoragePolicies).toBeTypeOf("function");
+    expect(api.storagePolicyExpressionScoped).toBeTypeOf("function");
   });
 
   it("passes all eight live storage.objects policy shapes copied from the migrated catalog", () => {

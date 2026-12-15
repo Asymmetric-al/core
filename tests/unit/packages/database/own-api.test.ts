@@ -215,8 +215,9 @@ describe("ownApiDownload", () => {
       expect(files.revokeObjectURL).not.toHaveBeenCalled();
 
       await ownApiDownload("/api/donor/statements/2025");
-      expect(files.revokeObjectURL).toHaveBeenCalledOnce();
-      expect(files.revokeObjectURL).toHaveBeenCalledWith("blob:own-api-1");
+      expect(files.revokeObjectURL).toHaveBeenCalledExactlyOnceWith(
+        "blob:own-api-1",
+      );
 
       await vi.advanceTimersByTimeAsync(60_000);
       expect(files.revokeObjectURL).toHaveBeenCalledTimes(2);

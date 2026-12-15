@@ -147,14 +147,6 @@ let crmRelationshipSource: (row: CrmRelationshipRow) => string;
 let crmRelationshipAuthority: (row: CrmRelationshipRow) => string;
 
 describe("CRM relationships workspace", () => {
-  beforeAll(async () => {
-    RelationshipsPage = (
-      await import("../../../../../apps/admin/app/(app)/crm/relationships/page-client")
-    ).default;
-    ({ crmRelationshipAuthority, crmRelationshipSource, formatCrmCommitment } =
-      await import("../../../../../apps/admin/app/(app)/crm/relationships/columns"));
-  }, 120_000);
-
   // jsdom has no layout: give the virtualized grid body a tall viewport so
   // every loaded row is inside the rendered window (as the records test).
   const clientHeight = Object.getOwnPropertyDescriptor(
@@ -162,12 +154,17 @@ describe("CRM relationships workspace", () => {
     "clientHeight",
   );
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    RelationshipsPage = (
+      await import("../../../../../apps/admin/app/(app)/crm/relationships/page-client")
+    ).default;
+    ({ crmRelationshipAuthority, crmRelationshipSource, formatCrmCommitment } =
+      await import("../../../../../apps/admin/app/(app)/crm/relationships/columns"));
     Object.defineProperty(HTMLElement.prototype, "clientHeight", {
       configurable: true,
       get: () => 6000,
     });
-  });
+  }, 120_000);
 
   afterAll(() => {
     if (clientHeight) {
@@ -181,16 +178,19 @@ describe("CRM relationships workspace", () => {
 
   beforeEach(() => {
     relationshipsHook.mockReturnValue(relationshipsState());
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
     globalThis.ResizeObserver = class {
       observe() {}
       unobserve() {}

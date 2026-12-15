@@ -178,7 +178,12 @@ it.each([
         name: section === "Care thread" ? "Post update" : "Save note",
       }),
     );
-    await waitFor(() => expect(post).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith({
+        personnelId: person.id,
+        content: "Please follow up next week.",
+      }),
+    );
     expect((screen.getByLabelText(label) as HTMLTextAreaElement).value).toBe(
       "Please follow up next week.",
     );

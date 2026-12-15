@@ -112,9 +112,13 @@ const surfaces = [
 
 function holdRefetches() {
   const settles: ((value: { isError: boolean }[]) => void)[] = [];
-  state.refetch.mockImplementation(
-    () => new Promise((resolve) => settles.push(resolve)),
-  );
+
+  const hold = () =>
+    new Promise<{ isError: boolean }[]>((resolve) => {
+      settles.push(resolve);
+    });
+
+  state.refetch.mockImplementation(hold);
 
   return (value: { isError: boolean }[]) =>
     act(async () => {
@@ -144,7 +148,7 @@ it.each([OverviewReport, InboxReport, AgentsReport, LabelsReport, TeamsReport])(
     );
     expect(screen.queryAllByText("0")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(state.refetch).toHaveBeenCalled();
+    expect(state.refetch).toHaveBeenCalledWith();
   },
 );
 
