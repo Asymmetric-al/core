@@ -1,10 +1,26 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { demoTenantPath } from "./helpers/tenant-address";
+
+const demoAvailabilitySchema = z.looseObject({
+  roles: z.record(z.string(), z.boolean()).optional(),
+  availableRoles: z.record(z.string(), z.boolean()).optional(),
+});
+
+function createDeferred() {
+  let resolveDeferred!: () => void;
+
+  const promise = new Promise<void>((resolve) => {
+    resolveDeferred = resolve;
+  });
+
+  return { promise, resolve: resolveDeferred };
+}
 
 async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
@@ -12,7 +28,12 @@ async function ensureAdminDemo(page: Page) {
   );
 
   test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
-  const roles = getDemoRoleMap(await availability.json()) ?? {};
+
+  const parsedAvailability = demoAvailabilitySchema.parse(
+    await availability.json(),
+  );
+
+  const roles = getDemoRoleMap(parsedAvailability) ?? {};
   test.skip(!roles.admin, "Admin demo account is not configured.");
 
   const { ok, status } = await installDemoSessionInBrowser(
@@ -104,7 +125,7 @@ test("recovers the selected document after an unavailable editor embed at 390px"
   );
 
   let attempts = 0;
-  const provider = Promise.withResolvers<void>();
+  const provider = createDeferred();
   const scriptURL = "https://editor.unlayer.com/embed.js?2";
   await page.route(scriptURL, async (route) => {
     attempts++;

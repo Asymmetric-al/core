@@ -32,7 +32,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       <LoginScreen
         appId="admin"
         nextPath={nextPath}
-        demoOnly={!operations && serverEnv.DEMO_ONLY_LOGIN === true}
+        demoOnly={!operations && serverEnv.DEMO_ONLY_LOGIN}
         title="Sign in"
         subtitle="Access is by invitation. Ask your Mission Control administrator for an account."
         showRegisterLink={false}

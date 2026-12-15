@@ -1,18 +1,19 @@
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
 import { readWebStudioReleaseHead } from "@asym/api/cms/publish/reads";
-import type { PublishReadClient } from "@asym/api/cms/publish/reads";
 import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
-import { ApiHttpError, ensureJsonBody } from "@asym/api/shared/http-errors";
+import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { rpcArgs, toJson } from "@asym/database/types";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
+import { isCallable, isString } from "../../lib/value-guards";
 import {
   canPublishWebStudio,
   readPublishingActor,
 } from "./access/tenant-context";
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
+import { parsePayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
 import { readPublishDocuments } from "./ports/service-port";
 import {
@@ -20,16 +21,18 @@ import {
   serializeNavigationForPublish,
   serializePageForPublish,
 } from "./publish-serializer";
-import type {
-  ReferenceSourceMap,
-  SerializedNavigationPublish,
-} from "./publish-serializer";
 import {
   openCoreSession,
   readLiveSitePages,
   readPublishHosts,
 } from "./tenancy/core-session";
 
+import type { JsonBodyValue } from "../../lib/value-guards";
+import type {
+  ReferenceSourceMap,
+  SerializedNavigationPublish,
+} from "./publish-serializer";
+import type { Json } from "@asym/database/types";
 import type { Endpoint, PayloadRequest } from "payload";
 
 const sitePublishIntentResponseSchema = z.object({
@@ -43,7 +46,7 @@ const withdrawSiteReleaseResponseSchema = z.object({
   head_revision: z.coerce.number().optional(),
 });
 
-export function parseSitePublishIntentResponse(value: unknown): {
+export function parseSitePublishIntentResponse(value: Json | undefined): {
   intentId: string;
   resolvedReach: "listed" | "link_only";
 } | null {
@@ -59,7 +62,7 @@ export function parseSitePublishIntentResponse(value: unknown): {
   };
 }
 
-export function parseWithdrawSiteReleaseResponse(value: unknown): {
+export function parseWithdrawSiteReleaseResponse(value: Json | undefined): {
   headId: string;
   withdrawnReleaseId: string | null;
   headRevision: number;
@@ -122,7 +125,7 @@ const withdrawBodySchema = z
   })
   .strict();
 
-function json(body: unknown, status = 200) {
+function json(body: JsonBodyValue, status = 200) {
   return Response.json(body, { status, headers: NO_STORE });
 }
 
@@ -154,9 +157,7 @@ async function readBody<T>(
   schema: z.ZodType<T>,
 ): Promise<Parsed<T>> {
   try {
-    const raw = await ensureJsonBody(req as unknown as Request);
-
-    return { ok: true, value: schema.parse(raw) };
+    return { ok: true, value: await parsePayloadJsonBody(req, schema) };
   } catch (error) {
     if (error instanceof ApiHttpError && error.status === 415) {
       return {
@@ -198,10 +199,10 @@ function mergeReferenceSources(
 
 function prefixItemSource(
   message: string,
-  detailText: unknown,
+  detailText: string | undefined,
   sources?: ReferenceSourceMap,
 ): string {
-  if (!sources || typeof detailText !== "string") {
+  if (!sources || detailText === undefined) {
     return message;
   }
 
@@ -306,6 +307,15 @@ function mapReadRefusal(
         409,
       );
     }
+
+    default: {
+      const exhaustive: never = reason;
+
+      return json(
+        { error: `Unhandled publish refusal: ${String(exhaustive)}` },
+        500,
+      );
+    }
   }
 }
 
@@ -346,7 +356,7 @@ export const webStudioPublishEndpoint: Endpoint = {
       );
     }
 
-    const initialRead = await readPublishDocuments(req.payload as never, {
+    const initialRead = await readPublishDocuments(req.payload, {
       tenantId: actor.tenantId,
       siteId,
       page: page ?? null,
@@ -453,7 +463,7 @@ export const webStudioPublishEndpoint: Endpoint = {
 
     const { intentId, resolvedReach } = parsedIntent;
 
-    const verifiedRead = await readPublishDocuments(req.payload as never, {
+    const verifiedRead = await readPublishDocuments(req.payload, {
       tenantId: actor.tenantId,
       siteId,
       page: page ?? null,
@@ -654,7 +664,7 @@ export const webStudioHeadsEndpoint: Endpoint = {
     }
 
     const [headRead, navDocs, latestPageVersion] = await Promise.all([
-      readWebStudioReleaseHead(session.client as unknown as PublishReadClient, {
+      readWebStudioReleaseHead(session.client, {
         tenantId: actor.tenantId,
         siteId,
         docKind,
@@ -667,7 +677,7 @@ export const webStudioHeadsEndpoint: Endpoint = {
             where: { site: { equals: siteId } },
           })
         : Promise.resolve([]),
-      docKind === "page" && typeof req.payload?.findVersions === "function"
+      docKind === "page" && isCallable(req.payload?.findVersions)
         ? req.payload
             .findVersions({
               collection: "pages",
@@ -687,11 +697,11 @@ export const webStudioHeadsEndpoint: Endpoint = {
                 ],
               },
             })
-            .then((result) =>
-              typeof result.docs[0]?.id === "string"
-                ? result.docs[0].id.toLowerCase()
-                : null,
-            )
+            .then((result) => {
+              const latestId = result.docs[0]?.id;
+
+              return isString(latestId) ? latestId.toLowerCase() : null;
+            })
             .catch(() => null)
         : Promise.resolve(null),
     ]);
@@ -707,9 +717,9 @@ export const webStudioHeadsEndpoint: Endpoint = {
       siteHost: headRead.value.siteHost,
       head: headRead.value.head,
       siteNavigations: navDocs.map((nav) => ({
-        id: String(nav.id).toLowerCase(),
-        label: typeof nav.label === "string" ? nav.label : "Navigation",
-        updatedAt: typeof nav.updatedAt === "string" ? nav.updatedAt : "",
+        id: nav.id.toLowerCase(),
+        label: isString(nav.label) ? nav.label : "Navigation",
+        updatedAt: isString(nav.updatedAt) ? nav.updatedAt : "",
       })),
     });
   },

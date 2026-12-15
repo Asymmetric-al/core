@@ -35,11 +35,12 @@ import {
 } from "lucide-react";
 import { useId } from "react";
 
-import { YourDocuments } from "./your-documents";
+import { isNonZeroNumber } from "../../../../lib/value-guards";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
 import { Link } from "../routing";
 import { StudioLayout } from "../shell/studio-layout";
 import { ViewerDate } from "../shell/viewer-date";
+import { YourDocuments } from "./your-documents";
 
 import type { DashboardDocumentPages } from "./dashboard-documents";
 import type {
@@ -171,7 +172,7 @@ function CollectionCount({
           Draft count unavailable
         </span>
       ) : null}
-      {drafts ? (
+      {isNonZeroNumber(drafts) ? (
         <Badge variant="info">
           {numberFormatter.format(drafts)} {drafts === 1 ? "draft" : "drafts"}
         </Badge>
@@ -208,7 +209,13 @@ function DashboardRow({
           <ItemTitle className="w-full">{title}</ItemTitle>
           <ItemDescription className="truncate">{description}</ItemDescription>
         </ItemContent>
-        {trailing ? <ItemActions>{trailing}</ItemActions> : null}
+        {trailing !== undefined &&
+        trailing !== null &&
+        trailing !== false &&
+        trailing !== "" &&
+        trailing !== 0 ? (
+          <ItemActions>{trailing}</ItemActions>
+        ) : null}
       </Item>
     </li>
   );

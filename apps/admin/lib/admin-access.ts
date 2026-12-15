@@ -116,30 +116,6 @@ export async function requireAdminAccess(pathname: string) {
   return { auth, tenantId: auth.tenantId, userId: auth.userId };
 }
 
-/**
- * The signed-in pages' gate and shell (plan 5.2): the role gate, the document
- * scope the proxy decided for the page address, and the shell's bootstrap
- * state in that scope's tenant. Every signed-in page lives under a tenant
- * address; the proxy sends an address without one to the person's one
- * organization or the chooser, so a page that still arrives without a scope
- * goes to the chooser.
- */
-export async function getTenantShell(pathname: string): Promise<{
-  scope: DocumentScope;
-  shellState: MCBootstrapState;
-}> {
-  const { auth, tenantId, userId } = await requireAdminAccess(pathname);
-  const scope = await readDocumentScope(auth);
-
-  if (!scope) {
-    return await redirectInTenant(
-      `${CHOOSER_PATH}?next=${encodeURIComponent(pathname)}`,
-    );
-  }
-
-  return { scope, shellState: await loadShellState(auth, tenantId, userId) };
-}
-
 async function loadShellState(
   auth: AuthContext,
   tenantId: string,
@@ -175,7 +151,7 @@ async function loadShellState(
     message?: string | null;
   } | null = null;
 
-  let tenantRows: unknown = null;
+  let tenantRows: unknown;
 
   let tenantError: {
     code?: string | null;
@@ -240,4 +216,28 @@ async function loadShellState(
     tenantId,
     tenant,
   });
+}
+
+/**
+ * The signed-in pages' gate and shell (plan 5.2): the role gate, the document
+ * scope the proxy decided for the page address, and the shell's bootstrap
+ * state in that scope's tenant. Every signed-in page lives under a tenant
+ * address; the proxy sends an address without one to the person's one
+ * organization or the chooser, so a page that still arrives without a scope
+ * goes to the chooser.
+ */
+export async function getTenantShell(pathname: string): Promise<{
+  scope: DocumentScope;
+  shellState: MCBootstrapState;
+}> {
+  const { auth, tenantId, userId } = await requireAdminAccess(pathname);
+  const scope = await readDocumentScope(auth);
+
+  if (!scope) {
+    return await redirectInTenant(
+      `${CHOOSER_PATH}?next=${encodeURIComponent(pathname)}`,
+    );
+  }
+
+  return { scope, shellState: await loadShellState(auth, tenantId, userId) };
 }

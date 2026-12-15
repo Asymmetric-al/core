@@ -1,5 +1,18 @@
 import { expect } from "@playwright/test";
 import type { Locator, Page, TestInfo } from "@playwright/test";
+import { z } from "zod";
+
+type LoginPathOrOptions =
+  | string
+  | {
+      targetPath?: string;
+      authenticatedMarker?: AuthMarker;
+    }
+  | undefined;
+
+function isStringValue(value: LoginPathOrOptions): value is string {
+  return z.string().safeParse(value).success;
+}
 
 /**
  * A positive authenticated-state marker. Each surface passes one of these in
@@ -139,7 +152,7 @@ async function rejectionVisible(page: Page): Promise<boolean> {
     return await page
       .getByText(/invalid login credentials/i)
       .first()
-      .isVisible({ timeout: 3000 });
+      .isVisible();
   } catch {
     return false;
   }
@@ -209,7 +222,7 @@ async function waitForAuthenticatedState(
     if (!bouncedBack) {
       await page
         .waitForLoadState("domcontentloaded", { timeout: 5000 })
-        .catch(() => {});
+        .catch(() => undefined);
 
       return;
     }
@@ -312,10 +325,9 @@ export async function ensureAuthenticated(
 ): Promise<void> {
   observeAuthenticationRequests(page);
 
-  const options =
-    typeof pathOrOptions === "string"
-      ? { targetPath: pathOrOptions }
-      : (pathOrOptions ?? {});
+  const options = isStringValue(pathOrOptions)
+    ? { targetPath: pathOrOptions }
+    : (pathOrOptions ?? {});
 
   const targetPath = options.targetPath ?? "/";
 
@@ -326,14 +338,14 @@ export async function ensureAuthenticated(
   // post-goto race where `page.goto()` resolves before the unauthenticated
   // middleware redirect to `/login` fires.
   for (let cycle = 1; cycle <= 2; cycle += 1) {
-    await page.waitForLoadState("domcontentloaded").catch(() => {});
+    await page.waitForLoadState("domcontentloaded").catch(() => undefined);
     // Give any in-flight unauthenticated redirect a chance to manifest before
     // sampling the URL, without using a fixed sleep.
     await page
       .waitForURL((url) => url.pathname.startsWith("/login"), {
         timeout: 300,
       })
-      .catch(() => {});
+      .catch(() => undefined);
 
     if (isOnLoginRoute(page)) {
       await loginThroughForm(page, {
@@ -413,13 +425,13 @@ export async function collectFailureEvidence(
       heading:
         document.querySelector("h1,h2,h3")?.textContent?.trim().slice(0, 120) ??
         null,
-      visiblePasswordInputs: Array.from(
-        document.querySelectorAll('input[type="password"]'),
-      ).filter((el) => {
-        const e = el as HTMLElement;
-
-        return !!(e.offsetWidth || e.offsetHeight);
-      }).length,
+      visiblePasswordInputs: [
+        ...document.querySelectorAll('input[type="password"]'),
+      ].filter(
+        (el) =>
+          el instanceof HTMLElement &&
+          Boolean(el.offsetWidth || el.offsetHeight),
+      ).length,
     }))
     .catch(() => ({
       url: null,

@@ -1,6 +1,7 @@
 import { withPayload } from "@payloadcms/next/withPayload";
 import { withSentryConfig } from "@sentry/nextjs/config";
 import { withEve } from "eve/next";
+import { z } from "zod";
 
 import { normalizeEveVercelEnvironment } from "./eve-runtime-environment";
 import { legacyRedirects } from "./lib/legacy-redirects";
@@ -26,19 +27,30 @@ copyMaplibreWorkerAssetsForApp({
   fromConfigUrl: import.meta.url,
 });
 
+const underPathsSchema = z.object({
+  basePath: z.string().optional(),
+  env: z.record(z.string(), z.string()),
+});
+
+type WebpackExtensionConfig = {
+  resolve?: {
+    extensionAlias?: Record<string, string[]>;
+  };
+};
+
 /**
  * The two flags Instant Navigation needs are pinned in the type, not just set
  * in the literal: dropping either one, or flipping it to false, then fails
  * this app's typecheck instead of silently un-instanting every route.
  */
-const underPaths = serveUnderPathsNextConfig("admin");
+const underPaths = underPathsSchema.parse(serveUnderPathsNextConfig("admin"));
+const basePath = underPaths.basePath ?? "";
 
 export const nextConfig: NextConfig & {
   cacheComponents: true;
   partialPrefetching: true;
 } = {
   reactStrictMode: true,
-  ...(underPaths.basePath ? { basePath: underPaths.basePath } : {}),
   // Each build carries the migration heads it was built against, for
   // /api/health/migrations (scripts/release/migration-heads.mjs).
   env: {
@@ -88,14 +100,13 @@ export const nextConfig: NextConfig & {
     };
   },
   async redirects() {
-    return underPaths.basePath
+    return basePath
       ? []
       : legacyRedirects.map((rule) => ({
           ...rule,
           missing: [{ type: "header" as const, key: "service-worker" }],
         }));
   },
-  ...(underPaths.basePath ? { skipTrailingSlashRedirect: true } : {}),
   reactCompiler: {
     compilationMode: "annotation",
   },
@@ -111,7 +122,8 @@ export const nextConfig: NextConfig & {
     "@asym/auth",
     "@asym/email",
   ],
-  webpack: (webpackConfig) => {
+  webpack: (webpackConfig: WebpackExtensionConfig) => {
+    webpackConfig.resolve ??= {};
     webpackConfig.resolve.extensionAlias = {
       ".cjs": [".cts", ".cjs"],
       ".js": [".ts", ".tsx", ".js", ".jsx"],
@@ -147,6 +159,11 @@ export const nextConfig: NextConfig & {
     ],
   },
 };
+
+if (basePath) {
+  nextConfig.basePath = basePath;
+  nextConfig.skipTrailingSlashRedirect = true;
+}
 
 const payloadConfig = withPayload(nextConfig, {
   devBundleServerPackages: false,

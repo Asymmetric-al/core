@@ -34,6 +34,32 @@ const TITLES: Record<WebStudioRefusal, string> = {
 };
 
 /**
+ * The one notice that stays once the person chose "Not now" (council r2
+ * CR5): the page is still stale and nothing it sends is saved, so it says so
+ * until the person reloads, instead of a toast for every refused autosave.
+ */
+function WebStudioStaleNotice({ refusal }: { refusal: WebStudioRefusal }) {
+  return (
+    <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg">
+      <Alert role="status" variant="destructive">
+        <AlertTitle>{TITLES[refusal]}</AlertTitle>
+        <AlertDescription>
+          {WEB_STUDIO_REFUSAL_MESSAGES[refusal]}
+          <Button
+            className="mt-2"
+            size="sm"
+            variant="outline"
+            onClick={() => reloadDocument()}
+          >
+            Reload
+          </Button>
+        </AlertDescription>
+      </Alert>
+    </div>
+  );
+}
+
+/**
  * Asks the person to reload once a Web Studio REST call is refused (AL-2675,
  * council C2), on any screen, including those where Payload shows no error
  * of its own, such as a bulk action. It opens once per document; "Not now"
@@ -77,31 +103,5 @@ export function WebStudioRefusalDialog() {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  );
-}
-
-/**
- * The one notice that stays once the person chose "Not now" (council r2
- * CR5): the page is still stale and nothing it sends is saved, so it says so
- * until the person reloads, instead of a toast for every refused autosave.
- */
-function WebStudioStaleNotice({ refusal }: { refusal: WebStudioRefusal }) {
-  return (
-    <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg">
-      <Alert role="status" variant="destructive">
-        <AlertTitle>{TITLES[refusal]}</AlertTitle>
-        <AlertDescription>
-          {WEB_STUDIO_REFUSAL_MESSAGES[refusal]}
-          <Button
-            className="mt-2"
-            size="sm"
-            variant="outline"
-            onClick={() => reloadDocument()}
-          >
-            Reload
-          </Button>
-        </AlertDescription>
-      </Alert>
-    </div>
   );
 }

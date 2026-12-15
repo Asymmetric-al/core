@@ -291,12 +291,6 @@
     "count": 41
   },
   {
-    "rule": "eslint/func-name-matching",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 1
-  },
-  {
     "rule": "eslint/func-names",
     "task": "RS-javascript",
     "count": 18
@@ -353,12 +347,6 @@
     "rule": "eslint/no-empty-function",
     "task": "RS-javascript",
     "count": 89
-  },
-  {
-    "rule": "eslint/no-empty-pattern",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 5
   },
   {
     "rule": "eslint/no-eq-null",
@@ -606,12 +594,6 @@
     "count": 2
   },
   {
-    "rule": "eslint/prefer-regex-literals",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 1
-  },
-  {
     "rule": "eslint/preserve-caught-error",
     "task": "RS-javascript",
     "count": 20
@@ -726,86 +708,10 @@
     "count": 3
   },
   {
-    "rule": "playwright/consistent-spacing-between-blocks",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 9
-  },
-  {
-    "rule": "playwright/expect-expect",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 2
-  },
-  {
-    "rule": "playwright/missing-playwright-await",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 34
-  },
-  {
-    "rule": "playwright/no-conditional-expect",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 232
-  },
-  {
-    "rule": "playwright/no-conditional-in-test",
-    "task": "RS-playwright",
-    "count": 94
-  },
-  {
     "rule": "playwright/no-networkidle",
     "workspace": "tests",
     "task": "RS-tests",
-    "count": 16
-  },
-  {
-    "rule": "playwright/no-useless-not",
-    "task": "RS-playwright",
-    "count": 6
-  },
-  {
-    "rule": "playwright/no-wait-for-selector",
-    "workspace": "tests",
-    "task": "RS-tests",
     "count": 3
-  },
-  {
-    "rule": "playwright/prefer-hooks-in-order",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 1
-  },
-  {
-    "rule": "playwright/prefer-locator",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 4
-  },
-  {
-    "rule": "playwright/prefer-to-have-count",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 3
-  },
-  {
-    "rule": "playwright/prefer-web-first-assertions",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 6
-  },
-  {
-    "rule": "playwright/valid-describe-callback",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 1
-  },
-  {
-    "rule": "playwright/valid-expect",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 4
   },
   {
     "rule": "promise/always-return",
@@ -837,12 +743,6 @@
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 3
-  },
-  {
-    "rule": "react/capitalized-calls",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 1
   },
   {
     "rule": "react/exhaustive-effect-dependencies",
@@ -1194,11 +1094,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 730
-  },
-  {
-    "rule": "typescript/no-unsafe-enum-comparison",
-    "task": "RS-typescript",
-    "count": 4
   },
   {
     "rule": "typescript/no-unsafe-member-access",
@@ -1575,11 +1470,6 @@
     "count": 193
   },
   {
-    "rule": "unicorn/prefer-add-event-listener",
-    "task": "RS-unicorn",
-    "count": 4
-  },
-  {
     "rule": "unicorn/prefer-array-find",
     "task": "RS-unicorn",
     "count": 7
@@ -1616,21 +1506,10 @@
     "count": 4
   },
   {
-    "rule": "unicorn/prefer-dom-node-text-content",
-    "task": "RS-unicorn",
-    "count": 5
-  },
-  {
     "rule": "unicorn/prefer-event-target",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 8
-  },
-  {
-    "rule": "unicorn/prefer-import-meta-properties",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 2
   },
   {
     "rule": "unicorn/prefer-logical-operator-over-ternary",
@@ -1669,12 +1548,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 2
-  },
-  {
-    "rule": "unicorn/prefer-response-static-json",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 1
   },
   {
     "rule": "unicorn/prefer-response-static-json",

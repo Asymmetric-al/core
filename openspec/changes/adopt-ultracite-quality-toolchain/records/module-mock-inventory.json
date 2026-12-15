@@ -1,21 +1,21 @@
 {
   "summary": {
-    "total": 2603,
-    "moduleMocks": 2603,
+    "total": 2612,
+    "moduleMocks": 2612,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1961,
-      "external-boundary": 641,
+      "core-internal": 1971,
+      "external-boundary": 640,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2533, "packages/api": 37, "packages/auth": 33 },
+    "byWorkspace": { "tests": 2542, "packages/api": 37, "packages/auth": 33 },
     "byExternalSpecifier": {
       "@supabase/ssr": 91,
       "next/navigation": 85,
       "next/headers": 79,
-      "sonner": 78,
+      "sonner": 76,
       "@supabase/supabase-js": 65,
-      "next/cache": 41,
+      "next/cache": 42,
       "next/server": 37,
       "next/link": 26,
       "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js": 19,
@@ -2724,6 +2724,46 @@
       "category": "external-boundary"
     },
     {
+      "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
+      "line": 43,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
+      "line": 48,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../packages/api/src/shared/request-session-client",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
+      "line": 56,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/database/supabase/admin",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
+      "line": 64,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "next/cache",
+      "category": "external-boundary"
+    },
+    {
       "file": "tests/unit/acceptance/issue-2681/eve-retention-route-selected-assignment.acceptance.test.ts",
       "line": 6,
       "column": 1,
@@ -3982,56 +4022,6 @@
       "method": "vi.mock",
       "specifier": "@asym/ui/components/boneyard-skeleton",
       "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/apps/admin/app/correction-approval-panel.test.tsx",
-      "line": 34,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/own-api",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/apps/admin/app/correction-approval-panel.test.tsx",
-      "line": 39,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/hooks",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/apps/admin/app/correction-approval-panel.test.tsx",
-      "line": 49,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "sonner",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/apps/admin/app/correction-decision-answers.test.tsx",
-      "line": 27,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/hooks",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/apps/admin/app/correction-decision-answers.test.tsx",
-      "line": 37,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "sonner",
-      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/app/crm-gift-detail-entry.test.tsx",
@@ -18474,6 +18464,96 @@
       "category": "core-internal"
     },
     {
+      "file": "tests/unit/packages/api/admin/contributions-query.test.ts",
+      "line": 12,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contributions-query.test.ts",
+      "line": 17,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/auth/e2e-auth",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contributions-query.test.ts",
+      "line": 22,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/database/supabase/admin",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contributions-query.test.ts",
+      "line": 26,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/lib/audit/logger",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contributions-query.test.ts",
+      "line": 30,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/shared/request-session-client",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contributions-summary-route.test.ts",
+      "line": 11,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contributions-summary-route.test.ts",
+      "line": 16,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/database/supabase/admin",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contributions-summary-route.test.ts",
+      "line": 20,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/lib/audit/logger",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contributions-summary-route.test.ts",
+      "line": 24,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/shared/request-session-client",
+      "category": "core-internal"
+    },
+    {
       "file": "tests/unit/packages/api/admin/contributions/parked-followups-route.test.ts",
       "line": 6,
       "column": 1,
@@ -19086,6 +19166,16 @@
     {
       "file": "tests/unit/packages/api/admin/posted-contribution-rows.test.ts",
       "line": 34,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/lib/audit/logger",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/posted-contribution-rows.test.ts",
+      "line": 38,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

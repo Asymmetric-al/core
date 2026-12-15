@@ -2,11 +2,43 @@ import { randomUUID } from "node:crypto";
 
 import { expect } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
+import { z } from "zod";
 
 import { STRIPE_API_VERSION } from "../../../packages/api/src/stripe/api-version";
 import { assertStripeTestModeKey } from "../../../packages/api/src/stripe/test-mode-key";
 
 import type pg from "pg";
+
+const createdLoginSchema = z.object({ id: z.string() });
+
+const stripePaymentIntentsSchema = z.object({
+  data: z
+    .array(
+      z.object({
+        id: z.string(),
+        amount: z.number(),
+        status: z.string(),
+        livemode: z.boolean(),
+      }),
+    )
+    .optional(),
+});
+
+export interface GivingReadbackRow {
+  donation_id: string;
+  tenant_id: string;
+  status: string;
+  amount: number;
+  currency: string;
+  site_id: string | null;
+  entry_surface: string | null;
+  provider_account_ref: string | null;
+  livemode: boolean;
+  payment_method: string | null;
+  has_donor: boolean;
+  stripe_payment_intent_id: string | null;
+  paid_on: string | null;
+}
 
 export const GUEST_GIVING_PORTS = {
   donor: Number(process.env.GUEST_GIVING_DONOR_PORT || 3165),
@@ -125,13 +157,19 @@ async function workerOf(
     [party, tenant, alias, doNotPublish],
   );
 
-  return (
-    await db.query(
-      `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
-       VALUES ($1, $2, $3) RETURNING id`,
-      [tenant, entity, party],
-    )
-  ).rows[0].id as string;
+  const inserted = await db.query<{ id: string }>(
+    `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+     VALUES ($1, $2, $3) RETURNING id`,
+    [tenant, entity, party],
+  );
+
+  const workerId = inserted.rows[0]?.id;
+
+  if (!workerId) {
+    throw new Error("Expected inserted missionary id.");
+  }
+
+  return workerId;
 }
 
 async function siteWithName(
@@ -141,12 +179,16 @@ async function siteWithName(
   surfaces: string[],
   isDefault: boolean,
 ): Promise<string> {
-  const site = (
-    await db.query(
-      "INSERT INTO public.sites (tenant_id, name, is_default) VALUES ($1, $2, $3) RETURNING id",
-      [tenant, host.split(".")[0], isDefault],
-    )
-  ).rows[0].id as string;
+  const inserted = await db.query<{ id: string }>(
+    "INSERT INTO public.sites (tenant_id, name, is_default) VALUES ($1, $2, $3) RETURNING id",
+    [tenant, host.split(".")[0], isDefault],
+  );
+
+  const site = inserted.rows[0]?.id;
+
+  if (!site) {
+    throw new Error("Expected inserted site id.");
+  }
 
   await db.query(
     `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project, ${PROOFS})
@@ -282,58 +324,9 @@ export async function createGivingWorld(
   }
 }
 
-export async function removeGivingWorld(db: pg.Client, world: GivingWorld) {
-  await removeTenants(db, [world.tenants.A, world.tenants.B]);
-}
-
-const PROOF_TENANT = /^gg-([0-9a-f]{10})-(a|b)$/;
-
-export async function removeLeftWorlds(
-  db: pg.Client,
-  accounts: GivingAccounts,
-) {
-  const bound = (
-    await db.query(
-      `SELECT a.provider_account_id AS account, t.slug
-         FROM public.payment_provider_accounts AS a
-         JOIN public.tenants AS t ON t.id = a.tenant_id
-        WHERE a.provider_account_id = ANY($1::text[])
-          AND a.livemode = false`,
-      [[accounts.A1, accounts.A2, accounts.B1]],
-    )
-  ).rows as { account: string; slug: string }[];
-
-  const order = [accounts.A1, accounts.A2, accounts.B1];
-  bound.sort((x, y) => order.indexOf(x.account) - order.indexOf(y.account));
-  const foreign = bound.find((row) => !PROOF_TENANT.test(row.slug));
-
-  if (foreign) {
-    throw new Error(
-      `the TEST account ${foreign.account} is already bound in tenant ${foreign.slug}, which this proof did not make: remove that binding from this disposable stack (or that tenant) and run the proof again`,
-    );
-  }
-
-  const runs = [
-    ...new Set(bound.map((row) => PROOF_TENANT.exec(row.slug)![1]!)),
-  ];
-
-  if (runs.length === 0) {
-    return;
-  }
-
-  const tenants = (
-    await db.query(
-      "SELECT id FROM public.tenants WHERE slug = ANY($1::text[])",
-      [runs.flatMap((run) => [`gg-${run}-a`, `gg-${run}-b`])],
-    )
-  ).rows.map((row: { id: string }) => row.id);
-
-  await removeTenants(db, tenants);
-}
-
 async function removeTenants(db: pg.Client, tenants: string[]) {
   const tables = (
-    await db.query(
+    await db.query<{ name: string }>(
       `SELECT pg_catalog.format('%I.%I', c.table_schema, c.table_name) AS name
          FROM information_schema.columns AS c
          JOIN information_schema.tables AS t
@@ -343,7 +336,7 @@ async function removeTenants(db: pg.Client, tenants: string[]) {
         WHERE c.column_name = 'tenant_id'
           AND c.table_schema IN ('public', 'private', 'authz')`,
     )
-  ).rows.map((row: { name: string }) => row.name);
+  ).rows.map((row) => row.name);
 
   await db.query("BEGIN");
 
@@ -366,20 +359,88 @@ async function removeTenants(db: pg.Client, tenants: string[]) {
   }
 }
 
-export async function givingCounts(db: pg.Client, tenant: string) {
-  return (
-    await db.query(
-      `SELECT (SELECT count(*)::int FROM public.donations WHERE tenant_id = $1 AND intake_format = 'line_based') AS gifts,
-              (SELECT count(*)::int FROM public.donation_intake_requests WHERE tenant_id = $1) AS keys,
-              (SELECT count(*)::int FROM public.donation_saga_outbox WHERE tenant_id = $1 AND kind = 'provider_request') AS requests`,
-      [tenant],
-    )
-  ).rows[0] as { gifts: number; keys: number; requests: number };
+export async function removeGivingWorld(db: pg.Client, world: GivingWorld) {
+  await removeTenants(db, [world.tenants.A, world.tenants.B]);
 }
 
-export async function givingReadback(db: pg.Client, world: GivingWorld) {
+const PROOF_TENANT = /^gg-([0-9a-f]{10})-(a|b)$/;
+
+export async function removeLeftWorlds(
+  db: pg.Client,
+  accounts: GivingAccounts,
+) {
+  const bound = (
+    await db.query<{ account: string; slug: string }>(
+      `SELECT a.provider_account_id AS account, t.slug
+         FROM public.payment_provider_accounts AS a
+         JOIN public.tenants AS t ON t.id = a.tenant_id
+        WHERE a.provider_account_id = ANY($1::text[])
+          AND a.livemode = false`,
+      [[accounts.A1, accounts.A2, accounts.B1]],
+    )
+  ).rows;
+
+  const order = [accounts.A1, accounts.A2, accounts.B1];
+  bound.sort((x, y) => order.indexOf(x.account) - order.indexOf(y.account));
+  const foreign = bound.find((row) => !PROOF_TENANT.test(row.slug));
+
+  if (foreign) {
+    throw new Error(
+      `the TEST account ${foreign.account} is already bound in tenant ${foreign.slug}, which this proof did not make: remove that binding from this disposable stack (or that tenant) and run the proof again`,
+    );
+  }
+
+  const runs = [
+    ...new Set(
+      bound.flatMap((row) => {
+        const match = PROOF_TENANT.exec(row.slug);
+
+        return match?.[1] ? [match[1]] : [];
+      }),
+    ),
+  ];
+
+  if (runs.length === 0) {
+    return;
+  }
+
+  const tenants = (
+    await db.query<{ id: string }>(
+      "SELECT id FROM public.tenants WHERE slug = ANY($1::text[])",
+      [runs.flatMap((run) => [`gg-${run}-a`, `gg-${run}-b`])],
+    )
+  ).rows.map((row) => row.id);
+
+  await removeTenants(db, tenants);
+}
+
+export async function givingCounts(db: pg.Client, tenant: string) {
+  const result = await db.query<{
+    gifts: number;
+    keys: number;
+    requests: number;
+  }>(
+    `SELECT (SELECT count(*)::int FROM public.donations WHERE tenant_id = $1 AND intake_format = 'line_based') AS gifts,
+            (SELECT count(*)::int FROM public.donation_intake_requests WHERE tenant_id = $1) AS keys,
+            (SELECT count(*)::int FROM public.donation_saga_outbox WHERE tenant_id = $1 AND kind = 'provider_request') AS requests`,
+    [tenant],
+  );
+
+  const row = result.rows[0];
+
+  if (!row) {
+    throw new Error("Expected giving counts row.");
+  }
+
+  return row;
+}
+
+export async function givingReadback(
+  db: pg.Client,
+  world: GivingWorld,
+): Promise<GivingReadbackRow[]> {
   return (
-    await db.query(
+    await db.query<GivingReadbackRow>(
       `SELECT d.id AS donation_id, d.tenant_id, d.status, d.amount::int, d.currency, d.site_id,
               d.entry_surface, d.provider_account_ref, d.livemode, d.payment_method,
               d.donor_id IS NOT NULL AS has_donor, d.stripe_payment_intent_id,
@@ -396,7 +457,7 @@ export async function givingReadback(db: pg.Client, world: GivingWorld) {
         ORDER BY d.created_at`,
       [[world.tenants.A, world.tenants.B]],
     )
-  ).rows as Record<string, unknown>[];
+  ).rows;
 }
 
 function localAuth() {
@@ -436,7 +497,7 @@ export async function createDonorLogin(
     throw new Error(`creating the journey login answered ${created.status}`);
   }
 
-  return ((await created.json()) as { id: string }).id;
+  return createdLoginSchema.parse(await created.json()).id;
 }
 
 export async function removeDonorLogin(id: string) {
@@ -502,8 +563,15 @@ export async function signInOnCore(
   await page.waitForURL((url) => url.pathname === landing.pathname);
   const landed = new URL(page.url());
   expect(landed.origin).toBe(landing.origin);
-  expect([...landed.searchParams].sort()).toEqual(
-    [...landing.searchParams].sort(),
+
+  const compareParam = (
+    left: [string, string],
+    right: [string, string],
+  ): number =>
+    left[0].localeCompare(right[0]) || left[1].localeCompare(right[1]);
+
+  expect([...landed.searchParams].sort(compareParam)).toEqual(
+    [...landing.searchParams].sort(compareParam),
   );
 }
 
@@ -614,16 +682,17 @@ export async function stubStripeAtTheNetwork(page: Page): Promise<string[]> {
         url.hostname === "js.stripe.com" &&
         url.pathname.endsWith("/stripe.js")
       ) {
-        return await route.fulfill({
+        await route.fulfill({
           status: 200,
           contentType: "application/javascript",
           body: STRIPE_JS_STUB,
         });
+
+        return;
       }
 
       escaped.push(`${url.hostname}${url.pathname}`);
-
-      return await route.abort();
+      await route.abort();
     },
   );
 
@@ -658,17 +727,10 @@ export async function paymentIntentsOn(
     );
   }
 
-  const page = (await response.json()) as {
-    data?: {
-      id: string;
-      amount: number;
-      status: string;
-      livemode: boolean;
-    }[];
-  };
+  const page = stripePaymentIntentsSchema.parse(await response.json());
 
   return (page.data ?? []).map((intent) => {
-    if (intent.livemode !== false) {
+    if (intent.livemode) {
       throw new Error(`${intent.id} on ${account} is not in test mode`);
     }
 

@@ -2,48 +2,83 @@
 
 import { ownApiFetch } from "@asym/database/own-api";
 import { useEffect, useState } from "react";
+import { z } from "zod";
 
+import { runDetached } from "../../../../../../lib/detached";
+import { isString } from "../../../../../../lib/value-guards";
+
+import type { JsonBodyObject } from "../../../../../../lib/value-guards";
 import type { RelationshipFilterOptions } from "./payload-where-filters";
 import type { FilterOption } from "@asym/ui/components/shadcn/data-table";
 
 /** As many as the create flows offer to choose from. */
 const REFERENCE_LIMIT = 200;
 
+type ReferenceAccessor = "missionaryId" | "fundId";
+
 type ReferenceSource = {
   /** What the cells name: the column's heading once names show. */
   title: string;
   url: string;
-  read: (body: unknown) => FilterOption[];
+  read: (response: Response) => Promise<FilterOption[]>;
 };
 
-function trimmed(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
+const missionaryRowSchema = z.object({
+  id: z.string(),
+  profile: z
+    .object({
+      full_name: z.string().optional().catch(undefined),
+      display_name: z.string().optional().catch(undefined),
+    })
+    .nullish()
+    .catch(undefined),
+});
+
+const missionariesBodySchema = z.object({
+  missionaries: z
+    .array(missionaryRowSchema.optional().catch(undefined))
+    .optional(),
+});
+
+const fundRowSchema = z.object({
+  id: z.string(),
+  name: z.string().optional().catch(undefined),
+});
+
+const fundsBodySchema = z.object({
+  funds: z.array(fundRowSchema.optional().catch(undefined)).optional(),
+});
+
+const REFERENCE_ACCESSORS: readonly ReferenceAccessor[] = [
+  "missionaryId",
+  "fundId",
+];
 
 /**
  * Text fields that hold an Asym record's id (Giving Pages' missionary,
  * Project Pages' fund), with the admin list that names those records: the
  * same lists, and the same names, the create flows choose from.
  */
-const REFERENCE_SOURCES: Record<string, ReferenceSource> = {
+const REFERENCE_SOURCES = {
   missionaryId: {
     title: "Missionary",
     url: `/api/admin/missionaries?limit=${REFERENCE_LIMIT}`,
-    read: (body) => {
-      const rows = (body as { missionaries?: unknown[] } | null)?.missionaries;
+    read: async (response) => {
+      const parsed = missionariesBodySchema.safeParse(await response.json());
 
-      return (rows ?? []).flatMap((raw) => {
-        const row = (raw ?? {}) as {
-          id?: unknown;
-          profile?: { full_name?: unknown; display_name?: unknown } | null;
-        };
+      if (!parsed.success) {
+        return [];
+      }
 
-        if (typeof row.id !== "string") {
+      return (parsed.data.missionaries ?? []).flatMap((row) => {
+        if (!row) {
           return [];
         }
 
         const label =
-          trimmed(row.profile?.full_name) || trimmed(row.profile?.display_name);
+          row.profile?.full_name?.trim() ||
+          row.profile?.display_name?.trim() ||
+          "";
 
         return label ? [{ value: row.id, label }] : [];
       });
@@ -52,29 +87,37 @@ const REFERENCE_SOURCES: Record<string, ReferenceSource> = {
   fundId: {
     title: "Fund",
     url: `/api/admin/funds?limit=${REFERENCE_LIMIT}`,
-    read: (body) => {
-      const rows = (body as { funds?: unknown[] } | null)?.funds;
+    read: async (response) => {
+      const parsed = fundsBodySchema.safeParse(await response.json());
 
-      return (rows ?? []).flatMap((raw) => {
-        const row = (raw ?? {}) as { id?: unknown; name?: unknown };
+      if (!parsed.success) {
+        return [];
+      }
 
-        if (typeof row.id !== "string") {
+      return (parsed.data.funds ?? []).flatMap((row) => {
+        if (!row) {
           return [];
         }
 
-        const label = trimmed(row.name);
+        const label = row.name?.trim() ?? "";
 
         return label ? [{ value: row.id, label }] : [];
       });
     },
   },
-};
+} satisfies Record<ReferenceAccessor, ReferenceSource>;
 
 /** The source behind a reference-ID column (own keys only). */
 function referenceSource(accessor: string): ReferenceSource | undefined {
-  return Object.hasOwn(REFERENCE_SOURCES, accessor)
-    ? REFERENCE_SOURCES[accessor]
-    : undefined;
+  if (accessor === "missionaryId") {
+    return REFERENCE_SOURCES.missionaryId;
+  }
+
+  if (accessor === "fundId") {
+    return REFERENCE_SOURCES.fundId;
+  }
+
+  return undefined;
 }
 
 /** Whether `accessor` is a reference-ID column the list can name. */
@@ -120,16 +163,16 @@ export function referenceColumnTitle(
  * ("Missionary ID"). Null when the document holds none.
  */
 export function documentReferenceOf(
-  data: Record<string, unknown> | null | undefined,
+  data: JsonBodyObject | null | undefined,
 ): { accessor: string; id: string; idLabel: string } | null {
-  for (const accessor of Object.keys(REFERENCE_SOURCES)) {
+  for (const accessor of REFERENCE_ACCESSORS) {
     const value = data?.[accessor];
 
-    if (typeof value === "string" && value.trim()) {
+    if (isString(value) && value.trim()) {
       return {
         accessor,
         id: value,
-        idLabel: `${REFERENCE_SOURCES[accessor]!.title} ID`,
+        idLabel: `${REFERENCE_SOURCES[accessor].title} ID`,
       };
     }
   }
@@ -164,7 +207,7 @@ export async function loadReferenceLabels({
       }
 
       return [
-        (async () => {
+        (async (): Promise<readonly [string, readonly FilterOption[]]> => {
           try {
             const response = await fetcher(source.url, {
               credentials: "include",
@@ -172,19 +215,25 @@ export async function loadReferenceLabels({
             });
 
             if (!response.ok) {
-              return [accessor, []] as const;
+              return [accessor, []];
             }
 
-            return [accessor, source.read(await response.json())] as const;
+            return [accessor, await source.read(response)];
           } catch {
-            return [accessor, []] as const;
+            return [accessor, []];
           }
         })(),
       ];
     }),
   );
 
-  return Object.fromEntries(entries);
+  const result: Record<string, readonly FilterOption[]> = {};
+
+  for (const [accessor, options] of entries) {
+    result[accessor] = options;
+  }
+
+  return result;
 }
 
 /** Loaded names for the list's reference-ID columns, once per set. */
@@ -197,18 +246,23 @@ export function useReferenceLabels(
 
   useEffect(() => {
     if (!key) {
-      return;
+      return () => undefined;
     }
 
     const controller = new AbortController();
-    void loadReferenceLabels({
-      accessors: key.split(","),
-      signal: controller.signal,
-    }).then((loaded) => {
-      if (!controller.signal.aborted) {
-        setLabels(loaded);
-      }
-    });
+
+    runDetached(
+      (async () => {
+        const loaded = await loadReferenceLabels({
+          accessors: key.split(","),
+          signal: controller.signal,
+        });
+
+        if (!controller.signal.aborted) {
+          setLabels(loaded);
+        }
+      })(),
+    );
 
     return () => controller.abort();
   }, [key]);

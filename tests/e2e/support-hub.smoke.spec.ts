@@ -11,6 +11,16 @@ import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { SUPPORT_CONVERSATIONS_FIXTURE } from "../../packages/api/src/admin/support-hub/adapter/fixtures";
 import { DEMO_TENANT_ID } from "../../packages/auth/constants";
 
+function requireConversationFixture() {
+  const [conversation] = SUPPORT_CONVERSATIONS_FIXTURE;
+
+  if (!conversation) {
+    throw new Error("Support Hub needs a conversation fixture.");
+  }
+
+  return conversation;
+}
+
 /** Required setup is broken: fail under CI (the smoke gate), skip locally. */
 const requireDemoSetup = requireSetupUnder(
   DEMO_AUTH_CONTRACT,
@@ -78,11 +88,7 @@ test.describe("Support Hub smoke", () => {
     page,
   }) => {
     await ensureAdminDemo(page);
-    const [conversation] = SUPPORT_CONVERSATIONS_FIXTURE;
-
-    if (!conversation) {
-      throw new Error("Support Hub needs a conversation fixture.");
-    }
+    const conversation = requireConversationFixture();
 
     const access = { agentId: null, canManageAll: true };
 

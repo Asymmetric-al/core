@@ -31,6 +31,7 @@ import { Suspense } from "react";
 import { StudioFlowLoading } from "./studio-flow-loading";
 import {
   STUDIO_PAGE_FAMILIES,
+  STUDIO_PAGE_FAMILY_LIST,
   STUDIO_TEMPLATES,
   pageFamilyLabel,
 } from "./studio-templates";
@@ -71,14 +72,6 @@ function galleryHref(family: string | null, missionaryId: string | null) {
   return query ? `/web-studio/templates?${query}` : "/web-studio/templates";
 }
 
-export function TemplateGalleryView() {
-  return (
-    <Suspense fallback={<StudioFlowLoading />}>
-      <TemplateGalleryViewContent />
-    </Suspense>
-  );
-}
-
 function FamilyFilter({
   current,
   missionaryId,
@@ -88,12 +81,10 @@ function FamilyFilter({
 }) {
   const options = [
     { value: "", label: "All" },
-    ...(Object.keys(STUDIO_PAGE_FAMILIES) as StudioPageFamily[]).map(
-      (value) => ({
-        value,
-        label: STUDIO_PAGE_FAMILIES[value].label,
-      }),
-    ),
+    ...STUDIO_PAGE_FAMILY_LIST.map((value) => ({
+      value,
+      label: STUDIO_PAGE_FAMILIES[value].label,
+    })),
   ];
 
   return (
@@ -178,10 +169,8 @@ function TemplateCard({
 
 function TemplateGalleryViewContent() {
   const searchParams = useSearchParams();
-  const { get: readSearchParam } = searchParams;
-  const get = readSearchParam.bind(searchParams);
-  const familyFilter = String(get("family") ?? "");
-  const missionaryContext = get("missionaryId");
+  const familyFilter = searchParams.get("family") ?? "";
+  const missionaryContext = searchParams.get("missionaryId");
 
   const filtered = STUDIO_TEMPLATES.filter(
     (template) => !familyFilter || template.family === familyFilter,
@@ -248,5 +237,13 @@ function TemplateGalleryViewContent() {
         </div>
       </PageShell>
     </StudioLayout>
+  );
+}
+
+export function TemplateGalleryView() {
+  return (
+    <Suspense fallback={<StudioFlowLoading />}>
+      <TemplateGalleryViewContent />
+    </Suspense>
   );
 }

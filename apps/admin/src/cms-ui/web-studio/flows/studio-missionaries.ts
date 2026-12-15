@@ -2,6 +2,7 @@
 
 import { ownApiFetch } from "@asym/database/own-api";
 import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 
 export type StudioMissionaryRow = {
   id: string;
@@ -57,6 +58,22 @@ export function studioMissionaryOptions(missionaries: StudioMissionaryRow[]) {
 const PAGE_SIZE = 200;
 const LOAD_ERROR = "The missionary directory didn't load. Try again.";
 
+const studioMissionariesPageSchema = z.object({
+  missionaries: z.array(
+    z.object({
+      id: z.string(),
+      location: z.string().nullish(),
+      missionField: z.string().nullish(),
+      profile: z
+        .object({
+          full_name: z.string().nullish(),
+          display_name: z.string().nullish(),
+        })
+        .nullish(),
+    }),
+  ),
+});
+
 export async function fetchStudioMissionaries(
   signal?: AbortSignal,
 ): Promise<StudioMissionaryRow[]> {
@@ -72,17 +89,17 @@ export async function fetchStudioMissionaries(
       throw new Error(LOAD_ERROR);
     }
 
-    const page = (await response.json()) as {
-      missionaries?: StudioMissionaryRow[];
-    };
+    const parsed = studioMissionariesPageSchema.safeParse(
+      await response.json(),
+    );
 
-    if (!Array.isArray(page.missionaries)) {
+    if (!parsed.success) {
       throw new Error(LOAD_ERROR);
     }
 
-    missionaries.push(...page.missionaries);
+    missionaries.push(...parsed.data.missionaries);
 
-    if (page.missionaries.length < PAGE_SIZE) {
+    if (parsed.data.missionaries.length < PAGE_SIZE) {
       return missionaries;
     }
   }

@@ -6,7 +6,16 @@ import {
   readCoreLinkTargets,
 } from "@asym/lib/payments/checkout-designations";
 
+import {
+  isBoolean,
+  isJsonBodyArray,
+  isJsonBodyRecord,
+  isNumber,
+  isString,
+} from "../../lib/value-guards";
 import { isSafeExternalHref } from "./tenancy/navigation-rules";
+
+import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,8 +66,28 @@ type MutableSourceMaps = {
   funds: Map<string, Set<string>>;
 };
 
-function normalizeUuid(value: unknown): string | null {
-  if (typeof value === "string") {
+type SanitizedLexicalContainer = {
+  type: string;
+  children: JsonBodyObject[];
+  version: 1;
+  tag?: string;
+  listType?: string;
+  start?: number;
+  value?: number;
+  checked?: boolean;
+  format?: string | number;
+};
+
+type CanonicalJsonValue =
+  | boolean
+  | number
+  | string
+  | null
+  | CanonicalJsonValue[]
+  | { [key: string]: CanonicalJsonValue };
+
+function normalizeUuid(value: JsonBodyValue): string | null {
+  if (isString(value)) {
     const trimmed = value.trim();
 
     if (UUID_RE.test(trimmed)) {
@@ -66,10 +95,10 @@ function normalizeUuid(value: unknown): string | null {
     }
   }
 
-  if (value && typeof value === "object") {
-    const id = (value as { id?: unknown }).id;
+  if (isJsonBodyRecord(value)) {
+    const id = value.id;
 
-    if (typeof id === "string") {
+    if (isString(id)) {
       const trimmed = id.trim();
 
       if (UUID_RE.test(trimmed)) {
@@ -81,8 +110,8 @@ function normalizeUuid(value: unknown): string | null {
   return null;
 }
 
-function optionalText(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
+function optionalText(value: JsonBodyValue): string | null {
+  return isString(value) && value.length > 0 ? value : null;
 }
 
 function addSource(map: Map<string, Set<string>>, id: string, label: string) {
@@ -112,8 +141,8 @@ function freezeSourceMaps(maps: MutableSourceMaps): ReferenceSourceMap {
   return { workers, funds };
 }
 
-export function normalizeSitePagePath(rawSlug: unknown): string {
-  if (typeof rawSlug !== "string") {
+export function normalizeSitePagePath(rawSlug: JsonBodyValue): string {
+  if (!isString(rawSlug)) {
     throw new Error("Page slug is required.");
   }
 
@@ -166,6 +195,31 @@ function invertPagePaths(
   }
 
   return byPath;
+}
+
+function collectPageSubjectRefs(
+  pageId: string,
+  sourceLabel: string,
+  sitePageSubjects: ReadonlyMap<string, SitePageSubject> | undefined,
+  workerIds: Set<string>,
+  fundIds: Set<string>,
+  sources: MutableSourceMaps,
+) {
+  const subject = sitePageSubjects?.get(pageId);
+
+  if (!subject) {
+    return;
+  }
+
+  if (subject.missionaryId) {
+    workerIds.add(subject.missionaryId);
+    addSource(sources.workers, subject.missionaryId, sourceLabel);
+  }
+
+  if (subject.fundId) {
+    fundIds.add(subject.fundId);
+    addSource(sources.funds, subject.fundId, sourceLabel);
+  }
 }
 
 function collectAddressRefs(
@@ -223,31 +277,6 @@ function collectAddressRefs(
   }
 }
 
-function collectPageSubjectRefs(
-  pageId: string,
-  sourceLabel: string,
-  sitePageSubjects: ReadonlyMap<string, SitePageSubject> | undefined,
-  workerIds: Set<string>,
-  fundIds: Set<string>,
-  sources: MutableSourceMaps,
-) {
-  const subject = sitePageSubjects?.get(pageId);
-
-  if (!subject) {
-    return;
-  }
-
-  if (subject.missionaryId) {
-    workerIds.add(subject.missionaryId);
-    addSource(sources.workers, subject.missionaryId, sourceLabel);
-  }
-
-  if (subject.fundId) {
-    fundIds.add(subject.fundId);
-    addSource(sources.funds, subject.fundId, sourceLabel);
-  }
-}
-
 type SerializeContext = {
   mediaAltById: ReadonlyMap<string, string>;
   sitePagePaths: ReadonlyMap<string, string>;
@@ -279,31 +308,16 @@ const ALLOWED_LEXICAL_NODE_TYPES = new Set([
   "relationship",
 ]);
 
-function sanitizeLexicalNodes(
-  nodes: unknown[],
-  ctx: SerializeContext,
-  sourceLabel: string,
-): Record<string, unknown>[] {
-  const out: Record<string, unknown>[] = [];
-
-  for (const child of nodes) {
-    out.push(...sanitizeLexicalNode(child, ctx, sourceLabel));
-  }
-
-  return out;
-}
-
 function sanitizeLexicalNode(
-  node: unknown,
+  node: JsonBodyValue,
   ctx: SerializeContext,
   sourceLabel: string,
-): Record<string, unknown>[] {
-  if (!node || typeof node !== "object" || Array.isArray(node)) {
+): JsonBodyObject[] {
+  if (!isJsonBodyRecord(node)) {
     return [];
   }
 
-  const raw = node as Record<string, unknown>;
-  const type = typeof raw.type === "string" ? raw.type : "";
+  const type = isString(node.type) ? node.type : "";
 
   if (!ALLOWED_LEXICAL_NODE_TYPES.has(type)) {
     return [];
@@ -313,8 +327,8 @@ function sanitizeLexicalNode(
     return [
       {
         type: "text",
-        text: typeof raw.text === "string" ? raw.text : "",
-        format: typeof raw.format === "number" ? raw.format : 0,
+        text: isString(node.text) ? node.text : "",
+        format: isNumber(node.format) ? node.format : 0,
         version: 1,
       },
     ];
@@ -325,11 +339,11 @@ function sanitizeLexicalNode(
   }
 
   if (type === "upload" || type === "relationship") {
-    if (raw.relationTo !== "media") {
+    if (node.relationTo !== "media") {
       return [];
     }
 
-    const mediaId = normalizeUuid(raw.value);
+    const mediaId = normalizeUuid(node.value);
 
     if (!mediaId) {
       return [];
@@ -348,23 +362,23 @@ function sanitizeLexicalNode(
     ];
   }
 
-  const rawChildren = Array.isArray(raw.children) ? raw.children : [];
-  const children = sanitizeLexicalNodes(rawChildren, ctx, sourceLabel);
+  const rawChildren = isJsonBodyArray(node.children) ? node.children : [];
+  const children: JsonBodyObject[] = [];
+
+  for (const child of rawChildren) {
+    children.push(...sanitizeLexicalNode(child, ctx, sourceLabel));
+  }
 
   if (type === "link" || type === "autolink") {
-    const fields =
-      raw.fields && typeof raw.fields === "object"
-        ? (raw.fields as Record<string, unknown>)
-        : {};
+    const fields: JsonBodyObject = isJsonBodyRecord(node.fields)
+      ? node.fields
+      : {};
 
     let resolvedUrl: string | null = null;
     let linkedPageId: string | null = null;
 
     if (fields.linkType === "internal") {
-      const doc =
-        fields.doc && typeof fields.doc === "object"
-          ? (fields.doc as Record<string, unknown>)
-          : null;
+      const doc = isJsonBodyRecord(fields.doc) ? fields.doc : null;
 
       if (doc?.relationTo === "pages") {
         const pageId = normalizeUuid(doc.value);
@@ -382,7 +396,7 @@ function sanitizeLexicalNode(
         linkedPageId = pageId;
       }
     } else {
-      resolvedUrl = sanitizePublicCmsHref(fields.url ?? raw.url);
+      resolvedUrl = sanitizePublicCmsHref(fields.url ?? node.url);
     }
 
     if (!resolvedUrl) {
@@ -427,52 +441,51 @@ function sanitizeLexicalNode(
     ];
   }
 
-  const base: Record<string, unknown> = { type, children, version: 1 };
+  const base: SanitizedLexicalContainer = { type, children, version: 1 };
 
-  if (type === "heading" && typeof raw.tag === "string") {
-    base.tag = raw.tag;
+  if (type === "heading" && isString(node.tag)) {
+    base.tag = node.tag;
   }
 
   if (type === "list") {
-    if (typeof raw.listType === "string") {
-      base.listType = raw.listType;
+    if (isString(node.listType)) {
+      base.listType = node.listType;
     }
 
-    if (typeof raw.tag === "string") {
-      base.tag = raw.tag;
+    if (isString(node.tag)) {
+      base.tag = node.tag;
     }
 
-    if (typeof raw.start === "number") {
-      base.start = raw.start;
+    if (isNumber(node.start)) {
+      base.start = node.start;
     }
   }
 
-  if (type === "listitem" && typeof raw.value === "number") {
-    base.value = raw.value;
+  if (type === "listitem" && isNumber(node.value)) {
+    base.value = node.value;
   }
 
-  if (type === "listitem" && typeof raw.checked === "boolean") {
-    base.checked = raw.checked;
+  if (type === "listitem" && isBoolean(node.checked)) {
+    base.checked = node.checked;
   }
 
-  if (typeof raw.format === "string" || typeof raw.format === "number") {
-    base.format = raw.format;
+  if (isString(node.format) || isNumber(node.format)) {
+    base.format = node.format;
   }
 
   return [base];
 }
 
 function sanitizeRichText(
-  value: unknown,
+  value: JsonBodyValue,
   ctx: SerializeContext,
   sourceLabel: string,
-): Record<string, unknown> | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+): JsonBodyObject | null {
+  if (!isJsonBodyRecord(value)) {
     return null;
   }
 
-  const root = (value as { root?: unknown }).root;
-  const cleanRoots = sanitizeLexicalNode(root, ctx, sourceLabel);
+  const cleanRoots = sanitizeLexicalNode(value.root, ctx, sourceLabel);
   const cleanRoot = cleanRoots[0] ?? null;
 
   if (!cleanRoot) {
@@ -483,31 +496,30 @@ function sanitizeRichText(
 }
 
 function serializeBlock(
-  block: unknown,
+  block: JsonBodyValue,
   ctx: SerializeContext,
-): Record<string, unknown> | null {
-  if (!block || typeof block !== "object" || Array.isArray(block)) {
+): JsonBodyObject | null {
+  if (!isJsonBodyRecord(block)) {
     return null;
   }
 
-  const raw = block as Record<string, unknown>;
-  const blockType = typeof raw.blockType === "string" ? raw.blockType : "";
+  const blockType = isString(block.blockType) ? block.blockType : "";
 
   switch (blockType) {
     case "hero": {
-      const headline = optionalText(raw.headline);
+      const headline = optionalText(block.headline);
 
       if (!headline) {
         return null;
       }
 
-      const bgId = normalizeUuid(raw.backgroundImage);
+      const bgId = normalizeUuid(block.backgroundImage);
 
       if (bgId) {
         ctx.mediaIds.add(bgId);
       }
 
-      const ctaHref = sanitizePublicCmsHref(raw.primaryCtaHref);
+      const ctaHref = sanitizePublicCmsHref(block.primaryCtaHref);
       collectAddressRefs(
         ctaHref,
         `Hero block "${headline}"`,
@@ -523,24 +535,24 @@ function serializeBlock(
 
       return {
         blockType: "hero",
-        eyebrow: optionalText(raw.eyebrow),
+        eyebrow: optionalText(block.eyebrow),
         headline,
-        subheading: optionalText(raw.subheading),
+        subheading: optionalText(block.subheading),
         backgroundImageId: bgId,
         backgroundImageAlt: bgId ? (ctx.mediaAltById.get(bgId) ?? "") : null,
-        primaryCtaLabel: optionalText(raw.primaryCtaLabel),
+        primaryCtaLabel: optionalText(block.primaryCtaLabel),
         primaryCtaHref: ctaHref,
       };
     }
 
     case "rich-text": {
-      const heading = optionalText(raw.heading);
+      const heading = optionalText(block.heading);
 
       const label = heading
         ? `Rich-text block "${heading}"`
         : "Rich-text block";
 
-      const body = sanitizeRichText(raw.body, ctx, label);
+      const body = sanitizeRichText(block.body, ctx, label);
 
       if (!body) {
         return null;
@@ -554,7 +566,7 @@ function serializeBlock(
     }
 
     case "media-feature": {
-      const mediaId = normalizeUuid(raw.media);
+      const mediaId = normalizeUuid(block.media);
 
       if (!mediaId) {
         return null;
@@ -564,18 +576,18 @@ function serializeBlock(
 
       return {
         blockType: "media-feature",
-        title: optionalText(raw.title),
-        body: optionalText(raw.body),
+        title: optionalText(block.title),
+        body: optionalText(block.body),
         mediaId,
         mediaAlt: ctx.mediaAltById.get(mediaId) ?? "",
-        mediaCaption: optionalText(raw.mediaCaption),
+        mediaCaption: optionalText(block.mediaCaption),
       };
     }
 
     case "call-to-action": {
-      const headline = optionalText(raw.headline);
-      const buttonLabel = optionalText(raw.buttonLabel);
-      const buttonHref = sanitizePublicCmsHref(raw.buttonHref);
+      const headline = optionalText(block.headline);
+      const buttonLabel = optionalText(block.buttonLabel);
+      const buttonHref = sanitizePublicCmsHref(block.buttonHref);
 
       if (!headline || !buttonLabel || !buttonHref) {
         return null;
@@ -597,72 +609,60 @@ function serializeBlock(
       return {
         blockType: "call-to-action",
         headline,
-        copy: optionalText(raw.copy),
+        copy: optionalText(block.copy),
         buttonLabel,
         buttonHref,
-        openInNewTab: raw.openInNewTab === true,
+        openInNewTab: block.openInNewTab === true,
       };
     }
 
     case "faq": {
-      const items = (Array.isArray(raw.items) ? raw.items : [])
-        .map((item) => {
-          if (!item || typeof item !== "object") {
-            return null;
-          }
+      const rawItems = isJsonBodyArray(block.items) ? block.items : [];
 
-          const row = item as Record<string, unknown>;
-          const question = optionalText(row.question);
-          const answer = optionalText(row.answer);
+      const items = rawItems.flatMap((item) => {
+        if (!isJsonBodyRecord(item)) {
+          return [];
+        }
 
-          return question && answer ? { question, answer } : null;
-        })
-        .filter((item): item is { question: string; answer: string } =>
-          Boolean(item),
-        );
+        const question = optionalText(item.question);
+        const answer = optionalText(item.answer);
+
+        return question && answer ? [{ question, answer }] : [];
+      });
 
       return {
         blockType: "faq",
-        heading: optionalText(raw.heading),
+        heading: optionalText(block.heading),
         items,
       };
     }
 
     case "impact-stats": {
-      const items = (Array.isArray(raw.items) ? raw.items : [])
-        .map((item) => {
-          if (!item || typeof item !== "object") {
-            return null;
-          }
+      const rawItems = isJsonBodyArray(block.items) ? block.items : [];
 
-          const row = item as Record<string, unknown>;
-          const label = optionalText(row.label);
-          const value = optionalText(row.value);
+      const items = rawItems.flatMap((item) => {
+        if (!isJsonBodyRecord(item)) {
+          return [];
+        }
 
-          return label && value
-            ? { label, value, description: optionalText(row.description) }
-            : null;
-        })
-        .filter(
-          (
-            item,
-          ): item is {
-            label: string;
-            value: string;
-            description: string | null;
-          } => Boolean(item),
-        );
+        const label = optionalText(item.label);
+        const value = optionalText(item.value);
+
+        return label && value
+          ? [{ label, value, description: optionalText(item.description) }]
+          : [];
+      });
 
       return {
         blockType: "impact-stats",
-        heading: optionalText(raw.heading),
+        heading: optionalText(block.heading),
         items,
       };
     }
 
     case "testimonial": {
-      const quote = optionalText(raw.quote);
-      const attribution = optionalText(raw.attribution);
+      const quote = optionalText(block.quote);
+      const attribution = optionalText(block.attribution);
 
       if (!quote || !attribution) {
         return null;
@@ -672,7 +672,7 @@ function serializeBlock(
         blockType: "testimonial",
         quote,
         attribution,
-        role: optionalText(raw.role),
+        role: optionalText(block.role),
       };
     }
 
@@ -688,7 +688,7 @@ export type SerializedPagePublish = {
   subjectKind: "standard" | "missionary" | "project";
   ministryAssignmentId: string | null;
   fundId: string | null;
-  body: Record<string, unknown>;
+  body: JsonBodyObject;
   mediaAssetIds: string[];
   referencedWorkerIds: string[];
   referencedFundIds: string[];
@@ -697,7 +697,7 @@ export type SerializedPagePublish = {
 };
 
 export type SerializedNavigationPublish = {
-  body: Record<string, unknown>;
+  body: JsonBodyObject;
   referencedWorkerIds: string[];
   referencedFundIds: string[];
   referencedPagePaths: string[];
@@ -705,7 +705,7 @@ export type SerializedNavigationPublish = {
 };
 
 export function serializePageForPublish(
-  doc: Record<string, unknown>,
+  doc: JsonBodyObject,
   options: {
     mediaAltById: ReadonlyMap<string, string>;
     sitePagePaths: ReadonlyMap<string, string>;
@@ -714,7 +714,7 @@ export function serializePageForPublish(
   },
 ): SerializedPagePublish {
   const path = normalizeSitePagePath(doc.slug);
-  const slug = String(doc.slug);
+  const slug = isString(doc.slug) ? doc.slug : "";
   const title = optionalText(doc.title);
 
   if (!title) {
@@ -766,9 +766,13 @@ export function serializePageForPublish(
     sources,
   };
 
-  const blocks = (Array.isArray(doc.layout) ? doc.layout : [])
-    .map((block) => serializeBlock(block, ctx))
-    .filter((block): block is Record<string, unknown> => block !== null);
+  const rawLayout = isJsonBodyArray(doc.layout) ? doc.layout : [];
+
+  const blocks = rawLayout.flatMap((block) => {
+    const serialized = serializeBlock(block, ctx);
+
+    return serialized ? [serialized] : [];
+  });
 
   const legacyContentFallback = doc.legacyContentFallback === true;
 
@@ -806,7 +810,7 @@ export function serializePageForPublish(
 }
 
 export function serializeNavigationForPublish(
-  doc: Record<string, unknown>,
+  doc: JsonBodyObject,
   sitePagePaths: ReadonlyMap<string, string>,
   sitePageSubjects?: ReadonlyMap<string, SitePageSubject>,
   ownHosts?: ReadonlySet<string>,
@@ -828,22 +832,21 @@ export function serializeNavigationForPublish(
     funds: new Map<string, Set<string>>(),
   };
 
-  const rawItems = Array.isArray(doc.items) ? doc.items : [];
+  const rawItems = isJsonBodyArray(doc.items) ? doc.items : [];
 
   const items = rawItems.map((item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
+    if (!isJsonBodyRecord(item)) {
       throw new Error("Invalid navigation item.");
     }
 
-    const row = item as Record<string, unknown>;
-    const itemLabel = optionalText(row.label);
+    const itemLabel = optionalText(item.label);
 
     if (!itemLabel) {
       throw new Error("Navigation item label is required.");
     }
 
-    const pageId = normalizeUuid(row.page);
-    const rawHref = optionalText(row.href);
+    const pageId = normalizeUuid(item.page);
+    const rawHref = optionalText(item.href);
 
     if (Boolean(pageId) === Boolean(rawHref)) {
       throw new Error(
@@ -901,7 +904,7 @@ export function serializeNavigationForPublish(
     return {
       label: itemLabel,
       href,
-      openInNewTab: row.openInNewTab === true,
+      openInNewTab: item.openInNewTab === true,
     };
   });
 
@@ -917,16 +920,16 @@ export function serializeNavigationForPublish(
   };
 }
 
-function canonicalize(value: unknown): unknown {
-  if (Array.isArray(value)) {
+function canonicalize(value: JsonBodyValue): CanonicalJsonValue {
+  if (isJsonBodyArray(value)) {
     return value.map(canonicalize);
   }
 
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
+  if (isJsonBodyRecord(value)) {
+    const out: { [key: string]: CanonicalJsonValue } = {};
 
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-      const next = (value as Record<string, unknown>)[key];
+    for (const key of Object.keys(value).sort()) {
+      const next = value[key];
 
       if (next !== undefined) {
         out[key] = canonicalize(next);
@@ -936,13 +939,13 @@ function canonicalize(value: unknown): unknown {
     return out;
   }
 
-  return value;
+  return value ?? null;
 }
 
 export function computePublishDigest(input: {
   pageSlug: string | null;
-  pageBody: Record<string, unknown> | null;
-  navigationBody: Record<string, unknown> | null;
+  pageBody: JsonBodyObject | null;
+  navigationBody: JsonBodyObject | null;
   locale: string;
   reach: "listed" | "link_only";
 }): string {

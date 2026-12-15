@@ -40,27 +40,57 @@ interface Tab {
   claims: Record<string, string>;
 }
 
+function requireHeaderLocation(
+  headers: Record<string, string>,
+  label: string,
+): string {
+  const location = headers.location;
+
+  if (!location) {
+    throw new Error(`Expected redirect location header for ${label}`);
+  }
+
+  return location;
+}
+
+function requireN2OnBaseUrl(): string {
+  const url = process.env.N2_ON_BASE_URL;
+
+  if (!url) {
+    throw new Error("Missing N2_ON_BASE_URL");
+  }
+
+  return url;
+}
+
+async function openRoleTab(page: Page, role: Role): Promise<Tab> {
+  const tab = role === "development" ? page : await page.context().newPage();
+  const calls = recordOwnApi(tab);
+
+  const read = tab.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/admin/api/admin/contributions",
+  );
+
+  await tab.goto(`/admin/~${role}/contributions`);
+  expect((await read).status()).toBe(200);
+  expect((await documentScope(tab)).prefix).toBe(`/~${role}`);
+  const firstCall = calls[0];
+
+  if (!firstCall) {
+    throw new Error(`Expected initial API call for ${role} tab`);
+  }
+
+  return { page: tab, calls, claims: claimsOf(firstCall) };
+}
+
 async function openTabs(page: Page): Promise<Record<Role, Tab>> {
   await recordReloadNotices(page.context());
   await signIn(page, P_EMAIL);
-  const tabs = {} as Record<Role, Tab>;
+  const development = await openRoleTab(page, "development");
+  const finance = await openRoleTab(page, "finance");
 
-  for (const role of ["development", "finance"] as const) {
-    const tab = role === "development" ? page : await page.context().newPage();
-    const calls = recordOwnApi(tab);
-
-    const read = tab.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/admin/api/admin/contributions",
-    );
-
-    await tab.goto(`/admin/~${role}/contributions`);
-    expect((await read).status()).toBe(200);
-    expect((await documentScope(tab)).prefix).toBe(`/~${role}`);
-    tabs[role] = { page: tab, calls, claims: claimsOf(calls[0]!) };
-  }
-
-  return tabs;
+  return { development, finance };
 }
 
 async function readAndWrite(tab: Tab) {
@@ -192,11 +222,12 @@ test("a moved name refuses A's old document; a fresh navigation redirects a one-
       const observer = new MutationObserver((changes) => {
         for (const change of changes) {
           if (
-            document.querySelector(selector) ||
+            document.querySelector(selector) !== null ||
             [...change.addedNodes].some(
               (node) =>
                 node instanceof Element &&
-                (node.matches(selector) || node.querySelector(selector)),
+                (node.matches(selector) ||
+                  node.querySelector(selector) !== null),
             )
           ) {
             sessionStorage.setItem(
@@ -238,9 +269,10 @@ test("a moved name refuses A's old document; a fresh navigation redirects a one-
     await softNavigateToWorkers(tab, "development");
     const answer = await redirected;
     expect(answer.headers()["cache-control"]).toContain("no-store");
-    expect(new URL(answer.headers().location!, answer.url()).pathname).toBe(
-      "/admin/workers",
-    );
+    expect(
+      new URL(requireHeaderLocation(answer.headers(), oldAddress), answer.url())
+        .pathname,
+    ).toBe("/admin/workers");
     await expect(tab.page).toHaveURL(/\/admin\/workers$/);
     expect(await documentScope(tab.page)).toEqual({
       prefix: "",
@@ -253,7 +285,7 @@ test("a moved name refuses A's old document; a fresh navigation redirects a one-
       ]),
     ).toEqual(["yes", null]);
 
-    const front = new URL(process.env.N2_ON_BASE_URL!);
+    const front = new URL(requireN2OnBaseUrl());
 
     const cookie = (await visitor.cookies(front.href))
       .map(({ name, value }) => `${name}=${value}`)
@@ -265,9 +297,10 @@ test("a moved name refuses A's old document; a fresh navigation redirects a one-
     );
 
     expect(rscRefusal.status()).toBe(307);
-    expect(new URL(rscRefusal.headers().location!, front).pathname).toBe(
-      "/admin/no-access",
-    );
+    expect(
+      new URL(requireHeaderLocation(rscRefusal.headers(), "rsc refusal"), front)
+        .pathname,
+    ).toBe("/admin/no-access");
     expect(await rscRefusal.text()).not.toContain(rowInB);
 
     const denied = q.waitForResponse(
@@ -281,9 +314,12 @@ test("a moved name refuses A's old document; a fresh navigation redirects a one-
     await expect(q.locator("[data-tenant-scope]")).toHaveCount(0);
     const refusal = await denied;
     expect(refusal.status()).toBe(307);
-    expect(new URL(refusal.headers().location!, refusal.url()).pathname).toBe(
-      "/admin/no-access",
-    );
+    expect(
+      new URL(
+        requireHeaderLocation(refusal.headers(), "navigation refusal"),
+        refusal.url(),
+      ).pathname,
+    ).toBe("/admin/no-access");
   } finally {
     restoreName(saved);
     await visitor.close();

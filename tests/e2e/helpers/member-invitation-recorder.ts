@@ -1,8 +1,20 @@
 import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+
 import { expect } from "@playwright/test";
+import { z } from "zod";
+
 import { memberInvitationEvent } from "../../../packages/api/src/workflows/events";
 import { CORE_SENDER, CORE_SENDER_NAME } from "./auth-mail-core";
 import type { CoreMail } from "./auth-mail-core";
+
+const batchItemSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  data: z.unknown(),
+});
+
+const batchSchema = z.array(batchItemSchema);
 
 export async function invitationRecorder() {
   const events = new Map<
@@ -14,7 +26,7 @@ export async function invitationRecorder() {
   const transport = { available: true };
   const uncertainKeys: string[] = [];
 
-  const server = createServer(async (req, res) => {
+  async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     res.setHeader("content-type", "application/json");
 
     if (req.method === "POST" && req.url === "/emails") {
@@ -40,21 +52,21 @@ export async function invitationRecorder() {
       const chunks: Buffer[] = [];
 
       for await (const chunk of req) {
-        chunks.push(chunk);
+        if (Buffer.isBuffer(chunk)) {
+          chunks.push(chunk);
+        } else {
+          chunks.push(Buffer.from(String(chunk)));
+        }
       }
 
-      const batch: unknown = JSON.parse(
-        Buffer.concat(chunks).toString("utf-8"),
+      const batch = batchSchema.parse(
+        JSON.parse(Buffer.concat(chunks).toString("utf-8")),
       );
-
-      if (!Array.isArray(batch)) {
-        throw new Error();
-      }
 
       if (!transport.available) {
         res.writeHead(400).end(
           JSON.stringify({
-            status: 400,
+            statusCode: 400,
             error: "local event handoff unavailable",
           }),
         );
@@ -71,7 +83,7 @@ export async function invitationRecorder() {
           item.name !== data.workflowName ||
           item.id !== `${data.workflowName}:${data.dispatchRequestId}`
         ) {
-          throw new Error();
+          throw new Error("Unexpected invitation event metadata");
         }
 
         accepted.push(data.subject.id);
@@ -83,6 +95,12 @@ export async function invitationRecorder() {
     } catch {
       res.writeHead(400).end();
     }
+  }
+
+  const server = createServer((req, res) => {
+    handleRequest(req, res).catch(() => {
+      res.writeHead(500).end();
+    });
   });
 
   const port = Number(process.env.AUTH_MAIL_INVITATION_PORT || 3198);
@@ -98,9 +116,15 @@ export async function invitationRecorder() {
     uncertainKeys,
     origin: `http://127.0.0.1:${port}`,
     close: () =>
-      new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      ),
+      new Promise<void>((resolve, reject) => {
+        server.close((closeFailure) => {
+          if (closeFailure) {
+            reject(closeFailure);
+          } else {
+            resolve();
+          }
+        });
+      }),
   };
 }
 
@@ -108,14 +132,19 @@ export async function dispatchedLink(mail: CoreMail, email: string) {
   const messages = () => mail.stub().sent.filter((m) => m.body.to[0] === email);
   await expect.poll(() => messages().length).toBe(1);
   const [sent] = messages();
-  expect(sent!.authorization === `Bearer ${mail.senderKey}`).toBe(true);
-  expect(sent!.body.from).toBe(`${CORE_SENDER_NAME} <${CORE_SENDER}>`);
-  expect(Boolean(sent!.idempotencyKey)).toBe(true);
-  const link = /open this link: (\S+)/.exec(sent!.body.text)?.[1] ?? "";
+
+  if (!sent) {
+    throw new Error(`Expected invitation mail for ${email}.`);
+  }
+
+  expect(sent.authorization === `Bearer ${mail.senderKey}`).toBe(true);
+  expect(sent.body.from).toBe(`${CORE_SENDER_NAME} <${CORE_SENDER}>`);
+  expect(Boolean(sent.idempotencyKey)).toBe(true);
+  const link = /open this link: (\S+)/.exec(sent.body.text)?.[1] ?? "";
   const url = new URL(link);
-  expect(sent!.body.html.includes(`href="${link}"`)).toBe(true);
+  expect(sent.body.html.includes(`href="${link}"`)).toBe(true);
   expect(/^\/invite\/[A-Za-z0-9_-]{43}$/.test(url.pathname)).toBe(true);
   expect(/^#v1\.[A-Za-z0-9_-]{43}$/.test(url.hash)).toBe(true);
 
-  return { link, path: url.pathname, subject: sent!.body.subject };
+  return { link, path: url.pathname, subject: sent.body.subject };
 }

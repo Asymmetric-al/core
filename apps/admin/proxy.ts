@@ -32,6 +32,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import { legacyRedirects } from "./lib/legacy-redirects";
+import { isString } from "./lib/value-guards";
 import { readWebStudioTenantCookie } from "./src/cms/web-studio-tenant-cookie";
 
 const authProxy = createAuthMiddleware({
@@ -89,7 +90,7 @@ const SAFE_NEXT_PATH =
 const REQUEST_META_SYMBOL = Symbol.for("NextInternalRequestMeta");
 
 function extractRawPathname(url: string | undefined): string | null {
-  if (typeof url !== "string" || !url) {
+  if (!isString(url) || !url) {
     return null;
   }
 

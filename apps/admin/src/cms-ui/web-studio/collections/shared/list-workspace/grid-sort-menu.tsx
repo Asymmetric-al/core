@@ -70,19 +70,24 @@ export function GridSortMenu<TData extends object>({
 
   const currentColumn = defaultSort?.active
     ? undefined
-    : columns.find((column) => column.getIsSorted());
+    : columns.find((column) => column.getIsSorted() !== false);
 
-  const order = currentColumn
-    ? currentColumn.getIsSorted() === "desc"
-      ? ORDER_DESCENDING
-      : ORDER_ASCENDING
-    : "";
+  let order = "";
 
-  const sortValue = currentColumn
-    ? currentColumn.id
-    : defaultSort?.active
-      ? DEFAULT_VALUE
-      : "";
+  if (currentColumn) {
+    order =
+      currentColumn.getIsSorted() === "desc"
+        ? ORDER_DESCENDING
+        : ORDER_ASCENDING;
+  }
+
+  let sortValue = "";
+
+  if (currentColumn) {
+    sortValue = currentColumn.id;
+  } else if (defaultSort?.active) {
+    sortValue = DEFAULT_VALUE;
+  }
 
   const labelOf = (column: (typeof columns)[number]) =>
     sortLabel?.(column.id) ?? getColumnHeaderLabel(column);
@@ -91,13 +96,14 @@ export function GridSortMenu<TData extends object>({
     table.setSorting([{ id, desc }]);
   };
 
-  const currentSummary = currentColumn
-    ? `, by ${labelOf(currentColumn)} ${
-        order === ORDER_DESCENDING ? "descending" : "ascending"
-      }`
-    : defaultSort?.active
-      ? `, ${defaultSort.label.toLowerCase()}`
-      : "";
+  let currentSummary = "";
+
+  if (currentColumn) {
+    const direction = order === ORDER_DESCENDING ? "descending" : "ascending";
+    currentSummary = `, by ${labelOf(currentColumn)} ${direction}`;
+  } else if (defaultSort?.active) {
+    currentSummary = `, ${defaultSort.label.toLowerCase()}`;
+  }
 
   return (
     <DropdownMenu>

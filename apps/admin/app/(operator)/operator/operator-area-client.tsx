@@ -54,7 +54,9 @@ import { OperatorDomainsPanel } from "./operator-domains-panel";
 import { PlatformHistoryPanel } from "./platform-history";
 
 import type { FactorState, VerifiedFactor } from "@asym/auth/operator-mfa";
-import type { FormEvent } from "react";
+import type { SubmitEvent } from "react";
+
+import { runDetached } from "@/lib/detached";
 
 const CODE_LENGTH = 6;
 const VERIFIED_TEXT = "Your session is verified with a second factor.";
@@ -218,7 +220,7 @@ function EnrolmentPanel({
     }
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (!enrolment || inFlight.current || code.length !== CODE_LENGTH) {
@@ -292,7 +294,13 @@ function EnrolmentPanel({
     return (
       <div className="flex flex-col gap-3">
         <div>
-          <Button variant="outline" onClick={start} disabled={pending}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              runDetached(start());
+            }}
+            disabled={pending}
+          >
             Add another authenticator
           </Button>
         </div>
@@ -313,7 +321,12 @@ function EnrolmentPanel({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {enrolment ? (
-          <form className="flex flex-col gap-6" onSubmit={submit}>
+          <form
+            className="flex flex-col gap-6"
+            onSubmit={(event) => {
+              runDetached(submit(event));
+            }}
+          >
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
               <Image
                 src={qrImageSource(enrolment.qrCode)}
@@ -359,7 +372,9 @@ function EnrolmentPanel({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={cancel}
+                  onClick={() => {
+                    runDetached(cancel());
+                  }}
                   disabled={pending}
                 >
                   Cancel
@@ -373,7 +388,12 @@ function EnrolmentPanel({
         ) : (
           <>
             <div>
-              <Button onClick={start} disabled={pending}>
+              <Button
+                onClick={() => {
+                  runDetached(start());
+                }}
+                disabled={pending}
+              >
                 Set up an authenticator
               </Button>
             </div>
@@ -406,7 +426,7 @@ function ChallengePanel({
   const codeId = useId();
   const gone = () => !alive.current || stopped();
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (inFlight.current || code.length !== CODE_LENGTH || gone()) {
@@ -476,7 +496,12 @@ function ChallengePanel({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={submit}>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            runDetached(submit(event));
+          }}
+        >
           <CodeField
             id={codeId}
             labelledBy={titleId}
@@ -623,7 +648,12 @@ function AreaPanel({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={confirmRemoval}>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                runDetached(confirmRemoval());
+              }}
+            >
               Remove
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -705,6 +735,12 @@ function StateBody({
         </div>
       );
     }
+
+    default: {
+      const exhaustive: never = view;
+
+      return exhaustive;
+    }
   }
 }
 
@@ -719,20 +755,24 @@ export function OperatorAreaClient() {
   const reread = useCallback(() => {
     reads.current += 1;
     const turn = reads.current;
-    void readFactorState().then((nextView) => {
-      if (turn !== reads.current) {
-        return;
-      }
+    runDetached(
+      (async () => {
+        const nextView = await readFactorState();
 
-      const lock = removal.current;
+        if (turn !== reads.current) {
+          return;
+        }
 
-      if (lock && lock.settledAt !== null && turn >= lock.settledAt) {
-        removal.current = null;
-        setRemovalLocked(false);
-      }
+        const lock = removal.current;
 
-      setView(nextView);
-    });
+        if (lock && lock.settledAt !== null && turn >= lock.settledAt) {
+          removal.current = null;
+          setRemovalLocked(false);
+        }
+
+        setView(nextView);
+      })(),
+    );
   }, []);
 
   const beginRemoval = useCallback(() => {
@@ -785,7 +825,9 @@ export function OperatorAreaClient() {
       <div className={loading ? "invisible" : undefined}>
         <Button
           variant="outline"
-          onClick={signOut}
+          onClick={() => {
+            runDetached(signOut());
+          }}
           disabled={loading || signingOut}
         >
           {loading ? null : "Sign out"}

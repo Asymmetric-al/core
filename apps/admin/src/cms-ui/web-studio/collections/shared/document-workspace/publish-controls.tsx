@@ -33,9 +33,11 @@ import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { Globe, Undo2 } from "lucide-react";
 import { formatAdminURL } from "payload/shared";
 import { useId, useState } from "react";
+import { z } from "zod";
+
+import { runDetached } from "../../../../../../lib/detached";
 
 import type { DocumentReleaseHeadPayload } from "./use-document-release-head";
-import type { FormEvent } from "react";
 
 export type DocumentPublishControlsProps = {
   apiRoute: string;
@@ -53,22 +55,43 @@ export type DocumentPublishControlsProps = {
 
 type ReachChoice = "default" | "listed" | "link_only" | "";
 
+type PublishRequestPayload = {
+  siteId: string;
+  locale: string;
+  reach: "listed" | "link_only" | null;
+  page?: { docId: string; versionId: string };
+  navigation?: { docId: string; updatedAt: string };
+};
+
+const reachOptionSchema = z.enum(["default", "listed", "link_only"]);
+
+const publishErrorPayloadSchema = z.object({
+  error: z.string().optional().catch(undefined),
+  errors: z
+    .array(z.object({ message: z.string().optional().catch(undefined) }))
+    .optional()
+    .catch(undefined),
+});
+
 async function readErrorMessage(
   response: Response,
   fallback: string,
 ): Promise<string> {
-  const payload = (await response.json().catch(() => null)) as {
-    error?: unknown;
-    errors?: { message?: unknown }[];
-  } | null;
+  const parsed = publishErrorPayloadSchema.safeParse(
+    await response.json().catch(() => null),
+  );
 
-  if (typeof payload?.error === "string" && payload.error.trim()) {
-    return payload.error;
+  if (!parsed.success) {
+    return fallback;
   }
 
-  const first = payload?.errors?.[0]?.message;
+  if (parsed.data.error?.trim()) {
+    return parsed.data.error;
+  }
 
-  if (typeof first === "string" && first.trim()) {
+  const first = parsed.data.errors?.[0]?.message;
+
+  if (first?.trim()) {
     return first;
   }
 
@@ -143,22 +166,22 @@ export function DocumentPublishControls({
     setReasonError(null);
   };
 
-  const handlePublish = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-
+  const handlePublish = async () => {
     if (busy || modified || missingTarget) {
       return;
     }
 
-    if (docKind === "page" && !reach) {
-      setError("Choose a visibility reach before publishing.");
+    let resolvedReach: "listed" | "link_only" | null = "listed";
 
-      return;
+    if (docKind === "page") {
+      if (!reach) {
+        setError("Choose a visibility reach before publishing.");
+
+        return;
+      }
+
+      resolvedReach = reach === "default" ? null : reach;
     }
-
-    setBusy(true);
-    setError(null);
 
     const pairedNav =
       docKind === "page" && pairedNavId !== "none"
@@ -166,31 +189,35 @@ export function DocumentPublishControls({
           null)
         : null;
 
-    const payload = {
+    const payload: PublishRequestPayload = {
       siteId,
       locale,
-      reach:
-        docKind === "navigation"
-          ? "listed"
-          : reach === "default"
-            ? null
-            : reach,
-      ...(docKind === "page"
-        ? {
-            page: { docId, versionId: latestVersionId! },
-            ...(pairedNav
-              ? {
-                  navigation: {
-                    docId: pairedNav.id,
-                    updatedAt: pairedNav.updatedAt,
-                  },
-                }
-              : {}),
-          }
-        : {
-            navigation: { docId, updatedAt: navigationUpdatedAt! },
-          }),
+      reach: resolvedReach,
     };
+
+    if (docKind === "page") {
+      if (!latestVersionId) {
+        return;
+      }
+
+      payload.page = { docId, versionId: latestVersionId };
+
+      if (pairedNav) {
+        payload.navigation = {
+          docId: pairedNav.id,
+          updatedAt: pairedNav.updatedAt,
+        };
+      }
+    } else {
+      if (!navigationUpdatedAt) {
+        return;
+      }
+
+      payload.navigation = { docId, updatedAt: navigationUpdatedAt };
+    }
+
+    setBusy(true);
+    setError(null);
 
     try {
       const url = formatAdminURL({
@@ -223,10 +250,7 @@ export function DocumentPublishControls({
     }
   };
 
-  const handleWithdraw = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-
+  const handleWithdraw = async () => {
     if (busy) {
       return;
     }
@@ -314,7 +338,11 @@ export function DocumentPublishControls({
         <DialogContent scrollable>
           <form
             noValidate
-            onSubmit={handlePublish}
+            onSubmit={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              runDetached(handlePublish());
+            }}
             className="flex flex-col gap-4"
           >
             <DialogHeader>
@@ -343,12 +371,10 @@ export function DocumentPublishControls({
                 <RadioGroup
                   value={reach}
                   onValueChange={(value) => {
-                    if (
-                      value === "default" ||
-                      value === "listed" ||
-                      value === "link_only"
-                    ) {
-                      setReach(value);
+                    const parsed = reachOptionSchema.safeParse(value);
+
+                    if (parsed.success) {
+                      setReach(parsed.data);
                       setError(null);
                     }
                   }}
@@ -488,7 +514,11 @@ export function DocumentPublishControls({
           <DialogContent>
             <form
               noValidate
-              onSubmit={handleWithdraw}
+              onSubmit={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                runDetached(handleWithdraw());
+              }}
               className="flex flex-col gap-4"
             >
               <DialogHeader>
