@@ -14,7 +14,6 @@ import type { PortalAssignment } from "../projection/portal";
 import { loadDonorReceiptFiles } from "../receipt-files/donor-file-states";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
 import { findOwnDonor } from "../shared/queries";
-import type { OwnDonorLookup } from "../shared/queries";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
 import type { Json, JsonObject } from "@asym/database/types";
@@ -201,7 +200,9 @@ function normalizeGiftTargets<
 
 export type DonorPortalContext = {
   profile: DonorPortalProfileRow;
-  donor: DonorPortalDonorRow;
+  donor: Omit<DonorPortalDonorRow, "giving_preferences"> & {
+    giving_preferences: Json;
+  };
   loginId: string;
 };
 
@@ -261,19 +262,21 @@ export async function resolveDonorPortalContext(
   profileId: string,
   tenantId: string,
 ): Promise<DonorPortalContext> {
-  const { user_id: loginId, ...profile } = assertResult(
-    (await client
+  const { user_id: loginId, ...profile } = assertResult<
+    DonorPortalProfileRow & { user_id: string }
+  >(
+    await client
       .from("profiles")
       .select(`${PROFILE_SELECT}, user_id`)
       .eq("id", profileId)
-      .single()) as SupabaseResult<DonorPortalProfileRow & { user_id: string }>,
+      .single(),
     "Donor profile not found",
   );
 
-  let lookup: OwnDonorLookup<DonorPortalDonorRow>;
+  let lookup: Awaited<ReturnType<typeof findOwnDonor<typeof DONOR_SELECT>>>;
 
   try {
-    lookup = await findOwnDonor<DonorPortalDonorRow>(
+    lookup = await findOwnDonor(
       client,
       { userId: loginId, tenantId },
       DONOR_SELECT,
@@ -295,11 +298,15 @@ export async function resolveDonorPortalContext(
     throw new ApiHttpError(409, "Multiple donor records for this account");
   }
 
-  if (lookup.status === "none") {
+  if (lookup.status === "none" || lookup.donor.tenant_id !== tenantId) {
     throw new ApiHttpError(404, "Donor record not found");
   }
 
-  return { profile, donor: lookup.donor, loginId };
+  return {
+    profile,
+    donor: { ...lookup.donor, tenant_id: lookup.donor.tenant_id },
+    loginId,
+  };
 }
 
 const nullableString = z

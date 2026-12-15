@@ -31,7 +31,7 @@ export interface MissionaryDonorAddress {
 export interface MissionaryDonorActivity {
   id: string;
   type: string;
-  date: string;
+  date: string | null;
   title: string;
   description?: string;
   amount?: number | null;
@@ -47,7 +47,7 @@ export interface MissionaryRecurringDonation {
   currency: string | null;
   frequency: string;
   status: string;
-  start_date: string;
+  start_date: string | null;
   end_date?: string;
   next_payment_date?: string;
   total_paid: number;
@@ -155,8 +155,8 @@ export interface DonorPledgeSourceRow {
   created_at: string | null;
   end_date?: string | null;
   next_payment_date?: string | null;
-  total_paid: number | null;
-  total_expected: number | null;
+  total_paid: number;
+  total_expected: number;
   payments_completed?: number | null;
   payments_remaining?: number | null;
   payment_method?: string | null;
@@ -391,7 +391,7 @@ function mapActivity(
   return {
     id: activity.id,
     type: activity.type ?? "note",
-    date: activity.date ?? activity.created_at ?? "",
+    date: activity.date ?? activity.created_at,
     title: activity.title,
     description: activity.description ?? undefined,
     amount:
@@ -412,11 +412,11 @@ function mapPledge(pledge: DonorPledgeSourceRow): MissionaryRecurringDonation {
     currency: knownCurrency(pledge.currency),
     frequency: normalizeFrequency(pledge.frequency ?? "Monthly"),
     status: pledge.status ?? "active",
-    start_date: pledge.start_date ?? pledge.created_at ?? "",
+    start_date: pledge.start_date ?? pledge.created_at,
     end_date: pledge.end_date ?? undefined,
     next_payment_date: pledge.next_payment_date ?? undefined,
-    total_paid: pledge.total_paid ?? 0,
-    total_expected: pledge.total_expected ?? 0,
+    total_paid: pledge.total_paid,
+    total_expected: pledge.total_expected,
     payments_completed: pledge.payments_completed ?? 0,
     payments_remaining: pledge.payments_remaining ?? 0,
     payment_method: pledge.payment_method ?? undefined,
@@ -464,7 +464,7 @@ export function buildMissionaryDonorRows(input: {
     activitiesByDonor.set(activity.donor_id, list);
   }
 
-  const giftDatesByDonor = new Map<string, string[]>();
+  const giftDatesByDonor = new Map<string, (string | null)[]>();
 
   for (const activity of input.activities) {
     if (
@@ -477,7 +477,7 @@ export function buildMissionaryDonorRows(input: {
     }
 
     const list = giftDatesByDonor.get(activity.donor_id) ?? [];
-    list.push(activity.date ?? activity.created_at ?? "");
+    list.push(activity.date ?? activity.created_at);
     giftDatesByDonor.set(activity.donor_id, list);
   }
 

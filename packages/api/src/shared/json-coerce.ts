@@ -6,9 +6,21 @@
 /** Fallback timestamp used by `timestampOrDefault` for missing/invalid input. */
 export const DEFAULT_TIMESTAMP = "1970-01-01T00:00:00.000Z";
 
+export function isObjectValue(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
+}
+
+export function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isScalar(value: unknown): value is number | boolean {
+  return typeof value === "number" || typeof value === "boolean";
+}
+
 /** Plain-object guard: rejects null, arrays, and primitives. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return isObjectValue(value) && !Array.isArray(value);
 }
 
 /**
@@ -17,7 +29,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
  * returned value — use `coerceString` for trimming.
  */
 export function asString(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0 ? value : null;
+  return isText(value) && value.trim().length > 0 ? value : null;
 }
 
 /**
@@ -25,17 +37,17 @@ export function asString(value: unknown): string | null {
  * numbers and booleans, and unwraps `{ value: string }` field wrappers.
  */
 export function coerceString(value: unknown): string | null {
-  if (typeof value === "string") {
+  if (isText(value)) {
     const trimmed = value.trim();
 
     return trimmed.length > 0 ? trimmed : null;
   }
 
-  if (typeof value === "number" || typeof value === "boolean") {
+  if (isScalar(value)) {
     return String(value);
   }
 
-  if (isRecord(value) && typeof value.value === "string") {
+  if (isRecord(value) && isText(value.value)) {
     return coerceString(value.value);
   }
 

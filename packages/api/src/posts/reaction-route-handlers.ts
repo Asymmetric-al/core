@@ -34,10 +34,6 @@ type ReactionRouteHandler = (
   context: ReactionParams,
 ) => Promise<Response>;
 
-type ReactionRpcPayload = {
-  applied?: unknown;
-};
-
 function createReactionMutationHandler(
   config: ReactionMutationConfig,
 ): ReactionRouteHandler {
@@ -70,8 +66,10 @@ function createReactionMutationHandler(
         throw new ApiResponseContractError(500, config.failureMessage);
       }
 
-      const parsed = parseRpcObject<ReactionRpcPayload>(data);
-      const applied = parsed?.applied === true;
+      const parsed = parseRpcObject(data);
+
+      const applied =
+        parsed !== null && "applied" in parsed && parsed.applied === true;
 
       if (applied) {
         revalidateTags([CACHE_TAGS.post(postId)]);

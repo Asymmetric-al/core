@@ -552,6 +552,33 @@ describe("withOperation", () => {
     expectBodyHasRequestId(body);
   });
 
+  it.each([
+    { error: "Domain failure", requestId: "domain-id" },
+    { error: "Domain failure", requestId: "" },
+    { validation: ["choose a value"] },
+    { error: 12 },
+  ])(
+    "preserves JSON refusals with an existing request ID or a different error format (%j)",
+    async (body) => {
+      mockedGetAdminClient.mockReturnValue({
+        client: fakeAdminClient,
+        error: null,
+      });
+      mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+      mockedCreateAuditLogger.mockReturnValue({ logExport: vi.fn() });
+
+      const handler = withOperation(
+        async () => NextResponse.json(body, { status: 422 }),
+        { platformOperator: true },
+      );
+
+      const response = await handler(createRequest());
+
+      expect(response.status).toBe(422);
+      await expect(response.json()).resolves.toStrictEqual(body);
+    },
+  );
+
   it("passes through successful handler response when checks pass", async () => {
     mockedGetAdminClient.mockReturnValue({
       client: fakeAdminClient,

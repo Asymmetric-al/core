@@ -56,13 +56,9 @@ export function parseMoneyToMinorUnits(
   }
 
   const decimal = String(input).trim();
-  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(decimal);
 
-  if (!match) {
-    throw new MoneyError("Money must be a plain decimal amount.");
-  }
-
-  const [, sign, whole, fraction = ""] = match;
+  const [, sign, whole, fraction = ""] =
+    /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(decimal) ?? [];
 
   if (whole === undefined) {
     throw new MoneyError("Money must be a plain decimal amount.");

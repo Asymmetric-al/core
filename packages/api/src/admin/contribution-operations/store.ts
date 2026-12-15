@@ -1,4 +1,6 @@
 import "./operations";
+import { z } from "zod";
+
 import { isFailedProviderOutcomeStatus } from "./types";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
@@ -10,7 +12,8 @@ import type {
   RefundRecordContext,
 } from "./types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import { toJsonObject } from "@asym/database/types";
+import { rpcArgs, toJsonObject } from "@asym/database/types";
+import type { Json, Tables } from "@asym/database/types";
 import type Stripe from "stripe";
 
 type SupabaseAdmin = AdminSupabaseClient;
@@ -45,26 +48,64 @@ type RefundRecoveryContext = {
   needsPerson?: boolean;
   auditPending?: boolean;
   reason?: string;
-  approvalId: string | null;
+  approvalId?: string | null;
   parameters?: Stripe.RefundCreateParams;
 };
 
-interface ContributionRefundAttemptRow {
-  id: string;
-  tenant_id: string;
-  donation_id: string;
-  idempotency_key: string;
-  requested_amount: number;
-  state: "claimed" | "finalized";
-  provider_outcome: unknown;
-  recovery_context?: RefundRecoveryContext | null;
-  provider_reference_id: string | null;
-  correction_id: string | null;
-  claimed_at: string;
-  finalized_at: string | null;
-  created_at: string;
-  updated_at: string;
-}
+const refundParametersSchema = z.looseObject({
+  amount: z.number().optional(),
+  charge: z.string().optional(),
+  currency: z.string().optional(),
+  customer: z.string().optional(),
+  expand: z.array(z.string()).optional(),
+  instructions_email: z.string().optional(),
+  metadata: z
+    .union([
+      z.literal(""),
+      z.record(z.string(), z.union([z.string(), z.number(), z.null()])),
+    ])
+    .nullable()
+    .optional(),
+  origin: z.literal("customer_balance").optional(),
+  payment_intent: z.string().optional(),
+  reason: z
+    .enum(["duplicate", "fraudulent", "requested_by_customer"])
+    .optional(),
+  refund_application_fee: z.boolean().optional(),
+  reverse_transfer: z.boolean().optional(),
+}) satisfies z.ZodType<Stripe.RefundCreateParams>;
+
+const refundRecoveryContextSchema = z.looseObject({
+  executionAuditId: z.string().optional(),
+  legacy: z.boolean().optional(),
+  charge: z
+    .looseObject({ id: z.string(), amountRefunded: z.number() })
+    .nullable()
+    .optional(),
+  needsPerson: z.boolean().optional(),
+  auditPending: z.boolean().optional(),
+  reason: z.string().optional(),
+  approvalId: z.string().nullable().optional(),
+  parameters: refundParametersSchema.optional(),
+}) satisfies z.ZodType<RefundRecoveryContext>;
+
+const refundAttemptKey = z.object({ id: z.string().min(1) });
+
+const storedRefundAttemptSchema = refundAttemptKey.extend({
+  requested_amount: z.int(),
+  state: z.enum(["claimed", "finalized"]),
+  recovery_context: refundRecoveryContextSchema.nullable().optional(),
+});
+
+const PROVIDERS = [
+  "stripe",
+  "resend",
+  "twenty",
+  "platform",
+] as const satisfies readonly ContributionProviderOutcome["provider"][];
+
+const textSchema = z.string();
+const refundConfirmed = z.literal(true);
 
 export interface ContributionRefundAttempt {
   id: string;
@@ -83,47 +124,39 @@ export interface ContributionRefundAttempt {
   updatedAt: string;
 }
 
-function asNullableString(value: unknown): string | null {
-  return typeof value === "string" ? value : null;
-}
+function textOrNull(value: Json | undefined): string | null {
+  const text = textSchema.safeParse(value);
 
-function hasOwn(value: object, key: string): boolean {
-  return Object.hasOwn(value, key);
+  return text.success ? text.data : null;
 }
 
 function mapStoredProviderOutcome(
-  value: unknown,
+  value: Json,
 ): ContributionProviderOutcome | null {
   if (!isRecord(value)) {
     return null;
   }
 
-  const provider = asString(value.provider);
+  const storedProvider = asString(value.provider);
+  const provider = PROVIDERS.find((known) => known === storedProvider);
   const status = asString(value.status);
 
-  if (
-    !provider ||
-    !status ||
-    !["stripe", "resend", "twenty", "platform"].includes(provider)
-  ) {
+  if (provider === undefined || status === null) {
     return null;
   }
 
-  const outcome: ContributionProviderOutcome = {
-    provider: provider as ContributionProviderOutcome["provider"],
-    status,
-  };
+  const outcome: ContributionProviderOutcome = { provider, status };
 
-  if (hasOwn(value, "referenceId")) {
-    outcome.referenceId = asNullableString(value.referenceId);
+  if (Object.hasOwn(value, "referenceId")) {
+    outcome.referenceId = textOrNull(value.referenceId);
   }
 
-  if (hasOwn(value, "errorCode")) {
-    outcome.errorCode = asNullableString(value.errorCode);
+  if (Object.hasOwn(value, "errorCode")) {
+    outcome.errorCode = textOrNull(value.errorCode);
   }
 
-  if (hasOwn(value, "errorMessage")) {
-    outcome.errorMessage = asNullableString(value.errorMessage);
+  if (Object.hasOwn(value, "errorMessage")) {
+    outcome.errorMessage = textOrNull(value.errorMessage);
   }
 
   return outcome;
@@ -137,20 +170,21 @@ function sanitizeProviderOutcome(
     status: outcome.status,
   };
 
-  if (hasOwn(outcome, "referenceId")) {
+  if (Object.hasOwn(outcome, "referenceId")) {
     sanitized.referenceId = outcome.referenceId ?? null;
   }
 
-  if (hasOwn(outcome, "errorCode")) {
+  if (Object.hasOwn(outcome, "errorCode")) {
     sanitized.errorCode = outcome.errorCode ?? null;
   }
 
-  if (hasOwn(outcome, "errorMessage")) {
+  if (Object.hasOwn(outcome, "errorMessage")) {
     const isFailedOutcome = isFailedProviderOutcomeStatus(outcome.status);
 
     const hasPlatformGeneratedMessage =
       outcome.status === "local_update_failed" ||
-      (outcome.errorCode != null &&
+      (outcome.errorCode !== null &&
+        outcome.errorCode !== undefined &&
         PLATFORM_GENERATED_ERROR_CODES.has(outcome.errorCode));
 
     if (outcome.errorMessage && isFailedOutcome) {
@@ -165,18 +199,33 @@ function sanitizeProviderOutcome(
   return sanitized;
 }
 
-function mapContributionRefundAttempt(
-  row: ContributionRefundAttemptRow,
-): ContributionRefundAttempt {
+type LegacyRefundReviewItem =
+  | ContributionRefundAttempt
+  | { id: string | null; error: Error };
+
+function readContributionRefundAttempt(
+  row: Tables<"contribution_refund_attempts">,
+): LegacyRefundReviewItem {
+  const stored = storedRefundAttemptSchema.safeParse(row);
+
+  if (!stored.success) {
+    const key = refundAttemptKey.safeParse(row);
+
+    return {
+      id: key.success ? key.data.id : null,
+      error: new Error("contribution_refund_attempt_row_invalid"),
+    };
+  }
+
   return {
     id: row.id,
     tenantId: row.tenant_id,
     donationId: row.donation_id,
     idempotencyKey: row.idempotency_key,
-    requestedAmount: row.requested_amount,
-    state: row.state,
+    requestedAmount: stored.data.requested_amount,
+    state: stored.data.state,
     providerOutcome: mapStoredProviderOutcome(row.provider_outcome),
-    recoveryContext: row.recovery_context ?? null,
+    recoveryContext: stored.data.recovery_context ?? null,
     providerReferenceId: row.provider_reference_id,
     correctionId: row.correction_id ?? null,
     claimedAt: row.claimed_at,
@@ -184,6 +233,22 @@ function mapContributionRefundAttempt(
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+function requireRefundAttempt(
+  item: LegacyRefundReviewItem,
+): ContributionRefundAttempt {
+  if ("error" in item) {
+    throw item.error;
+  }
+
+  return item;
+}
+
+function mapContributionRefundAttempt(
+  row: Tables<"contribution_refund_attempts">,
+): ContributionRefundAttempt {
+  return requireRefundAttempt(readContributionRefundAttempt(row));
 }
 
 function assertRefundAttemptMatches(
@@ -224,9 +289,7 @@ export async function loadContributionRefundAttempt(input: {
     return null;
   }
 
-  const attempt = mapContributionRefundAttempt(
-    data as ContributionRefundAttemptRow,
-  );
+  const attempt = mapContributionRefundAttempt(data);
 
   assertRefundAttemptMatches(attempt, input);
 
@@ -247,67 +310,48 @@ export function refundInProgress(context?: RefundRecoveryContext | null) {
   );
 }
 
-type FinalizeRefundAttemptLockedRow = ContributionRefundAttemptRow & {
-  applied?: boolean;
-  reason?: string;
-};
-
-type RefundAttemptMutationRpcClient = {
-  rpc(
-    fn:
-      | "contribution_refund_replay_current"
-      | "note_contribution_refund_recovery"
-      | "advance_contribution_refund_attempt"
-      | "finalize_contribution_refund_attempt_locked"
-      | "release_contribution_refund_claim_locked"
-      | "converge_contribution_refund_attempt_locked",
-    args: Record<string, unknown>,
-  ): PromiseLike<{
-    data: unknown;
-    error: { code?: string; message?: string } | null;
-  }>;
-};
-
 export async function noteContributionRefundRecovery(input: {
   supabaseAdmin: SupabaseAdmin;
   attempt: ContributionRefundAttempt;
   reason: string;
   needsPerson: boolean;
 }) {
-  const { data, error } = await (
-    input.supabaseAdmin as unknown as RefundAttemptMutationRpcClient
-  ).rpc("note_contribution_refund_recovery", {
-    p_tenant_id: input.attempt.tenantId,
-    p_attempt_id: input.attempt.id,
-    p_expected_updated_at: input.attempt.updatedAt,
-    p_reason: input.reason,
-    p_needs_person: input.needsPerson,
-  });
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "note_contribution_refund_recovery",
+    {
+      p_tenant_id: input.attempt.tenantId,
+      p_attempt_id: input.attempt.id,
+      p_expected_updated_at: input.attempt.updatedAt,
+      p_reason: input.reason,
+      p_needs_person: input.needsPerson,
+    },
+  );
 
   if (error) {
     throw new Error(error.message ?? "Could not record refund recovery.");
   }
 
-  return data === true;
+  return refundConfirmed.safeParse(data).success;
 }
 
 export async function isContributionRefundReplayCurrent(
   supabaseAdmin: SupabaseAdmin,
   attempt: ContributionRefundAttempt,
 ) {
-  const { data, error } = await (
-    supabaseAdmin as unknown as RefundAttemptMutationRpcClient
-  ).rpc("contribution_refund_replay_current", {
-    p_tenant_id: attempt.tenantId,
-    p_attempt_id: attempt.id,
-    p_expected_updated_at: attempt.updatedAt,
-  });
+  const { data, error } = await supabaseAdmin.rpc(
+    "contribution_refund_replay_current",
+    {
+      p_tenant_id: attempt.tenantId,
+      p_attempt_id: attempt.id,
+      p_expected_updated_at: attempt.updatedAt,
+    },
+  );
 
   if (error) {
     throw new Error(error.message ?? "Could not confirm the refund decision.");
   }
 
-  return data === true;
+  return refundConfirmed.safeParse(data).success;
 }
 
 export async function advanceContributionRefundAttempt(input: {
@@ -316,23 +360,25 @@ export async function advanceContributionRefundAttempt(input: {
   parameters?: Stripe.RefundCreateParams;
   charge?: RefundRecoveryContext["charge"];
 }): Promise<ContributionRefundAttempt | null> {
-  const { data, error } = await (
-    input.supabaseAdmin as unknown as RefundAttemptMutationRpcClient
-  ).rpc("advance_contribution_refund_attempt", {
-    p_tenant_id: input.attempt.tenantId,
-    p_attempt_id: input.attempt.id,
-    p_expected_updated_at: input.attempt.updatedAt,
-    p_parameters: input.parameters ?? null,
-    p_charge_snapshot: input.charge ?? null,
-  });
+  const parameters = input.parameters ?? null;
+  const charge = input.charge ?? null;
+
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "advance_contribution_refund_attempt",
+    rpcArgs("advance_contribution_refund_attempt", {
+      p_tenant_id: input.attempt.tenantId,
+      p_attempt_id: input.attempt.id,
+      p_expected_updated_at: input.attempt.updatedAt,
+      p_parameters: parameters === null ? null : toJsonObject(parameters),
+      p_charge_snapshot: charge === null ? null : toJsonObject(charge),
+    }),
+  );
 
   if (error) {
     throw new Error(error.message ?? "Refund ownership check failed.");
   }
 
-  const row = (Array.isArray(data) ? data[0] : data) as
-    | ContributionRefundAttemptRow
-    | undefined;
+  const row = Array.isArray(data) ? data[0] : data;
 
   return row ? mapContributionRefundAttempt(row) : null;
 }
@@ -349,18 +395,21 @@ export async function finalizeContributionRefundAttempt(input: {
   reason: "finalized" | "already_finalized" | "claim_superseded";
 }> {
   const providerOutcome = sanitizeProviderOutcome(input.providerOutcome);
+  const holderContext = input.holderContext ?? null;
 
-  const { data, error } = await (
-    input.supabaseAdmin as unknown as RefundAttemptMutationRpcClient
-  ).rpc("finalize_contribution_refund_attempt_locked", {
-    p_tenant_id: input.attempt.tenantId,
-    p_idempotency_key: input.attempt.idempotencyKey,
-    p_expected_updated_at: input.attempt.updatedAt,
-    p_provider_outcome: providerOutcome,
-    p_recovered: input.recovered ?? false,
-    p_holder_context: input.holderContext ?? null,
-    p_provider_reference_id: providerOutcome.referenceId ?? null,
-  });
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "finalize_contribution_refund_attempt_locked",
+    rpcArgs("finalize_contribution_refund_attempt_locked", {
+      p_tenant_id: input.attempt.tenantId,
+      p_idempotency_key: input.attempt.idempotencyKey,
+      p_expected_updated_at: input.attempt.updatedAt,
+      p_provider_outcome: toJsonObject(providerOutcome),
+      p_recovered: input.recovered ?? false,
+      p_holder_context:
+        holderContext === null ? null : toJsonObject(holderContext),
+      p_provider_reference_id: providerOutcome.referenceId ?? null,
+    }),
+  );
 
   if (error) {
     throw new Error(
@@ -368,10 +417,7 @@ export async function finalizeContributionRefundAttempt(input: {
     );
   }
 
-  const row = (Array.isArray(data) ? data[0] : data) as
-    | FinalizeRefundAttemptLockedRow
-    | null
-    | undefined;
+  const row = Array.isArray(data) ? data[0] : data;
 
   if (!row || !isRecord(row)) {
     throw new Error("contribution_refund_attempt_finalize_failed: missing row");
@@ -379,7 +425,7 @@ export async function finalizeContributionRefundAttempt(input: {
 
   return {
     attempt: mapContributionRefundAttempt(row),
-    applied: row.applied === true,
+    applied: refundConfirmed.safeParse(row.applied).success,
     reason:
       row.reason === "already_finalized" || row.reason === "claim_superseded"
         ? row.reason
@@ -392,14 +438,15 @@ export async function releaseContributionRefundClaim(input: {
   attempt: ContributionRefundAttempt;
   correctionRequestId?: string | null;
 }): Promise<boolean> {
-  const { data, error } = await (
-    input.supabaseAdmin as unknown as RefundAttemptMutationRpcClient
-  ).rpc("release_contribution_refund_claim_locked", {
-    p_tenant_id: input.attempt.tenantId,
-    p_idempotency_key: input.attempt.idempotencyKey,
-    p_expected_updated_at: input.attempt.updatedAt,
-    p_correction_request_id: input.correctionRequestId ?? null,
-  });
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "release_contribution_refund_claim_locked",
+    rpcArgs("release_contribution_refund_claim_locked", {
+      p_tenant_id: input.attempt.tenantId,
+      p_idempotency_key: input.attempt.idempotencyKey,
+      p_expected_updated_at: input.attempt.updatedAt,
+      p_correction_request_id: input.correctionRequestId ?? null,
+    }),
+  );
 
   if (error) {
     throw new Error(
@@ -407,7 +454,7 @@ export async function releaseContributionRefundClaim(input: {
     );
   }
 
-  return data === true;
+  return refundConfirmed.safeParse(data).success;
 }
 
 export async function loadContributionRefundAttemptByProviderReference(input: {
@@ -428,16 +475,14 @@ export async function loadContributionRefundAttemptByProviderReference(input: {
     );
   }
 
-  return data
-    ? mapContributionRefundAttempt(data as ContributionRefundAttemptRow)
-    : null;
+  return data ? mapContributionRefundAttempt(data) : null;
 }
 
 export async function listLegacyRefundsForReview(input: {
   supabaseAdmin: SupabaseAdmin;
   afterId: string | null;
   cutoff: string;
-}): Promise<ContributionRefundAttempt[]> {
+}): Promise<LegacyRefundReviewItem[]> {
   let query = input.supabaseAdmin
     .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
     .select("*")
@@ -461,18 +506,13 @@ export async function listLegacyRefundsForReview(input: {
     throw new Error("Could not read legacy refunds for review.");
   }
 
-  return ((data ?? []) as ContributionRefundAttemptRow[]).map(
-    mapContributionRefundAttempt,
-  );
+  return (data ?? []).map(readContributionRefundAttempt);
 }
 
-type MarkedLegacyRefund = {
-  id: string;
-  tenant_id: string;
-  donation_id: string;
-  updated_at: string;
-  recovery_context: Record<string, unknown> | null;
-};
+type MarkedLegacyRefund = Pick<
+  Tables<"contribution_refund_attempts">,
+  "id" | "tenant_id" | "donation_id" | "updated_at" | "recovery_context"
+>;
 
 const MARKED_LEGACY_REFUND_COLUMNS =
   "id, tenant_id, donation_id, updated_at, recovery_context";
@@ -480,8 +520,15 @@ const MARKED_LEGACY_REFUND_COLUMNS =
 async function finishLegacyRefundReviewAudit(
   supabaseAdmin: SupabaseAdmin,
   marked: MarkedLegacyRefund,
-  reason: string,
+  fallbackReason: string,
 ): Promise<boolean> {
+  const stored = marked.recovery_context;
+
+  if (!isRecord(stored) || stored.auditPending !== true) {
+    throw new Error("Could not preserve the legacy refund for review.");
+  }
+
+  const reason = textOrNull(stored.reason) ?? fallbackReason;
   const eventKind = "legacy_refund_review_handoff";
 
   const inserted = await supabaseAdmin
@@ -526,9 +573,7 @@ async function finishLegacyRefundReviewAudit(
   }
 
   const context = Object.fromEntries(
-    Object.entries(marked.recovery_context ?? {}).filter(
-      ([key]) => key !== "auditPending",
-    ),
+    Object.entries(stored).filter(([key]) => key !== "auditPending"),
   );
 
   const { error } = await supabaseAdmin
@@ -552,16 +597,18 @@ async function finishLegacyRefundReviewAudit(
 
 export async function adoptLegacyRefundForReview(input: {
   supabaseAdmin: SupabaseAdmin;
-  attempt: ContributionRefundAttempt;
+  attempt: LegacyRefundReviewItem;
 }): Promise<boolean> {
-  const { attempt, supabaseAdmin } = input;
+  const { supabaseAdmin } = input;
+  const attempt = requireRefundAttempt(input.attempt);
 
   const reason =
     "Legacy refund requires staff reconciliation against the original payment. Do not resend.";
 
   if (attempt.state === "claimed") {
     return await noteContributionRefundRecovery({
-      ...input,
+      supabaseAdmin,
+      attempt,
       reason,
       needsPerson: true,
     });
@@ -607,14 +654,7 @@ export async function adoptLegacyRefundForReview(input: {
     return false;
   }
 
-  const marked = data as unknown as MarkedLegacyRefund;
-  const recordedReason = marked.recovery_context?.reason;
-
-  return await finishLegacyRefundReviewAudit(
-    supabaseAdmin,
-    marked,
-    typeof recordedReason === "string" ? recordedReason : reason,
-  );
+  return await finishLegacyRefundReviewAudit(supabaseAdmin, data, reason);
 }
 
 export async function convergePendingContributionRefundWorkflow(input: {
@@ -644,14 +684,15 @@ export async function convergePendingContributionRefundWorkflow(input: {
 
   const providerOutcome = sanitizeProviderOutcome(input.providerOutcome);
 
-  const { data, error } = await (
-    input.supabaseAdmin as unknown as RefundAttemptMutationRpcClient
-  ).rpc("converge_contribution_refund_attempt_locked", {
-    p_tenant_id: input.attempt.tenantId,
-    p_attempt_id: input.attempt.id,
-    p_provider_outcome: providerOutcome,
-    p_correction_id: input.attempt.correctionId ?? null,
-  });
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "converge_contribution_refund_attempt_locked",
+    rpcArgs("converge_contribution_refund_attempt_locked", {
+      p_tenant_id: input.attempt.tenantId,
+      p_attempt_id: input.attempt.id,
+      p_provider_outcome: toJsonObject(providerOutcome),
+      p_correction_id: input.attempt.correctionId ?? null,
+    }),
+  );
 
   if (error) {
     throw new Error(
@@ -659,7 +700,7 @@ export async function convergePendingContributionRefundWorkflow(input: {
     );
   }
 
-  return { converged: data === true };
+  return { converged: refundConfirmed.safeParse(data).success };
 }
 
 export async function appendContributionOperationAuditEvent(input: {

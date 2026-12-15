@@ -2,7 +2,7 @@
   "version": 1,
   "gaps": [
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:if-false:if ( typeof error !== \"object\" || error === null ) { return false ; }",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:if-false:if ( typeof error !== \"object\" || error === null ) { return false ; }",
       "operator": "if-false",
       "original": "typeof error !== \"object\" || error === null",
       "replacement": "false",
@@ -13,7 +13,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:return-undefined:return false ;",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:return-undefined:return false ;",
       "operator": "return-undefined",
       "original": "false",
       "replacement": "undefined",
@@ -24,7 +24,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:bool-flip:return false ;",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:bool-flip:return false ;",
       "operator": "bool-flip",
       "original": "false",
       "replacement": "true",
@@ -35,7 +35,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:if-false:if ( digest === \"NEXT_PRERENDER_INTERRUPTED\" || digest === \"HANGING_PROMISE_REJECTION\" ) { return true ; }",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:if-false:if ( digest === \"NEXT_PRERENDER_INTERRUPTED\" || digest === \"HANGING_PROMISE_REJECTION\" ) { return true ; }",
       "operator": "if-false",
       "original": "digest === \"NEXT_PRERENDER_INTERRUPTED\" ||\n    digest === \"HANGING_PROMISE_REJECTION\"",
       "replacement": "false",
@@ -46,7 +46,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: rethrows Next.js prerender bailout errors instead of returning 500"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:return-undefined:return true ;",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:return-undefined:return true ;",
       "operator": "return-undefined",
       "original": "true",
       "replacement": "undefined",
@@ -57,7 +57,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: rethrows Next.js prerender bailout errors instead of returning 500"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:bool-flip:return true ;",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:bool-flip:return true ;",
       "operator": "bool-flip",
       "original": "true",
       "replacement": "false",
@@ -101,15 +101,81 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses; protects a handler refusal when adding its request ID"
     },
     {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:if-true:if ( ! isJsonErrorBody ( body ) || typeof body . requestId === \"string\" ) { return response ; }",
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:value-undefined:const body : unknown = await response . clone ( ) . json ( ) ;",
+      "operator": "value-undefined",
+      "original": "response.clone().json()",
+      "replacement": "undefined",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
+    },
+    {
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:if-true:if ( ! isJsonErrorBody ( body ) || isText ( body . requestId ) ) { return response ; }",
       "operator": "if-true",
-      "original": "!isJsonErrorBody(body) || typeof body.requestId === \"string\"",
+      "original": "!isJsonErrorBody(body) || isText(body.requestId)",
       "replacement": "true",
       "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This code runs only on a handler's own error response, after the operator check admitted a verified operator, for whom the law owes nothing (law limits); the request ID it adds is read by clients.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses; protects a handler refusal when adding its request ID"
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
+    },
+    {
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:if-false:if ( ! isJsonErrorBody ( body ) || isText ( body . requestId ) ) { return response ; }",
+      "operator": "if-false",
+      "original": "!isJsonErrorBody(body) || isText(body.requestId)",
+      "replacement": "false",
+      "outcome": "not-observed",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
+    },
+    {
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:binary-swap:if ( ! isJsonErrorBody ( body ) || isText ( body . requestId ) ) { return response ; }",
+      "operator": "binary-swap",
+      "original": "||",
+      "replacement": "&&",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
+    },
+    {
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:drop-not:if ( ! isJsonErrorBody ( body ) || isText ( body . requestId ) ) { return response ; }",
+      "operator": "drop-not",
+      "original": "!",
+      "replacement": "",
+      "outcome": "not-observed",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
+    },
+    {
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:value-undefined:if ( ! isJsonErrorBody ( body ) || isText ( body . requestId ) ) { return response ; }",
+      "operator": "value-undefined",
+      "original": "isJsonErrorBody(body)",
+      "replacement": "undefined",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
+    },
+    {
+      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:value-undefined:if ( ! isJsonErrorBody ( body ) || isText ( body . requestId ) ) { return response ; }~2",
+      "operator": "value-undefined",
+      "original": "isText(body.requestId)",
+      "replacement": "undefined",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "The caller can observe the request ID only on an error response from an admitted handler. The operator-only law covers refusal before that handler runs. Both a missing ID and a handler-supplied ID are checked at the wrapper boundary.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses and preserves JSON refusals with an existing request ID or a different error format"
     },
     {
       "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:delete-call:headers . delete ( \"content-length\" ) ;",
@@ -1135,39 +1201,6 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:value-undefined:const body = await response . clone ( ) . json ( ) ;",
-      "operator": "value-undefined",
-      "original": "response.clone().json()",
-      "replacement": "undefined",
-      "outcome": "not-distinguished",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes how a handler-returned JSON error is parsed or given a request ID. The law accepts an error response from an admitted operator and does not inspect its body. The wrapper tests assert request-ID normalization.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:value-undefined:if ( ! isJsonErrorBody ( body ) || typeof body . requestId === \"string\" ) { return response ; }",
-      "operator": "value-undefined",
-      "original": "isJsonErrorBody(body)",
-      "replacement": "undefined",
-      "outcome": "not-distinguished",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes how a handler-returned JSON error is parsed or given a request ID. The law accepts an error response from an admitted operator and does not inspect its body. The wrapper tests assert request-ID normalization.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:binary-swap:if ( ! isJsonErrorBody ( body ) || typeof body . requestId === \"string\" ) { return response ; }~2",
-      "operator": "binary-swap",
-      "original": "===",
-      "replacement": "!==",
-      "outcome": "not-observed",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes how a handler-returned JSON error is parsed or given a request ID. The law accepts an error response from an admitted operator and does not inspect its body. The wrapper tests assert request-ID normalization.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
       "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:return-undefined:return response ;~3",
       "operator": "return-undefined",
       "original": "response",
@@ -1652,7 +1685,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:if-true:if ( typeof error !== \"object\" || error === null ) { return false ; }",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:if-true:if ( typeof error !== \"object\" || error === null ) { return false ; }",
       "operator": "if-true",
       "original": "typeof error !== \"object\" || error === null",
       "replacement": "true",
@@ -1663,7 +1696,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:binary-swap:if ( typeof error !== \"object\" || error === null ) { return false ; }",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:binary-swap:if ( typeof error !== \"object\" || error === null ) { return false ; }",
       "operator": "binary-swap",
       "original": "||",
       "replacement": "&&",
@@ -1674,7 +1707,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:binary-swap:if ( typeof error !== \"object\" || error === null ) { return false ; }~2",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:binary-swap:if ( typeof error !== \"object\" || error === null ) { return false ; }~2",
       "operator": "binary-swap",
       "original": "!==",
       "replacement": "===",
@@ -1685,7 +1718,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:binary-swap:if ( typeof error !== \"object\" || error === null ) { return false ; }~3",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:binary-swap:if ( typeof error !== \"object\" || error === null ) { return false ; }~3",
       "operator": "binary-swap",
       "original": "===",
       "replacement": "!==",
@@ -1696,7 +1729,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:binary-swap:if ( digest === \"NEXT_PRERENDER_INTERRUPTED\" || digest === \"HANGING_PROMISE_REJECTION\" ) { return true ; }",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:binary-swap:if ( digest === \"NEXT_PRERENDER_INTERRUPTED\" || digest === \"HANGING_PROMISE_REJECTION\" ) { return true ; }",
       "operator": "binary-swap",
       "original": "||",
       "replacement": "&&",
@@ -1707,7 +1740,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:return-undefined:return ( error instanceof Error && error . message . includes ( \"bail out of prerendering\" ) ) ;",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:return-undefined:return ( error instanceof Error && error . message . includes ( \"bail out of prerendering\" ) ) ;",
       "operator": "return-undefined",
       "original": "(\n    error instanceof Error && error.message.includes(\"bail out of prerendering\")\n  )",
       "replacement": "undefined",
@@ -1718,7 +1751,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:value-undefined:return ( error instanceof Error && error . message . includes ( \"bail out of prerendering\" ) ) ;",
+      "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:value-undefined:return ( error instanceof Error && error . message . includes ( \"bail out of prerendering\" ) ) ;",
       "operator": "value-undefined",
       "original": "error.message.includes(\"bail out of prerendering\")",
       "replacement": "undefined",
@@ -1840,39 +1873,6 @@
     },
     {
       "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:drop-not:if ( ! contentType ?. includes ( \"application/json\" ) ) { return response ; }",
-      "operator": "drop-not",
-      "original": "!",
-      "replacement": "",
-      "outcome": "not-observed",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes recognition or normalization of a handler response, including whether a JSON error gets a request ID. Only an admitted operator reaches this code. The wrapper tests pin the error body and request ID.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:if-false:if ( ! isJsonErrorBody ( body ) || typeof body . requestId === \"string\" ) { return response ; }",
-      "operator": "if-false",
-      "original": "!isJsonErrorBody(body) || typeof body.requestId === \"string\"",
-      "replacement": "false",
-      "outcome": "not-observed",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes recognition or normalization of a handler response, including whether a JSON error gets a request ID. Only an admitted operator reaches this code. The wrapper tests pin the error body and request ID.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:binary-swap:if ( ! isJsonErrorBody ( body ) || typeof body . requestId === \"string\" ) { return response ; }",
-      "operator": "binary-swap",
-      "original": "||",
-      "replacement": "&&",
-      "outcome": "not-distinguished",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes recognition or normalization of a handler response, including whether a JSON error gets a request ID. Only an admitted operator reaches this code. The wrapper tests pin the error body and request ID.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:drop-not:if ( ! isJsonErrorBody ( body ) || typeof body . requestId === \"string\" ) { return response ; }",
       "operator": "drop-not",
       "original": "!",
       "replacement": "",

@@ -8,6 +8,7 @@ import {
   compileVirtualFixture,
   lineRangeForFunction,
 } from "../../database/generated-client-fixture";
+import { resolveDonorPortalContext } from "../../../../../packages/api/src/donor-portal/service";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/api-http-error";
 import { toApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 import {
@@ -120,7 +121,7 @@ function parsedRequestBody(request: RecordedRequest | undefined): Json {
 }
 
 describe("AL-2728 shared database read contracts", () => {
-  it("compiles all 10 typed reads cleanly and rejects wrong projections, field types, and wrong clients", () => {
+  it("compiles the shared typed reads cleanly and rejects wrong projections, field types, and wrong clients", () => {
     const fixture = `
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { Database, Json } from "@asym/database/types";
@@ -140,6 +141,7 @@ import {
   confirmPlatformOperator,
   parsePlatformOperatorSession,
 } from "../../../../../packages/api/src/shared/platform-operator";
+import { findOwnDonor } from "../../../../../packages/api/src/shared/queries";
 import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
 import {
   isTenantMemberProfile,
@@ -154,6 +156,11 @@ export async function positiveControl(
   client: SupabaseClient<Database>,
   request: Request,
 ) {
+  const login = { userId: "u1", tenantId: "t1" };
+  const own = await findOwnDonor(session, login);
+  const id: string | null = own.status === "found" ? own.donor.id : null;
+  const flags = await findOwnDonor(admin, login, "id, do_not_email");
+  const optedOut: boolean | null = flags.status === "found" ? flags.donor.do_not_email : null;
   const giftLines = await loadLineBasedGiftLines(admin, "t1", ["d1"]);
   const staffLines = await loadPostedEffectiveLinesForStaff(session, {
     donorId: "donor-1",
@@ -216,6 +223,8 @@ export async function positiveControl(
   const parsedMembers = parseTenantMemberRows({ data: [], error: null });
 
   return {
+    id,
+    optedOut,
     giftLines,
     staffLines,
     missionaryLines,
@@ -234,6 +243,30 @@ export async function positiveControl(
     parsedOp,
     parsedMembers,
   };
+}
+
+export function negOwnDonorClaim(client: AdminSupabaseClient) {
+  return findOwnDonor<{ fabricated: number }>(client, { userId: "u", tenantId: "t" }, "id");
+}
+
+export async function negOwnDonorField(client: AdminSupabaseClient) {
+  const row = await findOwnDonor(client, { userId: "u", tenantId: "t" }, "id, email");
+  return row.status === "found" ? row.donor.do_not_email : null;
+}
+
+export async function negOwnDonorDefault(client: RequestSessionClient) {
+  const row = await findOwnDonor(client, { userId: "u", tenantId: "t" });
+  return row.status === "found" ? row.donor.email : null;
+}
+
+export function negOwnDonorClient(client: Pick<RequestSessionClient, "rpc">) {
+  return findOwnDonor(client, { userId: "u", tenantId: "t" });
+}
+
+export async function negOwnDonorTenant(client: RequestSessionClient) {
+  const row = await findOwnDonor(client, { userId: "u", tenantId: "t" }, "id, tenant_id");
+  const tenant: string = row.status === "found" ? row.donor.tenant_id : "none";
+  return tenant;
 }
 
 export async function negLineBasedGiftLinesWrongClient(
@@ -416,6 +449,28 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
 
     expect(positiveDiagnostics).toEqual([]);
 
+    const donorCases = [
+      ["negOwnDonorClaim", 2344, "string"],
+      ["negOwnDonorField", 2339, "do_not_email"],
+      ["negOwnDonorDefault", 2339, "email"],
+      ["negOwnDonorClient", 2345, "from"],
+      ["negOwnDonorTenant", 2322, "null"],
+    ] as const;
+
+    for (const [fnName, code, cause] of donorCases) {
+      const range = lineRangeForFunction(sourceFile, fnName);
+
+      const matching = diagnostics.filter(
+        (diag) => diag.line >= range.startLine && diag.line <= range.endLine,
+      );
+
+      expect(
+        matching.map((diag) => diag.code),
+        fnName,
+      ).toEqual([code]);
+      expect(matching[0]?.message, fnName).toContain(cause);
+    }
+
     const negativeCases = [
       "negLineBasedGiftLinesWrongClient",
       "negLineBasedGiftLinesWrongField",
@@ -476,6 +531,106 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
       ),
     ).toBe(true);
   }, 30_000);
+
+  describe("donor portal profile and tenant-bound projection", () => {
+    function portalClient(returnedTenant: string | null) {
+      return createTypedTestClient(({ pathname }) => {
+        switch (pathname) {
+          case "/rest/v1/profiles": {
+            return jsonResponse({
+              id: "profile-1",
+              user_id: "login-1",
+              display_name: "Reader",
+            });
+          }
+
+          case "/rest/v1/account_links": {
+            return jsonResponse([{ party_id: "party-1" }]);
+          }
+
+          case "/rest/v1/donors": {
+            return jsonResponse([
+              {
+                id: "donor-1",
+                tenant_id: returnedTenant,
+                giving_preferences: ["legacy"],
+              },
+            ]);
+          }
+
+          default: {
+            throw new Error("Unexpected donor portal request");
+          }
+        }
+      });
+    }
+
+    it("keeps the stored preferences as JSON until the snapshot projects them", async () => {
+      const { client, requests } = portalClient("tenant-1");
+
+      await expect(
+        resolveDonorPortalContext(client, "profile-1", "tenant-1"),
+      ).resolves.toStrictEqual({
+        profile: { id: "profile-1", display_name: "Reader" },
+        donor: {
+          id: "donor-1",
+          tenant_id: "tenant-1",
+          giving_preferences: ["legacy"],
+        },
+        loginId: "login-1",
+      });
+      expect(
+        requests.map(({ method, pathname, searchParams }) => [
+          method,
+          pathname,
+          Object.fromEntries(searchParams),
+        ]),
+      ).toStrictEqual([
+        [
+          "GET",
+          "/rest/v1/profiles",
+          {
+            select:
+              "id,email,first_name,last_name,full_name,display_name,phone,avatar_url,user_id",
+            id: "eq.profile-1",
+          },
+        ],
+        [
+          "GET",
+          "/rest/v1/account_links",
+          {
+            select: "party_id",
+            tenant_id: "eq.tenant-1",
+            user_id: "eq.login-1",
+          },
+        ],
+        [
+          "GET",
+          "/rest/v1/donors",
+          {
+            select:
+              "id,tenant_id,name,email,phone,mobile,preferred_contact,avatar_url,location,status,giving_preferences,total_given,first_gift_date,last_gift_date,last_gift_amount,gift_count,frequency,joined_date,receipt_email_frequency,default_update_frequency,preferred_language,do_not_contact,do_not_email,has_active_pledge,stripe_customer_id,address",
+            tenant_id: "eq.tenant-1",
+            party_id: "eq.party-1",
+            limit: "2",
+          },
+        ],
+      ]);
+    });
+
+    it.each([null, "tenant-2"])(
+      "refuses an inconsistent tenant value %j returned for the caller's donor",
+      async (returnedTenant) => {
+        const { client } = portalClient(returnedTenant);
+        await expect(
+          resolveDonorPortalContext(client, "profile-1", "tenant-1"),
+        ).rejects.toMatchObject({
+          status: 404,
+          message: "Donor record not found",
+        });
+      },
+    );
+  });
 
   describe("line-based-gifts runtime contracts on typed Supabase clients", () => {
     const maskedLine = {

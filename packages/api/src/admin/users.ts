@@ -1,44 +1,64 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import type { STAFF_SUBROLES } from "./members/command-answers";
+import { directoryUserSchema } from "./users-answer";
 import type { DirectoryUsersAnswer } from "./users-answer";
 import { adminUsersListQuerySchema } from "../schemas/admin";
 import { logApiError } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
 /** One row of `public.tenant_member_directory`. */
-type DirectoryRow = {
-  membership_id: string;
-  user_id: string;
-  profile_id: string | null;
-  display_name: string | null;
-  email: string | null;
-  role: "donor" | "missionary" | "staff";
-  staff_role: (typeof STAFF_SUBROLES)[number] | null;
-  is_tenant_admin: boolean;
-  updated_at: string;
-};
+const directoryRowsSchema = z.array(
+  directoryUserSchema.omit({ id: true, tenant_id: true }).extend({
+    profile_id: z.string().nullable(),
+    role: z.enum(["donor", "missionary", "staff"]),
+  }),
+);
 
-type DirectoryResult = {
-  data: DirectoryRow[] | null;
-  error: { code?: string; message: string } | null;
-};
+const STAFF_SUBROLE_LABELS = new Map<string, (typeof STAFF_SUBROLES)[number]>([
+  ["finance", "finance"],
+  ["mobilizer", "mobilizer"],
+  ["mobilizers", "mobilizer"],
+  ["development", "development"],
+  ["fundraising", "development"],
+  ["hr", "hr"],
+  ["member_care", "member_care"],
+]);
 
-/** The caller-token client's RPC; the generated database types do not list it. */
-interface DirectoryQuery extends PromiseLike<DirectoryResult> {
-  eq(column: string, value: string | boolean): DirectoryQuery;
-  order(
-    column: string,
-    options: { ascending: boolean; nullsFirst?: boolean },
-  ): DirectoryQuery;
-  range(from: number, to: number): DirectoryQuery;
-}
+function roleLabelFilters(
+  label: string | undefined,
+): [string, string | boolean][] | null {
+  if (!label) {
+    return [];
+  }
 
-interface DirectoryClient {
-  rpc(
-    fn: "tenant_member_directory",
-    args: { p_tenant_id: string },
-  ): DirectoryQuery;
+  if (label === "admin") {
+    return [
+      ["role", "staff"],
+      ["is_tenant_admin", true],
+    ];
+  }
+
+  if (label === "staff") {
+    return [
+      ["role", "staff"],
+      ["is_tenant_admin", false],
+    ];
+  }
+
+  if (label === "donor" || label === "missionary") {
+    return [["role", label]];
+  }
+
+  const staffRole = STAFF_SUBROLE_LABELS.get(label);
+
+  return staffRole === undefined
+    ? null
+    : [
+        ["role", "staff"],
+        ["staff_role", staffRole],
+      ];
 }
 
 /**
@@ -79,9 +99,7 @@ export const GET = withOperation(
     // Every request of the session client carries the resolved tenant and
     // assignment (WP2b, AL-2675), so the directory reads the row the
     // resolver selected.
-    const session = sessionClient as unknown as DirectoryClient;
-
-    let query = session.rpc("tenant_member_directory", {
+    let query = sessionClient.rpc("tenant_member_directory", {
       p_tenant_id: ctx.tenantId,
     });
 
@@ -110,8 +128,19 @@ export const GET = withOperation(
       );
     }
 
+    const rows = directoryRowsSchema.safeParse(data ?? []);
+
+    if (!rows.success) {
+      logApiError("admin.users.list", rows.error);
+
+      return NextResponse.json(
+        { error: "Failed to load users." },
+        { status: 500 },
+      );
+    }
+
     return NextResponse.json({
-      users: (data ?? []).map((row) => ({
+      users: rows.data.map((row) => ({
         // A login with no profile is listed under its login id.
         id: row.profile_id ?? row.user_id,
         user_id: row.user_id,
@@ -128,55 +157,3 @@ export const GET = withOperation(
   },
   { roleClasses: ["staff"] },
 );
-
-const STAFF_SUBROLE_LABELS: Record<string, string> = {
-  finance: "finance",
-  mobilizer: "mobilizer",
-  mobilizers: "mobilizer",
-  development: "development",
-  fundraising: "development",
-  hr: "hr",
-  member_care: "member_care",
-};
-
-/**
- * The directory filters for the list's `role` label (none: everyone). A label
- * names a class, a staff sub-role or `admin` (the flagged staff row); `staff`
- * lists the unflagged staff rows, so the two labels do not overlap.
- * `super_admin` and an unknown label list nobody (`null`): platform operators
- * are WP2c's operator list, not a membership.
- */
-function roleLabelFilters(
-  label: string | undefined,
-): [string, string | boolean][] | null {
-  if (!label) {
-    return [];
-  }
-
-  if (label === "admin") {
-    return [
-      ["role", "staff"],
-      ["is_tenant_admin", true],
-    ];
-  }
-
-  if (label === "staff") {
-    return [
-      ["role", "staff"],
-      ["is_tenant_admin", false],
-    ];
-  }
-
-  if (label === "donor" || label === "missionary") {
-    return [["role", label]];
-  }
-
-  const staffRole = STAFF_SUBROLE_LABELS[label];
-
-  return staffRole
-    ? [
-        ["role", "staff"],
-        ["staff_role", staffRole],
-      ]
-    : null;
-}

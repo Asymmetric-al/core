@@ -1352,38 +1352,97 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     );
   });
 
-  it("skips resending a member invitation request when reread sees it is already dispatched", async () => {
-    const stalePending = ledgerRow({
+  it("reports the stored failure when another attempt preceded the invitation reread", async () => {
+    const stale = ledgerRow({
       product_area: "identity",
       workflow_name: MEMBER_INVITATION_EVENT,
       subject_type: "membership_invitation",
       subject_id: INVITATION_ID,
       idempotency_key: `membership/invitation/${INVITATION_ID}`,
-      status: "pending",
-      dispatch_attempts: 0,
     });
 
-    const storedDispatched = ledgerRow({
-      ...stalePending,
-      status: "dispatched",
-      dispatch_attempts: 1,
-      event_ids: ["evt-earlier"],
+    const fake = createClaimLedgerClient({
+      storedRow: {
+        ...stale,
+        status: "failed",
+        dispatch_attempts: 1,
+        last_error_message: "earlier dispatch refused",
+      },
     });
 
-    const fake = createClaimLedgerClient({ storedRow: storedDispatched });
     const dispatcher = vi.fn();
 
     const result = await dispatchWithWorkClaim(
       { client: fake.client, dispatcher },
-      mapWorkflowDispatchRequestRow(stalePending),
+      mapWorkflowDispatchRequestRow(stale),
       "members",
     );
 
-    expect(result.outcome).toBe("already_dispatched");
-    expect(result.request.eventIds).toEqual(["evt-earlier"]);
+    expect(result.outcome).toBe("failed");
+    expect(result.error).toBe("earlier dispatch refused");
+    expect(result.request.lastErrorMessage).toBe("earlier dispatch refused");
     expect(dispatcher).not.toHaveBeenCalled();
-    expect(fake.queriedTables).not.toContain("email_inbound_messages");
   });
+
+  it.each([
+    {
+      kind: "member invitation",
+      caller: "members",
+      row: {
+        product_area: "identity",
+        workflow_name: MEMBER_INVITATION_EVENT,
+        subject_type: "membership_invitation",
+        subject_id: INVITATION_ID,
+        idempotency_key: `membership/invitation/${INVITATION_ID}`,
+      },
+    },
+    {
+      kind: "inbound resume",
+      caller: "inbound-email-resume",
+      row: {
+        product_area: "email",
+        workflow_name: EMAIL_INBOUND_PROCESS_EVENT,
+        subject_type: "email_inbound_message",
+        subject_id: INBOUND_ID,
+        idempotency_key: `inbound-email-resume/${INBOUND_ID}/1`,
+      },
+    },
+  ] as const)(
+    "skips resending the $kind request when reread sees it is already dispatched",
+    async ({ row, caller }) => {
+      const stalePending = ledgerRow({
+        ...row,
+        status: "pending",
+        dispatch_attempts: 0,
+      });
+
+      const storedDispatched = ledgerRow({
+        ...stalePending,
+        status: "dispatched",
+        dispatch_attempts: 1,
+        event_ids: ["evt-earlier"],
+      });
+
+      const fake = createClaimLedgerClient({ storedRow: storedDispatched });
+
+      const dispatcher = vi.fn(async () => ({
+        dispatched: true,
+        eventIds: ["evt-duplicate"],
+        error: null,
+      }));
+
+      const result = await dispatchWithWorkClaim(
+        { client: fake.client, dispatcher },
+        mapWorkflowDispatchRequestRow(stalePending),
+        caller,
+      );
+
+      expect(result.outcome).toBe("already_dispatched");
+      expect(result.request.eventIds).toEqual(["evt-earlier"]);
+      expect(dispatcher).not.toHaveBeenCalled();
+      expect(fake.queriedTables).not.toContain("email_inbound_messages");
+    },
+  );
 
   it.each([
     {
@@ -1461,11 +1520,62 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     );
 
     expect(result.outcome).toBe("already_dispatched");
+    expect(result.error).toBeNull();
     expect(result.request.status).toBe("dispatched");
     expect(result.request.lastErrorCode).toBe("inbound_dispatch_superseded");
     expect(fake.getRow().last_error_code).toBe("inbound_dispatch_superseded");
     expect(fake.queriedTables).toContain("email_inbound_messages");
     expect(dispatcher).not.toHaveBeenCalled();
+  });
+
+  it("sends a claimed route-resume inbound-email request although the message names another first request", async () => {
+    const storedRow = ledgerRow({
+      product_area: "email",
+      workflow_name: EMAIL_INBOUND_PROCESS_EVENT,
+      subject_type: "email_inbound_message",
+      subject_id: INBOUND_ID,
+      idempotency_key: `inbound-email-route-resume/${INBOUND_ID}/route-99999999-9999-4999-8999-999999999999`,
+      context: { resumedByRouteId: "99999999-9999-4999-8999-999999999999" },
+      status: "failed",
+      dispatch_attempts: 1,
+    });
+
+    const fake = createClaimLedgerClient({
+      storedRow,
+      inboundMessages: [
+        {
+          id: INBOUND_ID,
+          tenant_id: TENANT_ID,
+          initial_dispatch_request_id: OTHER_DISPATCH_ID,
+        },
+      ],
+    });
+
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["evt-route-resume"],
+      error: null,
+    });
+
+    const result = await dispatchWithWorkClaim(
+      { client: fake.client, dispatcher },
+      mapWorkflowDispatchRequestRow(storedRow),
+      "dispatch-recovery-scan",
+    );
+
+    expect(result.outcome).toBe("dispatched");
+    expect(result.request.lastErrorCode).toBeNull();
+    expect(fake.getRow().status).toBe("dispatched");
+    expect(fake.getRow().event_ids).toEqual(["evt-route-resume"]);
+    expect(fake.queriedTables).not.toContain("email_inbound_messages");
+    expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        envelope: expect.objectContaining({
+          dispatchRequestId: REQUEST_ID,
+          subject: { type: "email_inbound_message", id: INBOUND_ID },
+        }),
+      }),
+    );
   });
 
   it("counts each failing inbound-resume send once and dead-letters after ten attempts with 60s * n backoff", async () => {
