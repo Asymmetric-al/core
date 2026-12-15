@@ -2909,110 +2909,13 @@
     "database": "generated"
   },
   {
-    "file": "packages/api/src/shared/line-based-gifts.ts",
-    "scope": "production",
-    "line": 85,
-    "column": 18,
-    "kind": "assertion",
-    "name": "as LineBasedGiftLine[]",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/shared/line-based-gifts.ts:72 rpc(line_based_gift_lines)"
-    ]
-  },
-  {
-    "file": "packages/api/src/shared/line-based-gifts.ts",
-    "scope": "production",
-    "line": 243,
-    "column": 18,
-    "kind": "assertion",
-    "name": "as Record<string, unknown>[]",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/shared/line-based-gifts.ts:235 rpc(posted_gift_effective_lines_for_staff)"
-    ]
-  },
-  {
-    "file": "packages/api/src/shared/line-based-gifts.ts",
-    "scope": "production",
-    "line": 276,
-    "column": 18,
-    "kind": "assertion",
-    "name": "as Record<string, unknown>[]",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/shared/line-based-gifts.ts:268 rpc(missionary_posted_effective_lines)"
-    ]
-  },
-  {
-    "file": "packages/api/src/shared/line-based-gifts.ts",
-    "scope": "production",
-    "line": 320,
-    "column": 18,
-    "kind": "assertion",
-    "name": "as Record<string, unknown>[]",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/shared/line-based-gifts.ts:310 rpc(posted_gift_effective_lines_for_tenant)"
-    ]
-  },
-  {
-    "file": "packages/api/src/shared/line-based-gifts.ts",
-    "scope": "production",
-    "line": 377,
-    "column": 23,
-    "kind": "assertion",
-    "name": "as { posted_gift_id?: unknown; is_anonymous?: unknown; }[]",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/shared/line-based-gifts.ts:368 rpc(posted_gift_anonymity_for_staff)"
-    ]
-  },
-  {
-    "file": "packages/api/src/shared/line-based-gifts.ts",
-    "scope": "production",
-    "line": 447,
-    "column": 21,
-    "kind": "assertion",
-    "name": "as { donation_id?: unknown; }[]",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/shared/line-based-gifts.ts:435 from(staged_gift_holds)"
-    ]
-  },
-  {
-    "file": "packages/api/src/shared/line-based-gifts.ts",
-    "scope": "production",
-    "line": 467,
-    "column": 11,
-    "kind": "assertion",
-    "name": "as Record<string, unknown>[]",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/shared/line-based-gifts.ts:487 from(staged_gift_holds)",
-      "packages/api/src/shared/line-based-gifts.ts:510 rpc(staff_staged_gift_holds)"
-    ]
-  },
-  {
     "file": "packages/api/src/shared/platform-operator.ts",
     "scope": "production",
-    "line": 42,
-    "column": 13,
+    "line": 73,
+    "column": 12,
     "kind": "call",
     "name": "createRequestSessionClient",
     "database": "generated"
-  },
-  {
-    "file": "packages/api/src/shared/platform-operator.ts",
-    "scope": "production",
-    "line": 59,
-    "column": 10,
-    "kind": "assertion",
-    "name": "as { operator_id: unknown }",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/shared/platform-operator.ts:47 rpc(platform_operator_session)"
-    ]
   },
   {
     "file": "packages/api/src/shared/request-session-client.ts",
@@ -3059,18 +2962,6 @@
     "name": "createServerClient",
     "database": "generated",
     "generic": "Database"
-  },
-  {
-    "file": "packages/api/src/shared/tenant-members.ts",
-    "scope": "production",
-    "line": 114,
-    "column": 18,
-    "kind": "assertion",
-    "name": "as MemberRow[]",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/shared/tenant-members.ts:92 rpc(tenant_member_profiles)"
-    ]
   },
   {
     "file": "packages/api/src/shared/with-operation.ts",
@@ -8647,6 +8538,52 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/donor-portal/line-based-reads.test.ts",
+    "scope": "test",
+    "line": 182,
+    "column": 3,
+    "kind": "wrapper",
+    "name": "pagedRpc",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/donor-portal/line-based-reads.test.ts",
+    "scope": "test",
+    "line": 187,
+    "column": 20,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/donor-portal/line-based-reads.test.ts",
+    "scope": "test",
+    "line": 246,
+    "column": 37,
+    "kind": "call",
+    "name": "pagedRpc",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/donor-portal/line-based-reads.test.ts",
+    "scope": "test",
+    "line": 254,
+    "column": 47,
+    "kind": "call",
+    "name": "pagedRpc",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/donor-portal/line-based-reads.test.ts",
+    "scope": "test",
+    "line": 265,
+    "column": 32,
+    "kind": "call",
+    "name": "pagedRpc",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/packages/api/email/gateway-verdict.test.ts",
     "scope": "test",
     "line": 47,
@@ -9324,6 +9261,323 @@
     "kind": "call",
     "name": "fakeClient",
     "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/gift-hold-labels.test.ts",
+    "scope": "test",
+    "line": 8,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "holdsClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/gift-hold-labels.test.ts",
+    "scope": "test",
+    "line": 9,
+    "column": 10,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/gift-hold-labels.test.ts",
+    "scope": "test",
+    "line": 32,
+    "column": 7,
+    "kind": "call",
+    "name": "holdsClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/gift-hold-labels.test.ts",
+    "scope": "test",
+    "line": 53,
+    "column": 7,
+    "kind": "call",
+    "name": "holdsClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 55,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 82,
+    "column": 18,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 497,
+    "column": 26,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 516,
+    "column": 26,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 542,
+    "column": 28,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 557,
+    "column": 42,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 585,
+    "column": 28,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 606,
+    "column": 26,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 656,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 728,
+    "column": 41,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 772,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 823,
+    "column": 43,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 839,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 919,
+    "column": 42,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 938,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 988,
+    "column": 41,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1002,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1033,
+    "column": 41,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1076,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1134,
+    "column": 41,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1176,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1275,
+    "column": 41,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1405,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1445,
+    "column": 43,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1463,
+    "column": 42,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1550,
+    "column": 42,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1569,
+    "column": 49,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1599,
+    "column": 9,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1611,
+    "column": 41,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1627,
+    "column": 40,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1668,
+    "column": 43,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/workflows/dispatch-ledger.test.ts",
@@ -11020,6 +11274,43 @@
     "kind": "call",
     "name": "deps",
     "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
+    "scope": "test",
+    "line": 451,
+    "column": 28,
+    "kind": "wrapper",
+    "name": "rpcErrorClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
+    "scope": "test",
+    "line": 456,
+    "column": 7,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
+    "scope": "test",
+    "line": 467,
+    "column": 34,
+    "kind": "call",
+    "name": "rpcErrorClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
+    "scope": "test",
+    "line": 482,
+    "column": 29,
+    "kind": "call",
+    "name": "rpcErrorClient",
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/auth/context-bearer-client.test.ts",

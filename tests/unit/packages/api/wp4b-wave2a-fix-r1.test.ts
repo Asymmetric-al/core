@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,6 +20,7 @@ import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import type * as AuthModule from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
+import type { Database } from "@asym/database/types";
 
 const MANIFEST_ROWS = expectedFieldPolicyRows(loadManifest()) as Record<
   string,
@@ -446,18 +448,27 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
   });
 
   it("B4: preserves RPC error code and worker-state hints in posted effective-line loaders", async () => {
-    const workerNotSetUpClient = {
-      rpc: () => ({
-        range: async () => ({
-          data: null,
-          error: {
-            code: "42501",
-            hint: "worker_record_not_set_up",
-            message: "worker record missing",
-          },
-        }),
-      }),
-    };
+    const rpcErrorClient = (error: {
+      code: string;
+      hint?: string;
+      message: string;
+    }) =>
+      createClient<Database>("http://127.0.0.1:54321", "test-anon-key", {
+        auth: { autoRefreshToken: false, persistSession: false },
+        global: {
+          fetch: async () =>
+            new Response(JSON.stringify(error), {
+              status: 403,
+              headers: { "content-type": "application/json" },
+            }),
+        },
+      });
+
+    const workerNotSetUpClient = rpcErrorClient({
+      code: "42501",
+      hint: "worker_record_not_set_up",
+      message: "worker record missing",
+    });
 
     await expect(
       loadPostedEffectiveLinesForMissionary(workerNotSetUpClient),
@@ -468,17 +479,10 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
         err.code === "WORKER_RECORD_NOT_SET_UP",
     );
 
-    const forbiddenClient = {
-      rpc: () => ({
-        range: async () => ({
-          data: null,
-          error: {
-            code: "42501",
-            message: "permission denied",
-          },
-        }),
-      }),
-    };
+    const forbiddenClient = rpcErrorClient({
+      code: "42501",
+      message: "permission denied",
+    });
 
     await expect(
       loadPostedEffectiveLinesForStaff(forbiddenClient),
