@@ -2,6 +2,30 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type pg from "pg";
 
+import type {
+  ApplyImportChunkArgs,
+  Claim,
+  ClaimImportChunkArgs,
+  CommitImportArgs,
+  IssueImportUploadArgs,
+  ReadImportBatchArgs,
+  ResumeImportArgs,
+  ReverseImportArgs,
+  ReverseImportChunkArgs,
+  StageImportChunkArgs,
+  StartImportDryRunArgs,
+  Status,
+  Tick,
+  Upload,
+} from "@asym/database/types";
+
+import {
+  importClaimSchema,
+  importStatusSchema,
+  importTickSchema,
+  importUploadSchema,
+} from "../../../../packages/api/src/admin/crm/imports/contract";
+import { importArgs } from "../../../../packages/api/src/admin/crm/imports/rpc";
 import { fixtureSessionId } from "../shared/provider-session";
 
 export { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
@@ -375,4 +399,212 @@ export async function deactivateTestBatches(
         AND state IN ('validating', 'committing', 'reversing')`,
     [tenantIds],
   );
+}
+
+export type RpcCallResult<T> =
+  | { ok: true; value: T }
+  | {
+      ok: false;
+      code: string | undefined;
+      message: string;
+      hint: string | undefined;
+    };
+
+function mapRpcRow<T>(
+  result: SqlResult<{ r: unknown }>,
+  parse: (value: unknown) => T,
+): RpcCallResult<T> {
+  if (!result.ok) {
+    return result;
+  }
+
+  return { ok: true, value: parse(result.rows[0]?.r ?? null) };
+}
+
+export async function issueImportUploadRpc(
+  db: pg.Client,
+  actor: ImportActor,
+  args: IssueImportUploadArgs,
+  headers?: Record<string, string> | null,
+): Promise<RpcCallResult<Upload>> {
+  const built = importArgs.issue_import_upload(args);
+
+  const res = await callAsActor<{ r: unknown }>(
+    db,
+    actor,
+    "SELECT public.issue_import_upload(p_source => $1, p_request_id => $2) AS r",
+    [built.p_source, built.p_request_id],
+    headers,
+  );
+
+  return mapRpcRow(res, (value) => importUploadSchema.parse(value));
+}
+
+export async function startImportDryRunRpc(
+  db: pg.Client,
+  actor: ImportActor,
+  args: StartImportDryRunArgs,
+  headers?: Record<string, string> | null,
+): Promise<RpcCallResult<Status>> {
+  const built = importArgs.start_import_dry_run(args);
+
+  const res = await callAsActor<{ r: unknown }>(
+    db,
+    actor,
+    "SELECT public.start_import_dry_run(p_batch_id => $1) AS r",
+    [built.p_batch_id],
+    headers,
+  );
+
+  return mapRpcRow(res, (value) => importStatusSchema.parse(value));
+}
+
+export async function readImportBatchRpc(
+  db: pg.Client,
+  actor: ImportActor,
+  args: ReadImportBatchArgs,
+  headers?: Record<string, string> | null,
+): Promise<RpcCallResult<Status>> {
+  const built = importArgs.read_import_batch(args);
+
+  const res = await callAsActor<{ r: unknown }>(
+    db,
+    actor,
+    "SELECT public.read_import_batch(p_batch_id => $1, p_after => $2) AS r",
+    [built.p_batch_id, built.p_after],
+    headers,
+  );
+
+  return mapRpcRow(res, (value) => importStatusSchema.parse(value));
+}
+
+export async function commitImportRpc(
+  db: pg.Client,
+  actor: ImportActor,
+  args: CommitImportArgs,
+  headers?: Record<string, string> | null,
+): Promise<RpcCallResult<Status>> {
+  const built = importArgs.commit_import(args);
+
+  const res = await callAsActor<{ r: unknown }>(
+    db,
+    actor,
+    "SELECT public.commit_import(p_batch_id => $1, p_digest => $2, p_expected => $3::jsonb, p_reason => $4) AS r",
+    [
+      built.p_batch_id,
+      built.p_digest,
+      JSON.stringify(built.p_expected),
+      built.p_reason,
+    ],
+    headers,
+  );
+
+  return mapRpcRow(res, (value) => importStatusSchema.parse(value));
+}
+
+export async function reverseImportRpc(
+  db: pg.Client,
+  actor: ImportActor,
+  args: ReverseImportArgs,
+  headers?: Record<string, string> | null,
+): Promise<RpcCallResult<Status>> {
+  const built = importArgs.reverse_import(args);
+
+  const res = await callAsActor<{ r: unknown }>(
+    db,
+    actor,
+    "SELECT public.reverse_import(p_batch_id => $1, p_reason => $2) AS r",
+    [built.p_batch_id, built.p_reason],
+    headers,
+  );
+
+  return mapRpcRow(res, (value) => importStatusSchema.parse(value));
+}
+
+export async function resumeImportRpc(
+  db: pg.Client,
+  actor: ImportActor,
+  args: ResumeImportArgs,
+  headers?: Record<string, string> | null,
+): Promise<RpcCallResult<Status>> {
+  const built = importArgs.resume_import(args);
+
+  const res = await callAsActor<{ r: unknown }>(
+    db,
+    actor,
+    "SELECT public.resume_import(p_batch_id => $1, p_phase => $2, p_reason => $3) AS r",
+    [built.p_batch_id, built.p_phase, built.p_reason],
+    headers,
+  );
+
+  return mapRpcRow(res, (value) => importStatusSchema.parse(value));
+}
+
+export async function claimImportChunkRpc(
+  db: pg.Client,
+  args: ClaimImportChunkArgs,
+): Promise<RpcCallResult<Claim | null>> {
+  const built = importArgs.claim_import_chunk(args);
+
+  const res = await callAsService<{ r: unknown }>(
+    db,
+    "SELECT public.claim_import_chunk(p_phase => $1) AS r",
+    [built.p_phase],
+  );
+
+  return mapRpcRow(res, (value) =>
+    value === null ? null : importClaimSchema.parse(value),
+  );
+}
+
+export async function stageImportChunkRpc(
+  db: pg.Client,
+  args: StageImportChunkArgs,
+): Promise<RpcCallResult<Tick>> {
+  const built = importArgs.stage_import_chunk(args);
+
+  const res = await callAsService<{ r: unknown }>(
+    db,
+    "SELECT public.stage_import_chunk(p_batch_id => $1, p_attempt => $2, p_offset => $3, p_next => $4, p_rows => $5::jsonb, p_eof => $6) AS r",
+    [
+      built.p_batch_id,
+      built.p_attempt,
+      built.p_offset,
+      built.p_next,
+      JSON.stringify(built.p_rows),
+      built.p_eof,
+    ],
+  );
+
+  return mapRpcRow(res, (value) => importTickSchema.parse(value));
+}
+
+export async function applyImportChunkRpc(
+  db: pg.Client,
+  args: ApplyImportChunkArgs,
+): Promise<RpcCallResult<Tick>> {
+  const built = importArgs.apply_import_chunk(args);
+
+  const res = await callAsService<{ r: unknown }>(
+    db,
+    "SELECT public.apply_import_chunk(p_batch_id => $1, p_attempt => $2) AS r",
+    [built.p_batch_id, built.p_attempt],
+  );
+
+  return mapRpcRow(res, (value) => importTickSchema.parse(value));
+}
+
+export async function reverseImportChunkRpc(
+  db: pg.Client,
+  args: ReverseImportChunkArgs,
+): Promise<RpcCallResult<Tick>> {
+  const built = importArgs.reverse_import_chunk(args);
+
+  const res = await callAsService<{ r: unknown }>(
+    db,
+    "SELECT public.reverse_import_chunk(p_batch_id => $1, p_attempt => $2) AS r",
+    [built.p_batch_id, built.p_attempt],
+  );
+
+  return mapRpcRow(res, (value) => importTickSchema.parse(value));
 }

@@ -3,21 +3,33 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import type { Parsed, Summary } from "@asym/database/types";
+
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   addSecondAdminAssignment,
+  applyImportChunkRpc,
   callAsActor,
   callAsAnon,
   callAsService,
   chainImportDigest,
+  claimImportChunkRpc,
+  commitImportRpc,
   deactivateTestBatches,
   demoteAssignment,
+  issueImportUploadRpc,
+  readImportBatchRpc,
   resetRole,
+  resumeImportRpc,
+  reverseImportChunkRpc,
+  reverseImportRpc,
   revokeAssignment,
   seedImportWorld,
   setImportsEnabled,
   sha256Hex,
+  stageImportChunkRpc,
+  startImportDryRunRpc,
 } from "./wp13-0-harness";
 import type { ImportWorld } from "./wp13-0-harness";
 
@@ -79,10 +91,15 @@ describe.skipIf(!ADMIN_URL)(
       SET search_path = ''
       AS $fn$
       DECLARE
-        v_kind TEXT := p_input->>'kind';
-        v_external_id TEXT := p_input->>'external_id';
-        v_row_hash TEXT := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_input::text, 'UTF8')), 'hex');
+        v_kind TEXT;
+        v_external_id TEXT;
+        v_row_hash TEXT;
+        v_payload JSONB;
       BEGIN
+        v_kind := p_input->>'kind';
+        v_external_id := p_input->>'external_id';
+        v_row_hash := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_input::text, 'UTF8')), 'hex');
+
         IF p_input ? 'force_reject' THEN
           RETURN pg_catalog.jsonb_build_object(
             'kind', NULL,
@@ -93,10 +110,19 @@ describe.skipIf(!ADMIN_URL)(
           );
         END IF;
 
+        v_payload := p_input || pg_catalog.jsonb_build_object('id', COALESCE(p_input->>'id', pg_catalog.gen_random_uuid()::text));
+
+        IF v_kind = 'gift' AND NOT (v_payload ? 'legal_entity_id') THEN
+          v_payload := v_payload || pg_catalog.jsonb_build_object(
+            'legal_entity_id',
+            (SELECT le.id::text FROM public.legal_entities AS le WHERE le.tenant_id = p_tenant_id LIMIT 1)
+          );
+        END IF;
+
         RETURN pg_catalog.jsonb_build_object(
           'kind', v_kind,
           'external_id', v_external_id,
-          'payload', p_input || pg_catalog.jsonb_build_object('id', COALESCE(p_input->>'id', gen_random_uuid()::text)),
+          'payload', v_payload,
           'row_hash', v_row_hash,
           'code', NULL
         );
@@ -392,29 +418,31 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(serviceRows.ok).toBe(false);
       expect(serviceRows.code).toBe("42501");
+
+      const purgeClaim = await claimImportChunkRpc(db, { p_phase: "purge" });
+      expect(purgeClaim).toEqual({ ok: true, value: null });
     });
 
     it("gates starts on tenant_guard.import_enabled() defaulting to false and installs raising owner stubs", async () => {
       const w = await world();
 
-      const disabledIssue = await callAsActor(
-        db,
-        w.A.admin,
-        "SELECT public.issue_import_upload($1, $2) AS r",
-        ["sitestacker-1", randomUUID()],
-      );
+      const disabledIssue = await issueImportUploadRpc(db, w.A.admin, {
+        p_source: "sitestacker-1",
+        p_request_id: randomUUID(),
+      });
 
       expect(disabledIssue.ok).toBe(false);
-      expect(disabledIssue.code).toBe("0A000");
+
+      if (!disabledIssue.ok) {
+        expect(disabledIssue.code).toBe("0A000");
+      }
 
       await setImportsEnabled(db, true);
 
-      const issued = await callAsActor<{
-        r: { batch_id: string; object_key: string };
-      }>(db, w.A.admin, "SELECT public.issue_import_upload($1, $2) AS r", [
-        "sitestacker-1",
-        randomUUID(),
-      ]);
+      const issued = await issueImportUploadRpc(db, w.A.admin, {
+        p_source: "sitestacker-1",
+        p_request_id: randomUUID(),
+      });
 
       expect(issued.ok).toBe(true);
 
@@ -422,61 +450,55 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(issued.message);
       }
 
-      const batchId = issued.rows[0]!.r.batch_id;
+      const batchId = issued.value.batch_id;
 
-      const started = await callAsActor(
-        db,
-        w.A.admin,
-        "SELECT public.start_import_dry_run($1) AS r",
-        [batchId],
-      );
+      const started = await startImportDryRunRpc(db, w.A.admin, {
+        p_batch_id: batchId,
+      });
 
       expect(started.ok).toBe(true);
 
-      const claimed = await callAsService<{
-        r: { batch_id: string; attempt: number } | null;
-      }>(db, "SELECT public.claim_import_chunk($1) AS r", ["validate"]);
+      const claimed = await claimImportChunkRpc(db, { p_phase: "validate" });
 
       expect(claimed.ok).toBe(true);
 
-      if (!claimed.ok) {
-        throw new Error(claimed.message);
+      if (!claimed.ok || !claimed.value) {
+        throw new Error("expected validate claim");
       }
 
-      expect(claimed.rows[0]!.r?.batch_id).toBe(batchId);
+      expect(claimed.value.batch_id).toBe(batchId);
 
       const rawRow = {
-        kind: "donor",
+        kind: "donor" as const,
         source: "sitestacker-1",
         external_id: "d-1",
         name: "Ada",
       };
 
-      const stageWithRaisingStub = await callAsService(
-        db,
-        "SELECT public.stage_import_chunk($1, $2, $3, $4, $5::jsonb, $6) AS r",
-        [
-          batchId,
-          claimed.rows[0]!.r!.attempt,
-          0,
-          40,
-          JSON.stringify([
-            {
-              row_no: 1,
-              raw_hash: sha256Hex(JSON.stringify(rawRow)),
-              row: rawRow,
-              code: null,
-            },
-          ]),
-          true,
+      const stageWithRaisingStub = await stageImportChunkRpc(db, {
+        p_batch_id: batchId,
+        p_attempt: claimed.value.attempt,
+        p_offset: 0,
+        p_next: 40,
+        p_rows: [
+          {
+            row_no: 1,
+            raw_hash: sha256Hex(JSON.stringify(rawRow)),
+            row: rawRow,
+            code: null,
+          },
         ],
-      );
+        p_eof: true,
+      });
 
       expect(stageWithRaisingStub.ok).toBe(false);
-      expect(stageWithRaisingStub.code).toBe("0A000");
-      expect(stageWithRaisingStub.message).toContain(
-        "validate_import_row_not_implemented",
-      );
+
+      if (!stageWithRaisingStub.ok) {
+        expect(stageWithRaisingStub.code).toBe("0A000");
+        expect(stageWithRaisingStub.message).toContain(
+          "validate_import_row_not_implemented",
+        );
+      }
     });
 
     it("proves 'The other tenant' and 'A dry-run command': foreign batches are refused identically to unknown batches and non-admins are refused", async () => {
@@ -485,43 +507,45 @@ describe.skipIf(!ADMIN_URL)(
 
       const reqId = randomUUID();
 
-      const financeDenied = await callAsActor(
-        db,
-        w.A.finance,
-        "SELECT public.issue_import_upload($1, $2) AS r",
-        ["legacy-src", reqId],
-      );
+      const financeDenied = await issueImportUploadRpc(db, w.A.finance, {
+        p_source: "legacy-src",
+        p_request_id: reqId,
+      });
 
       expect(financeDenied.ok).toBe(false);
-      expect(financeDenied.code).toBe("42501");
 
-      const donorDenied = await callAsActor(
-        db,
-        w.A.donor,
-        "SELECT public.issue_import_upload($1, $2) AS r",
-        ["legacy-src", reqId],
-      );
+      if (!financeDenied.ok) {
+        expect(financeDenied.code).toBe("42501");
+      }
+
+      const donorDenied = await issueImportUploadRpc(db, w.A.donor, {
+        p_source: "legacy-src",
+        p_request_id: reqId,
+      });
 
       expect(donorDenied.ok).toBe(false);
-      expect(donorDenied.code).toBe("42501");
 
-      const missingAssignment = await callAsActor(
+      if (!donorDenied.ok) {
+        expect(donorDenied.code).toBe("42501");
+      }
+
+      const missingAssignment = await issueImportUploadRpc(
         db,
         w.A.admin,
-        "SELECT public.issue_import_upload($1, $2) AS r",
-        ["legacy-src", reqId],
+        { p_source: "legacy-src", p_request_id: reqId },
         { "x-asym-tenant": w.A.tenant },
       );
 
       expect(missingAssignment.ok).toBe(false);
-      expect(missingAssignment.code).toBe("42501");
 
-      const issued = await callAsActor<{
-        r: { batch_id: string; object_key: string };
-      }>(db, w.A.admin, "SELECT public.issue_import_upload($1, $2) AS r", [
-        "legacy-src",
-        reqId,
-      ]);
+      if (!missingAssignment.ok) {
+        expect(missingAssignment.code).toBe("42501");
+      }
+
+      const issued = await issueImportUploadRpc(db, w.A.admin, {
+        p_source: "legacy-src",
+        p_request_id: reqId,
+      });
 
       expect(issued.ok).toBe(true);
 
@@ -529,91 +553,107 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(issued.message);
       }
 
-      const upload = issued.rows[0]!.r;
+      const upload = issued.value;
       expect(upload.object_key).toBe(
         `${w.A.tenant}/${upload.batch_id}/input.ndjson`,
       );
 
-      const replay = await callAsActor<{
-        r: { batch_id: string; object_key: string };
-      }>(db, w.A.admin, "SELECT public.issue_import_upload($1, $2) AS r", [
-        "legacy-src",
-        reqId,
-      ]);
+      const replay = await issueImportUploadRpc(db, w.A.admin, {
+        p_source: "legacy-src",
+        p_request_id: reqId,
+      });
 
-      expect(replay.ok).toBe(true);
+      expect(replay).toEqual({ ok: true, value: upload });
 
-      if (!replay.ok) {
-        throw new Error(replay.message);
-      }
-
-      expect(replay.rows[0]!.r).toEqual(upload);
-
-      const wrongSourceReplay = await callAsActor(
-        db,
-        w.A.admin,
-        "SELECT public.issue_import_upload($1, $2) AS r",
-        ["other-src", reqId],
-      );
+      const wrongSourceReplay = await issueImportUploadRpc(db, w.A.admin, {
+        p_source: "other-src",
+        p_request_id: reqId,
+      });
 
       expect(wrongSourceReplay.ok).toBe(false);
-      expect(wrongSourceReplay.code).toBe("23505");
 
-      const otherAdminReplay = await callAsActor(
-        db,
-        w.A.secondAdmin,
-        "SELECT public.issue_import_upload($1, $2) AS r",
-        ["legacy-src", reqId],
-      );
+      if (!wrongSourceReplay.ok) {
+        expect(wrongSourceReplay.code).toBe("23505");
+      }
+
+      const otherAdminReplay = await issueImportUploadRpc(db, w.A.secondAdmin, {
+        p_source: "legacy-src",
+        p_request_id: reqId,
+      });
 
       expect(otherAdminReplay.ok).toBe(false);
-      expect(otherAdminReplay.code).toBe("23505");
+
+      if (!otherAdminReplay.ok) {
+        expect(otherAdminReplay.code).toBe("23505");
+      }
 
       const unknownId = randomUUID();
 
-      const expectedSummary = {
+      const expectedSummary: Summary = {
         counts: { worker: 0, fund: 0, donor: 0, gift: 0 },
         totals: {},
         created: 0,
         unchanged: 0,
       };
 
-      const checks: [string, unknown[], unknown[]][] = [
+      const crossTenantPairs = [
         [
-          "SELECT public.read_import_batch($1, $2) AS r",
-          [upload.batch_id, 0],
-          [unknownId, 0],
+          await readImportBatchRpc(db, w.B.admin, {
+            p_batch_id: upload.batch_id,
+            p_after: 0,
+          }),
+          await readImportBatchRpc(db, w.B.admin, {
+            p_batch_id: unknownId,
+            p_after: 0,
+          }),
         ],
         [
-          "SELECT public.start_import_dry_run($1) AS r",
-          [upload.batch_id],
-          [unknownId],
+          await startImportDryRunRpc(db, w.B.admin, {
+            p_batch_id: upload.batch_id,
+          }),
+          await startImportDryRunRpc(db, w.B.admin, {
+            p_batch_id: unknownId,
+          }),
         ],
         [
-          "SELECT public.commit_import($1, $2, $3::jsonb, $4) AS r",
-          [
-            upload.batch_id,
-            "0".repeat(64),
-            JSON.stringify(expectedSummary),
-            "go",
-          ],
-          [unknownId, "0".repeat(64), JSON.stringify(expectedSummary), "go"],
+          await commitImportRpc(db, w.B.admin, {
+            p_batch_id: upload.batch_id,
+            p_digest: "0".repeat(64),
+            p_expected: expectedSummary,
+            p_reason: "go",
+          }),
+          await commitImportRpc(db, w.B.admin, {
+            p_batch_id: unknownId,
+            p_digest: "0".repeat(64),
+            p_expected: expectedSummary,
+            p_reason: "go",
+          }),
         ],
         [
-          "SELECT public.reverse_import($1, $2) AS r",
-          [upload.batch_id, "undo"],
-          [unknownId, "undo"],
+          await reverseImportRpc(db, w.B.admin, {
+            p_batch_id: upload.batch_id,
+            p_reason: "undo",
+          }),
+          await reverseImportRpc(db, w.B.admin, {
+            p_batch_id: unknownId,
+            p_reason: "undo",
+          }),
         ],
         [
-          "SELECT public.resume_import($1, $2, $3) AS r",
-          [upload.batch_id, "validate", "resume"],
-          [unknownId, "validate", "resume"],
+          await resumeImportRpc(db, w.B.admin, {
+            p_batch_id: upload.batch_id,
+            p_phase: "validate",
+            p_reason: "resume",
+          }),
+          await resumeImportRpc(db, w.B.admin, {
+            p_batch_id: unknownId,
+            p_phase: "validate",
+            p_reason: "resume",
+          }),
         ],
-      ];
+      ] as const;
 
-      for (const [sql, foreignParams, unknownParams] of checks) {
-        const foreignRes = await callAsActor(db, w.B.admin, sql, foreignParams);
-        const unknownRes = await callAsActor(db, w.B.admin, sql, unknownParams);
+      for (const [foreignRes, unknownRes] of crossTenantPairs) {
         expect(foreignRes.ok).toBe(false);
         expect(unknownRes.ok).toBe(false);
 
@@ -624,11 +664,9 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      const dryRunStarted = await callAsActor<{
-        r: { state: string; phase: string | null };
-      }>(db, w.A.admin, "SELECT public.start_import_dry_run($1) AS r", [
-        upload.batch_id,
-      ]);
+      const dryRunStarted = await startImportDryRunRpc(db, w.A.admin, {
+        p_batch_id: upload.batch_id,
+      });
 
       expect(dryRunStarted.ok).toBe(true);
 
@@ -636,18 +674,19 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(dryRunStarted.message);
       }
 
-      expect(dryRunStarted.rows[0]!.r.state).toBe("validating");
-      expect(dryRunStarted.rows[0]!.r.phase).toBe("validate");
+      expect(dryRunStarted.value.state).toBe("validating");
+      expect(dryRunStarted.value.phase).toBe("validate");
 
-      const replayAfterStart = await callAsActor(
-        db,
-        w.A.admin,
-        "SELECT public.issue_import_upload($1, $2) AS r",
-        ["legacy-src", reqId],
-      );
+      const replayAfterStart = await issueImportUploadRpc(db, w.A.admin, {
+        p_source: "legacy-src",
+        p_request_id: reqId,
+      });
 
       expect(replayAfterStart.ok).toBe(false);
-      expect(replayAfterStart.code).toBe("23505");
+
+      if (!replayAfterStart.ok) {
+        expect(replayAfterStart.code).toBe("23505");
+      }
     });
 
     it("proves 'Revoking the administrator' during dry run pauses with nothing further staged and allows a second admin to resume", async () => {
@@ -656,146 +695,97 @@ describe.skipIf(!ADMIN_URL)(
       await installTestOwnerStubs();
 
       try {
-        const issued = await callAsActor<{ r: { batch_id: string } }>(
-          db,
-          w.A.admin,
-          "SELECT public.issue_import_upload($1, $2) AS r",
-          ["rev-dry", randomUUID()],
-        );
-
-        expect(issued.ok).toBe(true);
+        const issued = await issueImportUploadRpc(db, w.A.admin, {
+          p_source: "rev-dry",
+          p_request_id: randomUUID(),
+        });
 
         if (!issued.ok) {
           throw new Error(issued.message);
         }
 
-        const batchId = issued.rows[0]!.r.batch_id;
+        const batchId = issued.value.batch_id;
 
-        const started = await callAsActor(
-          db,
-          w.A.admin,
-          "SELECT public.start_import_dry_run($1) AS r",
-          [batchId],
-        );
+        const started = await startImportDryRunRpc(db, w.A.admin, {
+          p_batch_id: batchId,
+        });
 
         expect(started.ok).toBe(true);
 
-        const claim1 = await callAsService<{
-          r: {
-            batch_id: string;
-            attempt: number;
-            byte_offset: number;
-            object_key: string | null;
-            cursor: number;
-          } | null;
-        }>(db, "SELECT public.claim_import_chunk($1) AS r", ["validate"]);
+        const claim1 = await claimImportChunkRpc(db, { p_phase: "validate" });
 
-        expect(claim1.ok).toBe(true);
-
-        if (!claim1.ok || !claim1.rows[0]!.r) {
+        if (!claim1.ok || !claim1.value) {
           throw new Error("expected claim 1");
         }
 
-        expect(claim1.rows[0]!.r.object_key).toBe(
+        expect(claim1.value.object_key).toBe(
           `${w.A.tenant}/${batchId}/input.ndjson`,
         );
 
         const row1 = {
-          kind: "donor",
+          kind: "donor" as const,
           source: "rev-dry",
           external_id: "d-1",
           name: "First Donor",
-          id: randomUUID(),
         };
 
-        const stage1 = await callAsService<{
-          r: { state: string; cursor: number; problem: string | null };
-        }>(
-          db,
-          "SELECT public.stage_import_chunk($1, $2, $3, $4, $5::jsonb, $6) AS r",
-          [
-            batchId,
-            claim1.rows[0]!.r.attempt,
-            0,
-            100,
-            JSON.stringify([
-              {
-                row_no: 1,
-                raw_hash: sha256Hex(JSON.stringify(row1)),
-                row: row1,
-                code: null,
-              },
-            ]),
-            false,
+        const stage1 = await stageImportChunkRpc(db, {
+          p_batch_id: batchId,
+          p_attempt: claim1.value.attempt,
+          p_offset: 0,
+          p_next: 100,
+          p_rows: [
+            {
+              row_no: 1,
+              raw_hash: sha256Hex(JSON.stringify(row1)),
+              row: row1,
+              code: null,
+            },
           ],
-        );
-
-        expect(stage1.ok).toBe(true);
-
-        if (!stage1.ok) {
-          throw new Error(stage1.message);
-        }
-
-        expect(stage1.rows[0]!.r).toEqual({
-          state: "validating",
-          cursor: 1,
-          problem: null,
+          p_eof: false,
         });
 
-        const claim2 = await callAsService<{
-          r: { batch_id: string; attempt: number; byte_offset: number } | null;
-        }>(db, "SELECT public.claim_import_chunk($1) AS r", ["validate"]);
+        expect(stage1).toEqual({
+          ok: true,
+          value: { state: "validating", cursor: 1, problem: null },
+        });
 
-        expect(claim2.ok).toBe(true);
+        const claim2 = await claimImportChunkRpc(db, { p_phase: "validate" });
 
-        if (!claim2.ok || !claim2.rows[0]!.r) {
+        if (!claim2.ok || !claim2.value) {
           throw new Error("expected claim 2");
         }
 
-        const staleAttempt = claim2.rows[0]!.r.attempt;
+        const staleAttempt = claim2.value.attempt;
         await addSecondAdminAssignment(db, w.A.admin, "development");
         await revokeAssignment(db, w.A.admin.assignment);
 
         const row2 = {
-          kind: "donor",
+          kind: "donor" as const,
           source: "rev-dry",
           external_id: "d-2",
           name: "Second Donor",
-          id: randomUUID(),
         };
 
-        const stageAfterRevoke = await callAsService<{
-          r: { state: string; cursor: number; problem: string | null };
-        }>(
-          db,
-          "SELECT public.stage_import_chunk($1, $2, $3, $4, $5::jsonb, $6) AS r",
-          [
-            batchId,
-            staleAttempt,
-            100,
-            200,
-            JSON.stringify([
-              {
-                row_no: 2,
-                raw_hash: sha256Hex(JSON.stringify(row2)),
-                row: row2,
-                code: null,
-              },
-            ]),
-            true,
+        const stageAfterRevoke = await stageImportChunkRpc(db, {
+          p_batch_id: batchId,
+          p_attempt: staleAttempt,
+          p_offset: 100,
+          p_next: 200,
+          p_rows: [
+            {
+              row_no: 2,
+              raw_hash: sha256Hex(JSON.stringify(row2)),
+              row: row2,
+              code: null,
+            },
           ],
-        );
+          p_eof: true,
+        });
 
-        expect(stageAfterRevoke.ok).toBe(true);
-
-        if (!stageAfterRevoke.ok) {
-          throw new Error(stageAfterRevoke.message);
-        }
-
-        expect(stageAfterRevoke.rows[0]!.r).toEqual({
-          state: "paused",
-          cursor: 1,
-          problem: "authority_revoked",
+        expect(stageAfterRevoke).toEqual({
+          ok: true,
+          value: { state: "paused", cursor: 1, problem: "authority_revoked" },
         });
 
         const rowCount = await db.query(
@@ -805,24 +795,23 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(rowCount.rows[0]!.n).toBe(1);
 
-        const wrongPhaseResume = await callAsActor(
-          db,
-          w.A.secondAdmin,
-          "SELECT public.resume_import($1, $2, $3) AS r",
-          [batchId, "apply", "Wrong phase"],
-        );
+        const wrongPhaseResume = await resumeImportRpc(db, w.A.secondAdmin, {
+          p_batch_id: batchId,
+          p_phase: "apply",
+          p_reason: "Wrong phase",
+        });
 
         expect(wrongPhaseResume.ok).toBe(false);
-        expect(wrongPhaseResume.code).toBe("55000");
 
-        const resumed = await callAsActor<{
-          r: { state: string; phase: string | null; cursor: number };
-        }>(
-          db,
-          w.A.secondAdmin,
-          "SELECT public.resume_import($1, $2, $3) AS r",
-          [batchId, "validate", "Second admin continuing dry run"],
-        );
+        if (!wrongPhaseResume.ok) {
+          expect(wrongPhaseResume.code).toBe("55000");
+        }
+
+        const resumed = await resumeImportRpc(db, w.A.secondAdmin, {
+          p_batch_id: batchId,
+          p_phase: "validate",
+          p_reason: "Second admin continuing dry run",
+        });
 
         expect(resumed.ok).toBe(true);
 
@@ -830,77 +819,59 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error(resumed.message);
         }
 
-        expect(resumed.rows[0]!.r.state).toBe("validating");
-        expect(resumed.rows[0]!.r.phase).toBe("validate");
-        expect(resumed.rows[0]!.r.cursor).toBe(1);
+        expect(resumed.value.state).toBe("validating");
+        expect(resumed.value.phase).toBe("validate");
+        expect(resumed.value.cursor).toBe(1);
 
-        const staleAttemptAfterResume = await callAsService(
-          db,
-          "SELECT public.stage_import_chunk($1, $2, $3, $4, $5::jsonb, $6) AS r",
-          [
-            batchId,
-            staleAttempt,
-            100,
-            200,
-            JSON.stringify([
-              {
-                row_no: 2,
-                raw_hash: sha256Hex(JSON.stringify(row2)),
-                row: row2,
-                code: null,
-              },
-            ]),
-            true,
+        const staleAttemptAfterResume = await stageImportChunkRpc(db, {
+          p_batch_id: batchId,
+          p_attempt: staleAttempt,
+          p_offset: 100,
+          p_next: 200,
+          p_rows: [
+            {
+              row_no: 2,
+              raw_hash: sha256Hex(JSON.stringify(row2)),
+              row: row2,
+              code: null,
+            },
           ],
-        );
+          p_eof: true,
+        });
 
         expect(staleAttemptAfterResume.ok).toBe(false);
-        expect(staleAttemptAfterResume.code).toBe("40001");
 
-        const claim3 = await callAsService<{
-          r: { batch_id: string; attempt: number; byte_offset: number } | null;
-        }>(db, "SELECT public.claim_import_chunk($1) AS r", ["validate"]);
+        if (!staleAttemptAfterResume.ok) {
+          expect(staleAttemptAfterResume.code).toBe("40001");
+        }
 
-        expect(claim3.ok).toBe(true);
+        const claim3 = await claimImportChunkRpc(db, { p_phase: "validate" });
 
-        if (!claim3.ok || !claim3.rows[0]!.r) {
+        if (!claim3.ok || !claim3.value) {
           throw new Error("expected claim 3");
         }
 
-        expect(claim3.rows[0]!.r.byte_offset).toBe(100);
+        expect(claim3.value.byte_offset).toBe(100);
 
-        const stageFinal = await callAsService<{
-          r: { state: string; cursor: number; problem: string | null };
-        }>(
-          db,
-          "SELECT public.stage_import_chunk($1, $2, $3, $4, $5::jsonb, $6) AS r",
-          [
-            batchId,
-            claim3.rows[0]!.r.attempt,
-            100,
-            200,
-            JSON.stringify([
-              {
-                row_no: 2,
-                raw_hash: sha256Hex(JSON.stringify(row2)),
-                row: row2,
-                code: null,
-              },
-            ]),
-            true,
+        const stageFinal = await stageImportChunkRpc(db, {
+          p_batch_id: batchId,
+          p_attempt: claim3.value.attempt,
+          p_offset: 100,
+          p_next: 200,
+          p_rows: [
+            {
+              row_no: 2,
+              raw_hash: sha256Hex(JSON.stringify(row2)),
+              row: row2,
+              code: null,
+            },
           ],
-        );
+          p_eof: true,
+        });
 
-        expect(stageFinal.ok).toBe(true);
-
-        if (!stageFinal.ok) {
-          throw new Error(stageFinal.message);
-        }
-
-        expect(stageFinal.rows[0]!.r).toEqual({
-          state: "ready",
-          cursor: 2,
-          problem: null,
+        expect(stageFinal).toEqual({
+          ok: true,
+          value: { state: "ready", cursor: 2, problem: null },
         });
 
         const stagedRows = await db.query<{
@@ -918,14 +889,10 @@ describe.skipIf(!ADMIN_URL)(
           })),
         );
 
-        const status = await callAsActor<{
-          r: { digest: string; expected: unknown; state: string };
-        }>(
-          db,
-          w.A.secondAdmin,
-          "SELECT public.read_import_batch($1, $2) AS r",
-          [batchId, 0],
-        );
+        const status = await readImportBatchRpc(db, w.A.secondAdmin, {
+          p_batch_id: batchId,
+          p_after: 0,
+        });
 
         expect(status.ok).toBe(true);
 
@@ -933,8 +900,8 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error(status.message);
         }
 
-        expect(status.rows[0]!.r.digest).toBe(expectedDigest);
-        expect(status.rows[0]!.r.expected).toEqual({
+        expect(status.value.digest).toBe(expectedDigest);
+        expect(status.value.expected).toEqual({
           counts: { worker: 0, fund: 0, donor: 2, gift: 0 },
           totals: {},
           created: 2,
@@ -951,45 +918,33 @@ describe.skipIf(!ADMIN_URL)(
       await installTestOwnerStubs();
 
       try {
-        const issued = await callAsActor<{ r: { batch_id: string } }>(
-          db,
-          w.A.admin,
-          "SELECT public.issue_import_upload($1, $2) AS r",
-          ["rev-commit", randomUUID()],
-        );
+        const issued = await issueImportUploadRpc(db, w.A.admin, {
+          p_source: "rev-commit",
+          p_request_id: randomUUID(),
+        });
 
         if (!issued.ok) {
           throw new Error(issued.message);
         }
 
-        const batchId = issued.rows[0]!.r.batch_id;
-        await callAsActor(
-          db,
-          w.A.admin,
-          "SELECT public.start_import_dry_run($1) AS r",
-          [batchId],
-        );
+        const batchId = issued.value.batch_id;
+        await startImportDryRunRpc(db, w.A.admin, { p_batch_id: batchId });
 
-        const vClaim = await callAsService<{ r: { attempt: number } | null }>(
-          db,
-          "SELECT public.claim_import_chunk($1) AS r",
-          ["validate"],
-        );
+        const vClaim = await claimImportChunkRpc(db, { p_phase: "validate" });
 
-        if (!vClaim.ok || !vClaim.rows[0]!.r) {
+        if (!vClaim.ok || !vClaim.value) {
           throw new Error("expected validate claim");
         }
 
         const donorRow = {
-          kind: "donor",
+          kind: "donor" as const,
           source: "rev-commit",
           external_id: "d-10",
           name: "Grace",
-          id: randomUUID(),
         };
 
         const giftRow = {
-          kind: "gift",
+          kind: "gift" as const,
           source: "rev-commit",
           external_id: "g-10",
           donor_ref: "ext:d-10",
@@ -997,36 +952,30 @@ describe.skipIf(!ADMIN_URL)(
           currency: "usd",
           amount: "5000",
           is_anonymous: false,
-          legal_entity_id: w.A.entity,
           lines: [],
-          id: randomUUID(),
         };
 
-        const staged = await callAsService<{ r: { state: string } }>(
-          db,
-          "SELECT public.stage_import_chunk($1, $2, $3, $4, $5::jsonb, $6) AS r",
-          [
-            batchId,
-            vClaim.rows[0]!.r.attempt,
-            0,
-            250,
-            JSON.stringify([
-              {
-                row_no: 1,
-                raw_hash: sha256Hex(JSON.stringify(donorRow)),
-                row: donorRow,
-                code: null,
-              },
-              {
-                row_no: 2,
-                raw_hash: sha256Hex(JSON.stringify(giftRow)),
-                row: giftRow,
-                code: null,
-              },
-            ]),
-            true,
+        const staged = await stageImportChunkRpc(db, {
+          p_batch_id: batchId,
+          p_attempt: vClaim.value.attempt,
+          p_offset: 0,
+          p_next: 250,
+          p_rows: [
+            {
+              row_no: 1,
+              raw_hash: sha256Hex(JSON.stringify(donorRow)),
+              row: donorRow,
+              code: null,
+            },
+            {
+              row_no: 2,
+              raw_hash: sha256Hex(JSON.stringify(giftRow)),
+              row: giftRow,
+              code: null,
+            },
           ],
-        );
+          p_eof: true,
+        });
 
         expect(staged.ok).toBe(true);
 
@@ -1034,49 +983,55 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error(staged.message);
         }
 
-        expect(staged.rows[0]!.r.state).toBe("ready");
+        expect(staged.value.state).toBe("ready");
 
-        const readyStatus = await callAsActor<{
-          r: { digest: string; expected: Record<string, unknown> };
-        }>(db, w.A.admin, "SELECT public.read_import_batch($1, $2) AS r", [
-          batchId,
-          0,
-        ]);
+        const readyStatus = await readImportBatchRpc(db, w.A.admin, {
+          p_batch_id: batchId,
+          p_after: 0,
+        });
 
-        if (!readyStatus.ok) {
-          throw new Error(readyStatus.message);
+        if (
+          !readyStatus.ok ||
+          !readyStatus.value.digest ||
+          !readyStatus.value.expected
+        ) {
+          throw new Error("expected ready status with digest and expected");
         }
 
-        const { digest, expected } = readyStatus.rows[0]!.r;
+        const { digest, expected } = readyStatus.value;
 
-        const wrongDigest = await callAsActor(
-          db,
-          w.A.admin,
-          "SELECT public.commit_import($1, $2, $3::jsonb, $4) AS r",
-          [batchId, "f".repeat(64), JSON.stringify(expected), "Confirm"],
-        );
+        const wrongDigest = await commitImportRpc(db, w.A.admin, {
+          p_batch_id: batchId,
+          p_digest: "f".repeat(64),
+          p_expected: expected,
+          p_reason: "Confirm",
+        });
 
         expect(wrongDigest.ok).toBe(false);
-        expect(wrongDigest.code).toBe("40001");
 
-        const blankReason = await callAsActor(
-          db,
-          w.A.admin,
-          "SELECT public.commit_import($1, $2, $3::jsonb, $4) AS r",
-          [batchId, digest, JSON.stringify(expected), "   \t\n "],
-        );
+        if (!wrongDigest.ok) {
+          expect(wrongDigest.code).toBe("40001");
+        }
+
+        const blankReason = await commitImportRpc(db, w.A.admin, {
+          p_batch_id: batchId,
+          p_digest: digest,
+          p_expected: expected,
+          p_reason: "   \t\n ",
+        });
 
         expect(blankReason.ok).toBe(false);
-        expect(blankReason.code).toBe("22023");
 
-        const committedStart = await callAsActor<{
-          r: { state: string; phase: string | null; cursor: number };
-        }>(
-          db,
-          w.A.admin,
-          "SELECT public.commit_import($1, $2, $3::jsonb, $4) AS r",
-          [batchId, digest, JSON.stringify(expected), "Approved first import"],
-        );
+        if (!blankReason.ok) {
+          expect(blankReason.code).toBe("22023");
+        }
+
+        const committedStart = await commitImportRpc(db, w.A.admin, {
+          p_batch_id: batchId,
+          p_digest: digest,
+          p_expected: expected,
+          p_reason: "Approved first import",
+        });
 
         expect(committedStart.ok).toBe(true);
 
@@ -1084,85 +1039,49 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error(committedStart.message);
         }
 
-        expect(committedStart.rows[0]!.r.state).toBe("committing");
-        expect(committedStart.rows[0]!.r.cursor).toBe(0);
+        expect(committedStart.value.state).toBe("committing");
+        expect(committedStart.value.cursor).toBe(0);
 
-        const aClaim1 = await callAsService<{
-          r: {
-            batch_id: string;
-            attempt: number;
-            object_key: string | null;
-          } | null;
-        }>(db, "SELECT public.claim_import_chunk($1) AS r", ["apply"]);
+        const aClaim1 = await claimImportChunkRpc(db, { p_phase: "apply" });
 
-        expect(aClaim1.ok).toBe(true);
-
-        if (!aClaim1.ok || !aClaim1.rows[0]!.r) {
+        if (!aClaim1.ok || !aClaim1.value) {
           throw new Error("expected apply claim 1");
         }
 
-        expect(aClaim1.rows[0]!.r.object_key).toBeNull();
+        expect(aClaim1.value.object_key).toBeNull();
 
-        const apply1 = await callAsService<{
-          r: { state: string; cursor: number; problem: string | null };
-        }>(db, "SELECT public.apply_import_chunk($1, $2) AS r", [
-          batchId,
-          aClaim1.rows[0]!.r.attempt,
-        ]);
+        const apply1 = await applyImportChunkRpc(db, {
+          p_batch_id: batchId,
+          p_attempt: aClaim1.value.attempt,
+        });
 
-        expect(apply1.ok).toBe(true);
-
-        if (!apply1.ok) {
-          throw new Error(apply1.message);
-        }
-
-        expect(apply1.rows[0]!.r).toEqual({
-          state: "committing",
-          cursor: 1,
-          problem: null,
+        expect(apply1).toEqual({
+          ok: true,
+          value: { state: "committing", cursor: 1, problem: null },
         });
 
         await addSecondAdminAssignment(db, w.A.admin, "hr");
         await demoteAssignment(db, w.A.admin.assignment);
 
-        const aClaimAfterDemote = await callAsService<{ r: unknown }>(
-          db,
-          "SELECT public.claim_import_chunk($1) AS r",
-          ["apply"],
-        );
+        const aClaimAfterDemote = await claimImportChunkRpc(db, {
+          p_phase: "apply",
+        });
 
-        expect(aClaimAfterDemote.ok).toBe(true);
+        expect(aClaimAfterDemote).toEqual({ ok: true, value: null });
 
-        if (!aClaimAfterDemote.ok) {
-          throw new Error(aClaimAfterDemote.message);
-        }
-
-        expect(aClaimAfterDemote.rows[0]!.r).toBeNull();
-
-        const pausedStatus = await callAsActor<{
-          r: {
-            state: string;
-            phase: string | null;
-            cursor: number;
-            problem: string | null;
-          };
-        }>(
-          db,
-          w.A.secondAdmin,
-          "SELECT public.read_import_batch($1, $2) AS r",
-          [batchId, 0],
-        );
-
-        expect(pausedStatus.ok).toBe(true);
+        const pausedStatus = await readImportBatchRpc(db, w.A.secondAdmin, {
+          p_batch_id: batchId,
+          p_after: 0,
+        });
 
         if (!pausedStatus.ok) {
           throw new Error(pausedStatus.message);
         }
 
-        expect(pausedStatus.rows[0]!.r.state).toBe("paused");
-        expect(pausedStatus.rows[0]!.r.phase).toBe("apply");
-        expect(pausedStatus.rows[0]!.r.cursor).toBe(1);
-        expect(pausedStatus.rows[0]!.r.problem).toBe("authority_revoked");
+        expect(pausedStatus.value.state).toBe("paused");
+        expect(pausedStatus.value.phase).toBe("apply");
+        expect(pausedStatus.value.cursor).toBe(1);
+        expect(pausedStatus.value.problem).toBe("authority_revoked");
 
         const outcomesBeforeResume = await db.query(
           "SELECT count(*)::int AS n FROM private.import_outcomes WHERE tenant_id = $1 AND batch_id = $2",
@@ -1171,89 +1090,63 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(outcomesBeforeResume.rows[0]!.n).toBe(1);
 
-        const resumed = await callAsActor<{ r: { state: string } }>(
-          db,
-          w.A.secondAdmin,
-          "SELECT public.resume_import($1, $2, $3) AS r",
-          [batchId, "apply", "Second admin resumes commit"],
-        );
+        const resumed = await resumeImportRpc(db, w.A.secondAdmin, {
+          p_batch_id: batchId,
+          p_phase: "apply",
+          p_reason: "Second admin resumes commit",
+        });
 
         expect(resumed.ok).toBe(true);
 
-        const aClaim2 = await callAsService<{ r: { attempt: number } | null }>(
-          db,
-          "SELECT public.claim_import_chunk($1) AS r",
-          ["apply"],
-        );
+        const aClaim2 = await claimImportChunkRpc(db, { p_phase: "apply" });
 
-        if (!aClaim2.ok || !aClaim2.rows[0]!.r) {
+        if (!aClaim2.ok || !aClaim2.value) {
           throw new Error("expected apply claim 2");
         }
 
-        const apply2 = await callAsService<{
-          r: { state: string; cursor: number; problem: string | null };
-        }>(db, "SELECT public.apply_import_chunk($1, $2) AS r", [
-          batchId,
-          aClaim2.rows[0]!.r.attempt,
-        ]);
-
-        expect(apply2.ok).toBe(true);
-
-        if (!apply2.ok) {
-          throw new Error(apply2.message);
-        }
-
-        expect(apply2.rows[0]!.r).toEqual({
-          state: "committed",
-          cursor: 2,
-          problem: null,
+        const apply2 = await applyImportChunkRpc(db, {
+          p_batch_id: batchId,
+          p_attempt: aClaim2.value.attempt,
         });
 
-        const finalStatus = await callAsActor<{
-          r: {
-            state: string;
-            reverse_until: string | null;
-            actual: Record<string, unknown>;
-          };
-        }>(
-          db,
-          w.A.secondAdmin,
-          "SELECT public.read_import_batch($1, $2) AS r",
-          [batchId, 0],
-        );
+        expect(apply2).toEqual({
+          ok: true,
+          value: { state: "committed", cursor: 2, problem: null },
+        });
 
-        expect(finalStatus.ok).toBe(true);
+        const finalStatus = await readImportBatchRpc(db, w.A.secondAdmin, {
+          p_batch_id: batchId,
+          p_after: 0,
+        });
 
         if (!finalStatus.ok) {
           throw new Error(finalStatus.message);
         }
 
-        expect(finalStatus.rows[0]!.r.state).toBe("committed");
-        expect(finalStatus.rows[0]!.r.reverse_until).toBeTruthy();
-        expect(finalStatus.rows[0]!.r.actual).toEqual(expected);
+        expect(finalStatus.value.state).toBe("committed");
+        expect(finalStatus.value.reverse_until).toBeTruthy();
+        expect(finalStatus.value.actual).toEqual(expected);
       } finally {
         await restoreRaisingStubs();
       }
     });
 
-    it("enforces import_rows immutability, lease loss pause after 5 consecutive expiries, per-tenant commit serialization, and reversal window", async () => {
+    it("enforces import_rows immutability, import_bindings integrity, lease loss pause, per-tenant commit serialization, and reversal window", async () => {
       const w = await world();
       await setImportsEnabled(db, true);
       await installTestOwnerStubs();
 
       try {
-        const issued = await callAsActor<{ r: { batch_id: string } }>(
-          db,
-          w.A.admin,
-          "SELECT public.issue_import_upload($1, $2) AS r",
-          ["laws-src", randomUUID()],
-        );
+        const issued = await issueImportUploadRpc(db, w.A.admin, {
+          p_source: "laws-src",
+          p_request_id: randomUUID(),
+        });
 
         if (!issued.ok) {
           throw new Error(issued.message);
         }
 
-        const batchId = issued.rows[0]!.r.batch_id;
+        const batchId = issued.value.batch_id;
 
         const insertBeforeValidate = await db
           .query(
@@ -1275,19 +1168,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(insertBeforeValidate.code).toBe("23514");
         }
 
-        await callAsActor(
-          db,
-          w.A.admin,
-          "SELECT public.start_import_dry_run($1) AS r",
-          [batchId],
-        );
+        await startImportDryRunRpc(db, w.A.admin, { p_batch_id: batchId });
 
         for (let loss = 0; loss < 5; loss += 1) {
-          const c = await callAsService<{ r: { batch_id: string } | null }>(
-            db,
-            "SELECT public.claim_import_chunk($1) AS r",
-            ["validate"],
-          );
+          const c = await claimImportChunkRpc(db, { p_phase: "validate" });
 
           expect(c.ok).toBe(true);
 
@@ -1295,87 +1179,67 @@ describe.skipIf(!ADMIN_URL)(
             throw new Error(c.message);
           }
 
-          expect(c.rows[0]!.r?.batch_id).toBe(batchId);
+          expect(c.value?.batch_id).toBe(batchId);
           await db.query(
             "UPDATE private.import_batches SET lease_until = clock_timestamp() - INTERVAL '5 seconds', next_at = clock_timestamp() - INTERVAL '5 seconds' WHERE id = $1",
             [batchId],
           );
         }
 
-        const sixthClaim = await callAsService<{ r: unknown }>(
-          db,
-          "SELECT public.claim_import_chunk($1) AS r",
-          ["validate"],
-        );
+        const sixthClaim = await claimImportChunkRpc(db, {
+          p_phase: "validate",
+        });
 
-        expect(sixthClaim.ok).toBe(true);
+        expect(sixthClaim).toEqual({ ok: true, value: null });
 
-        if (!sixthClaim.ok) {
-          throw new Error(sixthClaim.message);
-        }
-
-        expect(sixthClaim.rows[0]!.r).toBeNull();
-
-        const pausedByLosses = await callAsActor<{
-          r: { state: string; problem: string | null };
-        }>(db, w.A.admin, "SELECT public.read_import_batch($1, $2) AS r", [
-          batchId,
-          0,
-        ]);
-
-        expect(pausedByLosses.ok).toBe(true);
+        const pausedByLosses = await readImportBatchRpc(db, w.A.admin, {
+          p_batch_id: batchId,
+          p_after: 0,
+        });
 
         if (!pausedByLosses.ok) {
           throw new Error(pausedByLosses.message);
         }
 
-        expect(pausedByLosses.rows[0]!.r.state).toBe("paused");
-        expect(pausedByLosses.rows[0]!.r.problem).toBe("lease_losses_exceeded");
+        expect(pausedByLosses.value.state).toBe("paused");
+        expect(pausedByLosses.value.problem).toBe("lease_losses_exceeded");
 
-        await callAsActor(
-          db,
-          w.A.admin,
-          "SELECT public.resume_import($1, $2, $3) AS r",
-          [batchId, "validate", "Resume after transient losses"],
-        );
+        await resumeImportRpc(db, w.A.admin, {
+          p_batch_id: batchId,
+          p_phase: "validate",
+          p_reason: "Resume after transient losses",
+        });
 
-        const claimReady = await callAsService<{
-          r: { attempt: number } | null;
-        }>(db, "SELECT public.claim_import_chunk($1) AS r", ["validate"]);
+        const claimReady = await claimImportChunkRpc(db, {
+          p_phase: "validate",
+        });
 
-        if (!claimReady.ok || !claimReady.rows[0]!.r) {
+        if (!claimReady.ok || !claimReady.value) {
           throw new Error("expected claim after resume");
         }
 
-        const donorId = randomUUID();
-
         const donorRow = {
-          kind: "donor",
+          kind: "donor" as const,
           source: "laws-src",
           external_id: "d-ok",
           name: "Valid Donor",
-          id: donorId,
         };
 
-        await callAsService(
-          db,
-          "SELECT public.stage_import_chunk($1, $2, $3, $4, $5::jsonb, $6) AS r",
-          [
-            batchId,
-            claimReady.rows[0]!.r.attempt,
-            0,
-            90,
-            JSON.stringify([
-              {
-                row_no: 1,
-                raw_hash: sha256Hex(JSON.stringify(donorRow)),
-                row: donorRow,
-                code: null,
-              },
-            ]),
-            true,
+        await stageImportChunkRpc(db, {
+          p_batch_id: batchId,
+          p_attempt: claimReady.value.attempt,
+          p_offset: 0,
+          p_next: 90,
+          p_rows: [
+            {
+              row_no: 1,
+              raw_hash: sha256Hex(JSON.stringify(donorRow)),
+              row: donorRow,
+              code: null,
+            },
           ],
-        );
+          p_eof: true,
+        });
 
         const updateRow = await db
           .query(
@@ -1415,80 +1279,66 @@ describe.skipIf(!ADMIN_URL)(
           expect(deleteBeforeExpiry.code).toBe("23514");
         }
 
-        const ready = await callAsActor<{
-          r: { digest: string; expected: Record<string, unknown> };
-        }>(db, w.A.admin, "SELECT public.read_import_batch($1, $2) AS r", [
-          batchId,
-          0,
-        ]);
+        const ready = await readImportBatchRpc(db, w.A.admin, {
+          p_batch_id: batchId,
+          p_after: 0,
+        });
 
-        if (!ready.ok) {
-          throw new Error(ready.message);
+        if (!ready.ok || !ready.value.digest || !ready.value.expected) {
+          throw new Error("expected ready batch");
         }
 
-        await callAsActor(
-          db,
-          w.A.admin,
-          "SELECT public.commit_import($1, $2, $3::jsonb, $4) AS r",
-          [
-            batchId,
-            ready.rows[0]!.r.digest,
-            JSON.stringify(ready.rows[0]!.r.expected),
-            "Commit batch 1",
-          ],
-        );
+        await commitImportRpc(db, w.A.admin, {
+          p_batch_id: batchId,
+          p_digest: ready.value.digest,
+          p_expected: ready.value.expected,
+          p_reason: "Commit batch 1",
+        });
 
-        const issued2 = await callAsActor<{ r: { batch_id: string } }>(
-          db,
-          w.A.admin,
-          "SELECT public.issue_import_upload($1, $2) AS r",
-          ["laws-src-2", randomUUID()],
-        );
+        const issued2 = await issueImportUploadRpc(db, w.A.admin, {
+          p_source: "laws-src-2",
+          p_request_id: randomUUID(),
+        });
 
         if (!issued2.ok) {
           throw new Error(issued2.message);
         }
 
-        const batch2Id = issued2.rows[0]!.r.batch_id;
+        const batch2Id = issued2.value.batch_id;
         await db.query(
           `UPDATE private.import_batches
             SET state = 'ready', phase = NULL, digest = $2, expected = $3::jsonb, rejected = 0
           WHERE id = $1`,
-          [
-            batch2Id,
-            ready.rows[0]!.r.digest,
-            JSON.stringify(ready.rows[0]!.r.expected),
-          ],
+          [batch2Id, ready.value.digest, JSON.stringify(ready.value.expected)],
         );
 
-        const secondCommitWhileFirstActive = await callAsActor(
+        const secondCommitWhileFirstActive = await commitImportRpc(
           db,
           w.A.admin,
-          "SELECT public.commit_import($1, $2, $3::jsonb, $4) AS r",
-          [
-            batch2Id,
-            ready.rows[0]!.r.digest,
-            JSON.stringify(ready.rows[0]!.r.expected),
-            "Serialized second commit",
-          ],
+          {
+            p_batch_id: batch2Id,
+            p_digest: ready.value.digest,
+            p_expected: ready.value.expected,
+            p_reason: "Serialized second commit",
+          },
         );
 
         expect(secondCommitWhileFirstActive.ok).toBe(false);
-        expect(secondCommitWhileFirstActive.code).toBe("23505");
 
-        const applyClaim = await callAsService<{
-          r: { attempt: number } | null;
-        }>(db, "SELECT public.claim_import_chunk($1) AS r", ["apply"]);
+        if (!secondCommitWhileFirstActive.ok) {
+          expect(secondCommitWhileFirstActive.code).toBe("23505");
+        }
 
-        if (!applyClaim.ok || !applyClaim.rows[0]!.r) {
+        const applyClaim = await claimImportChunkRpc(db, { p_phase: "apply" });
+
+        if (!applyClaim.ok || !applyClaim.value) {
           throw new Error("expected apply claim");
         }
 
-        const applyDone = await callAsService<{ r: { state: string } }>(
-          db,
-          "SELECT public.apply_import_chunk($1, $2) AS r",
-          [batchId, applyClaim.rows[0]!.r.attempt],
-        );
+        const applyDone = await applyImportChunkRpc(db, {
+          p_batch_id: batchId,
+          p_attempt: applyClaim.value.attempt,
+        });
 
         expect(applyDone.ok).toBe(true);
 
@@ -1496,13 +1346,35 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error(applyDone.message);
         }
 
-        expect(applyDone.rows[0]!.r.state).toBe("committed");
+        expect(applyDone.value.state).toBe("committed");
 
         const partyId = randomUUID();
+        const donorId = randomUUID();
         await db.query(
           "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Valid Donor')",
           [partyId, w.A.tenant],
         );
+
+        const badBindingTarget = await db
+          .query(
+            `INSERT INTO private.import_bindings (tenant_id, source, external_id, kind, row_hash, batch_id, row_no, target_id, party_id)
+           VALUES ($1, 'laws-src', 'd-missing', 'donor', $2, $3, 99, $4, $5)`,
+            [w.A.tenant, "c".repeat(64), batchId, donorId, partyId],
+          )
+          .then(
+            () => ({ ok: true as const }),
+            (error: { code?: string }) => ({
+              ok: false as const,
+              code: error.code,
+            }),
+          );
+
+        expect(badBindingTarget.ok).toBe(false);
+
+        if (!badBindingTarget.ok) {
+          expect(badBindingTarget.code).toBe("23503");
+        }
+
         await db.query(
           "INSERT INTO public.donors (id, tenant_id, party_id, name) VALUES ($1, $2, $3, 'Valid Donor')",
           [donorId, w.A.tenant, partyId],
@@ -1519,12 +1391,29 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        const reversedStart = await callAsActor<{
-          r: { state: string; phase: string | null; cursor: number };
-        }>(db, w.A.admin, "SELECT public.reverse_import($1, $2) AS r", [
-          batchId,
-          "Reverse mistaken batch",
-        ]);
+        const deleteBinding = await db
+          .query(
+            "DELETE FROM private.import_bindings WHERE tenant_id = $1 AND source = 'laws-src' AND external_id = 'd-ok'",
+            [w.A.tenant],
+          )
+          .then(
+            () => ({ ok: true as const }),
+            (error: { code?: string }) => ({
+              ok: false as const,
+              code: error.code,
+            }),
+          );
+
+        expect(deleteBinding.ok).toBe(false);
+
+        if (!deleteBinding.ok) {
+          expect(deleteBinding.code).toBe("23514");
+        }
+
+        const reversedStart = await reverseImportRpc(db, w.A.admin, {
+          p_batch_id: batchId,
+          p_reason: "Reverse mistaken batch",
+        });
 
         expect(reversedStart.ok).toBe(true);
 
@@ -1532,52 +1421,242 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error(reversedStart.message);
         }
 
-        expect(reversedStart.rows[0]!.r.state).toBe("reversing");
-        expect(reversedStart.rows[0]!.r.cursor).toBe(0);
+        expect(reversedStart.value.state).toBe("reversing");
+        expect(reversedStart.value.cursor).toBe(0);
 
         await db.query(
           "UPDATE private.import_batches SET reverse_until = clock_timestamp() - INTERVAL '1 day' WHERE id = $1",
           [batchId],
         );
 
-        const revClaim = await callAsService<{ r: { attempt: number } | null }>(
-          db,
-          "SELECT public.claim_import_chunk($1) AS r",
-          ["reverse"],
-        );
+        const revClaim = await claimImportChunkRpc(db, { p_phase: "reverse" });
 
-        if (!revClaim.ok || !revClaim.rows[0]!.r) {
+        if (!revClaim.ok || !revClaim.value) {
           throw new Error("expected reverse claim");
         }
 
-        const revDone = await callAsService<{
-          r: { state: string; cursor: number };
-        }>(db, "SELECT public.reverse_import_chunk($1, $2) AS r", [
-          batchId,
-          revClaim.rows[0]!.r.attempt,
-        ]);
-
-        expect(revDone.ok).toBe(true);
-
-        if (!revDone.ok) {
-          throw new Error(revDone.message);
-        }
-
-        expect(revDone.rows[0]!.r).toEqual({
-          state: "reversed",
-          cursor: 1,
-          problem: null,
+        const revDone = await reverseImportChunkRpc(db, {
+          p_batch_id: batchId,
+          p_attempt: revClaim.value.attempt,
         });
 
-        const reverseTwice = await callAsActor(
-          db,
-          w.A.admin,
-          "SELECT public.reverse_import($1, $2) AS r",
-          [batchId, "Second reverse attempt"],
-        );
+        expect(revDone).toEqual({
+          ok: true,
+          value: { state: "reversed", cursor: 1, problem: null },
+        });
+
+        const reverseTwice = await reverseImportRpc(db, w.A.admin, {
+          p_batch_id: batchId,
+          p_reason: "Second reverse attempt",
+        });
 
         expect(reverseTwice.ok).toBe(false);
-        expect(reverseTwice.code).toBe("55000");
+
+        if (!reverseTwice.ok) {
+          expect(reverseTwice.code).toBe("55000");
+        }
+      } finally {
+        await restoreRaisingStubs();
+      }
+    });
+
+    it("rejects empty files, pages rejects 50 at a time with no payload, and pauses on reconciliation mismatch", async () => {
+      const w = await world();
+      await setImportsEnabled(db, true);
+      await installTestOwnerStubs({ applyResult: "unchanged" });
+
+      try {
+        const emptyUpload = await issueImportUploadRpc(db, w.A.admin, {
+          p_source: "empty-src",
+          p_request_id: randomUUID(),
+        });
+
+        if (!emptyUpload.ok) {
+          throw new Error(emptyUpload.message);
+        }
+
+        await startImportDryRunRpc(db, w.A.admin, {
+          p_batch_id: emptyUpload.value.batch_id,
+        });
+
+        const emptyClaim = await claimImportChunkRpc(db, {
+          p_phase: "validate",
+        });
+
+        if (!emptyClaim.ok || !emptyClaim.value) {
+          throw new Error("expected empty file claim");
+        }
+
+        const emptyStage = await stageImportChunkRpc(db, {
+          p_batch_id: emptyUpload.value.batch_id,
+          p_attempt: emptyClaim.value.attempt,
+          p_offset: 0,
+          p_next: 0,
+          p_rows: [],
+          p_eof: true,
+        });
+
+        expect(emptyStage).toEqual({
+          ok: true,
+          value: { state: "rejected", cursor: 0, problem: "empty_file" },
+        });
+
+        const rejectUpload = await issueImportUploadRpc(db, w.A.admin, {
+          p_source: "reject-page",
+          p_request_id: randomUUID(),
+        });
+
+        if (!rejectUpload.ok) {
+          throw new Error(rejectUpload.message);
+        }
+
+        const rejectBatchId = rejectUpload.value.batch_id;
+        await startImportDryRunRpc(db, w.A.admin, {
+          p_batch_id: rejectBatchId,
+        });
+
+        for (let chunk = 0; chunk < 3; chunk += 1) {
+          const claim = await claimImportChunkRpc(db, { p_phase: "validate" });
+
+          if (!claim.ok || !claim.value) {
+            throw new Error("expected reject chunk claim");
+          }
+
+          const count = chunk < 2 ? 25 : 5;
+          const startNo = chunk * 25 + 1;
+
+          const rows: Parsed[] = Array.from({ length: count }, (_, idx) => ({
+            row_no: startNo + idx,
+            raw_hash: sha256Hex(`bad-row-${startNo + idx}`),
+            row: null,
+            code: "malformed_json",
+          }));
+
+          const res = await stageImportChunkRpc(db, {
+            p_batch_id: rejectBatchId,
+            p_attempt: claim.value.attempt,
+            p_offset: chunk * 100,
+            p_next: (chunk + 1) * 100,
+            p_rows: rows,
+            p_eof: chunk === 2,
+          });
+
+          expect(res.ok).toBe(true);
+        }
+
+        const page1 = await readImportBatchRpc(db, w.A.admin, {
+          p_batch_id: rejectBatchId,
+          p_after: 0,
+        });
+
+        if (!page1.ok) {
+          throw new Error(page1.message);
+        }
+
+        expect(page1.value.state).toBe("rejected");
+        expect(page1.value.rejected).toBe(55);
+        expect(page1.value.errors).toHaveLength(50);
+        expect(page1.value.errors[0]).toEqual({
+          row_no: 1,
+          code: "malformed_json",
+        });
+        expect(page1.value.errors[49]).toEqual({
+          row_no: 50,
+          code: "malformed_json",
+        });
+        expect("payload" in page1.value.errors[0]!).toBe(false);
+
+        const page2 = await readImportBatchRpc(db, w.A.admin, {
+          p_batch_id: rejectBatchId,
+          p_after: 50,
+        });
+
+        if (!page2.ok) {
+          throw new Error(page2.message);
+        }
+
+        expect(page2.value.errors).toHaveLength(5);
+        expect(page2.value.errors[0]).toEqual({
+          row_no: 51,
+          code: "malformed_json",
+        });
+
+        const mismatchUpload = await issueImportUploadRpc(db, w.A.admin, {
+          p_source: "reconcile-src",
+          p_request_id: randomUUID(),
+        });
+
+        if (!mismatchUpload.ok) {
+          throw new Error(mismatchUpload.message);
+        }
+
+        const mismatchId = mismatchUpload.value.batch_id;
+        await startImportDryRunRpc(db, w.A.admin, { p_batch_id: mismatchId });
+
+        const mClaim = await claimImportChunkRpc(db, { p_phase: "validate" });
+
+        if (!mClaim.ok || !mClaim.value) {
+          throw new Error("expected mismatch validate claim");
+        }
+
+        const donorRow = {
+          kind: "donor" as const,
+          source: "reconcile-src",
+          external_id: "d-rec",
+          name: "Reconcile Donor",
+        };
+
+        await stageImportChunkRpc(db, {
+          p_batch_id: mismatchId,
+          p_attempt: mClaim.value.attempt,
+          p_offset: 0,
+          p_next: 80,
+          p_rows: [
+            {
+              row_no: 1,
+              raw_hash: sha256Hex(JSON.stringify(donorRow)),
+              row: donorRow,
+              code: null,
+            },
+          ],
+          p_eof: true,
+        });
+
+        const mReady = await readImportBatchRpc(db, w.A.admin, {
+          p_batch_id: mismatchId,
+          p_after: 0,
+        });
+
+        if (!mReady.ok || !mReady.value.digest || !mReady.value.expected) {
+          throw new Error("expected ready status");
+        }
+
+        await commitImportRpc(db, w.A.admin, {
+          p_batch_id: mismatchId,
+          p_digest: mReady.value.digest,
+          p_expected: mReady.value.expected,
+          p_reason: "Commit for reconciliation check",
+        });
+
+        const mApplyClaim = await claimImportChunkRpc(db, { p_phase: "apply" });
+
+        if (!mApplyClaim.ok || !mApplyClaim.value) {
+          throw new Error("expected mismatch apply claim");
+        }
+
+        const mApply = await applyImportChunkRpc(db, {
+          p_batch_id: mismatchId,
+          p_attempt: mApplyClaim.value.attempt,
+        });
+
+        expect(mApply).toEqual({
+          ok: true,
+          value: {
+            state: "paused",
+            cursor: 1,
+            problem: "reconciliation_mismatch",
+          },
+        });
       } finally {
         await restoreRaisingStubs();
       }

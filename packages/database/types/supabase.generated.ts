@@ -9800,6 +9800,7 @@ export type Database = {
           display_name: string;
           do_not_publish: boolean;
           id: string;
+          import_archived_at: string | null;
           import_batch_id: string | null;
           public_alias: string | null;
           security_level: string;
@@ -9813,6 +9814,7 @@ export type Database = {
           display_name: string;
           do_not_publish?: boolean;
           id?: string;
+          import_archived_at?: string | null;
           import_batch_id?: string | null;
           public_alias?: string | null;
           security_level?: string;
@@ -9825,6 +9827,7 @@ export type Database = {
           display_name?: string;
           do_not_publish?: boolean;
           id?: string;
+          import_archived_at?: string | null;
           import_batch_id?: string | null;
           public_alias?: string | null;
           security_level?: string;
@@ -15480,6 +15483,10 @@ export type Database = {
         };
         Returns: string;
       };
+      apply_import_chunk: {
+        Args: { p_attempt: number; p_batch_id: string };
+        Returns: Json;
+      };
       apply_payment_outcome: {
         Args: { p_attempt: number; p_event_id: string };
         Returns: Json;
@@ -15897,6 +15904,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      claim_import_chunk: { Args: { p_phase: string }; Returns: Json };
       claim_media_generation_purges: {
         Args: {
           p_disposable_tenant_id?: string;
@@ -15952,6 +15960,15 @@ export type Database = {
       };
       close_returned_staged_gift: {
         Args: { p_staged_gift_id: string; p_tenant_id: string };
+        Returns: Json;
+      };
+      commit_import: {
+        Args: {
+          p_batch_id: string;
+          p_digest: string;
+          p_expected: Json;
+          p_reason: string;
+        };
         Returns: Json;
       };
       compare_provider_payments: {
@@ -17270,6 +17287,10 @@ export type Database = {
       issue_domain_check_start: {
         Args: Record<PropertyKey, never>;
         Returns: string;
+      };
+      issue_import_upload: {
+        Args: { p_request_id: string; p_source: string };
+        Returns: Json;
       };
       issue_invitation_link: {
         Args: {
@@ -18664,6 +18685,10 @@ export type Database = {
         Args: { p_tenant_id: string };
         Returns: Json;
       };
+      read_import_batch: {
+        Args: { p_after: number; p_batch_id: string };
+        Returns: Json;
+      };
       read_member_invitation_dispatch: {
         Args: {
           p_dispatch_id: string;
@@ -19260,12 +19285,24 @@ export type Database = {
         };
         Returns: Json;
       };
+      resume_import: {
+        Args: { p_batch_id: string; p_phase: string; p_reason: string };
+        Returns: Json;
+      };
       reveal_site_release: {
         Args: { p_reason: string; p_release_id: string; p_tenant_id: string };
         Returns: Json;
       };
       reveal_worker_identity: {
         Args: { p_party_id: string; p_reason: string; p_tenant_id: string };
+        Returns: Json;
+      };
+      reverse_import: {
+        Args: { p_batch_id: string; p_reason: string };
+        Returns: Json;
+      };
+      reverse_import_chunk: {
+        Args: { p_attempt: number; p_batch_id: string };
         Returns: Json;
       };
       review_eve_launch_manifest: {
@@ -19803,6 +19840,17 @@ export type Database = {
           resolved_at: string;
         }[];
       };
+      stage_import_chunk: {
+        Args: {
+          p_attempt: number;
+          p_batch_id: string;
+          p_eof: boolean;
+          p_next: number;
+          p_offset: number;
+          p_rows: Json;
+        };
+        Returns: Json;
+      };
       start_account_claim: { Args: { p_tenant_id: string }; Returns: Json };
       start_backfill_donor_avatar: {
         Args: {
@@ -19859,6 +19907,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      start_import_dry_run: { Args: { p_batch_id: string }; Returns: Json };
       start_media_upload: {
         Args: { p_byte_size: number; p_mime_type: string; p_tenant_id: string };
         Returns: Json;
