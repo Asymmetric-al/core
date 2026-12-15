@@ -14,15 +14,13 @@ export interface DynamicIconProps extends Omit<LucideProps, "ref" | "name"> {
   fallback?: React.ReactNode;
 }
 
-type DynamicImportName = keyof typeof dynamicIconImports;
-
 const LAZY_ICON_MAP = new Map<
-  DynamicImportName,
+  string,
   React.LazyExoticComponent<React.ComponentType<LucideProps>>
 >(
-  (Object.keys(dynamicIconImports) as DynamicImportName[]).map((iconName) => [
+  Object.entries(dynamicIconImports).map(([iconName, load]) => [
     iconName,
-    lazy(dynamicIconImports[iconName]),
+    lazy(load),
   ]),
 );
 
@@ -50,7 +48,11 @@ export function DynamicIcon({ name, fallback, ...props }: DynamicIconProps) {
   }
 
   if (!lazyIconComponent) {
-    if (process.env.NODE_ENV === "development" && typeof name === "string") {
+    if (
+      process.env.NODE_ENV === "development" &&
+      name !== null &&
+      name !== undefined
+    ) {
       console.warn(`[DynamicIcon] Unknown icon name: "${name}"`);
     }
 
@@ -60,7 +62,7 @@ export function DynamicIcon({ name, fallback, ...props }: DynamicIconProps) {
   const lazyIconElement = React.createElement(lazyIconComponent, props);
 
   return (
-    <Suspense fallback={fallback || <Skeleton className="size-4 rounded" />}>
+    <Suspense fallback={fallback ?? <Skeleton className="size-4 rounded" />}>
       {lazyIconElement}
     </Suspense>
   );

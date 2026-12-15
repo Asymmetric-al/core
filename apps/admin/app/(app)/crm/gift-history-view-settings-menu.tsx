@@ -18,12 +18,45 @@ import {
 } from "@asym/ui/components/shadcn/dropdown-menu";
 import { Settings2 } from "lucide-react";
 
+import { isString } from "../_lib/route-guards";
+
 import type { ViewSettingsPatch } from "./crm-detail-shared";
 import type {
   CrmGiftHistoryFiltersSortSettings,
   CrmGiftHistoryViewSettings,
   CrmViewSettingsScope,
 } from "@asym/database/types";
+
+type GiftHistorySortSelection = Pick<
+  CrmGiftHistoryFiltersSortSettings,
+  "sortField" | "sortDirection"
+>;
+
+const GIFT_HISTORY_SORT_OPTIONS = new Map<string, GiftHistorySortSelection>([
+  ["giftDate:desc", { sortField: "giftDate", sortDirection: "desc" }],
+  ["giftDate:asc", { sortField: "giftDate", sortDirection: "asc" }],
+  ["amountCents:desc", { sortField: "amountCents", sortDirection: "desc" }],
+  ["amountCents:asc", { sortField: "amountCents", sortDirection: "asc" }],
+]);
+
+const GIFT_HISTORY_PAYMENT_STATUS_OPTIONS = new Map<
+  string,
+  CrmGiftHistoryFiltersSortSettings["paymentStatus"]
+>([
+  ["all", "all"],
+  ["completed", "completed"],
+  ["refunded", "refunded"],
+]);
+
+const GIFT_HISTORY_ISSUE_OPTIONS = new Map<
+  string,
+  CrmGiftHistoryFiltersSortSettings["issue"]
+>([
+  ["all", "all"],
+  ["needs_attention", "needs_attention"],
+  ["receipt_affected", "receipt_affected"],
+  ["pending_correction", "pending_correction"],
+]);
 
 /**
  * One CRM gift-history view settings surface (#272): columns, filters/sort,
@@ -68,7 +101,7 @@ export function GiftHistoryViewSettingsMenu({
             checked={settings.columns.designation}
             onCheckedChange={(checked) =>
               onPatch({
-                columns: { ...settings.columns, designation: checked === true },
+                columns: { ...settings.columns, designation: checked },
               })
             }
           >
@@ -78,7 +111,7 @@ export function GiftHistoryViewSettingsMenu({
             checked={settings.columns.statusLine}
             onCheckedChange={(checked) =>
               onPatch({
-                columns: { ...settings.columns, statusLine: checked === true },
+                columns: { ...settings.columns, statusLine: checked },
               })
             }
           >
@@ -91,16 +124,21 @@ export function GiftHistoryViewSettingsMenu({
           <DropdownMenuRadioGroup
             value={sortValue}
             onValueChange={(value) => {
-              const [sortField, sortDirection] = value.split(":") as [
-                CrmGiftHistoryFiltersSortSettings["sortField"],
-                CrmGiftHistoryFiltersSortSettings["sortDirection"],
-              ];
+              if (!isString(value)) {
+                return;
+              }
+
+              const parsed = GIFT_HISTORY_SORT_OPTIONS.get(value);
+
+              if (!parsed) {
+                return;
+              }
 
               onPatch({
                 filtersSort: {
                   ...settings.filtersSort,
-                  sortField,
-                  sortDirection,
+                  sortField: parsed.sortField,
+                  sortDirection: parsed.sortDirection,
                 },
               });
             }}
@@ -121,15 +159,25 @@ export function GiftHistoryViewSettingsMenu({
           <DropdownMenuLabel>Filter</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={settings.filtersSort.paymentStatus}
-            onValueChange={(value) =>
+            onValueChange={(value) => {
+              if (!isString(value)) {
+                return;
+              }
+
+              const paymentStatus =
+                GIFT_HISTORY_PAYMENT_STATUS_OPTIONS.get(value);
+
+              if (!paymentStatus) {
+                return;
+              }
+
               onPatch({
                 filtersSort: {
                   ...settings.filtersSort,
-                  paymentStatus:
-                    value as CrmGiftHistoryFiltersSortSettings["paymentStatus"],
+                  paymentStatus,
                 },
-              })
-            }
+              });
+            }}
           >
             <DropdownMenuRadioItem value="all">
               All payments
@@ -147,14 +195,24 @@ export function GiftHistoryViewSettingsMenu({
           <DropdownMenuLabel>Issues</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={settings.filtersSort.issue}
-            onValueChange={(value) =>
+            onValueChange={(value) => {
+              if (!isString(value)) {
+                return;
+              }
+
+              const issue = GIFT_HISTORY_ISSUE_OPTIONS.get(value);
+
+              if (!issue) {
+                return;
+              }
+
               onPatch({
                 filtersSort: {
                   ...settings.filtersSort,
-                  issue: value as CrmGiftHistoryFiltersSortSettings["issue"],
+                  issue,
                 },
-              })
-            }
+              });
+            }}
           >
             <DropdownMenuRadioItem value="all">All gifts</DropdownMenuRadioItem>
             <DropdownMenuRadioItem value="needs_attention">

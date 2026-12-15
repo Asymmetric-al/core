@@ -1,15 +1,21 @@
-import { encodeCrmRelationshipCursor } from "./query";
+import { rpcArgs } from "@asym/database/types";
+import { z } from "zod";
+
+import {
+  SUPPORTED_CRM_RELATIONSHIP_DOMAINS,
+  encodeCrmRelationshipCursor,
+} from "./query";
 import type { AdminCrmRelationshipsParams } from "./query";
 import { assertCrmTenantAccess } from "../../../crm/auth/access";
 import { ApiHttpError } from "../../../shared/api-http-error";
 
 import type { ActorContext } from "../../../crm/types";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
-import { rpcArgs } from "@asym/database/types";
 import type {
   AdminCrmRelationshipsListResponse,
   CrmRelationshipReport,
   CrmRelationshipRow,
+  Json,
 } from "@asym/database/types";
 
 export type RelationshipsClient = Pick<RequestSessionClient, "rpc">;
@@ -31,20 +37,94 @@ type RelationshipsPage = {
   report: Omit<CrmRelationshipReport, "sourceSystems">;
 };
 
-function readPage(data: unknown): RelationshipsPage {
-  const page = data as Partial<RelationshipsPage> | null;
+const crmRelationshipRowSchema: z.ZodType<CrmRelationshipRow> = z.object({
+  id: z.string(),
+  recordKind: z.enum([
+    "person",
+    "missionary",
+    "church",
+    "organization",
+    "household",
+    "commitment",
+    "activity",
+  ]),
+  recordId: z.string(),
+  donorId: z.string().nullable(),
+  domain: z.enum(SUPPORTED_CRM_RELATIONSHIP_DOMAINS),
+  displayName: z.string(),
+  secondaryLabel: z.string().nullable(),
+  relationshipKind: z.string(),
+  status: z.string().nullable(),
+  location: z.string().nullable(),
+  sourceSystem: z.enum([
+    "Asym CRM",
+    "Asym finance summary",
+    "Asym member care",
+  ]),
+  authorityScope: z.enum([
+    "crm_relationship",
+    "finance_summary",
+    "member_care",
+    "care_excluded",
+  ]),
+  authorityLabel: z.string(),
+  memberCount: z.number().nullable(),
+  commitmentAmountCents: z.number().nullable(),
+  commitmentCurrency: z.string().nullable(),
+  commitmentFrequency: z.string().nullable(),
+  lastActivityAt: z.string().nullable(),
+  primaryContactName: z.string().nullable(),
+  tenantId: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  dedupeKey: z.string().nullable(),
+});
 
-  if (
-    !page ||
-    typeof page.totalCount !== "number" ||
-    !Array.isArray(page.rows) ||
-    !page.report ||
-    typeof page.report !== "object"
-  ) {
+const crmRelationshipReportSchema: z.ZodType<
+  Omit<CrmRelationshipReport, "sourceSystems">
+> = z.object({
+  generatedAt: z.string().optional(),
+  totalRows: z.number(),
+  domainCounts: z.object({
+    people: z.number(),
+    churches: z.number(),
+    organizations: z.number(),
+    households: z.number(),
+    pledges: z.number(),
+    activity: z.number(),
+  }),
+  activeCommitments: z.object({
+    pledgeCount: z.number(),
+    monthlyByCurrency: z.array(
+      z.object({
+        currency: z.string(),
+        monthlyCents: z.number(),
+        pledgeCount: z.number(),
+      }),
+    ),
+    unknownFrequencyCount: z.number(),
+  }),
+  householdCount: z.number(),
+  recentActivityCount: z.number(),
+  duplicateCompanyCandidates: z.number(),
+  duplicatePersonCandidates: z.number(),
+  excludedCareActivityCount: z.number(),
+});
+
+const relationshipsPageSchema: z.ZodType<RelationshipsPage> = z.object({
+  totalCount: z.number(),
+  rows: z.array(crmRelationshipRowSchema),
+  report: crmRelationshipReportSchema,
+});
+
+function readPage(data: Json): RelationshipsPage {
+  const parsed = relationshipsPageSchema.safeParse(data);
+
+  if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid CRM relationships page.");
   }
 
-  return page as RelationshipsPage;
+  return parsed.data;
 }
 
 export async function listMissionControlCrmRelationships(options: {

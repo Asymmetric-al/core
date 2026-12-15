@@ -7,6 +7,10 @@ import {
 } from "./types";
 import { EVE_AUDIT_IDENTITY_MODES, EVE_AUDIT_RESULTS } from "../audit/types";
 
+import type { Json } from "@asym/database/types";
+
+const jsonValueSchema: z.ZodType<Json> = z.json();
+
 const runStatus = z.enum([
   "completed",
   "failed",
@@ -58,7 +62,7 @@ const auditEvent = z.object({
   evidenceSummary: z.string(),
   changeSummary: z.string(),
   decisionSummary: z.string(),
-  debugMetadata: z.record(z.string(), z.unknown()),
+  debugMetadata: z.record(z.string(), jsonValueSchema),
   redactionVersion: z.literal("eve-audit-v1"),
   createdAt: z.string(),
 });

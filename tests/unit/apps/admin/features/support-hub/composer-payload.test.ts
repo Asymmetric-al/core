@@ -54,6 +54,93 @@ describe("serializeReplyPayload", () => {
     expect(JSON.stringify(payload.json)).not.toContain("Emily Thompson");
   });
 
+  it("renders headings, lists, quotes, marks and mentions and keeps every node field in the JSON", () => {
+    const doc = {
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { level: 2, textAlign: "left" },
+          content: [{ type: "text", text: "Update" }],
+        },
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Hi ", marks: [{ type: "bold" }] },
+            {
+              type: "text",
+              text: "site",
+              marks: [
+                { type: "link", attrs: { href: 'https://a.org/?x=1&y="2"' } },
+              ],
+            },
+            { type: "hardBreak" },
+            { type: "mention", attrs: { id: "agent-1", label: "Sam" } },
+            { type: "mention", attrs: { id: "agent-2" } },
+          ],
+        },
+        {
+          type: "bulletList",
+          content: [
+            {
+              type: "listItem",
+              content: [
+                { type: "paragraph", content: [{ type: "text", text: "One" }] },
+              ],
+            },
+          ],
+        },
+        {
+          type: "blockquote",
+          content: [
+            { type: "paragraph", content: [{ type: "text", text: "Quoted" }] },
+          ],
+        },
+      ],
+    };
+
+    const payload = serializeReplyPayload({
+      rawJson: JSON.stringify(doc),
+      attachments: [],
+      signatureAgent: null,
+      appendSignature: false,
+    });
+
+    expect(payload.text).toBe(
+      "Update\n\nHi site\n@Sam@agent-2\n\n- One\n> Quoted",
+    );
+    expect(payload.html).toBe(
+      '<h2>Update</h2><p><strong>Hi </strong><a href="https://a.org/?x=1&amp;y=&quot;2&quot;">site</a><br/><span class="support-mention" data-mention-id="agent-1">@Sam</span><span class="support-mention" data-mention-id="agent-2">@agent-2</span></p><ul><li><p>One</p></li></ul><blockquote><p>Quoted</p></blockquote>',
+    );
+    expect(payload.json).toEqual(doc);
+  });
+
+  it("sends text that is not editor JSON as one paragraph, and nothing as an empty document", () => {
+    const typed = serializeReplyPayload({
+      rawJson: "Plain <note>",
+      attachments: [],
+      signatureAgent: AGENT,
+      appendSignature: true,
+    });
+
+    expect(typed.text).toBe(
+      "Plain <note>\n\n--\nEmily Thompson\nDirector of Operations\nadmin@givehope.org",
+    );
+    expect(typed.html).toContain("<p>Plain &lt;note&gt;</p>");
+
+    const empty = serializeReplyPayload({
+      rawJson: "",
+      attachments: [],
+      signatureAgent: AGENT,
+      appendSignature: true,
+    });
+
+    expect(empty.json).toEqual({ type: "doc", content: [] });
+    expect(empty.text).toBe(
+      "Emily Thompson\nDirector of Operations\nadmin@givehope.org",
+    );
+  });
+
   it("passes attachments through unchanged", () => {
     const payload = serializeReplyPayload({
       rawJson: makeJsonDoc("See attached."),

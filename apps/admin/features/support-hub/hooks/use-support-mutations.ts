@@ -51,7 +51,7 @@ import {
   supportApiGet,
   supportApiWrite,
   supportApiWriteNoContent,
-  SupportWriteHeld,
+  SupportWriteHeldError,
 } from "../lib/api-client";
 import {
   applyMergeVariables,
@@ -104,6 +104,7 @@ import type {
 import type { z } from "zod";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+import type { RouteBody } from "@/features/mission-control/route-answer";
 import {
   forgetUnconfirmedWrites,
   useRereadAfterUnknown,
@@ -210,7 +211,7 @@ function watchShownReads(
   };
 
   const releaseRead = (concerns: (held: HeldRead) => boolean) => {
-    const answered = Array.from(heldReads).filter(
+    const answered = [...heldReads].filter(
       ([, held]) => concerns(held) && readSince(held),
     );
 
@@ -278,7 +279,9 @@ function watchShownReads(
     }
 
     shown.set(query.queryHash, ticket);
-    releaseRead((held) => shownViews(cache, held.read).includes(query));
+    releaseRead((held) =>
+      shownViews(cache, held.read).some((view) => view === query),
+    );
   });
 }
 
@@ -378,10 +381,9 @@ async function readHeld(
     if (shown.length === 0) {
       const direct =
         directReads.get(read.path) ??
-        supportApiGet(read.path, read.schema).then(
-          () => true,
-          () => false,
-        );
+        supportApiGet(read.path, read.schema)
+          .then(() => true)
+          .catch(() => false);
 
       directReads.set(read.path, direct);
 
@@ -413,7 +415,9 @@ async function readHeld(
     }
   }
 
-  await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+  await new Promise<void>((resolve) => {
+    notifyManager.schedule(resolve);
+  });
 
   for (const [thing, read] of reads) {
     if (!answered.has(thing)) {
@@ -422,7 +426,7 @@ async function readHeld(
 
     const views = await Promise.all(
       shownViews(cache, read).map(
-        (view) => refetches.get(view.queryHash) ?? false,
+        (view) => refetches.get(view.queryHash) ?? Promise.resolve(false),
       ),
     );
 
@@ -433,7 +437,7 @@ async function readHeld(
     }
   }
 
-  void invalidateSupportHubCaches(queryClient);
+  invalidateSupportHubCaches(queryClient).catch(globalThis.reportError);
 
   return { isSuccess: answered.size > 0, data: answered };
 }
@@ -462,7 +466,7 @@ function useSupportWrite<Input, Output>(
   const mutation = useMutation({
     mutationFn: (input: Input) =>
       heldReads.has(target(input).thing)
-        ? Promise.reject(new SupportWriteHeld(SUPPORT_WRITE_HELD))
+        ? Promise.reject(new SupportWriteHeldError(SUPPORT_WRITE_HELD))
         : send(input),
     onSuccess: () => invalidateSupportHubCaches(queryClient),
     onError: (error, input) => {
@@ -495,7 +499,7 @@ async function writeConversation(
   conversationId: string,
   action: string,
   method: "PATCH" | "DELETE",
-  body: unknown,
+  body: RouteBody,
 ): Promise<SupportConversation> {
   const answer = await supportApiWrite(
     conversationPath(conversationId, action),
@@ -512,7 +516,7 @@ async function writeConversation(
 async function writeMessage(
   conversationId: string,
   action: "notes" | "replies",
-  body: unknown,
+  body: RouteBody,
 ) {
   const answer = await supportApiWrite(
     conversationPath(conversationId, action),
@@ -719,6 +723,51 @@ export function useDeleteSupportCannedResponse() {
   return useDeleteRow<DeleteCannedResponseInput>("canned-responses");
 }
 
+function insertCannedResponses(input: {
+  macro: SupportMacro;
+  conversation: SupportConversation;
+  actorAgent: SupportAssignee | null;
+  cannedResponses: SupportCannedResponse[];
+  onCannedResponseInsert?: (body: { text: string; html: string }) => void;
+}): void {
+  const cannedActions = input.macro.actions.filter(
+    (action) => action.kind === "send_canned_response",
+  );
+
+  if (cannedActions.length === 0) {
+    return;
+  }
+
+  if (!input.onCannedResponseInsert) {
+    throw new Error("Open the reply composer to insert canned responses.");
+  }
+
+  const mergeContext = buildMergeVariableContext(
+    input.conversation,
+    input.actorAgent,
+  );
+
+  const cannedResponsesById = new Map(
+    input.cannedResponses.map((row) => [row.id, row] as const),
+  );
+
+  for (const action of cannedActions) {
+    const cannedResponse = cannedResponsesById.get(action.cannedResponseId);
+
+    if (!cannedResponse) {
+      continue;
+    }
+
+    input.onCannedResponseInsert({
+      text: applyMergeVariables(cannedResponse.bodyText, mergeContext),
+      html: applyMergeVariables(
+        cannedResponse.bodyHtml ?? cannedResponse.bodyText,
+        mergeContext,
+      ),
+    });
+  }
+}
+
 export function useRunSupportMacro() {
   const conversations = useSupportConversations();
   const macros = useSupportMacros();
@@ -787,7 +836,7 @@ export function useApplyRoundRobinAssignment() {
         );
       }
 
-      const exclude = new Set(input.excludeAgentIds ?? []);
+      const exclude = new Set(input.excludeAgentIds);
 
       if (conversation.assignee?.id) {
         exclude.add(conversation.assignee.id);
@@ -797,7 +846,7 @@ export function useApplyRoundRobinAssignment() {
         conversations: conversations.data,
         agents: agents.data,
         inboxId: conversation.inboxId,
-        excludeAgentIds: Array.from(exclude),
+        excludeAgentIds: [...exclude],
       });
 
       if (!next) {
@@ -989,49 +1038,4 @@ export function useSaveSupportNotificationPreferences() {
         )
       ).preferences,
   );
-}
-
-function insertCannedResponses(input: {
-  macro: SupportMacro;
-  conversation: SupportConversation;
-  actorAgent: SupportAssignee | null;
-  cannedResponses: SupportCannedResponse[];
-  onCannedResponseInsert?: (body: { text: string; html: string }) => void;
-}): void {
-  const cannedActions = input.macro.actions.filter(
-    (action) => action.kind === "send_canned_response",
-  );
-
-  if (cannedActions.length === 0) {
-    return;
-  }
-
-  if (!input.onCannedResponseInsert) {
-    throw new Error("Open the reply composer to insert canned responses.");
-  }
-
-  const mergeContext = buildMergeVariableContext(
-    input.conversation,
-    input.actorAgent,
-  );
-
-  const cannedResponsesById = new Map(
-    input.cannedResponses.map((row) => [row.id, row] as const),
-  );
-
-  for (const action of cannedActions) {
-    const cannedResponse = cannedResponsesById.get(action.cannedResponseId);
-
-    if (!cannedResponse) {
-      continue;
-    }
-
-    input.onCannedResponseInsert({
-      text: applyMergeVariables(cannedResponse.bodyText, mergeContext),
-      html: applyMergeVariables(
-        cannedResponse.bodyHtml ?? cannedResponse.bodyText,
-        mergeContext,
-      ),
-    });
-  }
 }

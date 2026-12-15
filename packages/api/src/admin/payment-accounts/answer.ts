@@ -40,7 +40,7 @@ export const paymentAccountsAnswerSchema = z.object({
   requestId: z.string(),
 });
 
-const onboardingIntent = z.object({
+export const paymentOnboardingIntentSchema = z.object({
   intent_id: z.string(),
   tenant_id: z.string(),
   legal_entity_id: z.string(),
@@ -55,7 +55,7 @@ const onboardingIntent = z.object({
 });
 
 export const paymentOnboardingAnswerSchema = z.object({
-  intent: onboardingIntent,
+  intent: paymentOnboardingIntentSchema,
   providerAccountId: z.string(),
   onboardingUrl: z
     .url({
@@ -69,7 +69,7 @@ export const paymentOnboardingAnswerSchema = z.object({
 
 export function paymentOnboardingReceiptSchema(legalEntityId: string) {
   return paymentOnboardingAnswerSchema.extend({
-    intent: onboardingIntent.extend({
+    intent: paymentOnboardingIntentSchema.extend({
       legal_entity_id: z.literal(legalEntityId),
     }),
   });
@@ -92,7 +92,9 @@ export type PaymentOnboardingAnswer = z.infer<
   typeof paymentOnboardingAnswerSchema
 >;
 
-export type PaymentOnboardingIntent = z.infer<typeof onboardingIntent>;
+export type PaymentOnboardingIntent = z.infer<
+  typeof paymentOnboardingIntentSchema
+>;
 
 export type PaymentTaxIdAnswer = z.infer<typeof paymentTaxIdAnswerSchema>;
 

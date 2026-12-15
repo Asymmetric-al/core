@@ -26,11 +26,11 @@ type DonorRow = {
 };
 
 function toNumber(value: number | string | null | undefined): number {
-  if (value == null) {
+  if (value === null || value === undefined) {
     return 0;
   }
 
-  const n = typeof value === "number" ? value : Number(value);
+  const n = Number(value);
 
   return Number.isFinite(n) ? n : 0;
 }
@@ -53,7 +53,7 @@ export function buildCrmGridRow(
   missionaryDisplayName: string | null,
   ownerAssignmentId: string | null,
 ): CrmGridRow {
-  const linked = donor.profile_id != null && donor.profile_id.length > 0;
+  const linked = donor.profile_id !== null && donor.profile_id.length > 0;
 
   return {
     id: donor.id,

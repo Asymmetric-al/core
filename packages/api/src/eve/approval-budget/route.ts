@@ -9,8 +9,15 @@ import {
 } from "./control";
 import { mutateEveApprovalBudgetSchema } from "./schema";
 import { loadEveApprovalBudgetAdminView } from "./store";
+import type { EvePolicyConsultResult } from "./types";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
+
+type ApprovalBudgetMutationResult =
+  | EvePolicyConsultResult
+  | { approvalId: string }
+  | { decided: true }
+  | { overrideId: string };
 
 export const GET = withOperation(
   async ({ auth, requestId, sessionClient }) => {
@@ -40,7 +47,7 @@ export const POST = withOperation(
         await ensureJsonBody(request),
       );
 
-      let result: unknown;
+      let result: ApprovalBudgetMutationResult;
 
       if (mutation.action === "execute") {
         result = await executeEvePolicyTracer({

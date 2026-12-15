@@ -11,7 +11,6 @@ import type {
   EveLaunchManifestRecord,
   EveLaunchManifestStatus,
   EveLaunchPermission,
-  EveLaunchReadinessEvaluation,
   EveLaunchRecord,
   EveLaunchReview,
   EveLaunchTarget,
@@ -23,17 +22,17 @@ import { toJsonObject } from "@asym/database/types";
 const reviewRowSchema = z.object({
   created_at: z.string(),
   decision: z.enum(["approved", "rejected"]),
-  manifest_id: z.string().uuid(),
-  reviewer_profile_id: z.string().uuid(),
+  manifest_id: z.uuid(),
+  reviewer_profile_id: z.uuid(),
   reviewer_role: z.enum(["release", "security"]),
   summary: z.string(),
 });
 
 const manifestRowSchema = z.object({
-  audit_id: z.string().uuid(),
+  audit_id: z.uuid(),
   content_hash: z.string().length(64),
   created_at: z.string(),
-  created_by_profile_id: z.string().uuid(),
+  created_by_profile_id: z.uuid(),
   document: eveLaunchStoredManifestDocumentSchema,
   evaluation: z.object({
     blockers: z.array(z.string()),
@@ -41,7 +40,7 @@ const manifestRowSchema = z.object({
     evidenceCount: z.number().int().nonnegative(),
     ready: z.boolean(),
   }),
-  id: z.string().uuid(),
+  id: z.uuid(),
   status: z.enum([
     "not_ready",
     "evidence_passed",
@@ -51,17 +50,17 @@ const manifestRowSchema = z.object({
     "rolled_back",
     "expired",
   ]),
-  tenant_id: z.string().uuid(),
+  tenant_id: z.uuid(),
 });
 
 const launchRowSchema = z.object({
   activated_at: z.string(),
-  activated_by_profile_id: z.string().uuid(),
+  activated_by_profile_id: z.uuid(),
   canary_deadline: z.string(),
   canary_results: z.record(z.string(), z.boolean()).nullable(),
   closed_at: z.string().nullable(),
-  id: z.string().uuid(),
-  manifest_id: z.string().uuid(),
+  id: z.uuid(),
+  manifest_id: z.uuid(),
   status: z.enum(["active", "completed", "rolled_back"]),
 });
 
@@ -82,7 +81,7 @@ const platformCatalogPolicyRowSchema = z
     policy_hash: z.string(),
     eval_status: z.string(),
   })
-  .passthrough();
+  .loose();
 
 const platformCatalogPoliciesSchema = z.object({
   active_policy: platformCatalogPolicyRowSchema.nullable().optional(),
@@ -169,9 +168,11 @@ export async function loadActiveEveModelPolicyBinding(input: {
   };
 }
 
-function toReview(row: unknown): EveLaunchReview {
-  const parsed = reviewRowSchema.parse(row);
+type ReviewRow = z.output<typeof reviewRowSchema>;
 
+type LaunchRow = z.output<typeof launchRowSchema>;
+
+function toReview(parsed: ReviewRow): EveLaunchReview {
   return {
     createdAt: parsed.created_at,
     decision: parsed.decision,
@@ -194,18 +195,18 @@ function toManifest(input: {
     createdAt: parsed.created_at,
     createdByProfileId: parsed.created_by_profile_id,
     document: parsed.document,
-    evaluation: parsed.evaluation as EveLaunchReadinessEvaluation,
+    evaluation: parsed.evaluation,
     id: parsed.id,
     reviews: input.reviews.filter((review) => review.manifestId === parsed.id),
-    status: parsed.status as EveLaunchManifestStatus,
+    status: parsed.status,
     tenantId: parsed.tenant_id,
   };
 }
 
-const REEVALUATED_MANIFEST_STATUSES: readonly EveLaunchManifestStatus[] = [
+const REEVALUATED_MANIFEST_STATUSES = new Set<EveLaunchManifestStatus>([
   "evidence_passed",
   "ready",
-];
+]);
 
 /**
  * Launch readiness is time-bound: the stored status and evaluation are only
@@ -217,7 +218,7 @@ const REEVALUATED_MANIFEST_STATUSES: readonly EveLaunchManifestStatus[] = [
 function withCurrentReadiness(
   manifest: EveLaunchManifestRecord,
 ): EveLaunchManifestRecord {
-  if (!REEVALUATED_MANIFEST_STATUSES.includes(manifest.status)) {
+  if (!REEVALUATED_MANIFEST_STATUSES.has(manifest.status)) {
     return manifest;
   }
 
@@ -232,16 +233,12 @@ function withCurrentReadiness(
   return { ...manifest, evaluation, status: "expired" };
 }
 
-function toLaunch(row: unknown): EveLaunchRecord {
-  const parsed = launchRowSchema.parse(row);
-
+function toLaunch(parsed: LaunchRow): EveLaunchRecord {
   return {
     activatedAt: parsed.activated_at,
     activatedByProfileId: parsed.activated_by_profile_id,
     canaryDeadline: parsed.canary_deadline,
-    canaryResults: parsed.canary_results as
-      | EveLaunchRecord["canaryResults"]
-      | undefined,
+    canaryResults: parsed.canary_results ?? undefined,
     closedAt: parsed.closed_at ?? undefined,
     id: parsed.id,
     manifestId: parsed.manifest_id,
@@ -341,7 +338,9 @@ export async function loadEveLaunchManifest(input: {
 
   return withCurrentReadiness(
     toManifest({
-      reviews: (reviewResult.data ?? []).map(toReview),
+      reviews: (reviewResult.data ?? []).map((row) =>
+        toReview(reviewRowSchema.parse(row)),
+      ),
       row: data,
     }),
   );
@@ -413,12 +412,16 @@ export async function loadEveLaunchAdminView(input: {
     throw new Error(launchResult.error.message);
   }
 
-  const reviews = (reviewResult.data ?? []).map(toReview);
+  const reviews = (reviewResult.data ?? []).map((row) =>
+    toReview(reviewRowSchema.parse(row)),
+  );
 
   return {
     canActivate,
     canReview,
-    latestLaunch: launchResult.data ? toLaunch(launchResult.data) : undefined,
+    latestLaunch: launchResult.data
+      ? toLaunch(launchRowSchema.parse(launchResult.data))
+      : undefined,
     manifests: (manifestResult.data ?? []).map((row) =>
       withCurrentReadiness(toManifest({ reviews, row })),
     ),
@@ -427,18 +430,18 @@ export async function loadEveLaunchAdminView(input: {
 }
 
 const dueCanarySchema = z.array(
-  z.object({ id: z.string().uuid(), tenant_id: z.string().uuid() }),
+  z.object({ id: z.uuid(), tenant_id: z.uuid() }),
 );
 
 const canaryExpirySchema = z.union([
   z.object({
-    launch_id: z.string().uuid(),
+    launch_id: z.uuid(),
     outcome: z.literal("unknown_anchor"),
   }),
   z.object({
     expired: z.boolean(),
-    launch_id: z.string().uuid(),
-    tenant_id: z.string().uuid(),
+    launch_id: z.uuid(),
+    tenant_id: z.uuid(),
   }),
 ]);
 

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { isSupportWriteHeld } from "./api-client";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -16,9 +18,21 @@ export interface BulkReportToast {
   message: string;
 }
 
+const rejectionMessage = z.coerce.string();
+
+function toError(cause: unknown): Error | null {
+  if (cause === undefined) {
+    return null;
+  }
+
+  return cause instanceof Error
+    ? cause
+    : new Error(rejectionMessage.parse(cause));
+}
+
 export async function runBulkMutations<T>(
   items: readonly T[],
-  mutate: (item: T) => Promise<unknown>,
+  mutate: (item: T) => Promise<void>,
 ): Promise<BulkMutationReport> {
   const results = await Promise.allSettled(items.map((item) => mutate(item)));
 
@@ -94,12 +108,4 @@ export function describeBulkReport(
     tone: "error",
     message: report.firstError?.message ?? failureMessage,
   };
-}
-
-function toError(reason: unknown): Error | null {
-  if (reason === undefined) {
-    return null;
-  }
-
-  return reason instanceof Error ? reason : new Error(String(reason));
 }

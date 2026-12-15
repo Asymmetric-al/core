@@ -173,7 +173,9 @@ export function WorkerRecord() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => void query.refetch()}
+              onClick={() => {
+                query.refetch().catch(globalThis.reportError);
+              }}
             >
               Try again
             </Button>
@@ -195,16 +197,18 @@ export function WorkerRecord() {
     );
   }
 
+  let aliasLine: string | undefined;
+
+  if (securityHeld) {
+    aliasLine = `Public alias: ${NOT_CONFIRMED}`;
+  } else if (worker.publicAlias) {
+    aliasLine = `Public alias: ${worker.publicAlias}`;
+  }
+
   return (
     <PageShell
       title={worker.displayName}
-      description={
-        securityHeld
-          ? `Public alias: ${NOT_CONFIRMED}`
-          : worker.publicAlias
-            ? `Public alias: ${worker.publicAlias}`
-            : undefined
-      }
+      description={aliasLine}
       breadcrumbs={<BackToWorkers />}
     >
       {query.isError ? (
@@ -213,7 +217,9 @@ export function WorkerRecord() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void query.refetch()}
+            onClick={() => {
+              query.refetch().catch(globalThis.reportError);
+            }}
           >
             Try again
           </Button>

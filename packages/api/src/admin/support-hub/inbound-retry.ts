@@ -1,4 +1,3 @@
-import type { AuthenticatedContext } from "@asym/auth/context";
 import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -12,7 +11,7 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const retryRequestSchema = z
   .object({
-    inboundEmailRowId: z.string().uuid(),
+    inboundEmailRowId: z.uuid(),
     kind: z.enum(["body", "attachments"]),
   })
   .strict();
@@ -50,12 +49,19 @@ type DispatchRow = z.infer<typeof dispatchRowSchema>;
 
 type RetryCommandPayload = z.infer<typeof retryCommandPayloadSchema>;
 
-interface FinishDispatchPayload {
-  outcome?: string;
-  status?: string;
-  claim_released?: boolean;
-  request?: { status?: string } | null;
-}
+const finishDispatchPayloadSchema = z.object({
+  outcome: z.string().optional(),
+  status: z.string().optional(),
+  claim_released: z.boolean().optional(),
+  request: z
+    .object({
+      status: z.string().optional(),
+    })
+    .nullable()
+    .optional(),
+});
+
+type FinishDispatchPayload = z.infer<typeof finishDispatchPayloadSchema>;
 
 type InboundDispatchOutcome =
   | "dispatched"
@@ -99,8 +105,10 @@ async function finishInboundDispatch(
     return { payload: null, failed: true };
   }
 
+  const parsed = finishDispatchPayloadSchema.safeParse(data);
+
   return {
-    payload: (data ?? null) as FinishDispatchPayload | null,
+    payload: parsed.success ? parsed.data : null,
     failed: false,
   };
 }
@@ -222,8 +230,6 @@ async function deliverInboundDispatch(
  */
 export const POST = withOperation(
   async ({ sessionClient, auth, request }) => {
-    const ctx = auth as AuthenticatedContext;
-
     const parsed = retryRequestSchema.safeParse(await ensureJsonBody(request));
 
     if (!parsed.success) {
@@ -236,7 +242,7 @@ export const POST = withOperation(
     const { data, error } = await sessionClient.rpc(
       "support_request_inbound_retry",
       {
-        p_tenant_id: ctx.tenantId,
+        p_tenant_id: auth.tenantId,
         p_inbound_email_id: parsed.data.inboundEmailRowId,
         p_kind: parsed.data.kind,
       },
@@ -295,7 +301,7 @@ export const POST = withOperation(
 
     const outcome = await deliverInboundDispatch(
       sessionClient,
-      ctx.tenantId,
+      auth.tenantId,
       payload.request,
       payload.claim_id ?? null,
       parsed.data.kind,

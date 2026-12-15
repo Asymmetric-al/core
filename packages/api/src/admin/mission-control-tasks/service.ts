@@ -8,6 +8,13 @@ import type {
   MissionControlUrgency,
 } from "./types";
 
+export interface MissionControlTaskEvent {
+  type: string;
+  issueType: MissionControlIssueType;
+  urgency: MissionControlUrgency;
+  linkedRecordCount: number;
+}
+
 export interface CreateMissionControlTaskInput {
   tenantId: string;
   source: string;
@@ -40,7 +47,7 @@ export interface CreateMissionControlTaskInput {
     ) => Promise<void>;
     appendEvent: (
       taskId: string,
-      event: Record<string, unknown>,
+      event: MissionControlTaskEvent,
     ) => Promise<void>;
   };
 }

@@ -48,6 +48,14 @@ const TONE_DOT_CLASSES: Record<SupportLabelTone, string> = {
   violet: "bg-chart-3",
 };
 
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
+
 /**
  * Label form used by `<LabelManagerDialog />` and the Labels settings panel.
  * Saves through `useSaveSupportLabel`, which calls the support labels route
@@ -121,7 +129,7 @@ export function LabelForm({
         event.preventDefault();
 
         if (!saveLabel.isPending) {
-          void handleSave();
+          handleSave().catch(globalThis.reportError);
         }
       }}
       className="flex flex-col gap-3"
@@ -224,12 +232,4 @@ export function LabelForm({
       </div>
     </form>
   );
-}
-
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "")
-    .slice(0, 60);
 }

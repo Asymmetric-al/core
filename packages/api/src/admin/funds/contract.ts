@@ -9,7 +9,7 @@ export const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const EDGE_WHITESPACE_AND_ZERO_WIDTH =
-  /^[ \t\n\r\u000B\f\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF\u200B-\u200D\u2060]+|[ \t\n\r\u000B\f\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF\u200B-\u200D\u2060]+$/g;
+  /^[\s\u200B-\u200D\u2060]+|[\s\u200B-\u200D\u2060]+$/g;
 
 const FORBIDDEN_CHARS = /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u;
 
@@ -35,51 +35,16 @@ export interface OrganizationFundRpcError {
   message: string;
 }
 
-export interface OrganizationFundSessionClient {
-  from(table: "funds"): {
-    select(columns: string): {
-      eq(
-        column: string,
-        value: string,
-      ): {
-        eq(
-          column: string,
-          value: string,
-        ): {
-          is(
-            column: string,
-            value: null,
-          ): {
-            order(
-              column: string,
-              options: { ascending: boolean; nullsFirst?: boolean },
-            ): {
-              order(
-                column: string,
-                options: { ascending: boolean; nullsFirst?: boolean },
-              ): PromiseLike<{
-                data: unknown;
-                error: OrganizationFundRpcError | null;
-              }>;
-            };
-          };
-        };
-      };
-    };
-  };
-  rpc(
-    fn:
-      | "create_organization_fund"
-      | "update_organization_fund"
-      | "set_organization_fund_visibility"
-      | "set_organization_fund_shortcuts"
-      | "pin_organization_fund"
-      | "close_organization_fund",
-    args: Record<string, unknown>,
-  ): Promise<{
-    data: unknown;
-    error: OrganizationFundRpcError | null;
-  }>;
+function codePointLength(value: string): number {
+  let count = 0;
+
+  for (let index = 0; index < value.length;) {
+    const codePoint = value.codePointAt(index);
+    count += 1;
+    index += codePoint !== undefined && codePoint > 0xff_ff ? 2 : 1;
+  }
+
+  return count;
 }
 
 export function normalizeFundText(
@@ -99,7 +64,7 @@ export function normalizeFundText(
 }
 
 export function visibleLength(text: string): number {
-  return [...text.replaceAll(ZERO_WIDTH_CHARS, "")].length;
+  return codePointLength(text.replaceAll(ZERO_WIDTH_CHARS, ""));
 }
 
 export function isValidName(
@@ -111,7 +76,7 @@ export function isValidName(
     return { ok: false };
   }
 
-  const len = [...norm.value].length;
+  const len = codePointLength(norm.value);
 
   if (visibleLength(norm.value) < 1 || len < 1 || len > 160) {
     return { ok: false };
@@ -129,7 +94,7 @@ export function isValidOptionalNote(
     return { ok: false };
   }
 
-  if (norm.value !== null && [...norm.value].length > 500) {
+  if (norm.value !== null && codePointLength(norm.value) > 500) {
     return { ok: false };
   }
 
@@ -145,7 +110,7 @@ export function isValidRequiredReason(
     return { ok: false };
   }
 
-  const len = [...norm.value].length;
+  const len = codePointLength(norm.value);
 
   if (visibleLength(norm.value) < 3 || len < 3 || len > 500) {
     return { ok: false };
@@ -201,7 +166,11 @@ export async function extractFundId(routeContext?: {
   const params = routeContext?.params ? await routeContext.params : undefined;
   const raw = params?.fundId;
 
-  return typeof raw === "string" ? raw.trim() : "";
+  if (raw === undefined || Array.isArray(raw)) {
+    return "";
+  }
+
+  return raw.trim();
 }
 
 export function mapRpcErrorStatus(code: string | undefined): number {
@@ -271,11 +240,15 @@ function safeFundRpcMessage(
     return error.message;
   }
 
-  return status === 400
-    ? "Invalid request."
-    : status === 409
-      ? "Conflict with an existing record."
-      : fallbackMessage;
+  if (status === 400) {
+    return "Invalid request.";
+  }
+
+  if (status === 409) {
+    return "Conflict with an existing record.";
+  }
+
+  return fallbackMessage;
 }
 
 export function rpcErrorResponse(
@@ -298,7 +271,7 @@ export function rpcErrorResponse(
   return response;
 }
 
-export function noStoreJson(body: unknown, status = 200): NextResponse {
+export function noStoreJson<T>(body: T, status = 200): NextResponse<T> {
   const response = NextResponse.json(body, { status });
   response.headers.set("Cache-Control", "no-store");
 

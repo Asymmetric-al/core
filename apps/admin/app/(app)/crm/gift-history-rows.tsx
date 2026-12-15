@@ -32,12 +32,12 @@ interface StatusSegment {
   tone: StatusTone;
 }
 
-const RECEIPT_TONES: Record<string, StatusTone> = {
-  sent: "ok",
-  pending: "warning",
-  not_sent: "warning",
-  failed: "destructive-subtle",
-};
+const RECEIPT_TONES = new Map<string, StatusTone>([
+  ["sent", "ok"],
+  ["pending", "warning"],
+  ["not_sent", "warning"],
+  ["failed", "destructive-subtle"],
+]);
 
 const TONE_RANK: Record<StatusTone, number> = {
   ok: 0,
@@ -59,7 +59,7 @@ function giftStatusSegments(
     {
       key: "receipt",
       text: `Receipt ${receipt.toLowerCase()}`,
-      tone: RECEIPT_TONES[shared.receiptStatus] ?? "ok",
+      tone: RECEIPT_TONES.get(shared.receiptStatus) ?? "ok",
     },
   ];
 }
@@ -77,14 +77,16 @@ function GiftStatusLine({
 }) {
   const segments = giftStatusSegments(shared);
 
-  const flagged = segments.reduce<StatusSegment | null>(
-    (worst, segment) =>
+  let flagged: StatusSegment | null = null;
+
+  for (const segment of segments) {
+    if (
       segment.tone !== "ok" &&
-      (!worst || TONE_RANK[segment.tone] > TONE_RANK[worst.tone])
-        ? segment
-        : worst,
-    null,
-  );
+      (!flagged || TONE_RANK[segment.tone] > TONE_RANK[flagged.tone])
+    ) {
+      flagged = segment;
+    }
+  }
 
   return (
     <span
@@ -260,12 +262,13 @@ function GiftHistoryPinnedActionNote({
 
   // A pinned receipt action reads "Send receipt" or "Resend receipt" per
   // row (by receipt state), so the note names both.
-  const title =
-    pinned?.actionType === "resend_receipt"
-      ? "Send or resend receipt"
-      : pinned?.actionType
-        ? OPERATION_DEFINITIONS[pinned.actionType]?.title
-        : undefined;
+  let title: string | undefined;
+
+  if (pinned?.actionType === "resend_receipt") {
+    title = "Send or resend receipt";
+  } else if (pinned?.actionType) {
+    title = OPERATION_DEFINITIONS[pinned.actionType]?.title;
+  }
 
   if (!title) {
     return null;
@@ -285,6 +288,25 @@ function GiftHistoryPinnedActionNote({
       </Button>
     </div>
   );
+}
+
+function giftListSummary(
+  count: number,
+  viewSettings: CrmGiftHistoryViewSettings,
+): string {
+  const { sortField, sortDirection } = viewSettings.filtersSort;
+  let order: string;
+
+  if (sortField === "amountCents") {
+    order =
+      sortDirection === "desc"
+        ? "largest amount first"
+        : "smallest amount first";
+  } else {
+    order = sortDirection === "desc" ? "newest first" : "oldest first";
+  }
+
+  return `Showing ${count} ${count === 1 ? "gift" : "gifts"}, ${order}`;
 }
 
 export function GiftHistoryRows({
@@ -344,22 +366,4 @@ export function GiftHistoryRows({
       )}
     </div>
   );
-}
-
-function giftListSummary(
-  count: number,
-  viewSettings: CrmGiftHistoryViewSettings,
-): string {
-  const { sortField, sortDirection } = viewSettings.filtersSort;
-
-  const order =
-    sortField === "amountCents"
-      ? sortDirection === "desc"
-        ? "largest amount first"
-        : "smallest amount first"
-      : sortDirection === "desc"
-        ? "newest first"
-        : "oldest first";
-
-  return `Showing ${count} ${count === 1 ? "gift" : "gifts"}, ${order}`;
 }

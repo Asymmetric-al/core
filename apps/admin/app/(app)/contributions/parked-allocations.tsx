@@ -8,8 +8,36 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { SearchableSelect } from "@asym/ui/components/shadcn/searchable-select";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useId } from "react";
+import { z } from "zod";
+
+import { runDetached } from "../_lib/route-guards";
 
 import type { ParkedProviderWorkItem } from "@asym/database/types";
+
+const fundDirectoryResponseSchema = z.object({
+  funds: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string().nullish(),
+    }),
+  ),
+});
+
+const missionaryDirectoryResponseSchema = z.object({
+  missionaries: z.array(
+    z.object({
+      id: z.string(),
+      profile: z
+        .object({
+          full_name: z.string().nullish(),
+          display_name: z.string().nullish(),
+        })
+        .nullish(),
+    }),
+  ),
+});
+
+const eligibleDestinationIdsSchema = z.array(z.string());
 
 type Kind = "fund" | "missionary";
 
@@ -40,8 +68,7 @@ async function directory(kind: Kind, offset: number, signal: AbortSignal) {
   }
 
   if (kind === "fund") {
-    const data: { funds: { id: string; name: string | null }[] } =
-      await result.json();
+    const data = fundDirectoryResponseSchema.parse(await result.json());
 
     return data.funds.map((row) => ({
       value: row.id,
@@ -49,15 +76,7 @@ async function directory(kind: Kind, offset: number, signal: AbortSignal) {
     }));
   }
 
-  const data: {
-    missionaries: {
-      id: string;
-      profile?: {
-        full_name?: string | null;
-        display_name?: string | null;
-      } | null;
-    }[];
-  } = await result.json();
+  const data = missionaryDirectoryResponseSchema.parse(await result.json());
 
   return data.missionaries.map((row) => ({
     value: row.id,
@@ -99,7 +118,7 @@ async function eligiblePage(
     throw new Error("Could not load allocation destinations.");
   }
 
-  const ids: string[] = await response.json();
+  const ids = eligibleDestinationIdsSchema.parse(await response.json());
   const allowed = new Set(ids);
 
   return { items: page.filter((row) => allowed.has(row.value)), next };
@@ -182,7 +201,9 @@ function AllocationRow({
           variant="outline"
           size="sm"
           disabled={options.isFetchingNextPage}
-          onClick={() => void options.fetchNextPage()}
+          onClick={() => {
+            runDetached(options.fetchNextPage());
+          }}
         >
           Load more destinations
         </Button>
@@ -194,7 +215,9 @@ function AllocationRow({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void options.refetch()}
+            onClick={() => {
+              runDetached(options.refetch());
+            }}
           >
             Try again
           </Button>

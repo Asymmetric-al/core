@@ -20,15 +20,16 @@ export interface SuggestionListHandle {
   onKeyDown: (props: { event: KeyboardEvent }) => boolean;
 }
 
-interface SuggestionListProps {
-  items: SuggestionItem[];
-  command: (item: SuggestionItem) => void;
+interface SuggestionListProps<T extends SuggestionItem> {
+  items: T[];
+  command: (item: T) => void;
   /** Heading shown above the list (e.g. "Canned responses", "Mention"). */
   heading?: string;
   /** Empty-state copy when `items` is empty. */
   emptyHint?: string;
   /** The renderer connects this popup to the editor that retains DOM focus. */
   onActiveOptionChange?: (listboxId: string, optionId: string | null) => void;
+  ref?: React.Ref<SuggestionListHandle>;
 }
 
 /**
@@ -36,31 +37,29 @@ interface SuggestionListProps {
  * agent-mention suggestion. Maia/Zinc styling, keyboard nav, single
  * implementation.
  */
-export const SuggestionList = React.forwardRef<
-  SuggestionListHandle,
-  SuggestionListProps
->(function SuggestionList(
-  { items, command, heading, emptyHint = "No matches.", onActiveOptionChange },
+export function SuggestionList<T extends SuggestionItem>({
+  items,
+  command,
+  heading,
+  emptyHint = "No matches.",
+  onActiveOptionChange,
   ref,
-) {
+}: SuggestionListProps<T>) {
   // The highlight is stored together with the list it belongs to, so a new
   // `items` array derives back to the first row without a reset effect.
   const [highlight, setHighlight] = React.useState<{
-    items: SuggestionItem[];
+    items: T[];
     index: number;
   }>({ items, index: 0 });
 
   const activeIndex = highlight.items === items ? highlight.index : 0;
 
   const setActiveIndex = React.useCallback(
-    (update: number | ((current: number) => number)) => {
+    (update: (current: number) => number) => {
       setHighlight((current) => {
         const base = current.items === items ? current.index : 0;
 
-        return {
-          items,
-          index: typeof update === "function" ? update(base) : update,
-        };
+        return { items, index: update(base) };
       });
     },
     [items],
@@ -172,7 +171,7 @@ export const SuggestionList = React.forwardRef<
                   )}
                   // Keep the editor selection intact until Tiptap inserts the item.
                   onMouseDown={(event) => event.preventDefault()}
-                  onMouseEnter={() => setActiveIndex(index)}
+                  onMouseEnter={() => setActiveIndex(() => index)}
                   onClick={() => select(index)}
                 >
                   <div className="flex min-w-0 flex-1 flex-col">
@@ -198,4 +197,4 @@ export const SuggestionList = React.forwardRef<
       )}
     </div>
   );
-});
+}

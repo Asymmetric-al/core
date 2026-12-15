@@ -32,6 +32,7 @@ import {
   useModerationActions,
 } from "./use-moderation-feed";
 import type { ModerationPost, PublicationMode } from "./use-moderation-feed";
+import { runDetached } from "../_lib/route-guards";
 
 const REASON_MAX = 500;
 
@@ -89,8 +90,8 @@ export function ReasonDialog({
   return (
     <Dialog
       open={open}
-      onOpenChangeComplete={(open) => {
-        if (!open) {
+      onOpenChangeComplete={(isOpen) => {
+        if (!isOpen) {
           dialogVisibility(id, false);
         }
       }}
@@ -140,13 +141,15 @@ export function ReasonDialog({
               return;
             }
 
-            void submit
-              .run(() => onSubmit(reason))
-              .then((done) => {
+            runDetached(
+              (async () => {
+                const done = await submit.run(() => onSubmit(reason));
+
                 if (done) {
                   setOpen(false);
                 }
-              });
+              })(),
+            );
           }}
         >
           {children}
@@ -285,7 +288,9 @@ export function UpdateReviewActions({
             aria-label={`Approve ${name}`}
             disabled={approve.pending || held.post(post.id)}
             onClick={() =>
-              void approve.run(() => review({ ...post, name }, "approve"))
+              runDetached(
+                approve.run(() => review({ ...post, name }, "approve")),
+              )
             }
           >
             Approve

@@ -20,45 +20,6 @@ interface MergeOptions {
   nowIso: string;
 }
 
-/**
- * Sort messages chronologically (oldest first) and tag each one with the
- * timeline entry kind plus a day-grouping key. Pure: same inputs always
- * produce the same output, so the function is safe to call during render.
- */
-export function mergeTimeline(
-  messages: SupportMessage[],
-  options: MergeOptions,
-): TimelineEntry[] {
-  const sorted = Array.from(messages).sort((left, right) => {
-    if (left.postedAt === right.postedAt) {
-      return left.id.localeCompare(right.id);
-    }
-
-    return left.postedAt < right.postedAt ? -1 : 1;
-  });
-
-  const now = new Date(options.nowIso);
-  const today = startOfDayKey(now);
-  const yesterday = startOfDayKey(addDays(now, -1));
-  let lastDayKey = "";
-
-  return sorted.map((message) => {
-    const posted = new Date(message.postedAt);
-    const dayKey = startOfDayKey(posted);
-    const isFirstOfDay = dayKey !== lastDayKey;
-    lastDayKey = dayKey;
-
-    return {
-      id: message.id,
-      kind: classifyMessage(message),
-      message,
-      dayKey,
-      dayLabel: labelForDay(dayKey, today, yesterday, posted),
-      isFirstOfDay,
-    };
-  });
-}
-
 export function classifyMessage(message: SupportMessage): TimelineEntryKind {
   if (message.type === "system") {
     return "activity";
@@ -90,12 +51,6 @@ function addDays(date: Date, delta: number): Date {
   return next;
 }
 
-const LONG_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
-
 function labelForDay(
   dayKey: string,
   todayKey: string,
@@ -112,3 +67,48 @@ function labelForDay(
 
   return LONG_DATE_FORMAT.format(rawDate);
 }
+
+/**
+ * Sort messages chronologically (oldest first) and tag each one with the
+ * timeline entry kind plus a day-grouping key. Pure: same inputs always
+ * produce the same output, so the function is safe to call during render.
+ */
+export function mergeTimeline(
+  messages: SupportMessage[],
+  options: MergeOptions,
+): TimelineEntry[] {
+  const sorted = [...messages].sort((left, right) => {
+    if (left.postedAt === right.postedAt) {
+      return left.id.localeCompare(right.id);
+    }
+
+    return left.postedAt < right.postedAt ? -1 : 1;
+  });
+
+  const now = new Date(options.nowIso);
+  const today = startOfDayKey(now);
+  const yesterday = startOfDayKey(addDays(now, -1));
+  let lastDayKey = "";
+
+  return sorted.map((message) => {
+    const posted = new Date(message.postedAt);
+    const dayKey = startOfDayKey(posted);
+    const isFirstOfDay = dayKey !== lastDayKey;
+    lastDayKey = dayKey;
+
+    return {
+      id: message.id,
+      kind: classifyMessage(message),
+      message,
+      dayKey,
+      dayLabel: labelForDay(dayKey, today, yesterday, posted),
+      isFirstOfDay,
+    };
+  });
+}
+
+const LONG_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});

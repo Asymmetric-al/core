@@ -9,21 +9,22 @@ import {
   sitesFailure,
   withNoStore,
 } from "./contract";
-import type { SitesRpcClient } from "./contract";
 import { withOperation } from "../../shared/with-operation";
 
 export const POST = withNoStore(
   withOperation(
     async ({ auth, request, sessionClient, requestId }) => {
-      const body = await readBody(request, brandBodySchema, "displayName");
+      const body = await readBody(
+        request,
+        brandBodySchema,
+        (data) => data.displayName,
+      );
 
       if (!body.ok) {
         return body.response;
       }
 
-      const client = sessionClient as unknown as SitesRpcClient;
-
-      const { data, error } = await client.rpc("set_account_brand", {
+      const { data, error } = await sessionClient.rpc("set_account_brand", {
         p_tenant_id: auth.tenantId,
         p_display_name: body.data.displayName,
       });

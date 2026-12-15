@@ -1,5 +1,17 @@
 import type { SupportAssignee, SupportParticipant } from "@asym/database/hooks";
 
+export function toSupportParticipant(
+  agent: SupportAssignee,
+): SupportParticipant {
+  return {
+    id: agent.id,
+    role: "agent",
+    name: agent.name,
+    email: agent.email,
+    avatarUrl: agent.avatarUrl,
+  };
+}
+
 /**
  * Resolve an agent id against a caller-owned agent list. The Support Hub
  * agents collection does not start sync on import, so lookups must not
@@ -23,18 +35,6 @@ export function getSupportAgentParticipant(
   agents: readonly SupportAssignee[],
 ): SupportParticipant | undefined {
   return findSupportAgentParticipant(agents, agentId);
-}
-
-export function toSupportParticipant(
-  agent: SupportAssignee,
-): SupportParticipant {
-  return {
-    id: agent.id,
-    role: "agent",
-    name: agent.name,
-    email: agent.email,
-    avatarUrl: agent.avatarUrl,
-  };
 }
 
 export const SUPPORT_SYSTEM_PARTICIPANT: SupportParticipant = {

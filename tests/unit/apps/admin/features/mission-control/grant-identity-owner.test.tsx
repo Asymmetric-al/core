@@ -263,4 +263,31 @@ describe("an unconfirmed grant kept in the browser belongs to the login and the 
     expect(shownNow()).toEqual([]);
     expect(storedGrants()).toEqual([]);
   });
+
+  it("clears a store that does not hold grants and shows nothing from it", () => {
+    const key = "asym.admin.unresolved-grants::user-a::tenant-a";
+
+    pressGrant("model", SCOPE, asking("Outage cover", 5));
+    expect(window.localStorage.getItem(key)).not.toBeNull();
+    window.localStorage.setItem(key, "null");
+
+    expect(shownNow()).toEqual([]);
+    expect(window.localStorage.getItem(key)).toBeNull();
+  });
+
+  it("removes a shown entry from the store once it expires", () => {
+    vi.useFakeTimers();
+    pressGrant(
+      "model",
+      SCOPE,
+      asking("Outage cover", 5, new Date(Date.now() + 5000).toISOString()),
+    );
+
+    expect(shownNow()).toHaveLength(1);
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(storedGrants()).toEqual([]);
+    vi.useRealTimers();
+  });
 });

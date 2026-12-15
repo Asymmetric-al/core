@@ -103,7 +103,7 @@ export function SlaPolicyForm({
       await save.mutateAsync({
         id: policy?.id,
         name: name.trim(),
-        description: description.trim() ? description.trim() : null,
+        description: description.trim() || null,
         firstResponseMinutes: firstMinutes,
         nextResponseMinutes: nextMinutes,
         resolutionMinutes,
@@ -136,7 +136,9 @@ export function SlaPolicyForm({
       isNew={!policy}
       isSaving={save.isPending}
       noun="policy"
-      onSave={() => void handleSave()}
+      onSave={() => {
+        handleSave().catch(globalThis.reportError);
+      }}
       onCancel={onCancel}
     >
       <div ref={formRef} className="contents">

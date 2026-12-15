@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { mapCrmNoteRow } from "./model";
+import type { CrmNoteRecord } from "./model";
 import { encodeCrmNoteCursor } from "./query";
 import type { AdminCrmNotesParams } from "./query";
 import { assertCrmTenantAccess } from "../../../crm/auth/access";
@@ -11,10 +12,9 @@ import { rpcArgs } from "@asym/database/types";
 import type {
   AdminCrmNoteCreateResponse,
   AdminCrmNotesListResponse,
+  Json,
 } from "@asym/database/types";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
-
-type JsonRecord = Record<string, unknown>;
 
 export type NotesClient =
   | RequestSessionClient
@@ -23,7 +23,7 @@ export type NotesClient =
         fn: "crm_notes_page",
         args: NotesPageArgs,
       ) => PromiseLike<{
-        data: unknown;
+        data: Json;
         error: { message?: string; code?: string } | null;
       }>;
     };
@@ -44,7 +44,7 @@ export type NoteCommandClient =
         fn: "create_crm_note",
         args: CreateCrmNoteCommandArgs,
       ) => PromiseLike<{
-        data: unknown;
+        data: Json;
         error: { message?: string; code?: string } | null;
       }>;
     };
@@ -96,10 +96,13 @@ const ROLLBACK_CONTRACT = {
   existingCrmPath: "/crm",
 } as const;
 
-const COMMAND_REFUSALS: Record<string, [number, string]> = {
-  "22023": [400, "The CRM note is not valid."],
-  "23505": [409, "This submission key was already used for another CRM note."],
-};
+const COMMAND_REFUSALS = new Map<string, readonly [number, string]>([
+  ["22023", [400, "The CRM note is not valid."]],
+  [
+    "23505",
+    [409, "This submission key was already used for another CRM note."],
+  ],
+]);
 
 function commandRefusal(error: { message?: string; code?: string }): Error {
   if (error.code === "42501") {
@@ -111,7 +114,7 @@ function commandRefusal(error: { message?: string; code?: string }): Error {
     );
   }
 
-  const refusal = error.code ? COMMAND_REFUSALS[error.code] : undefined;
+  const refusal = error.code ? COMMAND_REFUSALS.get(error.code) : undefined;
 
   if (refusal) {
     return new ApiHttpError(refusal[0], refusal[1]);
@@ -145,11 +148,18 @@ const crmNotesPageSchema = z.object({
   rows: z.array(crmNoteRowSchema),
 });
 
-function readCommandResult(data: unknown): {
-  note: JsonRecord;
+interface CreateCrmNoteCommandResult {
+  note: CrmNoteRecord;
   commandLogId: string;
   duplicate: boolean;
-} {
+}
+
+interface CrmNotesPageResult {
+  totalCount: number;
+  rows: CrmNoteRecord[];
+}
+
+function readCommandResult(data: Json): CreateCrmNoteCommandResult {
   const parsed = createCrmNoteReplySchema.safeParse(data);
 
   if (!parsed.success) {
@@ -166,7 +176,7 @@ function readCommandResult(data: unknown): {
 async function loadNotesPage(
   supabase: NotesClient,
   args: NotesPageArgs,
-): Promise<{ totalCount: number; rows: JsonRecord[] }> {
+): Promise<CrmNotesPageResult> {
   const { data, error } = await ("from" in supabase
     ? supabase.rpc("crm_notes_page", rpcArgs("crm_notes_page", args))
     : supabase.rpc("crm_notes_page", args));

@@ -25,7 +25,7 @@ const state = vi.hoisted(() => {
     value: "MacIntel",
   });
 
-  return { send: vi.fn() };
+  return { send: vi.fn(() => Promise.resolve()) };
 });
 
 vi.mock(
@@ -70,7 +70,7 @@ vi.mock(
         pendingAction: null,
         isDirty: Boolean(drafts[mode]),
         send: state.send,
-        saveDraft: vi.fn(),
+        saveDraft: vi.fn(() => Promise.resolve()),
         agent: null,
       };
     },
