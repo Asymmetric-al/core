@@ -1,14 +1,16 @@
 import { readFileSync } from "node:fs";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { EMAIL_CONSENT_RULE_VERSION } from "../../../../../packages/api/src/email/consent";
 import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../../../../packages/api/src/workflows/events";
 import {
   processReceiptResend,
   receiptResendDispatch,
 } from "../../../../../packages/api/src/workflows/functions/mail-schedule";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import type { MailDependencies } from "../../../../../packages/api/src/email/gateway";
 
-const sendEmailMock = vi.hoisted(() => vi.fn());
+const sendEmailMock = vi.hoisted(() => vi.fn<MailDependencies["sendEmail"]>());
 
 vi.mock("@asym/email", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -35,107 +37,14 @@ const EVENT_ID = `${CONTRIBUTION_RECEIPT_RESEND_EVENT}:${DISPATCH}`;
 
 type Row = Record<string, unknown>;
 
-type Filter = { op: "eq" | "in" | "is"; column: string; value: unknown };
-
-class Query {
-  private readonly filters: Filter[] = [];
-
-  private sortColumn: string | null = null;
-
-  constructor(
-    private readonly rows: Row[],
-    private readonly onWrite: () => void,
-  ) {}
-
-  select() {
-    return this;
-  }
-
-  eq(column: string, value: unknown) {
-    this.filters.push({ op: "eq", column, value });
-
-    return this;
-  }
-
-  in(column: string, value: unknown[]) {
-    this.filters.push({ op: "in", column, value });
-
-    return this;
-  }
-
-  is(column: string, value: unknown) {
-    this.filters.push({ op: "is", column, value });
-
-    return this;
-  }
-
-  order(column: string) {
-    this.sortColumn ??= column;
-
-    return this;
-  }
-
-  limit() {
-    return this;
-  }
-
-  insert() {
-    this.onWrite();
-
-    return this;
-  }
-
-  update() {
-    this.onWrite();
-
-    return this;
-  }
-
-  upsert() {
-    this.onWrite();
-
-    return this;
-  }
-
-  private matching() {
-    const found = this.rows.filter((row) =>
-      this.filters.every(({ op, column, value }) =>
-        op === "in"
-          ? Array.isArray(value) && value.includes(row[column])
-          : (row[column] ?? null) === value,
-      ),
-    );
-
-    const column = this.sortColumn;
-
-    return column
-      ? [...found].sort((a, b) =>
-          String(b[column]).localeCompare(String(a[column])),
-        )
-      : found;
-  }
-
-  then<T>(resolve: (value: { data: Row[]; error: null }) => T) {
-    return Promise.resolve({ data: this.matching(), error: null }).then(
-      resolve,
-    );
-  }
-
-  async maybeSingle() {
-    return { data: this.matching()[0] ?? null, error: null };
-  }
-
-  async single() {
-    const found = this.matching();
-
-    return found.length === 1
-      ? { data: found[0], error: null }
-      : { data: null, error: { message: "not exactly one row" } };
-  }
-}
+const FOREIGN_DELIVERY = "58585858-5858-4858-8858-585858585858";
 
 function recordOutcome(ledger: Row[], args: Record<string, unknown>) {
-  const row = ledger.find((candidate) => candidate.id === args.p_request_id);
+  const row = ledger.find(
+    (candidate) =>
+      candidate.id === args.p_request_id &&
+      candidate.tenant_id !== OTHER_TENANT,
+  );
 
   if (!row) {
     return {
@@ -171,14 +80,13 @@ function fakeClient(
   tables: Record<string, Row[]>,
   answers: Record<string, unknown> = {},
 ) {
+  const strict = strictTableClient(tables);
   const rpcs: [string, Record<string, unknown>][] = [];
   const reads: string[] = [];
-  const writes: string[] = [];
 
   return {
     rpcs,
     reads,
-    writes,
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
       rpcs.push([fn, args]);
 
@@ -194,8 +102,18 @@ function fakeClient(
     }),
     from: vi.fn((table: string) => {
       reads.push(table);
+      const query = strict.from(table);
 
-      return new Query(tables[table] ?? [], () => writes.push(table));
+      const refuseWrite = () => {
+        throw new Error(`unexpected write to ${table}`);
+      };
+
+      return Object.assign(query, {
+        insert: refuseWrite,
+        update: refuseWrite,
+        upsert: refuseWrite,
+        delete: refuseWrite,
+      });
     }),
   };
 }
@@ -265,17 +183,50 @@ function world(
 ) {
   return fakeClient(
     {
-      workflow_dispatch_requests: overrides.ledger ?? [ledgerRow()],
-      staged_gifts: overrides.gifts ?? [giftRow()],
-      email_send_logs: overrides.deliveries ?? [delivery()],
-      contribution_adjustments: overrides.adjustments ?? [],
-      donors: overrides.donors ?? [
+      workflow_dispatch_requests: [
+        ...(overrides.ledger ?? [ledgerRow()]),
+        ledgerRow({ tenant_id: OTHER_TENANT }),
+      ],
+      staged_gifts: [
+        ...(overrides.gifts ?? [giftRow()]),
+        giftRow({ tenant_id: OTHER_TENANT }),
+      ],
+      email_send_logs: [
+        ...(overrides.deliveries ?? [delivery()]),
+        delivery({
+          id: FOREIGN_DELIVERY,
+          tenant_id: OTHER_TENANT,
+          requested_at: "2026-12-20T10:00:00.000Z",
+          idempotency_key: `donation-receipt/${OTHER_TENANT}/${DONATION}/${GIFT}`,
+        }),
+      ],
+      contribution_adjustments: [
+        ...(overrides.adjustments ?? []),
+        {
+          id: "foreign-adjustment",
+          tenant_id: OTHER_TENANT,
+          donation_id: DONATION,
+          status: "applied",
+          effective_values: { amountCents: 9999 },
+          created_at: "2026-12-03T10:00:00.000Z",
+        },
+      ],
+      donors: [
+        ...(overrides.donors ?? [
+          {
+            id: DONOR,
+            tenant_id: TENANT,
+            party_id: null,
+            name: "Giver",
+            email: "giver@example.test",
+          },
+        ]),
         {
           id: DONOR,
-          tenant_id: TENANT,
+          tenant_id: OTHER_TENANT,
           party_id: null,
-          name: "Giver",
-          email: "giver@example.test",
+          name: "Foreign Giver",
+          email: "foreign@example.test",
         },
       ],
     },
@@ -293,18 +244,38 @@ function world(
   );
 }
 
+type ConsentRecord = Awaited<ReturnType<MailDependencies["evaluateConsent"]>>;
+
+const ALLOWED_CONSENT: ConsentRecord = {
+  allowed: true,
+  reason: null,
+  suppression_type: null,
+  flags: {
+    donor_found: true,
+    do_not_contact: false,
+    do_not_email: false,
+  },
+  suppressions: [],
+  message_type: "transactional",
+  rule_version: EMAIL_CONSENT_RULE_VERSION,
+};
+
+const SUPPRESSED_CONSENT: ConsentRecord = {
+  ...ALLOWED_CONSENT,
+  allowed: false,
+  reason: "suppressed",
+  suppression_type: "bounce",
+  suppressions: [{ id: "suppression-1", type: "bounce" }],
+};
+
 function mail(overrides: Partial<MailDependencies> = {}): MailDependencies {
   return {
     sendEmail: sendEmailMock,
     readSender: vi.fn(async () => null),
-    evaluateConsent: vi.fn(async () => ({
-      allowed: true,
-      reason: null,
-      suppression_type: null,
-    })),
+    evaluateConsent: vi.fn(async () => ALLOWED_CONSENT),
     audit: vi.fn(async () => {}),
     ...overrides,
-  } as unknown as MailDependencies;
+  };
 }
 
 const SENDER = {
@@ -427,7 +398,7 @@ describe("the receipt resend worker", () => {
     const ledger = [ledgerRow({ dispatch_attempts: 0 })];
     const client = world({ ledger });
 
-    await expect(run(client)).resolves.not.toBe("refused");
+    await expect(run(client)).resolves.toBe("already_sent");
     expect(ledger[0]).toMatchObject({
       status: "dispatched",
       dispatch_attempts: 1,
@@ -462,7 +433,10 @@ describe("the receipt resend worker", () => {
     for (const [, args] of opens) {
       expect(args).toMatchObject({
         p_expected_tenant_id: TENANT,
-        p_request: { submission_key: "receipt-resend-child-key" },
+        p_request: {
+          submission_key: "receipt-resend-child-key",
+          consent: ALLOWED_CONSENT,
+        },
       });
     }
 
@@ -671,11 +645,7 @@ describe("the receipt resend worker refuses the rest of what the immediate send 
       { answers: opened({ status: "suppressed" }) },
       {
         readSender: vi.fn(async () => SENDER),
-        evaluateConsent: vi.fn(async () => ({
-          allowed: false,
-          reason: "unsubscribed",
-          suppression_type: "unsubscribe",
-        })),
+        evaluateConsent: vi.fn(async () => SUPPRESSED_CONSENT),
       },
       "suppressed",
     ],
@@ -706,6 +676,18 @@ describe("the receipt resend worker refuses the rest of what the immediate send 
         client.rpcs.filter(([fn]) => fn === "mail_delivery_claim_anchored"),
       ).toEqual([]);
       expect(providerCalls()).toBe(0);
+
+      if (outcome === "suppressed") {
+        const opens = client.rpcs.filter(
+          ([fn]) => fn === "mail_delivery_open_anchored",
+        );
+
+        expect(opens).toHaveLength(1);
+        expect(opens[0]?.[1]).toMatchObject({
+          p_expected_tenant_id: TENANT,
+          p_request: { consent: SUPPRESSED_CONSENT },
+        });
+      }
     });
   }
 });

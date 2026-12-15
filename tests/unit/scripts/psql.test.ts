@@ -31,6 +31,7 @@ import {
   buildPsqlQueryInvocation,
   isLoopbackDatabaseUrl,
   psqlConnection,
+  requirePsqlHonoursRequireAuth,
   runPsqlQuery,
   spawnPsql,
 } from "../../../scripts/lib/psql.mjs";
@@ -383,6 +384,66 @@ describe("runPsqlQuery", () => {
       expect(runPsqlQuery(query)).toBe("t\n");
     },
   );
+
+  itPosix(
+    "ends a hosted psql --version check that runs past timeoutMs with the existing could not run psql error inside the deadline",
+    () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), "core-psql-ver-stall-"));
+      roots.push(dir);
+      const bin = path.join(dir, "psql");
+      writeFileSync(
+        bin,
+        `#!${process.execPath}\nif (process.argv[2] === "--version") { setTimeout(() => console.log("psql (PostgreSQL) 17.11"), 1500); } else { process.stdout.write("t\\n"); }\n`,
+      );
+      chmodSync(bin, 0o755);
+
+      let thrown: unknown;
+      const started = Date.now();
+
+      try {
+        runPsqlQuery({
+          databaseUrl:
+            "postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=%2Fjob%2Froot.crt",
+          sql: "select true",
+          psqlBin: bin,
+          timeoutMs: 200,
+        });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(Date.now() - started).toBeLessThan(1400);
+      expect(thrown).toBeInstanceOf(Error);
+      expect(String(thrown)).toMatch(/could not run psql/);
+      expect(String(thrown)).toContain("ETIMEDOUT");
+    },
+  );
+
+  it("bounds the psql --version spawn with SIGTERM and 10,000 ms or a smaller positive timeoutMs", () => {
+    const seen: Record<string, unknown>[] = [];
+
+    const run = (
+      _bin: string,
+      _args: string[],
+      options: Record<string, unknown>,
+    ) => {
+      seen.push(options);
+
+      return { status: 0, stdout: "psql (PostgreSQL) 17.11\n", error: null };
+    };
+
+    requirePsqlHonoursRequireAuth({ psqlBin: "psql", run });
+    requirePsqlHonoursRequireAuth({ psqlBin: "psql", run, timeoutMs: 0 });
+    requirePsqlHonoursRequireAuth({ psqlBin: "psql", run, timeoutMs: 200 });
+    requirePsqlHonoursRequireAuth({ psqlBin: "psql", run, timeoutMs: 30_000 });
+
+    expect(seen.map((o) => [o.timeout, o.killSignal])).toEqual([
+      [10_000, "SIGTERM"],
+      [10_000, "SIGTERM"],
+      [200, "SIGTERM"],
+      [10_000, "SIGTERM"],
+    ]);
+  });
 
   itPosix(
     "says a deadline ended the call and carries only the code ETIMEDOUT as its cause, so neither inspecting nor printing the error shows the connection or the statement",

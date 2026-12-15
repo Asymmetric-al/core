@@ -29,8 +29,10 @@ import {
   releaseMailPart,
   removeMailSides,
   serviceClient,
+  sessionClient,
   setReceipt,
 } from "./wp8b-3-p3-harness";
+import { humanContext } from "./eve-human-commands-harness";
 import type { MailSide } from "./wp8b-3-p3-harness";
 import { executeContributionAction } from "../../../../packages/api/src/admin/contribution-operations/actions";
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../packages/api/src/admin/contribution-operations/catalog";
@@ -49,6 +51,7 @@ import * as givingReceipts from "../../../../packages/api/src/giving/receipts";
 import { sessionCookiePolicy } from "../../../../packages/database/session-cookie";
 
 import type { OperationContext } from "../../../../packages/api/src/shared/with-operation";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import type { NextConfig } from "next";
 
 vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
@@ -389,6 +392,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     let db: Client;
     const sides: MailSide[] = [];
+    const createdUsers: string[] = [];
 
     beforeAll(async () => {
       db = new Client({ connectionString: ADMIN_URL });
@@ -396,10 +400,14 @@ describe.skipIf(!ADMIN_URL)(
     }, 60_000);
 
     afterAll(async () => {
-      if (db && sides.length > 0) {
-        const tenants = sides.map((s) => s.tenant);
+      if (!db) {
+        return;
+      }
 
-        try {
+      try {
+        if (sides.length > 0) {
+          const tenants = sides.map((s) => s.tenant);
+
           await db.query("BEGIN");
 
           try {
@@ -423,19 +431,33 @@ describe.skipIf(!ADMIN_URL)(
             throw error;
           }
 
-          if (sides.length > 0) {
-            await db.query(
-              "DELETE FROM public.tenant_email_settings WHERE tenant_id = ANY($1::uuid[])",
-              [sides.map((side) => side.tenant)],
-            );
-          }
+          await db.query(
+            "DELETE FROM public.tenant_email_settings WHERE tenant_id = ANY($1::uuid[])",
+            [tenants],
+          );
 
           await removeMailSides(db, sides);
-        } finally {
-          await db.end();
         }
-      } else {
-        await db?.end();
+
+        if (createdUsers.length > 0) {
+          await db.query(
+            "DELETE FROM auth.sessions WHERE user_id = ANY($1::uuid[])",
+            [createdUsers],
+          );
+          await db.query(
+            "DELETE FROM authz.memberships WHERE user_id = ANY($1::uuid[])",
+            [createdUsers],
+          );
+          await db.query(
+            "DELETE FROM public.profiles WHERE id = ANY($1::uuid[])",
+            [createdUsers],
+          );
+          await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
+            createdUsers,
+          ]);
+        }
+      } finally {
+        await db.end();
       }
     }, 60_000);
 
@@ -691,56 +713,90 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      const base = serviceClient(ADMIN_URL);
       const queriedTables: string[] = [];
 
-      const tracked = {
-        ...base,
-        from(table: string) {
-          queriedTables.push(table);
+      const createStaffSession = async (
+        staffRole: "finance" | "development",
+      ) => {
+        const userId = randomUUID();
+        const email = `p8a-${staffRole}-${userId.slice(0, 8)}@example.test`;
+        createdUsers.push(userId);
+        await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [userId, email],
+        );
 
-          return base.from(table);
-        },
-        rpc: async (name: string, args: Record<string, unknown>) =>
-          name === "staff_staged_gift_holds" || name === "crm_missionary_labels"
-            ? { data: [], error: null }
-            : await base.rpc(name as never, args as never),
+        const membership = await db.query<{ id: string }>(
+          `INSERT INTO authz.memberships
+             (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+           VALUES ($1, $2, 'staff', $3, true, false)
+           RETURNING id`,
+          [userId, s.tenant, staffRole],
+        );
+
+        const assignmentId = membership.rows[0]?.id;
+
+        if (!assignmentId) {
+          throw new Error("Expected membership id");
+        }
+
+        const base = sessionClient(
+          ADMIN_URL,
+          await humanContext(db, {
+            user: userId,
+            tenant: s.tenant,
+            assignment: assignmentId,
+          }),
+        );
+
+        const tracked = {
+          ...base,
+          from(table: string) {
+            queriedTables.push(table);
+
+            return base.from(table);
+          },
+        };
+
+        const auth: AuthenticatedContext = {
+          isAuthenticated: true,
+          tenantId: s.tenant,
+          userId,
+          email,
+          profileId: userId,
+          role: "staff",
+          memberships: [
+            {
+              tenantId: s.tenant,
+              role: "staff",
+              staffRole,
+              isActive: true,
+              isTenantAdmin: false,
+            },
+          ],
+          assignment: {
+            assignmentId,
+            userId,
+            tenantId: s.tenant,
+            membershipRole: "staff",
+            staffRole,
+            isTenantAdmin: false,
+            revision: new Date().toISOString(),
+          },
+        };
+
+        return { tracked, auth };
       };
 
       const getDetail = contributionOperationsRoute.GET as unknown as (
         ctx: Partial<OperationContext>,
       ) => Promise<Response>;
 
-      const financeMembership = [
-        {
-          tenantId: s.tenant,
-          role: "staff" as const,
-          staffRole: "finance" as const,
-          isActive: true,
-          isTenantAdmin: false,
-        },
-      ];
-
-      const commsMembership = [
-        {
-          tenantId: s.tenant,
-          role: "staff" as const,
-          staffRole: "communications" as const,
-          isActive: true,
-          isTenantAdmin: false,
-        },
-      ];
+      const financeSession = await createStaffSession("finance");
 
       const financeResponse = await getDetail({
-        sessionClient: tracked as never,
-        auth: {
-          isAuthenticated: true,
-          tenantId: s.tenant,
-          userId: "user-finance",
-          profileId: null,
-          role: "staff",
-          memberships: financeMembership,
-        } as never,
+        sessionClient: financeSession.tracked as never,
+        auth: financeSession.auth,
         requestId: "req-finance",
         routeContext: {
           params: Promise.resolve({ contributionId: s.donation }),
@@ -762,32 +818,27 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(queriedTables).not.toContain("contribution_receipt_snapshots");
 
-      const commsResponse = await getDetail({
-        sessionClient: tracked as never,
-        auth: {
-          isAuthenticated: true,
-          tenantId: s.tenant,
-          userId: "user-comms",
-          profileId: null,
-          role: "staff",
-          memberships: commsMembership,
-        } as never,
-        requestId: "req-comms",
+      const developmentSession = await createStaffSession("development");
+
+      const developmentResponse = await getDetail({
+        sessionClient: developmentSession.tracked as never,
+        auth: developmentSession.auth,
+        requestId: "req-development",
         routeContext: {
           params: Promise.resolve({ contributionId: s.donation }),
         },
       });
 
-      expect(commsResponse.status).toBe(200);
+      expect(developmentResponse.status).toBe(200);
 
-      const commsBody = (await commsResponse.json()) as {
+      const developmentBody = (await developmentResponse.json()) as {
         contribution: Record<string, unknown>;
       };
 
-      expect(commsBody.contribution.receiptFileVisible).toBe(false);
-      expect(commsBody.contribution.receiptDelivery).toBeNull();
-      expect("legacyReceipt" in commsBody.contribution).toBe(false);
-      expect(commsBody.contribution.receiptAttempt).toBeNull();
+      expect(developmentBody.contribution.receiptFileVisible).toBe(false);
+      expect(developmentBody.contribution.receiptDelivery).toBeNull();
+      expect("legacyReceipt" in developmentBody.contribution).toBe(false);
+      expect(developmentBody.contribution.receiptAttempt).toBeNull();
 
       await db.query(
         `INSERT INTO public.contribution_receipt_delivery_policies (tenant_id, pdf_capability)
@@ -795,16 +846,11 @@ describe.skipIf(!ADMIN_URL)(
         [s.tenant],
       );
 
+      const restrictedPolicySession = await createStaffSession("finance");
+
       const restrictedPolicyResponse = await getDetail({
-        sessionClient: tracked as never,
-        auth: {
-          isAuthenticated: true,
-          tenantId: s.tenant,
-          userId: "user-finance-2",
-          profileId: null,
-          role: "staff",
-          memberships: financeMembership,
-        } as never,
+        sessionClient: restrictedPolicySession.tracked as never,
+        auth: restrictedPolicySession.auth,
         requestId: "req-policy",
         routeContext: {
           params: Promise.resolve({ contributionId: s.donation }),

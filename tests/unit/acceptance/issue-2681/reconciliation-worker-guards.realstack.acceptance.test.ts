@@ -121,6 +121,57 @@ const bodyOf = (file: string, fn: string) =>
     `FUNCTION private\\.${fn}\\([\\s\\S]*?AS \\$\\$([\\s\\S]*?)\\$\\$;`,
   ).exec(migration(file))?.[1] ?? `no body of ${fn} in ${file}`;
 
+type CatalogRow = {
+  fn: string;
+  def: string;
+  acl: string | null;
+  owner: string;
+  provolatile: string;
+  proparallel: string;
+  prosecdef: boolean;
+  proconfig: string[] | null;
+};
+
+function firstRow<T>(rows: readonly T[], label: string): T {
+  const row = rows[0];
+
+  if (row === undefined) {
+    throw new Error(`Expected a ${label} row`);
+  }
+
+  return row;
+}
+
+function recordOf(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Expected a JSON object");
+  }
+
+  return Object.fromEntries(Object.entries(value));
+}
+
+function errorRefusal(error: unknown): Outcome {
+  const code =
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string"
+      ? error.code
+      : undefined;
+
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "object" &&
+          error !== null &&
+          "message" in error &&
+          typeof error.message === "string"
+        ? error.message
+        : undefined;
+
+  return { refusal: `${code} ${message}` };
+}
+
 describe.skipIf(!ADMIN_URL)(
   "reconciliation worker guards: a snapshot adoption refuses a payment the provider reported canceled, and a deferred reversal event hides its reversal only while the scheduler will list it again",
   () => {
@@ -148,15 +199,15 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SAVEPOINT guards_service");
 
       try {
-        const r = (await db.query(sql, params)).rows[0].r as Outcome;
+        const result = await db.query<{ r: Outcome }>(sql, params);
+        const r = firstRow(result.rows, "service call").r;
         await db.query("RELEASE SAVEPOINT guards_service");
 
         return r;
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT guards_service");
-        const err = error as { code?: string; message?: string };
 
-        return { refusal: `${err.code} ${err.message}` } as Outcome;
+        return errorRefusal(error);
       } finally {
         await role(db, null);
       }
@@ -177,18 +228,18 @@ describe.skipIf(!ADMIN_URL)(
     async function accountRowOf(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false ORDER BY created_at LIMIT 1",
-          [tenant],
-        )
-      ).rows[0].id as string;
+      const result = await db.query<{ id: string }>(
+        "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false ORDER BY created_at LIMIT 1",
+        [tenant],
+      );
+
+      return firstRow(result.rows, "payment provider account").id;
     }
 
     async function rowsOf(sql: string, tenant: string) {
       await role(db, null);
 
-      return (await db.query(sql, [tenant])).rows as Record<string, unknown>[];
+      return (await db.query<Record<string, unknown>>(sql, [tenant])).rows;
     }
 
     const casesOf = async (tenant: string) =>
@@ -198,7 +249,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE c.tenant_id = $1 ORDER BY c.created_at, c.id`,
           tenant,
         )
-      ).map((r) => r.whole as Record<string, unknown>);
+      ).map((r) => recordOf(r.whole));
 
     async function everythingOf(tenant: string) {
       const q = (sql: string) => rowsOf(sql, tenant);
@@ -409,12 +460,17 @@ describe.skipIf(!ADMIN_URL)(
       return new Set(listed);
     }
 
-    const opened = (r: Outcome) =>
-      new Set(
-        ((r.opened as Record<string, unknown>[] | undefined) ?? []).map((c) =>
-          String(c.reversal_id),
-        ),
-      );
+    const opened = (r: Outcome) => {
+      if (r.opened === undefined) {
+        return new Set<string>();
+      }
+
+      if (!Array.isArray(r.opened)) {
+        throw new Error(`Expected opened array, got ${typeof r.opened}`);
+      }
+
+      return new Set(r.opened.map((c) => String(recordOf(c).reversal_id)));
+    };
 
     it("a deferred refund or dispute event hides its reversal only while it has ordinary attempts left, never when left for staff review or waiting for a stage, and every event that hides a reversal is one money_due_work lists; the scheduler also lists a spent event and a waiting event whose stage arrived, and those are compared; the other organization is untouched", () =>
       inTx(async () => {
@@ -558,13 +614,13 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       return (
-        await db.query(
+        await db.query<CatalogRow>(
           `select p.oid::regprocedure::text fn, pg_get_functiondef(p.oid) def, p.proacl::text acl,
                   p.proowner::regrole::text owner, p.provolatile, p.proparallel, p.prosecdef, p.proconfig
              from pg_proc p where p.oid = any($1::regprocedure[]) order by 1`,
           [REPLACED],
         )
-      ).rows as { fn: string; def: string }[];
+      ).rows;
     }
 
     it("both replaced helpers stay refused to every request role and granted to tenant_guard, and the previous worker's reversal and payment pages, with no due read, are still compared", () =>

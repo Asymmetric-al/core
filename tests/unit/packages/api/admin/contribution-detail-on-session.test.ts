@@ -1,7 +1,11 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
 import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/admin/contribution-operations/answers";
+import { parseContributionCommand } from "../../../../../packages/api/src/admin/contribution-operations/command";
+import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
+import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
@@ -433,6 +437,188 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       session.selects.filter((select) => select.startsWith("donors:")),
     ).toEqual([
       "donors:id, name, email, phone, mobile, location, organization",
+    ]);
+  });
+});
+
+function adminOver(tables: Record<string, Row[]>) {
+  const strict = strictTableClient({
+    staged_gift_holds: [],
+    ...tables,
+  });
+
+  const postedRows = POSTED_LINES.map((line) => ({
+    ...line,
+    donation_id: GIFT,
+  }));
+
+  return {
+    from: strict.from.bind(strict),
+    rpc(fn: string) {
+      if (fn !== "line_based_gift_lines") {
+        throw new Error(`unexpected admin rpc ${fn}`);
+      }
+
+      const chain = {
+        order: () => chain,
+        range: async () => ({ data: postedRows, error: null }),
+      };
+
+      return chain;
+    },
+  };
+}
+
+function postedGiftWithCommandHistory(operationEvents: Row[] = []) {
+  return {
+    ...tablesFor("posted", true),
+    contribution_operation_audit_events: operationEvents,
+    audit_logs: [
+      {
+        id: "log-posted-1",
+        tenant_id: TENANT,
+        resource_id: STAGED,
+        action: "staged_gift_posted",
+        details: { source_surface: "contribution_hub" },
+        created_at: "2026-12-01T00:05:00.000Z",
+      },
+      {
+        id: "log-foreign-1",
+        tenant_id: OTHER_TENANT,
+        resource_id: STAGED,
+        action: "staged_gift_posted",
+        details: { source_surface: "contribution_hub" },
+        created_at: "2026-12-01T00:06:00.000Z",
+      },
+    ],
+  };
+}
+
+function postedSessionOver(tables: Record<string, Row[]>) {
+  return sessionOver(tables, {
+    staff_staged_gift_holds: [],
+    staff_posted_contribution_rows: [
+      {
+        donation_id: GIFT,
+        correction_state: "none",
+        line_count: 2,
+        lines: POSTED_LINES,
+      },
+    ],
+  });
+}
+
+describe("contribution detail revision parity across session and admin reads", () => {
+  beforeEach(() => {
+    state.adminClients = 0;
+    state.sessionScopes = [];
+  });
+
+  it("computes equal revisions on the session client and the admin client for a gift with staged_gift_posted command history while keeping merged history on the session detail", async () => {
+    const tables = postedGiftWithCommandHistory();
+    const session = postedSessionOver(tables);
+    const admin = adminOver(tables);
+
+    const sessionDetail = await loadContributionDetailFromSupabase({
+      sessionClient: session as never,
+      tenantId: TENANT,
+      contributionId: GIFT,
+    });
+
+    const adminDetail = await loadContributionDetailFromSupabase({
+      supabaseAdmin: admin as never,
+      tenantId: TENANT,
+      contributionId: GIFT,
+    });
+
+    expect(sessionDetail.auditEvents.map((event) => event.id)).toEqual([
+      "log-posted-1",
+    ]);
+    expect(sessionDetail.revision).toBe(adminDetail.revision);
+  });
+
+  it("allows a receipt resend that carries the revision returned by the session detail GET for a gift with command history", async () => {
+    const tables = postedGiftWithCommandHistory();
+    state.session = postedSessionOver(tables);
+    const admin = adminOver(tables);
+
+    const { status, body } = await detailOf(GIFT);
+    expect(status).toBe(200);
+    const { contribution } = contributionDetailAnswerSchema.parse(body);
+
+    const dependencies = createContributionActionDependencies(admin as never);
+
+    const sendReceipt = vi.fn(async () => ({
+      sendLogId: "send-1",
+      status: "sent" as const,
+    }));
+
+    const appendAuditEvent = vi.fn(async () => "audit-resend-1");
+
+    const result = await executeContributionAction({
+      tenantId: TENANT,
+      actorProfileId: "profile-1",
+      actorPermissions: ["finance:manage_contributions"],
+      actorCapabilities: [
+        "admin.gifts.manage",
+        "contributions.view_detail",
+        "contributions.manage_receipts",
+      ],
+      sourceSurface: "contribution_hub",
+      contributionId: GIFT,
+      stagedGiftId: STAGED,
+      command: parseContributionCommand("resend_receipt", {}),
+      expectedRevision: contribution.revision,
+      dependencies: {
+        ...dependencies,
+        sendReceipt,
+        appendAuditEvent,
+      },
+    });
+
+    expect(result.auditEventId).toBe("audit-resend-1");
+    expect(sendReceipt).toHaveBeenCalledOnce();
+  });
+
+  it("still changes the revision when a new operation audit event is recorded and keeps session and admin revisions equal", async () => {
+    const beforeTables = postedGiftWithCommandHistory([]);
+
+    const afterTables = postedGiftWithCommandHistory([
+      {
+        id: "op-resend-1",
+        tenant_id: TENANT,
+        donation_id: GIFT,
+        operation: "resend_receipt",
+        source_surface: "contribution_hub",
+        reason: null,
+        downstream_effects: null,
+        created_at: "2026-12-01T00:10:00.000Z",
+      },
+    ]);
+
+    const sessionBefore = await loadContributionDetailFromSupabase({
+      sessionClient: postedSessionOver(beforeTables) as never,
+      tenantId: TENANT,
+      contributionId: GIFT,
+    });
+
+    const sessionAfter = await loadContributionDetailFromSupabase({
+      sessionClient: postedSessionOver(afterTables) as never,
+      tenantId: TENANT,
+      contributionId: GIFT,
+    });
+
+    const adminAfter = await loadContributionDetailFromSupabase({
+      supabaseAdmin: adminOver(afterTables) as never,
+      tenantId: TENANT,
+      contributionId: GIFT,
+    });
+
+    expect(sessionAfter.revision).not.toBe(sessionBefore.revision);
+    expect(sessionAfter.revision).toBe(adminAfter.revision);
+    expect(sessionAfter.auditEvents.map((event) => event.id)).toEqual([
+      "op-resend-1",
+      "log-posted-1",
     ]);
   });
 });

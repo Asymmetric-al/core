@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY } from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
-import { OPERATION_DEFINITIONS } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
+import { ADMIN_CONTRIBUTIONS_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
+import {
+  OPERATION_DEFINITIONS,
+  RETURNED_GIFT_MESSAGE,
+} from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 
 const toastMocks = vi.hoisted(() => ({
@@ -305,5 +310,126 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       expect(actionBodies).toHaveLength(1);
     });
     expect(actionBodies[0]?.expectedStagedGiftUpdatedAt).toBe(PAGE_UPDATED_AT);
+  });
+
+  it("invalidates the contributions list and needs-attention queries on a stale 409 from ContributionDetailOverlay", async () => {
+    const invalidateSpy = vi.spyOn(getQueryClient(), "invalidateQueries");
+
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("/actions")) {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({ error: RETURNED_GIFT_MESSAGE }),
+        };
+      }
+
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          requestId: "req-stale-list",
+          contribution: makeDetailPayload(),
+        }),
+      };
+    });
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+
+    const view = render(
+      <QueryProvider>
+        <ContributionDetailOverlay
+          donationId={DONATION_ID}
+          sourceSurface="contribution_hub"
+          onClose={vi.fn()}
+        />
+      </QueryProvider>,
+    );
+
+    const approveButton = await view.findByRole(
+      "button",
+      { name: /approve/i },
+      { timeout: 10_000 },
+    );
+
+    fireEvent.click(approveButton);
+
+    await waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalledWith(RETURNED_GIFT_MESSAGE);
+    });
+
+    const invalidatedKeys = invalidateSpy.mock.calls.map(
+      ([filters]) => filters?.queryKey,
+    );
+
+    expect(invalidatedKeys).toContainEqual(ADMIN_CONTRIBUTIONS_QUERY_KEY);
+    expect(invalidatedKeys).toContainEqual(
+      MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
+    );
+  });
+
+  it("invalidates the contributions list and needs-attention queries on a stale 409 from ContributionOperationShell", async () => {
+    const invalidateSpy = vi.spyOn(getQueryClient(), "invalidateQueries");
+    const detail = makeDetailPayload();
+
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("/actions")) {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({ error: RETURNED_GIFT_MESSAGE }),
+        };
+      }
+
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          requestId: "req-stale-shell",
+          contribution: detail,
+        }),
+      };
+    });
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+
+    const view = render(
+      <QueryProvider>
+        <ContributionOperationShell
+          open
+          onClose={vi.fn()}
+          operation={OPERATION_DEFINITIONS.approve_staged_gift}
+          donationId={DONATION_ID}
+          sourceSurface="donor_crm_record"
+        />
+      </QueryProvider>,
+    );
+
+    const submit = await view.findByRole(
+      "button",
+      { name: "Approve and post gift" },
+      { timeout: 10_000 },
+    );
+
+    fireEvent.click(submit);
+
+    await waitFor(() => {
+      expect(view.getByText(RETURNED_GIFT_MESSAGE)).toBeTruthy();
+    });
+
+    const invalidatedKeys = invalidateSpy.mock.calls.map(
+      ([filters]) => filters?.queryKey,
+    );
+
+    expect(invalidatedKeys).toContainEqual(ADMIN_CONTRIBUTIONS_QUERY_KEY);
+    expect(invalidatedKeys).toContainEqual(
+      MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
+    );
   });
 });

@@ -1,7 +1,11 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isStaleContributionErrorMessage } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
+import {
+  POST,
+  sessionActionRequestSchema,
+} from "../../../../../packages/api/src/admin/contribution-operations/route";
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 
 const mocks = vi.hoisted(() => ({
@@ -77,6 +81,50 @@ const STAGED_UPDATED_AT = "2026-12-01T07:15:30.123456+00:00";
 
 const RETURNED_GIFT_MESSAGE =
   "This gift's money has all gone back, so it cannot be posted. It is closed and stays out of the totals.";
+
+const RETURNED_GIFT_UNCLOSED_MESSAGE =
+  "This gift's money has all gone back, so it cannot be posted. It could not be closed just now. Try again.";
+
+const CLOSED_OR_REFUNDED_GIFT_MESSAGE =
+  "This gift cannot be posted: it has failed, been voided or refunded, or a refund on it is still open. Reload the latest detail to review its status.";
+
+async function postWithinDeadline(
+  request: NextRequest,
+  deadlineMs = 250,
+): Promise<Response | "stalled"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      POST(request),
+      new Promise<"stalled">((resolve) => {
+        timer = setTimeout(() => resolve("stalled"), deadlineMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+function framelessBodyRequest(headers: Record<string, string>): NextRequest {
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("x"));
+    },
+  });
+
+  return new NextRequest(
+    "http://localhost/api/admin/contribution-operations/actions",
+    {
+      method: "POST",
+      headers,
+      body: stream,
+      duplex: "half",
+    } as ConstructorParameters<typeof NextRequest>[1],
+  );
+}
 
 const STAFF_CAPABILITIES = [
   "admin.gifts.manage",
@@ -312,7 +360,7 @@ describe("single contribution actions run on the caller's session", () => {
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
   });
 
-  it("a failed close call does not change the 409 answer and its log line carries no gift detail", async () => {
+  it("a failed close call refuses posting with 409 stale and the unclosed message instead of claiming closure, and its log line carries no gift detail (AL-2681: only report closure when close_returned_staged_gift confirms refunded or voided)", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const { calls } = sessionWith({
@@ -333,7 +381,11 @@ describe("single contribution actions run on the caller's session", () => {
     const body = await response.json();
 
     expect(response.status).toBe(409);
-    expect(body.error).toBe(RETURNED_GIFT_MESSAGE);
+    expect(
+      body.error,
+      "close_returned_staged_gift failed with 40001 so the gift is not closed",
+    ).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
+    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
     expect(
       calls.filter(([fn]) => fn === "close_returned_staged_gift"),
     ).toHaveLength(1);
@@ -347,7 +399,7 @@ describe("single contribution actions run on the caller's session", () => {
     errors.mockRestore();
   });
 
-  it("the returned-money sentence under any code but 23514 is not the returned-money refusal and makes no close call", async () => {
+  it("the returned-money sentence under any code but 23514 makes no close call and answers 409 stale with the unclosed message (AL-2681: no close ran, so the answer must not claim closure)", async () => {
     const { calls } = sessionWith({
       approve_and_post_staged_gift: {
         data: null,
@@ -363,12 +415,18 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(approveBody);
+    const body = await response.json();
 
     expect(response.status).toBe(409);
+    expect(
+      body.error,
+      "no close ran for a non-23514 refusal so the answer must not claim closure",
+    ).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
+    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
     expect(calls.map(([fn]) => fn)).toEqual(["approve_and_post_staged_gift"]);
   });
 
-  it("an already closed gift (staged_gift_refunded_or_closed) is answered with the same sentence and makes no close call", async () => {
+  it("a closed, failed, or partially refunded gift (staged_gift_refunded_or_closed) is answered with the neutral stale refusal instead of the fully-returned message and makes no close call", async () => {
     const { calls } = sessionWith({
       approve_and_post_staged_gift: {
         data: null,
@@ -380,7 +438,11 @@ describe("single contribution actions run on the caller's session", () => {
     const body = await response.json();
 
     expect(response.status).toBe(409);
-    expect(body.error).toBe(RETURNED_GIFT_MESSAGE);
+    expect(
+      body.error,
+      "staged_gift_refunded_or_closed also fires for failed gifts and open or partial refunds, so it must not claim all money went back",
+    ).toBe(CLOSED_OR_REFUNDED_GIFT_MESSAGE);
+    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
     expect(calls.map(([fn]) => fn)).toEqual(["approve_and_post_staged_gift"]);
   });
 
@@ -542,6 +604,301 @@ describe("the route refuses before any command", () => {
       expect(response.status, actionType).toBe(410);
       expect(calls).toEqual([]);
       expect(mocks.loadContributionDetail).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("non-JSON bodies do not stall the route before dispatch", () => {
+  it("answers 415 within the deadline for a text/plain body with a valid staff session", async () => {
+    sessionWith({});
+
+    const request = new NextRequest(
+      "http://localhost/api/admin/contribution-operations/actions",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "text/plain",
+          authorization: "Bearer caller-jwt",
+        },
+        body: "x",
+      },
+    );
+
+    const response = await postWithinDeadline(request);
+
+    expect(
+      response,
+      "text/plain request stalled instead of answering 415",
+    ).not.toBe("stalled");
+    expect((response as Response).status).toBe(415);
+  });
+
+  it("answers 415 within the deadline for a body with no media type and no Content-Length", async () => {
+    sessionWith({});
+
+    const request = framelessBodyRequest({
+      authorization: "Bearer caller-jwt",
+    });
+
+    const response = await postWithinDeadline(request);
+
+    expect(
+      response,
+      "frameless non-JSON request stalled instead of answering 415",
+    ).not.toBe("stalled");
+    expect((response as Response).status).toBe(415);
+  });
+
+  it("answers 401 within the deadline for a frameless non-JSON body with no session", async () => {
+    mocks.getAuthContext.mockResolvedValue({
+      isAuthenticated: false,
+      userId: null,
+      profileId: null,
+      tenantId: null,
+      role: null,
+      roleClass: null,
+      capabilities: [],
+    });
+    mocks.requireAuth.mockImplementation(() => {
+      throw new Error("Unauthorized");
+    });
+    mocks.requestCarriesSupabaseSession.mockReturnValue(false);
+
+    try {
+      const request = framelessBodyRequest({});
+
+      const response = await postWithinDeadline(request);
+
+      expect(
+        response,
+        "unauthenticated frameless non-JSON request stalled instead of answering 401",
+      ).not.toBe("stalled");
+      expect((response as Response).status).toBe(401);
+    } finally {
+      mocks.requireAuth.mockReset();
+    }
+  });
+
+  it("dispatches JSON resend_receipt to the resend handler and JSON approve_staged_gift to the session action", async () => {
+    mocks.getAdminClient.mockReturnValueOnce({ client: {}, error: null });
+
+    const resendRequest = new NextRequest(
+      "http://localhost/api/admin/contribution-operations/actions",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          authorization: "Bearer caller-jwt",
+        },
+        body: JSON.stringify({
+          contributionId: "not-a-guid",
+          actionType: "resend_receipt",
+        }),
+      },
+    );
+
+    const resendResponse = await postWithinDeadline(resendRequest);
+
+    expect(resendResponse).not.toBe("stalled");
+    expect((resendResponse as Response).status).toBe(400);
+    expect(mocks.getAdminClient).toHaveBeenCalledOnce();
+    expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
+
+    mocks.getAdminClient.mockClear();
+
+    const { calls } = sessionWith({
+      approve_and_post_staged_gift: {
+        data: { posted_gift_id: "posted-1", duplicate: false },
+        error: null,
+      },
+    });
+
+    const approveRequest = new NextRequest(
+      "http://localhost/api/admin/contribution-operations/actions",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer caller-jwt",
+        },
+        body: JSON.stringify(approveBody),
+      },
+    );
+
+    const approveResponse = await postWithinDeadline(approveRequest);
+
+    expect(approveResponse).not.toBe("stalled");
+    expect((approveResponse as Response).status).toBe(200);
+    expect(calls.map(([fn]) => fn)).toEqual(["approve_and_post_staged_gift"]);
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("returned gift close answers honestly and refreshes cache only on a committed close", () => {
+  it("answers 409 stale with the unclosed message when close_returned_staged_gift returns a status that is not closed", async () => {
+    const { calls } = sessionWith({
+      approve_and_post_staged_gift: {
+        data: null,
+        error: {
+          code: "23514",
+          message: "Pre-posted reversals exhaust gift balance.",
+        },
+      },
+      close_returned_staged_gift: {
+        data: { status: "needs_review", changed: false },
+        error: null,
+      },
+    });
+
+    const response = await post(approveBody);
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.error).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
+    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
+    expect(calls.map(([fn]) => fn)).toEqual([
+      "approve_and_post_staged_gift",
+      "close_returned_staged_gift",
+    ]);
+    expect(mocks.revalidateAdminContributionsCache).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 stale with the unclosed message and logs without gift detail when close_returned_staged_gift throws", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    sessionWith({
+      approve_and_post_staged_gift: {
+        data: null,
+        error: {
+          code: "23514",
+          message: "Pre-posted reversals exhaust gift balance.",
+        },
+      },
+      close_returned_staged_gift: () => {
+        throw new Error("connection reset");
+      },
+    });
+
+    const response = await post(approveBody);
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.error).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
+    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
+    expect(errors).toHaveBeenCalled();
+
+    for (const call of errors.mock.calls) {
+      expect(JSON.stringify(call)).not.toContain(STAGED_GIFT_ID);
+      expect(JSON.stringify(call)).not.toContain(TENANT_ID);
+    }
+
+    expect(mocks.revalidateAdminContributionsCache).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it("revalidates admin contributions cache when close_returned_staged_gift commits a change, and skips it when nothing changed", async () => {
+    sessionWith({
+      approve_and_post_staged_gift: {
+        data: null,
+        error: {
+          code: "23514",
+          message: "Pre-posted reversals exhaust gift balance.",
+        },
+      },
+      close_returned_staged_gift: {
+        data: { status: "voided", changed: true },
+        error: null,
+      },
+    });
+
+    const changedResponse = await post(approveBody);
+    const changedBody = await changedResponse.json();
+
+    expect(changedResponse.status).toBe(409);
+    expect(changedBody.error).toBe(RETURNED_GIFT_MESSAGE);
+    expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledWith(
+      TENANT_ID,
+    );
+
+    mocks.revalidateAdminContributionsCache.mockClear();
+
+    sessionWith({
+      approve_and_post_staged_gift: {
+        data: null,
+        error: {
+          code: "23514",
+          message: "Pre-posted reversals exhaust gift balance.",
+        },
+      },
+      close_returned_staged_gift: {
+        data: { status: "refunded", changed: false },
+        error: null,
+      },
+    });
+
+    const unchangedResponse = await post(approveBody);
+    const unchangedBody = await unchangedResponse.json();
+
+    expect(unchangedResponse.status).toBe(409);
+    expect(unchangedBody.error).toBe(RETURNED_GIFT_MESSAGE);
+    expect(mocks.revalidateAdminContributionsCache).not.toHaveBeenCalled();
+  });
+});
+
+describe("session action schema drops unreachable resend rules", () => {
+  it("rejects receiptEvidence in sessionActionRequestSchema even for resend_receipt and does not normalize payload.resendOf", () => {
+    const upperResendOf = "55555555-5555-4555-8555-5555555555AA";
+
+    const withEvidence = sessionActionRequestSchema.safeParse({
+      contributionId: DONATION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "resend_receipt",
+      idempotencyKey: REQUEST_KEY,
+      payload: { resendOf: upperResendOf },
+      receiptEvidence: {
+        kind: "provider_case",
+        identifier: "case-1",
+        reference: "CASE-101",
+      },
+    });
+
+    expect(withEvidence.success).toBe(false);
+
+    const withoutEvidence = sessionActionRequestSchema.safeParse({
+      contributionId: DONATION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "resend_receipt",
+      payload: { resendOf: upperResendOf },
+    });
+
+    expect(withoutEvidence.success).toBe(true);
+    expect(withoutEvidence.data?.payload.resendOf).toBe(upperResendOf);
+  });
+
+  it("answers 400 and makes no RPC call when a session action carries any receiptEvidence", async () => {
+    const evidences: unknown[] = [
+      {
+        kind: "provider_case",
+        identifier: "case-1",
+        reference: "CASE-101",
+      },
+      null,
+      "",
+      {},
+    ];
+
+    for (const body of [approveBody, relinkBody]) {
+      for (const receiptEvidence of evidences) {
+        const { calls } = sessionWith({});
+        const response = await post({ ...body, receiptEvidence });
+
+        expect(
+          response.status,
+          `${body.actionType} ${JSON.stringify(receiptEvidence)}`,
+        ).toBe(400);
+        expect(calls).toEqual([]);
+        expect(mocks.loadContributionDetail).not.toHaveBeenCalled();
+      }
     }
   });
 });

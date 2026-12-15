@@ -1,6 +1,10 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
+import {
+  isStaleContributionErrorMessage,
+  RETURNED_GIFT_MESSAGE,
+} from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { parseContributionCommand } from "../../../../../packages/api/src/admin/contribution-operations/command";
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
@@ -603,5 +607,36 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
         /\b(staged_gift_|donor_not_found|legal_entity_not_found|tenant_guard:)/,
       );
     }
+  });
+
+  it("answers staged_gift_refunded_or_closed with the neutral closed-or-refunded message that stays marked stale, while keeping the returned-gift message marked stale", async () => {
+    const expectedNeutralMessage =
+      "This gift cannot be posted: it has failed, been voided or refunded, or a refund on it is still open. Reload the latest detail to review its status.";
+
+    const admin = makeAdminStub({ stagedUpdatedAt: PAGE_UPDATED_AT });
+
+    const rpc = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "23514", message: "staged_gift_refunded_or_closed" },
+    });
+
+    useSession(admin, rpc);
+
+    const response = await postAction({
+      contributionId: DONATION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "approve_staged_gift",
+      sourceSurface: "contribution_hub",
+      expectedStagedGiftUpdatedAt: PAGE_UPDATED_AT,
+      idempotencyKey: IDEMPOTENCY_KEY,
+      reason: "Checked allocations",
+      payload: {},
+    });
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { error?: string };
+    expect(body.error).toBe(expectedNeutralMessage);
+    expect(isStaleContributionErrorMessage(expectedNeutralMessage)).toBe(true);
+    expect(isStaleContributionErrorMessage(RETURNED_GIFT_MESSAGE)).toBe(true);
   });
 });

@@ -2755,7 +2755,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
-      "line": 54,
+      "line": 57,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2765,7 +2765,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
-      "line": 64,
+      "line": 67,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2775,7 +2775,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
-      "line": 105,
+      "line": 108,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3345,7 +3345,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/contribution-gift-holds.test.tsx",
-      "line": 19,
+      "line": 21,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3355,7 +3355,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/contribution-gift-holds.test.tsx",
-      "line": 29,
+      "line": 31,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3455,7 +3455,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/contribution-posting-stale-recovery.test.tsx",
-      "line": 15,
+      "line": 20,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17475,7 +17475,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 27,
+      "line": 31,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17485,7 +17485,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 59,
+      "line": 63,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17495,7 +17495,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 72,
+      "line": 76,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17505,7 +17505,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 80,
+      "line": 84,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17515,7 +17515,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 82,
+      "line": 86,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17875,7 +17875,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
-      "line": 23,
+      "line": 27,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17885,7 +17885,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
-      "line": 34,
+      "line": 38,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17895,7 +17895,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
-      "line": 38,
+      "line": 42,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17905,7 +17905,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
-      "line": 42,
+      "line": 46,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17915,7 +17915,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
-      "line": 44,
+      "line": 48,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17925,7 +17925,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
-      "line": 52,
+      "line": 56,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17935,7 +17935,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
-      "line": 56,
+      "line": 60,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17945,7 +17945,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-session-actions.test.ts",
-      "line": 60,
+      "line": 64,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -18025,7 +18025,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
-      "line": 21,
+      "line": 25,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -18035,7 +18035,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
-      "line": 32,
+      "line": 36,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -18045,7 +18045,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
-      "line": 36,
+      "line": 40,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -18055,7 +18055,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
-      "line": 40,
+      "line": 44,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -18065,7 +18065,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
-      "line": 48,
+      "line": 52,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -23395,7 +23395,7 @@
     },
     {
       "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
-      "line": 13,
+      "line": 15,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -23405,7 +23405,7 @@
     },
     {
       "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
-      "line": 18,
+      "line": 20,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

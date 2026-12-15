@@ -9,6 +9,7 @@ import {
 import { directContributionCapabilityForAction } from "./action-capabilities";
 import type { ContributionActionAnswer } from "./answers";
 import {
+  RETURNED_GIFT_MESSAGE,
   RETURNED_GIFT_REFUSAL,
   describePostingCommandRefusal,
 } from "./catalog";
@@ -44,27 +45,6 @@ import { withOperation } from "../../shared/with-operation";
 
 const actionTypeSchema = z.enum(CONTRIBUTION_ACTION_TYPES);
 
-const receiptEvidenceSchema = z
-  .object({
-    kind: z.enum(["provider_case", "provider_event"]),
-    identifier: z.string().trim().min(1).max(256),
-    reference: z
-      .string()
-      .regex(
-        /^[A-Za-z0-9][A-Za-z0-9_./:-]{1,159}$/,
-        "Enter the provider case or event reference.",
-      ),
-  })
-  .strict();
-
-function isValidCurrentReceiptEmailSelection(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    z.guid().safeParse(value.adjustmentId).success &&
-    value.choice === "email"
-  );
-}
-
 function isLiveAction(actionType: ContributionActionType): boolean {
   return actionType === "approve_staged_gift" || actionType === "donor_relink";
 }
@@ -81,7 +61,7 @@ export const sessionActionRequestSchema = z
     expectedStagedGiftUpdatedAt: z.string().max(100).nullable().optional(),
     idempotencyKey: z.string().max(200).nullable().optional(),
     payload: z.record(z.string(), z.unknown()).default({}),
-    receiptEvidence: receiptEvidenceSchema.optional(),
+    receiptEvidence: z.unknown().optional(),
   })
   .superRefine((body, ctx) => {
     if (
@@ -95,33 +75,14 @@ export const sessionActionRequestSchema = z
       });
     }
 
-    if (
-      body.receiptEvidence &&
-      (body.actionType !== "resend_receipt" ||
-        !body.stagedGiftId ||
-        !z.guid().safeParse(body.idempotencyKey).success ||
-        !z.guid().safeParse(body.payload.resendOf).success ||
-        (body.payload.currentReceipt !== undefined &&
-          !isValidCurrentReceiptEmailSelection(body.payload.currentReceipt)))
-    ) {
+    if (body.receiptEvidence !== undefined) {
       ctx.addIssue({
         code: "custom",
+        path: ["receiptEvidence"],
         message: "Review the receipt delivery before authorizing a resend.",
       });
     }
-  })
-  .transform((body) =>
-    body.actionType === "resend_receipt" &&
-    typeof body.payload.resendOf === "string"
-      ? {
-          ...body,
-          payload: {
-            ...body.payload,
-            resendOf: body.payload.resendOf.trim().toLowerCase(),
-          },
-        }
-      : body,
-  );
+  });
 
 type ActionRequest = z.infer<typeof sessionActionRequestSchema>;
 
@@ -183,9 +144,16 @@ interface ActionOutcome {
   replay: boolean;
 }
 
-async function closeReturnedGift(context: ActionContext): Promise<void> {
+interface CloseReturnedGiftOutcome {
+  closed: boolean;
+  changed: boolean;
+}
+
+async function closeReturnedGift(
+  context: ActionContext,
+): Promise<CloseReturnedGiftOutcome> {
   try {
-    const { error } = await context.session.rpc(
+    const { data, error } = await context.session.rpc(
       "close_returned_staged_gift",
       closeReturnedGiftArgs({
         tenantId: context.auth.tenantId,
@@ -197,11 +165,23 @@ async function closeReturnedGift(context: ActionContext): Promise<void> {
       console.error("[contributions] returned_gift_close_failed", {
         code: error.code ?? null,
       });
+
+      return { closed: false, changed: false };
     }
+
+    const answer = isRecord(data) ? data : {};
+    const status = asString(answer.status);
+
+    return {
+      closed: status === "refunded" || status === "voided",
+      changed: answer.changed === true,
+    };
   } catch {
     console.error("[contributions] returned_gift_close_failed", {
       code: null,
     });
+
+    return { closed: false, changed: false };
   }
 }
 
@@ -227,7 +207,19 @@ async function approve(context: ActionContext): Promise<ActionOutcome> {
       error.code === "23514" &&
       error.message.trim() === RETURNED_GIFT_REFUSAL
     ) {
-      await closeReturnedGift(context);
+      const settled = await closeReturnedGift(context);
+
+      if (settled.changed) {
+        revalidateAdminContributionsCache(context.auth.tenantId);
+      }
+
+      if (settled.closed) {
+        throw refusalError(error, {
+          status: 409,
+          message: RETURNED_GIFT_MESSAGE,
+          stale: true,
+        });
+      }
     }
 
     throw refusalError(
