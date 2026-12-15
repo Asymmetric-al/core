@@ -15,6 +15,16 @@ export interface NativePreviewState {
   error: string | null;
 }
 
+function diagnosticSeverityLabel(
+  severity: NativePreviewDiagnostic["severity"],
+): string {
+  if (severity === "info") {
+    return "Info";
+  }
+
+  return severity === "warning" ? "Warning" : "Error";
+}
+
 export function NativePdfDocumentBuilderSection({
   templateText,
   preview,
@@ -26,6 +36,47 @@ export function NativePdfDocumentBuilderSection({
   onTemplateTextChange: (value: string) => void;
   onPreview: () => void;
 }) {
+  let diagnosticsPanel: React.ReactNode = null;
+
+  if (preview.error) {
+    diagnosticsPanel = (
+      <Alert variant="destructive">
+        <AlertCircle aria-hidden="true" />
+        <AlertDescription>{preview.error}</AlertDescription>
+      </Alert>
+    );
+  } else if (preview.diagnostics.length > 0) {
+    diagnosticsPanel = (
+      <div className="space-y-2">
+        {preview.diagnostics.map((diagnostic, index) => (
+          <div
+            key={`${diagnostic.code}-${index}`}
+            className="flex items-start gap-2 text-xs text-muted-foreground"
+          >
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+            <span>
+              <Badge
+                variant={
+                  diagnostic.severity === "error" ? "destructive" : "outline"
+                }
+              >
+                {diagnosticSeverityLabel(diagnostic.severity)}
+              </Badge>{" "}
+              {diagnostic.message}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  } else if (preview.status === "success") {
+    diagnosticsPanel = (
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Check className="size-3.5" />
+        No preview issues found.
+      </div>
+    );
+  }
+
   return (
     <div className="absolute inset-0 grid min-h-0 grid-cols-1 grid-rows-2 bg-background lg:grid-rows-1 lg:grid-cols-11">
       <section className="flex min-h-0 flex-col border-r bg-background lg:col-span-5">
@@ -86,44 +137,7 @@ export function NativePdfDocumentBuilderSection({
             className="min-h-0 w-full flex-1 bg-card"
           />
           <div className="max-h-40 overflow-y-auto border-t bg-background p-3">
-            {preview.error ? (
-              <Alert variant="destructive">
-                <AlertCircle aria-hidden="true" />
-                <AlertDescription>{preview.error}</AlertDescription>
-              </Alert>
-            ) : preview.diagnostics.length > 0 ? (
-              <div className="space-y-2">
-                {preview.diagnostics.map((diagnostic, index) => (
-                  <div
-                    key={`${diagnostic.code}-${index}`}
-                    className="flex items-start gap-2 text-xs text-muted-foreground"
-                  >
-                    <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-                    <span>
-                      <Badge
-                        variant={
-                          diagnostic.severity === "error"
-                            ? "destructive"
-                            : "outline"
-                        }
-                      >
-                        {diagnostic.severity === "info"
-                          ? "Info"
-                          : diagnostic.severity === "warning"
-                            ? "Warning"
-                            : "Error"}
-                      </Badge>{" "}
-                      {diagnostic.message}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : preview.status === "success" ? (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Check className="size-3.5" />
-                No preview issues found.
-              </div>
-            ) : null}
+            {diagnosticsPanel}
           </div>
         </div>
       </section>

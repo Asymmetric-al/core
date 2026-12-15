@@ -53,23 +53,29 @@ const CRM_RELATIONSHIP_NARROW_TIERS: Record<string, boolean>[] = [
   },
 ];
 
-/** Column tiers for each pair of (contact shown, commitment shown). */
-function relationshipTiers(contact: boolean, commitment: boolean) {
-  return [
-    {
-      ...CRM_RELATIONSHIP_REPEATED_COLUMNS,
-      ...(contact ? {} : { primaryContactName: false }),
-      ...(commitment ? {} : { commitmentAmountCents: false }),
-    },
-    ...CRM_RELATIONSHIP_NARROW_TIERS,
-  ];
-}
+const CRM_RELATIONSHIP_BOTH_COLUMNS = {
+  ...CRM_RELATIONSHIP_REPEATED_COLUMNS,
+} as const;
 
+const CRM_RELATIONSHIP_CONTACT_COLUMNS = {
+  ...CRM_RELATIONSHIP_REPEATED_COLUMNS,
+  commitmentAmountCents: false,
+} as const;
+
+const CRM_RELATIONSHIP_COMMITMENT_COLUMNS = {
+  ...CRM_RELATIONSHIP_REPEATED_COLUMNS,
+  primaryContactName: false,
+} as const;
+
+/** Column tiers for each pair of (contact shown, commitment shown). */
 const CRM_RELATIONSHIP_TIER_SETS = {
-  both: relationshipTiers(true, true),
-  contact: relationshipTiers(true, false),
-  commitment: relationshipTiers(false, true),
-  neither: relationshipTiers(false, false),
+  both: [CRM_RELATIONSHIP_BOTH_COLUMNS, ...CRM_RELATIONSHIP_NARROW_TIERS],
+  contact: [CRM_RELATIONSHIP_CONTACT_COLUMNS, ...CRM_RELATIONSHIP_NARROW_TIERS],
+  commitment: [
+    CRM_RELATIONSHIP_COMMITMENT_COLUMNS,
+    ...CRM_RELATIONSHIP_NARROW_TIERS,
+  ],
+  neither: [CRM_RELATIONSHIP_SPARSE_COLUMNS, ...CRM_RELATIONSHIP_NARROW_TIERS],
 };
 
 /**
@@ -88,7 +94,7 @@ export function crmRelationshipColumnTiers(
     rows.filter(has).length * 2 >= rows.length;
 
   const contact = filled((row) => Boolean(row.primaryContactName));
-  const commitment = filled((row) => row.commitmentAmountCents != null);
+  const commitment = filled((row) => row.commitmentAmountCents !== null);
 
   if (contact && commitment) {
     return CRM_RELATIONSHIP_TIER_SETS.both;
@@ -118,17 +124,17 @@ export const CRM_RELATIONSHIP_FILL_MINIMUMS: readonly (number | undefined)[] = [
 export const CRM_RELATIONSHIP_FILL_COLUMN_ID = "displayName";
 
 /** Singular row labels; the filter buttons keep the plural domain names. */
-const DOMAIN_ROW_LABELS: Record<string, string> = {
-  people: "Person",
-  organizations: "Organization",
-  churches: "Church",
-  households: "Household",
-  pledges: "Pledge",
-  activity: "Activity",
-};
+const DOMAIN_ROW_LABELS = new Map<string, string>([
+  ["people", "Person"],
+  ["organizations", "Organization"],
+  ["churches", "Church"],
+  ["households", "Household"],
+  ["pledges", "Pledge"],
+  ["activity", "Activity"],
+]);
 
 export function crmRelationshipDomainLabel(domain: string): string {
-  return DOMAIN_ROW_LABELS[domain] ?? toCrmLabel(domain);
+  return DOMAIN_ROW_LABELS.get(domain) ?? toCrmLabel(domain);
 }
 
 /**
@@ -145,7 +151,10 @@ export function crmRelationshipSecondaryLabel(
   }
 
   const repeats = [row.commitmentFrequency, row.primaryContactName].some(
-    (value) => value && label.toLowerCase() === value.trim().toLowerCase(),
+    (value) =>
+      value !== null &&
+      value.length > 0 &&
+      label.toLowerCase() === value.trim().toLowerCase(),
   );
 
   return repeats ? null : label;
@@ -155,7 +164,7 @@ export function crmRelationshipSecondaryLabel(
 export function crmRelationshipMembersLabel(
   row: CrmRelationshipRow,
 ): string | null {
-  if (row.memberCount == null) {
+  if (row.memberCount === null) {
     return null;
   }
 
@@ -171,7 +180,7 @@ export function crmRelationshipRecordHref(
 }
 
 export function formatCrmCommitment(row: CrmRelationshipRow): string | null {
-  if (row.commitmentAmountCents == null) {
+  if (row.commitmentAmountCents === null) {
     return null;
   }
 
@@ -197,6 +206,10 @@ export function crmRelationshipAuthority(row: CrmRelationshipRow): string {
     case "member_care":
     case "care_excluded": {
       return "Kept in Member Care";
+    }
+
+    case "crm_relationship": {
+      return "CRM";
     }
 
     default: {
@@ -409,7 +422,7 @@ export function getCrmRelationshipColumns({
       cell: ({ row }) => {
         const relationship = row.original;
 
-        if (relationship.commitmentAmountCents == null) {
+        if (relationship.commitmentAmountCents === null) {
           return (
             <div className="text-end">
               <CrmEmptyValue />

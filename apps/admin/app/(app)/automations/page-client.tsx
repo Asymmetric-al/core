@@ -28,6 +28,13 @@ import {
   filterAutomationRules,
 } from "./automation-rules";
 import { AutomationRulesGrid } from "./rules-grid";
+import {
+  hasNonZeroNumber,
+  isBoolean,
+  isNumber,
+  isString,
+  runDetached,
+} from "../_lib/route-guards";
 
 const numberFormatter = new Intl.NumberFormat("en-US");
 
@@ -235,11 +242,19 @@ export function AutomationsPageView({
           focusAfterRetry.current = false;
         };
 
-        void Promise.resolve(onRetry()).then((result) => {
-          if (result?.isError) {
-            forget();
-          }
-        }, forget);
+        runDetached(
+          (async () => {
+            try {
+              const result = await onRetry();
+
+              if (result?.isError) {
+                forget();
+              }
+            } catch {
+              forget();
+            }
+          })(),
+        );
       }
     : undefined;
 
@@ -300,7 +315,7 @@ export function AutomationsPageView({
           filteredRules={filteredRules}
           headingId={rulesHeadingId}
           headingRef={rulesHeadingRef}
-          isBlocked={isError || Boolean(missingSummary)}
+          isBlocked={isError || missingSummary}
           isLoading={isLoading}
           onSearchChange={setSearch}
           onShowAllRules={showAllRules}
@@ -311,15 +326,29 @@ export function AutomationsPageView({
   );
 }
 
+function formatQueryErrorMessage(cause: unknown): string | undefined {
+  if (cause instanceof Error) {
+    return cause.message;
+  }
+
+  if (isString(cause)) {
+    return cause || undefined;
+  }
+
+  if (isNumber(cause)) {
+    return hasNonZeroNumber(cause) ? String(cause) : undefined;
+  }
+
+  if (isBoolean(cause)) {
+    return cause ? "true" : undefined;
+  }
+
+  return undefined;
+}
+
 export default function AutomationsPage() {
   const automationsQuery = useMissionControlAutomations();
-
-  const errorMessage =
-    automationsQuery.error instanceof Error
-      ? automationsQuery.error.message
-      : automationsQuery.error
-        ? String(automationsQuery.error)
-        : undefined;
+  const errorMessage = formatQueryErrorMessage(automationsQuery.error);
 
   return (
     <AutomationsPageView

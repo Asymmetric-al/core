@@ -13,6 +13,8 @@ import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { AlertCircle, Users } from "lucide-react";
 
+import { runDetached } from "../_lib/route-guards";
+
 import { CareContactTrend } from "@/features/mission-control/care/components/care-contact-trend";
 import {
   CareNoAccessState,
@@ -50,6 +52,39 @@ function MemberCareDashboardContent() {
     );
   }
 
+  let content: React.ReactNode;
+
+  if (dashboard.isError) {
+    content = (
+      <Alert variant="destructive">
+        <AlertCircle aria-hidden="true" />
+        <AlertTitle>Member Care could not load</AlertTitle>
+        <AlertDescription>
+          <p>Check your connection and try again.</p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => runDetached(dashboard.refetch())}
+          >
+            Try again
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  } else if (dashboard.isLoading || !dashboard.data) {
+    content = <CareOverviewSkeleton />;
+  } else {
+    content = (
+      <CareOverview
+        personnel={dashboard.data.personnel}
+        personnelTotal={dashboard.data.personnelTotal}
+        activities={dashboard.data.activities}
+        requirements={dashboard.data.requirements}
+        lastContacts={dashboard.data.lastContacts}
+      />
+    );
+  }
+
   return (
     <PageShell
       title="Member Care"
@@ -65,32 +100,7 @@ function MemberCareDashboardContent() {
         </Link>
       }
     >
-      {dashboard.isError ? (
-        <Alert variant="destructive">
-          <AlertCircle aria-hidden="true" />
-          <AlertTitle>Member Care could not load</AlertTitle>
-          <AlertDescription>
-            <p>Check your connection and try again.</p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void dashboard.refetch()}
-            >
-              Try again
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : dashboard.isLoading || !dashboard.data ? (
-        <CareOverviewSkeleton />
-      ) : (
-        <CareOverview
-          personnel={dashboard.data.personnel}
-          personnelTotal={dashboard.data.personnelTotal}
-          activities={dashboard.data.activities}
-          requirements={dashboard.data.requirements}
-          lastContacts={dashboard.data.lastContacts}
-        />
-      )}
+      {content}
     </PageShell>
   );
 }

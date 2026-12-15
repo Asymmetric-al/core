@@ -6,6 +6,8 @@ import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { format, isValid, parseISO } from "date-fns";
 import { RefreshCw } from "lucide-react";
 
+import { runDetached } from "../_lib/route-guards";
+
 import type { CrmGridRow } from "./types";
 import type { ComponentProps, MouseEvent, ReactNode } from "react";
 
@@ -112,10 +114,13 @@ export function toCrmLabel(value: string): string {
 export function crmInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
 
+  const first = parts[0] ?? "";
+  const last = parts.at(-1) ?? "";
+
   const letters =
     parts.length > 1
-      ? `${parts[0]![0]}${parts[parts.length - 1]![0]}`
-      : (parts[0]?.slice(0, 2) ?? "");
+      ? `${first.charAt(0)}${last.charAt(0)}`
+      : first.slice(0, 2);
 
   return letters.toUpperCase() || "?";
 }
@@ -158,15 +163,15 @@ export const CRM_STATUS_OPTIONS = [
   { label: "Inactive", value: "inactive" },
 ];
 
-const LIFECYCLE_BADGE_VARIANT: Record<string, BadgeVariant> = {
-  active: "success",
-  new: "info",
-  prospect: "info",
-  lapsed: "warning",
-  at_risk: "warning",
-  inactive: "outline",
-  archived: "outline",
-};
+const LIFECYCLE_BADGE_VARIANT = new Map<string, BadgeVariant>([
+  ["active", "success"],
+  ["new", "info"],
+  ["prospect", "info"],
+  ["lapsed", "warning"],
+  ["at_risk", "warning"],
+  ["inactive", "outline"],
+  ["archived", "outline"],
+]);
 
 /** Lifecycle order for board columns; unknown statuses follow, A-Z. */
 export const CRM_LIFECYCLE_ORDER = [
@@ -178,6 +183,17 @@ export const CRM_LIFECYCLE_ORDER = [
   "inactive",
   "archived",
 ];
+
+/** Placeholder for a missing value: a muted dash read as "Not set". */
+export function CrmEmptyValue() {
+  return (
+    // relative: keeps the sr-only label inside horizontally scrolling grids.
+    <span className="relative text-muted-foreground">
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">Not set</span>
+    </span>
+  );
+}
 
 /** The one state badge a CRM row carries. */
 export function CrmStatusBadge({
@@ -192,7 +208,7 @@ export function CrmStatusBadge({
   }
 
   return (
-    <Badge variant={LIFECYCLE_BADGE_VARIANT[key] ?? "outline"}>
+    <Badge variant={LIFECYCLE_BADGE_VARIANT.get(key) ?? "outline"}>
       {toCrmLabel(key)}
     </Badge>
   );
@@ -243,14 +259,14 @@ export function CrmDataSources({
  * A CRM list's Refresh. `compact` (phones) keeps the name on an icon button
  * beside the search, so the toolbar spends one row fewer before the list.
  */
-export function CrmRefreshButton({
+export function CrmRefreshButton<TResult = void>({
   compact = false,
   refreshing,
   onRefresh,
 }: {
   compact?: boolean;
   refreshing: boolean;
-  onRefresh: () => unknown;
+  onRefresh: () => PromiseLike<TResult> | TResult;
 }) {
   return (
     <Button
@@ -258,7 +274,9 @@ export function CrmRefreshButton({
       size={compact ? "icon-sm" : "sm"}
       aria-label={compact ? "Refresh" : undefined}
       disabled={refreshing}
-      onClick={() => void onRefresh()}
+      onClick={() => {
+        runDetached(onRefresh());
+      }}
     >
       {refreshing ? <Spinner /> : <RefreshCw aria-hidden="true" />}
       {compact ? null : "Refresh"}
@@ -280,17 +298,6 @@ export function crmRecordOwner(record: CrmGridRow): CrmRecordOwner {
   return record.ownerAssignmentId?.trim()
     ? { status: "unavailable", label: "Assigned (name unavailable)" }
     : { status: "none", label: null };
-}
-
-/** Placeholder for a missing value: a muted dash read as "Not set". */
-export function CrmEmptyValue() {
-  return (
-    // relative: keeps the sr-only label inside horizontally scrolling grids.
-    <span className="relative text-muted-foreground">
-      <span aria-hidden="true">—</span>
-      <span className="sr-only">Not set</span>
-    </span>
-  );
 }
 
 /**
@@ -315,7 +322,13 @@ export function CrmSkipLink({
   children: ReactNode;
 }) {
   const skip = (event: MouseEvent<HTMLAnchorElement>) => {
-    const frame = document.getElementById(targetId);
+    const escapedTargetId = targetId
+      .replaceAll("\\", "\\\\")
+      .replaceAll('"', '\\"');
+
+    const frame = document.querySelector<HTMLElement>(
+      `[id="${escapedTargetId}"]`,
+    );
 
     if (!frame) {
       return;

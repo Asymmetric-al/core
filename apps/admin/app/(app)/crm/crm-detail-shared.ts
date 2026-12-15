@@ -16,8 +16,8 @@ export interface ViewSettingsPatch {
   activeViewId?: string | null;
 }
 
-export function viewMutationErrorToast(error: unknown) {
+export function viewMutationErrorToast(cause: unknown) {
   toast.error(
-    error instanceof Error ? error.message : "Failed to update named views.",
+    cause instanceof Error ? cause.message : "Failed to update named views.",
   );
 }

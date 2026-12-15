@@ -247,7 +247,7 @@ function FundMobileRow({ fund }: { fund: FundRow }) {
 }
 
 /** Phone sort choices; cards have no sortable column headers. */
-const FUND_SORT_LABELS: Record<string, string> = {
+const FUND_SORT_LABELS = {
   "amountCents:desc": "Giving: largest",
   "amountCents:asc": "Giving: smallest",
   "label:asc": "Fund: A–Z",
@@ -258,29 +258,29 @@ const FUND_SORT_LABELS: Record<string, string> = {
   "donorCount:asc": "Donors: fewest",
   "lastGiftAt:desc": "Last gift: newest",
   "lastGiftAt:asc": "Last gift: oldest",
-};
+} satisfies Record<string, string>;
 
 /** Header sorts a wide screen can set, labelled if a phone shows them. */
-const FUND_EXTRA_SORT_LABELS: Record<string, string> = {
+const FUND_EXTRA_SORT_LABELS = {
   "share:desc": "Share: largest",
   "share:asc": "Share: smallest",
-};
+} satisfies Record<string, string>;
 
 /** How the funds list reads in each sort, by "columnId:asc|desc". */
-const FUND_SORT_ORDER: Record<string, string> = {
-  "amountCents:desc": "largest giving first",
-  "amountCents:asc": "smallest giving first",
-  "share:desc": "largest share first",
-  "share:asc": "smallest share first",
-  "label:asc": "by name from A to Z",
-  "label:desc": "by name from Z to A",
-  "giftCount:desc": "most gifts first",
-  "giftCount:asc": "fewest gifts first",
-  "donorCount:desc": "most donors first",
-  "donorCount:asc": "fewest donors first",
-  "lastGiftAt:desc": "most recent gift first",
-  "lastGiftAt:asc": "oldest last gift first",
-};
+const FUND_SORT_ORDER = new Map<string, string>([
+  ["amountCents:desc", "largest giving first"],
+  ["amountCents:asc", "smallest giving first"],
+  ["share:desc", "largest share first"],
+  ["share:asc", "smallest share first"],
+  ["label:asc", "by name from A to Z"],
+  ["label:desc", "by name from Z to A"],
+  ["giftCount:desc", "most gifts first"],
+  ["giftCount:asc", "fewest gifts first"],
+  ["donorCount:desc", "most donors first"],
+  ["donorCount:asc", "fewest donors first"],
+  ["lastGiftAt:desc", "most recent gift first"],
+  ["lastGiftAt:asc", "oldest last gift first"],
+]);
 
 /**
  * The line under the Funds heading, in the order the list is sorted now.
@@ -288,7 +288,7 @@ const FUND_SORT_ORDER: Record<string, string> = {
  */
 export function fundsSortDescription(sorting: SortingState): string {
   const order = sorting[0]
-    ? FUND_SORT_ORDER[dataGridSortValue(sorting, "")]
+    ? FUND_SORT_ORDER.get(dataGridSortValue(sorting, ""))
     : undefined;
 
   return order

@@ -35,6 +35,43 @@ export type ViewNameDialogState =
   | { mode: "rename"; view: CrmNamedView }
   | { mode: "duplicate"; view: CrmNamedView };
 
+function viewSettingsPatchFromNamedView(view: CrmNamedView): ViewSettingsPatch {
+  return {
+    columns: view.settings?.columns ?? null,
+    filtersSort: view.settings?.filtersSort ?? null,
+    pinnedActionId: view.pinnedActionId,
+    activeViewId: view.id,
+  };
+}
+
+function viewSettingsResetPatch(
+  pendingReset: CrmViewSettingsScope,
+): ViewSettingsPatch {
+  switch (pendingReset) {
+    case "columns": {
+      return { columns: null };
+    }
+
+    case "filtersSort": {
+      return { filtersSort: null };
+    }
+
+    case "pinnedAction": {
+      return { pinnedActionId: null };
+    }
+
+    case "all": {
+      return { columns: null, filtersSort: null, pinnedActionId: null };
+    }
+
+    default: {
+      const exhaustiveScope: never = pendingReset;
+
+      return exhaustiveScope;
+    }
+  }
+}
+
 export function useGiftHistoryViewController({
   detail,
 }: {
@@ -229,7 +266,9 @@ export function useGiftHistoryViewController({
       default: {
         const exhaustiveDialog: never = viewNameDialog;
 
-        return exhaustiveDialog;
+        throw new Error(
+          `Unexpected view dialog state: ${String(exhaustiveDialog)}`,
+        );
       }
     }
 
@@ -371,41 +410,4 @@ export function useGiftHistoryViewController({
     viewNameInput,
     viewSettings,
   };
-}
-
-function viewSettingsPatchFromNamedView(view: CrmNamedView): ViewSettingsPatch {
-  return {
-    columns: view.settings?.columns ?? null,
-    filtersSort: view.settings?.filtersSort ?? null,
-    pinnedActionId: view.pinnedActionId,
-    activeViewId: view.id,
-  };
-}
-
-function viewSettingsResetPatch(
-  pendingReset: CrmViewSettingsScope,
-): ViewSettingsPatch {
-  switch (pendingReset) {
-    case "columns": {
-      return { columns: null };
-    }
-
-    case "filtersSort": {
-      return { filtersSort: null };
-    }
-
-    case "pinnedAction": {
-      return { pinnedActionId: null };
-    }
-
-    case "all": {
-      return { columns: null, filtersSort: null, pinnedActionId: null };
-    }
-
-    default: {
-      const exhaustiveScope: never = pendingReset;
-
-      return exhaustiveScope;
-    }
-  }
 }

@@ -3,6 +3,8 @@
 import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 
+import { runDetached } from "../../_lib/route-guards";
+
 import { CareDirectoryLimitNote } from "@/features/mission-control/care/components/care-directory-limit-note";
 import {
   CareNoAccessState,
@@ -46,7 +48,7 @@ function CareDirectoryContent() {
             ? {
                 title: "The directory could not load",
                 message: "Check your connection and try again.",
-                onRetry: () => void personnel.refetch(),
+                onRetry: () => runDetached(personnel.refetch()),
               }
             : null
         }

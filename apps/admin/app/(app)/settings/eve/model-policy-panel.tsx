@@ -185,6 +185,22 @@ export function EveModelPolicyReadiness({
     data.activePolicy?.policy.subagentOverrides ?? {},
   );
 
+  let evalHealthVariant: "destructive" | "secondary" | "outline" = "outline";
+
+  if (evaluatedPolicy?.evalStatus === "failed") {
+    evalHealthVariant = "destructive";
+  } else if (data.activePolicy) {
+    evalHealthVariant = "secondary";
+  }
+
+  let evalHealthLabel = "Not ready";
+
+  if (data.activePolicy) {
+    evalHealthLabel = "Passed";
+  } else if (evaluatedPolicy?.evalStatus === "failed") {
+    evalHealthLabel = "Failed";
+  }
+
   return (
     <div className="mb-4 grid gap-4 lg:grid-cols-2">
       <section
@@ -200,21 +216,7 @@ export function EveModelPolicyReadiness({
             <Activity aria-hidden="true" className="size-4" />
             Eval health
           </h3>
-          <Badge
-            variant={
-              evaluatedPolicy?.evalStatus === "failed"
-                ? "destructive"
-                : data.activePolicy
-                  ? "secondary"
-                  : "outline"
-            }
-          >
-            {data.activePolicy
-              ? "Passed"
-              : evaluatedPolicy?.evalStatus === "failed"
-                ? "Failed"
-                : "Not ready"}
-          </Badge>
+          <Badge variant={evalHealthVariant}>{evalHealthLabel}</Badge>
         </div>
         <p className="mt-3 text-sm text-muted-foreground">
           {evaluatedPolicy
