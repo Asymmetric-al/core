@@ -7,8 +7,8 @@
 --    private.import_bindings and private.import_outcomes with forced RLS,
 --    tenant_guard isolation policies, immutability and typed-target triggers,
 --    per-tenant commit/reverse serialization (including paused), and zero
---    client grants. service_role receives USAGE on private and SELECT on the
---    six discovery columns of private.import_batches only.
+--    client grants. Worker wrappers read six discovery columns through
+--    tenant_guard.import_batch_anchors without access to the private schema.
 -- 3. Provisions private bucket core-imports with zero storage.objects policies
 --    for anon or authenticated.
 -- 4. Installs internal guard-only helpers and raising owner stubs
@@ -22,7 +22,7 @@
 --    public.parties.import_archived_at only.
 --
 -- Expand only: one nullable column on public.parties, four new private tables,
--- one private bucket, new functions and grants, and five field policy rows
+-- one worker view, one private bucket, new functions and grants, and five policy rows
 -- for the new public column.
 -- Nothing is dropped, renamed, or revoked from existing callers.
 -- EXPAND-EXCEPTION: The final REVOKE removes only this transaction's temporary CREATE grant on tenant_guard. The role keeps USAGE and every function privilege it had. issue=AL-2686
@@ -104,6 +104,7 @@
 -- DROP TABLE IF EXISTS private.import_outcomes;
 -- DROP TABLE IF EXISTS private.import_bindings;
 -- DROP TABLE IF EXISTS private.import_rows;
+-- DROP VIEW IF EXISTS tenant_guard.import_batch_anchors;
 -- DROP TABLE IF EXISTS private.import_batches;
 -- DROP FUNCTION IF EXISTS private.enforce_import_outcomes_immutable();
 -- DROP FUNCTION IF EXISTS private.enforce_import_bindings_integrity();
@@ -225,9 +226,14 @@ CREATE POLICY tenant_guard_isolation
   USING (tenant_id = tenant_guard.current_tenant_id())
   WITH CHECK (tenant_id = tenant_guard.current_tenant_id());
 
-GRANT USAGE ON SCHEMA private TO service_role;
-GRANT SELECT (id, tenant_id, phase, state, lease_until, next_at)
-  ON TABLE private.import_batches TO service_role;
+CREATE VIEW tenant_guard.import_batch_anchors AS
+  SELECT b.id, b.tenant_id, b.phase, b.state, b.lease_until, b.next_at
+    FROM private.import_batches AS b;
+ALTER VIEW tenant_guard.import_batch_anchors OWNER TO postgres;
+REVOKE ALL ON tenant_guard.import_batch_anchors
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT SELECT ON tenant_guard.import_batch_anchors TO service_role;
+
 GRANT SELECT, INSERT, UPDATE
   ON TABLE private.import_batches TO tenant_guard;
 
@@ -3008,7 +3014,7 @@ BEGIN
 
   SELECT b.id
     INTO v_batch_id
-    FROM private.import_batches AS b
+    FROM tenant_guard.import_batch_anchors AS b
    WHERE b.phase = p_phase
      AND b.state = CASE p_phase
                      WHEN 'validate' THEN 'validating'
@@ -3028,7 +3034,7 @@ BEGIN
 
   SELECT b.tenant_id
     INTO v_tenant_id
-    FROM private.import_batches AS b
+    FROM tenant_guard.import_batch_anchors AS b
    WHERE b.id = v_batch_id;
 
   IF v_tenant_id IS NULL THEN
@@ -3064,7 +3070,7 @@ DECLARE
 BEGIN
   SELECT b.tenant_id
     INTO v_tenant_id
-    FROM private.import_batches AS b
+    FROM tenant_guard.import_batch_anchors AS b
    WHERE b.id = p_batch_id;
 
   IF v_tenant_id IS NULL THEN
@@ -3104,7 +3110,7 @@ DECLARE
 BEGIN
   SELECT b.tenant_id
     INTO v_tenant_id
-    FROM private.import_batches AS b
+    FROM tenant_guard.import_batch_anchors AS b
    WHERE b.id = p_batch_id;
 
   IF v_tenant_id IS NULL THEN
@@ -3136,7 +3142,7 @@ DECLARE
 BEGIN
   SELECT b.tenant_id
     INTO v_tenant_id
-    FROM private.import_batches AS b
+    FROM tenant_guard.import_batch_anchors AS b
    WHERE b.id = p_batch_id;
 
   IF v_tenant_id IS NULL THEN

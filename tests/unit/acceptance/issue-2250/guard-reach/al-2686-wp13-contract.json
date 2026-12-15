@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-2686 WP13 lane 0: internal tenant_guard helpers and raising owner stubs that implement the sealed import state machine, authority re-proving, summary accounting, and feature gate for guard-owned import commands."
+    "AL-2686 WP13 lane 0: internal tenant_guard helpers and raising owner stubs that implement the sealed import state machine, authority re-proving, summary accounting, and feature gate for guard-owned import commands. The worker wrappers read tenant_guard.import_batch_anchors as service_role. The view grants tenant_guard no additional privileges."
   ],
   "entries": [
     "tenant_guard.accumulate_import_summary(jsonb,text,text,jsonb) EXECUTE",
