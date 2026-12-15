@@ -179,8 +179,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
     );
 
     expect(response.status).toBe(403);
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith("platform_operator_session");
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("platform_operator_session");
   });
 
   it("returns 400 on invalid tenantId path parameter before calling set_tenant_status", async () => {

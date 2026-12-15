@@ -87,7 +87,9 @@ describe("a change of person or organization runs the session-change cleanups wh
         document.cookie = "asym_clipboard_reset=; Path=/; Max-Age=0";
         renderLogin(false, app);
         signInWithPassword();
-        await waitFor(() => expect(router.replace).toHaveBeenCalled());
+        await waitFor(() =>
+          expect(router.replace).toHaveBeenCalledWith("/web-studio"),
+        );
         expect(document.cookie).toContain("asym_clipboard_reset=1");
       } finally {
         document.cookie = "asym_clipboard_reset=; Path=/; Max-Age=0";
@@ -113,7 +115,9 @@ describe("a change of person or organization runs the session-change cleanups wh
     watchCleanups();
     renderLogin(false);
     signInWithPassword();
-    await waitFor(() => expect(router.replace).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith("/web-studio"),
+    );
     expect(navigationsAtCleanup).toEqual([0]);
   });
 
@@ -140,7 +144,9 @@ describe("a change of person or organization runs the session-change cleanups wh
     watchCleanups();
     renderLogin(true);
     fireEvent.click(screen.getByRole("button", { name: "Demo access" }));
-    await waitFor(() => expect(router.replace).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith("/web-studio"),
+    );
     expect(navigationsAtCleanup).toEqual([0]);
   });
 
@@ -159,7 +165,7 @@ describe("a change of person or organization runs the session-change cleanups wh
       target: { value: "long enough phrase" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save new password" }));
-    await waitFor(() => expect(router.replace).toHaveBeenCalled());
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/"));
     expect(navigationsAtCleanup).toEqual([0]);
   });
 

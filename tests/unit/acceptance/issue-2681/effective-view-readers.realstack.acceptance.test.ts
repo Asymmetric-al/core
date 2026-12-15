@@ -1043,7 +1043,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await history(A, others.donor!, finance);
         await noise(A, others.donor!, 9216);
-        expect(await stage()).toEqual(first);
+        await expect(stage()).resolves.toEqual(first);
 
         const balances =
           "SELECT * FROM private.posted_refundable_balances($1,$2) ORDER BY line_number";
@@ -1089,17 +1089,19 @@ describe.skipIf(!ADMIN_URL)(
             [gift.lines[1], 1230],
           ]),
         );
-        expect(await replay([])).toEqual(before);
-        expect(await replay([gifts.voided.id, randomUUID()])).toEqual(before);
+        await expect(replay([])).resolves.toEqual(before);
+        await expect(replay([gifts.voided.id, randomUUID()])).resolves.toEqual(
+          before,
+        );
 
         const added = [
           await entry(A, gift.id, null, -1000, "correction_delta"),
           await entry(A, gift.id, gift.lines[0]!, -400),
         ];
 
-        expect(await replay()).not.toEqual(before);
-        expect(await replay(added)).toEqual(before);
-        expect(await replay(added.slice(0, 1))).not.toEqual(before);
+        await expect(replay()).resolves.not.toEqual(before);
+        await expect(replay(added)).resolves.toEqual(before);
+        await expect(replay(added.slice(0, 1))).resolves.not.toEqual(before);
 
         const refused = await attempt(
           db,
@@ -1146,10 +1148,10 @@ describe.skipIf(!ADMIN_URL)(
         const down = downBody();
         expect(down).toBeTruthy();
         await db.query(down!);
-        expect(await state()).toEqual({ ...prior, excluding: false });
+        await expect(state()).resolves.toEqual({ ...prior, excluding: false });
 
         await db.query(upBody());
-        expect(await state()).toEqual(live);
+        await expect(state()).resolves.toEqual(live);
       }));
   },
 );

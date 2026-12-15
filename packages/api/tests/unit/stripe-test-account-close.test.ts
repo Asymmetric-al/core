@@ -30,16 +30,18 @@ async function closeFailure(
   client: TestAccountCloseClient,
 ): Promise<Error & { cause?: unknown }> {
   const report = vi.fn<(line: string) => void>();
+  let outcome: unknown;
 
-  const outcome = await closeStripeTestAccount(client, ACCOUNT_ID, report).then(
-    () => undefined,
-    (error: unknown) => error,
-  );
+  try {
+    await closeStripeTestAccount(client, ACCOUNT_ID, report);
+  } catch (error: unknown) {
+    outcome = error;
+  }
 
   expect(report).not.toHaveBeenCalled();
 
   if (!(outcome instanceof Error)) {
-    throw new Error("expected the close helper to throw an Error");
+    throw new TypeError("expected the close helper to throw an Error");
   }
 
   return outcome;

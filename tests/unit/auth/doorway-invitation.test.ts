@@ -356,7 +356,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
 
     expect(h.confirm).not.toHaveBeenCalled();
     expect(h.auth.signInWithPassword).not.toHaveBeenCalled();
-    expect(h.verified.signOut).toHaveBeenCalled();
+    expect(h.verified.signOut).toHaveBeenCalledWith({ scope: "local" });
   });
 
   it("for a new person, once the provider has taken the password, a refusal of the invitation (409 or 410) or of the landing's confirmation still advances the login's epoch, while an outage keeps the landing for a retry (confirmation N1)", async () => {

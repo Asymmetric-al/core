@@ -49,6 +49,13 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 it("keeps the post-save refresh after auth bootstrap starts the initial fetch", async () => {
   auth.id = null;
   const older = pendingResponse();
@@ -83,13 +90,6 @@ it("keeps the post-save refresh after auth bootstrap starts the initial fetch", 
   ]);
   expect(result.current.loading).toBe(false);
   expect(result.current.error).toBeNull();
-});
-
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
 });
 
 it("keeps the newest refresh result when an older empty response arrives last", async () => {

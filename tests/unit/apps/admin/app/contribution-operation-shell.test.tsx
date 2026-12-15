@@ -385,7 +385,7 @@ describe("ContributionOperationShell", () => {
     ).resolves.toBeTruthy();
     expect(view.getByText(/operation completed/i)).toBeTruthy();
     expect(view.getByText(/audit event: audit-1/i)).toBeTruthy();
-    expect(onRowRefresh).toHaveBeenCalled();
+    expect(onRowRefresh).toHaveBeenCalledWith();
     // Without a host-provided handler the optional secondary action never
     // renders — the shell never redirects on its own (ADR-CD-033).
     expect(
@@ -545,7 +545,10 @@ describe("ContributionOperationShell", () => {
     await expect(
       view.findByText("Correction request submitted for approval."),
     ).resolves.toBeTruthy();
-    expect(invalidateQueries).toHaveBeenCalled();
+    expect(invalidateQueries).toHaveBeenCalledWith(
+      { queryKey: ["admin", "contributions"] },
+      { throwOnError: true },
+    );
     expect(onRowRefresh).toHaveBeenCalledOnce();
     expect(view.queryByText(/displayed gift data may be stale/i)).toBeNull();
 
@@ -2173,7 +2176,7 @@ describe("ContributionOperationShell", () => {
 
     await view.findByText("Refunded so far");
     const dialog = view.getByTestId("contribution-operation-shell");
-    await waitFor(() => expect(document.activeElement === dialog).toBe(true));
+    await waitFor(() => expect(document.activeElement).toBe(dialog));
   });
 
   it("does not snap a staffer who scrolled away back to the focused field on resize", async () => {

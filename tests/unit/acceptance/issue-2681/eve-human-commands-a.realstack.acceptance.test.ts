@@ -939,7 +939,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(now, label).toEqual(
               before.filter((capability) => capability !== RETIRED_CRM_POST),
             );
-            expect(now.includes("eve.manage"), label).toBe(false);
+            expect(now, label).not.toContain("eve.manage");
             compared += 1;
           }
 

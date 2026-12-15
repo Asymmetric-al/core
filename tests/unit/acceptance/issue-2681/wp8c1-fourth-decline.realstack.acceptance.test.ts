@@ -311,8 +311,9 @@ describe.skipIf(!ADMIN_URL)(
         await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
       }));
 
-    for (const order of ["sweep first", "decline first"] as const) {
-      it(`two sessions, ${order}: the unpaid sweep and the fourth decline close the gift once, with one cancel request`, () =>
+    it.each(["sweep first", "decline first"] as const)(
+      "two sessions, %s: the unpaid sweep and the fourth decline close the gift once, with one cancel request",
+      (order) =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
@@ -381,11 +382,12 @@ describe.skipIf(!ADMIN_URL)(
           });
           await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
           await expect(stagedCount(db, gift.donationId)).resolves.toBe(0);
-        }));
-    }
+        }),
+    );
 
-    for (const order of ["decline first", "success first"] as const) {
-      it(`two sessions, ${order} (fix round R5 b): a success and the fourth decline give one staged recovery or one abandonment, never both, and never close a paid gift`, () =>
+    it.each(["decline first", "success first"] as const)(
+      "two sessions, %s (fix round R5 b): a success and the fourth decline give one staged recovery or one abandonment, never both, and never close a paid gift",
+      (order) =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
@@ -449,8 +451,8 @@ describe.skipIf(!ADMIN_URL)(
             "completed",
           );
           await expect(stagedCount(db, gift.donationId)).resolves.toBe(1);
-        }));
-    }
+        }),
+    );
 
     it("fix round R8: a fourth decline after the binding disconnected parks its cancel on the binding's disconnect task, as a queued cancel is parked when an account closes", () =>
       inTx(db, async () => {
@@ -537,8 +539,9 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    for (const winner of ["first session", "second session"] as const) {
-      it(`fix round R10, two sessions, the ${winner} first: racing on one payment event's claim, one applies and the other is deferred; the event is applied once`, () =>
+    it.each(["first session", "second session"] as const)(
+      "fix round R10, two sessions, the %s first: racing on one payment event's claim, one applies and the other is deferred; the event is applied once",
+      (winner) =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
@@ -593,8 +596,8 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(observed).toBe(1);
           await expect(stagedCount(db, gift.donationId)).resolves.toBe(1);
-        }));
-    }
+        }),
+    );
 
     it("addendum A1: three declines, a processing event, then the fourth decline commits its observation, closes the gift by the sweep's path and queues one cancel; a fifth changes nothing", () =>
       inTx(db, async () => {
@@ -647,8 +650,9 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    for (const order of ["processing first", "decline first"] as const) {
-      it(`addendum A1, two sessions, ${order}: a processing event racing the fourth decline closes the gift once with one cancel`, () =>
+    it.each(["processing first", "decline first"] as const)(
+      "addendum A1, two sessions, %s: a processing event racing the fourth decline closes the gift once with one cancel",
+      (order) =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
@@ -701,8 +705,8 @@ describe.skipIf(!ADMIN_URL)(
             abandoned_by: "sweep",
           });
           await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
-        }));
-    }
+        }),
+    );
 
     type Replayed = {
       outcome: string;
@@ -847,11 +851,9 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    for (const order of [
-      "decline first, success late",
-      "success first",
-    ] as const) {
-      it(`second addendum A10, two sessions, ${order}: the next submission of the same key begins nothing more and never answers closed while the payment may be paid`, () =>
+    it.each(["decline first, success late", "success first"] as const)(
+      "second addendum A10, two sessions, %s: the next submission of the same key begins nothing more and never answers closed while the payment may be paid",
+      (order) =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
@@ -929,8 +931,8 @@ describe.skipIf(!ADMIN_URL)(
             creates: 1,
           });
           await expect(stagedCount(db, gift.donationId)).resolves.toBe(1);
-        }));
-    }
+        }),
+    );
 
     async function due(client: pg.Client, operationId: string) {
       await role(client, null);

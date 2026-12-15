@@ -139,8 +139,9 @@ const styleSource = (properties: string[], component = "div") => `
 `;
 
 describe("scoped design-system runtime boundaries", () => {
-  for (const { file, properties } of runtimeCases) {
-    it(`permits measured properties only in ${file}`, async () => {
+  it.each(runtimeCases)(
+    "permits measured properties only in $file",
+    async ({ file, properties }) => {
       expect(
         (await findings(file, styleSource(properties))).filter(
           (message) => message.ruleId === "shadcn/no-inline-styles",
@@ -159,11 +160,12 @@ describe("scoped design-system runtime boundaries", () => {
           expect.objectContaining({ ruleId: "shadcn/no-inline-styles" }),
         ]),
       );
-    });
-  }
+    },
+  );
 
-  for (const { file, component } of libraryCases) {
-    it(`permits only the library style API in ${file}`, async () => {
+  it.each(libraryCases)(
+    "permits only the library style API in $file",
+    async ({ file, component }) => {
       expect(
         (
           await findings(
@@ -187,8 +189,8 @@ describe("scoped design-system runtime boundaries", () => {
           expect.objectContaining({ ruleId: "shadcn/no-inline-styles" }),
         ]),
       );
-    });
-  }
+    },
+  );
 
   it("keeps token checks blocking within runtime and primitive boundaries", async () => {
     for (const file of [

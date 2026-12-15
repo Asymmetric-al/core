@@ -99,8 +99,10 @@ describe("Eve governance confirmation stability", () => {
     expect(view.getByText("Engage All automation?")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Confirm engage" }));
 
-    expect(onSetKillSwitch).toHaveBeenCalledOnce();
-    expect(onSetKillSwitch).toHaveBeenCalledWith("all_automation", true);
+    expect(onSetKillSwitch).toHaveBeenCalledExactlyOnceWith(
+      "all_automation",
+      true,
+    );
   });
 
   it("submits the action and state version captured when the dialog opened", () => {
@@ -140,8 +142,7 @@ describe("Eve governance confirmation stability", () => {
     expect(view.getByText("Engage All automation?")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Confirm engage" }));
 
-    expect(onConfirmKillSwitch).toHaveBeenCalledOnce();
-    expect(onConfirmKillSwitch).toHaveBeenCalledWith({
+    expect(onConfirmKillSwitch).toHaveBeenCalledExactlyOnceWith({
       switchKey: "all_automation",
       enabled: true,
       expectedStateVersion: 1,
@@ -192,8 +193,7 @@ describe("Eve governance confirmation stability", () => {
     expect(view.getByText("Clear All automation?")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Confirm clear" }));
 
-    expect(onConfirmKillSwitch).toHaveBeenCalledOnce();
-    expect(onConfirmKillSwitch).toHaveBeenCalledWith({
+    expect(onConfirmKillSwitch).toHaveBeenCalledExactlyOnceWith({
       switchKey: "all_automation",
       enabled: false,
       expectedStateVersion: 2,

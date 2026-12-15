@@ -10,7 +10,11 @@
  * else. Embeds and `or()` belong to query-shape tests and the real stack.
  * Missing methods (`or`) are TypeErrors.
  */
-type Row = Record<string, unknown>;
+import { z } from "zod";
+
+import { SupabaseQuery } from "./supabase-query";
+
+import type { Json } from "@asym/database/types";
 
 type Failure = { code?: string; message: string };
 
@@ -19,6 +23,19 @@ type Result = { data: unknown; error: Failure | null; count?: number };
 type Sort = { column: string; ascending: boolean; nullsFirst: boolean };
 
 type OrderOptions = { ascending?: boolean; nullsFirst?: boolean };
+
+type SelectOptions = { readonly [option: string]: Json | undefined };
+
+const finiteNumber = z.number();
+
+const text = z.string();
+
+const nullOrBoolean = z.union([z.null(), z.boolean()]);
+
+const exactCount = z.strictObject({
+  count: z.literal("exact"),
+  head: z.boolean().optional(),
+});
 
 const NOT_ONE_ROW = { code: "PGRST116", message: "not exactly one row" };
 
@@ -43,15 +60,20 @@ function microseconds(fraction = "0") {
   return value - lower === 0.5 && lower % 2 === 0 ? lower : Math.round(value);
 }
 
-function rank(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return { kind: "number", at: value };
+function rank(cell: unknown) {
+  const number = finiteNumber.safeParse(cell);
+
+  if (number.success) {
+    return { kind: "number", at: number.data };
   }
 
-  if (typeof value !== "string") {
+  const written = text.safeParse(cell);
+
+  if (!written.success) {
     return null;
   }
 
+  const value = written.data;
   const instant = INSTANT.exec(value);
 
   if (!instant && !DATE.test(value)) {
@@ -86,12 +108,33 @@ function rank(value: unknown) {
   };
 }
 
-const compareValues = (a: unknown, b: unknown) =>
-  typeof a === "number" && typeof b === "number"
-    ? a - b
-    : String(a).localeCompare(String(b));
+function compareValues(a: unknown, b: unknown) {
+  const left = finiteNumber.safeParse(a);
+  const right = finiteNumber.safeParse(b);
 
-export class StrictTableQuery implements PromiseLike<Result> {
+  return left.success && right.success
+    ? left.data - right.data
+    : String(a).localeCompare(String(b));
+}
+
+function orderOf(left: number | bigint, right: number | bigint) {
+  if (left < right) {
+    return -1;
+  }
+
+  return left > right ? 1 : 0;
+}
+
+type StrictTableCell = Json | undefined;
+
+type StrictTableRow = Readonly<Record<string, StrictTableCell>>;
+
+export class StrictTableQuery<
+  Row extends Record<string, unknown> = StrictTableRow,
+> extends SupabaseQuery<Result> {
+  private readonly table: string;
+  private readonly rows: readonly Row[];
+  private readonly options: { cap?: number | null; failure?: Failure };
   private readonly filters: ((row: Row) => boolean)[] = [];
   private readonly sorts: Sort[] = [];
   private bounds: [number, number] = [0, Infinity];
@@ -102,10 +145,15 @@ export class StrictTableQuery implements PromiseLike<Result> {
   private headOnly = false;
 
   constructor(
-    private readonly table: string,
-    private readonly rows: readonly Row[],
-    private readonly options: { cap?: number | null; failure?: Failure } = {},
-  ) {}
+    table: string,
+    rows: readonly Row[],
+    options: { cap?: number | null; failure?: Failure } = {},
+  ) {
+    super();
+    this.table = table;
+    this.rows = rows;
+    this.options = options;
+  }
 
   private column(method: string, column: string) {
     if (/\.|->/.test(column)) {
@@ -141,9 +189,11 @@ export class StrictTableQuery implements PromiseLike<Result> {
   ) {
     const what = `${method}("${column}", ${JSON.stringify(value)})`;
 
+    const written = text.safeParse(value);
+
     const limit = rank(
-      typeof value === "string" && DECIMAL.test(value.trim())
-        ? Number(value)
+      written.success && DECIMAL.test(written.data.trim())
+        ? Number(written.data)
         : value,
     );
 
@@ -162,27 +212,20 @@ export class StrictTableQuery implements PromiseLike<Result> {
         refuse(this.table, what);
       }
 
-      return keep(at.at < limit.at ? -1 : at.at > limit.at ? 1 : 0);
+      return keep(orderOf(at.at, limit.at));
     });
   }
 
-  select(columns = "*", options?: Record<string, unknown>) {
+  select(columns = "*", options?: SelectOptions) {
     if (options) {
-      const allowedKeys = Object.keys(options).every(
-        (key) => key === "count" || key === "head",
-      );
+      const counting = exactCount.safeParse(options);
 
-      const exactCount = options.count === "exact";
-
-      const validHead =
-        options.head === undefined || typeof options.head === "boolean";
-
-      if (!allowedKeys || !exactCount || !validHead) {
+      if (!counting.success) {
         refuse(this.table, `select(…, ${JSON.stringify(options)})`);
       }
 
       this.counted = true;
-      this.headOnly = options.head === true;
+      this.headOnly = counting.data.head === true;
     } else {
       this.counted = false;
       this.headOnly = false;
@@ -222,7 +265,7 @@ export class StrictTableQuery implements PromiseLike<Result> {
     return this.bound("lte", column, value, (order) => order <= 0);
   }
   is(column: string, value: unknown) {
-    if (value !== null && typeof value !== "boolean") {
+    if (!nullOrBoolean.safeParse(value).success) {
       refuse(this.table, `is("${column}", ${JSON.stringify(value)})`);
     }
 
@@ -287,7 +330,7 @@ export class StrictTableQuery implements PromiseLike<Result> {
     return 0;
   }
 
-  private result(): Result {
+  protected async result(): Promise<Result> {
     if (this.options.failure) {
       return { data: null, error: this.options.failure };
     }
@@ -326,17 +369,10 @@ export class StrictTableQuery implements PromiseLike<Result> {
 
     return { data: null, error: NOT_ONE_ROW };
   }
-
-  then<A = Result, B = never>(
-    resolve?: ((value: Result) => A | PromiseLike<A>) | null,
-    reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
-  ): PromiseLike<A | B> {
-    return Promise.resolve(this.result()).then(resolve, reject);
-  }
 }
 
 /** `cap` cuts every response; a table in `failures` answers with its error. */
-export function strictTableClient(
+export function strictTableClient<Row extends Record<string, unknown>>(
   tables: Record<string, readonly Row[]>,
   options: { cap?: number | null; failures?: Record<string, Failure> } = {},
 ) {

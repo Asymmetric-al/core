@@ -60,18 +60,32 @@ function authorRow(overrides: Record<string, unknown> = {}) {
 
 function commentsQuery(rows: unknown[]) {
   const query: Record<string, ReturnType<typeof vi.fn>> & {
-    then?: PromiseLike<unknown>["then"];
+    then?: PromiseLike<{
+      data: unknown[];
+      error: null;
+      count: number;
+    }>["then"];
   } = {};
 
-  for (const name of ["select", "eq", "order", "range"]) {
-    query[name] = vi.fn(() => query);
-  }
+  const returnQuery = () => query;
 
-  query.then = (onFulfilled, onRejected) =>
+  const then: PromiseLike<{
+    data: unknown[];
+    error: null;
+    count: number;
+  }>["then"] = (onFulfilled, onRejected) =>
     Promise.resolve({ data: rows, error: null, count: rows.length }).then(
       onFulfilled,
       onRejected,
     );
+
+  Object.assign(query, {
+    select: vi.fn(returnQuery),
+    eq: vi.fn(returnQuery),
+    order: vi.fn(returnQuery),
+    range: vi.fn(returnQuery),
+    then,
+  });
 
   return query;
 }

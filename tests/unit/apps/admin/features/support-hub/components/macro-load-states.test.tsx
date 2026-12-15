@@ -52,7 +52,7 @@ it("retries errors instead of claiming no macros exist", () => {
   source.isError = true;
   render(<RunMacroPopover conversation={{ id: "conversation" } as never} />);
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(source.refetch).toHaveBeenCalled();
+  expect(source.refetch).toHaveBeenCalledWith();
   expect(screen.queryByRole("link", { name: "Set up macros" })).toBeNull();
 });
 

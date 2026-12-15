@@ -62,8 +62,7 @@ describe("shared Base UI OTP Field", () => {
     expect(
       screen.getByRole("textbox", { name: "Character 4 of 4" }),
     ).toHaveProperty("value", "4");
-    expect(completed).toHaveBeenCalledOnce();
-    expect(completed).toHaveBeenCalledWith(
+    expect(completed).toHaveBeenCalledExactlyOnceWith(
       "1234",
       expect.objectContaining({ reason: "input-paste" }),
     );

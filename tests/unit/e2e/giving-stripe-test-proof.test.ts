@@ -686,7 +686,7 @@ describe("AL-2681 L3: the event listener is ready before the browser starts, and
       main([], opted(), { ...h.deps, readyTimeoutMs: 20 }),
     ).rejects.toThrow(/no ready line/);
     expect(h.order).toEqual(["listener"]);
-    expect(h.children.listener?.kill).toHaveBeenCalled();
+    expect(h.children.listener?.kill).toHaveBeenCalledWith("SIGTERM");
   });
 
   it("a listener that stops during the run stops the browser and fails the run", async () => {
@@ -695,7 +695,7 @@ describe("AL-2681 L3: the event listener is ready before the browser starts, and
     await vi.waitFor(() => expect(h.order).toContain("proof"));
     h.children.listener!.emit("exit", 1, null);
     await expect(run).rejects.toThrow(/listener stopped during the run/);
-    expect(h.children.proof?.kill).toHaveBeenCalled();
+    expect(h.children.proof?.kill).toHaveBeenCalledWith("SIGINT");
   });
 
   it("a SIGTERM during the run stops the browser and the listener and still writes the evidence", async () => {
@@ -704,8 +704,8 @@ describe("AL-2681 L3: the event listener is ready before the browser starts, and
     await vi.waitFor(() => expect(h.order).toContain("proof"));
     h.interrupt("SIGTERM");
     await expect(run).resolves.toBe(130);
-    expect(h.children.proof?.kill).toHaveBeenCalled();
-    expect(h.children.listener?.kill).toHaveBeenCalled();
+    expect(h.children.proof?.kill).toHaveBeenCalledWith("SIGINT");
+    expect(h.children.listener?.kill).toHaveBeenCalledWith("SIGTERM");
 
     for (const file of [
       "manifest.json",
@@ -956,7 +956,7 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
   it("after a passing run the runner stops what the run started, confirms the ports are free, and records it", async () => {
     const h = green();
     await expect(main([], opted(), h.deps)).resolves.toBe(0);
-    expect(h.sweep.stopAll).toHaveBeenCalled();
+    expect(h.sweep.stopAll).toHaveBeenCalledWith();
     expect(h.manifest().teardown).toEqual({
       portsAnswering: [],
       processesAlive: [],
@@ -989,13 +989,13 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
     await vi.waitFor(() => expect(signalled.order).toContain("proof"));
     signalled.interrupt("SIGINT");
     await expect(run).resolves.toBe(130);
-    expect(signalled.sweep.stopAll).toHaveBeenCalled();
+    expect(signalled.sweep.stopAll).toHaveBeenCalledWith();
     const lost = harness("ready", "hang");
     const lostRun = main([], opted(), lost.deps);
     await vi.waitFor(() => expect(lost.order).toContain("proof"));
     lost.children.listener!.emit("exit", 1, null);
     await expect(lostRun).rejects.toThrow(/listener stopped/);
-    expect(lost.sweep.stopAll).toHaveBeenCalled();
+    expect(lost.sweep.stopAll).toHaveBeenCalledWith();
   });
 
   it.skipIf(process.platform !== "linux")(

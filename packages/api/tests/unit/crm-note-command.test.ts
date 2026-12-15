@@ -19,7 +19,7 @@ const actor: ActorContext = {
   userId: "user-from-session",
 };
 
-function stored(overrides: Record<string, unknown> = {}) {
+function stored() {
   return {
     author_name: "Mission Control",
     author_profile_id: "profile-from-session",
@@ -34,7 +34,6 @@ function stored(overrides: Record<string, unknown> = {}) {
     title: "Meeting",
     updated_at: "2026-11-23T00:00:00.000Z",
     visibility: "standard",
-    ...overrides,
   };
 }
 

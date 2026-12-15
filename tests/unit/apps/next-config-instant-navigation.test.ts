@@ -37,8 +37,9 @@ const APP_CONFIGS = [
  * `next build` itself only fails on blocking-prerender errors.
  */
 describe("Instant Navigation config (Next.js 16.3)", () => {
-  for (const { app, configPath } of APP_CONFIGS) {
-    it(`apps/${app} enables Cache Components and Partial Prefetching`, async () => {
+  it.each(APP_CONFIGS)(
+    "apps/$app enables Cache Components and Partial Prefetching",
+    async ({ configPath }) => {
       // Prefer the named `nextConfig`: admin's default export is
       // `withEve(withSentryConfig(withPayload(nextConfig)))`, and `withEve`
       // returns Next's function form `(phase, ctx) => config`, so reading
@@ -55,6 +56,7 @@ describe("Instant Navigation config (Next.js 16.3)", () => {
 
       expect(config.cacheComponents).toBe(true);
       expect(config.partialPrefetching).toBe(true);
-    }, 60_000);
-  }
+    },
+    60_000,
+  );
 });

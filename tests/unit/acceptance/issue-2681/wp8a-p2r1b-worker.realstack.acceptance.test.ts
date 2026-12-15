@@ -61,11 +61,6 @@ import type {
   RpcResponse,
 } from "../../../../packages/api/src/donate/provider-operations/run";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
-  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
-  () => expect(ADMIN_URL).not.toBe(""),
-);
-
 const TEST_KEY = "sk_test_provider_fake";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -157,6 +152,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R1b: the provider worker against the record and the fake provider, and the repair-case INSERT rule (real stack; every test rolls back, except C4, which commits and removes its own tenants)",

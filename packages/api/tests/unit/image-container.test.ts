@@ -5,13 +5,13 @@ import { describe, expect, it } from "vitest";
 
 import { validateStrictImageContainer } from "../../src/storage/image-container";
 
-function refusal(bytes: Buffer): unknown {
+function refusal(bytes: Buffer): Error | null {
   try {
     validateStrictImageContainer(bytes);
 
     return null;
   } catch (error) {
-    return error;
+    return error instanceof Error ? error : new Error(String(error));
   }
 }
 
@@ -101,12 +101,9 @@ describe("#2773 (WP6 rest, pull request 2): the image container check refuses an
     ["fcTL", Buffer.alloc(26)],
     ["fdAT", Buffer.alloc(8)],
   ])("refuses a PNG carrying an animation chunk (%s)", async (type, data) => {
-    expect(
-      refusal(afterIhdr(await stillPng(), pngChunk(type, data))),
-    ).toMatchObject({
-      status: 415,
-      message: expect.stringMatching(/animated/i),
-    });
+    const error = refusal(afterIhdr(await stillPng(), pngChunk(type, data)));
+    expect(error).toMatchObject({ status: 415 });
+    expect(error?.message).toMatch(/animated/i);
   });
 
   it("passes a still WebP, simple and extended", async () => {
@@ -138,10 +135,9 @@ describe("#2773 (WP6 rest, pull request 2): the image container check refuses an
       riff(vp8x(0, 16, 12), anim, frame),
       riff(vp8x(0, 16, 12), anmf),
     ]) {
-      expect(refusal(animated)).toMatchObject({
-        status: 415,
-        message: expect.stringMatching(/animated/i),
-      });
+      const error = refusal(animated);
+      expect(error).toMatchObject({ status: 415 });
+      expect(error?.message).toMatch(/animated/i);
     }
   });
 

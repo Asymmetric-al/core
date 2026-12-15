@@ -2,25 +2,39 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
+import { defined, entryAt } from "../fixtures/defined";
+import { createDonorListClient } from "../fixtures/missionary-donors-client";
+import type {
+  FakeQueryResult,
+  RecordedQuery,
+} from "../fixtures/missionary-donors-client";
 import {
   buildMissionaryDonorRows,
   getMissionaryDonorRows,
 } from "../../src/missionary-portal/donors";
 
-const manifest = JSON.parse(
-  readFileSync(
-    path.resolve(
-      import.meta.dirname,
-      "../../../../docs/security/field-policies/manifest.json",
+const manifestSchema = z.object({
+  record_types: z.object({
+    donors: z.record(
+      z.string(),
+      z.object({ category: z.string(), missionary: z.string() }),
     ),
-    "utf-8",
+  }),
+});
+
+const manifest = manifestSchema.parse(
+  JSON.parse(
+    readFileSync(
+      path.resolve(
+        import.meta.dirname,
+        "../../../../docs/security/field-policies/manifest.json",
+      ),
+      "utf-8",
+    ),
   ),
-) as {
-  record_types: {
-    donors: Record<string, { category: string; missionary: string }>;
-  };
-};
+);
 
 const MANIFEST_MISSIONARY_DONOR_POLICIES = Object.entries(
   manifest.record_types.donors,
@@ -259,7 +273,7 @@ describe("buildMissionaryDonorRows", () => {
       ],
       pledges: [
         {
-          ...pledges[1]!,
+          ...entryAt(pledges, 1),
           id: "pledge-since",
           donor_id: "donor-since",
           start_date: "2026-03-01",
@@ -293,7 +307,7 @@ describe("buildMissionaryDonorRows", () => {
   });
 
   function expectRedactedDonorRow(id: string, rawFragments: string[]) {
-    const row = rows.find((r) => r.id === id)!;
+    const row = defined(rows.find((r) => r.id === id));
     expect(row.name).toBe("Anonymous partner");
     expect(row.email).toBe("");
     expect(row.phone).toBe("");
@@ -360,7 +374,7 @@ describe("buildMissionaryDonorRows", () => {
   });
 
   it("redacts donors with empty, null, or missing giving_preferences", () => {
-    expectRedactedDonorRow("donor-D", [
+    const donorD = expectRedactedDonorRow("donor-D", [
       "Clara Empty",
       "clara.empty@example.com",
       "555-0300",
@@ -372,7 +386,8 @@ describe("buildMissionaryDonorRows", () => {
       "empty-prefs-tag",
       "Called Clara Empty",
     ]);
-    expectRedactedDonorRow("donor-E", [
+
+    const donorE = expectRedactedDonorRow("donor-E", [
       "Null Prefs",
       "null.prefs@example.com",
       "555-0400",
@@ -384,7 +399,8 @@ describe("buildMissionaryDonorRows", () => {
       "null-prefs-tag",
       "Called Null Prefs",
     ]);
-    expectRedactedDonorRow("donor-F", [
+
+    const donorF = expectRedactedDonorRow("donor-F", [
       "Missing Prefs",
       "missing.prefs@example.com",
       "555-0500",
@@ -396,10 +412,16 @@ describe("buildMissionaryDonorRows", () => {
       "missing-prefs-tag",
       "Called Missing Prefs",
     ]);
+
+    expect([
+      donorD.is_anonymous,
+      donorE.is_anonymous,
+      donorF.is_anonymous,
+    ]).toEqual([true, true, true]);
   });
 
   it("shows the named (consented) donor in full", () => {
-    const b = rows.find((r) => r.id === "donor-B")!;
+    const b = defined(rows.find((r) => r.id === "donor-B"));
     expect(b.name).toBe("Blaise Pascal");
     expect(b.email).toBe("blaise@example.com");
     expect(b.phone).toBe("+1-555-0200");
@@ -493,7 +515,7 @@ describe("buildMissionaryDonorRows", () => {
   });
 
   it("normalizes persisted frequency, gift type, and activity status values for presentation", () => {
-    const rows = buildMissionaryDonorRows({
+    const normalizedRows = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
       donors: [
         {
@@ -531,8 +553,8 @@ describe("buildMissionaryDonorRows", () => {
       ],
     });
 
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
+    expect(normalizedRows).toHaveLength(1);
+    expect(normalizedRows[0]).toMatchObject({
       frequency: "Monthly",
       activities: [
         expect.objectContaining({
@@ -555,95 +577,8 @@ describe("buildMissionaryDonorRows", () => {
   });
 });
 
-type FakeQueryResult = {
-  data: unknown[] | null;
-  error: { message: string } | null;
-};
-
-class FakeSupabaseQuery {
-  readonly operations: {
-    method: string;
-    column?: string;
-    value?: unknown;
-    values?: unknown[];
-    from?: number;
-    to?: number;
-  }[] = [];
-
-  constructor(
-    readonly table: string,
-    private readonly result: FakeQueryResult,
-  ) {}
-
-  select(_columns: string) {
-    this.operations.push({ method: "select" });
-
-    return this;
-  }
-
-  eq(column: string, value: unknown) {
-    this.operations.push({ method: "eq", column, value });
-
-    return this;
-  }
-
-  in(column: string, values: unknown[]) {
-    this.operations.push({ method: "in", column, values });
-
-    return this;
-  }
-
-  is(column: string, value: unknown) {
-    this.operations.push({ method: "is", column, value });
-
-    return this;
-  }
-
-  order(column: string, options?: unknown) {
-    this.operations.push({ method: "order", column, value: options });
-
-    return this;
-  }
-
-  range(from: number, to: number) {
-    this.operations.push({ method: "range", from, to });
-
-    return this;
-  }
-
-  limit(value: number) {
-    this.operations.push({ method: "limit", value });
-
-    return this;
-  }
-
-  then<TResult1 = FakeQueryResult, TResult2 = never>(
-    onfulfilled?:
-      | ((value: FakeQueryResult) => TResult1 | PromiseLike<TResult1>)
-      | null,
-    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
-  ) {
-    const rangeOperation = this.operations.find(
-      (operation) => operation.method === "range",
-    );
-
-    const data =
-      this.result.data && rangeOperation
-        ? this.result.data.slice(
-            rangeOperation.from,
-            (rangeOperation.to ?? -1) + 1,
-          )
-        : this.result.data;
-
-    return Promise.resolve({ ...this.result, data }).then(
-      onfulfilled,
-      onrejected,
-    );
-  }
-}
-
 function expectNoOperation(
-  query: FakeSupabaseQuery,
+  query: RecordedQuery,
   expected: {
     method: string;
     column?: string;
@@ -660,87 +595,11 @@ function expectNoOperation(
 }
 
 function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
-  const queries: Record<string, FakeSupabaseQuery> = {};
-  let activityPage: unknown;
-  let partnersRpcArgs: Record<string, unknown> | undefined;
-
-  return {
-    queries,
-    get activityPage() {
-      return activityPage;
-    },
-    get partnersRpcArgs() {
-      return partnersRpcArgs;
-    },
-    client: {
-      rpc(name: string, args?: Record<string, unknown>) {
-        if (name === "missionary_own_workspace_record") {
-          return {
-            select: () => ({
-              maybeSingle: async () => ({
-                data: { id: missionaryProfileId },
-                error: null,
-              }),
-            }),
-          };
-        }
-
-        if (name === "missionary_own_partners") {
-          partnersRpcArgs = args;
-          const base = results.donors!;
-
-          const pLimit =
-            typeof args?.p_limit === "number" ? args.p_limit : undefined;
-
-          const pOffset =
-            typeof args?.p_offset === "number" ? args.p_offset : 0;
-
-          const sliced =
-            base.data && pLimit !== undefined
-              ? base.data.slice(pOffset, pOffset + pLimit)
-              : base.data;
-
-          const query = new FakeSupabaseQuery("donors", {
-            ...base,
-            data: sliced,
-          });
-
-          queries.donors = query;
-
-          return query;
-        }
-
-        if (name === "missionary_posted_effective_lines") {
-          return {
-            range: async () => ({
-              data: [],
-              error: null,
-            }),
-          };
-        }
-
-        expect(name).toBe("missionary_own_donor_activities");
-        activityPage = args?.p_donor_ids;
-        expect(args).toEqual({
-          p_donor_ids: expect.any(Array),
-        });
-
-        return this.from("donor_activities");
-      },
-      from(table: string) {
-        const result =
-          results[table] ??
-          (table === "field_policies"
-            ? { data: MANIFEST_MISSIONARY_DONOR_POLICIES, error: null }
-            : undefined);
-
-        const query = new FakeSupabaseQuery(table, result!);
-        queries[table] = query;
-
-        return query;
-      },
-    },
-  };
+  return createDonorListClient(
+    results,
+    missionaryProfileId,
+    MANIFEST_MISSIONARY_DONOR_POLICIES,
+  );
 }
 
 describe("getMissionaryDonorRows", () => {
@@ -796,7 +655,7 @@ describe("getMissionaryDonorRows", () => {
     });
 
     const page = await getMissionaryDonorRows({
-      sessionClient: fake.client as never,
+      sessionClient: fake.client,
       assignmentId: "assignment-1",
       profileId: missionaryProfileId,
       tenantId: "tenant-1",
@@ -811,7 +670,7 @@ describe("getMissionaryDonorRows", () => {
     expect(page.hasMore).toBe(true);
     expect(page.nextOffset).toBe(2);
 
-    const donorB = page.donors.find((donor) => donor.id === "donor-B")!;
+    const donorB = defined(page.donors.find((donor) => donor.id === "donor-B"));
     expect(donorB.activities).toEqual([
       expect.objectContaining({
         id: "act-B",
@@ -828,8 +687,8 @@ describe("getMissionaryDonorRows", () => {
     ]);
 
     expect(fake.partnersRpcArgs).toEqual({ p_limit: 3, p_offset: 0 });
-    expectNoOperation(fake.queries.donors!, { method: "range" });
-    expect(fake.queries.donors!.operations).toEqual(
+    expectNoOperation(defined(fake.queries.donors), { method: "range" });
+    expect(defined(fake.queries.donors).operations).toEqual(
       expect.arrayContaining([
         {
           method: "order",
@@ -839,26 +698,26 @@ describe("getMissionaryDonorRows", () => {
         { method: "order", column: "id", value: { ascending: true } },
       ]),
     );
-    expectNoOperation(fake.queries.donor_activities!, {
+    expectNoOperation(defined(fake.queries.donor_activities), {
       method: "eq",
       column: "tenant_id",
     });
     expect(fake.activityPage).toEqual(["donor-B", "donor-C"]);
-    expect(fake.queries.donor_pledges!.operations).toContainEqual({
+    expect(defined(fake.queries.donor_pledges).operations).toContainEqual({
       method: "eq",
       column: "tenant_id",
       value: "tenant-1",
     });
-    expectNoOperation(fake.queries.donor_pledges!, {
+    expectNoOperation(defined(fake.queries.donor_pledges), {
       method: "eq",
       column: "missionary.profile_id",
     });
-    expect(fake.queries.donor_pledges!.operations).toContainEqual({
+    expect(defined(fake.queries.donor_pledges).operations).toContainEqual({
       method: "eq",
       column: "missionary_id",
       value: missionaryProfileId,
     });
-    expect(fake.queries.donor_pledges!.operations).toContainEqual({
+    expect(defined(fake.queries.donor_pledges).operations).toContainEqual({
       method: "in",
       column: "donor_id",
       values: ["donor-B", "donor-C"],
@@ -871,7 +730,7 @@ describe("getMissionaryDonorRows", () => {
     });
 
     await getMissionaryDonorRows({
-      sessionClient: fake.client as never,
+      sessionClient: fake.client,
       assignmentId: "assignment-1",
       profileId: missionaryProfileId,
       tenantId: "tenant-1",
@@ -880,7 +739,7 @@ describe("getMissionaryDonorRows", () => {
     });
 
     expect(
-      fake.queries.donors!.operations.filter(
+      defined(fake.queries.donors).operations.filter(
         (operation) => operation.method === "order",
       ),
     ).toEqual([
@@ -911,7 +770,7 @@ describe("getMissionaryDonorRows", () => {
 
     await expect(
       getMissionaryDonorRows({
-        sessionClient: fake.client as never,
+        sessionClient: fake.client,
         assignmentId: "assignment-1",
         profileId: missionaryProfileId,
         tenantId: "tenant-1",
@@ -940,7 +799,7 @@ describe("getMissionaryDonorRows", () => {
     });
 
     const page = await getMissionaryDonorRows({
-      sessionClient: fake.client as never,
+      sessionClient: fake.client,
       assignmentId: "assignment-1",
       profileId: missionaryProfileId,
       tenantId: "tenant-1",
@@ -949,7 +808,7 @@ describe("getMissionaryDonorRows", () => {
     });
 
     expect(page.donors).toHaveLength(1);
-    const row = page.donors[0]!;
+    const row = entryAt(page.donors, 0);
     expect(row.name).toBe("Blaise Pascal");
     expect(row.address).toEqual({});
     expect(row.title).toBeUndefined();

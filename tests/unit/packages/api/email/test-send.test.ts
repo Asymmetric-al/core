@@ -22,24 +22,26 @@ const {
 
   const makeQuery = (result: unknown, listed: unknown = result) => {
     const chain: Record<string, unknown> = {};
-    chain.select = vi.fn(() => chain);
-    chain.eq = vi.fn(() => chain);
-    chain.ilike = vi.fn(() => chain);
-    chain.in = vi.fn(() => chain);
-    chain.then = (
-      resolve: (value: unknown) => unknown,
-      reject?: (reason: unknown) => unknown,
-    ) => Promise.resolve(listed).then(resolve, reject);
-    chain.limit = vi.fn(() => {
-      const settled = Promise.resolve(result);
-      const rows = Promise.resolve(listed);
+    Object.assign(chain, {
+      select: vi.fn(() => chain),
+      eq: vi.fn(() => chain),
+      ilike: vi.fn(() => chain),
+      in: vi.fn(() => chain),
+      then: (
+        resolve: (value: unknown) => unknown,
+        reject?: (reason: unknown) => unknown,
+      ) => Promise.resolve(listed).then(resolve, reject),
+      limit: vi.fn(() => {
+        const settled = Promise.resolve(result);
+        const rows = Promise.resolve(listed);
 
-      return {
-        maybeSingle: vi.fn(() => settled),
-        then: rows.then.bind(rows),
-        catch: rows.catch.bind(rows),
-        finally: rows.finally.bind(rows),
-      };
+        return {
+          maybeSingle: vi.fn(() => settled),
+          then: rows.then.bind(rows),
+          catch: rows.catch.bind(rows),
+          finally: rows.finally.bind(rows),
+        };
+      }),
     });
 
     return chain;

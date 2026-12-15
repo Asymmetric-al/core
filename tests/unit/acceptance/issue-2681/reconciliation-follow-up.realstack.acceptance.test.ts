@@ -869,7 +869,9 @@ describe.skipIf(!ADMIN_URL)(
             evidence_event_id: null,
           },
         ]);
-        expect(await caseFor(first.pi)).toMatchObject({ resolution: null });
+        await expect(caseFor(first.pi)).resolves.toMatchObject({
+          resolution: null,
+        });
         await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
       }));
 

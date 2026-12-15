@@ -292,8 +292,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
       account: `operator-totp:${OPERATOR.id}`,
       address: `operator-totp:${VISITOR}`,
     });
-    expect(h.challengeAndVerify).toHaveBeenCalledOnce();
-    expect(h.challengeAndVerify).toHaveBeenCalledWith({
+    expect(h.challengeAndVerify).toHaveBeenCalledExactlyOnceWith({
       factorId: "f-1",
       code: CODE,
     });

@@ -200,16 +200,19 @@ describe("CRM record drawer", () => {
       isPending: false,
       mutateAsync: vi.fn().mockResolvedValue({}),
     });
-    window.matchMedia = vi.fn().mockImplementation((media: string) => ({
-      matches: false,
-      media,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((media: string) => ({
+        matches: false,
+        media,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
     globalThis.ResizeObserver = class {
       observe() {}
       unobserve() {}
@@ -984,40 +987,40 @@ describe("CRM record owner", () => {
       await import("../../../../../apps/admin/app/(app)/crm/detail-drawer"));
   }, 120_000);
 
+  /** The drawer names the owner from the detail read; it fetches nothing. */
+  const fetchMock = vi.fn();
+
   beforeEach(() => {
     hooks.createNote.mockReturnValue({
       isPending: false,
       mutateAsync: vi.fn().mockResolvedValue({}),
     });
-    window.matchMedia = vi.fn().mockImplementation((media: string) => ({
-      matches: false,
-      media,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((media: string) => ({
+        matches: false,
+        media,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
     globalThis.ResizeObserver = class {
       observe() {}
       unobserve() {}
       disconnect() {}
     };
     Element.prototype.getAnimations ??= () => [];
+    vi.stubGlobal("fetch", fetchMock);
   });
 
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
-  });
-
-  /** The drawer names the owner from the detail read; it fetches nothing. */
-  const fetchMock = vi.fn();
-
-  beforeEach(() => {
-    vi.stubGlobal("fetch", fetchMock);
   });
 
   function detailOwnedBy(

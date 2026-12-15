@@ -429,8 +429,7 @@ describe.each(claimSurfaces)(
         ok: true,
         phase: "claimed",
       });
-      expect(h.workerClaim).toHaveBeenCalledOnce();
-      expect(h.workerClaim).toHaveBeenCalledWith(
+      expect(h.workerClaim).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ attemptId: ATTEMPT_A }),
       );
     });

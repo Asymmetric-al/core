@@ -74,28 +74,6 @@ function createAutomationRule(
 }
 
 describe("apps/admin/app/(app)/automations/page-client", () => {
-  it("explains platform rule management below the summary without linking to unrelated inbox rules", () => {
-    const view = render(
-      <AutomationsPageView
-        automationRules={[]}
-        isError={false}
-        isLoading={false}
-        summary={emptySummary}
-      />,
-    );
-
-    expect(
-      view.queryByRole("link", { name: "Open automation settings" }),
-    ).toBeNull();
-    const note = view.getByRole("note");
-    expect(note.textContent).toContain("managed by the platform");
-    expect(note.textContent).toContain("1,000");
-    const summary = view.getByRole("region", { name: "Automation summary" });
-    expect(
-      summary.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
   beforeEach(async () => {
     useMissionControlAutomationsMock.mockReset();
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
@@ -141,6 +119,28 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+  });
+
+  it("explains platform rule management below the summary without linking to unrelated inbox rules", () => {
+    const view = render(
+      <AutomationsPageView
+        automationRules={[]}
+        isError={false}
+        isLoading={false}
+        summary={emptySummary}
+      />,
+    );
+
+    expect(
+      view.queryByRole("link", { name: "Open automation settings" }),
+    ).toBeNull();
+    const note = view.getByRole("note");
+    expect(note.textContent).toContain("managed by the platform");
+    expect(note.textContent).toContain("1,000");
+    const summary = view.getByRole("region", { name: "Automation summary" });
+    expect(
+      summary.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("does not render demo flows while loading", () => {

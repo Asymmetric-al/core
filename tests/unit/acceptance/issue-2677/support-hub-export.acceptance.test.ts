@@ -410,7 +410,11 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     await expect(auditFail.text()).resolves.not.toContain(
       "audit table unavailable",
     );
-    expect(captureError).toHaveBeenCalled();
+    expect(captureError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ status: 500 }),
+      expect.any(Object),
+    );
   });
 
   it("exports key, label, value, and secondary under the actual manifest.json categories for both CSV and JSON", async () => {

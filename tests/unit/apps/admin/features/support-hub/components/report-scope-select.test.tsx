@@ -86,6 +86,25 @@ vi.mock(
 import { ReportScopeSelect } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportScopeSelect";
 
 describe("ReportScopeSelect", () => {
+  beforeEach(() => {
+    inboxesMock.current = [{ id: "inbox-1", name: "General Inbox" }];
+    agentsMock.current = [];
+    labelsMock.current = [];
+    routeStateMock.current = {
+      from: "2026-04-01T00:00:00.000Z",
+      to: "2026-05-01T00:00:00.000Z",
+      groupBy: "day",
+      businessHoursOnly: false,
+      scopeKind: "inbox",
+      scopeId: "",
+    };
+    setStateMock.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
   it("keeps supported linked scopes and their target", () => {
     routeStateMock.current.scopeKind = "team";
     routeStateMock.current.scopeId = "team-1";
@@ -118,25 +137,6 @@ describe("ReportScopeSelect", () => {
       screen.getByRole("combobox", { name: "Team", exact: true }),
     ).toBeTruthy();
     expect(screen.getByText("Care team")).toBeTruthy();
-  });
-
-  beforeEach(() => {
-    inboxesMock.current = [{ id: "inbox-1", name: "General Inbox" }];
-    agentsMock.current = [];
-    labelsMock.current = [];
-    routeStateMock.current = {
-      from: "2026-04-01T00:00:00.000Z",
-      to: "2026-05-01T00:00:00.000Z",
-      groupBy: "day",
-      businessHoursOnly: false,
-      scopeKind: "inbox",
-      scopeId: "",
-    };
-    setStateMock.mockReset();
-  });
-
-  afterEach(() => {
-    cleanup();
   });
 
   it("persists the visible fallback scope when route state has no scope id", async () => {

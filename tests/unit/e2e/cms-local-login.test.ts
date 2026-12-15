@@ -23,7 +23,7 @@ it("gives the administrator the configured password and the seeded reviewer the 
   vi.stubEnv("DEMO_ADMIN_EMAIL", "staff@example.test");
   vi.stubEnv("DEMO_PASSWORD", "fixture-only");
   expect(localLogin().email).toBe("staff@example.test");
-  expect(localLogin().password === process.env.DEMO_PASSWORD).toBe(true);
+  expect(localLogin().password).toBe(process.env.DEMO_PASSWORD);
   expect(localLogin("reviewer")).toEqual({
     email: "member-care@givehope.test",
     password: "demo-password",

@@ -1,24 +1,34 @@
-import { StrictTableQuery } from "../fixtures/strict-table-client";
+import { z } from "zod";
 
+import { LedgerQuery } from "./workflow-ledger-query";
+import {
+  boundedText,
+  instant,
+  only,
+  present,
+  tableName,
+  UnsupportedLedgerQueryError,
+  uuidText,
+  validate,
+  verificationInstant,
+} from "./workflow-ledger-rows";
 import type {
-  CreateDispatchRequestInput,
-  RequestWorkflowDispatchDeps,
-  WorkflowDispatchRequestRow,
-} from "../../src/workflows/ledger";
+  Fields,
+  FixtureInput,
+  FixtureRow,
+  Operation,
+  Result,
+} from "./workflow-ledger-rows";
 
-type UnvalidatedColumn = "context" | "last_error_code" | "last_error_message";
+import type { RequestWorkflowDispatchDeps } from "../../src/workflows/ledger";
 
-export type FixtureRow = Omit<
-  WorkflowDispatchRequestRow,
-  UnvalidatedColumn | "status"
-> &
-  Record<UnvalidatedColumn, unknown> & {
-    status: WorkflowDispatchRequestRow["status"] | "processing";
-  };
+export { UnsupportedLedgerQueryError } from "./workflow-ledger-rows";
 
-export type FixtureInput = Omit<CreateDispatchRequestInput, "context"> & {
-  context: Record<string, unknown>;
-};
+export type {
+  FixtureContext,
+  FixtureInput,
+  FixtureRow,
+} from "./workflow-ledger-rows";
 
 export type InboxMessage = {
   id: string;
@@ -44,53 +54,37 @@ const inboxOutcomeArguments = [
   "p_outcome",
 ];
 
-type Fields = Record<string, unknown>;
-
-type Result = {
-  count?: number | null;
-  data: unknown;
-  error: { message: string; code?: string } | null;
-};
-
-type Operation = "read" | "insert" | "update" | "deadLetter";
-
-const tableName = "workflow_dispatch_requests";
-
 type UpsertOptions = { onConflict?: string; ignoreDuplicates?: boolean };
 
-type AuxQuery = {
-  select(columns?: string): AuxQuery;
-  update(fields: Fields): AuxQuery;
-  eq(field: string, value: unknown): AuxQuery;
-  is(field: string, value: unknown): AuxQuery;
-  not(field: string, operator: string, value: unknown): AuxQuery;
-  lte(field: string, value: unknown): AuxQuery;
-  order(field: string, options?: Fields): AuxQuery;
-  limit(count: number): AuxQuery;
-  maybeSingle(): Promise<Result>;
-  then<A = Result, B = never>(
-    resolve?: ((value: Result) => A | PromiseLike<A>) | null,
-    reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
-  ): Promise<A | B>;
+type AuxQuery = Promise<Result> & {
+  select: (columns?: string) => AuxQuery;
+  update: (fields: Fields) => AuxQuery;
+  eq: (field: string, value: unknown) => AuxQuery;
+  is: (field: string, value: unknown) => AuxQuery;
+  not: (field: string, operator: string, value: unknown) => AuxQuery;
+  lte: (field: string, value: unknown) => AuxQuery;
+  order: (field: string, options?: Fields) => AuxQuery;
+  limit: (count: number) => AuxQuery;
+  maybeSingle: () => Promise<Result>;
 };
 
 type LedgerAdapter = {
-  from(table: string):
+  from: (table: string) =>
     | {
-        select(columns?: string): LedgerQuery;
-        update(fields: Fields, options?: { count: "exact" }): LedgerQuery;
-        insert(input: Fields): LedgerQuery;
-        upsert(input: Fields, options: UpsertOptions): LedgerQuery;
+        select: (columns?: string) => LedgerQuery;
+        update: (fields: Fields, options?: { count: "exact" }) => LedgerQuery;
+        insert: (input: Fields) => LedgerQuery;
+        upsert: (input: Fields, options: UpsertOptions) => LedgerQuery;
       }
     | AuxQuery;
-  rpc(
+  rpc: (
     name:
       | "acquire_workflow_work_claim"
       | "release_workflow_work_claim"
       | "record_workflow_dispatch_outcome"
       | "mark_tenant_email_settings_inbound_proven",
     args: Fields,
-  ): Result | Promise<Result>;
+  ) => Result | Promise<Result>;
 };
 
 const requiredOutcomeArguments = [
@@ -107,314 +101,36 @@ const outcomeArguments = [
   "p_attempt_already_counted",
 ];
 
+const outcomeArgs = z.object({
+  id: uuidText,
+  dispatched: z.boolean().nullable(),
+  attemptAlreadyCounted: z.boolean().nullable(),
+  eventIds: z
+    .array(z.union([z.null(), z.string(), z.array(z.unknown())]))
+    .nullable(),
+  code: z.string().nullable(),
+  message: z.string().nullable(),
+  backoff: z
+    .number()
+    .refine((value) => Number.isInteger(value))
+    .nullable(),
+});
+
+const flatEventIds = z.array(z.string());
+
+const claimTtl = z
+  .number()
+  .refine((value) => Number.isInteger(value) && value >= 1 && value <= 3600);
+
+const releaseArgs = z.object({
+  p_claim_id: uuidText,
+  p_status: z.enum(["released", "expired"]).optional(),
+});
+
 const refusedArgument = (message: string): Result => ({
   data: null,
   error: { code: "22023", message },
 });
-
-const lengths = {
-  product_area: 64,
-  workflow_name: 128,
-  subject_type: 64,
-  subject_id: 128,
-  idempotency_key: 256,
-};
-
-const timestamps = [
-  "next_attempt_at",
-  "created_at",
-  "updated_at",
-  "dispatched_at",
-  "dead_letter_at",
-];
-
-const columns = [
-  "id",
-  "tenant_id",
-  ...Object.keys(lengths),
-  "schema_version",
-  "status",
-  "dispatch_attempts",
-  ...timestamps,
-  "event_ids",
-  "context",
-  "last_error_code",
-  "last_error_message",
-];
-
-const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-
-export class UnsupportedLedgerQuery extends Error {}
-
-function supported(field: string) {
-  if (!columns.includes(field)) {
-    throw new UnsupportedLedgerQuery(`unmodelled ledger column ${field}`);
-  }
-
-  return field as keyof FixtureRow;
-}
-
-function only(fields: Fields, names: string[]) {
-  for (const field of Object.keys(fields)) {
-    if (!names.includes(field)) {
-      throw new UnsupportedLedgerQuery(`unmodelled argument ${field}`);
-    }
-  }
-}
-
-function present(fields: Fields) {
-  for (const key of Object.keys(fields)) {
-    supported(key);
-  }
-
-  return Object.fromEntries(
-    Object.entries(fields).filter(([, value]) => value !== undefined),
-  );
-}
-
-function instant(value: unknown) {
-  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) {
-    throw new Error("invalid ledger timestamp");
-  }
-
-  return Date.parse(value);
-}
-
-function verificationInstant(value: unknown) {
-  const milliseconds = instant(value);
-  const fraction = /\.(\d+)/.exec(String(value))?.[1] ?? "";
-
-  if (fraction.length > 6) {
-    throw new Error("unsupported inbox verification precision");
-  }
-
-  return (
-    BigInt(milliseconds) * 1000n + BigInt(fraction.padEnd(6, "0").slice(3))
-  );
-}
-
-function validate(row: Fields): asserts row is Fields & FixtureRow {
-  for (const [name, max] of Object.entries(lengths)) {
-    const value = row[supported(name)];
-
-    if (typeof value !== "string" || !value.length || [...value].length > max) {
-      throw new Error(`invalid ledger field ${name}`);
-    }
-  }
-
-  if (
-    typeof row.id !== "string" ||
-    !uuid.test(row.id) ||
-    typeof row.tenant_id !== "string" ||
-    !uuid.test(row.tenant_id) ||
-    typeof row.schema_version !== "number" ||
-    !Number.isInteger(row.schema_version) ||
-    row.schema_version < 1 ||
-    typeof row.dispatch_attempts !== "number" ||
-    !Number.isInteger(row.dispatch_attempts) ||
-    row.dispatch_attempts < 0 ||
-    typeof row.status !== "string" ||
-    !["pending", "processing", "dispatched", "failed", "dead_letter"].includes(
-      row.status,
-    ) ||
-    row.context == null ||
-    !Array.isArray(row.event_ids) ||
-    !row.event_ids.every((id) => typeof id === "string")
-  ) {
-    throw new Error("invalid ledger row");
-  }
-
-  for (const date of [row.next_attempt_at, row.created_at, row.updated_at]) {
-    instant(date);
-  }
-
-  for (const date of [row.dispatched_at, row.dead_letter_at]) {
-    if (date !== null) {
-      instant(date);
-    }
-  }
-}
-
-function comparable(column: string, value: unknown) {
-  if (value === null || value === undefined) {
-    return null;
-  }
-
-  if (timestamps.includes(column)) {
-    return instant(value);
-  }
-
-  if (typeof value === "number" || typeof value === "string") {
-    return value;
-  }
-
-  throw new UnsupportedLedgerQuery(`unmodelled ledger comparison ${column}`);
-}
-
-class LedgerQuery {
-  private readonly filters: ((row: FixtureRow) => boolean)[] = [];
-  private readonly orders: {
-    column: keyof FixtureRow;
-    ascending: boolean;
-    nullsFirst: boolean;
-  }[] = [];
-  private count = Infinity;
-  private projection: string | null = null;
-  private mode: "single" | "maybeSingle" | null = null;
-  constructor(
-    private readonly execute: (
-      matches: (row: FixtureRow) => boolean,
-    ) => FixtureRow[] | Result,
-    private readonly exactCount = false,
-  ) {}
-  eq(field: string, value: unknown) {
-    if (field === "tenants.status") {
-      this.filters.push(() => value === "active");
-
-      return this;
-    }
-
-    return this.in(field, [value]);
-  }
-  neq(field: string, value: unknown) {
-    const column = supported(field);
-    const excluded = comparable(field, value);
-    this.filters.push((row) => {
-      const actual = comparable(field, row[column]);
-
-      return actual !== null && excluded !== null && actual !== excluded;
-    });
-
-    return this;
-  }
-  in(field: string, values: unknown[]) {
-    const column = supported(field);
-
-    const allowed = values
-      .map((value) => comparable(field, value))
-      .filter((value) => value !== null);
-
-    this.filters.push((row) => {
-      const value = comparable(field, row[column]);
-
-      return value !== null && allowed.includes(value);
-    });
-
-    return this;
-  }
-  lte(field: string, upper: unknown) {
-    const column = supported(field);
-    const limit = comparable(field, upper);
-    this.filters.push((row) => {
-      const value = comparable(field, row[column]);
-
-      return value !== null && limit !== null && value <= limit;
-    });
-
-    return this;
-  }
-  order(
-    field: string,
-    options: { ascending?: boolean; nullsFirst?: boolean } = {},
-  ) {
-    only(options, ["ascending", "nullsFirst"]);
-    const ascending = options.ascending ?? true;
-    this.orders.push({
-      column: supported(field),
-      ascending,
-      nullsFirst: options.nullsFirst ?? !ascending,
-    });
-
-    return this;
-  }
-  limit(count: number) {
-    if (!Number.isInteger(count) || count < 0) {
-      throw new Error("invalid ledger limit");
-    }
-
-    this.count = count;
-
-    return this;
-  }
-  select(columns = "*", ...options: unknown[]) {
-    if (options.length) {
-      throw new UnsupportedLedgerQuery("unmodelled ledger select options");
-    }
-
-    const stripped = columns
-      .split(",")
-      .map((part) => part.trim())
-      .filter((part) => part && part !== "tenants!inner(status)");
-
-    if (stripped.length !== 1 || stripped[0] !== "*") {
-      for (const key of stripped) {
-        supported(key);
-      }
-    }
-
-    this.projection = stripped.length ? stripped.join(", ") : "*";
-
-    return this;
-  }
-  single() {
-    this.mode = "single";
-
-    return this;
-  }
-  maybeSingle() {
-    this.mode = "maybeSingle";
-
-    return this;
-  }
-  private async result(): Promise<Result> {
-    const response = this.execute((row) =>
-      this.filters.every((filter) => filter(row)),
-    );
-
-    if (!Array.isArray(response)) {
-      return response;
-    }
-
-    const count = this.exactCount ? { count: response.length } : {};
-
-    if (this.projection === null) {
-      return { data: null, error: null, ...count };
-    }
-
-    const rows = response
-      .sort((a, b) => {
-        for (const { column, ascending, nullsFirst } of this.orders) {
-          const left = comparable(column, a[column]);
-          const right = comparable(column, b[column]);
-
-          if (left === right) {
-            continue;
-          }
-
-          if (left === null || right === null) {
-            return (left === null) === nullsFirst ? -1 : 1;
-          }
-
-          return (left < right ? -1 : 1) * (ascending ? 1 : -1);
-        }
-
-        return 0;
-      })
-      .slice(0, this.count)
-      .map((row) => ({ ...structuredClone(row) }));
-
-    const query = new StrictTableQuery(tableName, rows).select(this.projection);
-    const projected = this.mode ? await query[this.mode]() : await query;
-
-    return { ...projected, ...count };
-  }
-  then<A = Result, B = never>(
-    resolve?: ((value: Result) => A | PromiseLike<A>) | null,
-    reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
-  ) {
-    return this.result().then(resolve, reject);
-  }
-}
 
 export class WorkflowLedgerTable {
   readonly rows: FixtureRow[] = [];
@@ -483,15 +199,20 @@ export class WorkflowLedgerTable {
         : "update",
       (rows) => {
         const updated = rows.map((row) => ({
-          ...row,
-          ...structuredClone(patch),
-          updated_at: this.now,
+          target: row,
+          next: {
+            ...row,
+            ...structuredClone(patch),
+            updated_at: this.now,
+          },
         }));
 
-        updated.forEach(validate);
+        for (const { next } of updated) {
+          validate(next);
+        }
 
-        for (const [i, row] of updated.entries()) {
-          Object.assign(rows[i]!, row);
+        for (const { target, next } of updated) {
+          Object.assign(target, next);
           this.writes.push(structuredClone(patch));
         }
 
@@ -501,14 +222,14 @@ export class WorkflowLedgerTable {
           return { data: null, error: null, count: null };
         }
 
-        return updated;
+        return updated.map(({ next }) => next);
       },
       options?.count === "exact",
       patch.status === "dead_letter" ? patch : undefined,
     );
   }
   private candidate(input: Fields) {
-    const row: Fields = {
+    const row = {
       id: `dddddddd-dddd-4ddd-8ddd-${String(this.rows.length + 1).padStart(12, "0")}`,
       dispatch_attempts: 0,
       event_ids: [],
@@ -531,7 +252,7 @@ export class WorkflowLedgerTable {
   }
   private insert(input: Fields, options?: UpsertOptions) {
     if (options) {
-      only(options, ["onConflict", "ignoreDuplicates"]);
+      only(Object.keys(options), ["onConflict", "ignoreDuplicates"]);
 
       if (
         options.onConflict
@@ -540,7 +261,9 @@ export class WorkflowLedgerTable {
           .sort()
           .join(",") !== "idempotency_key,tenant_id"
       ) {
-        throw new UnsupportedLedgerQuery("unmodelled ledger conflict target");
+        throw new UnsupportedLedgerQueryError(
+          "unmodelled ledger conflict target",
+        );
       }
     }
 
@@ -603,13 +326,15 @@ export class WorkflowLedgerTable {
     }
   }
   private recordInboxOutcome(args: Fields): Result {
-    only(args, inboxOutcomeArguments);
-    const id = args.p_settings_id;
+    only(Object.keys(args), inboxOutcomeArguments);
+    const settingsId = uuidText.safeParse(args.p_settings_id);
     const verifiedAt = verificationInstant(args.p_connection_verified_at);
 
-    if (typeof id !== "string" || !uuid.test(id)) {
+    if (!settingsId.success) {
       throw new Error("invalid inbox outcome arguments");
     }
+
+    const id = settingsId.data;
 
     const outcome = args.p_outcome;
 
@@ -710,7 +435,7 @@ export class WorkflowLedgerTable {
     return structuredClone(row);
   }
   private recordOutcome(args: Fields): Result {
-    only(args, outcomeArguments);
+    only(Object.keys(args), outcomeArguments);
     const sent = outcomeArguments.filter((name) => args[name] !== undefined);
 
     const sentRequired = requiredOutcomeArguments.filter(
@@ -731,39 +456,34 @@ export class WorkflowLedgerTable {
       };
     }
 
-    const id = args.p_request_id;
-    const dispatched = args.p_dispatched ?? null;
-    const eventIds = args.p_event_ids ?? null;
-    const code = args.p_error_code ?? null;
-    const message = args.p_error_message ?? null;
-    const backoff = args.p_retry_backoff_seconds ?? null;
+    const parsed = outcomeArgs.safeParse({
+      id: args.p_request_id,
+      dispatched: args.p_dispatched ?? null,
+      eventIds: args.p_event_ids ?? null,
+      code: args.p_error_code ?? null,
+      message: args.p_error_message ?? null,
+      backoff: args.p_retry_backoff_seconds ?? null,
+      attemptAlreadyCounted:
+        args.p_attempt_already_counted === undefined
+          ? false
+          : args.p_attempt_already_counted,
+    });
 
-    const attemptAlreadyCounted =
-      args.p_attempt_already_counted === undefined
-        ? false
-        : args.p_attempt_already_counted;
-
-    if (
-      typeof id !== "string" ||
-      !uuid.test(id) ||
-      (dispatched !== null && typeof dispatched !== "boolean") ||
-      (attemptAlreadyCounted !== null &&
-        typeof attemptAlreadyCounted !== "boolean") ||
-      (eventIds !== null &&
-        !(
-          Array.isArray(eventIds) &&
-          eventIds.every(
-            (item) =>
-              item === null || typeof item === "string" || Array.isArray(item),
-          )
-        )) ||
-      (code !== null && typeof code !== "string") ||
-      (message !== null && typeof message !== "string") ||
-      (backoff !== null &&
-        !(typeof backoff === "number" && Number.isInteger(backoff)))
-    ) {
+    if (!parsed.success) {
       throw new Error("invalid outcome argument");
     }
+
+    const {
+      id,
+      dispatched,
+      eventIds,
+      code,
+      message,
+      backoff,
+      attemptAlreadyCounted,
+    } = parsed.data;
+
+    const flatIds = eventIds === null ? null : flatEventIds.safeParse(eventIds);
 
     if (this.fault === "update") {
       this.failureOperation = "update";
@@ -797,11 +517,7 @@ export class WorkflowLedgerTable {
       return refusedArgument("An accepted dispatch carries no retry backoff");
     }
 
-    if (
-      dispatched &&
-      eventIds !== null &&
-      !eventIds.every((item) => typeof item === "string")
-    ) {
+    if (dispatched && flatIds !== null && !flatIds.success) {
       return refusedArgument("Event ids are one flat list without a null");
     }
 
@@ -851,7 +567,7 @@ export class WorkflowLedgerTable {
       ? {
           status: "dispatched",
           dispatch_attempts: attempts,
-          event_ids: [...(eventIds ?? [])],
+          event_ids: flatIds?.success ? [...flatIds.data] : [],
           dispatched_at: this.now,
           last_error_code: null,
           last_error_message: null,
@@ -882,14 +598,16 @@ export class WorkflowLedgerTable {
       return this.recordInboxOutcome(args);
     }
 
-    const tenant = args.p_tenant_id;
+    const claimTenant = uuidText.safeParse(args.p_tenant_id);
 
-    if (typeof tenant !== "string" || !uuid.test(tenant)) {
+    if (!claimTenant.success) {
       throw new Error("invalid claim tenant");
     }
 
+    const tenant = claimTenant.data;
+
     if (name === "acquire_workflow_work_claim") {
-      only(args, [
+      only(Object.keys(args), [
         "p_tenant_id",
         "p_subject_type",
         "p_subject_id",
@@ -897,36 +615,31 @@ export class WorkflowLedgerTable {
         "p_ttl_seconds",
       ]);
 
-      for (const [key, max] of [
-        ["p_subject_type", 64],
-        ["p_subject_id", 128],
-        ["p_claimed_by", 128],
-      ] as const) {
-        const value = args[key];
+      const claimText = (key: string, max: number) => {
+        const text = boundedText(args[key], max);
 
-        if (
-          typeof value !== "string" ||
-          !value.length ||
-          [...value].length > max
-        ) {
+        if (text === null) {
           throw new Error(`invalid claim field ${key}`);
         }
-      }
 
-      const ttl = args.p_ttl_seconds === undefined ? 300 : args.p_ttl_seconds;
+        return text;
+      };
 
-      if (
-        typeof ttl !== "number" ||
-        !Number.isInteger(ttl) ||
-        ttl < 1 ||
-        ttl > 3600
-      ) {
+      const subjectType = claimText("p_subject_type", 64);
+      const subjectId = claimText("p_subject_id", 128);
+      claimText("p_claimed_by", 128);
+
+      const ttlSeconds = claimTtl.safeParse(
+        args.p_ttl_seconds === undefined ? 300 : args.p_ttl_seconds,
+      );
+
+      if (!ttlSeconds.success) {
         throw new Error("invalid claim TTL");
       }
 
-      const subject = [tenant, args.p_subject_type, args.p_subject_id].join(
-        "/",
-      );
+      const ttl = ttlSeconds.data;
+
+      const subject = [tenant, subjectType, subjectId].join("/");
 
       if (subject === this.held || this.claims.has(subject)) {
         return { data: { acquired: false, tenant_id: tenant }, error: null };
@@ -947,27 +660,28 @@ export class WorkflowLedgerTable {
     }
 
     if (name !== "release_workflow_work_claim") {
-      throw new UnsupportedLedgerQuery(`unmodelled ledger RPC ${name}`);
+      throw new UnsupportedLedgerQueryError(`unmodelled ledger RPC ${name}`);
     }
 
-    only(args, ["p_tenant_id", "p_claim_id", "p_status"]);
+    only(Object.keys(args), ["p_tenant_id", "p_claim_id", "p_status"]);
 
-    if (
-      typeof args.p_claim_id !== "string" ||
-      !uuid.test(args.p_claim_id) ||
-      (args.p_status !== undefined &&
-        args.p_status !== "released" &&
-        args.p_status !== "expired")
-    ) {
+    const release = releaseArgs.safeParse({
+      p_claim_id: args.p_claim_id,
+      p_status: args.p_status,
+    });
+
+    if (!release.success) {
       throw new Error("invalid release arguments");
     }
+
+    const claimId = release.data.p_claim_id;
 
     if (this.failedReleaseTenants.has(tenant)) {
       return { data: null, error: { message: "claim release unavailable" } };
     }
 
     const entry = [...this.claims].find(
-      ([key, id]) => key.startsWith(`${tenant}/`) && id === args.p_claim_id,
+      ([key, id]) => key.startsWith(`${tenant}/`) && id === claimId,
     );
 
     if (entry && this.claimsTakenOver.has(tenant)) {
@@ -1069,30 +783,44 @@ export class WorkflowLedgerTable {
       return { data: null, error: null };
     };
 
-    const query: AuxQuery = {
-      select: () => query,
-      update: () => {
-        updating = true;
+    let singleCalled = false;
 
-        return query;
-      },
-      eq: (field, value) => {
-        eqFilters.set(field, value);
+    const query: AuxQuery = Object.assign(
+      new Promise<Result>((resolve, reject) => {
+        queueMicrotask(() => {
+          if (!singleCalled) {
+            resolveMany().then(resolve).catch(reject);
+          }
+        });
+      }),
+      {
+        select: () => query,
+        update: () => {
+          updating = true;
 
-        return query;
-      },
-      is: () => query,
-      not: () => query,
-      lte: () => query,
-      order: () => query,
-      limit: (value) => {
-        count = value;
+          return query;
+        },
+        eq: (field: string, value: unknown) => {
+          eqFilters.set(field, value);
 
-        return query;
+          return query;
+        },
+        is: () => query,
+        not: () => query,
+        lte: () => query,
+        order: () => query,
+        limit: (value: number) => {
+          count = value;
+
+          return query;
+        },
+        maybeSingle: () => {
+          singleCalled = true;
+
+          return resolveOne();
+        },
       },
-      maybeSingle: () => resolveOne(),
-      then: (resolve, reject) => resolveMany().then(resolve, reject),
-    };
+    );
 
     return query;
   }
@@ -1108,14 +836,16 @@ export class WorkflowLedgerTable {
         }
 
         if (table !== tableName) {
-          throw new UnsupportedLedgerQuery(`unmodelled ledger table ${table}`);
+          throw new UnsupportedLedgerQueryError(
+            `unmodelled ledger table ${table}`,
+          );
         }
 
         this.outstanding++;
 
         return {
-          select: (columns?: string, ...options: unknown[]) =>
-            this.query("read", (rows) => rows).select(columns, ...options),
+          select: (selection?: string, ...options: unknown[]) =>
+            this.query("read", (rows) => rows).select(selection, ...options),
           update: this.update.bind(this),
           insert: (input: Fields) => this.insert(input),
           upsert: this.insert.bind(this),
