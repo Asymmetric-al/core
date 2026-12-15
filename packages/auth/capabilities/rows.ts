@@ -16,8 +16,17 @@ export type CapabilityRegistryRows = {
   readonly roleGrants: readonly RoleGrantRow[];
 };
 
-const sortedKeys = <K extends string>(record: Readonly<Record<K, unknown>>) =>
-  (Object.keys(record) as K[]).sort();
+function sortedKeys<R extends Readonly<Record<string, object>>>(record: R) {
+  const keys: Extract<keyof R, string>[] = [];
+
+  for (const key in record) {
+    if (Object.hasOwn(record, key)) {
+      keys.push(key);
+    }
+  }
+
+  return keys.sort();
+}
 
 export function capabilityRegistryRows(): CapabilityRegistryRows {
   const capabilities = sortedKeys(CAPABILITY_REGISTRY).map((key) => {

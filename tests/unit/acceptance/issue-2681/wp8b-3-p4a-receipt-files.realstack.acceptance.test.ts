@@ -730,7 +730,7 @@ describe.skipIf(!ADMIN_URL)(
           "awaiting_render",
           "render_failed",
         ]) {
-          const [c] = await claim(1, fx.A.tenant);
+          const [c] = await nextTenantClaim(fx.A.tenant);
           expect(r(await fail(c!.id, c!.claim_token, "render_failed"))).toEqual(
             { outcome: "pending", reason: expected },
           );
@@ -760,7 +760,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         await db.query(operatorReset(file!.id as string));
         await first(fx.A.tenant);
-        const [back] = await claim(1, fx.A.tenant);
+        const [back] = await nextTenantClaim(fx.A.tenant);
         expect(back).toMatchObject({ id: file!.id, attempt: 1 });
 
         await lapse(back!.id);

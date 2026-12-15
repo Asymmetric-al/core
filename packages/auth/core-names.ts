@@ -108,13 +108,19 @@ function isIpv6Loopback(host: string): boolean {
         return null;
       }
 
-      values.push(parseInt(group, 16));
+      values.push(Number.parseInt(group, 16));
     }
 
     return values;
   };
 
-  const left = side(halves[0]!);
+  const [leftText, rightText] = halves;
+
+  if (leftText === undefined) {
+    return false;
+  }
+
+  const left = side(leftText);
 
   if (!left) {
     return false;
@@ -122,14 +128,14 @@ function isIpv6Loopback(host: string): boolean {
 
   let full: number[];
 
-  if (halves.length === 1) {
+  if (rightText === undefined) {
     if (left.length !== 8) {
       return false;
     }
 
     full = left;
   } else {
-    const right = side(halves[1]!);
+    const right = side(rightText);
 
     if (!right) {
       return false;

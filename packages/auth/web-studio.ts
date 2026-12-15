@@ -193,13 +193,13 @@ function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
 
   for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
+    binary += String.fromCodePoint(byte);
   }
 
   return btoa(binary)
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replace(/=+$/, "");
+    .replace(/[=]+$/, "");
 }
 
 function fromBase64Url(value: string): Uint8Array<ArrayBuffer> | null {
@@ -213,7 +213,11 @@ function fromBase64Url(value: string): Uint8Array<ArrayBuffer> | null {
     const bytes = new Uint8Array(binary.length);
 
     for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
+      const code = binary.codePointAt(i);
+
+      if (code !== undefined) {
+        bytes[i] = code;
+      }
     }
 
     return bytes;
@@ -291,17 +295,15 @@ export async function readWebStudioCookie(
     return { kind: "unusable" };
   }
 
-  const [version, tenantId, assignmentId, signature] = parts as [
-    string,
-    string,
-    string,
-    string,
-  ];
+  const [version, tenantId, assignmentId, signature] = parts;
 
   if (
     version !== VERSION ||
+    tenantId === undefined ||
     !CANONICAL_UUID.test(tenantId) ||
-    !CANONICAL_UUID.test(assignmentId)
+    assignmentId === undefined ||
+    !CANONICAL_UUID.test(assignmentId) ||
+    signature === undefined
   ) {
     return { kind: "unusable" };
   }
@@ -374,6 +376,45 @@ export function clearedWebStudioCookie({
   return { ...webStudioCookie("", { secure, path }), maxAge: 0 };
 }
 
+export type WebStudioResolveInput =
+  | {
+      readonly ok: true;
+      readonly roleClass: RoleClass;
+      readonly proposedAssignmentId?: string;
+      readonly expectedTenantId?: string;
+    }
+  | { readonly ok: false };
+
+export function webStudioResolveInput(
+  cookie: WebStudioCookieState,
+  nameTenantId: string | null = null,
+): WebStudioResolveInput {
+  if (cookie.kind === "absent") {
+    return nameTenantId === null
+      ? { ok: true, roleClass: WEB_STUDIO_ROLE_CLASS }
+      : {
+          ok: true,
+          roleClass: WEB_STUDIO_ROLE_CLASS,
+          expectedTenantId: nameTenantId,
+        };
+  }
+
+  if (cookie.kind === "selected") {
+    if (nameTenantId !== null && cookie.selection.tenantId !== nameTenantId) {
+      return { ok: false };
+    }
+
+    return {
+      ok: true,
+      roleClass: WEB_STUDIO_ROLE_CLASS,
+      proposedAssignmentId: cookie.selection.assignmentId,
+      expectedTenantId: cookie.selection.tenantId,
+    };
+  }
+
+  return { ok: false };
+}
+
 export type WebStudioDecision =
   | { readonly kind: "allow"; readonly assignment: ActiveAssignment }
   | { readonly kind: "choose"; readonly refused?: true }
@@ -416,47 +457,4 @@ export function decideWebStudioAccess(input: {
   return result.ok
     ? { kind: "allow", assignment: result.assignment }
     : { kind: "choose" };
-}
-
-export type WebStudioResolveInput =
-  | {
-      readonly ok: true;
-      readonly roleClass: RoleClass;
-      readonly proposedAssignmentId?: string;
-      readonly expectedTenantId?: string;
-    }
-  | { readonly ok: false };
-
-export function webStudioResolveInput(
-  cookie: WebStudioCookieState,
-  nameTenantId: string | null = null,
-): WebStudioResolveInput {
-  switch (cookie.kind) {
-    case "absent": {
-      return nameTenantId === null
-        ? { ok: true, roleClass: WEB_STUDIO_ROLE_CLASS }
-        : {
-            ok: true,
-            roleClass: WEB_STUDIO_ROLE_CLASS,
-            expectedTenantId: nameTenantId,
-          };
-    }
-
-    case "selected": {
-      if (nameTenantId !== null && cookie.selection.tenantId !== nameTenantId) {
-        return { ok: false };
-      }
-
-      return {
-        ok: true,
-        roleClass: WEB_STUDIO_ROLE_CLASS,
-        proposedAssignmentId: cookie.selection.assignmentId,
-        expectedTenantId: cookie.selection.tenantId,
-      };
-    }
-
-    case "unusable": {
-      return { ok: false };
-    }
-  }
 }

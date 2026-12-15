@@ -242,9 +242,13 @@ export type NameTenantState =
 const NAME_TENANT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export function readNameTenantState(headers: {
-  get(name: string): string | null;
-}): NameTenantState {
+export interface RequestHeaderReader {
+  readonly get: (name: string) => string | null;
+}
+
+export function readNameTenantState(
+  headers: RequestHeaderReader,
+): NameTenantState {
   if (!isServeUnderPathsEnabled()) {
     return { kind: "off" };
   }
@@ -280,9 +284,9 @@ export type NameGenerationState =
 
 const NAME_GENERATION = /^[1-9][0-9]*$/;
 
-export function readNameGeneration(headers: {
-  get(name: string): string | null;
-}): NameGenerationState {
+export function readNameGeneration(
+  headers: RequestHeaderReader,
+): NameGenerationState {
   if (!isServeUnderPathsEnabled()) {
     return { kind: "off" };
   }

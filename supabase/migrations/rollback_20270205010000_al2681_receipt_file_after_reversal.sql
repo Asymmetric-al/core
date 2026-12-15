@@ -1,18 +1,24 @@
 -- Down for 20270205010000_al2681_receipt_file_after_reversal.sql. Roll the
 -- receipt-file worker back to the previous release first: it calls the
--- one-argument claim and renders template 1 only. Restores the previous bodies of
--- private.gift_receipt_files_seed, public.gift_receipt_file_claim(integer),
--- public.gift_receipt_file_finish and public.gift_receipt_file_hold, with their
--- owner and grants, then drops the two-argument claim, the three helpers the
--- migration added and the evidence check gift_receipt_files_prior_delivery_check.
--- Keeps the two evidence columns and every file row, template-2 rows included:
--- the restored seed and repair create none. The restored claim can hand out a
--- pending template-2 row (it sets the claim token without evidence, which the
--- check would refuse); the previous worker, which knows template 1 alone, gives
--- it back as template_unknown, the restored fail parks it (pending_reason
--- template_unknown, no retry time) and the restored pick never takes it again,
--- so it costs one claim once and blocks no row behind it. Run as the migrating
--- postgres role.
+-- one-argument claim and renders template 1 only. Restores the previous bodies
+-- of private.gift_receipt_files_seed, public.gift_receipt_file_finish and
+-- public.gift_receipt_file_hold, and restores
+-- public.gift_receipt_file_claim(integer) with one intentional predicate added
+-- to picked (AND r.template_version = 1), with their owner and grants, then
+-- drops the two-argument claim, the three helpers the migration added and the
+-- evidence check gift_receipt_files_prior_delivery_check (still dropped because
+-- re-applying the forward migration adds it unconditionally). Keeps the two
+-- evidence columns and every file row, template-2 rows included: the restored
+-- seed and repair create none. Because picked admits template 1 only, the
+-- restored claim never hands out a pending or stale rendering template-2 row,
+-- so template-1 work behind it is never blocked, no template-2 row is parked as
+-- template_unknown or left rendering without evidence, and re-applying the
+-- migration claims pending and recoverable rendering template-2 rows with no
+-- hand repair. The restored claim's give-up UPDATE stays unchanged: a stale
+-- rendering template-2 row that already exhausted its retry budget (3+ attempts
+-- with no stored object, or 6+ attempts) moves to pending/render_failed keeping
+-- its frozen check time, which the re-applied check accepts and matches the
+-- forward claim's own give-up UPDATE. Run as the migrating postgres role.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
@@ -102,6 +108,7 @@ BEGIN
         ON f.tenant_id = r.tenant_id
        AND f.id = r.facts_id
      WHERE r.status <> 'ready'
+       AND r.template_version = 1
        AND NOT EXISTS (SELECT 1 FROM private.receipt_reissues q
                         WHERE q.tenant_id=f.tenant_id AND q.previous_facts_id=f.id)
        AND (r.next_attempt_at IS NULL OR r.next_attempt_at <= pg_catalog.clock_timestamp())

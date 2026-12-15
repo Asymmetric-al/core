@@ -1,6 +1,7 @@
 import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
-import fc from "fast-check";
+import { array, boolean, constantFrom, integer, record } from "fast-check";
+import type { Arbitrary } from "fast-check";
 
 import {
   CAPABILITY_BUNDLES,
@@ -12,13 +13,16 @@ import {
   resolveEffectiveCapabilities,
 } from "../../capabilities/effective-capabilities";
 import type {
+  AssignmentGrantSource,
   DormantTenantOverrides,
   GrantSource,
+  NamedGrantSource,
   SelectedAssignment,
   SelectedGrantContext,
 } from "../../capabilities/effective-capabilities";
 import { CapabilityResolutionError } from "../../capabilities/errors";
 import { CAPABILITY_REGISTRY } from "../../capabilities/registry";
+import { isObjectValue, isTextList } from "../../guards";
 
 import type { StaffSubrole } from "@asym/database/types";
 
@@ -153,7 +157,9 @@ const TENANT_ADMINISTRATION: GrantSubjectKey = "tenant_admin";
 function hatAt(index: number): Hat {
   const hat = HATS[index];
 
-  if (hat === undefined) throw new Error(`no hat ${index}`);
+  if (hat === undefined) {
+    throw new Error(`no hat ${index}`);
+  }
 
   return hat;
 }
@@ -161,7 +167,9 @@ function hatAt(index: number): Hat {
 function assignmentHatAt(index: number): AssignmentHat {
   const hat = ALL_ASSIGNMENT_HATS[index];
 
-  if (hat === undefined) throw new Error(`no assignment hat ${index}`);
+  if (hat === undefined) {
+    throw new Error(`no assignment hat ${index}`);
+  }
 
   return hat;
 }
@@ -169,15 +177,23 @@ function assignmentHatAt(index: number): AssignmentHat {
 const subjectOfHat = (hat: Hat): GrantSubjectKey =>
   hat.role === "staff" ? `staff:${hat.staffRole}` : `member:${hat.role}`;
 
-const labelOfAssignmentHat = (hat: AssignmentHat): string =>
-  hat.role === "staff"
-    ? hat.staffRole === null
-      ? "staff (no sub-role)"
-      : `staff:${hat.staffRole}`
-    : `member:${hat.role}`;
+const labelOfAssignmentHat = (hat: AssignmentHat): string => {
+  if (hat.role !== "staff") {
+    return `member:${hat.role}`;
+  }
 
-const byCodeUnit = (left: string, right: string) =>
-  left < right ? -1 : left > right ? 1 : 0;
+  return hat.staffRole === null
+    ? "staff (no sub-role)"
+    : `staff:${hat.staffRole}`;
+};
+
+const byCodeUnit = (left: string, right: string) => {
+  if (left < right) {
+    return -1;
+  }
+
+  return left > right ? 1 : 0;
+};
 
 const EVERY_CAPABILITY: readonly string[] =
   Object.keys(CAPABILITY_REGISTRY).sort(byCodeUnit);
@@ -193,12 +209,19 @@ const unionOf = (subjects: readonly GrantSubjectKey[]): Outcome => ({
   ),
 });
 
-function outcomeOf(run: () => unknown): Outcome {
+type RunResult = readonly string[] | string;
+
+function isList(result: RunResult): result is readonly string[] {
+  return Array.isArray(result);
+}
+
+function outcomeOf(run: () => RunResult): Outcome {
   try {
     const result = run();
 
-    if (!Array.isArray(result))
+    if (!isList(result)) {
       return { refused: "unexpected non-array result" };
+    }
 
     return { granted: [...result].sort(byCodeUnit) };
   } catch (error) {
@@ -234,8 +257,9 @@ const withinAllowed =
   ) => {
     const seen = seenAt(trace, checkpoint);
 
-    if (allowed.length === 1)
+    if (allowed.length === 1) {
       return differs(checkpoint, law, seen, allowed[0]) ?? pass;
+    }
 
     return allowed.some(
       (outcome) => differs(checkpoint, law, seen, outcome) === undefined,
@@ -249,11 +273,41 @@ const withinAllowed =
         );
   };
 
+type ForeignTenantId =
+  | string
+  | readonly string[]
+  | { readonly toString: () => string };
+
+type ForeignGrantSource =
+  | (Omit<AssignmentGrantSource, "tenantId"> & {
+      readonly tenantId: ForeignTenantId;
+    })
+  | (Omit<NamedGrantSource, "tenantId"> & {
+      readonly tenantId: ForeignTenantId;
+    });
+
+type NotActive = false | null | 0 | "" | undefined;
+
+type InactiveSource =
+  | (Omit<AssignmentGrantSource, "isActive"> & {
+      readonly isActive?: NotActive;
+    })
+  | (Omit<NamedGrantSource, "active"> & { readonly active?: NotActive });
+
+type SentSource = GrantSource | ForeignGrantSource | InactiveSource;
+
+type SentContext = {
+  readonly tenantId: string;
+  readonly sources: readonly SentSource[];
+};
+
 type Entry = {
-  readonly source: GrantSource;
+  readonly source: SentSource;
   readonly subject: GrantSubjectKey;
   readonly applies: boolean;
 };
+
+type LocalEntry = Entry & { readonly source: GrantSource };
 
 const rowSource = (
   hat: Hat,
@@ -283,26 +337,27 @@ const adminSource = (
 
 const foreignRowSource = (
   hat: Hat,
-  tenantId: unknown,
+  tenantId: ForeignTenantId,
   assignmentId: string,
-): GrantSource =>
-  ({
-    kind: "assignment",
-    assignmentId,
-    tenantId,
-    role: hat.role,
-    staffRole: hat.staffRole,
-    isActive: true,
-  }) as unknown as GrantSource;
+): ForeignGrantSource => ({
+  kind: "assignment",
+  assignmentId,
+  tenantId,
+  role: hat.role,
+  staffRole: hat.staffRole,
+  isActive: true,
+});
 
-const foreignAdminSource = (tenantId: unknown, grantId: string): GrantSource =>
-  ({
-    kind: "named",
-    grantId,
-    tenantId,
-    subject: "tenant_admin",
-    active: true,
-  }) as unknown as GrantSource;
+const foreignAdminSource = (
+  tenantId: ForeignTenantId,
+  grantId: string,
+): ForeignGrantSource => ({
+  kind: "named",
+  grantId,
+  tenantId,
+  subject: "tenant_admin",
+  active: true,
+});
 
 type LocalHistory = {
   tenant: string;
@@ -311,23 +366,31 @@ type LocalHistory = {
   at: number;
 };
 
-function localEntries(history: LocalHistory): Entry[] {
-  if (history.hat === null) return [];
+function localEntries(history: LocalHistory): LocalEntry[] {
+  if (history.hat === null) {
+    return [];
+  }
+
   const hat = hatAt(history.hat);
 
-  const row: Entry = {
+  const row: LocalEntry = {
     source: rowSource(hat, history.tenant, "assignment-1"),
     subject: subjectOfHat(hat),
     applies: true,
   };
 
-  if (hat.role !== "staff") return [row];
+  if (hat.role !== "staff") {
+    return [row];
+  }
 
-  const grants = Array.from({ length: history.admins }, (_, index): Entry => ({
-    source: adminSource(history.tenant, `grant-${index + 1}`),
-    subject: TENANT_ADMINISTRATION,
-    applies: true,
-  }));
+  const grants = Array.from(
+    { length: history.admins },
+    (_, index): LocalEntry => ({
+      source: adminSource(history.tenant, `grant-${index + 1}`),
+      subject: TENANT_ADMINISTRATION,
+      applies: true,
+    }),
+  );
 
   const at = Math.min(history.at, grants.length);
 
@@ -335,7 +398,7 @@ function localEntries(history: LocalHistory): Entry[] {
 }
 
 type ContextPlan = {
-  readonly context: SelectedGrantContext;
+  readonly context: SentContext;
   readonly entries: readonly Entry[];
   readonly nearMiss: boolean;
   readonly blankTenant: boolean;
@@ -372,21 +435,23 @@ const wouldAdd = (plan: ContextPlan) =>
   grantedCount(unionOf(applyingSubjects(plan)));
 
 const resolveContext = (
-  plan: ContextPlan,
+  plan: { readonly context: unknown },
   observe: (checkpoint: string, value: unknown) => void,
 ) =>
   observe(
     "resolved",
-    outcomeOf(() => resolveEffectiveCapabilities(plan.context)),
+    outcomeOf(() =>
+      resolveEffectiveCapabilities(plan.context as SelectedGrantContext),
+    ),
   );
 
-const hatIndexes = fc.constantFrom(...HAT_INDEXES);
+const hatIndexes = constantFrom(...HAT_INDEXES);
 
-const localHistories: fc.Arbitrary<LocalHistory> = fc.record({
-  tenant: fc.constantFrom(...TENANTS),
-  hat: fc.constantFrom<number | null>(null, ...HAT_INDEXES),
-  admins: fc.integer({ min: 0, max: 2 }),
-  at: fc.integer({ min: 0, max: 2 }),
+const localHistories: Arbitrary<LocalHistory> = record({
+  tenant: constantFrom(...TENANTS),
+  hat: constantFrom<number | null>(null, ...HAT_INDEXES),
+  admins: integer({ min: 0, max: 2 }),
+  at: integer({ min: 0, max: 2 }),
 });
 
 const NO_SOURCES = "no grant sources";
@@ -419,6 +484,14 @@ function localStates(plan: ContextPlan): string[] {
 }
 
 const checkUnion = withinAllowed("resolved", "union of sources");
+
+function isGrantedOutcome(
+  value: unknown,
+): value is Extract<Outcome, { readonly granted: readonly string[] }> {
+  return (
+    isObjectValue(value) && "granted" in value && isTextList(value.granted)
+  );
+}
 
 oracleProperty({
   id: "capabilities.resolve.union-of-the-sources",
@@ -526,10 +599,7 @@ oracleProperty({
       corrupt: (trace) => {
         const seen = seenAt(trace, "resolved");
 
-        return seen !== null &&
-          typeof seen === "object" &&
-          "granted" in seen &&
-          Array.isArray(seen.granted)
+        return isGrantedOutcome(seen)
           ? replaceAt(trace, "resolved", {
               granted: [...seen.granted, ...seen.granted].sort(byCodeUnit),
             })
@@ -548,22 +618,33 @@ type ForeignHistory = {
   foreign: ForeignSource[];
 };
 
-function foreignTenant(local: string, kind: ForeignKind): unknown {
-  if (kind === "other") return local === TENANT_A ? "tenant-b" : TENANT_A;
+function foreignTenant(local: string, kind: ForeignKind): ForeignTenantId {
+  if (kind === "other") {
+    return local === TENANT_A ? "tenant-b" : TENANT_A;
+  }
 
-  if (kind === "case") return local.toUpperCase();
+  if (kind === "case") {
+    return local.toUpperCase();
+  }
 
-  if (kind === "space") return `${local} `;
+  if (kind === "space") {
+    return `${local} `;
+  }
 
-  if (kind === "empty") return "";
+  if (kind === "empty") {
+    return "";
+  }
 
-  if (kind === "array") return [local];
+  if (kind === "array") {
+    return [local];
+  }
 
   return { toString: () => local };
 }
 
 function planForeign(history: ForeignHistory): ContextPlan {
-  const entries = localEntries(history.local);
+  const entries: Entry[] = localEntries(history.local);
+
   history.foreign.forEach((foreign, index) => {
     const tenantId = foreignTenant(history.local.tenant, foreign.tenant);
 
@@ -640,12 +721,12 @@ function foreignStates(plan: ContextPlan): string[] {
   ];
 }
 
-const foreignHistories: fc.Arbitrary<ForeignHistory> = fc.record({
+const foreignHistories: Arbitrary<ForeignHistory> = record({
   local: localHistories,
-  foreign: fc.array(
-    fc.record({
-      hat: fc.constantFrom<number | "admin">("admin", ...HAT_INDEXES),
-      tenant: fc.constantFrom<ForeignKind>(
+  foreign: array(
+    record({
+      hat: constantFrom<number | "admin">("admin", ...HAT_INDEXES),
+      tenant: constantFrom<ForeignKind>(
         "other",
         "case",
         "space",
@@ -653,7 +734,7 @@ const foreignHistories: fc.Arbitrary<ForeignHistory> = fc.record({
         "array",
         "coerced",
       ),
-      at: fc.integer({ min: 0, max: 4 }),
+      at: integer({ min: 0, max: 4 }),
     }),
     { minLength: 1, maxLength: 2 },
   ),
@@ -802,24 +883,38 @@ type InactiveHistory = {
 
 const ABSENT = Symbol("no active flag");
 
-const NOT_ACTIVE: readonly unknown[] = [false, ABSENT, null, 0, "", undefined];
+type InactiveFlag = NotActive | typeof ABSENT;
+
+type ActiveFlag = true | NotActive;
+
+const NOT_ACTIVE: readonly InactiveFlag[] = [
+  false,
+  ABSENT,
+  null,
+  0,
+  "",
+  undefined,
+];
 
 const SUSPENDED = 0;
 const NO_FLAG = 1;
 
-const activeFlagOf = (source: GrantSource): unknown =>
+const activeFlagOf = (source: SentSource): ActiveFlag =>
   source.kind === "assignment" ? source.isActive : source.active;
 
-const withActiveFlag = (source: GrantSource, flag: unknown): GrantSource => {
-  const name = source.kind === "assignment" ? "isActive" : "active";
+const withActiveFlag = (
+  source: GrantSource,
+  flag: InactiveFlag,
+): InactiveSource => {
+  if (source.kind === "assignment") {
+    const { isActive: _isActive, ...others } = source;
 
-  const others = Object.fromEntries(
-    Object.entries(source).filter(([key]) => key !== name),
-  );
+    return flag === ABSENT ? others : { ...others, isActive: flag };
+  }
 
-  return (flag === ABSENT
-    ? others
-    : { ...others, [name]: flag }) as unknown as GrantSource;
+  const { active: _active, ...others } = source;
+
+  return flag === ABSENT ? others : { ...others, active: flag };
 };
 
 function planInactive(history: InactiveHistory): ContextPlan {
@@ -866,14 +961,14 @@ function inactiveStates(plan: ContextPlan): string[] {
   ];
 }
 
-const inactiveHistories: fc.Arbitrary<InactiveHistory> = fc.record({
-  tenant: fc.constantFrom(...TENANTS),
+const inactiveHistories: Arbitrary<InactiveHistory> = record({
+  tenant: constantFrom(...TENANTS),
   hat: hatIndexes,
-  admins: fc.integer({ min: 0, max: 2 }),
-  at: fc.integer({ min: 0, max: 2 }),
-  off: fc.array(fc.boolean(), { minLength: 3, maxLength: 3 }),
-  first: fc.integer({ min: 0, max: 2 }),
-  spelling: fc.integer({ min: 0, max: NOT_ACTIVE.length - 1 }),
+  admins: integer({ min: 0, max: 2 }),
+  at: integer({ min: 0, max: 2 }),
+  off: array(boolean(), { minLength: 3, maxLength: 3 }),
+  first: integer({ min: 0, max: 2 }),
+  spelling: integer({ min: 0, max: NOT_ACTIVE.length - 1 }),
 });
 
 const checkInactive = withinAllowed("resolved", "active authority");
@@ -1021,11 +1116,11 @@ function rowsStates(plan: ContextPlan): string[] {
   ];
 }
 
-const rowsHistories: fc.Arbitrary<RowsHistory> = fc.record({
-  tenant: fc.constantFrom(...TENANTS),
-  hats: fc.array(hatIndexes, { minLength: 2, maxLength: 3 }),
-  admins: fc.integer({ min: 0, max: 2 }),
-  at: fc.integer({ min: 0, max: 3 }),
+const rowsHistories: Arbitrary<RowsHistory> = record({
+  tenant: constantFrom(...TENANTS),
+  hats: array(hatIndexes, { minLength: 2, maxLength: 3 }),
+  admins: integer({ min: 0, max: 2 }),
+  at: integer({ min: 0, max: 3 }),
 });
 
 const checkRows = withinAllowed("resolved", "one assignment");
@@ -1116,8 +1211,22 @@ oracleProperty({
   ],
 });
 
+type LooseSource = {
+  readonly kind: string;
+  readonly tenantId: string;
+  readonly assignmentId?: string;
+  readonly grantId?: string;
+  readonly isActive?: boolean;
+  readonly active?: boolean;
+  readonly role?: unknown;
+  readonly staffRole?: unknown;
+  readonly subject?: unknown;
+};
+
+type LooseEntryValue = LooseSource | null | string;
+
 type UnknownEntry =
-  | { readonly kind: "raw"; readonly value: unknown }
+  | { readonly kind: "raw"; readonly value: LooseEntryValue }
   | { readonly kind: "boxed_subrole"; readonly value: string }
   | { readonly kind: "tostring_subrole"; readonly value: string }
   | { readonly kind: "primitive_subrole"; readonly value: string }
@@ -1155,7 +1264,10 @@ const unknownGrant = (subject: unknown) => ({
   active: true,
 });
 
-const rawUnknown = (value: unknown): UnknownEntry => ({ kind: "raw", value });
+const rawUnknown = (value: LooseEntryValue): UnknownEntry => ({
+  kind: "raw",
+  value,
+});
 
 const unknownCases: readonly UnknownCase[] = [
   {
@@ -1370,20 +1482,37 @@ type UnknownPlan = {
 
 function materializeUnknownEntry(
   entry: Exclude<UnknownEntry, { kind: "sparse_hole" }>,
-): unknown {
-  if (entry.kind === "raw") return entry.value;
+): LooseEntryValue {
+  if (entry.kind === "raw") {
+    return entry.value;
+  }
 
-  if (entry.kind === "boxed_subrole")
+  if (entry.kind === "boxed_subrole") {
     // oxlint-disable-next-line no-new-wrappers, unicorn/new-for-builtins -- the boxed-string law needs a String object, which reads as a sub-role when coerced but is not a string (AL-2728)
     return unknownRow("staff", new String(entry.value));
+  }
 
-  if (entry.kind === "tostring_subrole")
+  if (entry.kind === "tostring_subrole") {
     return unknownRow("staff", { toString: () => entry.value });
+  }
 
-  if (entry.kind === "primitive_subrole")
+  if (entry.kind === "primitive_subrole") {
     return unknownRow("staff", { [Symbol.toPrimitive]: () => entry.value });
+  }
 
   return unknownRow("staff", Symbol(entry.value));
+}
+
+function sourcesAround(
+  unknownValue: LooseEntryValue,
+  known: GrantSource | null,
+  unknownFirst: boolean,
+): readonly LooseEntryValue[] {
+  if (known === null) {
+    return [unknownValue];
+  }
+
+  return unknownFirst ? [unknownValue, known] : [known, unknownValue];
 }
 
 function planUnknown(history: UnknownCase): UnknownPlan {
@@ -1394,14 +1523,19 @@ function planUnknown(history: UnknownCase): UnknownPlan {
 
   if (history.entry.kind === "sparse_hole") {
     if (history.entry.position === "lone") {
+      const sources: (GrantSource | null)[] = [];
+
+      sources.length = 1;
+
       return {
-        context: { tenantId: TENANT_A, sources: new Array<unknown>(1) },
+        context: { tenantId: TENANT_A, sources },
         beside: history.beside,
       };
     }
 
     if (history.entry.position === "leading") {
-      const sources = new Array<unknown>(2);
+      const sources: (GrantSource | null)[] = [];
+
       sources[1] = known;
 
       return {
@@ -1418,17 +1552,15 @@ function planUnknown(history: UnknownCase): UnknownPlan {
     };
   }
 
-  const unknownValue = materializeUnknownEntry(history.entry);
-
-  const sources =
-    known === null
-      ? [unknownValue]
-      : history.unknownFirst
-        ? [unknownValue, known]
-        : [known, unknownValue];
-
   return {
-    context: { tenantId: TENANT_A, sources },
+    context: {
+      tenantId: TENANT_A,
+      sources: sourcesAround(
+        materializeUnknownEntry(history.entry),
+        known,
+        history.unknownFirst === true,
+      ),
+    },
     beside: history.beside,
   };
 }
@@ -1439,17 +1571,6 @@ const owedWithoutUnknown = (plan: UnknownPlan): readonly Outcome[] => [
 ];
 
 const labelCase = (history: { name: string }) => history.name;
-
-const resolveUntypedContext = (
-  plan: { readonly context: unknown },
-  observe: (checkpoint: string, value: unknown) => void,
-) =>
-  observe(
-    "resolved",
-    outcomeOf(() =>
-      resolveEffectiveCapabilities(plan.context as SelectedGrantContext),
-    ),
-  );
 
 const checkUnknown = withinAllowed("resolved", "role bundles");
 
@@ -1467,7 +1588,7 @@ oracleProperty({
   label: labelCase,
   resolve: planUnknown,
   model: owedWithoutUnknown,
-  driver: resolveUntypedContext,
+  driver: resolveContext,
   check: checkUnknown,
   calibrations: [
     {
@@ -1495,7 +1616,7 @@ oracleProperty({
           trace,
           "resolved",
           outcomeOf(() => {
-            const error = new Error();
+            const error = new Error("a plain error under the refusal's name");
             error.name = "CapabilityResolutionError";
             throw error;
           }),
@@ -1573,7 +1694,7 @@ oracleProperty({
   histories: { enumerated: noTenantCases },
   label: labelCase,
   model: owedRefusalOrNothing,
-  driver: resolveUntypedContext,
+  driver: resolveContext,
   check: checkNoTenant,
   calibrations: [
     {
@@ -1962,15 +2083,23 @@ type InvalidAssignmentKind =
   | "member_with_subrole"
   | "unknown_role_or_subrole";
 
+type LooseAssignment = {
+  readonly assignmentId: string;
+  readonly tenantId: unknown;
+  readonly membershipRole: unknown;
+  readonly staffRole: unknown;
+  readonly isTenantAdmin: boolean;
+};
+
 type InvalidAssignmentCase = {
   readonly name: string;
   readonly category: InvalidAssignmentKind;
-  readonly assignment: Readonly<Record<string, unknown>>;
+  readonly assignment: LooseAssignment;
 };
 
 const invalidAssignment = (
-  overrides: Readonly<Record<string, unknown>>,
-): Readonly<Record<string, unknown>> => ({
+  overrides: Partial<LooseAssignment>,
+): LooseAssignment => ({
   assignmentId: "assignment-1",
   tenantId: TENANT_A,
   membershipRole: "staff",
@@ -2140,13 +2269,17 @@ const INVALID_MEMBER_SUBROLE = "a member assignment carrying a staff sub-role";
 const INVALID_UNKNOWN_ROLE = "an unknown role or sub-role on an assignment";
 
 function invalidAssignmentStates(history: InvalidAssignmentCase): string[] {
-  if (history.category === "empty_tenant") return [INVALID_EMPTY_TENANT];
+  if (history.category === "empty_tenant") {
+    return [INVALID_EMPTY_TENANT];
+  }
 
-  if (history.category === "missing_or_non_string_tenant")
+  if (history.category === "missing_or_non_string_tenant") {
     return [INVALID_NON_STRING_TENANT];
+  }
 
-  if (history.category === "member_with_subrole")
+  if (history.category === "member_with_subrole") {
     return [INVALID_MEMBER_SUBROLE];
+  }
 
   return [INVALID_UNKNOWN_ROLE];
 }
@@ -2158,9 +2291,7 @@ const resolveUntypedAssignment = (
   observe(
     "resolved",
     outcomeOf(() =>
-      resolveAssignmentCapabilities(
-        history.assignment as unknown as SelectedAssignment,
-      ),
+      resolveAssignmentCapabilities(history.assignment as SelectedAssignment),
     ),
   );
 
@@ -2297,11 +2428,13 @@ const owedCare = (
 ): readonly CareOutcome[] => {
   const hat = assignmentHatAt(history.hat);
 
-  if (hat.role === "staff" && hat.staffRole === null)
+  if (hat.role === "staff" && hat.staffRole === null) {
     return [{ careAccess: false }, REFUSED];
+  }
 
-  if (history.flagged && hat.role !== "staff")
+  if (history.flagged && hat.role !== "staff") {
     return [{ careAccess: false }, REFUSED];
+  }
 
   return [{ careAccess: hat.staffRole === "member_care" }];
 };
@@ -2402,11 +2535,13 @@ const owedNoWideningApproval = (
 ): readonly WideningOutcome[] => {
   const hat = assignmentHatAt(history.hat);
 
-  if (hat.role === "staff" && hat.staffRole === null)
+  if (hat.role === "staff" && hat.staffRole === null) {
     return [{ approvesWidening: false }, REFUSED];
+  }
 
-  if (history.flagged && hat.role !== "staff")
+  if (history.flagged && hat.role !== "staff") {
     return [{ approvesWidening: false }, REFUSED];
+  }
 
   return [{ approvesWidening: false }];
 };
@@ -2497,11 +2632,13 @@ const owedNoCrmPost = (
 ): readonly CrmPostOutcome[] => {
   const hat = assignmentHatAt(history.hat);
 
-  if (hat.role === "staff" && hat.staffRole === null)
+  if (hat.role === "staff" && hat.staffRole === null) {
     return [{ retriesCrmPost: false }, REFUSED];
+  }
 
-  if (history.flagged && hat.role !== "staff")
+  if (history.flagged && hat.role !== "staff") {
     return [{ retriesCrmPost: false }, REFUSED];
+  }
 
   return [{ retriesCrmPost: false }];
 };
@@ -2577,8 +2714,8 @@ const DEFAULT_HOLDERS: readonly (readonly [string, DefaultHolder])[] = [
 ];
 
 const heldBy = (hat: Hat, administers: boolean): string[] =>
-  DEFAULT_HOLDERS.filter(([, isHolder]) => isHolder(hat, administers)).map(
-    ([capability]) => capability,
+  DEFAULT_HOLDERS.flatMap(([capability, isHolder]) =>
+    isHolder(hat, administers) ? [capability] : [],
   );
 
 type HeldOutcome =
@@ -2588,8 +2725,8 @@ type HeldOutcome =
 function heldOf(outcome: Outcome): HeldOutcome {
   return "granted" in outcome
     ? {
-        held: DEFAULT_HOLDERS.map(([capability]) => capability).filter(
-          (capability) => outcome.granted.includes(capability),
+        held: DEFAULT_HOLDERS.flatMap(([capability]) =>
+          outcome.granted.includes(capability) ? [capability] : [],
         ),
       }
     : outcome;

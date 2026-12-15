@@ -584,10 +584,13 @@ function kit(c: pg.Client) {
       ],
     );
 
+    const eventIds: (string | null)[] = [];
+
     for (const type of events) {
-      await c.query(
+      const inserted = await c.query<{ id: string }>(
         `insert into public.email_events (tenant_id, resend_event_id, resend_message_id, event_type, occurred_at)
-         values ($1,$2,$3,$4,clock_timestamp())`,
+         values ($1,$2,$3,$4,clock_timestamp())
+         returning id`,
         [
           options.eventTenant ?? g.side.tenant,
           `evt_${randomUUID()}`,
@@ -595,9 +598,11 @@ function kit(c: pg.Client) {
           type,
         ],
       );
+
+      eventIds.push(inserted.rows[0]?.id ?? null);
     }
 
-    return message;
+    return { message, eventIds };
   }
 
   async function lateEvent(g: Gift, message: string, type: string) {
@@ -722,7 +727,62 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
+    async function parkForeignQueue(excludeTenants: string[] = []) {
+      await role(db, null);
+
+      await db.query(
+        `update private.receipt_reissue_rollout
+            set finished = true
+          where not finished`,
+      );
+
+      await db.query(
+        `update private.receipt_reissues
+            set completed_at = now()
+          where completed_at is null
+            and not (tenant_id = any($1::uuid[]))`,
+        [excludeTenants],
+      );
+
+      await db.query(
+        `insert into public.gift_receipt_files
+           (tenant_id, facts_id, template_version, status, pending_reason)
+         select f.tenant_id, f.id, private.receipt_file_template(f.facts_version), 'pending', 'render_failed'
+           from public.gift_receipt_facts f
+          where f.fact_reason <> 'void'
+            and not (f.tenant_id = any($1::uuid[]))
+            and not exists (
+              select 1 from public.gift_receipt_files r
+               where r.tenant_id = f.tenant_id
+                 and r.facts_id = f.id
+                 and (r.status = 'ready'
+                      or r.template_version = private.receipt_file_template(f.facts_version))
+            )
+            and not exists (
+              select 1 from public.gift_receipt_facts n
+               where n.tenant_id = f.tenant_id
+                 and n.posted_gift_id = f.posted_gift_id
+                 and n.facts_version > f.facts_version
+            )
+         on conflict on constraint gift_receipt_files_facts_template_key do nothing`,
+        [excludeTenants],
+      );
+
+      await db.query(
+        `update public.gift_receipt_files
+            set status = 'pending',
+                pending_reason = 'render_failed',
+                claim_token = null,
+                claimed_at = null,
+                next_attempt_at = null
+          where status <> 'ready'
+            and not (tenant_id = any($1::uuid[]))`,
+        [excludeTenants],
+      );
+    }
+
     async function world() {
+      await parkForeignQueue();
       const { A, B } = await seedTwoTenants(db);
       const control = await k.control(B);
       const before = await k.tenantState(B.tenant);
@@ -979,7 +1039,7 @@ describe.skipIf(!ADMIN_URL)(
         await unchanged();
       }));
 
-    it("03 a returned gift's version 2 is neutral after an acceptance alone, a bounce, another donor's delivery, another organization's delivered event for the same message id or a delivered updated-receipt log, says it replaces the earlier receipt after a matched delivery, and a late delivery changes neither the frozen choice nor the ready bytes", () =>
+    it("03 a returned gift's version 2 is neutral after an acceptance alone, a bounce, another donor's delivery, another organization's delivered event for the same message id or a delivered updated-receipt log, says it replaces the earlier receipt after a matched delivery, and a late delivery changes neither the frozen choice nor the ready file metadata and hash", () =>
       inTx(db, async () => {
         const { A, B, unchanged } = await world();
         const accepted = await k.post(await k.stage(A, "Accepted"));
@@ -996,14 +1056,17 @@ describe.skipIf(!ADMIN_URL)(
 
         const v1 = async (g: typeof accepted) => at(await k.facts(g), 0).id;
 
-        const acceptedMessage = await k.deliver(accepted, await v1(accepted), [
-          "email.sent",
-        ]);
+        const { message: acceptedMessage } = await k.deliver(
+          accepted,
+          await v1(accepted),
+          ["email.sent"],
+        );
 
-        await k.deliver(delivered, await v1(delivered), [
+        const deliveredProof = await k.deliver(delivered, await v1(delivered), [
           "email.sent",
           "email.delivered",
         ]);
+
         await k.deliver(bounced, await v1(bounced), [
           "email.delivered",
           "email.bounced",
@@ -1062,8 +1125,8 @@ describe.skipIf(!ADMIN_URL)(
           total_amount_cents: 7000,
           tax_deductible_amount_cents: 7000,
         });
-        expect(at(await k.files(delivered), 1).event).toEqual(
-          expect.any(String),
+        expect(at(await k.files(delivered), 1).event).toBe(
+          must(at(deliveredProof.eventIds, 1)),
         );
         expect((await k.files(accepted))[1]).toMatchObject({
           event: null,
@@ -1322,6 +1385,7 @@ describe.skipIf(!ADMIN_URL)(
           expect((await k.facts(g)).map((f) => f.v)).toEqual([1, 2]);
           expect(await k.files(g)).toEqual([]);
 
+          await parkForeignQueue([A.tenant, B.tenant]);
           await k.post(await k.stage(B, "Control"));
           await db.query(
             "update public.gift_receipt_files set created_at = timestamptz '2999-01-01' where tenant_id=$1",
@@ -1392,7 +1456,11 @@ describe.skipIf(!ADMIN_URL)(
         const g = await k.post(await k.stage(A, "Renderer"));
         await k.ready(await k.claimOne(A.tenant));
         const one = at(await k.files(g), 0);
-        await k.deliver(g, String(one.facts_id), ["email.delivered"]);
+
+        const deliveredProof = await k.deliver(g, String(one.facts_id), [
+          "email.delivered",
+        ]);
+
         await k.change(g, "refund", 2500, "succeeded");
 
         const bad = await k.post(await k.stage(A, "Disagrees"));
@@ -1418,7 +1486,7 @@ describe.skipIf(!ADMIN_URL)(
           attempt: 1,
         });
         const frozen = at(await k.files(g), 1);
-        expect(frozen.event).toEqual(expect.any(String));
+        expect(frozen.event).toBe(must(at(deliveredProof.eventIds, 0)));
         expect(await k.fail(claimed.id, claimed.claim_token)).toMatchObject({
           outcome: "pending",
         });
@@ -1820,12 +1888,12 @@ describe.skipIf(!ADMIN_URL)(
       });
     }, 600_000);
 
-    it("on a replay: the migration seeds nothing beside a ready template-1 file of a later version, refuses an in-flight old claim at finish with its object untouched, never claims a void row, leaves the other organization and all mail unchanged; its rollback restores the exact catalog, drops the check so the previous claim hands out a pending template-2 row and then the later first receipt, and applying the migration again restores and validates the check", async () => {
+    it("on a replay: the migration seeds nothing beside a ready template-1 file of a later version, refuses an in-flight old claim at finish with its object untouched, never claims a void row, leaves the other organization and all mail unchanged; its rollback restores the previous catalog with template_version = 1 added to the claim pick, drops the check, leaves pending and stale rendering template-2 rows untouched while the previous claim makes a later template-1 receipt, parks an exhausted stale rendering template-2 row, and applying the migration again restores and validates the check so the two-argument claim takes both template-2 rows", async () => {
       const replay = await openReplay(String(ADMIN_URL), MIGRATION);
       const c = new pg.Client({ connectionString: replay.url });
-      await c.connect();
 
       try {
+        await c.connect();
         const r = kit(c);
         const before = await catalogOf(c);
         await c.query("BEGIN");
@@ -1902,26 +1970,108 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows;
 
+          const fileRow = async (id: string) =>
+            at(
+              (
+                await c.query<Row>(
+                  `select id, template_version t, status, pending_reason,
+                          claim_token, claimed_at::text claimed_at, attempts,
+                          to_jsonb(r)->>'prior_delivery_event_id' event,
+                          to_jsonb(r)->>'prior_delivery_checked_at' checked
+                     from public.gift_receipt_files r
+                    where id = $1`,
+                  [id],
+                )
+              ).rows,
+              0,
+            );
+
           const pendingTwo = await r.post(await r.stage(A, "PendingTwo"));
           await r.ready(await r.claimOne(A.tenant, null));
           await r.change(pendingTwo, "refund", 3000, "succeeded");
+          const renderingTwo = await r.post(await r.stage(A, "RenderingTwo"));
+          await r.ready(await r.claimOne(A.tenant, null));
+          await r.change(renderingTwo, "refund", 3000, "succeeded");
+          const exhaustedTwo = await r.post(await r.stage(A, "ExhaustedTwo"));
+          await r.ready(await r.claimOne(A.tenant, null));
+          await r.change(exhaustedTwo, "refund", 3000, "succeeded");
           const later = await r.post(await r.stage(A, "Later"));
+
           const two = at(await r.files(pendingTwo), 1);
-          expect(two).toMatchObject({
-            v: 2,
-            t: 2,
-            status: "pending",
-            checked: null,
-          });
+          const staleRow = at(await r.files(renderingTwo), 1);
+          const exhaustedRow = at(await r.files(exhaustedTwo), 1);
           const firstReceipt = at(await r.files(later), 0);
+
+          await c.query(
+            "update public.gift_receipt_files set created_at = timestamptz '1990-01-02', next_attempt_at = null where id = $1",
+            [staleRow.id],
+          );
+          await c.query(
+            "update public.gift_receipt_files set created_at = timestamptz '1990-01-02 12:00:00Z', next_attempt_at = null where id = $1",
+            [exhaustedRow.id],
+          );
+          const claimedBeforeDown = await r.claim(2, 2);
+          expect(
+            claimedBeforeDown.map((x) => [
+              x.id,
+              x.template_version,
+              x.attempt,
+              x.replaces_prior,
+            ]),
+          ).toEqual([
+            [staleRow.id, 2, 1, false],
+            [exhaustedRow.id, 2, 1, false],
+          ]);
+          const staleClaim = at(claimedBeforeDown, 0);
+          const exhaustedClaim = at(claimedBeforeDown, 1);
+
           await c.query(
             "update public.gift_receipt_files set created_at = timestamptz '1990-01-01', next_attempt_at = null where id = $1",
             [two.id],
           );
           await c.query(
-            "update public.gift_receipt_files set created_at = timestamptz '1990-01-02', next_attempt_at = null where id = $1",
+            "update public.gift_receipt_files set claimed_at = now() - interval '11 minutes' where id = $1",
+            [staleRow.id],
+          );
+          await c.query(
+            "update public.gift_receipt_files set attempts = 3, claimed_at = now() - interval '11 minutes' where id = $1",
+            [exhaustedRow.id],
+          );
+          await c.query(
+            "update public.gift_receipt_files set created_at = timestamptz '1990-01-03', next_attempt_at = null where id = $1",
             [firstReceipt.id],
           );
+
+          expect(await fileRow(String(two.id))).toMatchObject({
+            t: 2,
+            status: "pending",
+            pending_reason: "awaiting_render",
+            claim_token: null,
+            claimed_at: null,
+            attempts: 0,
+            event: null,
+            checked: null,
+          });
+          const staleBefore = await fileRow(String(staleRow.id));
+          expect(staleBefore).toMatchObject({
+            t: 2,
+            status: "rendering",
+            pending_reason: null,
+            claim_token: staleClaim.claim_token,
+            attempts: 1,
+            event: null,
+            checked: expect.any(String),
+          });
+          const exhaustedBefore = await fileRow(String(exhaustedRow.id));
+          expect(exhaustedBefore).toMatchObject({
+            t: 2,
+            status: "rendering",
+            pending_reason: null,
+            claim_token: exhaustedClaim.claim_token,
+            attempts: 3,
+            event: null,
+            checked: expect.any(String),
+          });
           expect(await check()).toEqual([{ convalidated: true }]);
 
           const searchPath = (
@@ -1929,7 +2079,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0].p;
 
           await c.query(rollbackBody());
-          expect(await catalogOf(c)).toEqual(before);
+          const rolledBackCatalog = await catalogOf(c);
           expect(await check()).toEqual([]);
           expect(
             (
@@ -1941,23 +2091,60 @@ describe.skipIf(!ADMIN_URL)(
 
           const handed = await r.claim(1);
           expect(handed.map((x) => [x.id, x.template_version])).toEqual([
-            [two.id, 2],
+            [firstReceipt.id, 1],
           ]);
-          expect(
-            await r.fail(
-              at(handed, 0).id,
-              at(handed, 0).claim_token,
-              "template_unknown",
-            ),
-          ).toEqual({ outcome: "pending", reason: "template_unknown" });
-          expect(
-            (await r.claim(1)).map((x) => [x.id, x.template_version]),
-          ).toEqual([[firstReceipt.id, 1]]);
-          expect(at(await r.files(pendingTwo), 1)).toMatchObject({
+          await r.ready(at(handed, 0));
+          expect(await fileRow(String(two.id))).toMatchObject({
+            t: 2,
             status: "pending",
-            pending_reason: "template_unknown",
+            pending_reason: "awaiting_render",
+            claim_token: null,
+            claimed_at: null,
+            attempts: 0,
+            event: null,
             checked: null,
           });
+          expect(await fileRow(String(staleRow.id))).toMatchObject({
+            t: 2,
+            status: "rendering",
+            pending_reason: null,
+            claim_token: staleClaim.claim_token,
+            attempts: 1,
+            event: null,
+            checked: staleBefore.checked,
+          });
+          expect(await fileRow(String(exhaustedRow.id))).toMatchObject({
+            t: 2,
+            status: "pending",
+            pending_reason: "render_failed",
+            claim_token: null,
+            claimed_at: null,
+            attempts: 3,
+            event: null,
+            checked: exhaustedBefore.checked,
+          });
+
+          let matchedClaim = false;
+
+          const expectedAfterRollback = before.map((row) => {
+            if (row.sig !== "public.gift_receipt_file_claim(p_limit integer)") {
+              return row;
+            }
+
+            matchedClaim = true;
+            const def = String(row.def);
+            const anchor = "     WHERE r.status <> 'ready'\n";
+            const parts = def.split(anchor);
+            expect(parts).toHaveLength(2);
+
+            return {
+              ...row,
+              def: `${parts[0]}${anchor}       AND r.template_version = 1\n${parts[1]}`,
+            };
+          });
+
+          expect(matchedClaim).toBe(true);
+          expect(rolledBackCatalog).toEqual(expectedAfterRollback);
 
           await c.query(transactionBody(MIGRATION));
           await c.query("select set_config('search_path', $1, true)", [
@@ -1965,6 +2152,39 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           expect(await check()).toEqual([{ convalidated: true }]);
           expect(await catalogOf(c)).toEqual(after);
+
+          const reclaimed = await r.claim(2, 2);
+          expect(
+            reclaimed.map((x) => [
+              x.id,
+              x.template_version,
+              x.attempt,
+              x.replaces_prior,
+            ]),
+          ).toEqual([
+            [two.id, 2, 1, false],
+            [staleRow.id, 2, 2, false],
+          ]);
+          expect(await fileRow(String(two.id))).toMatchObject({
+            status: "rendering",
+            attempts: 1,
+            event: null,
+            checked: expect.any(String),
+          });
+          expect(await fileRow(String(staleRow.id))).toMatchObject({
+            status: "rendering",
+            attempts: 2,
+            event: null,
+            checked: staleBefore.checked,
+          });
+          expect(await fileRow(String(exhaustedRow.id))).toMatchObject({
+            status: "pending",
+            pending_reason: "render_failed",
+            attempts: 3,
+            checked: exhaustedBefore.checked,
+          });
+          await r.ready(at(reclaimed, 0));
+          await r.ready(at(reclaimed, 1));
           expect(await r.tenantState(B.tenant)).toEqual(otherBefore);
           expect(await r.logCount(A.tenant)).toBe(0);
         } finally {
@@ -1973,8 +2193,11 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(await catalogOf(c)).toEqual(after);
       } finally {
-        await c.end();
-        await replay.close();
+        try {
+          await c.end();
+        } finally {
+          await replay.close();
+        }
       }
     }, 900_000);
   },
