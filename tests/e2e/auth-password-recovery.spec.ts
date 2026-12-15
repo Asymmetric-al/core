@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { z } from "zod";
 
 import {
   AUTH_MAIL_TENANT_ID,
@@ -11,8 +12,9 @@ import {
   waitForHydratedForm,
   warmUpRoutes,
 } from "./helpers/auth-mail";
-import type { AuthMailMembership } from "./helpers/auth-mail";
+import type { AuthMailEnv, AuthMailMembership } from "./helpers/auth-mail";
 import { coreMailFor, pressCoreLink } from "./helpers/auth-mail-core";
+import { withOwner } from "./helpers/request-scope-reads";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
 
 /**
@@ -81,6 +83,76 @@ async function expectTenantPage(page: Page, homePath: string) {
   );
 }
 
+const ACCOUNT_KEY = "encode(sha256(convert_to($1, 'UTF8')), 'hex')";
+
+const windowReadySchema = z.object({ ready: z.boolean() });
+const heldWindowSchema = z.object({ window_start: z.string() });
+const refusedCountsSchema = z.array(z.object({ hits: z.number() }));
+
+const signInRefusalSchema = z.object({
+  code: z.literal("SIGN_IN_REFUSED"),
+  error: z.string(),
+});
+
+async function holdAtSignInLimit(activeEnv: AuthMailEnv, email: string) {
+  return await withOwner(activeEnv, async (db) => {
+    await expect
+      .poll(
+        async () => {
+          const clock = await db.query(
+            `SELECT now() + interval '45 seconds' <
+          date_bin(interval '15 minutes', now(), timestamptz '2000-01-01 00:00:00+00') +
+          interval '15 minutes' AS ready`,
+          );
+
+          return windowReadySchema.parse(clock.rows[0]).ready;
+        },
+        {
+          timeout: 60_000,
+          message: "the current sign-in window has time for the next action",
+        },
+      )
+      .toBe(true);
+
+    const { rows } = await db.query(
+      `INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits)
+        VALUES ('account', ${ACCOUNT_KEY},
+          date_bin(interval '15 minutes', now(), timestamptz '2000-01-01 00:00:00+00'), 10)
+        ON CONFLICT (kind, key_digest, window_start) DO UPDATE SET hits = 10
+        RETURNING window_start::text AS window_start`,
+      [email],
+    );
+
+    return heldWindowSchema.parse(rows[0]).window_start;
+  });
+}
+
+async function refusedCounts(
+  activeEnv: AuthMailEnv,
+  email: string,
+  windowStart: string,
+) {
+  return await withOwner(activeEnv, async (db) =>
+    refusedCountsSchema.parse(
+      (
+        await db.query(
+          `SELECT hits FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = ${ACCOUNT_KEY} AND window_start = $2::timestamptz`,
+          [email, windowStart],
+        )
+      ).rows,
+    ),
+  );
+}
+
+async function forgetSignInLimit(activeEnv: AuthMailEnv, email: string) {
+  await withOwner(activeEnv, (db) =>
+    db.query(
+      `DELETE FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = ${ACCOUNT_KEY}`,
+      [email],
+    ),
+  );
+}
+
 test.beforeAll(async () => {
   const { project } = test.info();
   const surface = getSurface(project.name);
@@ -120,6 +192,23 @@ test("a recovery link mailed by the organization ends signed in with the new pas
   try {
     await page.goto("/login");
     await waitForHydratedForm(page);
+    await holdAtSignInLimit(activeEnv, email);
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(oldPassword);
+
+    const slowed = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/auth/sign-in",
+    );
+
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const refusal = await slowed;
+    expect(refusal.status(), "the limit refuses the right password").toBe(401);
+    const shown = signInRefusalSchema.parse(await refusal.json()).error;
+    await expect(
+      page.getByRole("alert").filter({ hasText: shown }),
+    ).toBeVisible();
     await page.getByRole("link", { name: "Forgot password?" }).click();
     await expect(page).toHaveURL(/\/forgot-password$/);
     await waitForHydratedForm(page);
@@ -144,6 +233,7 @@ test("a recovery link mailed by the organization ends signed in with the new pas
         press.getByRole("heading", { name: "Choose a new password" }),
       ).toBeVisible();
       await press.getByLabel("New password").fill(newPassword);
+      const savedIn = await holdAtSignInLimit(activeEnv, email);
       await press.getByRole("button", { name: "Save new password" }).click();
       await expect(press).toHaveURL(home);
       await expectTenantPage(press, surface.homePath);
@@ -154,6 +244,10 @@ test("a recovery link mailed by the organization ends signed in with the new pas
       expect(await passwordSignInStatus(activeEnv, email, oldPassword)).toBe(
         400,
       );
+      expect(
+        await refusedCounts(activeEnv, email, savedIn),
+        "recovery clears the account limit in the window seeded just before save",
+      ).toEqual([{ hits: 0 }]);
     } finally {
       await pressing.close();
     }
@@ -179,6 +273,10 @@ test("a recovery link mailed by the organization ends signed in with the new pas
       await fresh.close();
     }
   } finally {
-    await deleteUser(activeEnv, userId);
+    try {
+      await deleteUser(activeEnv, userId);
+    } finally {
+      await forgetSignInLimit(activeEnv, email);
+    }
   }
 });
