@@ -39,7 +39,12 @@ describe("DocumentReference", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<DocumentReference data={{ id: 1, fundId: GRACE }} />);
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/api\/admin\/funds/),
+        expect.any(Object),
+      ),
+    );
     expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(
       /^\/api\/admin\/funds/,
     );

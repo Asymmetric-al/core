@@ -93,12 +93,6 @@ function notesState(overrides: Record<string, unknown> = {}) {
 let NotesPage: ComponentType;
 
 describe("CRM notes workspace", () => {
-  beforeAll(async () => {
-    NotesPage = (
-      await import("../../../../../apps/admin/app/(app)/crm/notes/page-client")
-    ).default;
-  }, 120_000);
-
   // jsdom has no layout: give the virtualized grid body a tall viewport so
   // every loaded row is inside the rendered window (as the records test).
   const clientHeight = Object.getOwnPropertyDescriptor(
@@ -106,12 +100,15 @@ describe("CRM notes workspace", () => {
     "clientHeight",
   );
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    NotesPage = (
+      await import("../../../../../apps/admin/app/(app)/crm/notes/page-client")
+    ).default;
     Object.defineProperty(HTMLElement.prototype, "clientHeight", {
       configurable: true,
       get: () => 6000,
     });
-  });
+  }, 120_000);
 
   afterAll(() => {
     if (clientHeight) {
@@ -125,16 +122,19 @@ describe("CRM notes workspace", () => {
 
   beforeEach(() => {
     notesHook.mockReturnValue(notesState());
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
     globalThis.ResizeObserver = class {
       observe() {}
       unobserve() {}
@@ -346,7 +346,7 @@ describe("CRM notes workspace", () => {
       screen.getByRole("button", { name: /^Year-end call plan/ }),
     );
     await screen.findByRole("dialog", { name: "Year-end call plan" });
-    expect(toastMock.dismiss).toHaveBeenCalled();
+    expect(toastMock.dismiss).toHaveBeenCalledWith();
   });
 
   it("links notes on CRM records back to the record drawer", () => {

@@ -111,10 +111,9 @@ it.each([
     expect(button).toHaveProperty("disabled", true);
     expect(button.getAttribute("aria-busy")).toBe("true");
     fireEvent.click(button);
-    expect(mutation.write).toHaveBeenCalledOnce();
     // The route takes the missionary from the resolved assignment, so the
     // body names the task and never the missionary.
-    expect(mutation.write).toHaveBeenCalledWith({
+    expect(mutation.write).toHaveBeenCalledExactlyOnceWith({
       method: editing ? "PATCH" : "POST",
       path: editing ? "/api/missionary/tasks/task-1" : "/api/missionary/tasks",
       body: expect.objectContaining({ title: task.title }),

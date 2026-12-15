@@ -413,6 +413,10 @@ function classifyText(stdout: string) {
       continue;
     }
 
+    if (section === "source" && /^\s*\.\.\. : \| *$/.test(line)) {
+      continue;
+    }
+
     if (section === "source" && /^\s*(?:\d+\s*[|│]|[|│:·])/.test(line)) {
       continue;
     }

@@ -7,7 +7,6 @@ import {
   readStoredGiftProcessingFeeStripeMetadata,
   toGiftProcessingFeeStripeMetadata,
 } from "../../src/donate/fee-policy";
-import type { GiftPaymentMethod } from "../../src/donate/fee-policy";
 
 /**
  * Gift processing-fee policy — integer-cents quotes for Guest Giving.
@@ -172,13 +171,16 @@ describe("quoteGiftProcessingFee — invalid input", () => {
   });
 
   it("rejects an unknown payment method at runtime", () => {
-    expect(() =>
-      quoteGiftProcessingFee({
-        giftAmountCents: 10_000,
-        coverFees: true,
-        paymentMethod: "paypal" as GiftPaymentMethod,
-      }),
-    ).toThrow(GiftProcessingFeePolicyError);
+    const input: Parameters<typeof quoteGiftProcessingFee>[0] = {
+      giftAmountCents: 10_000,
+      coverFees: true,
+      // @ts-expect-error Untrusted payment methods must fail at runtime as well as at compile time.
+      paymentMethod: "paypal",
+    };
+
+    expect(() => quoteGiftProcessingFee(input)).toThrow(
+      GiftProcessingFeePolicyError,
+    );
   });
 });
 

@@ -87,11 +87,12 @@ afterEach(() => {
 });
 
 describe("record nodes read the AI result from the node-outcome listing", () => {
-  for (const [file, ai] of [
+  it.each([
     ["answer/answer.yaml", "answer"],
     ["analyze/analyze.yaml", "analyst"],
-  ] as const) {
-    it(`${file} binds nothing from the ${ai} node, so its failure cannot fail record`, () => {
+  ] as const)(
+    "%s binds nothing from the %s node, so its failure cannot fail record",
+    (file, ai) => {
       const record = node(file, "record");
       expect(record.trigger_rule).toBe("all_done");
       expect(record.depends_on).toContain(ai);
@@ -104,8 +105,8 @@ describe("record nodes read the AI result from the node-outcome listing", () => 
 
       expect(source).toContain("NODE_OUTCOMES_FILE");
       expect(source).not.toMatch(/INPUTS_(ANSWER|ANALYST)/);
-    });
-  }
+    },
+  );
 
   it("reads a completed node's certified output, and a failed node's error", () => {
     const outcomes = listing([

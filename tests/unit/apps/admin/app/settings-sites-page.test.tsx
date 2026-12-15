@@ -806,7 +806,11 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     });
     const form = field.closest("form")!;
     fireEvent.submit(form);
-    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(h.toastSuccess).toHaveBeenCalledWith(
+        "Donor account name saved as Hope Givers.",
+      ),
+    );
     await waitFor(() => expect(reads()).toHaveLength(2));
     await waitFor(() =>
       expect(

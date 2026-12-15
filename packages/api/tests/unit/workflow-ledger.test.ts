@@ -1,5 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
+import {
+  histories,
+  request as requestCommand,
+  scan,
+} from "../oracles/workflow-ledger-histories";
+import { LedgerQuery } from "../oracles/workflow-ledger-query";
+import { WorkflowLedgerTable } from "../oracles/workflow-ledger-table";
+import { runSchema } from "../oracles/workflow-ledger-trace";
+
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../fixtures/fake-supabase-client";
 import {
   createOrReuseDispatchRequest,
   dispatchLedgerRequest,
@@ -7,9 +22,12 @@ import {
   requestWorkflowDispatch,
 } from "../../src/workflows/ledger";
 import type {
+  RequestWorkflowDispatchDeps,
   WorkflowDispatchRequest,
   WorkflowDispatchRequestRow,
 } from "../../src/workflows/ledger";
+
+import type { Json } from "@asym/database/types";
 
 /**
  * Interface tests for the Workflow Dispatch Ledger. The ledger is driven
@@ -109,6 +127,17 @@ interface LedgerFakeOptions {
   outcomeAnswers?: OutcomeAnswer[];
 }
 
+const jsonValueSchema: z.ZodType<Json> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValueSchema),
+    z.record(z.string(), jsonValueSchema),
+  ]),
+);
+
 /**
  * Chainable fake for the admin Supabase client, supporting the exact calls
  * the ledger makes:
@@ -117,42 +146,82 @@ interface LedgerFakeOptions {
  *   rpc("record_workflow_dispatch_outcome", args)
  */
 function createLedgerClientFake(options: LedgerFakeOptions = {}) {
-  const upsertMaybeSingle = vi
-    .fn()
-    .mockResolvedValue(options.upsertResult ?? queryResult());
+  const from = vi.fn<(table: string) => void>();
 
-  const upsert = vi.fn().mockReturnValue({
-    select: vi.fn().mockReturnValue({ maybeSingle: upsertMaybeSingle }),
-  });
+  const upsert =
+    vi.fn<
+      (
+        payload: Json,
+        opts: { onConflict: string | null; ignoreDuplicates: boolean },
+      ) => void
+    >();
 
+  const select = vi.fn<(columns: string | null) => void>();
+  const selectEq = vi.fn<(column: string, value: string) => void>();
   const singleQueue = [...(options.singleResults ?? [])];
-
-  const single = vi
-    .fn()
-    .mockResolvedValue(singleQueue.shift() ?? queryResult());
-
-  const selectEq = vi.fn();
-  selectEq.mockReturnValue({ eq: selectEq, single });
-  const select = vi.fn().mockReturnValue({ eq: selectEq });
-
-  const from = vi.fn().mockReturnValue({ upsert, select });
-
   const outcomeQueue = [...(options.outcomeAnswers ?? [])];
 
-  const rpc = vi.fn().mockResolvedValue(
-    outcomeQueue.shift() ?? {
-      data: null,
-      error: null,
-    },
-  );
+  const rpc = vi.fn<(name: string, args: Json) => void>();
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const url = postgrestRequestUrl(input);
+    const method = init?.method ?? "GET";
+    const headers = new Headers(init?.headers);
+
+    if (url.pathname.startsWith("/rest/v1/rpc/")) {
+      const name = url.pathname.replace(/^\/rest\/v1\/rpc\//, "");
+      const args = await parsePostgrestJsonBody(init, jsonValueSchema);
+      rpc(name, args);
+      const answer = outcomeQueue.shift() ?? { data: null, error: null };
+
+      if (answer.error) {
+        return Response.json(answer.error, { status: 500 });
+      }
+
+      return Response.json(answer.data ?? null);
+    }
+
+    const table = url.pathname.replace(/^\/rest\/v1\//, "");
+    from(table);
+
+    if (method === "POST") {
+      const prefer = headers.get("prefer") ?? "";
+      upsert(await parsePostgrestJsonBody(init, jsonValueSchema), {
+        onConflict: url.searchParams.get("on_conflict"),
+        ignoreDuplicates: prefer.includes("resolution=ignore-duplicates"),
+      });
+      const answer = options.upsertResult ?? queryResult();
+
+      if (answer.error) {
+        return Response.json(answer.error, { status: 500 });
+      }
+
+      return Response.json(answer.data === null ? [] : [answer.data]);
+    }
+
+    select(url.searchParams.get("select"));
+
+    for (const [key, value] of url.searchParams.entries()) {
+      if (key !== "select" && value.startsWith("eq.")) {
+        selectEq(key, value.slice(3));
+      }
+    }
+
+    const answer = singleQueue.shift() ?? queryResult();
+
+    if (answer.error) {
+      return Response.json(answer.error, { status: 500 });
+    }
+
+    return Response.json(answer.data);
+  });
 
   return {
-    client: { from, rpc } as never,
+    client,
     from,
     upsert,
     select,
     selectEq,
-    single,
     rpc,
   };
 }
@@ -176,6 +245,103 @@ function createInput(overrides = {}) {
     ...overrides,
   };
 }
+
+describe("workflow ledger trace diagnostics", () => {
+  const step = {
+    at: 0,
+    calls: [],
+    failureOperation: null,
+    movedBeforeWrites: [],
+    movedElsewhere: false,
+    readTenants: [],
+    remainingClaims: [],
+    reported: null,
+    returnedContext: null,
+    rivalDelivery: null,
+    rows: [],
+    scanAnswer: null,
+    storageFailed: false,
+    thrown: null,
+    validationRejected: false,
+    writes: [],
+  };
+
+  it.each([
+    { outcome: "already_dispatched" },
+    { outcome: "already_dispatched", error: null },
+    { outcome: "failed", error: "executor refused" },
+  ])("keeps a valid diagnostic observation %o", (answer) => {
+    const run = { steps: [{ ...step, answer }] };
+
+    expect(runSchema.parse(run)).toStrictEqual(run);
+  });
+
+  it.each([
+    { outcome: "already_dispatched", error: false },
+    { outcome: "failed", error: { message: "executor refused" } },
+    { outcome: "dispatched", error: null, unexpected: "extra" },
+  ])("rejects a malformed answer %o", (answer) => {
+    expect(runSchema.safeParse({ steps: [{ ...step, answer }] }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe("ledger retry histories", () => {
+  it("shrinks a concurrent delivery retry only when it repeats the same intent", () => {
+    const first = {
+      ...requestCommand(0, 1, "refuse", "routing"),
+      rivalDelivers: true,
+    };
+
+    const retry = {
+      ...requestCommand(0, 1, "accept", "empty"),
+      rivalDelivers: true,
+    };
+
+    expect(histories.canShrinkWithoutContext([first, scan(1), retry])).toBe(
+      true,
+    );
+    expect(
+      histories.canShrinkWithoutContext([first, scan(1), { ...retry, key: 2 }]),
+    ).toBe(false);
+  });
+});
+
+describe("ledger query execution", () => {
+  it("keeps an unawaited write outstanding and leaves the stored row unchanged", async () => {
+    const table = new WorkflowLedgerTable();
+    table.now = "2026-06-11T00:00:00.000Z";
+    const row = table.seedStored({ ...createInput(), context: {} });
+
+    const update = table
+      .client()
+      .from("workflow_dispatch_requests")
+      .update({ status: "failed" })
+      .eq("id", row.id);
+
+    await Promise.resolve();
+    expect(table.rows[0]?.status).toBe("pending");
+    expect(() => table.assertComplete()).toThrow(
+      "incomplete ledger query chain",
+    );
+    await update;
+    expect(table.rows[0]?.status).toBe("failed");
+    expect(() => table.assertComplete()).not.toThrow();
+  });
+
+  it("defers each execution until the caller awaits the query", async () => {
+    const result = { data: null, error: null };
+    const execute = vi.fn(() => result);
+    const query = new LedgerQuery(execute);
+
+    await Promise.resolve();
+    expect(execute).not.toHaveBeenCalled();
+    await expect(query).resolves.toEqual(result);
+    await expect(query).resolves.toEqual(result);
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("Workflow Dispatch Ledger row mapping", () => {
   it("maps the persisted snake_case row to the camelCase dispatch request", () => {
@@ -205,11 +371,12 @@ describe("Workflow Dispatch Ledger row mapping", () => {
   });
 
   it("defaults missing event ids and context so consumers never see null", () => {
-    const row = {
-      ...ledgerRow(),
+    const row = ledgerRow({
+      // @ts-expect-error A missing event list in stored data must normalize to an empty list.
       event_ids: null,
+      // @ts-expect-error A null context from storage must normalize to an empty record.
       context: null,
-    } as unknown as WorkflowDispatchRequestRow;
+    });
 
     const request = mapWorkflowDispatchRequestRow(row);
 
@@ -261,7 +428,7 @@ describe("Workflow Dispatch Ledger idempotent upsert", () => {
     expect(result.reused).toBe(true);
     expect(result.request.status).toBe("failed");
     expect(result.request.dispatchAttempts).toBe(2);
-    expect(fake.upsert).toHaveBeenCalledTimes(1);
+    expect(fake.upsert).toHaveBeenCalledOnce();
     expect(fake.selectEq).toHaveBeenCalledWith("tenant_id", TENANT_ID);
     expect(fake.selectEq).toHaveBeenCalledWith(
       "idempotency_key",
@@ -308,7 +475,9 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
       ],
     });
 
-    const dispatcher = vi.fn().mockResolvedValue(ACCEPTED);
+    const dispatcher = vi
+      .fn<NonNullable<RequestWorkflowDispatchDeps["dispatcher"]>>()
+      .mockResolvedValue(ACCEPTED);
 
     const result = await dispatchLedgerRequest(
       { client: fake.client, dispatcher },
@@ -319,17 +488,18 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.error).toBeNull();
     expect(result.request.dispatchAttempts).toBe(3);
     expect(result.request.eventIds).toEqual(["evt-9"]);
-    expect(dispatcher).toHaveBeenCalledWith({
+    expect(dispatcher).toHaveBeenCalledExactlyOnceWith({
       name: "donations/saga.recovery.requested",
       dedupeId: `donations/saga.recovery.requested:${REQUEST_ID}`,
-      envelope: expect.objectContaining({
+      envelope: {
         tenantId: TENANT_ID,
+        workflowName: "donations/saga.recovery.requested",
+        schemaVersion: 1,
         dispatchRequestId: REQUEST_ID,
         subject: { type: "donation_saga_outbox", id: "outbox-1" },
-      }),
+      },
     });
-    expect(fake.rpc).toHaveBeenCalledTimes(1);
-    expect(fake.rpc).toHaveBeenCalledWith(OUTCOME_COMMAND, {
+    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith(OUTCOME_COMMAND, {
       p_request_id: REQUEST_ID,
       p_dispatched: true,
       p_event_ids: ["evt-9"],
@@ -367,8 +537,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.error).toBe("connect ECONNREFUSED");
     expect(result.request.status).toBe("failed");
     expect(result.request.dispatchAttempts).toBe(3);
-    expect(fake.rpc).toHaveBeenCalledTimes(1);
-    expect(fake.rpc).toHaveBeenCalledWith(OUTCOME_COMMAND, {
+    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith(OUTCOME_COMMAND, {
       p_request_id: REQUEST_ID,
       p_dispatched: false,
       p_event_ids: null,
@@ -381,9 +550,25 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
   });
 
   it.each([
-    ["an error the executor attached to an accepted send", ACCEPTED],
-    ["event ids the executor returned with a refused send", REFUSED],
-  ])("leaves out %s", async (_what, base) => {
+    [
+      "an error the executor attached to an accepted send",
+      ACCEPTED,
+      {
+        p_event_ids: ["evt-stray"],
+        p_error_code: null,
+        p_error_message: null,
+      },
+    ],
+    [
+      "event ids the executor returned with a refused send",
+      REFUSED,
+      {
+        p_event_ids: null,
+        p_error_code: "workflow_dispatch_failed",
+        p_error_message: "stray diagnostic",
+      },
+    ],
+  ])("leaves out %s", async (_what, base, expectedFields) => {
     const fake = createLedgerClientFake({
       outcomeAnswers: [
         answered(
@@ -406,17 +591,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
 
     expect(fake.rpc).toHaveBeenCalledWith(
       OUTCOME_COMMAND,
-      base.dispatched
-        ? expect.objectContaining({
-            p_event_ids: ["evt-stray"],
-            p_error_code: null,
-            p_error_message: null,
-          })
-        : expect.objectContaining({
-            p_event_ids: null,
-            p_error_code: "workflow_dispatch_failed",
-            p_error_message: "stray diagnostic",
-          }),
+      expect.objectContaining(expectedFields),
     );
   });
 
@@ -445,7 +620,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.error).toBeNull();
     expect(result.request.status).toBe("dispatched");
     expect(result.request.eventIds).toEqual(["evt-winner"]);
-    expect(fake.rpc).toHaveBeenCalledTimes(1);
+    expect(fake.rpc).toHaveBeenCalledOnce();
     expect(fake.from).not.toHaveBeenCalled();
   });
 
@@ -470,7 +645,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.error).toBe("connect ECONNREFUSED");
     expect(result.request.status).toBe("dead_letter");
     expect(result.request.dispatchAttempts).toBe(10);
-    expect(fake.rpc).toHaveBeenCalledTimes(1);
+    expect(fake.rpc).toHaveBeenCalledOnce();
   });
 
   it("refuses the handoff when the persisted context fails envelope validation", async () => {
@@ -488,13 +663,12 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.outcome).toBe("failed");
     expect(result.error).toMatch(/workflow_envelope_invalid/);
     expect(dispatcher).not.toHaveBeenCalled();
-    expect(fake.rpc).toHaveBeenCalledTimes(1);
-    expect(fake.rpc).toHaveBeenCalledWith(OUTCOME_COMMAND, {
+    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith(OUTCOME_COMMAND, {
       p_request_id: REQUEST_ID,
       p_dispatched: false,
       p_event_ids: null,
       p_error_code: "workflow_dispatch_failed",
-      p_error_message: expect.stringMatching(/workflow_envelope_invalid/),
+      p_error_message: result.error,
       p_retry_backoff_seconds: 60,
       p_attempt_already_counted: false,
     });
@@ -522,7 +696,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
       ).rejects.toThrow(
         new Error("workflow_dispatch_request_update_failed: deadlock detected"),
       );
-      expect(fake.rpc).toHaveBeenCalledTimes(1);
+      expect(fake.rpc).toHaveBeenCalledOnce();
     },
   );
 

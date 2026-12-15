@@ -219,6 +219,23 @@ test.each([
   expect(run("sample.js").status).toBe(expected);
 });
 
+test.each([
+  ["a collapsed source span", "... : |   ", 1],
+  ["an operational line in a collapsed span", "... : | worker failed", 2],
+])("classifies %s", (_name, gap, expected) => {
+  const source = [
+    "  x anti-slop(no-module-mocking): Replace module mocking.",
+    "    ,-[sample.js:8:1]",
+    "  8 | ,-> vi.mock('client', () => ({",
+    gap,
+    " 23 | `-> }));",
+    "    `----",
+  ].join("\n");
+
+  fakeOxlint(1, `${source}\n\n${cleanSummary.replace("0 errors", "1 error")}`);
+  expect(run("sample.js").status).toBe(expected);
+});
+
 const elidedFile = [
   "  ! File is too long to fit on the screen",
   "  help: sample.js seems like a minified file",

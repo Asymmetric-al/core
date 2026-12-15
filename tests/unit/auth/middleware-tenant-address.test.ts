@@ -536,7 +536,9 @@ describe("the rewrite stays inside the server (record D-19)", () => {
     expect(second.status).toBe(500);
     await expect(second.text()).resolves.toMatch(/rewrite left the server/i);
     expect(rewriteTarget(second)).toBeNull();
-    expect(errors).toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledWith(
+      expect.stringMatching(/rewrite left the server/i),
+    );
     errors.mockRestore();
   });
 

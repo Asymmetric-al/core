@@ -294,8 +294,8 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await db.query(up);
-        expect(await catalog()).toEqual(liveCatalog);
-        expect(await capabilities(ids)).toEqual(liveHeld);
+        await expect(catalog()).resolves.toEqual(liveCatalog);
+        await expect(capabilities(ids)).resolves.toEqual(liveHeld);
       }));
   },
 );

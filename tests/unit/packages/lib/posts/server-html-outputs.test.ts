@@ -10,7 +10,7 @@ import RECORDED from "../../../../fixtures/posts/server-html-outputs.json";
 
 describe("AL-2671 hotfix: the server's post HTML answers exactly as release 9 recorded it, on the existing fixtures, a hostile set and the review's ten hostile inputs (issue 2874 item 32, point 5)", () => {
   it("runs on the server path, with no browser document", () => {
-    expect(typeof document).toBe("undefined");
+    expect(globalThis.document).toBeUndefined();
     expect(RECORDED).toHaveLength(118);
   });
 

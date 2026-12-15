@@ -558,46 +558,44 @@ describe("ci-integration hosted gates require success from each heavy need (#215
     "integration-gate": ["migrate", "smoke", "e2e-smoke-gate"],
   } as const;
 
-  for (const [gateId, heavyNeeds] of Object.entries(GATES)) {
-    describe(gateId, () => {
-      const job = jobs[gateId];
+  describe.each(Object.entries(GATES))("%s", (gateId, heavyNeeds) => {
+    const job = jobs[gateId];
 
-      const script = (): string => {
-        const step = findPrimaryShellGateStep(job);
-        expect(step?.run, `${gateId} gate step`).toBeTruthy();
+    const script = (): string => {
+      const step = findPrimaryShellGateStep(job);
+      expect(step?.run, `${gateId} gate step`).toBeTruthy();
 
-        return step!.run!;
-      };
+      return step!.run!;
+    };
 
-      const run = (overrides: Record<string, string>) =>
-        runGate(job, script(), overrides, EVENT_SCENARIOS);
+    const run = (overrides: Record<string, string>) =>
+      runGate(job, script(), overrides, EVENT_SCENARIOS);
 
-      it("runs under if: always() and needs exactly its heavy jobs", () => {
-        expect(job, `missing job ${gateId}`).toBeDefined();
-        expect(isAlwaysExpression(ifExpression(job))).toBe(true);
-        expect([...needsList(job)].sort()).toEqual([...heavyNeeds].sort());
-      });
-
-      it("passes when every need succeeded, for every modeled event", () => {
-        expect(run({})).toEqual(EVENT_SCENARIOS.map(() => 0));
-      });
-
-      for (const need of heavyNeeds) {
-        it.each(NON_SUCCESS_RESULTS)(
-          `rejects ${need} %s for every modeled event`,
-          (result) => {
-            expect(run({ [need]: result })).not.toContain(0);
-          },
-        );
-      }
-
-      it("rejects when every heavy need was skipped (fork-PR shape)", () => {
-        expect(
-          run(Object.fromEntries(heavyNeeds.map((need) => [need, "skipped"]))),
-        ).not.toContain(0);
-      });
+    it("runs under if: always() and needs exactly its heavy jobs", () => {
+      expect(job, `missing job ${gateId}`).toBeDefined();
+      expect(isAlwaysExpression(ifExpression(job))).toBe(true);
+      expect([...needsList(job)].sort()).toEqual([...heavyNeeds].sort());
     });
-  }
+
+    it("passes when every need succeeded, for every modeled event", () => {
+      expect(run({})).toEqual(EVENT_SCENARIOS.map(() => 0));
+    });
+
+    describe.each(heavyNeeds)("%s", (need) => {
+      it.each(NON_SUCCESS_RESULTS)(
+        `rejects ${need} %s for every modeled event`,
+        (result) => {
+          expect(run({ [need]: result })).not.toContain(0);
+        },
+      );
+    });
+
+    it("rejects when every heavy need was skipped (fork-PR shape)", () => {
+      expect(
+        run(Object.fromEntries(heavyNeeds.map((need) => [need, "skipped"]))),
+      ).not.toContain(0);
+    });
+  });
 });
 
 describe("ci-integration e2e-gate requires success from test-e2e and instant-nav on production", () => {
@@ -637,11 +635,11 @@ describe("ci-integration e2e-gate requires success from test-e2e and instant-nav
     expect(run({})).toEqual(productionEvents.map(() => 0));
   });
 
-  for (const need of heavyNeeds) {
+  describe.each(heavyNeeds)("%s", (need) => {
     it.each(NON_SUCCESS_RESULTS)(`rejects ${need} %s`, (result) => {
       expect(run({ [need]: result })).not.toContain(0);
     });
-  }
+  });
 });
 
 /**

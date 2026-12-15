@@ -52,7 +52,7 @@ describe("AL-2675 WP2c part 2a, F6: no page snapshot of the operator journey aft
     ).rejects.toThrow("page 0 refused");
 
     for (const page of pages) {
-      expect(page.close).toHaveBeenCalled();
+      expect(page.close).toHaveBeenCalledWith({ runBeforeUnload: false });
     }
   });
 });

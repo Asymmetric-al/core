@@ -6,6 +6,7 @@ import { oracleProperty, pass, violation } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
 import { NextRequest } from "next/server";
 import { vi } from "vitest";
+import { z } from "zod";
 
 import { admittedEveRouteExamples } from "../fixtures/eve-operator-route-examples";
 
@@ -50,35 +51,43 @@ type Answer = {
 
 type Owed = "refused" | "acts or refused";
 
-const world = vi.hoisted(() => ({
-  auth: null as unknown,
-  operatorAnswer: {
-    data: null as unknown,
-    error: null as null | { code: string; message: string },
-  },
-  effects: [] as string[],
+type OperatorAnswer = {
+  data: { operator_id: string } | null;
+  error: { code: string; message: string } | null;
+};
+
+type World = {
+  auth: AuthContext | null;
+  operatorAnswer: OperatorAnswer;
+  effects: string[];
+  passedOuterGate: boolean;
+};
+
+const world = vi.hoisted((): World => ({
+  auth: null,
+  operatorAnswer: { data: null, error: null },
+  effects: [],
   passedOuterGate: false,
 }));
 
 function recordingClient() {
   const rows = Promise.resolve({ data: [], error: null, count: 0 });
 
-  const chain: object = new Proxy(
-    {},
-    {
-      get: (_target, prop) => {
-        if (prop === "then") {
-          return rows.then.bind(rows);
-        }
+  const links: ProxyHandler<object> = {
+    get: (_target, prop) => {
+      if (prop === "then") {
+        return rows.then.bind(rows);
+      }
 
-        if (prop === "single" || prop === "maybeSingle") {
-          return () => Promise.resolve({ data: null, error: null });
-        }
+      if (prop === "single" || prop === "maybeSingle") {
+        return () => Promise.resolve({ data: null, error: null });
+      }
 
-        return () => chain;
-      },
+      return () => chain;
     },
-  );
+  };
+
+  const chain = new Proxy({}, links);
 
   return {
     from: (table: string) => {
@@ -167,16 +176,20 @@ const routeFiles = (dir: string): string[] =>
 const routeOf = (file: string) =>
   path.relative(EVE_ROUTE_ROOT, path.dirname(file)).split(path.sep).join("/");
 
+const routeExports = z.record(z.string(), z.unknown());
+
+const routeHandler = z.function({
+  input: [z.instanceof(NextRequest)],
+  output: z.unknown(),
+});
+
 const ROUTES = new Map(
   await Promise.all(
     routeFiles(EVE_ROUTE_ROOT)
       .sort()
       .map(
         async (file) =>
-          [
-            routeOf(file),
-            (await import(file)) as Record<string, unknown>,
-          ] as const,
+          [routeOf(file), routeExports.parse(await import(file))] as const,
       ),
   ),
 );
@@ -389,7 +402,7 @@ const authContextOf = (caller: Caller): AuthContext => {
   };
 };
 
-const operatorAnswerOf = (caller: Caller) => {
+const operatorAnswerOf = (caller: Caller): OperatorAnswer => {
   if (!caller.onOperatorList || caller.aal !== "aal2") {
     return {
       data: null,
@@ -435,26 +448,31 @@ const driveEveRoute = async (
   world.passedOuterGate = false;
 
   try {
-    const handler = ROUTES.get(history.route)?.[history.method];
+    const handler = routeHandler.safeParse(
+      ROUTES.get(history.route)?.[history.method],
+    );
 
-    if (typeof handler !== "function") {
+    if (!handler.success) {
       throw new Error(`${history.route} exports no ${history.method} handler`);
     }
 
     const origin = "https://admin.example.test";
     const carriesBody = history.method !== "GET" && history.method !== "HEAD";
 
-    const result: unknown = await handler(
+    const headers = new Headers({ origin, "sec-fetch-site": "same-origin" });
+
+    if (history.caller.session) {
+      headers.set("cookie", "__Host-sb-127-auth-token=session");
+    }
+
+    if (carriesBody) {
+      headers.set("content-type", "application/json");
+    }
+
+    const result = await handler.data(
       new NextRequest(`${origin}/api/admin/eve/${history.route}`, {
         method: history.method,
-        headers: {
-          ...(history.caller.session
-            ? { cookie: "__Host-sb-127-auth-token=session" }
-            : {}),
-          origin,
-          "sec-fetch-site": "same-origin",
-          ...(carriesBody ? { "content-type": "application/json" } : {}),
-        },
+        headers,
         body: carriesBody ? "{}" : undefined,
       }),
     );
@@ -468,10 +486,19 @@ const driveEveRoute = async (
   }
 };
 
-const answerIn = (trace: readonly Observation[]) =>
-  trace.find((observation) => observation.checkpoint === "answer")?.value as
-    | Answer
-    | undefined;
+const answerRecord = z.object({
+  status: z.number().nullable(),
+  passedOuterGate: z.boolean(),
+  effects: z.array(z.string()),
+});
+
+const answerIn = (trace: readonly Observation[]): Answer | undefined => {
+  const parsed = answerRecord.safeParse(
+    trace.find((observation) => observation.checkpoint === "answer")?.value,
+  );
+
+  return parsed.success ? parsed.data : undefined;
+};
 
 const checkOperatorOnly = (
   _history: History,

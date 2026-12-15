@@ -41,11 +41,6 @@ import {
   succeed,
 } from "../../../fixtures/stripe-provider-fake";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
-  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
-  () => expect(ADMIN_URL).not.toBe(""),
-);
-
 beforeEach(() => {
   vi.stubGlobal(
     "fetch",
@@ -58,6 +53,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: the apply, the operation match and contradictions (TP4 :280; real stack; every test rolls back)",

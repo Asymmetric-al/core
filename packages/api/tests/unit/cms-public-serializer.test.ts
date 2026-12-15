@@ -244,9 +244,13 @@ describe("serializePublicPage", () => {
     };
 
     const page = serializePublicPage(context, doc);
-    const block = (page.layout ?? [])[0] as { media: unknown };
+    const block = (page.layout ?? [])[0];
 
-    expect(block.media).toEqual({
+    if (block?.blockType !== "media-feature") {
+      throw new Error("Expected a public media feature");
+    }
+
+    expect(block.media).toStrictEqual({
       id: "9",
       alt: "Team photo",
       url: "/media/team.jpg",
@@ -283,10 +287,24 @@ describe("serializePublicPage", () => {
     };
 
     const page = serializePublicPage(context, doc);
-    const block = (page.layout ?? [])[0] as { media: Record<string, unknown> };
+    const block = (page.layout ?? [])[0];
 
-    expect("filename" in block.media).toBe(false);
-    expect("caption" in block.media).toBe(false);
+    if (block?.blockType !== "media-feature") {
+      throw new Error("Expected a public media feature");
+    }
+
+    expect(block.media).toStrictEqual({
+      id: "9",
+      alt: "Team photo",
+      url: "/media/team.jpg",
+      thumbnailURL: null,
+      cardURL: null,
+      width: 1200,
+      height: 800,
+      mimeType: "image/jpeg",
+    });
+    expect(block.media).not.toHaveProperty("filename");
+    expect(block.media).not.toHaveProperty("caption");
   });
 
   it("passes bare media ids through unchanged (unpopulated relationships)", () => {
@@ -304,9 +322,12 @@ describe("serializePublicPage", () => {
     };
 
     const page = serializePublicPage(context, doc);
-    const hero = (page.layout ?? [])[0] as { backgroundImage: unknown };
+    const hero = (page.layout ?? [])[0];
 
-    expect(hero.backgroundImage).toBe(15);
+    expect(hero).toMatchObject({
+      blockType: "hero",
+      backgroundImage: 15,
+    });
   });
 });
 
@@ -319,6 +340,7 @@ describe("serializePublicNavigation", () => {
       _status: "draft",
       items: [
         { id: "n1", label: "Home", href: "/", openInNewTab: false },
+        // oxlint-disable-next-line eslint/no-script-url -- Reject executable links in untrusted navigation before they reach a public page AL-2728
         { id: "n2", label: "Evil", href: "javascript:alert(1)" },
         { id: "n3", label: "Give", href: "https://example.org/give" },
         "not-an-object",

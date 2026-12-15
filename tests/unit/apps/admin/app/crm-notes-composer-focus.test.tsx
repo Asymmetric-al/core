@@ -98,7 +98,11 @@ function startSave() {
 
   save.focus();
   fireEvent.click(save);
-  expect(notes.createNote).toHaveBeenCalled();
+  expect(notes.createNote).toHaveBeenCalledWith(
+    expect.objectContaining({
+      title: "Gala follow-up",
+    }),
+  );
 
   const setPending = (isCreatingNote: boolean) => {
     notes.isCreatingNote = isCreatingNote;
@@ -121,16 +125,19 @@ describe("CRM notes composer focus", () => {
     notes.configured = true;
     notes.isCreatingNote = false;
     notes.createNote.mockReset();
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
     globalThis.ResizeObserver = class {
       observe() {}
       unobserve() {}

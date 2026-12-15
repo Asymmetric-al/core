@@ -1,58 +1,50 @@
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { entryAt } from "../fixtures/defined";
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../fixtures/fake-supabase-client";
+import {
+  plainUpdateParagraphs,
+  readPublicProjectFrame,
+  readPublicWorkerFrame,
+} from "../../src/cms/public";
 
 const R1 = "00000000-0000-4000-8000-0000000000a1";
 const WORKER = "00000000-0000-4000-8000-0000000000b1";
 const FUND = "00000000-0000-4000-8000-0000000000c1";
 const HOST = "site-a.localhost:3168";
 
-const state = vi.hoisted(() => ({
-  answer: { data: [] as unknown, error: null as unknown },
+type RpcAnswer = { data: unknown; error: unknown };
+
+const rpcArgsSchema = z.record(z.string(), z.string());
+
+type FramesTestState = {
+  answer: RpcAnswer;
+  stalled: boolean;
+  calls: { fn: string; args: Record<string, string> }[];
+  signals: AbortSignal[];
+};
+
+const state: FramesTestState = {
+  answer: { data: [], error: null },
   stalled: false,
-  calls: [] as { fn: string; args: Record<string, unknown> }[],
-  signals: [] as AbortSignal[],
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string, args: Record<string, unknown>) => {
-      state.calls.push({ fn, args });
-
-      const answer = state.stalled
-        ? new Promise<never>(() => undefined)
-        : Promise.resolve(state.answer);
-
-      return Object.assign(answer, {
-        abortSignal: (signal: AbortSignal) => {
-          state.signals.push(signal);
-
-          return answer;
-        },
-      });
-    },
-  }),
-}));
-
-vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
-
-const { readPublicWorkerFrame, readPublicProjectFrame, plainUpdateParagraphs } =
-  await import("../../src/cms/public");
+  calls: [],
+  signals: [],
+};
 
 const doc = (content: unknown[]) => JSON.stringify({ type: "doc", content });
 
-const text = (value: string, marks?: unknown[]) => ({
-  type: "text",
-  text: value,
-  ...(marks ? { marks } : {}),
-});
+function text(value: string, marks?: unknown[]) {
+  if (marks) {
+    return { type: "text", text: value, marks };
+  }
+
+  return { type: "text", text: value };
+}
 
 const WORKER_ROW = {
   worker_id: WORKER,
@@ -79,9 +71,40 @@ beforeEach(() => {
   state.stalled = false;
   state.calls = [];
   state.signals = [];
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const fn = postgrestRequestUrl(input).pathname.replace(
+        /^\/rest\/v1\/rpc\//,
+        "",
+      );
+
+      const args = await parsePostgrestJsonBody(init, rpcArgsSchema);
+      state.calls.push({ fn, args });
+
+      if (init?.signal) {
+        state.signals.push(init.signal);
+      }
+
+      if (state.stalled) {
+        return await new Promise<Response>(() => {});
+      }
+
+      if (state.answer.error !== null && state.answer.error !== undefined) {
+        return Response.json(state.answer.error, { status: 500 });
+      }
+
+      return Response.json(state.answer.data);
+    },
+  );
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
@@ -395,7 +418,7 @@ describe("readPublicWorkerFrame", () => {
     const outcome = readPublicWorkerFrame(HOST, "/w-ok", R1);
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
     await expect(outcome).resolves.toBeNull();
-    expect(state.signals[0]!.aborted).toBe(true);
+    expect(entryAt(state.signals, 0).aborted).toBe(true);
   });
 });
 

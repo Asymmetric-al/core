@@ -55,8 +55,9 @@ describe("motion contract", () => {
     expect(files.length).toBeGreaterThan(100);
   });
 
-  for (const { name, regex, hint } of BANNED_PATTERNS) {
-    it(`has no ${name} in component class strings`, () => {
+  it.each(BANNED_PATTERNS)(
+    "has no $name in component class strings",
+    ({ name, regex, hint }) => {
       const offenders: string[] = [];
 
       for (const file of files) {
@@ -78,8 +79,8 @@ describe("motion contract", () => {
         offenders,
         `Banned pattern "${name}" found. ${hint}\n${offenders.join("\n")}`,
       ).toEqual([]);
-    });
-  }
+    },
+  );
 
   it("view-transition CSS selectors target classes (leading dot), not names", () => {
     // React applies <ViewTransition enter/exit/share> prop values as the

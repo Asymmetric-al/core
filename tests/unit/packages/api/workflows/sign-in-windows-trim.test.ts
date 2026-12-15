@@ -85,7 +85,7 @@ describe("the sign-in limits' ended windows go on a schedule that already runs (
     async (_name, failScan, message) => {
       failScan();
       const { error } = await oneTick();
-      expect(state.trim).toHaveBeenCalled();
+      expect(state.trim).toHaveBeenCalledWith();
       expect(String((error as Error | undefined)?.message ?? error)).toContain(
         message,
       );

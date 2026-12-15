@@ -80,40 +80,39 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
   });
 
   describe("(a) complete hosted runner mapping", () => {
-    for (const [jobId, expected] of Object.entries(EXPECTED_RUNS_ON)) {
-      it(`${jobId} → ${expected}`, () => {
-        const job = jobs[jobId];
-        expect(job).toBeDefined();
+    it.each(Object.entries(EXPECTED_RUNS_ON))("%s → %s", (jobId, expected) => {
+      const job = jobs[jobId];
+      expect(job).toBeDefined();
 
-        const runsOn = jobRunsOn(job);
+      const runsOn = jobRunsOn(job);
 
-        switch (expected) {
-          case "ubuntu-latest": {
-            expect(isHostedUbuntuLatest(runsOn)).toBe(true);
-            break;
-          }
-
-          case "ubuntu-slim": {
-            expect(isHostedUbuntuSlim(runsOn)).toBe(true);
-            break;
-          }
-
-          default: {
-            throw new Error(`Unhandled expectation ${expected}`);
-          }
+      switch (expected) {
+        case "ubuntu-latest": {
+          expect(isHostedUbuntuLatest(runsOn)).toBe(true);
+          break;
         }
-      });
-    }
+
+        case "ubuntu-slim": {
+          expect(isHostedUbuntuSlim(runsOn)).toBe(true);
+          break;
+        }
+
+        default: {
+          throw new Error(`Unhandled expectation ${expected}`);
+        }
+      }
+    });
   });
 
   describe("(b) required check names unchanged (job id = GitHub check name)", () => {
-    for (const checkId of REQUIRED_CHECK_JOB_IDS) {
-      it(`job id ${checkId} exists and has no check-renaming name:`, () => {
+    it.each(REQUIRED_CHECK_JOB_IDS)(
+      "job id %s exists and has no check-renaming name:",
+      (checkId) => {
         const job = jobs[checkId];
         expect(job).toBeDefined();
         expect(job.name).toBeUndefined();
-      });
-    }
+      },
+    );
   });
 
   describe("(c) timeout-minutes on moved jobs only (spec rev 3 §3 / line 358)", () => {
@@ -130,8 +129,9 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
       },
     );
 
-    for (const jobId of MOVED_JOBS) {
-      it(`${jobId} has timeout-minutes per moved-job rules`, () => {
+    it.each(MOVED_JOBS)(
+      "%s has timeout-minutes per moved-job rules",
+      (jobId) => {
         expect(() =>
           assertMovedJobTimeoutMinutes(
             jobId,
@@ -139,31 +139,33 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
             MOVED_JOB_EXACT_TIMEOUT_MINUTES,
           ),
         ).not.toThrow();
-      });
-    }
+      },
+    );
   });
 
   describe("(d) checkout persist-credentials: false on moved jobs", () => {
-    for (const jobId of MOVED_JOBS) {
-      it(`${jobId} checkouts set persist-credentials: false`, () => {
+    it.each(MOVED_JOBS)(
+      "%s checkouts set persist-credentials: false",
+      (jobId) => {
         const checkouts = checkoutSteps(jobs[jobId]);
         expect(checkouts.length).toBeGreaterThan(0);
 
         for (const step of checkouts) {
           expect(step.with?.["persist-credentials"]).toBe(false);
         }
-      });
-    }
+      },
+    );
   });
 
   describe("(e) same-repo guard G on moved non-required heavy jobs", () => {
-    for (const jobId of ["test-e2e-smoke", "test-e2e"] as const) {
-      it(`${jobId} skips fork PRs via G`, () => {
+    it.each(["test-e2e-smoke", "test-e2e"] as const)(
+      "%s skips fork PRs via G",
+      (jobId) => {
         const expr = ifExpression(jobs[jobId]);
         expect(expr.length).toBeGreaterThan(0);
         expect(containsSameRepoGuard(expr)).toBe(true);
-      });
-    }
+      },
+    );
 
     it("instant-nav keeps production/dispatch if and adds G", () => {
       const expr = ifExpression(jobs["instant-nav"]);
@@ -191,11 +193,12 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
   });
 
   describe("(e) required migrate/smoke fail closed on fork PRs (spec rev 3)", () => {
-    for (const jobId of FORK_REJECT_REQUIRED) {
-      it(`${jobId} uses hosted Ubuntu and fails with maintainer message`, () => {
+    it.each(FORK_REJECT_REQUIRED)(
+      "%s uses hosted Ubuntu and fails with maintainer message",
+      (jobId) => {
         expect(requiredJobFailsClosedOnFork(jobs[jobId])).toBe(true);
-      });
-    }
+      },
+    );
   });
 
   describe("(e) hosted gates fail closed when heavy needs skipped on fork", () => {
@@ -248,12 +251,23 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
       }
     });
 
-    for (const jobId of MOVED_JOBS) {
-      const forkReachable = FORK_REJECT_REQUIRED.includes(
-        jobId as (typeof FORK_REJECT_REQUIRED)[number],
-      );
+    it.each(
+      MOVED_JOBS.map((jobId) => {
+        const forkReachable = FORK_REJECT_REQUIRED.includes(
+          jobId as (typeof FORK_REJECT_REQUIRED)[number],
+        );
 
-      it(`${jobId}: fork events ${forkReachable ? "run on hosted ubuntu-* and fail closed at step 0" : "skip it"}; same-repo events use hosted Ubuntu`, () => {
+        return [
+          jobId,
+          forkReachable
+            ? "run on hosted ubuntu-* and fail closed at step 0"
+            : "skip it",
+          forkReachable,
+        ] as const;
+      }),
+    )(
+      "%s: fork events %s; same-repo events use hosted Ubuntu",
+      (jobId, _description, forkReachable) => {
         const report = analyzeSelfHostedForkSafety(jobs[jobId]);
         expect(report.problems).toEqual([]);
         expect(report.runsForSomeSameRepo).toBe(true);
@@ -263,8 +277,8 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
         if (forkReachable) {
           expect(forkRejectStepIndex(jobs[jobId])).toBe(0);
         }
-      });
-    }
+      },
+    );
   });
 
   describe("fork fail message is exact (spec rev 3 required checks)", () => {

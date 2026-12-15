@@ -1,6 +1,7 @@
 import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
-import fc from "fast-check";
+import * as fc from "fast-check";
+import { z } from "zod";
 
 import { CONTRIBUTION_SOURCE_SURFACES } from "../../src/admin/contribution-operations/types";
 import type {
@@ -9,6 +10,7 @@ import type {
 } from "../../src/admin/contribution-operations/types";
 import { deriveEffectiveContribution } from "../../src/admin/contribution-shared/effective-values";
 import type {
+  ContributionAdjustmentEffectiveValues,
   ContributionAdjustmentRecord,
   OriginalContributionValues,
 } from "../../src/admin/contribution-shared/effective-values";
@@ -180,26 +182,38 @@ function instantText(
 
 const microsOf = (entry: Entry) => entry.at * 1000 + entry.micro;
 
+function effectiveValuesOf(entry: Entry) {
+  const values: ContributionAdjustmentEffectiveValues = {};
+
+  if (entry.amountCents !== undefined) {
+    values.amountCents = entry.amountCents;
+  }
+
+  if (entry.fundId !== undefined) {
+    values.fundId = entry.fundId;
+  }
+
+  if (entry.missionaryId !== undefined) {
+    values.missionaryId = entry.missionaryId;
+  }
+
+  if (entry.paymentStatus !== undefined) {
+    values.paymentStatus = entry.paymentStatus;
+  }
+
+  if (entry.lines !== undefined) {
+    values.designationLines = entry.lines.map((line) => ({ ...line }));
+  }
+
+  return values;
+}
+
 function adjustmentRecord(entry: Entry): ContributionAdjustmentRecord {
   return {
     id: entry.id,
     adjustmentType: entry.adjustmentType,
     status: entry.status,
-    effectiveValues: {
-      ...(entry.amountCents === undefined
-        ? {}
-        : { amountCents: entry.amountCents }),
-      ...(entry.fundId === undefined ? {} : { fundId: entry.fundId }),
-      ...(entry.missionaryId === undefined
-        ? {}
-        : { missionaryId: entry.missionaryId }),
-      ...(entry.paymentStatus === undefined
-        ? {}
-        : { paymentStatus: entry.paymentStatus }),
-      ...(entry.lines === undefined
-        ? {}
-        : { designationLines: entry.lines.map((line) => ({ ...line })) }),
-    },
+    effectiveValues: effectiveValuesOf(entry),
     reason: "staff correction",
     actorProfileId: "staff-1",
     sourceSurface: entry.sourceSurface,
@@ -657,9 +671,17 @@ const LINES_REPLACED = "an applied correction that carries designation lines";
 const REVERSED_CORRECTION = "a reversed correction";
 
 const idOf = (record: unknown) =>
-  typeof record === "object" && record !== null && "id" in record
-    ? String(record.id)
-    : "";
+  record instanceof Object && "id" in record ? String(record.id) : "";
+
+const listed = z.array(z.unknown());
+
+const readValue = z.object({ value: z.looseObject({}) });
+
+const listOf = (value: unknown) => {
+  const parsed = listed.safeParse(value);
+
+  return parsed.success ? parsed.data : [];
+};
 
 const byId = (records: readonly unknown[]): unknown[] =>
   [...records].sort((left, right) => idOf(left).localeCompare(idOf(right)));
@@ -847,7 +869,7 @@ const TWO_READ_ORDERS = "two or more corrections read in opposite orders";
 const LINES_CORRECTED_TWICE = "two corrections that both carry lines";
 
 function tiedAmounts(plan: Plan, writtenAlike = false): number {
-  const amounts = new Map<string, Set<number>>();
+  const amountsAt = new Map<string, Set<number>>();
 
   for (const entry of plan.entries) {
     if (entry.status !== "applied" || entry.amountCents === undefined) {
@@ -859,10 +881,10 @@ function tiedAmounts(plan: Plan, writtenAlike = false): number {
       ...(writtenAlike ? [entry.readKey % 2, entry.readKey % 3 === 0] : []),
     ].join("/");
 
-    amounts.set(at, (amounts.get(at) ?? new Set()).add(entry.amountCents));
+    amountsAt.set(at, (amountsAt.get(at) ?? new Set()).add(entry.amountCents));
   }
 
-  return Math.max(0, ...[...amounts.values()].map((tied) => tied.size));
+  return Math.max(0, ...[...amountsAt.values()].map((tied) => tied.size));
 }
 
 const rotations = (order: readonly Entry[]): Entry[][] =>
@@ -915,10 +937,8 @@ const readInEveryRotation = (
 
 function checkOneTruth(_plan: Plan, trace: readonly Observation[]) {
   const reads = seenAt(trace, "reads");
-  const [first, ...others]: unknown[] = Array.isArray(reads) ? reads : [];
-
-  const returned =
-    typeof first === "object" && first !== null && "value" in first;
+  const [first, ...others] = listOf(reads);
+  const returned = first instanceof Object && "value" in first;
 
   const owed = returned ? first : { value: "a returned result" };
   const compared = others.length === 0 ? [undefined] : others;
@@ -1162,16 +1182,8 @@ oracleProperty({
       history: { constructed: LINES_CORRECTED_TWICE },
       corrupt: (trace, plan) => {
         const reads = seenAt(trace, "reads");
-        const first: unknown = Array.isArray(reads) ? reads[0] : undefined;
-
-        const result =
-          typeof first === "object" &&
-          first !== null &&
-          "value" in first &&
-          typeof first.value === "object" &&
-          first.value !== null
-            ? first.value
-            : {};
+        const firstRead = readValue.safeParse(listOf(reads)[0]);
+        const result = firstRead.success ? firstRead.data.value : {};
 
         return replaceAt(
           trace,
@@ -1319,15 +1331,15 @@ function checkAllocations(
   for (const [count, lines] of owed.entries()) {
     const checkpoint = `allocation after ${count}`;
 
-    const violation = differs(
+    const misallocated = differs(
       checkpoint,
       "effective allocation",
       seenAt(trace, checkpoint),
       { value: lines },
     );
 
-    if (violation) {
-      return violation;
+    if (misallocated) {
+      return misallocated;
     }
   }
 
@@ -1720,16 +1732,21 @@ function planPosted(history: PostedHistory): PostedPlan {
   });
 
   const originalAllocations: DesignationAllocationInput[] | undefined =
-    history.originalAllocations?.map((line, index) => ({
-      id: `${line.id}-${index}`,
-      ...(line.lineNumber === undefined
-        ? {}
-        : { line_number: line.lineNumber }),
-      amount: line.amount,
-      fund_id: line.fundId,
-      missionary_id: line.missionaryId,
-      memo: line.memo,
-    }));
+    history.originalAllocations?.map((line, index) => {
+      const allocation: DesignationAllocationInput = {
+        id: `${line.id}-${index}`,
+        amount: line.amount,
+        fund_id: line.fundId,
+        missionary_id: line.missionaryId,
+        memo: line.memo,
+      };
+
+      if (line.lineNumber !== undefined) {
+        allocation.line_number = line.lineNumber;
+      }
+
+      return allocation;
+    });
 
   return {
     ...base,
@@ -1987,18 +2004,19 @@ function readPosted(
   observe(
     "posted",
     outcomeOf(() => {
-      const result = deriveEffectiveContribution({
+      const input: Parameters<typeof deriveEffectiveContribution>[0] = {
         original: { ...plan.original },
         adjustments: plan.readOrder.map(adjustmentRecord),
         postedLines: plan.postedLines.map((line) => ({ ...line })),
-        ...(plan.originalAllocations === undefined
-          ? {}
-          : {
-              originalAllocations: plan.originalAllocations.map((line) => ({
-                ...line,
-              })),
-            }),
-      });
+      };
+
+      if (plan.originalAllocations !== undefined) {
+        input.originalAllocations = plan.originalAllocations.map((line) => ({
+          ...line,
+        }));
+      }
+
+      const result = deriveEffectiveContribution(input);
 
       return {
         effective: result.effective,

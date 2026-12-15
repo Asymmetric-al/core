@@ -7,11 +7,6 @@ import { evaluateEmailConsentRecord } from "../../../../packages/api/src/email/c
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { ADMIN_URL, IN_MIGRATE_JOB, serviceClient } from "./wp8b-3-p3-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
-  "the migration job supplies its database",
-  () => expect(ADMIN_URL).toBeTruthy(),
-);
-
 const expand = "20261218010000_wp8b_3_p3b_2b_event_path.sql";
 let replay: Awaited<ReturnType<typeof openMailReplay>>;
 
@@ -24,6 +19,11 @@ beforeAll(async () => {
 afterAll(async () => {
   await replay?.close();
 });
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migration job supplies its database",
+  () => expect(ADMIN_URL).toBeTruthy(),
+);
 
 it.runIf(ADMIN_URL)(
   "the first event-path migration commits all readable suppressions together",

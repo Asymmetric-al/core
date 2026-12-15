@@ -311,8 +311,8 @@ describe("hosted-only CI routing", () => {
     "instant-nav": [],
   };
 
-  for (const file of WORKFLOWS) {
-    for (const id of HOSTED_CI_JOBS[file]) {
+  describe.each(WORKFLOWS)("%s", (file) => {
+    describe.each(HOSTED_CI_JOBS[file])("%s", (id) => {
       it(`${id}: retains event, trust and dependency behavior for every fallback value`, () => {
         const job = jobsOf(source(file), file)[id]!;
         expect(needsList(job), id).toEqual(expectedNeeds[id]);
@@ -377,8 +377,8 @@ describe("hosted-only CI routing", () => {
           }
         }
       });
-    }
-  }
+    });
+  });
 });
 
 describe("MAJOR-4: CI trigger coverage stays pinned after hosted migration", () => {
@@ -386,47 +386,45 @@ describe("MAJOR-4: CI trigger coverage stays pinned after hosted migration", () 
     expect([...MODELED_TRIGGER_EVENTS]).toEqual(PINNED_TRIGGERS);
   });
 
-  for (const file of WORKFLOWS) {
-    describe(file, () => {
-      const doc = parseWorkflowSource(source(file));
+  describe.each(WORKFLOWS)("%s", (file) => {
+    const doc = parseWorkflowSource(source(file));
 
-      it("retains the explicit hosted workload inventory without self-hosted reachability", () => {
-        const jobs = workflowJobs(doc, file);
+    it("retains the explicit hosted workload inventory without self-hosted reachability", () => {
+      const jobs = workflowJobs(doc, file);
 
-        for (const id of HOSTED_CI_JOBS[file]) {
-          expect(jobs[id], `${file} ${id}`).toBeDefined();
-          expect(isHostedUbuntuLatest(jobs[id]!["runs-on"])).toBe(true);
-        }
+      for (const id of HOSTED_CI_JOBS[file]) {
+        expect(jobs[id], `${file} ${id}`).toBeDefined();
+        expect(isHostedUbuntuLatest(jobs[id]!["runs-on"])).toBe(true);
+      }
 
-        expect(Object.values(jobs).some(isSelfHostedJob)).toBe(false);
-      });
-
-      it("triggers on exactly merge_group, pull_request, push and workflow_dispatch", () => {
-        expect(workflowTriggerEvents(doc)).toEqual(PINNED_TRIGGERS);
-        expect(unmodeledTriggerEvents(doc)).toEqual([]);
-        expect(
-          (doc.on as { push?: { branches?: string[] } }).push?.branches,
-        ).toEqual(PINNED_PUSH_BRANCHES);
-      });
-
-      it.each(["pull_request_target", "workflow_run", "issue_comment"])(
-        "rejects an added %s trigger (mutation M4)",
-        (event) => {
-          const mutated = parseWorkflowSource(
-            mutate(
-              source(file),
-              "on:\n  workflow_dispatch:\n",
-              `on:\n  workflow_dispatch:\n  ${event}:\n`,
-              1,
-            ),
-          );
-
-          expect(workflowTriggerEvents(mutated)).not.toEqual(PINNED_TRIGGERS);
-          expect(unmodeledTriggerEvents(mutated)).toEqual([event]);
-        },
-      );
+      expect(Object.values(jobs).some(isSelfHostedJob)).toBe(false);
     });
-  }
+
+    it("triggers on exactly merge_group, pull_request, push and workflow_dispatch", () => {
+      expect(workflowTriggerEvents(doc)).toEqual(PINNED_TRIGGERS);
+      expect(unmodeledTriggerEvents(doc)).toEqual([]);
+      expect(
+        (doc.on as { push?: { branches?: string[] } }).push?.branches,
+      ).toEqual(PINNED_PUSH_BRANCHES);
+    });
+
+    it.each(["pull_request_target", "workflow_run", "issue_comment"])(
+      "rejects an added %s trigger (mutation M4)",
+      (event) => {
+        const mutated = parseWorkflowSource(
+          mutate(
+            source(file),
+            "on:\n  workflow_dispatch:\n",
+            `on:\n  workflow_dispatch:\n  ${event}:\n`,
+            1,
+          ),
+        );
+
+        expect(workflowTriggerEvents(mutated)).not.toEqual(PINNED_TRIGGERS);
+        expect(unmodeledTriggerEvents(mutated)).toEqual([event]);
+      },
+    );
+  });
 
   it("normalizes string and list on: forms", () => {
     expect(workflowTriggerEvents({ on: "pull_request_target" })).toEqual([
@@ -445,7 +443,7 @@ describe("MAJOR-1: fork-aware runs-on is evaluated with GitHub string comparison
       `\${{ ${FORK_ONLY_STEP_GUARD} && ('a' < 'z' && ${PROXMOX_FROM_JSON} || 'ubuntu-latest') || ${PROXMOX_FROM_JSON} }}`,
     );
 
-  for (const jobId of REJECT_JOBS) {
+  describe.each(REJECT_JOBS)("%s", (jobId) => {
     it(`${jobId}: literal hosted runs-on retains fail-closed fork rejection`, () => {
       const job = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION)[jobId]!;
       expect(isHostedUbuntuLatest(job["runs-on"])).toBe(true);
@@ -460,58 +458,53 @@ describe("MAJOR-1: fork-aware runs-on is evaluated with GitHub string comparison
         /fork pull_request fork -> \w+ .* runs on \["self-hosted"/,
       );
     });
-  }
+  });
 });
 
 describe("MAJOR-2: enforcing gate steps honor step if and continue-on-error", () => {
-  for (const gate of ENFORCING_STEPS) {
-    describe(`${gate.file} ${gate.job} / ${gate.step}`, () => {
-      it("real workflow: passes on success and fails on every non-success heavy need", () => {
-        expect(enforcementProblems(source(gate.file), gate)).toEqual([]);
-      });
-
-      it.each([
-        ["if: false (mutation M2a)", "if: false"],
-        [`if: \${{ false }}`, `if: \${{ false }}`],
-        [
-          "if: github.event_name == 'never'",
-          "if: github.event_name == 'never'",
-        ],
-        ["continue-on-error: true (mutation M2b)", "continue-on-error: true"],
-        [
-          `continue-on-error: \${{ github.event_name == 'pull_request' }}`,
-          `continue-on-error: \${{ github.event_name == 'pull_request' }}`,
-        ],
-      ])("rejects %s on the enforcing step", (_label, keyLine) => {
-        const mutated = addStepKey(source(gate.file), gate.step, keyLine);
-        const key = keyLine.slice(0, keyLine.indexOf(":"));
-
-        const index = jobsOf(source(gate.file), gate.file)[
-          gate.job
-        ]!.steps!.findIndex((step) => step.name === gate.step);
-
-        // Step `if` and `continue-on-error` are outside the gate step allowlist.
-        expect(enforcementProblems(mutated, gate).join("\n")).toContain(
-          `Step ${index} (gate) key '${key}' is not modelled`,
-        );
-      });
-
-      it("rejects job-level continue-on-error: true on the gate job", () => {
-        const header = `  ${gate.job}:\n`;
-
-        const mutated = mutate(
-          source(gate.file),
-          header,
-          `${header}    continue-on-error: true\n`,
-          1,
-        );
-
-        expect(enforcementProblems(mutated, gate).join("\n")).toContain(
-          "Job (gate) key 'continue-on-error' is not modelled",
-        );
-      });
+  describe.each(ENFORCING_STEPS)("$file $job / $step", (gate) => {
+    it("real workflow: passes on success and fails on every non-success heavy need", () => {
+      expect(enforcementProblems(source(gate.file), gate)).toEqual([]);
     });
-  }
+
+    it.each([
+      ["if: false (mutation M2a)", "if: false"],
+      [`if: \${{ false }}`, `if: \${{ false }}`],
+      ["if: github.event_name == 'never'", "if: github.event_name == 'never'"],
+      ["continue-on-error: true (mutation M2b)", "continue-on-error: true"],
+      [
+        `continue-on-error: \${{ github.event_name == 'pull_request' }}`,
+        `continue-on-error: \${{ github.event_name == 'pull_request' }}`,
+      ],
+    ])("rejects %s on the enforcing step", (_label, keyLine) => {
+      const mutated = addStepKey(source(gate.file), gate.step, keyLine);
+      const key = keyLine.slice(0, keyLine.indexOf(":"));
+
+      const index = jobsOf(source(gate.file), gate.file)[
+        gate.job
+      ]!.steps!.findIndex((step) => step.name === gate.step);
+
+      // Step `if` and `continue-on-error` are outside the gate step allowlist.
+      expect(enforcementProblems(mutated, gate).join("\n")).toContain(
+        `Step ${index} (gate) key '${key}' is not modelled`,
+      );
+    });
+
+    it("rejects job-level continue-on-error: true on the gate job", () => {
+      const header = `  ${gate.job}:\n`;
+
+      const mutated = mutate(
+        source(gate.file),
+        header,
+        `${header}    continue-on-error: true\n`,
+        1,
+      );
+
+      expect(enforcementProblems(mutated, gate).join("\n")).toContain(
+        "Job (gate) key 'continue-on-error' is not modelled",
+      );
+    });
+  });
 
   it("the acceptance helpers see the M2a/M2b mutations too", () => {
     for (const keyLine of ["if: false", "continue-on-error: true"]) {
@@ -627,7 +620,7 @@ describe("MAJOR-3: fork-reject steps are matched by executing them", () => {
       REJECT_JOBS.length,
     );
 
-  for (const jobId of REJECT_JOBS) {
+  describe.each(REJECT_JOBS)("%s", (jobId) => {
     it(`${jobId}: real reject step is step 0`, () => {
       const job = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION)[jobId]!;
       expect(forkRejectStepIndex(job)).toBe(0);
@@ -639,7 +632,7 @@ describe("MAJOR-3: fork-reject steps are matched by executing them", () => {
       expect(forkRejectStepIndex(job)).toBe(-1);
       expect(requiredJobFailsClosedOnFork(job)).toBe(false);
     });
-  }
+  });
 });
 
 const REVIEW_GUARD = 'if [ "$REVIEW_ALLOW" = yes ]; then exit 0; fi';
@@ -975,7 +968,7 @@ describe("MINOR-7: non-ASCII literals cannot fake a fork-aware runs-on", () => {
   const condition =
     "${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || vars.CI_RUNNER_FALLBACK == 'github-hosted') && 'ubuntu-latest'";
 
-  for (const literal of ["('ı' == 'I')", "('ſ' == 'S')"]) {
+  describe.each(["('ı' == 'I')", "('ſ' == 'S')"])("%s", (literal) => {
     it(`rejects ${literal} && in the fork branch of migrate/smoke runs-on`, () => {
       const mutated = mutateRejectRunsOn(
         source(CI_INTEGRATION),
@@ -992,7 +985,7 @@ describe("MINOR-7: non-ASCII literals cannot fake a fork-aware runs-on", () => {
         expect(requiredJobFailsClosedOnFork(jobs[jobId]!), jobId).toBe(false);
       }
     });
-  }
+  });
 });
 
 /** Run `fn` with `process.env` overrides, restoring the previous values after. */
@@ -1289,7 +1282,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
     (entry) => entry.job === "e2e-smoke-gate",
   )!;
 
-  for (const [label, line] of BYPASSES) {
+  describe.each(BYPASSES)("%s", (label, line) => {
     it(`${label} early exit in both reject steps is not a reject step: ${line}`, () => {
       const text = mutate(
         source(CI_INTEGRATION),
@@ -1332,7 +1325,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
         ),
       ).toBe(false);
     });
-  }
+  });
 
   it.each([
     ["let", "let x=1", "let"],
@@ -1516,16 +1509,17 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
     }
   });
 
-  for (const [label, clause, member] of [
+  describe.each([
     ["A1", "&& github.job != 'migrate'", "github.job"],
     [
       "A2",
       "&& github.event.pull_request.head.repo.fork != true",
       "github.event.pull_request.head.repo.fork",
     ],
-  ] as const) {
-    for (const jobId of REJECT_JOBS) {
-      describe(`${label} on the ${jobId} reject step if: ${clause}`, () => {
+  ] as const)("%s", (label, clause, member) => {
+    describe.each(REJECT_JOBS)(
+      `${label} on the %s reject step if: ${clause}`,
+      (jobId) => {
         const job = () =>
           jobsOf(appendToRejectIf(jobId, clause), label)[jobId]!;
 
@@ -1560,9 +1554,9 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
             true,
           );
         });
-      });
-    }
-  }
+      },
+    );
+  });
 
   it.each([
     [`a \${{ }} wrapper`, `\${{ ${FORK_ONLY_STEP_GUARD} }}`],
@@ -1712,117 +1706,114 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
     (entry) => entry.job === "e2e-smoke-gate",
   )!;
 
-  for (const shell of SHELLS) {
-    describe(`shell ${shell}`, () => {
-      const b2 = () =>
-        mutate(
-          source(CI_INTEGRATION),
-          "\njobs:\n",
-          `\n${defaultsBlock("", shell)}jobs:\n`,
-          1,
-        );
+  describe.each(SHELLS)("shell %s", (shell) => {
+    const b2 = () =>
+      mutate(
+        source(CI_INTEGRATION),
+        "\njobs:\n",
+        `\n${defaultsBlock("", shell)}jobs:\n`,
+        1,
+      );
 
-      const b3 = () =>
-        mutate(
-          source(CI_INTEGRATION),
-          "\n  migrate:\n",
-          `\n  migrate:\n${defaultsBlock("    ", shell)}`,
-          1,
-        );
+    const b3 = () =>
+      mutate(
+        source(CI_INTEGRATION),
+        "\n  migrate:\n",
+        `\n  migrate:\n${defaultsBlock("    ", shell)}`,
+        1,
+      );
 
-      const b4 = () =>
-        mutate(
-          source(CI_INTEGRATION),
-          "\n  e2e-smoke-gate:\n",
-          `\n  e2e-smoke-gate:\n${defaultsBlock("    ", shell)}`,
-          1,
-        );
+    const b4 = () =>
+      mutate(
+        source(CI_INTEGRATION),
+        "\n  e2e-smoke-gate:\n",
+        `\n  e2e-smoke-gate:\n${defaultsBlock("    ", shell)}`,
+        1,
+      );
 
-      it("B2 (workflow defaults.run.shell): reject steps and the gate fail closed", () => {
-        const jobs = jobsOf(b2(), "B2");
+    it("B2 (workflow defaults.run.shell): reject steps and the gate fail closed", () => {
+      const jobs = jobsOf(b2(), "B2");
 
-        for (const jobId of REJECT_JOBS) {
-          expect(forkRejectStepIndex(jobs[jobId]!), jobId).toBe(-1);
-          expect(
-            failsClosed(() => requiredJobFailsClosedOnFork(jobs[jobId]!)),
-          ).toBe(true);
-          expect(forkRejectProblems(jobs[jobId]!).join("\n")).toMatch(
-            /'defaults' is not modelled/,
-          );
-        }
-
-        expect(enforcementProblems(b2(), smokeGate).join("\n")).toMatch(
-          /not modelled/,
-        );
+      for (const jobId of REJECT_JOBS) {
+        expect(forkRejectStepIndex(jobs[jobId]!), jobId).toBe(-1);
         expect(
-          hostedGateFailsClosedWhenHeavyNeedsSkipped(jobs["e2e-smoke-gate"]!, [
-            "migrate",
-            "smoke",
-            "test-e2e-smoke",
-          ]),
-        ).toBe(false);
-      });
-
-      it("B3 (migrate job defaults.run.shell): the migrate reject step fails closed", () => {
-        const job = jobsOf(b3(), "B3").migrate!;
-        expect(forkRejectStepIndex(job)).toBe(-1);
-        expect(failsClosed(() => requiredJobFailsClosedOnFork(job))).toBe(true);
-        expect(forkRejectProblems(job).join("\n")).toMatch(
+          failsClosed(() => requiredJobFailsClosedOnFork(jobs[jobId]!)),
+        ).toBe(true);
+        expect(forkRejectProblems(jobs[jobId]!).join("\n")).toMatch(
           /'defaults' is not modelled/,
         );
-      });
+      }
 
-      it("B4 (e2e-smoke-gate job defaults.run.shell): the gate is reported, not fail-closed", () => {
-        const problems = enforcementProblems(b4(), smokeGate);
-        expect(problems).not.toEqual([]);
-        expect(problems.join("\n")).toMatch(/not modelled/);
-        expect(
-          hostedGateFailsClosedWhenHeavyNeedsSkipped(
-            jobsOf(b4(), "B4")["e2e-smoke-gate"]!,
-            ["test-e2e-smoke"],
-          ),
-        ).toBe(false);
-      });
-
-      it("key allowlist alone: B2-B4 add an unmodelled 'defaults' key", () => {
-        expect(() =>
-          assertWorkflowKeysModelled(parseWorkflowSource(b2())),
-        ).toThrow(/Workflow key 'defaults' is not modelled/);
-        expect(
-          modelledKeyProblems(jobsOf(b3(), "B3").migrate!, "reject").join("\n"),
-        ).toMatch(/Job \(reject\) key 'defaults' is not modelled/);
-        expect(
-          modelledKeyProblems(
-            jobsOf(b4(), "B4")["e2e-smoke-gate"]!,
-            "gate",
-          ).join("\n"),
-        ).toMatch(/Job \(gate\) key 'defaults' is not modelled/);
-      });
-
-      it("shell resolution alone: B2-B4 resolve a non-default shell, which is not modelled", () => {
-        const b2Jobs = jobsOf(b2(), "B2");
-
-        for (const jobId of REJECT_JOBS) {
-          expect(() => runStepShellArgv(b2Jobs[jobId]!.steps![0]!)).toThrow(
-            /\(from workflow defaults\.run\) is not modelled/,
-          );
-        }
-
-        expect(() =>
-          runStepShellArgv(b2Jobs["e2e-smoke-gate"]!.steps![0]!),
-        ).toThrow(/\(from workflow defaults\.run\) is not modelled/);
-        expect(() =>
-          runStepShellArgv(jobsOf(b3(), "B3").migrate!.steps![0]!),
-        ).toThrow(/\(from job defaults\.run\) is not modelled/);
-        expect(runStepShellArgv(jobsOf(b3(), "B3").smoke!.steps![0]!)).toEqual(
-          RUNNER_ARGV,
-        );
-        expect(() =>
-          runStepShellArgv(jobsOf(b4(), "B4")["e2e-smoke-gate"]!.steps![0]!),
-        ).toThrow(/\(from job defaults\.run\) is not modelled/);
-      });
+      expect(enforcementProblems(b2(), smokeGate).join("\n")).toMatch(
+        /not modelled/,
+      );
+      expect(
+        hostedGateFailsClosedWhenHeavyNeedsSkipped(jobs["e2e-smoke-gate"]!, [
+          "migrate",
+          "smoke",
+          "test-e2e-smoke",
+        ]),
+      ).toBe(false);
     });
-  }
+
+    it("B3 (migrate job defaults.run.shell): the migrate reject step fails closed", () => {
+      const job = jobsOf(b3(), "B3").migrate!;
+      expect(forkRejectStepIndex(job)).toBe(-1);
+      expect(failsClosed(() => requiredJobFailsClosedOnFork(job))).toBe(true);
+      expect(forkRejectProblems(job).join("\n")).toMatch(
+        /'defaults' is not modelled/,
+      );
+    });
+
+    it("B4 (e2e-smoke-gate job defaults.run.shell): the gate is reported, not fail-closed", () => {
+      const problems = enforcementProblems(b4(), smokeGate);
+      expect(problems).not.toEqual([]);
+      expect(problems.join("\n")).toMatch(/not modelled/);
+      expect(
+        hostedGateFailsClosedWhenHeavyNeedsSkipped(
+          jobsOf(b4(), "B4")["e2e-smoke-gate"]!,
+          ["test-e2e-smoke"],
+        ),
+      ).toBe(false);
+    });
+
+    it("key allowlist alone: B2-B4 add an unmodelled 'defaults' key", () => {
+      expect(() =>
+        assertWorkflowKeysModelled(parseWorkflowSource(b2())),
+      ).toThrow(/Workflow key 'defaults' is not modelled/);
+      expect(
+        modelledKeyProblems(jobsOf(b3(), "B3").migrate!, "reject").join("\n"),
+      ).toMatch(/Job \(reject\) key 'defaults' is not modelled/);
+      expect(
+        modelledKeyProblems(jobsOf(b4(), "B4")["e2e-smoke-gate"]!, "gate").join(
+          "\n",
+        ),
+      ).toMatch(/Job \(gate\) key 'defaults' is not modelled/);
+    });
+
+    it("shell resolution alone: B2-B4 resolve a non-default shell, which is not modelled", () => {
+      const b2Jobs = jobsOf(b2(), "B2");
+
+      for (const jobId of REJECT_JOBS) {
+        expect(() => runStepShellArgv(b2Jobs[jobId]!.steps![0]!)).toThrow(
+          /\(from workflow defaults\.run\) is not modelled/,
+        );
+      }
+
+      expect(() =>
+        runStepShellArgv(b2Jobs["e2e-smoke-gate"]!.steps![0]!),
+      ).toThrow(/\(from workflow defaults\.run\) is not modelled/);
+      expect(() =>
+        runStepShellArgv(jobsOf(b3(), "B3").migrate!.steps![0]!),
+      ).toThrow(/\(from job defaults\.run\) is not modelled/);
+      expect(runStepShellArgv(jobsOf(b3(), "B3").smoke!.steps![0]!)).toEqual(
+        RUNNER_ARGV,
+      );
+      expect(() =>
+        runStepShellArgv(jobsOf(b4(), "B4")["e2e-smoke-gate"]!.steps![0]!),
+      ).toThrow(/\(from job defaults\.run\) is not modelled/);
+    });
+  });
 
   it("the real ci.yml and ci-integration.yml pass the key allowlist unchanged", () => {
     for (const file of WORKFLOWS) {
@@ -2128,58 +2119,61 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
       1,
     );
 
-  for (const [id, probe, kind] of PROBES) {
-    for (const [where, build, jobId] of [
+  describe.each(PROBES)("%s", (id, probe, kind) => {
+    describe.each([
       ["the migrate job if", onMigrateIf, "migrate"],
       ["appended to the smoke job if", onSmokeIf, "smoke"],
-    ] as const) {
-      describe(`${id} ${where}: ${probe}`, () => {
-        const job = () => jobsOf(build(probe), id)[jobId]!;
-        const needs = jobId === "smoke" ? smokeNeeds : {};
+    ] as const)(`${id} %s: ${probe}`, (_where, build, jobId) => {
+      const job = () => jobsOf(build(probe), id)[jobId]!;
+      const needs = jobId === "smoke" ? smokeNeeds : {};
 
-        it("the required job fails closed end to end", () => {
-          expect(String(job().if)).toContain(unwrap(probe).slice(0, 20));
-          expect(failsClosed(() => requiredJobFailsClosedOnFork(job()))).toBe(
-            true,
-          );
-        });
-
-        it("the job if pin rejects it", () => {
-          expect(pinnedIfProblems(job()).join("\n")).toMatch(
-            new RegExp(`Job '${jobId}' if .* is not allowed: pinned to`),
-          );
-        });
-
-        if (kind === "whole") {
-          it("evaluating it reaches toJSON on a whole context value, which is not modelled", () => {
-            for (const scenario of forkScenarios) {
-              expect(() =>
-                evaluateIfCondition(job().if, scenarioContext(scenario, needs)),
-              ).toThrow(
-                /tojson\(\)' on the non-leaf context value .*is not modelled/i,
-              );
-            }
-          });
-        } else {
-          it("value set A makes it look fork-safe; value set B shows forks skip the job", () => {
-            const runs = (scenario: (typeof forkScenarios)[number]) =>
-              evaluateIfCondition(job().if, scenarioContext(scenario, needs));
-
-            expect(
-              forkScenarios.filter((s) => s.valueSet === "A").every(runs),
-            ).toBe(true);
-            expect(
-              forkScenarios
-                .filter((s) => s.valueSet === "B")
-                .some((s) => !runs(s)),
-            ).toBe(true);
-          });
-        }
+      it("the required job fails closed end to end", () => {
+        expect(String(job().if)).toContain(unwrap(probe).slice(0, 20));
+        expect(failsClosed(() => requiredJobFailsClosedOnFork(job()))).toBe(
+          true,
+        );
       });
-    }
 
-    if (kind === "whole") {
-      describe(`${id} inside the e2e-smoke-gate job if`, () => {
+      it("the job if pin rejects it", () => {
+        expect(pinnedIfProblems(job()).join("\n")).toMatch(
+          new RegExp(`Job '${jobId}' if .* is not allowed: pinned to`),
+        );
+      });
+
+      it.runIf(kind === "whole")(
+        "evaluating it reaches toJSON on a whole context value, which is not modelled",
+        () => {
+          for (const scenario of forkScenarios) {
+            expect(() =>
+              evaluateIfCondition(job().if, scenarioContext(scenario, needs)),
+            ).toThrow(
+              /tojson\(\)' on the non-leaf context value .*is not modelled/i,
+            );
+          }
+        },
+      );
+
+      it.runIf(kind !== "whole")(
+        "value set A makes it look fork-safe; value set B shows forks skip the job",
+        () => {
+          const runs = (scenario: (typeof forkScenarios)[number]) =>
+            evaluateIfCondition(job().if, scenarioContext(scenario, needs));
+
+          expect(
+            forkScenarios.filter((s) => s.valueSet === "A").every(runs),
+          ).toBe(true);
+          expect(
+            forkScenarios
+              .filter((s) => s.valueSet === "B")
+              .some((s) => !runs(s)),
+          ).toBe(true);
+        },
+      );
+    });
+
+    describe.runIf(kind === "whole")(
+      `${id} inside the e2e-smoke-gate job if`,
+      () => {
         const gate = () => jobsOf(onGateIf(probe), id)["e2e-smoke-gate"]!;
 
         it("the gate is reported, not fail-closed", () => {
@@ -2210,9 +2204,9 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
             ).toThrow(/non-leaf context value .*is not modelled/);
           }
         });
-      });
-    }
-  }
+      },
+    );
+  });
 
   it("every pinned job if and step if in the real files matches its pin", () => {
     const integration = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION);
@@ -2716,7 +2710,7 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
     ],
   ] as const;
 
-  for (const [id, level, build, jobIds] of Y) {
+  describe.each(Y)("%s", (id, level, build, jobIds) => {
     it(`${id} (BASH_ENV at ${level}): the reject step is not recognised and the job fails closed`, () => {
       const jobs = jobsOf(build(), id);
 
@@ -2738,7 +2732,7 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
         );
       }
     });
-  }
+  });
 
   it("Y1 at workflow env also reaches the bash gates, which report it", () => {
     const text = addWorkflowEnv(
@@ -2767,7 +2761,7 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
     ],
   ] as const;
 
-  for (const [id, level, build] of X) {
+  describe.each(X)("%s", (id, level, build) => {
     it(`${id} (NODE_OPTIONS at ${level}): the ci-gate is reported, not fail-closed`, () => {
       expect(enforcementProblems(build(), ciGateEntry)).not.toEqual([]);
     });
@@ -2780,7 +2774,7 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
         denied("NODE_OPTIONS", level),
       );
     });
-  }
+  });
 
   it.each([
     "BASH_ENV",

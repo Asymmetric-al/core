@@ -96,8 +96,7 @@ beforeEach(() => {
   feed.isPaused = false;
   feed.hasMore = false;
   feed.isLoadingMore = false;
-  feed.loadMore = vi.fn();
-  feed.retry = vi.fn();
+  Object.assign(feed, { loadMore: vi.fn(), retry: vi.fn() });
   feed.accessDenied = false;
   feed.isNextPageError = false;
   feed.realNames = false;
@@ -433,7 +432,9 @@ it("opens on the update a link points to", async () => {
 
   const target = document.getElementById("update-capability-ben");
   await waitFor(() => expect(document.activeElement).toBe(target));
-  expect(scrolled).toHaveBeenCalled();
+  expect(scrolled).toHaveBeenCalledWith(
+    expect.objectContaining({ block: "start" }),
+  );
   window.history.replaceState(null, "", " ");
 });
 

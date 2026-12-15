@@ -72,8 +72,9 @@ describe("R1 reachability allowlist", () => {
     ]);
   });
 
-  for (const file of ["ci.yml", "ci-integration.yml"]) {
-    it(`flags a remote reusable workflow call in ${file}`, () => {
+  it.each(["ci.yml", "ci-integration.yml"])(
+    "flags a remote reusable workflow call in %s",
+    (file) => {
       const mutated = edit(
         file,
         "\njobs:\n",
@@ -81,17 +82,17 @@ describe("R1 reachability allowlist", () => {
       );
 
       expect(heads(mutated)).toEqual([`${file} remote [R1]`]);
-    });
-  }
+    },
+  );
 
-  for (const file of ["ci.yml", "ci-integration.yml"]) {
-    for (const placement of [
+  describe.each(["ci.yml", "ci-integration.yml"])("%s", (file) => {
+    describe.each([
       PROXMOX,
       "proxmox",
       `\${{ vars.RUNNER }}`,
       `\${{ matrix.runner }}`,
       "{group: proxmox}",
-    ]) {
+    ])("%s", (placement) => {
       it(`rejects reintroduced ${placement} placement in ${file}`, () => {
         const mutated = edit(
           file,
@@ -101,8 +102,8 @@ describe("R1 reachability allowlist", () => {
 
         expect(heads(mutated)).toEqual([`${file} local [R1]`]);
       });
-    }
-  }
+    });
+  });
 
   it("flags callers and callees of reachable local reusable workflows", () => {
     const mutated = tree({
@@ -241,14 +242,14 @@ describe("R3 privileged-trigger hygiene", () => {
       "",
     ].join("\n");
 
-  for (const expression of [
+  describe.each([
     "toJSON(github)",
     "toJSON(inputs)",
     "toJson( github )",
     "TOJSON(\tInputs )",
     "format('{0}', github)",
     "toJSON(github.event)",
-  ]) {
+  ])("%s", (expression) => {
     it(`flags whole-context ${JSON.stringify(expression)} in run: as R3(f)`, () => {
       const problems = selfHostedRunnerProblems(
         tree({ "echo.yml": echoing(expression) }),
@@ -258,20 +259,20 @@ describe("R3 privileged-trigger hygiene", () => {
         expect.stringMatching(/^echo\.yml report \[R3\] \(f\) /),
       ]);
     });
-  }
+  });
 
-  for (const expression of [
+  describe.each([
     "toJSON(github.sha)",
     "github.repository",
     "contains(github.repository, 'github')",
     "toJSON(steps)",
-  ]) {
+  ])("%s", (expression) => {
     it(`control: ${JSON.stringify(expression)} in run: passes`, () => {
       expect(
         selfHostedRunnerProblems(tree({ "echo.yml": echoing(expression) })),
       ).toEqual([]);
     });
-  }
+  });
 
   it("allows github.token and env-passed event data (release-source.yml)", () => {
     expect(real[release]).toContain(`\${{ github.token }}`);

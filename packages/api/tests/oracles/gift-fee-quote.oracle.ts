@@ -1,6 +1,7 @@
 import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
 import type { Observation, Verdict } from "@tanstack/oracles";
-import fc from "fast-check";
+import * as fc from "fast-check";
+import { z } from "zod";
 
 import {
   GiftProcessingFeePolicyError,
@@ -16,20 +17,37 @@ const PUBLISHED_RATES: Record<GiftPaymentMethod, Rate> = {
   ach: { permille: 8n, fixedCents: 0n, capCents: 500n },
 };
 
-const METHODS: readonly GiftPaymentMethod[] = ["card", "wallet", "ach"];
+const METHODS = [
+  "card",
+  "wallet",
+  "ach",
+] as const satisfies readonly GiftPaymentMethod[];
 
 const LARGEST = BigInt(Number.MAX_SAFE_INTEGER);
 
-type QuoteSeen = {
-  gift: number;
-  cover: number;
-  charged: number;
-  estimate: number;
-  coverFees: boolean;
-  method: GiftPaymentMethod;
-};
+const quoteSchema = z.strictObject({
+  gift: z.number(),
+  cover: z.number(),
+  charged: z.number(),
+  estimate: z.number(),
+  coverFees: z.boolean(),
+  method: z.enum(METHODS),
+});
 
-type Outcome = { quote: QuoteSeen } | { refused: true } | { crash: true };
+const outcomeSchema = z.union([
+  z.strictObject({ quote: quoteSchema }),
+  z.strictObject({ refused: z.literal(true) }),
+  z.strictObject({ crash: z.literal(true) }),
+]);
+
+const pairSchema = z.strictObject({
+  card: outcomeSchema,
+  wallet: outcomeSchema,
+});
+
+type QuoteSeen = z.infer<typeof quoteSchema>;
+
+type Outcome = z.infer<typeof outcomeSchema>;
 
 function outcomeOf(
   gift: number,
@@ -92,10 +110,11 @@ function coverMayOverflow(rate: Rate, gift: number): boolean {
 
 type Owed = { rate: Rate; gift: number; refusalAllowed: boolean };
 
+const valueAt = (trace: readonly Observation[], checkpoint: string) =>
+  trace.find((observation) => observation.checkpoint === checkpoint)?.value;
+
 const seenAt = (trace: readonly Observation[], checkpoint: string) =>
-  trace.find((observation) => observation.checkpoint === checkpoint)?.value as
-    | Outcome
-    | undefined;
+  outcomeSchema.safeParse(valueAt(trace, checkpoint)).data;
 
 const replaceAt = (
   trace: readonly Observation[],
@@ -546,11 +565,11 @@ const ACH_COVER_EDGE = "an ACH gift covered exactly at the cap";
 const COVER_PAST_THE_SAFE_LIMIT = "a covered charge past the safe limit";
 
 const coveredStates = (request: GiftRequest): string[] => [
-  ...safeChargeEdges
-    .filter(
-      (edge) => edge.method === request.method && edge.gift === request.gift,
-    )
-    .map((edge) => edge.name),
+  ...safeChargeEdges.flatMap((edge) =>
+    edge.method === request.method && edge.gift === request.gift
+      ? [edge.name]
+      : [],
+  ),
   ...(request.gift === 10_000 && request.method === "card"
     ? [ADR_FIGURE_COVERED]
     : []),
@@ -587,7 +606,7 @@ function checkCoverNetsGift(
     return violation("quoted", "no quote", "gross-up");
   }
 
-  const shape = differs(
+  const grossUpGap = differs(
     "quoted",
     "gross-up",
     { gift: quote.gift, cover: quote.cover, coverFees: quote.coverFees },
@@ -599,8 +618,8 @@ function checkCoverNetsGift(
     "the cover is not the charge less the gift",
   );
 
-  if (shape !== undefined) {
-    return shape;
+  if (grossUpGap !== undefined) {
+    return grossUpGap;
   }
 
   if (!Number.isSafeInteger(quote.charged)) {
@@ -810,22 +829,18 @@ const quoteCardAndWallet = (
   });
 
 const observedPair = (trace: readonly Observation[]) =>
-  trace.find((observation) => observation.checkpoint === "quoted")?.value as
-    | { card: Outcome; wallet: Outcome }
-    | undefined;
+  pairSchema.safeParse(valueAt(trace, "quoted")).data;
 
 function withWallet(trace: readonly Observation[], change: Partial<QuoteSeen>) {
   const pair = observedPair(trace);
   const wallet = quoteOf(pair?.wallet);
 
-  if (pair === undefined || wallet === undefined) {
-    return undefined;
-  }
-
-  return replaceAt(trace, "quoted", {
-    ...pair,
-    wallet: { quote: { ...wallet, ...change } },
-  });
+  return pair === undefined || wallet === undefined
+    ? undefined
+    : replaceAt(trace, "quoted", {
+        ...pair,
+        wallet: { quote: { ...wallet, ...change } },
+      });
 }
 
 function checkWalletAsCard(

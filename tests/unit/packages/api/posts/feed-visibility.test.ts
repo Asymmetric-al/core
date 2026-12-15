@@ -310,7 +310,7 @@ describe("AL-2680 fix round A1: a submitted update is created once the command r
       author: null,
       post_author_public_name: null,
     });
-    expect(log).toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.any(String), expect.anything());
     log.mockRestore();
   });
 });

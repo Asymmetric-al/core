@@ -73,7 +73,7 @@ const runs = (job: Job, res?: Record<string, string>, s = MG) =>
   evalIf(W.ifExpression(job) || undefined, ctxFor(s, job, res));
 
 describe("#2201 criteria 1-3, 13: on: triggers", () => {
-  for (const file of [CI, CII]) {
+  describe.each([CI, CII])("%s", (file) => {
     it(`${file}: on: is exactly the four triggers; merge_group unfiltered`, () => {
       const on = triggerMap(doc(file).on);
       expect(Object.keys(on).sort()).toEqual(TRIGGERS);
@@ -86,7 +86,7 @@ describe("#2201 criteria 1-3, 13: on: triggers", () => {
       expect(on.pull_request).toBeNull();
       expectPushBranches(on.push, ["develop", "production"]);
     });
-  }
+  });
 });
 
 describe("#2201 criteria 4-6: required checks run and fail closed", () => {
