@@ -62,6 +62,104 @@ interface MacroActionEditorProps {
   onChange: (next: DraftRow<SupportMacroAction>[]) => void;
 }
 
+function defaultActionForKind(
+  kind: SupportMacroAction["kind"],
+): SupportMacroAction {
+  switch (kind) {
+    case "set_status": {
+      return { kind: "set_status", status: "resolved" };
+    }
+
+    case "set_priority": {
+      return { kind: "set_priority", priority: "normal" };
+    }
+
+    case "assign_agent": {
+      return { kind: "assign_agent", agentId: "" };
+    }
+
+    case "assign_team": {
+      return { kind: "assign_team", teamId: "" };
+    }
+
+    case "add_label": {
+      return { kind: "add_label", labelId: "" };
+    }
+
+    case "remove_label": {
+      return { kind: "remove_label", labelId: "" };
+    }
+
+    case "send_canned_response": {
+      return { kind: "send_canned_response", cannedResponseId: "" };
+    }
+
+    case "snooze": {
+      return { kind: "snooze", hours: 24 };
+    }
+
+    case "add_private_note": {
+      return { kind: "add_private_note", bodyText: "" };
+    }
+
+    default: {
+      const _exhaustive: never = kind;
+
+      return { kind: "set_status", status: "open" };
+    }
+  }
+}
+
+function labelForKind(kind: SupportMacroAction["kind"]): string {
+  return MACRO_ACTION_LABELS[kind];
+}
+
+function describeAction(
+  action: SupportMacroAction,
+  names: { labels: Named; agents: Named; teams: Named },
+): string {
+  const kind = labelForKind(action.kind);
+
+  const naming = (list: Named, id: string) => {
+    const name = list.find((item) => item.id === id)?.name;
+
+    return name ? `${kind} ${name}` : kind;
+  };
+
+  switch (action.kind) {
+    case "set_status": {
+      return `${kind} to ${CONVERSATION_STATUS_LABELS[action.status]}`;
+    }
+
+    case "set_priority": {
+      return `${kind} to ${CONVERSATION_PRIORITY_LABELS[action.priority]}`;
+    }
+
+    case "assign_agent": {
+      return naming(names.agents, action.agentId);
+    }
+
+    case "assign_team": {
+      return naming(names.teams, action.teamId);
+    }
+
+    case "add_label":
+    case "remove_label": {
+      return naming(names.labels, action.labelId);
+    }
+
+    case "add_private_note":
+    case "send_canned_response":
+    case "snooze": {
+      return kind;
+    }
+
+    default: {
+      return kind;
+    }
+  }
+}
+
 export function MacroActionEditor({
   rows,
   onChange,
@@ -121,7 +219,7 @@ export function MacroActionEditor({
     onChange(next);
   };
 
-  const handlePatch = (index: number, patch: Partial<SupportMacroAction>) => {
+  const handlePatch = (index: number, value: SupportMacroAction) => {
     const next = [...rows];
     const current = next[index];
 
@@ -129,10 +227,7 @@ export function MacroActionEditor({
       return;
     }
 
-    next[index] = {
-      ...current,
-      value: { ...current.value, ...patch } as SupportMacroAction,
-    };
+    next[index] = { ...current, value };
     onChange(next);
   };
 
@@ -358,7 +453,7 @@ export function MacroActionEditor({
                         handlePatch(index, {
                           kind: action.kind,
                           labelId: value,
-                        } as SupportMacroAction);
+                        });
                       }}
                       aria-label={`${row} label`}
                       {...errorProps}
@@ -427,7 +522,9 @@ export function MacroActionEditor({
                     aria-label={`Move action ${position + 1} up`}
                     disabled={position === 0}
                     focusableWhenDisabled
-                    onClick={() => move(id, position - 1)}
+                    onClick={() => {
+                      move(id, position - 1);
+                    }}
                   >
                     <ArrowUp aria-hidden="true" />
                   </Button>
@@ -438,7 +535,9 @@ export function MacroActionEditor({
                     aria-label={`Move action ${position + 1} down`}
                     disabled={position === order.length - 1}
                     focusableWhenDisabled
-                    onClick={() => move(id, position + 1)}
+                    onClick={() => {
+                      move(id, position + 1);
+                    }}
                   >
                     <ArrowDown aria-hidden="true" />
                   </Button>
@@ -481,96 +580,4 @@ export function MacroActionEditor({
   );
 }
 
-function defaultActionForKind(
-  kind: SupportMacroAction["kind"],
-): SupportMacroAction {
-  switch (kind) {
-    case "set_status": {
-      return { kind: "set_status", status: "resolved" };
-    }
-
-    case "set_priority": {
-      return { kind: "set_priority", priority: "normal" };
-    }
-
-    case "assign_agent": {
-      return { kind: "assign_agent", agentId: "" };
-    }
-
-    case "assign_team": {
-      return { kind: "assign_team", teamId: "" };
-    }
-
-    case "add_label": {
-      return { kind: "add_label", labelId: "" };
-    }
-
-    case "remove_label": {
-      return { kind: "remove_label", labelId: "" };
-    }
-
-    case "send_canned_response": {
-      return { kind: "send_canned_response", cannedResponseId: "" };
-    }
-
-    case "snooze": {
-      return { kind: "snooze", hours: 24 };
-    }
-
-    case "add_private_note": {
-      return { kind: "add_private_note", bodyText: "" };
-    }
-
-    default: {
-      const _exhaustive: never = kind;
-
-      return { kind: "set_status", status: "open" };
-    }
-  }
-}
-
-function labelForKind(kind: SupportMacroAction["kind"]): string {
-  return MACRO_ACTION_LABELS[kind];
-}
-
 type Named = { id: string; name: string }[];
-
-function describeAction(
-  action: SupportMacroAction,
-  names: { labels: Named; agents: Named; teams: Named },
-): string {
-  const kind = labelForKind(action.kind);
-
-  const naming = (list: Named, id: string) => {
-    const name = list.find((item) => item.id === id)?.name;
-
-    return name ? `${kind} ${name}` : kind;
-  };
-
-  switch (action.kind) {
-    case "set_status": {
-      return `${kind} to ${CONVERSATION_STATUS_LABELS[action.status]}`;
-    }
-
-    case "set_priority": {
-      return `${kind} to ${CONVERSATION_PRIORITY_LABELS[action.priority]}`;
-    }
-
-    case "assign_agent": {
-      return naming(names.agents, action.agentId);
-    }
-
-    case "assign_team": {
-      return naming(names.teams, action.teamId);
-    }
-
-    case "add_label":
-    case "remove_label": {
-      return naming(names.labels, action.labelId);
-    }
-
-    default: {
-      return kind;
-    }
-  }
-}

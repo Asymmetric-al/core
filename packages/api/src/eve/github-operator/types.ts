@@ -93,13 +93,13 @@ export interface EveGithubOperatorResult {
 
 export interface EveGithubOperatorDependencies {
   auditStore: EveAuditStore;
-  consultPolicy(input: {
+  consultPolicy: (input: {
     approvalId?: string;
     identity: EveVerifiedAuditIdentity;
     targetKey: string;
-  }): Promise<EvePolicyConsultResult>;
+  }) => Promise<EvePolicyConsultResult>;
   governanceStore: EveGovernanceStore;
-  performOperation(input: EveGithubOperatorInput): Promise<{
+  performOperation: (input: EveGithubOperatorInput) => Promise<{
     resourceId?: string;
     resourceUrl?: string;
   }>;

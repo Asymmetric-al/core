@@ -56,6 +56,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { EveAdminMemoryPanel } from "./admin-memory-panel";
 import { EveApprovalBudgetPanel } from "./approval-budget-panel";
@@ -309,16 +310,36 @@ function KillSwitchControl({
     });
   };
 
+  let badgeVariant: "outline" | "warning" | "success" = "success";
+
+  if (unconfirmed) {
+    badgeVariant = "outline";
+  } else if (enabled) {
+    badgeVariant = "warning";
+  }
+
+  let badgeLabel = "Clear";
+
+  if (unconfirmed) {
+    badgeLabel = NOT_CONFIRMED;
+  } else if (enabled) {
+    badgeLabel = "Engaged";
+  }
+
+  let buttonLabel = "Engage";
+
+  if (isPending) {
+    buttonLabel = "Updating…";
+  } else if (enabled) {
+    buttonLabel = "Clear";
+  }
+
   return (
     <li className="flex flex-wrap items-center justify-between gap-4 py-4">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <p className="text-sm font-medium text-foreground">{copy.label}</p>
-          <Badge
-            variant={unconfirmed ? "outline" : enabled ? "warning" : "success"}
-          >
-            {unconfirmed ? NOT_CONFIRMED : enabled ? "Engaged" : "Clear"}
-          </Badge>
+          <Badge variant={badgeVariant}>{badgeLabel}</Badge>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">{copy.description}</p>
       </div>
@@ -339,7 +360,7 @@ function KillSwitchControl({
                     : `${enabled ? "Clear" : "Engage"}: ${copy.label}`
                 }
               >
-                {isPending ? "Updating…" : enabled ? "Clear" : "Engage"}
+                {buttonLabel}
               </Button>
             }
           />
@@ -435,19 +456,24 @@ function EveGovernanceStatusAlert({
 }: {
   system: EveGovernancePageData["system"];
 }) {
-  const title =
-    system.source === "missing"
-      ? "Governance state is missing"
-      : system.releaseEnabled && !system.emergencyOff
-        ? "Release gate is enabled"
-        : "Eve is safely gated";
+  let title = "Eve is safely gated";
 
-  const description =
-    system.source === "missing"
-      ? "Eve's safety settings are missing, so Eve stays switched off until they are restored."
-      : system.releaseEnabled
-        ? "Eve can act only while the policy is ready and every kill switch is clear."
-        : "Eve cannot perform autonomous actions while the release gate is disabled.";
+  if (system.source === "missing") {
+    title = "Governance state is missing";
+  } else if (system.releaseEnabled && !system.emergencyOff) {
+    title = "Release gate is enabled";
+  }
+
+  let description =
+    "Eve cannot perform autonomous actions while the release gate is disabled.";
+
+  if (system.source === "missing") {
+    description =
+      "Eve's safety settings are missing, so Eve stays switched off until they are restored.";
+  } else if (system.releaseEnabled) {
+    description =
+      "Eve can act only while the policy is ready and every kill switch is clear.";
+  }
 
   return (
     <Alert>
@@ -919,6 +945,19 @@ export default function EveGovernancePage() {
     mutation.mutate(request);
   };
 
+  let statusRow: ReactNode = <p role="status">Loading Eve status…</p>;
+
+  if (query.isError) {
+    statusRow = (
+      <EveGovernanceLoadError
+        errorMessage={query.error?.message}
+        onRetry={reread.readAgain}
+      />
+    );
+  } else if (query.data) {
+    statusRow = <EveGovernanceStatusRow system={query.data.system} />;
+  }
+
   return (
     <PageShell
       title="Eve operations"
@@ -933,18 +972,7 @@ export default function EveGovernancePage() {
       }
     >
       <EveOperationsWorkspace
-        statusRow={
-          query.isError ? (
-            <EveGovernanceLoadError
-              errorMessage={query.error?.message}
-              onRetry={reread.readAgain}
-            />
-          ) : query.data ? (
-            <EveGovernanceStatusRow system={query.data.system} />
-          ) : (
-            <p role="status">Loading Eve status…</p>
-          )
-        }
+        statusRow={statusRow}
         panels={{
           overview: (
             <>

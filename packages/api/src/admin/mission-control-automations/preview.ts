@@ -1,6 +1,10 @@
 import { evaluateAutomationRule } from "./evaluator";
 
-import type { AutomationRecord, AutomationRule } from "./types";
+import type {
+  AutomationRecord,
+  AutomationRule,
+  PlannedAutomationAction,
+} from "./types";
 
 export interface AutomationActivationReadiness {
   hasFreshPreview: boolean;
@@ -18,7 +22,7 @@ export async function createAutomationPreview(input: {
   const proposedChanges: {
     recordId: string;
     action: string;
-    details: Record<string, unknown>;
+    details: PlannedAutomationAction;
   }[] = [];
 
   const skippedRecords: { id: string; reason: string }[] = [];

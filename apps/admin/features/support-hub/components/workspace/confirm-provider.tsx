@@ -25,17 +25,11 @@ export type ConfirmOptions = {
 
 type Confirm = (options: ConfirmOptions) => Promise<boolean>;
 
-// Outside the provider (isolated component tests) fall back to the browser
-// prompt so callers keep one code path.
-const ConfirmContext = React.createContext<Confirm>(async (options) => {
-  if (typeof window === "undefined" || !window.confirm(options.title)) {
-    return false;
-  }
-
-  await options.action?.();
-
-  return true;
-});
+// Outside the provider (isolated component tests) nothing is confirmed, so
+// a destructive action never runs without the dialog.
+const ConfirmContext = React.createContext<Confirm>(() =>
+  Promise.resolve(false),
+);
 
 /** Asks before a destructive Support Hub action, with an AlertDialog. */
 export function useConfirm(): Confirm {
@@ -279,7 +273,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             <Button
               variant="destructive"
               disabled={pending}
-              onClick={() => void run()}
+              onClick={() => {
+                run().catch(globalThis.reportError);
+              }}
             >
               {pending ? (
                 <Spinner aria-hidden="true" data-icon="inline-start" />

@@ -66,9 +66,9 @@ export function ConversationAssigneeMenu({
     }
   };
 
-  const reportAssignFailure = useEffectEvent((error: Error) =>
-    toastSupportWriteFailure(error, ASSIGN_FAILED),
-  );
+  const reportAssignFailure = useEffectEvent((failure: Error) => {
+    toastSupportWriteFailure(failure, ASSIGN_FAILED);
+  });
 
   useEffect(() => {
     if (assign.error) {
@@ -141,7 +141,9 @@ export function ConversationAssigneeMenu({
           <DropdownMenuSeparator />
           <DropdownMenuItem
             disabled={roundRobin.isPending}
-            onClick={() => void handleRoundRobin()}
+            onClick={() => {
+              handleRoundRobin().catch(globalThis.reportError);
+            }}
           >
             <Shuffle className="size-3.5 text-muted-foreground" />
             Round-robin assign

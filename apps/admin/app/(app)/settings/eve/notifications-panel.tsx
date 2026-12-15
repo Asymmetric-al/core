@@ -52,8 +52,62 @@ function loadNotifications(): Promise<NotificationResponse> {
   );
 }
 
+type NotificationPatchBody =
+  | {
+      kind: "channel";
+      channel: EveNotificationChannel;
+      enabled?: boolean;
+      paused?: boolean;
+    }
+  | {
+      kind: "recipient";
+      profileId: string;
+      enabled: boolean;
+      optedOut: boolean;
+    };
+
+function channelBadgeVariant(
+  unconfirmed: boolean,
+  enabled: boolean,
+  paused: boolean,
+): "outline" | "default" | "secondary" {
+  if (unconfirmed) {
+    return "outline";
+  }
+
+  return enabled && !paused ? "default" : "secondary";
+}
+
+function channelBadgeLabel(
+  unconfirmed: boolean,
+  enabled: boolean,
+  paused: boolean,
+): string {
+  if (unconfirmed) {
+    return NOT_CONFIRMED;
+  }
+
+  if (!enabled) {
+    return "Disabled";
+  }
+
+  return paused ? "Paused" : "Enabled";
+}
+
+function recipientActionVerb(
+  unconfirmed: boolean,
+  enabled: boolean,
+  optedOut: boolean,
+): string {
+  if (unconfirmed) {
+    return NOT_CONFIRMED;
+  }
+
+  return enabled && !optedOut ? "Remove recipient" : "Enable recipient";
+}
+
 function patchNotifications(
-  body: Record<string, unknown>,
+  body: NotificationPatchBody,
 ): Promise<NotificationResponse> {
   return writeRoute(
     () =>
@@ -178,21 +232,17 @@ export function EveNotificationsPanel() {
                       </p>
                     </div>
                     <Badge
-                      variant={
-                        unconfirmed
-                          ? "outline"
-                          : channel.enabled && !channel.paused
-                            ? "default"
-                            : "secondary"
-                      }
+                      variant={channelBadgeVariant(
+                        unconfirmed,
+                        channel.enabled,
+                        channel.paused,
+                      )}
                     >
-                      {unconfirmed
-                        ? NOT_CONFIRMED
-                        : channel.enabled
-                          ? channel.paused
-                            ? "Paused"
-                            : "Enabled"
-                          : "Disabled"}
+                      {channelBadgeLabel(
+                        unconfirmed,
+                        channel.enabled,
+                        channel.paused,
+                      )}
                     </Badge>
                   </div>
                   {unconfirmed ? null : (
@@ -260,11 +310,11 @@ export function EveNotificationsPanel() {
                 `recipient:${recipient.profileId}`,
               );
 
-              const verb = unconfirmed
-                ? NOT_CONFIRMED
-                : recipient.enabled && !recipient.optedOut
-                  ? "Remove recipient"
-                  : "Enable recipient";
+              const verb = recipientActionVerb(
+                unconfirmed,
+                recipient.enabled,
+                recipient.optedOut,
+              );
 
               return (
                 <li

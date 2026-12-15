@@ -22,139 +22,6 @@ interface AggregationInput {
   now?: Date | string;
 }
 
-/**
- * Builds a `SupportReportSeries` for the given report request. Filters by
- * range + scope + business-hours, then routes to the metric-specific
- * aggregator. Deterministic when `input.now` is given (otherwise it reads the
- * clock); periods follow the viewer's time zone.
- */
-export function buildReportSeries(
-  request: SupportReportRequest,
-  input: AggregationInput,
-): SupportReportSeries {
-  const { range, scope, slice, groupBy, businessHoursOnly } = request;
-
-  const businessHours = businessHoursOnly
-    ? (input.businessHours ?? null)
-    : null;
-
-  const scopedConversations = filterConversationsByScope(
-    input.conversations,
-    scope,
-  );
-
-  const inRangeConversations = scopedConversations.filter((conversation) =>
-    isIsoWithinRange(conversation.createdAt, range),
-  );
-
-  const relevantConversationIds = new Set(scopedConversations.map((c) => c.id));
-
-  const inRangeMessages = input.messages.filter(
-    (message) =>
-      relevantConversationIds.has(message.conversationId) &&
-      isIsoWithinRange(message.postedAt, range) &&
-      (!businessHours ||
-        isWithinBusinessHours(businessHours, message.postedAt)),
-  );
-
-  const now = input.now ?? new Date();
-
-  switch (slice) {
-    case "volume": {
-      return buildVolumeSeries(request, inRangeConversations, groupBy, now);
-    }
-
-    case "messages-received": {
-      return buildMessageDirectionSeries(
-        request,
-        inRangeMessages,
-        "inbound",
-        groupBy,
-        now,
-      );
-    }
-
-    case "messages-sent": {
-      return buildMessageDirectionSeries(
-        request,
-        inRangeMessages,
-        "outbound",
-        groupBy,
-        now,
-      );
-    }
-
-    case "customer-waiting": {
-      return buildCustomerWaitingSeries(
-        request,
-        scopedConversations,
-        inRangeMessages,
-        businessHours,
-        now,
-      );
-    }
-
-    case "resolution-count": {
-      return buildResolutionCountSeries(
-        request,
-        scopedConversations,
-        range,
-        groupBy,
-        now,
-      );
-    }
-
-    case "open-count": {
-      return buildOpenCountSeries(request, scopedConversations, now);
-    }
-
-    case "snoozed-count": {
-      return buildSnoozedCountSeries(request, scopedConversations, now);
-    }
-
-    case "first-response": {
-      return buildFirstResponseSeries(
-        request,
-        inRangeConversations,
-        businessHours,
-        now,
-      );
-    }
-
-    case "resolution": {
-      return buildResolutionSeries(
-        request,
-        inRangeConversations,
-        businessHours,
-        now,
-      );
-    }
-
-    case "label-mix": {
-      return buildLabelMixSeries(
-        request,
-        inRangeConversations,
-        input.labels,
-        now,
-      );
-    }
-
-    case "agent-mix": {
-      return buildAgentMixSeries(request, inRangeConversations, now);
-    }
-
-    case "team-mix": {
-      return buildOwnerMixSeries(request, inRangeConversations, now, "team");
-    }
-
-    default: {
-      const _exhaustive: never = slice;
-
-      return emptySeries(request, "count", now);
-    }
-  }
-}
-
 export function filterConversationsByScope(
   conversations: SupportConversation[],
   scope: SupportReportScope,
@@ -217,23 +84,6 @@ export function localDateKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-/** Local midnight at the start of a "YYYY-MM-DD" day, or null if invalid. */
-function startOfLocalDay(key: string, addDays = 0): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
-
-  if (!match) {
-    return null;
-  }
-
-  const date = new Date(
-    Number(match[1]),
-    Number(match[2]) - 1,
-    Number(match[3]) + addDays,
-  );
-
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
 /**
  * Report periods are the viewer's calendar days, weeks (from Monday) and
  * months, the same days the date inputs show, not UTC ones.
@@ -258,7 +108,10 @@ function groupKey(iso: string, groupBy: SupportReportGroupBy): string {
       return localDateKey(date).slice(0, 7);
     }
 
-    case "day":
+    case "day": {
+      return localDateKey(date);
+    }
+
     default: {
       return localDateKey(date);
     }
@@ -297,9 +150,6 @@ function makeBuckets(
     secondaryValue: null,
   }));
 }
-
-/** Most periods one axis fills, so an odd range cannot build a huge axis. */
-const MAX_PERIODS = 400;
 
 /** The next period's key after `key` ("2026-04-14", week start, "2026-04"). */
 function nextPeriodKey(key: string, groupBy: SupportReportGroupBy): string {
@@ -378,9 +228,14 @@ function periodKeys(
     ];
   }
 
+  const firstPeriod = populated[0];
+  const lastPeriod = populated.at(-1);
+
   const between =
-    populated.length >= 2
-      ? periodSpan(populated[0]!, populated[populated.length - 1]!, groupBy)
+    populated.length >= 2 &&
+    firstPeriod !== undefined &&
+    lastPeriod !== undefined
+      ? periodSpan(firstPeriod, lastPeriod, groupBy)
       : null;
 
   return [...(between ?? populated), ...unknown];
@@ -441,6 +296,10 @@ function buildMessageDirectionSeries(
   };
 }
 
+function presentMinutes(value: number | null): number[] {
+  return value === null ? [] : [value];
+}
+
 function buildCustomerWaitingSeries(
   request: SupportReportRequest,
   conversations: SupportConversation[],
@@ -456,14 +315,14 @@ function buildCustomerWaitingSeries(
 
   const nowIso = toDate(now).toISOString();
 
-  const waitMinutes = waiting
-    .map((conversation) =>
+  const waitMinutes = waiting.flatMap((conversation) =>
+    presentMinutes(
       minutesBetween(
         conversation.lastCustomerMessageAt ?? conversation.lastMessageAt,
         nowIso,
       ),
-    )
-    .filter((value): value is number => value !== null);
+    ),
+  );
 
   const avg =
     waitMinutes.length === 0
@@ -613,6 +472,22 @@ function buildSnoozedCountSeries(
   };
 }
 
+function median(values: number[]): number {
+  if (values.length === 0) {
+    return 0;
+  }
+
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const upper = sorted[mid] ?? 0;
+
+  if (sorted.length % 2 !== 0) {
+    return Math.round(upper);
+  }
+
+  return Math.round(((sorted[mid - 1] ?? upper) + upper) / 2);
+}
+
 function buildFirstResponseSeries(
   request: SupportReportRequest,
   conversations: SupportConversation[],
@@ -621,19 +496,19 @@ function buildFirstResponseSeries(
 ): SupportReportSeries {
   const responded = conversations.filter((c) => c.firstRespondedAt !== null);
 
-  const minutes = responded
-    .map((c) => {
-      if (!c.firstRespondedAt) {
-        return null;
-      }
+  const minutes = responded.flatMap((c) => {
+    if (!c.firstRespondedAt) {
+      return [];
+    }
 
-      if (businessHours) {
-        return minutesBetween(c.firstMessageAt, c.firstRespondedAt);
-      }
+    if (businessHours) {
+      return presentMinutes(
+        minutesBetween(c.firstMessageAt, c.firstRespondedAt),
+      );
+    }
 
-      return minutesBetween(c.firstMessageAt, c.firstRespondedAt);
-    })
-    .filter((value): value is number => value !== null);
+    return presentMinutes(minutesBetween(c.firstMessageAt, c.firstRespondedAt));
+  });
 
   const avg =
     minutes.length === 0
@@ -679,9 +554,9 @@ function buildResolutionSeries(
 ): SupportReportSeries {
   const resolved = conversations.filter((c) => c.resolvedAt !== null);
 
-  const minutes = resolved
-    .map((c) => minutesBetween(c.firstMessageAt, c.resolvedAt))
-    .filter((value): value is number => value !== null);
+  const minutes = resolved.flatMap((c) =>
+    presentMinutes(minutesBetween(c.firstMessageAt, c.resolvedAt)),
+  );
 
   const avg =
     minutes.length === 0
@@ -747,14 +622,6 @@ function buildLabelMixSeries(
   };
 }
 
-function buildAgentMixSeries(
-  request: SupportReportRequest,
-  conversations: SupportConversation[],
-  now: Date | string,
-): SupportReportSeries {
-  return buildOwnerMixSeries(request, conversations, now, "assignee");
-}
-
 function buildOwnerMixSeries(
   request: SupportReportRequest,
   conversations: SupportConversation[],
@@ -798,6 +665,14 @@ function buildOwnerMixSeries(
   };
 }
 
+function buildAgentMixSeries(
+  request: SupportReportRequest,
+  conversations: SupportConversation[],
+  now: Date | string,
+): SupportReportSeries {
+  return buildOwnerMixSeries(request, conversations, now, "assignee");
+}
+
 function emptySeries(
   request: SupportReportRequest,
   unit: SupportReportSeries["unit"],
@@ -813,17 +688,172 @@ function emptySeries(
   };
 }
 
-function median(values: number[]): number {
-  if (values.length === 0) {
-    return 0;
+/**
+ * Builds a `SupportReportSeries` for the given report request. Filters by
+ * range + scope + business-hours, then routes to the metric-specific
+ * aggregator. Deterministic when `input.now` is given (otherwise it reads the
+ * clock); periods follow the viewer's time zone.
+ */
+export function buildReportSeries(
+  request: SupportReportRequest,
+  input: AggregationInput,
+): SupportReportSeries {
+  const { range, scope, slice, groupBy, businessHoursOnly } = request;
+
+  const businessHours = businessHoursOnly
+    ? (input.businessHours ?? null)
+    : null;
+
+  const scopedConversations = filterConversationsByScope(
+    input.conversations,
+    scope,
+  );
+
+  const inRangeConversations = scopedConversations.filter((conversation) =>
+    isIsoWithinRange(conversation.createdAt, range),
+  );
+
+  const relevantConversationIds = new Set(scopedConversations.map((c) => c.id));
+
+  const inRangeMessages = input.messages.filter(
+    (message) =>
+      relevantConversationIds.has(message.conversationId) &&
+      isIsoWithinRange(message.postedAt, range) &&
+      (!businessHours ||
+        isWithinBusinessHours(businessHours, message.postedAt)),
+  );
+
+  const now = input.now ?? new Date();
+
+  switch (slice) {
+    case "volume": {
+      return buildVolumeSeries(request, inRangeConversations, groupBy, now);
+    }
+
+    case "messages-received": {
+      return buildMessageDirectionSeries(
+        request,
+        inRangeMessages,
+        "inbound",
+        groupBy,
+        now,
+      );
+    }
+
+    case "messages-sent": {
+      return buildMessageDirectionSeries(
+        request,
+        inRangeMessages,
+        "outbound",
+        groupBy,
+        now,
+      );
+    }
+
+    case "customer-waiting": {
+      return buildCustomerWaitingSeries(
+        request,
+        scopedConversations,
+        inRangeMessages,
+        businessHours,
+        now,
+      );
+    }
+
+    case "resolution-count": {
+      return buildResolutionCountSeries(
+        request,
+        scopedConversations,
+        range,
+        groupBy,
+        now,
+      );
+    }
+
+    case "open-count": {
+      return buildOpenCountSeries(request, scopedConversations, now);
+    }
+
+    case "snoozed-count": {
+      return buildSnoozedCountSeries(request, scopedConversations, now);
+    }
+
+    case "first-response": {
+      return buildFirstResponseSeries(
+        request,
+        inRangeConversations,
+        businessHours,
+        now,
+      );
+    }
+
+    case "resolution": {
+      return buildResolutionSeries(
+        request,
+        inRangeConversations,
+        businessHours,
+        now,
+      );
+    }
+
+    case "label-mix": {
+      return buildLabelMixSeries(
+        request,
+        inRangeConversations,
+        input.labels,
+        now,
+      );
+    }
+
+    case "agent-mix": {
+      return buildAgentMixSeries(request, inRangeConversations, now);
+    }
+
+    case "team-mix": {
+      return buildOwnerMixSeries(request, inRangeConversations, now, "team");
+    }
+
+    default: {
+      const _exhaustive: never = slice;
+
+      return emptySeries(request, "count", now);
+    }
+  }
+}
+
+/** Local midnight at the start of a "YYYY-MM-DD" day, or null if invalid. */
+function startOfLocalDay(key: string, addDays = 0): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+
+  if (!match) {
+    return null;
   }
 
-  const sorted = Array.from(values).sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
+  const date = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]) + addDays,
+  );
 
-  return sorted.length % 2 === 0
-    ? Math.round((sorted[mid - 1]! + sorted[mid]!) / 2)
-    : Math.round(sorted[mid]!);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** Most periods one axis fills, so an odd range cannot build a huge axis. */
+const MAX_PERIODS = 400;
+
+/**
+ * The instant a picked date stands for: the start of a "From" day, or the
+ * end of a "To" day (the next local midnight), so the To day is included.
+ * Null for an empty or malformed value.
+ */
+export function reportRangeBoundary(
+  field: "from" | "to",
+  value: string,
+  offsetDays = 0,
+): string | null {
+  const start = startOfLocalDay(value, offsetDays + (field === "to" ? 1 : 0));
+
+  return start ? start.toISOString() : null;
 }
 
 /**
@@ -844,26 +874,12 @@ export function defaultReportRange(
   };
 }
 
-/**
- * The instant a picked date stands for: the start of a "From" day, or the
- * end of a "To" day (the next local midnight), so the To day is included.
- * Null for an empty or malformed value.
- */
-export function reportRangeBoundary(
-  field: "from" | "to",
-  value: string,
-  offsetDays = 0,
-): string | null {
-  const start = startOfLocalDay(value, offsetDays + (field === "to" ? 1 : 0));
-
-  return start ? start.toISOString() : null;
-}
-
 /** The local days a range covers, for the "From" and "To" date inputs. */
-export function reportRangeInputValues(range: SupportReportRange): {
-  from: string;
-  to: string;
-} {
+type ReportRangeInputs = { from: string; to: string };
+
+export function reportRangeInputValues(
+  range: SupportReportRange,
+): ReportRangeInputs {
   const from = new Date(range.from);
   // `to` is exclusive: its input shows the last day the range includes.
   const lastInstant = new Date(new Date(range.to).getTime() - 1);

@@ -1,4 +1,10 @@
-import { noStoreJson } from "./contract";
+import { z } from "zod";
+
+import {
+  FUND_RESTRICTION_CLASSES,
+  FUND_VISIBILITIES,
+  noStoreJson,
+} from "./contract";
 import { requireCrmAccess } from "../../crm/auth/access";
 import { ApiHttpError, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
@@ -8,23 +14,24 @@ import { buildAdminCrmReport } from "../crm/reports/service";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type {
-  OrganizationFundRestrictionClass,
+  CrmReportRow,
   OrganizationFundSummary,
   OrganizationFundsSummaryResponse,
-  OrganizationFundVisibility,
 } from "@asym/database/types";
 
 const PAGE_SIZE = 1000;
 
 const AWAITING_REVIEW_STATUSES = ["received", "needs_review", "ready_to_post"];
 
-interface ActiveFundRow {
-  id: string;
-  name: string;
-  public_visibility: OrganizationFundVisibility;
-  restriction_class: OrganizationFundRestrictionClass;
-  shortcut_rank: number | null;
-}
+const activeFundRowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  public_visibility: z.enum(FUND_VISIBILITIES),
+  restriction_class: z.enum(FUND_RESTRICTION_CLASSES),
+  shortcut_rank: z.number().nullable(),
+});
+
+type ActiveFundRow = z.infer<typeof activeFundRowSchema>;
 
 interface AwaitingTotals {
   giftIds: Set<string>;
@@ -54,7 +61,7 @@ async function readActiveOrganizationFunds(
 
   assertRead(error, "Failed to load organization funds.");
 
-  return (data ?? []) as ActiveFundRow[];
+  return activeFundRowSchema.array().parse(data ?? []);
 }
 
 async function readAwaitingReview(
@@ -146,7 +153,7 @@ async function readAwaitingReview(
   return byFund;
 }
 
-export function currenciesOf(metadata: Record<string, unknown> | undefined) {
+export function currenciesOf(metadata: CrmReportRow["metadata"] | undefined) {
   const value = metadata?.currencies;
 
   return Array.isArray(value)

@@ -10,6 +10,12 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { CircleAlert, RotateCw } from "lucide-react";
 import * as React from "react";
 
+import type { SupportReadOutcome } from "../../lib/api-client";
+
+type SettingsRetry = () => Promise<
+  SupportReadOutcome | readonly SupportReadOutcome[]
+>;
+
 interface SettingsListStateProps {
   /** What the section holds, in plain words, such as "labels". */
   noun: string;
@@ -21,9 +27,52 @@ interface SettingsListStateProps {
    */
   itemCount: number;
   /** Support queries don't retry on their own, so staff retry here. */
-  onRetry: () => unknown;
+  onRetry: SettingsRetry;
   /** The list, or its empty state, once the rows have loaded. */
   children: React.ReactNode;
+}
+
+function SettingsLoadError({
+  noun,
+  onRetry,
+}: {
+  noun: string;
+  onRetry: SettingsRetry;
+}) {
+  const [isRetrying, setIsRetrying] = React.useState(false);
+
+  const retry = async () => {
+    setIsRetrying(true);
+
+    try {
+      await onRetry();
+    } finally {
+      setIsRetrying(false);
+    }
+  };
+
+  return (
+    <Alert variant="destructive">
+      <CircleAlert aria-hidden="true" />
+      <AlertTitle>{`Couldn’t load ${noun}`}</AlertTitle>
+      <AlertDescription>
+        <p>Check your connection, then try again.</p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={isRetrying}
+          focusableWhenDisabled
+          onClick={() => {
+            retry().catch(globalThis.reportError);
+          }}
+        >
+          <RotateCw data-icon="inline-start" aria-hidden="true" />
+          Try again
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
 }
 
 /**
@@ -65,45 +114,4 @@ export function isSettingsListPending(state: {
   itemCount: number;
 }): boolean {
   return state.itemCount === 0 && (state.isLoading || state.isError);
-}
-
-function SettingsLoadError({
-  noun,
-  onRetry,
-}: {
-  noun: string;
-  onRetry: () => unknown;
-}) {
-  const [isRetrying, setIsRetrying] = React.useState(false);
-
-  const retry = async () => {
-    setIsRetrying(true);
-
-    try {
-      await onRetry();
-    } finally {
-      setIsRetrying(false);
-    }
-  };
-
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden="true" />
-      <AlertTitle>{`Couldn’t load ${noun}`}</AlertTitle>
-      <AlertDescription>
-        <p>Check your connection, then try again.</p>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={isRetrying}
-          focusableWhenDisabled
-          onClick={() => void retry()}
-        >
-          <RotateCw data-icon="inline-start" aria-hidden="true" />
-          Try again
-        </Button>
-      </AlertDescription>
-    </Alert>
-  );
 }

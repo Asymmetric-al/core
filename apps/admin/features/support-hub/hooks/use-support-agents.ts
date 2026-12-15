@@ -7,18 +7,21 @@ import {
 import { useQuery } from "@tanstack/react-query";
 
 import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportAssignee, SupportTeam } from "@asym/database/hooks";
 
-export function useSupportAgents(): {
+interface UseSupportAgentsReturn {
   data: SupportAssignee[];
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
   /** Loads the data again, e.g. after a failed load. */
-  refetch: () => Promise<unknown>;
-} {
+  refetch: () => Promise<SupportReadOutcome>;
+}
+
+export function useSupportAgents(): UseSupportAgentsReturn {
   const query = useQuery({
     queryKey: supportHubQueryKeys.agents,
     queryFn: async () =>
@@ -36,14 +39,16 @@ export function useSupportAgents(): {
   };
 }
 
-export function useSupportTeams(): {
+interface UseSupportTeamsReturn {
   data: SupportTeam[];
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
   /** Loads the data again, e.g. after a failed load. */
-  refetch: () => Promise<unknown>;
-} {
+  refetch: () => Promise<SupportReadOutcome>;
+}
+
+export function useSupportTeams(): UseSupportTeamsReturn {
   const query = useQuery({
     queryKey: supportHubQueryKeys.teams,
     queryFn: async () =>

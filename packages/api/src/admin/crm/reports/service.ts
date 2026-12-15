@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   CRM_LOOKUP_CHUNK_SIZE,
   loadCrmMissionaryLabels,
@@ -79,7 +81,10 @@ interface FundLabelRow extends LabelRow {
 export function isOrganizationFund(
   fund: Pick<FundLabelRow, "fund_kind" | "system_purpose"> | null | undefined,
 ): boolean {
-  return fund?.fund_kind === "organization" && fund.system_purpose == null;
+  return (
+    fund?.fund_kind === "organization" &&
+    (fund.system_purpose === null || fund.system_purpose === undefined)
+  );
 }
 
 /** One designation of a settled gift, net of refunds, after corrections. */
@@ -110,9 +115,9 @@ function assertNoError(
 }
 
 function uniq(values: (string | null | undefined)[]) {
-  return Array.from(
-    new Set(values.filter((value): value is string => !!value)),
-  );
+  return [
+    ...new Set(values.filter((value): value is string => Boolean(value))),
+  ];
 }
 
 function matchesSearch(label: string, search: string | null) {
@@ -123,9 +128,9 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The day after a calendar date, for an exclusive upper bound. */
 function nextDay(date: string): string {
-  const [year, month, day] = date.split("-").map(Number);
+  const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
 
-  return new Date(Date.UTC(year!, month! - 1, day! + 1))
+  return new Date(Date.UTC(year, month - 1, day + 1))
     .toISOString()
     .slice(0, 10);
 }
@@ -247,14 +252,12 @@ async function fetchAppliedAdjustments(
 
       assertNoError(error, "Failed to load contribution corrections.");
 
-      const page = (data ?? []) as Record<string, unknown>[];
+      const page = data ?? [];
 
       for (const row of page) {
-        const donationId =
-          typeof row.donation_id === "string" ? row.donation_id : "";
-
+        const donationId = row.donation_id ?? "";
         const existing = byDonationId.get(donationId) ?? [];
-        existing.push(mapContributionAdjustmentRow(row));
+        existing.push(mapContributionAdjustmentRow({ ...row }));
         byDonationId.set(donationId, existing);
       }
 
@@ -400,7 +403,7 @@ function aggregateGifts(input: {
   /** Groups per designation line, or per gift when omitted. */
   getLineGroupId?: (line: ReportGiftLine) => string | null;
   includeLine?: (line: ReportGiftLine) => boolean;
-  getLineMetadata?: (id: string | null) => Record<string, unknown>;
+  getLineMetadata?: (id: string | null) => CrmReportRow["metadata"];
   getGiftGroupId?: (gift: ReportGift) => string | null;
   getLabel: (id: string | null) => string;
   getStatus?: (id: string | null) => string | null;
@@ -503,7 +506,7 @@ function aggregateGifts(input: {
     }
   }
 
-  const visible = Array.from(rows.values()).filter((row) =>
+  const visible = [...rows.values()].filter((row) =>
     matchesSearch(row.label, input.search),
   );
 
@@ -580,58 +583,63 @@ interface ReportInput {
   viewerAudience?: CrmReportAudience;
 }
 
-export function buildAdminCrmReport(input: ReportInput) {
-  return buildReport(input);
-}
-
-export async function buildAdminCrmReportGiftSets(input: ReportInput) {
-  const giftSets: ReportGiftSets = { byRow: new Map(), posted: new Set() };
-  const report = await buildReport(input, undefined, giftSets);
-
-  return { giftSets, report };
-}
-
-export async function buildAdminCrmExportGroups(input: ReportInput) {
-  const anonymousDonors = new Set<string>();
-  const report = await buildReport(input, anonymousDonors);
-
-  return {
-    slice: report.slice,
-    search: report.slice === "donors" ? input.params.filters.search : null,
-    rows: report.rows.map((row) => {
-      const anonymous = anonymousDonors.has(row.id);
-      const groupId = `${report.slice}:${row.id}`;
-
-      return {
-        anonymous,
-        revision: reportGroupRevision({
-          tenantId: input.tenantId,
-          slice: report.slice,
-          groupId,
-          row,
-          completeness: report.completeness,
-          anonymous,
-        }),
-        tenant_id: input.tenantId,
-        groupId,
-        completeness: report.completeness,
-        row,
-      };
-    }),
-  };
-}
+const anonymousPreferenceSchema = z.object({
+  defaultAnonymousToPublic: z.boolean().catch(false),
+  defaultAnonymousToRecipient: z.boolean().catch(false),
+});
 
 function donorHasAnonymousPreference(donor: DonorRow | undefined): boolean {
-  const prefs = donor?.giving_preferences;
+  const parsed = anonymousPreferenceSchema.safeParse(donor?.giving_preferences);
 
-  return Boolean(
-    prefs &&
-    typeof prefs === "object" &&
-    (("defaultAnonymousToPublic" in prefs &&
-      prefs.defaultAnonymousToPublic === true) ||
-      ("defaultAnonymousToRecipient" in prefs &&
-        prefs.defaultAnonymousToRecipient === true)),
+  return (
+    parsed.success &&
+    (parsed.data.defaultAnonymousToPublic ||
+      parsed.data.defaultAnonymousToRecipient)
   );
+}
+
+export function buildReportResponse(
+  params: AdminCrmReportParams,
+  rows: CrmReportRow[],
+  aggregate?: {
+    completeness: AdminCrmReportCompleteness;
+    distinctDonorCount: number;
+    distinctGiftCount: number;
+  },
+): AdminCrmReportResponse {
+  const currencySummary = summarizeReportCurrencies(params.slice, rows);
+
+  return {
+    audit: {
+      exportRequired: true,
+      loggedEvents: ["actor", "tenant", "filters", "rowCount", "timestamp"],
+    },
+    completeness: aggregate?.completeness ?? {
+      complete: true,
+      donationLimit: null,
+      includedGiftCount: rows.reduce((sum, row) => sum + row.giftCount, 0),
+    },
+    filters: params.filters,
+    rows,
+    slice: params.slice,
+    totals: {
+      amountCents: rows.reduce((sum, row) => sum + row.amountCents, 0),
+      currency: currencySummary.currency,
+      currencies: currencySummary.currencies,
+      hasMixedCurrencies: currencySummary.hasMixedCurrencies,
+      hasUnknownCurrency: currencySummary.hasUnknownCurrency,
+      // Row counts overlap (one donor gives to several funds, one gift splits
+      // across funds), so gift reports pass distinct people and gifts. The
+      // row sum is only a fallback for rows that cannot overlap.
+      donorCount:
+        aggregate?.distinctDonorCount ??
+        rows.reduce((sum, row) => sum + row.donorCount, 0),
+      giftCount:
+        aggregate?.distinctGiftCount ??
+        rows.reduce((sum, row) => sum + row.giftCount, 0),
+      rowCount: rows.length,
+    },
+  };
 }
 
 async function fetchPostedGiftAnonymity(
@@ -926,46 +934,43 @@ async function buildReport(
   );
 }
 
-export function buildReportResponse(
-  params: AdminCrmReportParams,
-  rows: CrmReportRow[],
-  aggregate?: {
-    completeness: AdminCrmReportCompleteness;
-    distinctDonorCount: number;
-    distinctGiftCount: number;
-  },
-): AdminCrmReportResponse {
-  const currencySummary = summarizeReportCurrencies(params.slice, rows);
+export function buildAdminCrmReport(input: ReportInput) {
+  return buildReport(input);
+}
+
+export async function buildAdminCrmReportGiftSets(input: ReportInput) {
+  const giftSets: ReportGiftSets = { byRow: new Map(), posted: new Set() };
+  const report = await buildReport(input, undefined, giftSets);
+
+  return { giftSets, report };
+}
+
+export async function buildAdminCrmExportGroups(input: ReportInput) {
+  const anonymousDonors = new Set<string>();
+  const report = await buildReport(input, anonymousDonors);
 
   return {
-    audit: {
-      exportRequired: true,
-      loggedEvents: ["actor", "tenant", "filters", "rowCount", "timestamp"],
-    },
-    completeness: aggregate?.completeness ?? {
-      complete: true,
-      donationLimit: null,
-      includedGiftCount: rows.reduce((sum, row) => sum + row.giftCount, 0),
-    },
-    filters: params.filters,
-    rows,
-    slice: params.slice,
-    totals: {
-      amountCents: rows.reduce((sum, row) => sum + row.amountCents, 0),
-      currency: currencySummary.currency,
-      currencies: currencySummary.currencies,
-      hasMixedCurrencies: currencySummary.hasMixedCurrencies,
-      hasUnknownCurrency: currencySummary.hasUnknownCurrency,
-      // Row counts overlap (one donor gives to several funds, one gift splits
-      // across funds), so gift reports pass distinct people and gifts. The
-      // row sum is only a fallback for rows that cannot overlap.
-      donorCount:
-        aggregate?.distinctDonorCount ??
-        rows.reduce((sum, row) => sum + row.donorCount, 0),
-      giftCount:
-        aggregate?.distinctGiftCount ??
-        rows.reduce((sum, row) => sum + row.giftCount, 0),
-      rowCount: rows.length,
-    },
+    slice: report.slice,
+    search: report.slice === "donors" ? input.params.filters.search : null,
+    rows: report.rows.map((row) => {
+      const anonymous = anonymousDonors.has(row.id);
+      const groupId = `${report.slice}:${row.id}`;
+
+      return {
+        anonymous,
+        revision: reportGroupRevision({
+          tenantId: input.tenantId,
+          slice: report.slice,
+          groupId,
+          row,
+          completeness: report.completeness,
+          anonymous,
+        }),
+        tenant_id: input.tenantId,
+        groupId,
+        completeness: report.completeness,
+        row,
+      };
+    }),
   };
 }

@@ -125,6 +125,30 @@ const ACTION_LABELS: Record<EvePolicyActionId, string> = {
   "product.donor.write": "Attempt stricter donor-data class",
 };
 
+const ACTION_LABELS_MAP = new Map<string, string>(
+  Object.entries(ACTION_LABELS),
+);
+
+function operationalModeVariant(
+  mode: string,
+): "default" | "destructive" | "secondary" {
+  if (mode === "allow") {
+    return "default";
+  }
+
+  return mode === "deny" ? "destructive" : "secondary";
+}
+
+function policyDecisionVariant(
+  decision: string,
+): "default" | "secondary" | "destructive" {
+  if (decision === "allow") {
+    return "default";
+  }
+
+  return decision === "pause" ? "secondary" : "destructive";
+}
+
 const POLICY_PATH = "/api/admin/eve/approval-budget";
 
 function loadPolicy(): Promise<ResponseBody> {
@@ -166,127 +190,15 @@ function formatNumber(value: number) {
 const TARGET_KEY_PATTERN = /^[a-zA-Z0-9:_-]+$/;
 
 function targetKeyError(targetKey: string) {
+  let message: string | undefined;
+
   if (!targetKey) {
-    return "Enter a target key.";
+    message = "Enter a target key.";
+  } else if (!TARGET_KEY_PATTERN.test(targetKey)) {
+    message = "Use only letters, numbers, colons, underscores and hyphens.";
   }
 
-  if (!TARGET_KEY_PATTERN.test(targetKey)) {
-    return "Use only letters, numbers, colons, underscores and hyphens.";
-  }
-
-  return undefined;
-}
-
-export function EveApprovalBudgetPanel() {
-  const client = useQueryClient();
-  const { formatDateTime } = useLocaleFormat();
-
-  const [actionId, setActionId] = useState<EvePolicyActionId>(
-    "engineering.review_artifact.write",
-  );
-
-  const [targetKey, setTargetKey] = useState("review:tracer");
-
-  const query = useQuery({
-    queryKey: QUERY_KEY,
-    queryFn: loadPolicy,
-    staleTime: 15_000,
-    refetchInterval: 15_000,
-    retry: false,
-  });
-
-  const reread = useRereadAfterUnknown(QUERY_KEY, query);
-  const unresolved = useUnresolvedGrants<OverrideBody>("budget");
-
-  const mutation = useMutation({
-    mutationFn: changePolicy,
-    onSuccess(data, body) {
-      client.setQueryData(QUERY_KEY, data);
-
-      if (body.action === "override_budget") {
-        settleGrant("budget", body);
-      }
-    },
-    onError(error, body) {
-      reread.afterWriteError(error);
-
-      if (body.action === "override_budget" && error instanceof RefusedWrite) {
-        refuseGrant("budget", body);
-      }
-    },
-  });
-
-  useEffect(() => {
-    settleShownGrants(
-      "budget",
-      unresolved,
-      query.data?.budgets.flatMap((budget) => budget.overrideIds) ?? [],
-    );
-  }, [query.data, unresolved]);
-  const busy = mutation.isPending || reread.unavailable;
-
-  const sending =
-    mutation.isPending && mutation.variables.action === "override_budget"
-      ? mutation.variables.overrideId
-      : undefined;
-
-  const matchingApproval = query.data?.approvals.find(
-    (approval) =>
-      approval.actionId === actionId &&
-      approval.targetKey === targetKey &&
-      approval.status === "approved",
-  );
-
-  return (
-    <section className="space-y-6" aria-labelledby="approval-budget-title">
-      {query.isError ? (
-        <Alert variant="destructive">
-          <AlertTitle>Approval and budget policy unavailable</AlertTitle>
-          <AlertDescription>
-            <p>{query.error.message}</p>
-            {query.data ? <p>The lists below may be out of date.</p> : null}
-            <Button variant="outline" size="sm" onClick={reread.readAgain}>
-              Try again
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      <ApprovalPolicySection
-        mutation={mutation}
-        refused={reread.settledError(mutation.error)}
-        unconfirmed={
-          <UnconfirmedWriteAlert
-            title="Policy change not confirmed"
-            write={reread.write}
-            readFailed={reread.readFailed}
-            onReadAgain={query.isError ? undefined : reread.readAgain}
-          />
-        }
-        busy={busy}
-        actionId={actionId}
-        setActionId={setActionId}
-        targetKey={targetKey}
-        setTargetKey={setTargetKey}
-        matchingApproval={matchingApproval}
-      />
-
-      <ApprovalBudgetSummary
-        query={query}
-        mutation={mutation}
-        busy={busy}
-        unresolved={unresolved.filter((grant) => grant.overrideId !== sending)}
-      />
-
-      <PendingApprovalsSection
-        query={query}
-        formatDateTime={formatDateTime}
-        mutation={mutation}
-        busy={busy}
-      />
-
-      <RecentApprovalActions query={query} />
-    </section>
-  );
+  return message;
 }
 
 function ApprovalPolicySection({
@@ -479,102 +391,6 @@ function ApprovalPolicySection({
   );
 }
 
-function ApprovalBudgetSummary({
-  query,
-  mutation,
-  busy,
-  unresolved,
-}: {
-  query: UseQueryResult<ResponseBody>;
-  mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
-  busy: boolean;
-  unresolved: OverrideBody[];
-}) {
-  return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <Card>
-        <CardHeader>
-          <CardTitle role="heading" aria-level={3}>
-            Separate trust-zone rules
-          </CardTitle>
-          <CardDescription>
-            An allowance never crosses into another zone.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {query.isLoading ? (
-            <div role="status">
-              <span className="sr-only">
-                Loading approval and budget policy…
-              </span>
-              <Skeleton className="h-28 w-full" />
-            </div>
-          ) : (
-            <ul className="space-y-3">
-              {query.data?.policies.map((policy) => (
-                <li
-                  key={policy.trustZone}
-                  className="flex items-center justify-between rounded-lg border p-3"
-                >
-                  <span className="text-sm font-medium">
-                    {policy.trustZone.replace("_", " /")}
-                  </span>
-                  <Badge
-                    variant={
-                      policy.operationalMode === "allow"
-                        ? "default"
-                        : policy.operationalMode === "deny"
-                          ? "destructive"
-                          : "secondary"
-                    }
-                  >
-                    {policy.operationalMode.replace("_", " ")}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
-      <Card id="eve-budgets">
-        <CardHeader>
-          <CardTitle role="heading" aria-level={3}>
-            <span className="flex items-center gap-2">
-              <Gauge aria-hidden="true" className="size-5" />
-              Hard budgets
-            </span>
-          </CardTitle>
-          <CardDescription>
-            Active overrides are additive, bounded, permissioned, expiring, and
-            audited.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {query.isLoading ? (
-            <Skeleton
-              className="h-28 w-full"
-              aria-label="Loading hard budgets"
-            />
-          ) : null}
-          {query.data?.budgets.map((budget) => (
-            <BudgetRow
-              key={budget.id}
-              budget={budget}
-              busy={busy}
-              mutation={mutation}
-              earlier={unresolved.find(
-                (grant) =>
-                  grant.scopeType === budget.scopeType &&
-                  grant.scopeId === budget.scopeId,
-              )}
-            />
-          ))}
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
 function BudgetRow({
   budget,
   busy,
@@ -671,6 +487,96 @@ function BudgetRow({
   );
 }
 
+function ApprovalBudgetSummary({
+  query,
+  mutation,
+  busy,
+  unresolved,
+}: {
+  query: UseQueryResult<ResponseBody>;
+  mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
+  busy: boolean;
+  unresolved: OverrideBody[];
+}) {
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <Card>
+        <CardHeader>
+          <CardTitle role="heading" aria-level={3}>
+            Separate trust-zone rules
+          </CardTitle>
+          <CardDescription>
+            An allowance never crosses into another zone.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {query.isLoading ? (
+            <div role="status">
+              <span className="sr-only">
+                Loading approval and budget policy…
+              </span>
+              <Skeleton className="h-28 w-full" />
+            </div>
+          ) : (
+            <ul className="space-y-3">
+              {query.data?.policies.map((policy) => (
+                <li
+                  key={policy.trustZone}
+                  className="flex items-center justify-between rounded-lg border p-3"
+                >
+                  <span className="text-sm font-medium">
+                    {policy.trustZone.replace("_", " /")}
+                  </span>
+                  <Badge
+                    variant={operationalModeVariant(policy.operationalMode)}
+                  >
+                    {policy.operationalMode.replace("_", " ")}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+      <Card id="eve-budgets">
+        <CardHeader>
+          <CardTitle role="heading" aria-level={3}>
+            <span className="flex items-center gap-2">
+              <Gauge aria-hidden="true" className="size-5" />
+              Hard budgets
+            </span>
+          </CardTitle>
+          <CardDescription>
+            Active overrides are additive, bounded, permissioned, expiring, and
+            audited.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {query.isLoading ? (
+            <Skeleton
+              className="h-28 w-full"
+              aria-label="Loading hard budgets"
+            />
+          ) : null}
+          {query.data?.budgets.map((budget) => (
+            <BudgetRow
+              key={budget.id}
+              budget={budget}
+              busy={busy}
+              mutation={mutation}
+              earlier={unresolved.find(
+                (grant) =>
+                  grant.scopeType === budget.scopeType &&
+                  grant.scopeId === budget.scopeId,
+              )}
+            />
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 function PendingApprovalsSection({
   query,
   formatDateTime,
@@ -711,12 +617,8 @@ function PendingApprovalsSection({
         ) : (
           <ul className="divide-y">
             {query.data?.approvals.map((approval) => {
-              const actionLabel = Object.hasOwn(
-                ACTION_LABELS,
-                approval.actionId,
-              )
-                ? ACTION_LABELS[approval.actionId as EvePolicyActionId]
-                : approval.actionId;
+              const actionLabel =
+                ACTION_LABELS_MAP.get(approval.actionId) ?? approval.actionId;
 
               return (
                 <li
@@ -748,7 +650,7 @@ function PendingApprovalsSection({
                             busy &&
                             mutation.variables?.action === "decide_approval" &&
                             mutation.variables.approvalId === approval.id &&
-                            mutation.variables.approved === true
+                            mutation.variables.approved
                           }
                           disabled={busy}
                           onClick={() =>
@@ -771,7 +673,7 @@ function PendingApprovalsSection({
                             busy &&
                             mutation.variables?.action === "decide_approval" &&
                             mutation.variables.approvalId === approval.id &&
-                            mutation.variables.approved === false
+                            !mutation.variables.approved
                           }
                           disabled={busy}
                           onClick={() =>
@@ -840,15 +742,7 @@ function RecentApprovalActions({
                     {decision.writeClass} · {decision.reason}
                   </p>
                 </div>
-                <Badge
-                  variant={
-                    decision.decision === "allow"
-                      ? "default"
-                      : decision.decision === "pause"
-                        ? "secondary"
-                        : "destructive"
-                  }
-                >
+                <Badge variant={policyDecisionVariant(decision.decision)}>
                   {decision.decision}
                 </Badge>
               </li>
@@ -857,5 +751,117 @@ function RecentApprovalActions({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+export function EveApprovalBudgetPanel() {
+  const client = useQueryClient();
+  const { formatDateTime } = useLocaleFormat();
+
+  const [actionId, setActionId] = useState<EvePolicyActionId>(
+    "engineering.review_artifact.write",
+  );
+
+  const [targetKey, setTargetKey] = useState("review:tracer");
+
+  const query = useQuery({
+    queryKey: QUERY_KEY,
+    queryFn: loadPolicy,
+    staleTime: 15_000,
+    refetchInterval: 15_000,
+    retry: false,
+  });
+
+  const reread = useRereadAfterUnknown(QUERY_KEY, query);
+  const unresolved = useUnresolvedGrants<OverrideBody>("budget");
+
+  const mutation = useMutation({
+    mutationFn: changePolicy,
+    onSuccess(data, body) {
+      client.setQueryData(QUERY_KEY, data);
+
+      if (body.action === "override_budget") {
+        settleGrant("budget", body);
+      }
+    },
+    onError(error, body) {
+      reread.afterWriteError(error);
+
+      if (body.action === "override_budget" && error instanceof RefusedWrite) {
+        refuseGrant("budget", body);
+      }
+    },
+  });
+
+  useEffect(() => {
+    settleShownGrants(
+      "budget",
+      unresolved,
+      query.data?.budgets.flatMap((budget) => budget.overrideIds) ?? [],
+    );
+  }, [query.data, unresolved]);
+  const busy = mutation.isPending || reread.unavailable;
+
+  const sending =
+    mutation.isPending && mutation.variables.action === "override_budget"
+      ? mutation.variables.overrideId
+      : undefined;
+
+  const matchingApproval = query.data?.approvals.find(
+    (approval) =>
+      approval.actionId === actionId &&
+      approval.targetKey === targetKey &&
+      approval.status === "approved",
+  );
+
+  return (
+    <section className="space-y-6" aria-labelledby="approval-budget-title">
+      {query.isError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Approval and budget policy unavailable</AlertTitle>
+          <AlertDescription>
+            <p>{query.error.message}</p>
+            {query.data ? <p>The lists below may be out of date.</p> : null}
+            <Button variant="outline" size="sm" onClick={reread.readAgain}>
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <ApprovalPolicySection
+        mutation={mutation}
+        refused={reread.settledError(mutation.error)}
+        unconfirmed={
+          <UnconfirmedWriteAlert
+            title="Policy change not confirmed"
+            write={reread.write}
+            readFailed={reread.readFailed}
+            onReadAgain={query.isError ? undefined : reread.readAgain}
+          />
+        }
+        busy={busy}
+        actionId={actionId}
+        setActionId={setActionId}
+        targetKey={targetKey}
+        setTargetKey={setTargetKey}
+        matchingApproval={matchingApproval}
+      />
+
+      <ApprovalBudgetSummary
+        query={query}
+        mutation={mutation}
+        busy={busy}
+        unresolved={unresolved.filter((grant) => grant.overrideId !== sending)}
+      />
+
+      <PendingApprovalsSection
+        query={query}
+        formatDateTime={formatDateTime}
+        mutation={mutation}
+        busy={busy}
+      />
+
+      <RecentApprovalActions query={query} />
+    </section>
   );
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   createAdminEveAuditIdentity,
@@ -9,7 +9,13 @@ import {
   buildEveAuditEvent,
   traceEveAuditEvent,
 } from "../../../../packages/api/src/eve/audit/record";
-import { redactEveAuditValue } from "../../../../packages/api/src/eve/audit/redaction";
+import {
+  parseBoundedReplayJson,
+  redactEveAuditObject,
+  redactEveAuditValue,
+  redactEveReplayValue,
+} from "../../../../packages/api/src/eve/audit/redaction";
+import { isPlainObject } from "../../../../packages/api/src/eve/value-guards";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 
@@ -148,25 +154,23 @@ describe("Eve audit tracer", () => {
   });
 
   it("late item 10: only a well-formed UUID is exempt from number redaction: a number written in the 8-4-4-4-12 shape whose version or variant digit no UUID has is still redacted", () => {
-    const shaped = "12345678-1234-1234-1234-123456789012";
+    const invalidVariant = "12345678-1234-1234-1234-123456789012";
     const unversioned = "12345678-1234-9234-8234-123456789012";
 
-    const redacted = String(
-      redactEveAuditValue(`call ${shaped} or ${unversioned}`),
+    const redacted = redactEveAuditValue(
+      `call ${invalidVariant} or ${unversioned}`,
     );
 
-    expect(redacted).not.toContain(shaped);
+    expect(redacted).not.toContain(invalidVariant);
     expect(redacted).not.toContain(unversioned);
-    expect(
-      String(redactEveAuditValue("42b80fab-1a22-4096-9962-f76546e2dce9")),
-    ).toBe("42b80fab-1a22-4096-9962-f76546e2dce9");
+    expect(redactEveAuditValue("42b80fab-1a22-4096-9962-f76546e2dce9")).toBe(
+      "42b80fab-1a22-4096-9962-f76546e2dce9",
+    );
   });
 
   it("AL-2681 late finding 1: a number in the identifier's shape that is no identifier is redacted alone, so a phone number beside it is still redacted whole", () => {
-    const redacted = String(
-      redactEveAuditValue(
-        "abcdefab-cdef-0abc-0abc-123456789012 555-123-4567, then 42b80fab-1a22-4096-9962-f76546e2dce9 555-123-4568",
-      ),
+    const redacted = redactEveAuditValue(
+      "abcdefab-cdef-0abc-0abc-123456789012 555-123-4567, then 42b80fab-1a22-4096-9962-f76546e2dce9 555-123-4568",
     );
 
     expect(redacted).not.toContain("123456789012");
@@ -181,7 +185,7 @@ describe("Eve audit tracer", () => {
 
     const splitInput = `+49 30123456-abcd-0abc-0abc-abcdefabcdef and ${validUuid}`;
 
-    const redacted = String(redactEveAuditValue(splitInput));
+    const redacted = redactEveAuditValue(splitInput);
 
     expect(redacted).not.toContain("+49");
     expect(redacted).not.toContain("30123456");
@@ -192,10 +196,8 @@ describe("Eve audit tracer", () => {
   it("AL-2681 carry 9 Fix R1: malformed UUID with trailing digits immediately before a formatted phone number does not leak trailing phone digits", () => {
     const validUuid = "42b80fab-1a22-4096-9962-f76546e2dce9";
 
-    const beforePhone = String(
-      redactEveAuditValue(
-        `+49 30123456-abcd-0abc-0abc-abcdefabcdef and ${validUuid}`,
-      ),
+    const beforePhone = redactEveAuditValue(
+      `+49 30123456-abcd-0abc-0abc-abcdefabcdef and ${validUuid}`,
     );
 
     expect(beforePhone).not.toContain("+49");
@@ -203,10 +205,8 @@ describe("Eve audit tracer", () => {
     expect(beforePhone).toContain("[redacted-phone]");
     expect(beforePhone).toContain(validUuid);
 
-    const trailingDigits = String(
-      redactEveAuditValue(
-        `deadbeef-abcd-0abc-0abc-abcdef123456 555-234-5678 and ${validUuid}`,
-      ),
+    const trailingDigits = redactEveAuditValue(
+      `deadbeef-abcd-0abc-0abc-abcdef123456 555-234-5678 and ${validUuid}`,
     );
 
     expect(trailingDigits).not.toContain("555");
@@ -247,8 +247,7 @@ describe("Eve audit tracer", () => {
       },
     });
 
-    expect(append).toHaveBeenCalledOnce();
-    expect(append).toHaveBeenCalledWith(record);
+    expect(append).toHaveBeenCalledExactlyOnceWith(record);
     expect(record).toMatchObject({
       actorId: "verified-user-1",
       action: "governance.inspect",
@@ -256,5 +255,67 @@ describe("Eve audit tracer", () => {
       evidenceSummary: '{"releaseEnabled":false}',
       changeSummary: '{"stateChanged":false}',
     });
+  });
+
+  it("preserves undefined-valued keys and top-level undefined in persisted audit summaries", async () => {
+    const append = vi.fn().mockResolvedValue(undefined);
+
+    const record = await traceEveAuditEvent({
+      store: { append },
+      event: {
+        identity: createAdminEveAuditIdentity(ADMIN_AUTH),
+        policy: { id: "sandbox", status: "enabled" },
+        action: "sandbox.inspect",
+        result: "succeeded",
+        evidence: { commandFingerprint: undefined, fileCount: 2 },
+        change: undefined,
+        decision: {
+          rationale: "Preserves exact audit summary serialization.",
+        },
+      },
+    });
+
+    expect(record.evidenceSummary).toBe(
+      '{"commandFingerprint":"undefined","fileCount":2}',
+    );
+    expect(record.changeSummary).toBe("undefined");
+  });
+
+  it("preserves own __proto__ keys as redacted own properties without mutating prototypes", () => {
+    const payload = parseBoundedReplayJson(
+      '{"__proto__":{"token":"secret-value"},"safe":"ok"}',
+    );
+
+    const redactedValue = redactEveAuditValue(payload);
+
+    assert(isPlainObject(redactedValue));
+
+    expect(Object.hasOwn(redactedValue, "__proto__")).toBe(true);
+    expect(Object.getPrototypeOf(redactedValue)).toBe(Object.prototype);
+    expect(
+      Object.getOwnPropertyDescriptor(redactedValue, "__proto__")?.value,
+    ).toEqual({ token: "[redacted]" });
+
+    const objectInput = {
+      ["__proto__"]: { token: "secret-value" },
+      safe: "ok",
+    };
+
+    expect(Object.hasOwn(objectInput, "__proto__")).toBe(true);
+
+    const redactedObject = redactEveAuditObject(objectInput);
+
+    expect(Object.hasOwn(redactedObject, "__proto__")).toBe(true);
+    expect(Object.getPrototypeOf(redactedObject)).toBe(Object.prototype);
+    expect(
+      Object.getOwnPropertyDescriptor(redactedObject, "__proto__")?.value,
+    ).toEqual({ token: "[redacted]" });
+  });
+
+  it("handles deeply nested replay JSON without overflowing the stack", () => {
+    const deeplyNested = `${"[".repeat(2000)}0${"]".repeat(2000)}`;
+    const redacted = redactEveReplayValue(parseBoundedReplayJson(deeplyNested));
+
+    expect(JSON.stringify(redacted)).toContain("[depth-limited]");
   });
 });

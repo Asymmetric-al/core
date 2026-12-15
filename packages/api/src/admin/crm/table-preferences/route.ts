@@ -28,7 +28,7 @@ import { resolveContributionCapabilities } from "../../contribution-operations/p
 const KNOWN_TABLE_IDS = [CRM_GIFT_HISTORY_TABLE_ID] as const;
 
 const tableIdSchema = z.enum(KNOWN_TABLE_IDS);
-const profileIdSchema = z.string().uuid();
+const profileIdSchema = z.uuid();
 
 const columnsSchema = z
   .object({
@@ -62,7 +62,7 @@ const savePreferenceSchema = z.object({
   pinnedActionId: z.string().min(1).nullable().optional(),
   columns: columnsSchema.nullable().optional(),
   filtersSort: filtersSortSchema.nullable().optional(),
-  activeViewId: z.string().uuid().nullable().optional(),
+  activeViewId: z.uuid().nullable().optional(),
 });
 
 const tenantDefaultSchema = savePreferenceSchema
@@ -116,7 +116,7 @@ const namedViewUpdateSchema = z.object({
   filtersSort: filtersSortSchema.nullable().optional(),
 });
 
-const optionalViewIdSchema = z.string().uuid().nullable();
+const optionalViewIdSchema = z.uuid().nullable();
 
 async function getViewIdFromRouteContext(
   routeContext: OperationRouteContext | undefined,

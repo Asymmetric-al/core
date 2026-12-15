@@ -1,4 +1,6 @@
+import { isNumber, isString } from "../value-guards";
 import { EVE_STRICT_AUTO_MERGE_BLOCK_REASONS } from "./types";
+
 import type {
   EveGithubObservedCheck,
   EveGithubObservedReview,
@@ -32,7 +34,7 @@ function checkSucceeded(check: EveGithubObservedCheck): boolean {
 
   return (
     check.status === "completed" &&
-    typeof check.conclusion === "string" &&
+    isString(check.conclusion) &&
     SUCCESSFUL_CHECK_CONCLUSIONS.has(check.conclusion)
   );
 }
@@ -148,7 +150,9 @@ export function evaluateEveStrictAutoMerge(
   if (
     !evidence.issueBranchVerified ||
     !evidence.issueLinkVerified ||
-    !evidence.issueNumber
+    !isNumber(evidence.issueNumber) ||
+    evidence.issueNumber === 0 ||
+    Number.isNaN(evidence.issueNumber)
   ) {
     reasons.push("unverified_issue_provenance");
   }

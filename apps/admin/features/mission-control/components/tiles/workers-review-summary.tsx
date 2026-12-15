@@ -25,7 +25,13 @@ export function WorkersReviewSummary() {
         role="status"
       >
         <span>Couldn&apos;t check workers&apos; security levels.</span>
-        <Button variant="ghost" size="sm" onClick={() => void query.refetch()}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            query.refetch().catch(globalThis.reportError);
+          }}
+        >
           Retry
         </Button>
       </div>

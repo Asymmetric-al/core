@@ -8,40 +8,6 @@ import type {
   CrmGiftHistoryRow,
 } from "@asym/database/types";
 
-export function deriveGiftHistoryRows({
-  filtersSort,
-  gifts,
-}: {
-  filtersSort: CrmGiftHistoryFiltersSortSettings;
-  gifts: CrmGiftHistoryRow[];
-}): CrmGiftHistoryRow[] {
-  const filtered = gifts.filter((gift) => {
-    const shared = gift.shared;
-
-    const paymentMatches =
-      filtersSort.paymentStatus === "all" ||
-      matchesSharedContributionFilter(
-        { shared },
-        { id: "payment_status", value: filtersSort.paymentStatus },
-      );
-
-    if (!paymentMatches) {
-      return false;
-    }
-
-    return matchesIssueFilter(gift, filtersSort.issue);
-  });
-
-  return [...filtered].sort((left, right) => {
-    const leftValue = getSortValue(left, filtersSort.sortField);
-    const rightValue = getSortValue(right, filtersSort.sortField);
-
-    return filtersSort.sortDirection === "asc"
-      ? leftValue - rightValue
-      : rightValue - leftValue;
-  });
-}
-
 function matchesIssueFilter(
   gift: CrmGiftHistoryRow,
   issue: CrmGiftHistoryFiltersSortSettings["issue"],
@@ -98,4 +64,38 @@ function getSortValue(
       return exhaustiveSortField;
     }
   }
+}
+
+export function deriveGiftHistoryRows({
+  filtersSort,
+  gifts,
+}: {
+  filtersSort: CrmGiftHistoryFiltersSortSettings;
+  gifts: CrmGiftHistoryRow[];
+}): CrmGiftHistoryRow[] {
+  const filtered = gifts.filter((gift) => {
+    const shared = gift.shared;
+
+    const paymentMatches =
+      filtersSort.paymentStatus === "all" ||
+      matchesSharedContributionFilter(
+        { shared },
+        { id: "payment_status", value: filtersSort.paymentStatus },
+      );
+
+    if (!paymentMatches) {
+      return false;
+    }
+
+    return matchesIssueFilter(gift, filtersSort.issue);
+  });
+
+  return [...filtered].sort((left, right) => {
+    const leftValue = getSortValue(left, filtersSort.sortField);
+    const rightValue = getSortValue(right, filtersSort.sortField);
+
+    return filtersSort.sortDirection === "asc"
+      ? leftValue - rightValue
+      : rightValue - leftValue;
+  });
 }

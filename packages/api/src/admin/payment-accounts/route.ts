@@ -2,11 +2,11 @@ import { serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import type {
-  PaymentAccountsAnswer,
-  PaymentOnboardingAnswer,
-  PaymentOnboardingIntent,
+import {
+  PAYMENT_BINDING_STATUSES,
+  paymentOnboardingIntentSchema,
 } from "./answer";
+import type { PaymentAccountsAnswer, PaymentOnboardingAnswer } from "./answer";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
   ensureJsonBody,
@@ -28,71 +28,44 @@ import {
 } from "../../stripe/connect";
 import type { StripeConnectClient } from "../../stripe/connect";
 
-type LegalEntityRow = {
-  id: string;
-  tenant_id: string;
-  name: string;
-  legal_name: string;
-  country_code: string;
-  currency: string;
-  tax_id: string | null;
-  created_at: string;
-};
+const legalEntityRowSchema = z.object({
+  id: z.string(),
+  tenant_id: z.string(),
+  name: z.string(),
+  legal_name: z.string(),
+  country_code: z.string(),
+  currency: z.string(),
+  tax_id: z.string().nullable(),
+  created_at: z.string(),
+});
 
-type PaymentAccountBindingRow = {
-  id: string;
-  tenant_id: string;
-  legal_entity_id: string;
-  version: number;
-  status: "pending" | "active" | "restricted" | "disconnected";
-  provider_account_ref: string;
-  livemode: boolean;
-  activated_at: string | null;
-  restricted_at: string | null;
-  disconnected_at: string | null;
-  created_at: string;
-  updated_at: string;
-};
+const paymentAccountBindingRowSchema = z.object({
+  id: z.string(),
+  tenant_id: z.string(),
+  legal_entity_id: z.string(),
+  version: z.number(),
+  status: z.enum(PAYMENT_BINDING_STATUSES),
+  provider_account_ref: z.string(),
+  livemode: z.boolean(),
+  activated_at: z.string().nullable(),
+  restricted_at: z.string().nullable(),
+  disconnected_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
 
-type OnboardingIntentRow = {
-  id: string;
-  legal_entity_id: string;
-  livemode: boolean;
-  version: number;
-  status: "open" | "confirmed";
-  created_at: string;
-};
+const onboardingIntentRowSchema = z.object({
+  id: z.string(),
+  legal_entity_id: z.string(),
+  livemode: z.boolean(),
+  version: z.number(),
+  status: z.enum(["open", "confirmed"]),
+  created_at: z.string(),
+});
 
-type OnboardingIntentResult = PaymentOnboardingIntent;
+type PaymentAccountBindingRow = z.infer<typeof paymentAccountBindingRowSchema>;
 
-type QueryError = { code?: string; message: string } | null;
-
-interface TableQuery<T> extends PromiseLike<{
-  data: T[] | null;
-  error: QueryError;
-}> {
-  select(columns: string): TableQuery<T>;
-  eq(column: string, value: string | boolean): TableQuery<T>;
-  order(column: string, options?: { ascending?: boolean }): TableQuery<T>;
-}
-
-interface PaymentAccountsSessionClient {
-  from(table: "payment_account_bindings"): TableQuery<PaymentAccountBindingRow>;
-  from(table: "payment_onboarding_intents"): TableQuery<OnboardingIntentRow>;
-  rpc(
-    fn: "list_payment_legal_entities",
-    args: { p_tenant_id: string },
-  ): Promise<{ data: LegalEntityRow[] | null; error: QueryError }>;
-  rpc(
-    fn: "begin_payment_account_onboarding",
-    args: {
-      p_tenant_id: string;
-      p_legal_entity_id: string;
-      p_livemode: boolean;
-      p_reason: string;
-    },
-  ): Promise<{ data: OnboardingIntentResult | null; error: QueryError }>;
-}
+type OnboardingIntentRow = z.infer<typeof onboardingIntentRowSchema>;
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -189,6 +162,20 @@ function readKeyState(raw: string | undefined): KeyState {
   }
 }
 
+function keyStateUnavailableMessage(
+  keyState: Exclude<KeyState, { kind: "test" }>,
+): string {
+  if (keyState.kind === "live_refused") {
+    return "Live Stripe keys are refused: Stripe Connect onboarding runs in test mode only.";
+  }
+
+  if (keyState.kind === "missing") {
+    return "Stripe Connect is not configured for this environment.";
+  }
+
+  return keyState.message;
+}
+
 export interface PaymentAccountsHandlerDeps {
   getSecretKey?: () => string | undefined;
   getConfiguredOrigin?: () => string;
@@ -201,28 +188,23 @@ export function createPaymentAccountsHandlers(
   const getSecretKey = deps.getSecretKey ?? (() => serverEnv.STRIPE_SECRET_KEY);
 
   const createStripe =
-    deps.createStripe ??
-    ((key: string) =>
-      createStripeClient(key) as unknown as StripeConnectClient);
+    deps.createStripe ?? ((key: string) => createStripeClient(key));
 
   const GET = withOperation(
     async ({ auth, sessionClient, requestId }) => {
       try {
-        const session =
-          sessionClient as unknown as PaymentAccountsSessionClient;
-
         const keyState = readKeyState(getSecretKey());
 
         const [entitiesRes, bindingsRes, intentsRes] = await Promise.all([
-          session.rpc("list_payment_legal_entities", {
+          sessionClient.rpc("list_payment_legal_entities", {
             p_tenant_id: auth.tenantId,
           }),
-          session
+          sessionClient
             .from("payment_account_bindings")
             .select(BINDING_COLUMNS)
             .eq("livemode", PROGRAM_LIVEMODE)
             .order("version", { ascending: false }),
-          session
+          sessionClient
             .from("payment_onboarding_intents")
             .select(
               "id, legal_entity_id, livemode, version, status, created_at",
@@ -258,9 +240,35 @@ export function createPaymentAccountsHandlers(
           }
         }
 
+        const parsedEntities = legalEntityRowSchema
+          .array()
+          .safeParse(entitiesRes.data ?? []);
+
+        const parsedBindings = paymentAccountBindingRowSchema
+          .array()
+          .safeParse(bindingsRes.data ?? []);
+
+        const parsedIntents = onboardingIntentRowSchema
+          .array()
+          .safeParse(intentsRes.data ?? []);
+
+        if (
+          !parsedEntities.success ||
+          !parsedBindings.success ||
+          !parsedIntents.success
+        ) {
+          return NextResponse.json(
+            {
+              error: "Failed to load payment accounts.",
+              requestId,
+            },
+            { status: 500 },
+          );
+        }
+
         const bindingsByEntity = new Map<string, PaymentAccountBindingRow[]>();
 
-        for (const binding of bindingsRes.data ?? []) {
+        for (const binding of parsedBindings.data) {
           const list = bindingsByEntity.get(binding.legal_entity_id) ?? [];
           list.push(binding);
           bindingsByEntity.set(binding.legal_entity_id, list);
@@ -268,11 +276,11 @@ export function createPaymentAccountsHandlers(
 
         const openIntentByEntity = new Map<string, OnboardingIntentRow>();
 
-        for (const intent of intentsRes.data ?? []) {
+        for (const intent of parsedIntents.data) {
           openIntentByEntity.set(intent.legal_entity_id, intent);
         }
 
-        const legalEntities = (entitiesRes.data ?? []).map((entity) => {
+        const legalEntities = parsedEntities.data.map((entity) => {
           const bindings = bindingsByEntity.get(entity.id) ?? [];
 
           const currentBinding =
@@ -328,12 +336,7 @@ export function createPaymentAccountsHandlers(
         if (keyState.kind !== "test") {
           return NextResponse.json(
             {
-              error:
-                keyState.kind === "live_refused"
-                  ? "Live Stripe keys are refused: Stripe Connect onboarding runs in test mode only."
-                  : keyState.kind === "missing"
-                    ? "Stripe Connect is not configured for this environment."
-                    : keyState.message,
+              error: keyStateUnavailableMessage(keyState),
               requestId,
             },
             { status: 503 },
@@ -358,10 +361,7 @@ export function createPaymentAccountsHandlers(
           );
         }
 
-        const session =
-          sessionClient as unknown as PaymentAccountsSessionClient;
-
-        const intentRes = await session.rpc(
+        const intentRes = await sessionClient.rpc(
           "begin_payment_account_onboarding",
           {
             p_tenant_id: auth.tenantId,
@@ -371,7 +371,7 @@ export function createPaymentAccountsHandlers(
           },
         );
 
-        if (intentRes.error || !intentRes.data) {
+        if (intentRes.error || intentRes.data === null) {
           const staffRefusal = databaseStaffRefusal(intentRes.error);
 
           if (staffRefusal) {
@@ -396,7 +396,21 @@ export function createPaymentAccountsHandlers(
           );
         }
 
-        const intent = intentRes.data;
+        const parsedIntent = paymentOnboardingIntentSchema.safeParse(
+          intentRes.data,
+        );
+
+        if (!parsedIntent.success) {
+          return NextResponse.json(
+            {
+              error: "Failed to record the payment account onboarding intent.",
+              requestId,
+            },
+            { status: 500 },
+          );
+        }
+
+        const intent = parsedIntent.data;
 
         if (
           intent.status === "confirmed" &&
@@ -428,13 +442,20 @@ export function createPaymentAccountsHandlers(
           );
         }
 
-        const entitiesRes = await session.rpc("list_payment_legal_entities", {
-          p_tenant_id: auth.tenantId,
-        });
-
-        const entity = (entitiesRes.data ?? []).find(
-          (row) => row.id === intent.legal_entity_id,
+        const entitiesRes = await sessionClient.rpc(
+          "list_payment_legal_entities",
+          {
+            p_tenant_id: auth.tenantId,
+          },
         );
+
+        const parsedEntities = legalEntityRowSchema
+          .array()
+          .safeParse(entitiesRes.data ?? []);
+
+        const entity = parsedEntities.success
+          ? parsedEntities.data.find((row) => row.id === intent.legal_entity_id)
+          : undefined;
 
         if (entitiesRes.error || !entity) {
           const staffRefusal = databaseStaffRefusal(entitiesRes.error);

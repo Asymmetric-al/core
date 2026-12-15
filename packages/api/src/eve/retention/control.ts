@@ -7,6 +7,7 @@ import { commandClient } from "../../posts/command-client";
 import type { CommandRefusal } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 import {
+  parseBoundedReplayJson,
   redactEveArtifactText,
   redactEveReplayValue,
   summarizeEveAuditValue,
@@ -81,12 +82,6 @@ const pendingArtifactAnswer = z.object({
 
 const heldAnswer = z.object({ holdId: answeredText });
 
-function pendingArtifact(data: unknown) {
-  const answer = pendingArtifactAnswer.safeParse(data);
-
-  return answer.success ? answer.data : null;
-}
-
 function toHex(buffer: ArrayBuffer): string {
   return Array.from(new Uint8Array(buffer), (value) =>
     value.toString(16).padStart(2, "0"),
@@ -99,13 +94,60 @@ function redactArtifactContent(kind: EveArtifactKind, content: string): string {
   }
 
   try {
-    return JSON.stringify(redactEveReplayValue(JSON.parse(content)));
+    return JSON.stringify(
+      redactEveReplayValue(parseBoundedReplayJson(content)),
+    );
   } catch {
     throw new ApiHttpError(
       400,
       "Replay and gateway artifacts must be valid JSON.",
     );
   }
+}
+
+async function uploadArtifactContent(input: {
+  content: string;
+  contentType: string;
+  storage?: EveReplayArtifactStorageAdapter;
+  storagePath: string;
+  supabaseAdmin?: AdminSupabaseClient;
+}): Promise<{ error: { message: string } | null }> {
+  if (input.storage) {
+    return await input.storage.upload({
+      storagePath: input.storagePath,
+      content: input.content,
+      contentType: input.contentType,
+    });
+  }
+
+  if (input.supabaseAdmin) {
+    return await input.supabaseAdmin.storage
+      .from(BUCKET)
+      .upload(input.storagePath, input.content, {
+        contentType: input.contentType,
+        upsert: false,
+      });
+  }
+
+  return { error: { message: "Replay artifact storage unavailable." } };
+}
+
+async function removeArtifactContent(input: {
+  storage?: EveReplayArtifactStorageAdapter;
+  storagePath: string;
+  supabaseAdmin?: AdminSupabaseClient;
+}): Promise<{ error: { message: string } | null }> {
+  if (input.storage) {
+    return await input.storage.remove({ storagePath: input.storagePath });
+  }
+
+  if (input.supabaseAdmin) {
+    return await input.supabaseAdmin.storage
+      .from(BUCKET)
+      .remove([input.storagePath]);
+  }
+
+  return { error: { message: "Replay artifact storage unavailable." } };
 }
 
 export interface EveReplayArtifactStorageAdapter {
@@ -160,11 +202,13 @@ export async function storeEveReplayArtifact(input: {
     }),
   );
 
-  const pending = pendingArtifact(prepared);
+  const parsedPending = pendingArtifactAnswer.safeParse(prepared);
 
-  if (prepareError || !pending) {
+  if (prepareError || !parsedPending.success) {
     return mapError(prepareError);
   }
+
+  const pending = parsedPending.data;
 
   const abandon = () =>
     caller.rpc("abandon_eve_replay_artifact", {
@@ -178,20 +222,13 @@ export async function storeEveReplayArtifact(input: {
   let uploadResult: { error: { message: string } | null };
 
   try {
-    uploadResult = input.storage
-      ? await input.storage.upload({
-          storagePath: pending.storagePath,
-          content: redactedContent,
-          contentType,
-        })
-      : input.supabaseAdmin
-        ? await input.supabaseAdmin.storage
-            .from(BUCKET)
-            .upload(pending.storagePath, redactedContent, {
-              contentType,
-              upsert: false,
-            })
-        : { error: { message: "Replay artifact storage unavailable." } };
+    uploadResult = await uploadArtifactContent({
+      storage: input.storage,
+      supabaseAdmin: input.supabaseAdmin,
+      storagePath: pending.storagePath,
+      content: redactedContent,
+      contentType,
+    });
   } catch (error) {
     if (error instanceof ApiHttpError) {
       await abandon();
@@ -216,13 +253,11 @@ export async function storeEveReplayArtifact(input: {
   );
 
   if (completeError) {
-    const cleanupResult = input.storage
-      ? await input.storage.remove({ storagePath: pending.storagePath })
-      : input.supabaseAdmin
-        ? await input.supabaseAdmin.storage
-            .from(BUCKET)
-            .remove([pending.storagePath])
-        : { error: { message: "Replay artifact storage unavailable." } };
+    const cleanupResult = await removeArtifactContent({
+      storage: input.storage,
+      supabaseAdmin: input.supabaseAdmin,
+      storagePath: pending.storagePath,
+    });
 
     if (cleanupResult.error) {
       throw new Error("eve_replay_artifact_storage_cleanup_failed", {

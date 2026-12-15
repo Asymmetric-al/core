@@ -50,7 +50,7 @@ export function SavedViewItem({
       >
         <span className="max-w-40 truncate">{view.name}</span>
       </Button>
-      {(onRename || onDelete) && (
+      {(onRename ?? onDelete) && (
         <DropdownMenu>
           <DropdownMenuTrigger
             render={

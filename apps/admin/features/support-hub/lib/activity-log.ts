@@ -34,6 +34,13 @@ interface SupportActivityResult {
   messageId: string;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
 /**
  * Posts an activity line as a private note through
  * `/api/admin/support/conversations/{id}/notes`. Without an agent actor it
@@ -64,11 +71,4 @@ export async function logSupportActivity({
   );
 
   return { messageId: response.message.id };
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
 }

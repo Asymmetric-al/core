@@ -34,7 +34,7 @@ export async function listAdminCrmTagOptions(
       throw new ApiHttpError(500, error.message);
     }
 
-    const rows = (data ?? []) as { tags: unknown }[];
+    const rows = data ?? [];
 
     for (const row of rows) {
       if (!Array.isArray(row.tags)) {
@@ -42,7 +42,7 @@ export async function listAdminCrmTagOptions(
       }
 
       for (const tag of row.tags) {
-        if (typeof tag === "string" && tag.trim() !== "") {
+        if (tag.trim() !== "") {
           tags.add(tag);
         }
       }

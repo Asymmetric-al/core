@@ -4,6 +4,8 @@ import {
   isSharedReceiptSuppressed,
 } from "@asym/api/admin/contribution-shared";
 
+import { isString } from "../_lib/route-guards";
+
 import type { Contribution } from "./types";
 
 /**
@@ -81,11 +83,19 @@ function searchableValues(contribution: Contribution): (string | null)[] {
  * Anonymous gifts only match "Anonymous" so search cannot reveal who gave
  * them.
  */
+export type ContributionSearchQuery =
+  | string
+  | readonly string[]
+  | number
+  | boolean
+  | null
+  | undefined;
+
 export function matchesContributionSearch(
   contribution: Contribution,
-  query: unknown,
+  query: ContributionSearchQuery,
 ): boolean {
-  const needle = typeof query === "string" ? query.trim().toLowerCase() : "";
+  const needle = isString(query) ? query.trim().toLowerCase() : "";
 
   if (!needle) {
     return true;

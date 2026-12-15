@@ -8,6 +8,7 @@ import {
   supportApiGet,
   supportApiQueryDefaults,
 } from "../lib/api-client";
+import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportConversation } from "@asym/database/hooks";
@@ -17,7 +18,7 @@ interface UseSupportConversationReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<SupportReadOutcome>;
   isNotFound: boolean;
   error: unknown;
 }

@@ -332,82 +332,10 @@
     ]
   },
   {
-    "file": "packages/api/src/admin/members/revoke-invitation.ts",
-    "scope": "production",
-    "line": 136,
-    "column": 7,
-    "kind": "assertion",
-    "name": "satisfies InvitationRevokeAnswer",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/admin/members/revoke-invitation.ts:84 rpc(revoke_membership_invitation)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/members/revoke.ts",
-    "scope": "production",
-    "line": 122,
-    "column": 7,
-    "kind": "assertion",
-    "name": "satisfies MembershipRevokeAnswer",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/admin/members/revoke.ts:69 rpc(revoke_membership)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/members/role.ts",
-    "scope": "production",
-    "line": 161,
-    "column": 7,
-    "kind": "assertion",
-    "name": "satisfies MemberRoleChangeAnswer",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/admin/members/role.ts:83 rpc(change_membership_role)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/payment-accounts/route.ts",
-    "scope": "production",
-    "line": 291,
-    "column": 34,
-    "kind": "assertion",
-    "name": "satisfies PaymentAccountsAnswer",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/admin/payment-accounts/route.ts:217 rpc(list_payment_legal_entities)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/payment-accounts/route.ts",
-    "scope": "production",
-    "line": 486,
-    "column": 11,
-    "kind": "assertion",
-    "name": "satisfies PaymentOnboardingAnswer",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/admin/payment-accounts/route.ts:364 rpc(begin_payment_account_onboarding)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/payment-accounts/tax-id.ts",
-    "scope": "production",
-    "line": 137,
-    "column": 32,
-    "kind": "assertion",
-    "name": "satisfies PaymentTaxIdAnswer",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/admin/payment-accounts/tax-id.ts:108 rpc(set_legal_entity_tax_id)"
-    ]
-  },
-  {
     "file": "packages/api/src/admin/posts/review.ts",
     "scope": "production",
     "line": 57,
-    "column": 17,
+    "column": 22,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -415,8 +343,8 @@
   {
     "file": "packages/api/src/admin/posts/review.ts",
     "scope": "production",
-    "line": 65,
-    "column": 19,
+    "line": 67,
+    "column": 22,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -424,8 +352,8 @@
   {
     "file": "packages/api/src/admin/posts/review.ts",
     "scope": "production",
-    "line": 73,
-    "column": 19,
+    "line": 77,
+    "column": 20,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -484,7 +412,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 100,
+    "line": 189,
     "column": 1,
     "kind": "wrapper",
     "name": "client",
@@ -493,7 +421,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 101,
+    "line": 190,
     "column": 20,
     "kind": "call",
     "name": "getSupportHubRequestSessionClient",
@@ -502,8 +430,17 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 250,
-    "column": 22,
+    "line": 209,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 211,
+    "column": 20,
     "kind": "call",
     "name": "client",
     "database": "generated"
@@ -511,260 +448,62 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 257,
-    "column": 22,
+    "line": 515,
+    "column": 31,
     "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 264,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 271,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 278,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 285,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 292,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 299,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 306,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 313,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 320,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 327,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 334,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 341,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 360,
-    "column": 7,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 366,
-    "column": 7,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 385,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 395,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 405,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 415,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 425,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 435,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 445,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 455,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 465,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 475,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 485,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 514,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 527,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
+    "name": "tenantScope",
     "database": "generated"
   },
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
     "line": 540,
-    "column": 22,
+    "column": 31,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 728,
+    "column": 31,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 745,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 817,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 832,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 868,
+    "column": 11,
     "kind": "call",
     "name": "client",
     "database": "generated"
@@ -772,8 +511,8 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 553,
-    "column": 22,
+    "line": 911,
+    "column": 11,
     "kind": "call",
     "name": "client",
     "database": "generated"
@@ -781,124 +520,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 581,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 589,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 597,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 605,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 613,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 621,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 629,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 637,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 645,
-    "column": 22,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 1033,
-    "column": 19,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 1110,
-    "column": 39,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 1139,
-    "column": 62,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 1177,
-    "column": 66,
-    "kind": "call",
-    "name": "client",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 1217,
+    "line": 952,
     "column": 31,
     "kind": "call",
     "name": "client",
@@ -907,7 +529,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1281,
+    "line": 1021,
     "column": 33,
     "kind": "call",
     "name": "client",
@@ -916,7 +538,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1293,
+    "line": 1033,
     "column": 33,
     "kind": "call",
     "name": "client",
@@ -925,97 +547,376 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1310,
-    "column": 37,
+    "line": 1050,
+    "column": 35,
     "kind": "call",
-    "name": "client",
+    "name": "tenantScope",
     "database": "generated"
   },
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1328,
-    "column": 37,
+    "line": 1070,
+    "column": 35,
     "kind": "call",
-    "name": "client",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1089,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1099,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1124,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1138,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1148,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1173,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1185,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1205,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1218,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1244,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1258,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1268,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1294,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1306,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1332,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1351,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1363,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
     "database": "generated"
   },
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
     "line": 1385,
-    "column": 37,
+    "column": 35,
     "kind": "call",
-    "name": "client",
+    "name": "tenantScope",
     "database": "generated"
   },
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1445,
-    "column": 37,
+    "line": 1415,
+    "column": 35,
     "kind": "call",
-    "name": "client",
+    "name": "tenantScope",
     "database": "generated"
   },
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1467,
-    "column": 37,
+    "line": 1430,
+    "column": 35,
     "kind": "call",
-    "name": "client",
+    "name": "tenantScope",
     "database": "generated"
   },
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1553,
-    "column": 15,
+    "line": 1440,
+    "column": 35,
     "kind": "call",
-    "name": "client",
+    "name": "tenantScope",
     "database": "generated"
   },
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1582,
-    "column": 15,
+    "line": 1465,
+    "column": 35,
     "kind": "call",
-    "name": "client",
+    "name": "tenantScope",
     "database": "generated"
   },
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1604,
-    "column": 13,
+    "line": 1479,
+    "column": 35,
     "kind": "call",
-    "name": "client",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1492,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1525,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1539,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1552,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1587,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1606,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
     "database": "generated"
   },
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
     "line": 1620,
-    "column": 21,
+    "column": 35,
     "kind": "call",
-    "name": "client",
+    "name": "tenantScope",
     "database": "generated"
   },
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1652,
-    "column": 19,
+    "line": 1630,
+    "column": 35,
     "kind": "call",
-    "name": "client",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1668,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1708,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1722,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1735,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1762,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1778,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1792,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
+    "scope": "production",
+    "line": 1812,
+    "column": 35,
+    "kind": "call",
+    "name": "tenantScope",
     "database": "generated"
   },
   {
     "file": "packages/api/src/admin/support-hub/inbound-router.ts",
     "scope": "production",
-    "line": 39,
+    "line": 43,
     "column": 1,
     "kind": "wrapper",
     "name": "activeWorkerClient",
@@ -1024,7 +925,7 @@
   {
     "file": "packages/api/src/admin/support-hub/inbound-router.ts",
     "scope": "production",
-    "line": 127,
+    "line": 177,
     "column": 18,
     "kind": "call",
     "name": "activeWorkerClient",
@@ -1042,7 +943,7 @@
   {
     "file": "packages/api/src/admin/support-hub/route-helpers.ts",
     "scope": "production",
-    "line": 127,
+    "line": 139,
     "column": 31,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -1070,7 +971,7 @@
   {
     "file": "packages/api/src/admin/workers/commands.ts",
     "scope": "production",
-    "line": 67,
+    "line": 66,
     "column": 1,
     "kind": "wrapper",
     "name": "prepare",
@@ -1079,7 +980,7 @@
   {
     "file": "packages/api/src/admin/workers/commands.ts",
     "scope": "production",
-    "line": 95,
+    "line": 94,
     "column": 18,
     "kind": "call",
     "name": "rpcClient",
@@ -1088,7 +989,7 @@
   {
     "file": "packages/api/src/admin/workers/commands.ts",
     "scope": "production",
-    "line": 159,
+    "line": 158,
     "column": 30,
     "kind": "call",
     "name": "prepare",
@@ -1097,7 +998,7 @@
   {
     "file": "packages/api/src/admin/workers/commands.ts",
     "scope": "production",
-    "line": 199,
+    "line": 198,
     "column": 30,
     "kind": "call",
     "name": "prepare",
@@ -1106,7 +1007,7 @@
   {
     "file": "packages/api/src/admin/workers/commands.ts",
     "scope": "production",
-    "line": 237,
+    "line": 236,
     "column": 30,
     "kind": "call",
     "name": "prepare",
@@ -1115,7 +1016,7 @@
   {
     "file": "packages/api/src/admin/workers/commands.ts",
     "scope": "production",
-    "line": 282,
+    "line": 281,
     "column": 30,
     "kind": "call",
     "name": "prepare",
@@ -1124,7 +1025,7 @@
   {
     "file": "packages/api/src/admin/workers/commands.ts",
     "scope": "production",
-    "line": 347,
+    "line": 346,
     "column": 20,
     "kind": "call",
     "name": "rpcClient",
@@ -1133,7 +1034,7 @@
   {
     "file": "packages/api/src/admin/workers/commands.ts",
     "scope": "production",
-    "line": 406,
+    "line": 405,
     "column": 30,
     "kind": "call",
     "name": "prepare",
@@ -1142,28 +1043,16 @@
   {
     "file": "packages/api/src/admin/workers/contract.ts",
     "scope": "production",
-    "line": 514,
+    "line": 528,
     "column": 1,
     "kind": "wrapper",
     "name": "rpcClient",
     "database": "generated"
   },
   {
-    "file": "packages/api/src/admin/workers/contract.ts",
-    "scope": "production",
-    "line": 549,
-    "column": 22,
-    "kind": "assertion",
-    "name": "as unknown[]",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/admin/workers/contract.ts:537 rpc(worker_records)"
-    ]
-  },
-  {
     "file": "packages/api/src/admin/workers/read.ts",
     "scope": "production",
-    "line": 24,
+    "line": 23,
     "column": 39,
     "kind": "call",
     "name": "rpcClient",
@@ -1172,7 +1061,7 @@
   {
     "file": "packages/api/src/admin/workers/read.ts",
     "scope": "production",
-    "line": 36,
+    "line": 35,
     "column": 36,
     "kind": "call",
     "name": "rpcClient",
@@ -1181,7 +1070,7 @@
   {
     "file": "packages/api/src/admin/workers/read.ts",
     "scope": "production",
-    "line": 62,
+    "line": 61,
     "column": 39,
     "kind": "call",
     "name": "rpcClient",
@@ -1761,8 +1650,8 @@
   {
     "file": "packages/api/src/eve/admin-memory/control.ts",
     "scope": "production",
-    "line": 168,
-    "column": 13,
+    "line": 179,
+    "column": 18,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -1770,8 +1659,8 @@
   {
     "file": "packages/api/src/eve/admin-memory/control.ts",
     "scope": "production",
-    "line": 245,
-    "column": 13,
+    "line": 272,
+    "column": 18,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -1779,8 +1668,8 @@
   {
     "file": "packages/api/src/eve/admin-memory/control.ts",
     "scope": "production",
-    "line": 306,
-    "column": 13,
+    "line": 361,
+    "column": 24,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -1788,8 +1677,8 @@
   {
     "file": "packages/api/src/eve/admin-memory/control.ts",
     "scope": "production",
-    "line": 340,
-    "column": 13,
+    "line": 399,
+    "column": 24,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -1797,7 +1686,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 115,
+    "line": 116,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1806,7 +1695,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 167,
+    "line": 194,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1815,7 +1704,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 235,
+    "line": 236,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1824,7 +1713,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 307,
+    "line": 308,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -1833,7 +1722,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 388,
+    "line": 393,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1860,7 +1749,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 339,
+    "line": 341,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1869,7 +1758,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 364,
+    "line": 366,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1878,7 +1767,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 396,
+    "line": 398,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1887,7 +1776,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 420,
+    "line": 422,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1896,7 +1785,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 445,
+    "line": 447,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1905,7 +1794,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 466,
+    "line": 468,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1914,8 +1803,8 @@
   {
     "file": "packages/api/src/eve/governance/control.ts",
     "scope": "production",
-    "line": 82,
-    "column": 13,
+    "line": 51,
+    "column": 18,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -1923,7 +1812,7 @@
   {
     "file": "packages/api/src/eve/governance/store.ts",
     "scope": "production",
-    "line": 82,
+    "line": 85,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1932,7 +1821,7 @@
   {
     "file": "packages/api/src/eve/governance/store.ts",
     "scope": "production",
-    "line": 103,
+    "line": 106,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1941,7 +1830,7 @@
   {
     "file": "packages/api/src/eve/governance/store.ts",
     "scope": "production",
-    "line": 148,
+    "line": 153,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -1950,7 +1839,7 @@
   {
     "file": "packages/api/src/eve/governance/store.ts",
     "scope": "production",
-    "line": 178,
+    "line": 183,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -1959,7 +1848,7 @@
   {
     "file": "packages/api/src/eve/governance/store.ts",
     "scope": "production",
-    "line": 308,
+    "line": 313,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1968,7 +1857,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/control.ts",
     "scope": "production",
-    "line": 53,
+    "line": 54,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1977,7 +1866,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/route.ts",
     "scope": "production",
-    "line": 183,
+    "line": 180,
     "column": 35,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -1986,7 +1875,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/store.ts",
     "scope": "production",
-    "line": 104,
+    "line": 103,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1995,7 +1884,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/store.ts",
     "scope": "production",
-    "line": 286,
+    "line": 283,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -2004,7 +1893,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/store.ts",
     "scope": "production",
-    "line": 448,
+    "line": 451,
     "column": 18,
     "kind": "call",
     "name": "commandClient",
@@ -2013,7 +1902,7 @@
   {
     "file": "packages/api/src/eve/model-policy/control.ts",
     "scope": "production",
-    "line": 158,
+    "line": 159,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -2022,7 +1911,7 @@
   {
     "file": "packages/api/src/eve/model-policy/control.ts",
     "scope": "production",
-    "line": 232,
+    "line": 233,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -2031,7 +1920,7 @@
   {
     "file": "packages/api/src/eve/model-policy/control.ts",
     "scope": "production",
-    "line": 295,
+    "line": 296,
     "column": 15,
     "kind": "call",
     "name": "commandClient",
@@ -2040,7 +1929,7 @@
   {
     "file": "packages/api/src/eve/model-policy/control.ts",
     "scope": "production",
-    "line": 299,
+    "line": 300,
     "column": 15,
     "kind": "call",
     "name": "commandClient",
@@ -2049,7 +1938,7 @@
   {
     "file": "packages/api/src/eve/model-policy/control.ts",
     "scope": "production",
-    "line": 348,
+    "line": 349,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -2058,7 +1947,7 @@
   {
     "file": "packages/api/src/eve/model-policy/control.ts",
     "scope": "production",
-    "line": 409,
+    "line": 410,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -2067,7 +1956,7 @@
   {
     "file": "packages/api/src/eve/model-policy/store.ts",
     "scope": "production",
-    "line": 115,
+    "line": 111,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -2076,7 +1965,7 @@
   {
     "file": "packages/api/src/eve/model-policy/store.ts",
     "scope": "production",
-    "line": 189,
+    "line": 186,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -2085,8 +1974,8 @@
   {
     "file": "packages/api/src/eve/notifications/delivery.ts",
     "scope": "production",
-    "line": 533,
-    "column": 5,
+    "line": 562,
+    "column": 7,
     "kind": "call",
     "name": "mailClient",
     "database": "generated"
@@ -2094,7 +1983,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 166,
+    "line": 174,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -2103,7 +1992,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 415,
+    "line": 406,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -2112,7 +2001,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 439,
+    "line": 430,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -2121,17 +2010,8 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 835,
-    "column": 7,
-    "kind": "call",
-    "name": "commandClient",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/eve/notifications/store.ts",
-    "scope": "production",
-    "line": 837,
-    "column": 9,
+    "line": 829,
+    "column": 21,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -2139,7 +2019,7 @@
   {
     "file": "packages/api/src/eve/retention/control.ts",
     "scope": "production",
-    "line": 152,
+    "line": 194,
     "column": 18,
     "kind": "call",
     "name": "commandClient",
@@ -2148,7 +2028,7 @@
   {
     "file": "packages/api/src/eve/retention/control.ts",
     "scope": "production",
-    "line": 321,
+    "line": 356,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -2157,7 +2037,7 @@
   {
     "file": "packages/api/src/eve/retention/control.ts",
     "scope": "production",
-    "line": 345,
+    "line": 380,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -2166,7 +2046,7 @@
   {
     "file": "packages/api/src/eve/retention/expiry.ts",
     "scope": "production",
-    "line": 274,
+    "line": 277,
     "column": 12,
     "kind": "call",
     "name": "commandClient",
@@ -2184,7 +2064,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 126,
+    "line": 136,
     "column": 20,
     "kind": "factory",
     "name": "createServerClient",
@@ -2194,7 +2074,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 185,
+    "line": 195,
     "column": 1,
     "kind": "wrapper",
     "name": "createAdminEveSessionIdentity",
@@ -2203,7 +2083,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 220,
+    "line": 234,
     "column": 1,
     "kind": "wrapper",
     "name": "resolveAdminEveSessionIdentityWithClient",
@@ -2212,7 +2092,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 229,
+    "line": 243,
     "column": 12,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -2221,7 +2101,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 235,
+    "line": 249,
     "column": 20,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -2230,7 +2110,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 250,
+    "line": 264,
     "column": 9,
     "kind": "call",
     "name": "createBearerSessionClient",
@@ -2239,7 +2119,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 262,
+    "line": 281,
     "column": 1,
     "kind": "wrapper",
     "name": "resolveAdminEveSessionIdentity",
@@ -2248,7 +2128,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 268,
+    "line": 287,
     "column": 26,
     "kind": "call",
     "name": "resolveAdminEveSessionIdentityWithClient",
@@ -2257,7 +2137,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 339,
+    "line": 360,
     "column": 18,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -2266,7 +2146,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/route-auth.ts",
     "scope": "production",
-    "line": 69,
+    "line": 71,
     "column": 1,
     "kind": "wrapper",
     "name": "authorizeEveAdminRouteRequestWithSession",
@@ -2275,7 +2155,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/route-auth.ts",
     "scope": "production",
-    "line": 79,
+    "line": 81,
     "column": 28,
     "kind": "call",
     "name": "resolveAdminEveSessionIdentityWithClient",
@@ -2284,7 +2164,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/route-auth.ts",
     "scope": "production",
-    "line": 129,
+    "line": 131,
     "column": 26,
     "kind": "call",
     "name": "authorizeEveAdminRouteRequestWithSession",
@@ -2293,7 +2173,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/store.ts",
     "scope": "production",
-    "line": 101,
+    "line": 107,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -2302,7 +2182,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/store.ts",
     "scope": "production",
-    "line": 161,
+    "line": 167,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -2311,7 +2191,7 @@
   {
     "file": "packages/api/src/eve/shared-context/store.ts",
     "scope": "production",
-    "line": 325,
+    "line": 329,
     "column": 31,
     "kind": "call",
     "name": "commandClient",
@@ -2320,7 +2200,7 @@
   {
     "file": "packages/api/src/eve/shared-context/store.ts",
     "scope": "production",
-    "line": 339,
+    "line": 343,
     "column": 31,
     "kind": "call",
     "name": "commandClient",
@@ -4104,7 +3984,7 @@
   {
     "file": "packages/eve-runtime/agent/tools/workflow_guard.ts",
     "scope": "production",
-    "line": 64,
+    "line": 65,
     "column": 24,
     "kind": "call",
     "name": "resolveEveRuntimeDbAccess",
@@ -4113,7 +3993,7 @@
   {
     "file": "packages/eve-runtime/agent/tools/workflow_guard.ts",
     "scope": "production",
-    "line": 164,
+    "line": 165,
     "column": 24,
     "kind": "call",
     "name": "resolveEveRuntimeDbAccess",
@@ -8318,7 +8198,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 43,
+    "line": 44,
     "column": 18,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -8327,7 +8207,16 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 88,
+    "line": 67,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "readClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
+    "scope": "test",
+    "line": 91,
     "column": 26,
     "kind": "call",
     "name": "resolveAdminEveSessionIdentity",
@@ -8336,7 +8225,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 112,
+    "line": 115,
     "column": 7,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -8345,7 +8234,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 119,
+    "line": 122,
     "column": 7,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -8354,7 +8243,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 230,
+    "line": 246,
     "column": 9,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -8363,7 +8252,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 257,
+    "line": 273,
     "column": 7,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -8372,7 +8261,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 264,
+    "line": 280,
     "column": 20,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -8381,10 +8270,37 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 316,
+    "line": 332,
     "column": 28,
     "kind": "call",
     "name": "resolveAdminEveSessionIdentity",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
+    "scope": "test",
+    "line": 388,
+    "column": 28,
+    "kind": "call",
+    "name": "readClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
+    "scope": "test",
+    "line": 408,
+    "column": 24,
+    "kind": "call",
+    "name": "readClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
+    "scope": "test",
+    "line": 419,
+    "column": 24,
+    "kind": "call",
+    "name": "readClient",
     "database": "generated"
   },
   {

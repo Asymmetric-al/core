@@ -44,6 +44,32 @@ interface AutomationRuleFormProps {
   onCancel: () => void;
 }
 
+// Removing a row takes its focused control with it, and the sheet would send
+// focus back to its top: focus a neighbouring row's first control instead.
+function focusNeighbourRow(
+  list: HTMLOListElement | null,
+  index: number,
+  fallback: HTMLButtonElement | null,
+) {
+  const rows = list?.children;
+
+  if (!rows?.[index]?.contains(document.activeElement)) {
+    return;
+  }
+
+  const neighbour = rows[index + 1] ?? rows[index - 1];
+  (
+    neighbour?.querySelector<HTMLElement>(
+      'button:not([tabindex="-1"]), input:not([tabindex="-1"]), textarea',
+    ) ?? fallback
+  )?.focus();
+}
+
+/** A trigger as staff read it, in sentence case. */
+export function formatTrigger(kind: SupportAutomationRule["trigger"]): string {
+  return AUTOMATION_TRIGGER_LABELS[kind];
+}
+
 export function AutomationRuleForm({
   rule,
   onSaved,
@@ -136,7 +162,7 @@ export function AutomationRuleForm({
       id: rule?.id ?? "draft",
       tenantId: rule?.tenantId ?? "draft",
       name: name || "Untitled rule",
-      description: description ? description : null,
+      description: description || null,
       enabled,
       trigger,
       conditions,
@@ -170,7 +196,7 @@ export function AutomationRuleForm({
       await save.mutateAsync({
         id: rule?.id,
         name: name.trim(),
-        description: description.trim() ? description.trim() : null,
+        description: description.trim() || null,
         enabled,
         trigger,
         conditions,
@@ -187,6 +213,15 @@ export function AutomationRuleForm({
     }
   };
 
+  const noActions =
+    showErrors && actionsError ? (
+      <FieldError>{actionsError}</FieldError>
+    ) : (
+      <p className="text-xs text-muted-foreground">
+        Add at least one action to save the rule.
+      </p>
+    );
+
   return (
     <SettingsEditorForm
       draft={{ name, description, enabled, trigger, conditions, actions }}
@@ -194,7 +229,9 @@ export function AutomationRuleForm({
       isNew={!rule}
       isSaving={save.isPending}
       noun="rule"
-      onSave={() => void handleSave()}
+      onSave={() => {
+        handleSave().catch(globalThis.reportError);
+      }}
       onCancel={onCancel}
     >
       <SettingsRow
@@ -334,13 +371,7 @@ export function AutomationRuleForm({
           </Button>
         </div>
         {actions.length === 0 ? (
-          showErrors && actionsError ? (
-            <FieldError>{actionsError}</FieldError>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              Add at least one action to save the rule.
-            </p>
-          )
+          noActions
         ) : (
           <ol ref={actionListRef} className="flex flex-col gap-2">
             {actionRows.map(({ id, value: action }, index) => (
@@ -373,30 +404,4 @@ export function AutomationRuleForm({
       <AutomationDryRunPreview rule={previewRule} />
     </SettingsEditorForm>
   );
-}
-
-// Removing a row takes its focused control with it, and the sheet would send
-// focus back to its top: focus a neighbouring row's first control instead.
-function focusNeighbourRow(
-  list: HTMLOListElement | null,
-  index: number,
-  fallback: HTMLButtonElement | null,
-) {
-  const rows = list?.children;
-
-  if (!rows?.[index]?.contains(document.activeElement)) {
-    return;
-  }
-
-  const neighbour = rows[index + 1] ?? rows[index - 1];
-  (
-    neighbour?.querySelector<HTMLElement>(
-      'button:not([tabindex="-1"]), input:not([tabindex="-1"]), textarea',
-    ) ?? fallback
-  )?.focus();
-}
-
-/** A trigger as staff read it, in sentence case. */
-export function formatTrigger(kind: SupportAutomationRule["trigger"]): string {
-  return AUTOMATION_TRIGGER_LABELS[kind];
 }

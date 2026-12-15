@@ -53,12 +53,9 @@ function readServerToday() {
 }
 
 function rangeEndingOn(today: string): SupportReportRange {
-  const [year, month, day] = today.split("-").map(Number);
+  const [year = 0, month = 1, day = 1] = today.split("-").map(Number);
 
-  return defaultReportRange(
-    DEFAULT_RANGE_DAYS,
-    new Date(year!, month! - 1, day!),
-  );
+  return defaultReportRange(DEFAULT_RANGE_DAYS, new Date(year, month - 1, day));
 }
 
 export interface SupportReportRouteState {
@@ -84,19 +81,21 @@ const reportParsers = {
   scopeId: parseAsString.withDefault(""),
 } as const;
 
-/**
- * Shared route-state hook for every `/support/reports/*` surface. Keeps the
- * filter in the URL so agents can deep-link to a date window + scope +
- * group-by + business-hours pass.
- */
-export function useSupportReportRouteState(): {
+interface UseSupportReportRouteStateReturn {
   state: SupportReportRouteState;
   setState: (next: Partial<SupportReportRouteState>) => void;
   resetState: () => void;
   range: SupportReportRange;
   scope: SupportReportScope;
   request: (slice: SupportReportSlice) => SupportReportRequest;
-} {
+}
+
+/**
+ * Shared route-state hook for every `/support/reports/*` surface. Keeps the
+ * filter in the URL so agents can deep-link to a date window + scope +
+ * group-by + business-hours pass.
+ */
+export function useSupportReportRouteState(): UseSupportReportRouteStateReturn {
   const [query, setStateRaw] = useQueryStates(reportParsers);
 
   const today = React.useSyncExternalStore(
@@ -125,20 +124,20 @@ export function useSupportReportRouteState(): {
 
   const setState = React.useCallback(
     (next: Partial<SupportReportRouteState>) => {
-      void setStateRaw(next);
+      setStateRaw(next).catch(globalThis.reportError);
     },
     [setStateRaw],
   );
 
   const resetState = React.useCallback(() => {
-    void setStateRaw({
+    setStateRaw({
       from: null,
       to: null,
       groupBy: "day",
       businessHoursOnly: false,
       scopeKind: "all",
       scopeId: "",
-    });
+    }).catch(globalThis.reportError);
   }, [setStateRaw]);
 
   const scope = React.useMemo<SupportReportScope>(

@@ -9,8 +9,8 @@ import { withOperation } from "../../shared/with-operation";
 import type { SupportTicketCreatedAnswer } from "./ticket-answers";
 
 const createSupportTicketSchema = z.object({
-  contactId: z.string().uuid().optional(),
-  contactEmail: z.string().email().optional().or(z.literal("")),
+  contactId: z.uuid().optional(),
+  contactEmail: z.email().optional().or(z.literal("")),
   contactName: z.string().trim().min(1, "Contact is required."),
   priority: z.enum(["low", "normal", "high", "urgent"]),
   queueId: z.enum(["donor_care", "mobilization", "missionary_support"]),
@@ -39,7 +39,7 @@ export const POST = withOperation(
       return NextResponse.json(
         {
           error: "Invalid support ticket payload.",
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         },
         { status: 422 },
       );

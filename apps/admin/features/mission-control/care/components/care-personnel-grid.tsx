@@ -433,13 +433,11 @@ export function CarePersonnelGrid({
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
-              {(Object.keys(STATUS_FILTER_LABELS) as StatusFilter[]).map(
-                (value) => (
-                  <SelectItem key={value} value={value}>
-                    {STATUS_FILTER_LABELS[value]}
-                  </SelectItem>
-                ),
-              )}
+              {Object.entries(STATUS_FILTER_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </>

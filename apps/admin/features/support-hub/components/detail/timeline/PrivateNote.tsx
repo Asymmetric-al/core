@@ -17,6 +17,10 @@ interface PrivateNoteProps {
   message: SupportMessage;
 }
 
+function renderableBody(message: SupportMessage): string {
+  return message.body.html?.trim() || message.body.text?.trim() || "";
+}
+
 /**
  * Internal collaboration note. Yellow tint + "Internal note" pill so the
  * agent always knows the donor never sees this content.
@@ -53,8 +57,4 @@ export function PrivateNote({ message }: PrivateNoteProps) {
       </div>
     </article>
   );
-}
-
-function renderableBody(message: SupportMessage): string {
-  return message.body.html?.trim() || message.body.text?.trim() || "";
 }

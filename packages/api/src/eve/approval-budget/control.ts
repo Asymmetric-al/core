@@ -15,15 +15,10 @@ import type {
 } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { EveSessionIdentity } from "../session-ownership/types";
+import { isFalsyJson, isString } from "../value-guards";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { rpcArgs } from "@asym/database/types";
-
-function identityParams(auth: AuthenticatedContext) {
-  return verifiedIdentityParams(
-    createAdminEveAuditIdentity(auth, { tenantId: auth.tenantId }),
-  );
-}
 
 function verifiedIdentityParams(identity: EveVerifiedAuditIdentity) {
   if (!identity.actorProfileId || !identity.tenantId) {
@@ -40,6 +35,12 @@ function verifiedIdentityParams(identity: EveVerifiedAuditIdentity) {
     p_initiator_type: identity.initiatorType,
     p_initiator_id: identity.initiatorId,
   };
+}
+
+function identityParams(auth: AuthenticatedContext) {
+  return verifiedIdentityParams(
+    createAdminEveAuditIdentity(auth, { tenantId: auth.tenantId }),
+  );
 }
 
 const ALLOWANCE_IDENTITY_REUSED =
@@ -124,7 +125,7 @@ export async function executeEveRuntimePolicyConsult(input: {
       },
     );
 
-    if (error || !data) {
+    if (error || isFalsyJson(data)) {
       return mapError(error);
     }
 
@@ -148,7 +149,33 @@ export async function executeEveRuntimePolicyConsult(input: {
     },
   );
 
-  if (error || !data) {
+  if (error || isFalsyJson(data)) {
+    return mapError(error);
+  }
+
+  return evePolicyConsultResultSchema.parse(data);
+}
+
+export async function executeEvePolicyTracerAsIdentity(input: {
+  actionId: EvePolicyActionId;
+  approvalId?: string;
+  identity: EveVerifiedAuditIdentity;
+  supabaseAdmin: AdminSupabaseClient;
+  targetKey: string;
+}): Promise<EvePolicyConsultResult> {
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "consult_eve_approval_budget_policy",
+    rpcArgs("consult_eve_approval_budget_policy", {
+      p_action_id: input.actionId,
+      p_target_key: input.targetKey,
+      p_approval_id: input.approvalId ?? null,
+      p_decision_id: crypto.randomUUID(),
+      p_audit_id: crypto.randomUUID(),
+      ...verifiedIdentityParams(input.identity),
+    }),
+  );
+
+  if (error || isFalsyJson(data)) {
     return mapError(error);
   }
 
@@ -176,7 +203,7 @@ export async function executeEvePolicyTracer(input: {
       }),
     );
 
-    if (error || !data) {
+    if (error || isFalsyJson(data)) {
       return mapError(error);
     }
 
@@ -198,32 +225,6 @@ export async function executeEvePolicyTracer(input: {
   });
 }
 
-export async function executeEvePolicyTracerAsIdentity(input: {
-  actionId: EvePolicyActionId;
-  approvalId?: string;
-  identity: EveVerifiedAuditIdentity;
-  supabaseAdmin: AdminSupabaseClient;
-  targetKey: string;
-}): Promise<EvePolicyConsultResult> {
-  const { data, error } = await input.supabaseAdmin.rpc(
-    "consult_eve_approval_budget_policy",
-    rpcArgs("consult_eve_approval_budget_policy", {
-      p_action_id: input.actionId,
-      p_target_key: input.targetKey,
-      p_approval_id: input.approvalId ?? null,
-      p_decision_id: crypto.randomUUID(),
-      p_audit_id: crypto.randomUUID(),
-      ...verifiedIdentityParams(input.identity),
-    }),
-  );
-
-  if (error || !data) {
-    return mapError(error);
-  }
-
-  return evePolicyConsultResultSchema.parse(data);
-}
-
 export async function requestEvePolicyApproval(input: {
   actionId: EvePolicyActionId;
   auth: AuthenticatedContext;
@@ -242,7 +243,7 @@ export async function requestEvePolicyApproval(input: {
       },
     );
 
-    if (error || typeof data !== "string") {
+    if (error || !isString(data)) {
       return mapError(error);
     }
 
@@ -263,7 +264,7 @@ export async function requestEvePolicyApproval(input: {
     }),
   );
 
-  if (error || typeof data !== "string") {
+  if (error || !isString(data)) {
     return mapError(error);
   }
 
@@ -322,7 +323,11 @@ export async function decideEvePolicyApproval(input: {
     return;
   }
 
-  const { error } = await input.supabaseAdmin!.rpc(
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve approval budget store client is unavailable.");
+  }
+
+  const { error } = await input.supabaseAdmin.rpc(
     "decide_eve_policy_approval",
     rpcArgs("decide_eve_policy_approval", {
       p_approval_id: input.approvalId,
@@ -345,7 +350,7 @@ function overrideRefusal(error: CommandRefusal | null): never {
     throw staff;
   }
 
-  switch (error?.code) {
+  switch (error?.code ?? "") {
     case "23505": {
       throw new ApiHttpError(409, ALLOWANCE_IDENTITY_REUSED);
     }
@@ -371,7 +376,7 @@ function overrideRefusal(error: CommandRefusal | null): never {
   }
 }
 
-const overrideAnswerSchema = z.object({ overrideId: z.string().uuid() });
+const overrideAnswerSchema = z.object({ overrideId: z.uuid() });
 
 export async function createEveBudgetEmergencyOverride(input: {
   additionalInputTokens: number;

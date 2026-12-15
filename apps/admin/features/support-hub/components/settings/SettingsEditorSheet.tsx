@@ -41,6 +41,41 @@ interface SettingsEditorSheetProps<T> {
   children: React.ReactNode;
 }
 
+export function SettingsDiscardConfirmation<T>({
+  editor,
+}: {
+  editor: SettingsEditor<T>;
+}) {
+  return (
+    <AlertDialog
+      open={editor.isConfirmingDiscard}
+      onOpenChange={(open) => {
+        if (!open) {
+          editor.keepEditing();
+        }
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Your changes in this editor won’t be saved.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            onClick={editor.discardChanges}
+          >
+            Discard changes
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 /**
  * Side sheet holding one settings editor beside its list, so staff keep their
  * place in the list and Cancel and Save stay in view below the fields.
@@ -193,40 +228,5 @@ export function SettingsEditorForm<TDraft>({
         </Button>
       </SheetFooter>
     </form>
-  );
-}
-
-export function SettingsDiscardConfirmation<T>({
-  editor,
-}: {
-  editor: SettingsEditor<T>;
-}) {
-  return (
-    <AlertDialog
-      open={editor.isConfirmingDiscard}
-      onOpenChange={(open) => {
-        if (!open) {
-          editor.keepEditing();
-        }
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Your changes in this editor won’t be saved.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep editing</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onClick={editor.discardChanges}
-          >
-            Discard changes
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }

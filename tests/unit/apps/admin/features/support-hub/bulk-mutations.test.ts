@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { UnknownOutcomeError } from "../../../../../../apps/admin/features/mission-control/route-answer";
-import { SupportWriteHeld } from "../../../../../../apps/admin/features/support-hub/lib/api-client";
+import { SupportWriteHeldError } from "../../../../../../apps/admin/features/support-hub/lib/api-client";
 import {
   describeBulkReport,
   runBulkMutations,
@@ -19,14 +19,12 @@ function outcomes(...results: ("made" | "unknown" | "refused" | "held")[]) {
     }
 
     if (result === "held") {
-      throw new SupportWriteHeld(HELD);
+      throw new SupportWriteHeldError(HELD);
     }
 
     if (result === "refused") {
       throw new Error("The Support Hub refused this change.");
     }
-
-    return result;
   });
 }
 
@@ -36,8 +34,6 @@ describe("runBulkMutations", () => {
       if (id === "row-2") {
         throw new Error("row failed");
       }
-
-      return id;
     });
 
     const report = await runBulkMutations(["row-1", "row-2", "row-3"], mutate);

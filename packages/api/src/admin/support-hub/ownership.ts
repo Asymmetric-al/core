@@ -80,7 +80,7 @@ export function matchSupportAgentId(
 
   const match = agents.find(
     (agent) =>
-      agent.userId == null &&
+      (agent.userId === null || agent.userId === undefined) &&
       email !== null &&
       agent.email.toLowerCase() === email,
   );

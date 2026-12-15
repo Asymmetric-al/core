@@ -61,16 +61,23 @@ export function useEveSectionReady(
 ) {
   useEffect(() => {
     const sectionId = window.location.hash.slice(1);
+    let cleanup: (() => void) | undefined;
 
-    if (!isReady || !sections.some((section) => section.id === sectionId)) {
-      return;
+    if (isReady && sections.some((section) => section.id === sectionId)) {
+      const escapedId = sectionId
+        .replaceAll("\\", "\\\\")
+        .replaceAll('"', '\\"');
+
+      const frame = window.requestAnimationFrame(() => {
+        document
+          .querySelector(`[id="${escapedId}"]`)
+          ?.scrollIntoView?.({ block: "start" });
+      });
+
+      cleanup = () => window.cancelAnimationFrame(frame);
     }
 
-    const frame = window.requestAnimationFrame(() => {
-      document.getElementById(sectionId)?.scrollIntoView?.({ block: "start" });
-    });
-
-    return () => window.cancelAnimationFrame(frame);
+    return cleanup;
   }, [isReady, sections]);
 }
 

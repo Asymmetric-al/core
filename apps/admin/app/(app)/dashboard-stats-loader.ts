@@ -8,11 +8,11 @@ import type { AuthContext } from "@asym/auth/context";
 import { createClient } from "@asym/database/supabase/server";
 
 export class DashboardAuthorizationError extends Error {
-  constructor(
-    public readonly auth: AuthContext,
-    message = "Dashboard access refused",
-  ) {
+  public readonly auth: AuthContext;
+
+  constructor(auth: AuthContext, message = "Dashboard access refused") {
     super(message);
+    this.auth = auth;
     this.name = "DashboardAuthorizationError";
   }
 }
@@ -47,10 +47,7 @@ export async function loadDashboardStats(
   try {
     const sessionClient = await buildClient(scope);
 
-    return await loadStats(
-      sessionClient as unknown as DashboardStatsClient,
-      auth.tenantId,
-    );
+    return await loadStats(sessionClient, auth.tenantId);
   } catch {
     return null;
   }

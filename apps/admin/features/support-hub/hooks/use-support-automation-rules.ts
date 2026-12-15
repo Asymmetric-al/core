@@ -4,6 +4,7 @@ import { supportAutomationRulesAnswer } from "@asym/api/admin/support-hub/answer
 import { useQuery } from "@tanstack/react-query";
 
 import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportAutomationRule } from "../types";
@@ -14,7 +15,7 @@ interface UseSupportAutomationRulesReturn {
   isReady: boolean;
   isError: boolean;
   /** Loads the data again, e.g. after a failed load. */
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<SupportReadOutcome>;
 }
 
 /**

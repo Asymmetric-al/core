@@ -1,9 +1,70 @@
-const REMOVED =
-  /[\u0001-\u0008\u000E-\u001F\u007F-\u0084\u0086-\u009F\u00AD\u061C\u070F\u115F\u1160\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800\u3164\uFEFF\uFFA0\uFFF0-\uFFFB\u{13430}-\u{1343F}\u{13441}-\u{13442}\u{1BCA0}-\u{1BCA3}\u{1D159}\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]|[\u034F\u17B4\u17B5\u180B-\u180F\uFE00-\uFE0F]/gu;
+const REMOVED_RANGES: readonly (readonly [number, number])[] = [
+  [0x00_01, 0x00_08],
+  [0x00_0e, 0x00_1f],
+  [0x00_7f, 0x00_84],
+  [0x00_86, 0x00_9f],
+  [0x00_ad, 0x00_ad],
+  [0x03_4f, 0x03_4f],
+  [0x06_1c, 0x06_1c],
+  [0x07_0f, 0x07_0f],
+  [0x11_5f, 0x11_60],
+  [0x17_b4, 0x17_b5],
+  [0x18_0b, 0x18_0f],
+  [0x20_0b, 0x20_0f],
+  [0x20_2a, 0x20_2e],
+  [0x20_60, 0x20_6f],
+  [0x28_00, 0x28_00],
+  [0x31_64, 0x31_64],
+  [0xfe_00, 0xfe_0f],
+  [0xfe_ff, 0xfe_ff],
+  [0xff_a0, 0xff_a0],
+  [0xff_f0, 0xff_fb],
+  [0x1_34_30, 0x1_34_3f],
+  [0x1_34_41, 0x1_34_42],
+  [0x1_bc_a0, 0x1_bc_a3],
+  [0x1_d1_59, 0x1_d1_59],
+  [0x1_d1_73, 0x1_d1_7a],
+  [0xe_00_00, 0xe_0f_ff],
+];
 
-const WHITESPACE_ONLY =
-  /^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*$/u;
+const WHITESPACE_RANGES: readonly (readonly [number, number])[] = [
+  [0x00_09, 0x00_0d],
+  [0x00_20, 0x00_20],
+  [0x00_85, 0x00_85],
+  [0x00_a0, 0x00_a0],
+  [0x16_80, 0x16_80],
+  [0x20_00, 0x20_0a],
+  [0x20_28, 0x20_29],
+  [0x20_2f, 0x20_2f],
+  [0x20_5f, 0x20_5f],
+  [0x30_00, 0x30_00],
+];
+
+function inRanges(
+  codePoint: number,
+  ranges: readonly (readonly [number, number])[],
+): boolean {
+  return ranges.some(([start, end]) => codePoint >= start && codePoint <= end);
+}
 
 export function normalizesToNothing(value: string): boolean {
-  return WHITESPACE_ONLY.test(value.replaceAll(REMOVED, "").normalize("NFC"));
+  let kept = "";
+
+  for (const char of value) {
+    const codePoint = char.codePointAt(0);
+
+    if (codePoint !== undefined && !inRanges(codePoint, REMOVED_RANGES)) {
+      kept += char;
+    }
+  }
+
+  for (const char of kept.normalize("NFC")) {
+    const codePoint = char.codePointAt(0);
+
+    if (codePoint === undefined || !inRanges(codePoint, WHITESPACE_RANGES)) {
+      return false;
+    }
+  }
+
+  return true;
 }

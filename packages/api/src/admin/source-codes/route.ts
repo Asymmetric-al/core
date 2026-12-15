@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -10,48 +11,6 @@ import { withOperation } from "../../shared/with-operation";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-type QueryError = { code?: string; message: string } | null;
-
-type SourceCodeRow = {
-  id: string;
-  tenant_id: string;
-  code: string;
-  label: string;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
-};
-
-interface SourceCodesSessionClient {
-  from(table: "giving_source_codes"): {
-    select(columns: string): {
-      order(
-        column: string,
-        options?: { ascending?: boolean },
-      ): PromiseLike<{ data: SourceCodeRow[] | null; error: QueryError }>;
-    };
-  };
-  rpc(
-    fn: "create_giving_source_code",
-    args: {
-      p_tenant_id: string;
-      p_code: string;
-      p_label: string;
-      p_reason: string;
-    },
-  ): Promise<{ data: Record<string, unknown> | null; error: QueryError }>;
-  rpc(
-    fn: "update_giving_source_code",
-    args: {
-      p_tenant_id: string;
-      p_source_code_id: string;
-      p_label: string | null;
-      p_is_active: boolean | null;
-      p_reason: string;
-    },
-  ): Promise<{ data: Record<string, unknown> | null; error: QueryError }>;
-}
 
 const createSourceCodeSchema = z.object({
   code: z.string().trim().min(1, "Source code is required.").max(64),
@@ -118,9 +77,7 @@ function safeSourceCodeErrorMessage(status: number, fallback: string): string {
 export const GET = withOperation(
   async ({ sessionClient, requestId }) => {
     try {
-      const session = sessionClient as unknown as SourceCodesSessionClient;
-
-      const { data, error } = await session
+      const { data, error } = await sessionClient
         .from("giving_source_codes")
         .select("id, tenant_id, code, label, is_active, created_at, updated_at")
         .order("code", { ascending: true });
@@ -171,16 +128,17 @@ export const POST = withOperation(
         );
       }
 
-      const session = sessionClient as unknown as SourceCodesSessionClient;
+      const { data, error } = await sessionClient.rpc(
+        "create_giving_source_code",
+        {
+          p_tenant_id: auth.tenantId,
+          p_code: parsed.data.code,
+          p_label: parsed.data.label,
+          p_reason: parsed.data.reason,
+        },
+      );
 
-      const { data, error } = await session.rpc("create_giving_source_code", {
-        p_tenant_id: auth.tenantId,
-        p_code: parsed.data.code,
-        p_label: parsed.data.label,
-        p_reason: parsed.data.reason,
-      });
-
-      if (error || !data) {
+      if (error || data === null) {
         const status = mapDatabaseErrorStatus(error?.code);
 
         if (status >= 500 && error) {
@@ -226,17 +184,18 @@ export const PATCH = withOperation(
         );
       }
 
-      const session = sessionClient as unknown as SourceCodesSessionClient;
+      const { data, error } = await sessionClient.rpc(
+        "update_giving_source_code",
+        rpcArgs("update_giving_source_code", {
+          p_tenant_id: auth.tenantId,
+          p_source_code_id: parsed.data.id,
+          p_label: parsed.data.label ?? null,
+          p_is_active: parsed.data.is_active ?? null,
+          p_reason: parsed.data.reason,
+        }),
+      );
 
-      const { data, error } = await session.rpc("update_giving_source_code", {
-        p_tenant_id: auth.tenantId,
-        p_source_code_id: parsed.data.id,
-        p_label: parsed.data.label ?? null,
-        p_is_active: parsed.data.is_active ?? null,
-        p_reason: parsed.data.reason,
-      });
-
-      if (error || !data) {
+      if (error || data === null) {
         const status = mapDatabaseErrorStatus(error?.code);
 
         if (status >= 500 && error) {

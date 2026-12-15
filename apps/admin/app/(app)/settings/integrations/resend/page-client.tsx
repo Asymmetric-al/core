@@ -10,8 +10,16 @@ import type { ResendConnectionStateAnswer } from "@asym/api/email/resend-answers
 import { ownApiFetch } from "@asym/database/own-api";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
+
+import { runDetached } from "../../../_lib/route-guards";
 
 import { toResendConnectPayload } from "./resend-form-schema";
 import type { ResendConnectFormValues } from "./resend-form-schema";
@@ -87,8 +95,8 @@ type ConnectionRead =
   | { ok: true; data: ResendConnectionStateAnswer }
   | { ok: false; error: string };
 
-function failureText(caught: unknown, fallback: string): string {
-  return caught instanceof Error ? caught.message : fallback;
+function failureText(cause: unknown, fallback: string): string {
+  return cause instanceof Error ? cause.message : fallback;
 }
 
 async function readConnection(): Promise<ConnectionRead> {
@@ -125,7 +133,7 @@ function connectionFromRead(
       senderIdentities: [],
       domainAuthentication: [],
       deliverabilityScore: 0,
-      warnings: data.warnings || [],
+      warnings: data.warnings ?? [],
       error: data.error,
     };
   }
@@ -141,10 +149,10 @@ function connectionFromRead(
     persisted: data.persisted ?? true,
     apiKeyHint: data.apiKeyHint ?? undefined,
     validatedAt: data.validatedAt,
-    senderIdentities: data.senderIdentities || [],
-    domainAuthentication: data.domainAuthentication || [],
-    deliverabilityScore: data.deliverabilityScore || 0,
-    warnings: data.warnings || [],
+    senderIdentities: data.senderIdentities ?? [],
+    domainAuthentication: data.domainAuthentication ?? [],
+    deliverabilityScore: data.deliverabilityScore ?? 0,
+    warnings: data.warnings ?? [],
     error: data.error,
   };
 }
@@ -180,7 +188,7 @@ export default function ResendSettingsPage() {
     "apiKey"
   > | null>(null);
 
-  const applyRead = (seq: number, read: ConnectionRead) => {
+  const applyRead = useCallback((seq: number, read: ConnectionRead) => {
     if (seq < appliedRead.current) {
       return false;
     }
@@ -200,7 +208,7 @@ export default function ResendSettingsPage() {
     setConnection(connectionFromRead(read.data));
 
     return true;
-  };
+  }, []);
 
   const reread = useRereadAfterUnknown<ResendConnectionStateAnswer>(
     CONNECTION_KEY,
@@ -278,10 +286,10 @@ export default function ResendSettingsPage() {
           persisted: data.persisted ?? true,
           apiKeyHint: data.apiKeyHint ?? value.apiKey.slice(-4),
           validatedAt: data.validatedAt,
-          senderIdentities: data.senderIdentities || [],
-          domainAuthentication: data.domainAuthentication || [],
-          deliverabilityScore: data.deliverabilityScore || 0,
-          warnings: data.warnings || [],
+          senderIdentities: data.senderIdentities ?? [],
+          domainAuthentication: data.domainAuthentication ?? [],
+          deliverabilityScore: data.deliverabilityScore ?? 0,
+          warnings: data.warnings ?? [],
         });
 
         if (data.persisted ?? true) {
@@ -377,7 +385,10 @@ export default function ResendSettingsPage() {
     let active = true;
     const seq = ++readSeq.current;
     const applied = beginMountRead();
-    void readConnection().then((read) => {
+
+    const load = async () => {
+      const read = await readConnection();
+
       if (!active) {
         return;
       }
@@ -393,12 +404,14 @@ export default function ResendSettingsPage() {
 
       applied(applyRead(seq, read));
       setIsHydratingConnection(false);
-    });
+    };
+
+    runDetached(load());
 
     return () => {
       active = false;
     };
-  }, [connectForm]);
+  }, [applyRead, connectForm]);
 
   useEffect(() => {
     if (storedSender) {
@@ -448,7 +461,7 @@ export default function ResendSettingsPage() {
         toast.error("Disconnect failed", { description: message });
       }
 
-      throw new Error(message);
+      throw new Error(message, { cause: error });
     }
   };
 
@@ -556,8 +569,8 @@ export default function ResendSettingsPage() {
 
         <ResendTestDialog
           form={testForm}
-          fromEmail={String(connectForm.getFieldValue("fromEmail") ?? "")}
-          fromName={String(connectForm.getFieldValue("fromName") ?? "")}
+          fromEmail={connectForm.getFieldValue("fromEmail") ?? ""}
+          fromName={connectForm.getFieldValue("fromName") ?? ""}
           open={showTestDialog}
           testError={testSend.write?.message ?? testError}
           testStatus={testSend.unavailable ? "unknown" : testStatus}

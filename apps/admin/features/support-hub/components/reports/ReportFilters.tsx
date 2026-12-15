@@ -67,7 +67,7 @@ export function ReportFilters({
       return;
     }
 
-    setState({ [field]: iso } as { from?: string; to?: string });
+    setState(field === "from" ? { from: iso } : { to: iso });
   };
 
   const { from: fromInput, to: toInput } = reportRangeInputValues({

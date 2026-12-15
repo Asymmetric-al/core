@@ -4,6 +4,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -11,19 +12,37 @@ import {
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import SitesPage from "../../../../apps/admin/app/(app)/settings/sites/page-client";
 import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { WEB_STUDIO_COLLECTION_CONFIGS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
 import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
 import { buildNativeDocumentStateItems } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/editor-state";
 import { useDocumentReleaseHead } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head";
 import { MediaContainButton } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-library-controls";
 
-const payloadUiMocks = vi.hoisted(() => ({
-  docInfo: {
+type MockDocumentInfo = {
+  id: string;
+  collectionSlug: string;
+  data: {
+    id: string | number;
+    site: string | number | { id: string | number };
+    tenant: string | { id: string };
+    updatedAt: string;
+  };
+  docPermissions: { read: boolean };
+  isInitializing: boolean;
+  isTrashed: boolean;
+  lastUpdateTime: number;
+  versionCount: number;
+};
+
+const payloadUiMocks = vi.hoisted(() => {
+  const docInfo: MockDocumentInfo = {
     id: "11111111-1111-4111-8111-111111111111",
     collectionSlug: "pages",
     data: {
@@ -37,8 +56,10 @@ const payloadUiMocks = vi.hoisted(() => ({
     isTrashed: false,
     lastUpdateTime: 1,
     versionCount: 1,
-  },
-}));
+  };
+
+  return { docInfo };
+});
 
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
@@ -1564,5 +1585,190 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.submit(withdrawDialogAgain.querySelector("form")!);
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(4));
     expect(editorSubmit).not.toHaveBeenCalled();
+  });
+
+  describe("useDocumentReleaseHead payload decoding", () => {
+    function renderReleaseHead() {
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+
+      return renderHook(
+        () => useDocumentReleaseHead(WEB_STUDIO_COLLECTION_CONFIGS.pages),
+        {
+          wrapper: ({ children }) => (
+            <QueryClientProvider client={queryClient}>
+              {children}
+            </QueryClientProvider>
+          ),
+        },
+      );
+    }
+
+    function documentInfo(
+      data: Omit<MockDocumentInfo["data"], "updatedAt">,
+    ): MockDocumentInfo {
+      return {
+        id: " 42 ",
+        collectionSlug: "pages",
+        data: { ...data, updatedAt: "2026-12-01T07:00:00.000Z" },
+        docPermissions: { read: true },
+        isInitializing: false,
+        isTrashed: false,
+        lastUpdateTime: 1,
+        versionCount: 1,
+      };
+    }
+
+    it("reads ids from trimmed text, numbers and populated references, and keeps each field's fallback for malformed values", async () => {
+      payloadUiMocks.docInfo = documentInfo({
+        id: 42,
+        site: { id: 7 },
+        tenant: { id: " tenant-1 " },
+      });
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          canPublish: true,
+          orgDefaultReach: "everyone",
+          latestVersionId: 5,
+          siteHost: "",
+          head: {
+            id: "head-1",
+            status: "live",
+            path: 3,
+            releaseId: "release-1",
+            headRevision: "2",
+            reach: "link_only",
+            sourceVersionId: null,
+            sourceUpdatedAt: "2026-12-01T06:00:00.000Z",
+            withdrawalCause: "other",
+            publishedAt: "2026-12-01T06:30:00.000Z",
+            extra: true,
+          },
+          siteNavigations: [
+            {
+              id: NAV_ID,
+              label: "Main",
+              updatedAt: "2026-12-01T05:00:00.000Z",
+              extra: 1,
+            },
+            { id: 2, label: "Footer", updatedAt: "2026-12-01T05:00:00.000Z" },
+            "junk",
+          ],
+        }),
+      );
+
+      const { result } = renderReleaseHead();
+
+      await waitFor(() => expect(result.current.status).toBe("ready"));
+
+      const [url] = fetchMock.mock.calls[0] ?? [];
+      const href = z.string().parse(url);
+      const params = new URL(href, "http://localhost").searchParams;
+
+      expect(params.get("docKind")).toBe("page");
+      expect(params.get("docId")).toBe("42");
+      expect(params.get("siteId")).toBe("7");
+      expect(params.get("locale")).toBe("en");
+      expect(result.current.documentId).toBe("42");
+      expect(result.current.siteId).toBe("7");
+      expect(result.current.data).toEqual({
+        canPublish: true,
+        orgDefaultReach: null,
+        latestVersionId: null,
+        siteHost: null,
+        head: {
+          id: "head-1",
+          status: "live",
+          path: null,
+          releaseId: "release-1",
+          headRevision: 0,
+          reach: "link_only",
+          sourceVersionId: null,
+          sourceUpdatedAt: "2026-12-01T06:00:00.000Z",
+          withdrawalCause: null,
+          publishedAt: "2026-12-01T06:30:00.000Z",
+          updatedAt: null,
+        },
+        siteNavigations: [
+          {
+            id: NAV_ID,
+            label: "Main",
+            updatedAt: "2026-12-01T05:00:00.000Z",
+          },
+        ],
+      });
+    });
+
+    it("drops a head without a known status and a navigation list that is not a list", async () => {
+      payloadUiMocks.docInfo = documentInfo({
+        id: "42",
+        site: SITE_ID,
+        tenant: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      });
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          canPublish: false,
+          orgDefaultReach: "listed",
+          latestVersionId: VER_ID,
+          siteHost: "example.org",
+          head: { id: "head-1", status: "archived" },
+          siteNavigations: { id: NAV_ID },
+        }),
+      );
+
+      const { result } = renderReleaseHead();
+
+      await waitFor(() => expect(result.current.status).toBe("ready"));
+      expect(result.current.data).toEqual({
+        canPublish: false,
+        orgDefaultReach: "listed",
+        latestVersionId: VER_ID,
+        siteHost: "example.org",
+        head: null,
+        siteNavigations: [],
+      });
+    });
+
+    it("reports a payload without a boolean canPublish as unavailable", async () => {
+      payloadUiMocks.docInfo = documentInfo({
+        id: "42",
+        site: SITE_ID,
+        tenant: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      });
+      fetchMock.mockResolvedValueOnce(Response.json({ canPublish: "yes" }));
+
+      const { result } = renderReleaseHead();
+
+      await waitFor(() => expect(result.current.status).toBe("unavailable"));
+      expect(result.current.data).toBeNull();
+    });
+
+    it("stays idle without a request when the stored id does not match the document", () => {
+      payloadUiMocks.docInfo = documentInfo({
+        id: "43",
+        site: SITE_ID,
+        tenant: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      });
+
+      const { result } = renderReleaseHead();
+
+      expect(result.current.status).toBe("idle");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("stays idle for a blank site reference", () => {
+      payloadUiMocks.docInfo = documentInfo({
+        id: "42",
+        site: { id: "  " },
+        tenant: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      });
+
+      const { result } = renderReleaseHead();
+
+      expect(result.current.status).toBe("idle");
+      expect(result.current.siteId).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 });

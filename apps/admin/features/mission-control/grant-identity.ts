@@ -22,7 +22,7 @@ const LONGEST_TIMER = 2_147_483_647;
 const entrySchema = z.object({
   body: z.looseObject({
     expiresAt: z.string(),
-    overrideId: z.string().uuid(),
+    overrideId: z.uuid(),
     scopeId: z.string(),
     scopeType: z.string(),
   }),
@@ -30,6 +30,10 @@ const entrySchema = z.object({
 });
 
 type Entry = z.infer<typeof entrySchema>;
+
+const storedEntries = z.record(z.string(), z.unknown());
+
+type StoredGrants = { dropped: boolean; live: Record<string, Entry> };
 
 const memory = new Map<string, string>();
 let storageWorks = true;
@@ -53,10 +57,7 @@ function readStored(key: string | null): string {
   return memory.get(key) ?? "{}";
 }
 
-function parse(raw: string): {
-  dropped: boolean;
-  live: Record<string, Entry>;
-} {
+function parse(raw: string): StoredGrants {
   let stored: unknown;
 
   try {
@@ -65,7 +66,9 @@ function parse(raw: string): {
     return { dropped: true, live: {} };
   }
 
-  if (!stored || typeof stored !== "object") {
+  const entries = storedEntries.safeParse(stored);
+
+  if (!entries.success) {
     return { dropped: true, live: {} };
   }
 
@@ -73,7 +76,7 @@ function parse(raw: string): {
   const live: Record<string, Entry> = {};
   let dropped = false;
 
-  for (const [key, value] of Object.entries(stored)) {
+  for (const [key, value] of Object.entries(entries.data)) {
     const entry = entrySchema.safeParse(value);
 
     if (entry.success && Date.parse(entry.data.body.expiresAt) > now) {
@@ -202,8 +205,8 @@ export function useUnresolvedGrants<Body extends GrantBody>(
   useEffect(() => {
     let timer = 0;
 
-    const drop = () => {
-      const { dropped, live } = parse(readStored(key));
+    const drop = (stored: string) => {
+      const { dropped, live } = parse(stored);
 
       if (dropped) {
         write(key, live);
@@ -220,12 +223,12 @@ export function useUnresolvedGrants<Body extends GrantBody>(
       }
 
       timer = window.setTimeout(
-        drop,
+        () => drop(readStored(key)),
         Math.min(Math.min(...ends) - Date.now() + 1, LONGEST_TIMER),
       );
     };
 
-    drop();
+    drop(raw);
 
     return () => window.clearTimeout(timer);
   }, [key, raw]);

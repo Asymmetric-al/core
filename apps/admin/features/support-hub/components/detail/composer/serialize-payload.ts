@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { applyMergeVariables } from "../../../lib/merge-variables";
 import type { MergeVariableContext } from "../../../lib/merge-variables";
 
@@ -23,54 +25,50 @@ interface SerializeArgs {
   mergeContext?: MergeVariableContext;
 }
 
-export function serializeReplyPayload({
-  rawJson,
-  attachments,
-  signatureAgent,
-  appendSignature,
-  mergeContext,
-}: SerializeArgs): SupportReplyPayload {
-  const json = parseDocument(rawJson);
-  const text = nodeToText(json).trim();
-  const html = nodeToHtml(json).trim();
+const optionalText = z.string().optional().catch(undefined);
 
-  const signatureLine =
-    appendSignature && signatureAgent
-      ? buildSignatureLine(signatureAgent)
-      : null;
+const tiptapMark = z.looseObject({
+  type: optionalText,
+  attrs: z.looseObject({ href: optionalText }).optional().catch(undefined),
+});
 
-  const finalText = signatureLine
-    ? text.length > 0
-      ? `${text}\n\n--\n${signatureLine.text}`
-      : signatureLine.text
-    : text;
+const tiptapNode: z.ZodType<TiptapNode> = z.lazy(() =>
+  z.looseObject({
+    type: optionalText,
+    text: optionalText,
+    marks: z.array(tiptapMark).optional().catch(undefined),
+    attrs: z
+      .looseObject({
+        label: optionalText,
+        id: optionalText,
+        level: z.number().optional().catch(undefined),
+      })
+      .optional()
+      .catch(undefined),
+    content: z
+      .array(z.unknown())
+      .transform((items) =>
+        items.flatMap((item) => {
+          const node = tiptapNode.safeParse(item);
 
-  const finalHtml = signatureLine
-    ? `${html}\n<p class="support-signature">--<br/>${signatureLine.html}</p>`
-    : html;
+          return node.success ? [node.data] : [];
+        }),
+      )
+      .optional()
+      .catch(undefined),
+  }),
+);
 
-  // Defensive second pass — see `mergeContext` JSDoc for rationale. Cheap when
-  // there is nothing to substitute.
-  const mergedText = mergeContext
-    ? applyMergeVariables(finalText, mergeContext)
-    : finalText;
+type SignatureLine = { text: string; html: string };
 
-  const mergedHtml = mergeContext
-    ? applyMergeVariables(finalHtml, mergeContext)
-    : finalHtml;
-
-  return {
-    json,
-    html: mergedHtml,
-    text: mergedText,
-    attachments,
-  };
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
 }
 
-export function buildSignatureLine(agent: SupportAssignee): {
-  text: string;
-  html: string;
-} {
+export function buildSignatureLine(agent: SupportAssignee): SignatureLine {
   const lines = [agent.name];
 
   if (agent.title) {
@@ -85,24 +83,16 @@ export function buildSignatureLine(agent: SupportAssignee): {
   };
 }
 
-interface TiptapNode {
-  type?: string;
-  content?: TiptapNode[];
-  text?: string;
-  marks?: { type: string; attrs?: { href?: string } }[];
-  attrs?: Record<string, unknown>;
-}
-
 function parseDocument(raw: string): TiptapNode {
   if (!raw) {
     return { type: "doc", content: [] };
   }
 
   try {
-    const parsed = JSON.parse(raw) as TiptapNode;
+    const parsed = tiptapNode.safeParse(JSON.parse(raw));
 
-    if (parsed && typeof parsed === "object") {
-      return parsed;
+    if (parsed.success) {
+      return parsed.data;
     }
   } catch {
     // Fall through — treat as plain text.
@@ -115,10 +105,6 @@ function parseDocument(raw: string): TiptapNode {
 }
 
 function nodeToText(node: TiptapNode): string {
-  if (!node) {
-    return "";
-  }
-
   if (node.type === "text") {
     return node.text ?? "";
   }
@@ -128,8 +114,8 @@ function nodeToText(node: TiptapNode): string {
   }
 
   if (node.type === "mention") {
-    const label = (node.attrs?.label as string | undefined) ?? "";
-    const id = (node.attrs?.id as string | undefined) ?? "";
+    const label = node.attrs?.label ?? "";
+    const id = node.attrs?.id ?? "";
     const display = label.length > 0 ? label : id;
 
     return display.length > 0 ? `@${display}` : "";
@@ -137,7 +123,7 @@ function nodeToText(node: TiptapNode): string {
 
   const children = (node.content ?? []).map(nodeToText);
 
-  switch (node.type) {
+  switch (node.type ?? "") {
     case "paragraph":
     case "heading": {
       return `${children.join("")}\n\n`;
@@ -166,78 +152,15 @@ function nodeToText(node: TiptapNode): string {
   }
 }
 
-function nodeToHtml(node: TiptapNode): string {
-  if (!node) {
-    return "";
-  }
-
-  if (node.type === "text") {
-    return wrapMarks(escapeHtml(node.text ?? ""), node.marks ?? []);
-  }
-
-  if (node.type === "hardBreak") {
-    return "<br/>";
-  }
-
-  if (node.type === "mention") {
-    const label = (node.attrs?.label as string | undefined) ?? "";
-    const id = (node.attrs?.id as string | undefined) ?? "";
-    const display = label.length > 0 ? label : id;
-
-    if (display.length === 0) {
-      return "";
-    }
-
-    return `<span class="support-mention" data-mention-id="${escapeAttr(id)}">@${escapeHtml(display)}</span>`;
-  }
-
-  const children = (node.content ?? []).map(nodeToHtml).join("");
-
-  switch (node.type) {
-    case "doc": {
-      return children;
-    }
-
-    case "paragraph": {
-      return `<p>${children || "&nbsp;"}</p>`;
-    }
-
-    case "heading": {
-      const level = (node.attrs?.level as number | undefined) ?? 1;
-
-      return `<h${level}>${children}</h${level}>`;
-    }
-
-    case "bulletList": {
-      return `<ul>${children}</ul>`;
-    }
-
-    case "orderedList": {
-      return `<ol>${children}</ol>`;
-    }
-
-    case "listItem": {
-      return `<li>${children}</li>`;
-    }
-
-    case "blockquote": {
-      return `<blockquote>${children}</blockquote>`;
-    }
-
-    default: {
-      return children;
-    }
-  }
+function escapeAttr(value: string): string {
+  return escapeHtml(value).replaceAll('"', "&quot;");
 }
 
-function wrapMarks(
-  text: string,
-  marks: { type: string; attrs?: { href?: string } }[],
-): string {
+function wrapMarks(text: string, marks: TiptapMark[]): string {
   let result = text;
 
   for (const mark of marks) {
-    switch (mark.type) {
+    switch (mark.type ?? "") {
       case "bold": {
         result = `<strong>${result}</strong>`;
         break;
@@ -273,13 +196,122 @@ function wrapMarks(
   return result;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+function nodeToHtml(node: TiptapNode): string {
+  if (node.type === "text") {
+    return wrapMarks(escapeHtml(node.text ?? ""), node.marks ?? []);
+  }
+
+  if (node.type === "hardBreak") {
+    return "<br/>";
+  }
+
+  if (node.type === "mention") {
+    const label = node.attrs?.label ?? "";
+    const id = node.attrs?.id ?? "";
+    const display = label.length > 0 ? label : id;
+
+    if (display.length === 0) {
+      return "";
+    }
+
+    return `<span class="support-mention" data-mention-id="${escapeAttr(id)}">@${escapeHtml(display)}</span>`;
+  }
+
+  const children = (node.content ?? []).map(nodeToHtml).join("");
+
+  switch (node.type ?? "") {
+    case "doc": {
+      return children;
+    }
+
+    case "paragraph": {
+      return `<p>${children || "&nbsp;"}</p>`;
+    }
+
+    case "heading": {
+      const level = node.attrs?.level ?? 1;
+
+      return `<h${level}>${children}</h${level}>`;
+    }
+
+    case "bulletList": {
+      return `<ul>${children}</ul>`;
+    }
+
+    case "orderedList": {
+      return `<ol>${children}</ol>`;
+    }
+
+    case "listItem": {
+      return `<li>${children}</li>`;
+    }
+
+    case "blockquote": {
+      return `<blockquote>${children}</blockquote>`;
+    }
+
+    default: {
+      return children;
+    }
+  }
 }
 
-function escapeAttr(value: string): string {
-  return escapeHtml(value).replaceAll('"', "&quot;");
+export function serializeReplyPayload({
+  rawJson,
+  attachments,
+  signatureAgent,
+  appendSignature,
+  mergeContext,
+}: SerializeArgs): SupportReplyPayload {
+  const json = parseDocument(rawJson);
+  const text = nodeToText(json).trim();
+  const html = nodeToHtml(json).trim();
+
+  const signatureLine =
+    appendSignature && signatureAgent
+      ? buildSignatureLine(signatureAgent)
+      : null;
+
+  let finalText = text;
+
+  if (signatureLine) {
+    finalText =
+      text.length > 0
+        ? `${text}\n\n--\n${signatureLine.text}`
+        : signatureLine.text;
+  }
+
+  const finalHtml = signatureLine
+    ? `${html}\n<p class="support-signature">--<br/>${signatureLine.html}</p>`
+    : html;
+
+  // Defensive second pass — see `mergeContext` JSDoc for rationale. Cheap when
+  // there is nothing to substitute.
+  const mergedText = mergeContext
+    ? applyMergeVariables(finalText, mergeContext)
+    : finalText;
+
+  const mergedHtml = mergeContext
+    ? applyMergeVariables(finalHtml, mergeContext)
+    : finalHtml;
+
+  return {
+    json,
+    html: mergedHtml,
+    text: mergedText,
+    attachments,
+  };
 }
+
+type TiptapMark = {
+  type?: string;
+  attrs?: { href?: string };
+};
+
+type TiptapNode = {
+  type?: string;
+  content?: TiptapNode[];
+  text?: string;
+  marks?: TiptapMark[];
+  attrs?: { label?: string; id?: string; level?: number };
+};

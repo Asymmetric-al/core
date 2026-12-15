@@ -24,6 +24,7 @@ import {
   snoozeUntilFromNow,
 } from "../../lib/snooze";
 import { SUPPORT_CONVERSATION_STATUSES } from "../../types/conversation";
+import type { SetConversationStatusInput } from "../../stores/support-store";
 
 import type {
   SupportConversation,
@@ -58,9 +59,9 @@ function moveFocusTarget(
   lane: HTMLElement | undefined,
   { conversationId, failed }: SettledMove,
 ) {
-  const card = Array.from(
-    board?.querySelectorAll<HTMLElement>("[data-conversation-id]") ?? [],
-  ).find((node) => node.dataset.conversationId === conversationId);
+  const card = [
+    ...(board?.querySelectorAll<HTMLElement>("[data-conversation-id]") ?? []),
+  ].find((node) => node.dataset.conversationId === conversationId);
 
   // Back to the menu that started a failed move, ready to retry.
   if (failed) {
@@ -139,12 +140,14 @@ export function SupportBoardView({
     status: SupportConversationStatus,
     snoozedUntil?: string,
   ) => {
+    const input: SetConversationStatusInput = { conversationId, status };
+
+    if (snoozedUntil) {
+      input.snoozedUntil = snoozedUntil;
+    }
+
     try {
-      await setStatus.mutateAsync({
-        conversationId,
-        status,
-        ...(snoozedUntil ? { snoozedUntil } : {}),
-      });
+      await setStatus.mutateAsync(input);
       const settled = { conversationId, status, failed: false };
 
       if (snoozedUntil) {
@@ -179,7 +182,7 @@ export function SupportBoardView({
       return;
     }
 
-    void saveStatus(conversationId, status);
+    saveStatus(conversationId, status).catch(globalThis.reportError);
   };
 
   const laneRefs = React.useRef(
@@ -244,7 +247,7 @@ export function SupportBoardView({
       result.set(status, []);
     }
 
-    const sorted = Array.from(conversations).sort((left, right) => {
+    const sorted = [...conversations].sort((left, right) => {
       if (left.boardOrder === right.boardOrder) {
         return left.id.localeCompare(right.id);
       }
@@ -326,11 +329,11 @@ export function SupportBoardView({
                 disabled={setStatus.isPending}
                 onClick={() => {
                   if (snoozeId) {
-                    void saveStatus(
+                    saveStatus(
                       snoozeId,
                       "snoozed",
                       snoozeUntilFromNow(option.key, nowIso),
-                    );
+                    ).catch(globalThis.reportError);
                   }
                 }}
               >

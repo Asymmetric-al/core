@@ -9,7 +9,6 @@ import {
   sitesFailure,
   withNoStore,
 } from "./contract";
-import type { SitesRpcClient } from "./contract";
 import { withOperation } from "../../shared/with-operation";
 
 export const POST = withNoStore(
@@ -21,9 +20,7 @@ export const POST = withNoStore(
         return body.response;
       }
 
-      const client = sessionClient as unknown as SitesRpcClient;
-
-      const { data, error } = await client.rpc("set_site_status", {
+      const { data, error } = await sessionClient.rpc("set_site_status", {
         p_tenant_id: auth.tenantId,
         p_site_id: body.data.siteId,
         p_status: body.data.status,

@@ -11,6 +11,7 @@ import { createAdminEveSessionIdentity } from "../../../../packages/api/src/eve/
 import {
   assertEveSessionOwnership,
   claimEveSessionOwnership,
+  loadEveSessionOwnership,
 } from "../../../../packages/api/src/eve/session-ownership/store";
 
 import type { AuthContext } from "@asym/auth/context";
@@ -70,7 +71,9 @@ function readClient(row: ReturnType<typeof ownershipRow> | null) {
   const select = vi.fn().mockReturnValue({ eq });
 
   return {
-    client: { from: vi.fn().mockReturnValue({ select }) },
+    client: {
+      from: vi.fn().mockReturnValue({ select }),
+    } as unknown as AdminSupabaseClient,
     eq,
   };
 }
@@ -217,6 +220,19 @@ describe("Eve admin auth and session ownership", () => {
       identityFromEveSessionAuthSnapshot({
         ...snapshot,
         attributes: withoutFlag,
+      }),
+    ).toBeNull();
+  });
+
+  it("refuses a stored snapshot with an unknown role (fails closed)", () => {
+    const snapshot = toEveSessionAuthSnapshot(adminIdentity());
+    expect(
+      identityFromEveSessionAuthSnapshot({
+        ...snapshot,
+        attributes: {
+          ...snapshot.attributes,
+          role: "forged_role",
+        },
       }),
     ).toBeNull();
   });
@@ -374,7 +390,7 @@ describe("Eve admin auth and session ownership", () => {
       assertEveSessionOwnership({
         identity: adminIdentity(),
         sessionId: "session-owned",
-        supabaseAdmin: client as unknown as AdminSupabaseClient,
+        supabaseAdmin: client,
       }),
     ).resolves.toBeUndefined();
     expect(eq).toHaveBeenCalledWith("session_id", "session-owned");
@@ -394,8 +410,21 @@ describe("Eve admin auth and session ownership", () => {
       assertEveSessionOwnership({
         identity: adminIdentity(),
         sessionId: "session-owned",
-        supabaseAdmin: client as unknown as AdminSupabaseClient,
+        supabaseAdmin: client,
       }),
     ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("rejects malformed ownership rows when loading session ownership", async () => {
+    const { client } = readClient(
+      ownershipRow({ identity_mode: "unexpected" }),
+    );
+
+    await expect(
+      loadEveSessionOwnership({
+        sessionId: "session-owned",
+        supabaseAdmin: client,
+      }),
+    ).rejects.toThrow(/identity_mode|invalid/iu);
   });
 });

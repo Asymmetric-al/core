@@ -28,6 +28,26 @@ interface CannedSuggestionItem extends SuggestionItem {
   isHtml: boolean;
 }
 
+function matchesCanned(row: SupportCannedResponse, query: string): boolean {
+  if (!query) {
+    return true;
+  }
+
+  const haystack = `${row.title} ${row.shortCode}`.toLowerCase();
+
+  return haystack.includes(query.toLowerCase());
+}
+
+function previewBody(text: string | null | undefined): string {
+  if (!text) {
+    return "";
+  }
+
+  const collapsed = text.replaceAll(/\s+/g, " ").trim();
+
+  return collapsed.length > 80 ? `${collapsed.slice(0, 80)}…` : collapsed;
+}
+
 /**
  * Tiptap extension that opens a canned-response picker when the agent types
  * `/`. Inserting a canned response replaces the trigger range with the body
@@ -46,7 +66,10 @@ export const CannedResponseSuggestionExtension =
       };
     },
     addProseMirrorPlugins() {
-      const suggestion: SuggestionOptions<CannedSuggestionItem> = {
+      const suggestion: SuggestionOptions<
+        CannedSuggestionItem,
+        CannedSuggestionItem
+      > = {
         editor: this.editor,
         char: "/",
         startOfLine: false,
@@ -97,23 +120,3 @@ export const CannedResponseSuggestionExtension =
       return [Suggestion(suggestion)];
     },
   });
-
-function matchesCanned(row: SupportCannedResponse, query: string): boolean {
-  if (!query) {
-    return true;
-  }
-
-  const haystack = `${row.title} ${row.shortCode}`.toLowerCase();
-
-  return haystack.includes(query.toLowerCase());
-}
-
-function previewBody(text: string | null | undefined): string {
-  if (!text) {
-    return "";
-  }
-
-  const collapsed = text.replaceAll(/\s+/g, " ").trim();
-
-  return collapsed.length > 80 ? `${collapsed.slice(0, 80)}…` : collapsed;
-}

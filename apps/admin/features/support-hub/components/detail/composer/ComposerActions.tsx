@@ -21,7 +21,37 @@ interface ComposerActionsProps {
   onSaveDraft: () => void;
   onCancel?: () => void;
   /** Optional pre-send slot (Phase 5 macros / canned-response palette mounts here). */
-  beforeSend?: React.ReactNode;
+  beforeSend?: React.ReactElement;
+}
+
+function ComposerSendIcon({
+  isReply,
+  isSending,
+}: {
+  isReply: boolean;
+  isSending: boolean;
+}) {
+  if (isSending) {
+    return <Loader2 aria-hidden="true" className="animate-spin" />;
+  }
+
+  if (isReply) {
+    return <Send aria-hidden="true" />;
+  }
+
+  return <StickyNote aria-hidden="true" />;
+}
+
+function resolveComposerSendLabels(isReply: boolean, isSending: boolean) {
+  if (isReply) {
+    return isSending
+      ? { sendLabel: "Recording", sendAccessibleLabel: "Recording reply" }
+      : { sendLabel: "Record reply", sendAccessibleLabel: "Record reply" };
+  }
+
+  return isSending
+    ? { sendLabel: "Saving", sendAccessibleLabel: "Saving internal note" }
+    : { sendLabel: "Add note", sendAccessibleLabel: "Add internal note" };
 }
 
 /**
@@ -110,40 +140,4 @@ export function ComposerActions({
       </div>
     </div>
   );
-}
-
-function ComposerSendIcon({
-  isReply,
-  isSending,
-}: {
-  isReply: boolean;
-  isSending: boolean;
-}) {
-  return isSending ? (
-    <Loader2 aria-hidden="true" className="animate-spin" />
-  ) : isReply ? (
-    <Send aria-hidden="true" />
-  ) : (
-    <StickyNote aria-hidden="true" />
-  );
-}
-
-function resolveComposerSendLabels(isReply: boolean, isSending: boolean) {
-  const sendLabel = isReply
-    ? isSending
-      ? "Recording"
-      : "Record reply"
-    : isSending
-      ? "Saving"
-      : "Add note";
-
-  const sendAccessibleLabel = isReply
-    ? isSending
-      ? "Recording reply"
-      : "Record reply"
-    : isSending
-      ? "Saving internal note"
-      : "Add internal note";
-
-  return { sendLabel, sendAccessibleLabel };
 }

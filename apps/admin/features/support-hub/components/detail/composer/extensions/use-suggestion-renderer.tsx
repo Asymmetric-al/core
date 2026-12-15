@@ -47,7 +47,7 @@ export function hasOpenSuggestionList(editorDom: Element): boolean {
 export function buildSuggestionRenderer<T extends SuggestionItem>({
   heading,
   emptyHint,
-}: RendererOptions = {}): SuggestionOptions<T>["render"] {
+}: RendererOptions = {}): SuggestionOptions<T, T>["render"] {
   return () => {
     let container: HTMLDivElement | null = null;
     let root: Root | null = null;
@@ -125,7 +125,7 @@ export function buildSuggestionRenderer<T extends SuggestionItem>({
       container = document.createElement("div");
       container.style.position = "absolute";
       container.style.zIndex = "1000";
-      document.body.appendChild(container);
+      document.body.append(container);
       root = createRoot(container);
 
       return container;
@@ -151,7 +151,7 @@ export function buildSuggestionRenderer<T extends SuggestionItem>({
             listRef = handle;
           }}
           items={props.items}
-          command={(item) => props.command(item as T)}
+          command={(item) => props.command(item)}
           heading={heading}
           emptyHint={emptyHint}
           onActiveOptionChange={connectActiveOption}
@@ -184,9 +184,7 @@ export function buildSuggestionRenderer<T extends SuggestionItem>({
           root = null;
         }
 
-        if (container?.parentNode) {
-          container.parentNode.removeChild(container);
-        }
+        container?.remove();
 
         container = null;
       },
