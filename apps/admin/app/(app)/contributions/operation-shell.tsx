@@ -2134,11 +2134,7 @@ function useContributionOperationSession({
       }
 
       if (failure.staleSave) {
-        // The server saw a newer revision than this client. Refresh the
-        // cached detail in the background so the "current values" summary
-        // is honest and a discarded-then-reopened dialog does not start
-        // from the same stale snapshot and hit the same 409 again.
-        void detailQuery.refetch();
+        void invalidateContributionOperationQueries(queryClient);
       }
 
       return;

@@ -29,6 +29,9 @@ const BACKFILL =
 const ZERO_ROWS =
   "supabase/migrations/20270197010000_al2681_donor_giving_zero_rows.sql";
 
+const MONTHS =
+  "supabase/migrations/20270211010000_al2681_giving_month_upkeep.sql";
+
 const TABLE = "private.donor_giving";
 const SNAPSHOT = "private.compute_donor_giving_snapshot(uuid,uuid[])";
 const REBUILD = "private.rebuild_donor_giving(uuid,uuid,integer)";
@@ -1370,7 +1373,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("drops exactly the table, its keys and indexes and both functions on Down, and reapplies Up to the same catalog (D-18, AL-2681: the zero-rows, backfill and upkeep migrations' Downs run first and their Ups last, newest outermost, because their check, triggers and functions depend on this table)", () =>
+    it("drops exactly the table, its keys and indexes and both functions on Down, and reapplies Up to the same catalog (D-18, AL-2681: the zero-rows, backfill and upkeep migrations' Downs run first and their Ups last, newest outermost, because their check, triggers and functions depend on this table; the giving month migration is outermost of all, its Down first and its Up last, because its upkeep takes the upkeep's row type)", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -1404,7 +1407,20 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].objects as string[];
 
+        const maintainer = /^proc private\.maintain_donor_giving\(/;
+        const withMonths = await catalog();
+        const monthsDown = downBody(MONTHS);
+        expect(monthsDown).toBeTruthy();
+        await db.query(monthsDown!);
         const live = await catalog();
+        expect(
+          live.filter((x) => !maintainer.test(x)),
+          "the giving month Down removes only its own objects and gives the upkeep's maintainer back",
+        ).toEqual(
+          withMonths.filter(
+            (x) => !/giving_month/.test(x) && !maintainer.test(x),
+          ),
+        );
         const ours = live.filter((x) => /donor_giving/.test(x));
 
         expect(ours.length).toBeGreaterThanOrEqual(10);
@@ -1441,6 +1457,8 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(upBody(BACKFILL));
         await db.query(upBody(ZERO_ROWS));
         expect(await catalog()).toEqual(live);
+        await db.query(upBody(MONTHS));
+        expect(await catalog()).toEqual(withMonths);
       }));
   },
 );

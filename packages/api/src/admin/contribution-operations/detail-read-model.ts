@@ -83,6 +83,14 @@ export type ContributionDetailDonorInput = {
   organization: string | null;
 } | null;
 
+export interface ContributionDetailAuditEventInput {
+  id: string;
+  actionType: string;
+  sourceSurface: string;
+  reason: string | null;
+  createdAt: string;
+}
+
 export interface ContributionDetailInput {
   donation: ContributionDetailDonationInput;
   donor?: ContributionDetailDonorInput;
@@ -98,13 +106,8 @@ export interface ContributionDetailInput {
     updatedAt?: string | null;
     holds?: GiftHold[];
   } | null;
-  auditEvents?: {
-    id: string;
-    actionType: string;
-    sourceSurface: string;
-    reason: string | null;
-    createdAt: string;
-  }[];
+  auditEvents?: ContributionDetailAuditEventInput[];
+  revisionAuditEvents?: ContributionDetailAuditEventInput[];
   corrections?: {
     id: string;
     correctionType: string;
@@ -801,7 +804,7 @@ export function buildContributionDetail(
       crmLinks: input.crmLinks ?? [],
       corrections: input.corrections ?? [],
       correctionRequests: input.correctionRequests ?? [],
-      auditEvents: input.auditEvents ?? [],
+      auditEvents: input.revisionAuditEvents ?? input.auditEvents ?? [],
     }),
     actionAvailability: buildContributionActionAvailability({
       stagedGift: stagedGift
