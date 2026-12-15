@@ -58,7 +58,13 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
       );
 
     const { onChange, file } = upload("care-note");
-    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "/api/media/44444444-4444-4444-8444-444444444444",
+        ),
+      ),
+    );
     const [url, init] = fetch.mock.calls[0]! as [string, RequestInit];
     expect(url).toBe("/api/upload/editor-image");
     const body = init.body as FormData;
@@ -112,7 +118,13 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
       );
 
     const { onChange } = upload();
-    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "/api/media/44444444-4444-4444-8444-444444444444",
+        ),
+      ),
+    );
     const [, init] = fetch.mock.calls[0]! as [string, RequestInit];
     expect(new Headers(init.headers).has("authorization")).toBe(false);
   });

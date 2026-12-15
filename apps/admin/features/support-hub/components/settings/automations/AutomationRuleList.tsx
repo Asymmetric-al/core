@@ -138,7 +138,9 @@ export function AutomationRuleList() {
                     <SettingsIconButton
                       label={`Delete ${rule.name}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(rule)}
+                      onClick={() => {
+                        handleDelete(rule).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>

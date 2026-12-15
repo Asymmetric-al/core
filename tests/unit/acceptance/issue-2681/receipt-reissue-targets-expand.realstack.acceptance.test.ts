@@ -396,7 +396,8 @@ describe.skipIf(!ADMIN_URL)(
                 pending_reason = NULL,
                 sha256 = $2,
                 byte_size = 64,
-                rendered_at = clock_timestamp()
+                rendered_at = clock_timestamp(),
+                prior_delivery_checked_at = coalesce(prior_delivery_checked_at, clock_timestamp())
           WHERE facts_id = $1`,
         [factsId, HASH_A],
       );
@@ -1833,8 +1834,9 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    for (const order of ["financial_first", "label_first"] as const) {
-      it(`serializes a label pass and a financial write on the same gift without deadlock (${order}) while leaving another gift unblocked`, async () => {
+    it.each(["financial_first", "label_first"] as const)(
+      "serializes a label pass and a financial write on the same gift without deadlock (%s) while leaving another gift unblocked",
+      async (order) => {
         const fx = await seedTwoTenants(db);
         const s1 = new pg.Client({ connectionString: ADMIN_URL });
         const s2 = new pg.Client({ connectionString: ADMIN_URL });
@@ -2039,14 +2041,12 @@ describe.skipIf(!ADMIN_URL)(
           await Promise.allSettled([s1.end(), s2.end(), s3.end()]);
           await removeTwoTenants(db, fx);
         }
-      });
-    }
+      },
+    );
 
-    for (const scenario of [
-      "head_needs_reissue",
-      "head_already_safe",
-    ] as const) {
-      it(`keeps a Party publication edit racing the label worker succeeding and completes the reopened row without overwriting its successor (${scenario})`, async () => {
+    it.each(["head_needs_reissue", "head_already_safe"] as const)(
+      "keeps a Party publication edit racing the label worker succeeding and completes the reopened row without overwriting its successor (%s)",
+      async (scenario) => {
         const fx = await seedTwoTenants(db);
         const s1 = new pg.Client({ connectionString: ADMIN_URL });
         const s2 = new pg.Client({ connectionString: ADMIN_URL });
@@ -2302,8 +2302,8 @@ describe.skipIf(!ADMIN_URL)(
           await Promise.allSettled([s1.end(), s2.end(), s3.end()]);
           await removeTwoTenants(db, fx);
         }
-      });
-    }
+      },
+    );
 
     it("denies direct table DML and private helper execution to anon, authenticated, service_role, and tenant_guard, and isolates tenant A's reissue pass from tenant B", () =>
       inTx(db, async () => {

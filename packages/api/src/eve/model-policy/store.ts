@@ -6,12 +6,9 @@ import {
   EVE_MODEL_POLICY_STATUSES,
 } from "./types";
 import { commandClient } from "../../posts/command-client";
+import { isFalsyJson } from "../value-guards";
 
-import type {
-  EveModelBudgetOverride,
-  EveModelPolicyEvaluation,
-  EveModelPolicyRecord,
-} from "./types";
+import type { EveModelBudgetOverride, EveModelPolicyRecord } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -28,23 +25,23 @@ const evaluationSchema = z.object({
 });
 
 const policyRowSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   version: z.number().int().positive(),
   status: z.enum(EVE_MODEL_POLICY_STATUSES),
-  previous_policy_id: z.string().uuid().nullable(),
+  previous_policy_id: z.uuid().nullable(),
   policy: eveModelPolicyDocumentSchema,
   policy_hash: z.string().length(64),
   eval_status: z.enum(EVE_MODEL_POLICY_EVAL_STATUSES),
   eval_summary: evaluationSchema.nullable(),
   evaluated_at: z.string().nullable(),
   activated_at: z.string().nullable(),
-  created_by_profile_id: z.string().uuid(),
+  created_by_profile_id: z.uuid(),
   created_at: z.string(),
 });
 
 const budgetOverrideRowSchema = z.object({
-  id: z.string().uuid(),
-  policy_id: z.string().uuid(),
+  id: z.uuid(),
+  policy_id: z.uuid(),
   scope_type: z.enum(["role", "subagent"]),
   scope_id: z.string(),
   additional_usd_micros: z.number().int().nonnegative(),
@@ -56,9 +53,11 @@ const budgetOverrideRowSchema = z.object({
   created_at: z.string(),
 });
 
-function toPolicyRecord(row: unknown): EveModelPolicyRecord {
-  const parsed = policyRowSchema.parse(row);
+type PolicyRow = z.output<typeof policyRowSchema>;
 
+type BudgetOverrideRow = z.output<typeof budgetOverrideRowSchema>;
+
+function toPolicyRecord(parsed: PolicyRow): EveModelPolicyRecord {
   return {
     id: parsed.id,
     version: parsed.version,
@@ -67,8 +66,7 @@ function toPolicyRecord(row: unknown): EveModelPolicyRecord {
     policy: parsed.policy,
     policyHash: parsed.policy_hash,
     evalStatus: parsed.eval_status,
-    evalSummary:
-      (parsed.eval_summary as EveModelPolicyEvaluation | null) ?? undefined,
+    evalSummary: parsed.eval_summary ?? undefined,
     evaluatedAt: parsed.evaluated_at ?? undefined,
     activatedAt: parsed.activated_at ?? undefined,
     createdByProfileId: parsed.created_by_profile_id,
@@ -76,9 +74,7 @@ function toPolicyRecord(row: unknown): EveModelPolicyRecord {
   };
 }
 
-function toBudgetOverride(row: unknown): EveModelBudgetOverride {
-  const parsed = budgetOverrideRowSchema.parse(row);
-
+function toBudgetOverride(parsed: BudgetOverrideRow): EveModelBudgetOverride {
   return {
     id: parsed.id,
     policyId: parsed.policy_id,
@@ -98,9 +94,9 @@ const policySelect =
   "id, version, status, previous_policy_id, policy, policy_hash, eval_status, eval_summary, evaluated_at, activated_at, created_by_profile_id, created_at";
 
 const modelPolicyCatalogSchema = z.object({
-  active_policy: z.unknown().nullable().optional(),
-  policies: z.array(z.unknown()),
-  budget_overrides: z.array(z.unknown()),
+  active_policy: policyRowSchema.nullable().optional(),
+  policies: z.array(policyRowSchema),
+  budget_overrides: z.array(budgetOverrideRowSchema),
 });
 
 export async function loadEveModelPolicyCatalog(input: {
@@ -123,13 +119,14 @@ export async function loadEveModelPolicyCatalog(input: {
 
   const parsed = modelPolicyCatalogSchema.parse(data);
   const policies = parsed.policies.map(toPolicyRecord);
+  let activePolicy: EveModelPolicyRecord | null = null;
 
-  const activePolicy =
-    parsed.active_policy === undefined
-      ? (policies.find((policy) => policy.status === "active") ?? null)
-      : parsed.active_policy
-        ? toPolicyRecord(parsed.active_policy)
-        : null;
+  if (parsed.active_policy === undefined) {
+    activePolicy =
+      policies.find((policy) => policy.status === "active") ?? null;
+  } else if (parsed.active_policy !== null) {
+    activePolicy = toPolicyRecord(parsed.active_policy);
+  }
 
   return {
     activePolicy,
@@ -172,7 +169,7 @@ export async function loadEveModelPolicies(input: {
     throw new Error(error.message);
   }
 
-  return (data ?? []).map(toPolicyRecord);
+  return (data ?? []).map((row) => toPolicyRecord(policyRowSchema.parse(row)));
 }
 
 export async function loadEveModelPolicyById(input: {
@@ -195,7 +192,9 @@ export async function loadEveModelPolicyById(input: {
       throw new Error(error.message);
     }
 
-    return data ? toPolicyRecord(data) : null;
+    return isFalsyJson(data)
+      ? null
+      : toPolicyRecord(policyRowSchema.parse(data));
   }
 
   if (!input.supabaseAdmin) {
@@ -212,7 +211,7 @@ export async function loadEveModelPolicyById(input: {
     throw new Error(error.message);
   }
 
-  return data ? toPolicyRecord(data) : null;
+  return data ? toPolicyRecord(policyRowSchema.parse(data)) : null;
 }
 
 export async function loadActiveEveModelBudgetOverrides(input: {
@@ -250,7 +249,9 @@ export async function loadActiveEveModelBudgetOverrides(input: {
     throw new Error(error.message);
   }
 
-  return (data ?? []).map(toBudgetOverride);
+  return (data ?? []).map((row) =>
+    toBudgetOverride(budgetOverrideRowSchema.parse(row)),
+  );
 }
 
 export async function hasEveAiSettingsGrant(input: {

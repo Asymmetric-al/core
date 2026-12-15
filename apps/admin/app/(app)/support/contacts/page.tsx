@@ -23,16 +23,6 @@ import { SupportLoadErrorState } from "../../../../features/support-hub/componen
 
 type Props = { searchParams?: Promise<{ search?: string | string[] }> };
 
-export default function SupportContactsPage(props: Props) {
-  return (
-    <Suspense fallback={<p role="status">Loading contacts…</p>}>
-      <ContactsContent {...props} />
-    </Suspense>
-  );
-}
-
-export const metadata = { title: "Support contacts" };
-
 async function ContactsContent({ searchParams }: Props) {
   let contacts;
   let params;
@@ -141,3 +131,13 @@ async function ContactsContent({ searchParams }: Props) {
     </PageShell>
   );
 }
+
+export default function SupportContactsPage(props: Props) {
+  return (
+    <Suspense fallback={<p role="status">Loading contacts…</p>}>
+      <ContactsContent {...props} />
+    </Suspense>
+  );
+}
+
+export const metadata = { title: "Support contacts" };

@@ -485,7 +485,10 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
     fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/admin/contribution-batches",
+        expect.objectContaining({ method: "POST" }),
+      );
     });
 
     const body = JSON.parse(
@@ -537,7 +540,10 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
     fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/admin/contribution-batches",
+        expect.objectContaining({ method: "POST" }),
+      );
     });
 
     const body = JSON.parse(
@@ -591,7 +597,10 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: "Resend receipts" }));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/admin/contribution-batches",
+        expect.objectContaining({ method: "POST" }),
+      );
     });
 
     const body = JSON.parse(
@@ -714,7 +723,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalled();
+      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 2 receipts.");
     });
     // The page wires this to invalidateContributionOperationQueries
     // (ADR-CD-032) so the table and needs-attention panel reload.
@@ -772,7 +781,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalled();
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "Sent 29 receipts; 1 failed.",
+      );
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock).toHaveBeenNthCalledWith(2, persistedBatchProcessHref, {
@@ -783,9 +794,6 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       method: "POST",
       signal: expect.any(AbortSignal),
     });
-    expect(toastSuccessMock).toHaveBeenCalledWith(
-      "Sent 29 receipts; 1 failed.",
-    );
     expect(onBulkReceiptSuccessMock).toHaveBeenCalledOnce();
   });
 
@@ -814,7 +822,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalled();
+      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 30 receipts.");
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(ownApiFetchSpy.mock.calls.map(([path]) => path)).toEqual([
@@ -1596,7 +1604,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       within(exactDialog).getByRole("button", { name: "Send receipts" }),
     );
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalled();
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        expect.stringMatching(/^Sent /),
+      );
     });
     expect(sentTokens(fetchMock).map(({ records }) => records.length)).toEqual([
       1000,

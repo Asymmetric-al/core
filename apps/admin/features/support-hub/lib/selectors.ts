@@ -27,10 +27,13 @@ export function labelsWithoutName(
   return labels.filter((label) => label.name.trim().toLowerCase() !== shown);
 }
 
-const ACTIVE_STATUSES: SupportConversationStatus[] = ["open", "pending"];
+const ACTIVE_STATUSES: ReadonlySet<SupportConversationStatus> = new Set([
+  "open",
+  "pending",
+]);
 
 function isActiveStatus(status: SupportConversationStatus): boolean {
-  return ACTIVE_STATUSES.includes(status);
+  return ACTIVE_STATUSES.has(status);
 }
 
 export function selectByStatus(
@@ -160,25 +163,6 @@ export interface SupportConversationFilter {
   now?: Date | string;
 }
 
-export function selectConversations(
-  rows: SupportConversation[],
-  filter: SupportConversationFilter,
-): SupportConversation[] {
-  const now = filter.now ?? new Date();
-  const byView = selectByView(rows, filter.view, filter.agentId, now);
-  const byStatus = selectByStatus(byView, filter.status);
-
-  const byAssignee = filterByAssignee(
-    byStatus,
-    filter.assignee,
-    filter.agentId,
-  );
-
-  const byLabel = filterByLabelSlugs(byAssignee, filter.labelSlugs);
-
-  return filterByQuery(byLabel, filter.q);
-}
-
 function filterByAssignee(
   rows: SupportConversation[],
   assignee: string,
@@ -241,49 +225,23 @@ function filterByQuery(
   });
 }
 
-export function computeInboxStats(
+export function selectConversations(
   rows: SupportConversation[],
-  now: Date | string = new Date(),
-  inboxId: string | null = null,
-): SupportInboxStats {
-  const filteredRows = inboxId
-    ? rows.filter((row) => row.inboxId === inboxId)
-    : rows;
+  filter: SupportConversationFilter,
+): SupportConversation[] {
+  const now = filter.now ?? new Date();
+  const byView = selectByView(rows, filter.view, filter.agentId, now);
+  const byStatus = selectByStatus(byView, filter.status);
 
-  const buckets: SupportInboxStatusBucket[] = SUPPORT_CONVERSATION_STATUSES.map(
-    (status) => {
-      const count = filteredRows.filter((row) => row.status === status).length;
-
-      return {
-        status,
-        count,
-        deltaPercent: null,
-      };
-    },
+  const byAssignee = filterByAssignee(
+    byStatus,
+    filter.assignee,
+    filter.agentId,
   );
 
-  const generatedAt = toDate(now);
+  const byLabel = filterByLabelSlugs(byAssignee, filter.labelSlugs);
 
-  const startOfDay = new Date(
-    generatedAt.getFullYear(),
-    generatedAt.getMonth(),
-    generatedAt.getDate(),
-  ).toISOString();
-
-  return {
-    inboxId,
-    generatedAt: generatedAt.toISOString(),
-    total: filteredRows.length,
-    totalDelta: null,
-    buckets,
-    pastDueCount: selectPastDue(filteredRows, now).length,
-    escalatedCount: selectEscalated(filteredRows).length,
-    waitingOnAgentCount: selectWaitingOnAgent(filteredRows).length,
-    waitingOnDonorCount: selectWaitingOnDonor(filteredRows).length,
-    averageFirstResponseMinutes:
-      computeAverageFirstResponseMinutes(filteredRows),
-    resolvedTodayCount: countResolvedSince(filteredRows, startOfDay),
-  };
+  return filterByQuery(byLabel, filter.q);
 }
 
 /**
@@ -345,4 +303,49 @@ export function countResolvedSince(
   }
 
   return count;
+}
+
+export function computeInboxStats(
+  rows: SupportConversation[],
+  now: Date | string = new Date(),
+  inboxId: string | null = null,
+): SupportInboxStats {
+  const filteredRows = inboxId
+    ? rows.filter((row) => row.inboxId === inboxId)
+    : rows;
+
+  const buckets: SupportInboxStatusBucket[] = SUPPORT_CONVERSATION_STATUSES.map(
+    (status) => {
+      const count = filteredRows.filter((row) => row.status === status).length;
+
+      return {
+        status,
+        count,
+        deltaPercent: null,
+      };
+    },
+  );
+
+  const generatedAt = toDate(now);
+
+  const startOfDay = new Date(
+    generatedAt.getFullYear(),
+    generatedAt.getMonth(),
+    generatedAt.getDate(),
+  ).toISOString();
+
+  return {
+    inboxId,
+    generatedAt: generatedAt.toISOString(),
+    total: filteredRows.length,
+    totalDelta: null,
+    buckets,
+    pastDueCount: selectPastDue(filteredRows, now).length,
+    escalatedCount: selectEscalated(filteredRows).length,
+    waitingOnAgentCount: selectWaitingOnAgent(filteredRows).length,
+    waitingOnDonorCount: selectWaitingOnDonor(filteredRows).length,
+    averageFirstResponseMinutes:
+      computeAverageFirstResponseMinutes(filteredRows),
+    resolvedTodayCount: countResolvedSince(filteredRows, startOfDay),
+  };
 }

@@ -6,6 +6,7 @@ import path, { resolve } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { requireDisposableDatabase } from "../../../../scripts/lib/environment-marker.mjs";
 import {
   isLoopbackDatabaseUrl,
   psqlConnection,
@@ -105,6 +106,12 @@ async function openReplay(adminUrl: string, stopBefore: string) {
     throw new Error("A local database is required for migration replay");
   }
 
+  requireDisposableDatabase({
+    databaseUrl: adminUrl,
+    action:
+      "replay migrations, whose roles migration alters roles of the whole cluster, beside",
+  });
+
   const directory = resolve("supabase/migrations");
 
   const files = readdirSync(directory)
@@ -136,7 +143,13 @@ async function openReplay(adminUrl: string, stopBefore: string) {
     const result = spawnSync(
       process.env.PSQL_BIN || "psql",
       [connection, "-Xq", "-v", "ON_ERROR_STOP=1", "-f", "-"],
-      { encoding: "utf-8", env, input: script },
+      {
+        encoding: "utf-8",
+        env,
+        input: script,
+        timeout: 300_000,
+        killSignal: "SIGTERM",
+      },
     );
 
     if (result.error) {
@@ -464,7 +477,8 @@ describe.skipIf(!ADMIN_URL)(
     async function markFileReady(factsId: string) {
       await db.query(
         `update public.gift_receipt_files
-            set status='ready', pending_reason=null, sha256=$2, byte_size=64, rendered_at=clock_timestamp()
+            set status='ready', pending_reason=null, sha256=$2, byte_size=64, rendered_at=clock_timestamp(),
+                prior_delivery_checked_at=coalesce(prior_delivery_checked_at, clock_timestamp())
           where facts_id=$1`,
         [factsId, HASH_A],
       );
@@ -634,6 +648,12 @@ describe.skipIf(!ADMIN_URL)(
         return await labelPath(s, predecessor, successor);
       });
 
+      expect(
+        withReason.refusals.plainSend,
+        "a plain send of the inherited label receipt is refused for review",
+      ).toEqual([
+        { status: "not_sent", error_code: "receipt_delivery_requires_review" },
+      ]);
       expect(withReason).toEqual(base);
     }
 
@@ -733,6 +753,25 @@ describe.skipIf(!ADMIN_URL)(
         expect(await logsOf(A.tenant, B.tenant)).toBe(0);
       }));
 
+    async function committedSetup<T>(build: () => Promise<T>): Promise<T> {
+      await db.query("BEGIN");
+
+      try {
+        const built = await build();
+
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
+        await db.query("COMMIT");
+
+        return built;
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+    }
+
     it("leaves the label task for the next pass, without waiting, while another session holds the predecessor's receipt row", async () => {
       const fx = await seedTwoTenants(db);
       const s1 = new pg.Client({ connectionString: ADMIN_URL });
@@ -740,16 +779,15 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await Promise.all([s1.connect(), s2.connect()]);
-        await db.query("BEGIN");
-        const { missionary, party } = await missionaryParty(fx.A);
-        const s = await stage(fx.A, "BusyTarget", missionary);
-        await restrict(party);
 
-        for (const statement of GUARD_TEST_REVOKES) {
-          await db.query(statement);
-        }
+        const s = await committedSetup(async () => {
+          const { missionary, party } = await missionaryParty(fx.A);
+          const staged = await stage(fx.A, "BusyTarget", missionary);
+          await restrict(party);
 
-        await db.query("COMMIT");
+          return staged;
+        });
+
         const [v1] = await factsOf(s);
 
         await s1.query("BEGIN");
@@ -796,23 +834,40 @@ describe.skipIf(!ADMIN_URL)(
 
     async function committedPair(names: [string, string]) {
       const fx = await seedTwoTenants(db);
-      await db.query("BEGIN");
-      const { missionary, party } = await missionaryParty(fx.A);
-      const s = await stage(fx.A, names[0], missionary);
-      const other = await stage(fx.B, names[1]);
 
-      for (const statement of GUARD_TEST_REVOKES) {
-        await db.query(statement);
+      try {
+        return await committedSetup(async () => {
+          const { missionary, party } = await missionaryParty(fx.A);
+          const s = await stage(fx.A, names[0], missionary);
+          const other = await stage(fx.B, names[1]);
+
+          return { fx, s, other, party };
+        });
+      } catch (error) {
+        await removeTwoTenants(db, fx);
+        throw error;
       }
-
-      await db.query("COMMIT");
-
-      return { fx, s, other, party };
     }
 
-    async function startMoneyWrite(client: pg.Client, s: Stage, amount = 2000) {
+    async function startMoneyWrite(
+      client: pg.Client,
+      s: Stage,
+      amount = 2000,
+      waits: { lock: string; statement?: string } = { lock: "10s" },
+    ) {
       await client.query("BEGIN");
-      await client.query("SET LOCAL lock_timeout = '10s'");
+      await client.query(
+        "select pg_catalog.set_config('lock_timeout', $1, true)",
+        [waits.lock],
+      );
+
+      if (waits.statement !== undefined) {
+        await client.query(
+          "select pg_catalog.set_config('statement_timeout', $1, true)",
+          [waits.statement],
+        );
+      }
+
       await client.query(
         "select pg_catalog.set_config('app.current_tenant_id',$1,true)",
         [s.side.tenant],
@@ -948,8 +1003,15 @@ describe.skipIf(!ADMIN_URL)(
             const held = await settle(s1);
             expect(held.ok, held.message).toBe(true);
 
-            const refused = await startMoneyWrite(s2, s);
-            expect(refused).toMatchObject({ ok: false, code: "55P03" });
+            const refused = await startMoneyWrite(s2, s, 2000, {
+              lock: "0",
+              statement: "2s",
+            });
+
+            expect(
+              refused,
+              "with no lock timeout and a two-second statement limit, only a NOWAIT refusal gives 55P03; a wait would end in 57014",
+            ).toMatchObject({ ok: false, code: "55P03" });
             await s2.query("ROLLBACK");
             await otherGiftNotBlocked(s3, other);
             await s1.query("COMMIT");

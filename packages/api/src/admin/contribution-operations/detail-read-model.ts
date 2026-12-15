@@ -15,7 +15,10 @@ import type {
   DesignationAllocationInput,
   DesignationFundInput,
 } from "../contribution-shared/designation-set";
-import { deriveEffectiveContribution } from "../contribution-shared/effective-values";
+import {
+  deriveEffectiveContribution,
+  effectiveDesignationAllocations,
+} from "../contribution-shared/effective-values";
 import type { ContributionAdjustmentRecord } from "../contribution-shared/effective-values";
 import { buildSharedContributionRowFields } from "../contribution-shared/row-contract";
 import type {
@@ -23,18 +26,11 @@ import type {
   SharedContributionRowFields,
 } from "../contribution-shared/row-contract";
 
-import type { ResolvedReceiptDeliverySelection } from "./receipt-delivery";
 import type {
   GiftHold,
   LineBasedGiftLine,
 } from "../../shared/line-based-gifts";
 import type { ContributionDesignationSet } from "@asym/database/types";
-
-export interface CorrectionChangeLine {
-  label: string;
-  from: string | null;
-  to: string;
-}
 
 export type ContributionDetailDonationInput = {
   id: string;
@@ -122,23 +118,6 @@ export interface ContributionDetailInput {
     reason: string;
     requestedByProfileId: string | null;
     createdAt: string;
-    /**
-     * Requester's proposed updated-receipt delivery action (#263).
-     * Intentionally excluded from the revision fingerprint: display-only
-     * context that must not invalidate concurrent saves.
-     */
-    receiptDeliveryProposal?: ResolvedReceiptDeliverySelection | null;
-    /** Receipt-visible fields this request's payload would change (#263). */
-    receiptAffectedFields?: string[];
-    /** Requester's display name, when their profile can be read. */
-    requestedByName?: string | null;
-    /**
-     * What the request would change, as labelled current → proposed lines
-     * built from its own payload. Null when the payload cannot be read; the
-     * approver must not be offered approval then. Display-only, so excluded
-     * from the revision fingerprint like the receipt fields.
-     */
-    proposedChange?: CorrectionChangeLine[] | null;
   }[];
   /** Applied/reversed adjustment records linked to this donation (ADR-CD-004). */
   adjustments?: ContributionAdjustmentRecord[];
@@ -634,13 +613,10 @@ export function buildContributionDetail(
     },
     effectiveAmountCents: effective.amountCents,
     allocations: effectiveResult.effectiveDesignationLines
-      ? effectiveResult.effectiveDesignationLines.map((line) => ({
-          id: line.id,
-          amount: line.amountCents,
-          fund_id: line.fundId,
-          missionary_id: line.missionaryId,
-          memo: line.memo,
-        }))
+      ? effectiveDesignationAllocations(
+          effectiveResult.effectiveDesignationLines,
+          input.postedLines,
+        )
       : (input.allocations ?? []),
     funds: designationFunds,
     missionaries: designationMissionaries,

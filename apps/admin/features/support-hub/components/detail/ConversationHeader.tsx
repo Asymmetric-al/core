@@ -25,6 +25,10 @@ interface ConversationHeaderProps {
   onClose: () => void;
 }
 
+function LabelChip({ label }: { label: SupportLabel }) {
+  return <Badge variant={LABEL_BADGE_VARIANTS[label.tone]}>{label.name}</Badge>;
+}
+
 /**
  * Top of the detail pane:
  *   1. Status crumb + close button + Resolve / Snooze quick actions.
@@ -66,7 +70,9 @@ export function ConversationHeader({
             variant="outline"
             size="sm"
             disabled={isResolved}
-            onClick={() => void resolveConversation(conversation)}
+            onClick={() => {
+              resolveConversation(conversation).catch(globalThis.reportError);
+            }}
           >
             <Check aria-hidden="true" className="text-success" />
             {isResolved ? "Resolved" : "Resolve"}
@@ -119,8 +125,4 @@ export function ConversationHeader({
       </div>
     </header>
   );
-}
-
-function LabelChip({ label }: { label: SupportLabel }) {
-  return <Badge variant={LABEL_BADGE_VARIANTS[label.tone]}>{label.name}</Badge>;
 }

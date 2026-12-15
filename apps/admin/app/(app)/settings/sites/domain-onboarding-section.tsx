@@ -23,7 +23,10 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import type { SubmitEvent } from "react";
 import { toast } from "sonner";
+
+import { hasClipboardWriteText, runDetached } from "../../_lib/route-guards";
 
 import {
   DOMAIN_ONBOARDING_QUERY_KEY,
@@ -61,6 +64,10 @@ function surfaceLabel(surface: DomainSurface): string {
     case "missionary": {
       return "Missionary workspace";
     }
+
+    default: {
+      return surface;
+    }
   }
 }
 
@@ -78,12 +85,14 @@ function CopyableCode({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
 
   async function handleCopy() {
-    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+    const clipboard = globalThis.navigator?.clipboard;
+
+    if (!hasClipboardWriteText(clipboard)) {
       return;
     }
 
     try {
-      await navigator.clipboard.writeText(value);
+      await clipboard.writeText(value);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -105,7 +114,7 @@ function CopyableCode({ label, value }: { label: string; value: string }) {
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => void handleCopy()}
+        onClick={() => runDetached(handleCopy())}
       >
         {copied ? "Copied" : `Copy ${label.toLowerCase()}`}
       </Button>
@@ -227,7 +236,7 @@ export function DomainOnboardingSection({
     await onSettled();
   }
 
-  async function handleAdd(event: React.FormEvent<HTMLFormElement>) {
+  async function handleAdd(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (busyKey) {
@@ -463,7 +472,7 @@ export function DomainOnboardingSection({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => void query.refetch()}
+                onClick={() => runDetached(query.refetch())}
               >
                 Try again
               </Button>
@@ -549,7 +558,7 @@ export function DomainOnboardingSection({
         </CardHeader>
         <CardContent>
           <form
-            onSubmit={(event) => void handleAdd(event)}
+            onSubmit={(event) => runDetached(handleAdd(event))}
             className="flex flex-col gap-4"
           >
             <Field>
@@ -650,7 +659,7 @@ export function DomainOnboardingSection({
                         type="button"
                         size="sm"
                         disabled={busyKey !== null || !supported}
-                        onClick={() => void handleCheckAttempt(attempt)}
+                        onClick={() => runDetached(handleCheckAttempt(attempt))}
                       >
                         Check again
                       </Button>
@@ -659,7 +668,9 @@ export function DomainOnboardingSection({
                         variant="outline"
                         size="sm"
                         disabled={busyKey !== null || !supported}
-                        onClick={() => void handleCancelAttempt(attempt)}
+                        onClick={() =>
+                          runDetached(handleCancelAttempt(attempt))
+                        }
                       >
                         Cancel
                       </Button>
@@ -702,7 +713,7 @@ export function DomainOnboardingSection({
                       type="button"
                       size="sm"
                       disabled={busyKey !== null}
-                      onClick={() => void handleRestartAttempt(attempt)}
+                      onClick={() => runDetached(handleRestartAttempt(attempt))}
                     >
                       Start again
                     </Button>
@@ -778,7 +789,9 @@ export function DomainOnboardingSection({
                             variant="outline"
                             size="sm"
                             disabled={busyKey !== null}
-                            onClick={() => void handleCheckDomain(domain)}
+                            onClick={() =>
+                              runDetached(handleCheckDomain(domain))
+                            }
                           >
                             Check again
                           </Button>
@@ -800,7 +813,7 @@ export function DomainOnboardingSection({
                             type="button"
                             size="sm"
                             disabled={busyKey !== null}
-                            onClick={() => void handleActivate(domain)}
+                            onClick={() => runDetached(handleActivate(domain))}
                           >
                             Activate
                           </Button>

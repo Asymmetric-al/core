@@ -30,6 +30,7 @@ export const receiptFileFactsSchema = z.object({
 export const receiptFileInputSchema = z.object({
   facts: receiptFileFactsSchema,
   lines: z.array(receiptFileLineSchema),
+  replacesPrior: z.boolean().optional(),
 });
 
 export type ReceiptFileLine = z.infer<typeof receiptFileLineSchema>;
@@ -58,6 +59,15 @@ const REASON_HEADINGS: Readonly<Record<string, string>> = {
   dispute: "Receipt after a dispute",
   void: "Voided receipt",
 };
+
+const REASON_HEADINGS_AFTER_REVERSAL: Readonly<Record<string, string>> = {
+  correction: "Corrected receipt",
+  refund: "Receipt after a refund",
+  dispute: "Receipt after a dispute",
+};
+
+const REPLACES_PRIOR_SENTENCE =
+  "This receipt replaces any earlier receipt for this gift.";
 
 const ADDRESS_KEYS = [
   ["line1", "address_line1", "street", "street1"],
@@ -132,16 +142,14 @@ export function receiptFileLineName(line: ReceiptFileLine): string {
   return name ?? "General fund";
 }
 
-function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
+function receiptHtml(
+  input: ReceiptFileInput,
+  heading: string,
+  subtitle: string,
+): ReceiptFileHtml {
   const { facts } = input;
-  const heading = REASON_HEADINGS[facts.fact_reason] ?? "Gift receipt";
   const title = `${heading} ${facts.receipt_number}`;
   const money = (cents: number) => formatMoney(cents, facts.currency, "en-US");
-
-  const replaces =
-    facts.facts_version > 1
-      ? `<p class="subtitle">Version ${facts.facts_version}. This receipt replaces any earlier receipt for this gift.</p>`
-      : "";
 
   const address = addressText(facts.donor_address)
     .map((part) => `<br />${escapeHtml(part)}`)
@@ -185,7 +193,7 @@ function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
   </head>
   <body>
     <h1>${escapeHtml(heading)}</h1>
-    ${replaces}
+    ${subtitle}
     <dl>
       <dt>Issued by</dt>
       <dd>${escapeHtml(facts.issuer_legal_name)}<br />Tax ID ${escapeHtml(facts.issuer_tax_id)}</dd>
@@ -218,12 +226,47 @@ function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
   return { html, title };
 }
 
-const TEMPLATES: Readonly<Record<number, ReceiptFileTemplate>> = {
-  1: buildReceiptFileV1,
-};
+function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
+  const { facts } = input;
+
+  return receiptHtml(
+    input,
+    REASON_HEADINGS[facts.fact_reason] ?? "Gift receipt",
+    facts.facts_version > 1
+      ? `<p class="subtitle">Version ${facts.facts_version}. ${REPLACES_PRIOR_SENTENCE}</p>`
+      : "",
+  );
+}
+
+function buildReceiptFileV2(input: ReceiptFileInput): ReceiptFileHtml {
+  const { facts } = input;
+
+  if (facts.fact_reason === "void") {
+    throw new Error("Template 2 never renders a void receipt version.");
+  }
+
+  const number = `<p class="subtitle">Receipt #${escapeHtml(String(facts.receipt_number))} · Version ${escapeHtml(String(facts.facts_version))}</p>`;
+
+  const replaces = input.replacesPrior
+    ? `\n    <p class="subtitle">${REPLACES_PRIOR_SENTENCE}</p>`
+    : "";
+
+  return receiptHtml(
+    input,
+    REASON_HEADINGS_AFTER_REVERSAL[facts.fact_reason] ?? "Gift receipt",
+    `${number}${replaces}`,
+  );
+}
+
+const TEMPLATES: ReadonlyMap<number, ReceiptFileTemplate> = new Map([
+  [1, buildReceiptFileV1],
+  [2, buildReceiptFileV2],
+]);
+
+export const RECEIPT_FILE_HIGHEST_TEMPLATE = Math.max(...TEMPLATES.keys());
 
 export function receiptFileTemplate(
   version: number,
 ): ReceiptFileTemplate | null {
-  return Object.hasOwn(TEMPLATES, version) ? TEMPLATES[version]! : null;
+  return TEMPLATES.get(version) ?? null;
 }

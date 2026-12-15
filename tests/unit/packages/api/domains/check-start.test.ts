@@ -27,8 +27,7 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
     const issued = "2026-12-05T10:00:00.123456+00:00";
     const { rpc, client } = clientAnswering({ data: issued, error: null });
     await expect(issueDomainCheckStart(client)).resolves.toBe(issued);
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith("issue_domain_check_start");
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("issue_domain_check_start");
   });
 
   it.each([
@@ -225,8 +224,7 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
       status: 503,
       code: "CHECK_START_UNAVAILABLE",
     });
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith("issue_domain_check_start");
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("issue_domain_check_start");
 
     for (const request of [
       ports.projectReadback.readAttachment,

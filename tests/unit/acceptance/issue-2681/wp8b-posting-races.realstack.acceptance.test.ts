@@ -143,8 +143,9 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    for (const order of ["first_wins", "second_wins"] as const) {
-      it(`two concurrent approvals (${order}): one posts, other refuses 23514, never two posts`, () =>
+    it.each(["first_wins", "second_wins"] as const)(
+      "two concurrent approvals (%s): one posts, other refuses 23514, never two posts",
+      (order) =>
         withTwoSessions(async (s1, s2, fx) => {
           const financeA = await staff(db, fx.A, "finance");
 
@@ -191,11 +192,12 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0]!.n;
 
           expect(counts).toBe(1);
-        }));
-    }
+        }),
+    );
 
-    for (const order of ["approve_first", "relink_first"] as const) {
-      it(`approval vs. relink (${order}): winner commits, loser refused cleanly`, () =>
+    it.each(["approve_first", "relink_first"] as const)(
+      "approval vs. relink (%s): winner commits, loser refused cleanly",
+      (order) =>
         withTwoSessions(async (s1, s2, fx) => {
           const financeA = await staff(db, fx.A, "finance");
 
@@ -253,11 +255,12 @@ describe.skipIf(!ADMIN_URL)(
             expect(res2.ok).toBe(false);
             expect(res2.code).toBe("40001");
           }
-        }));
-    }
+        }),
+    );
 
-    for (const order of ["approve_first", "review_first"] as const) {
-      it(`approval vs. review/re-split (${order}): winner commits, loser refused cleanly`, () =>
+    it.each(["approve_first", "review_first"] as const)(
+      "approval vs. review/re-split (%s): winner commits, loser refused cleanly",
+      (order) =>
         withTwoSessions(async (s1, s2, fx) => {
           const financeA = await staff(db, fx.A, "finance");
           const workerA = await missionary(db, fx.A);
@@ -322,14 +325,15 @@ describe.skipIf(!ADMIN_URL)(
             expect(res2.ok).toBe(false);
             expect(res2.code).toBe("40001");
           }
-        }));
-    }
+        }),
+    );
 
-    for (const order of [
+    it.each([
       "hold_blocks_then_resolve",
       "resolve_locks_while_approve_waits",
-    ] as const) {
-      it(`hold resolution vs. approval (${order}): resolving never posts; approval only succeeds once hold resolves`, () =>
+    ] as const)(
+      "hold resolution vs. approval (%s): resolving never posts; approval only succeeds once hold resolves",
+      (order) =>
         withTwoSessions(async (s1, s2, fx) => {
           const financeA = await staff(db, fx.A, "finance");
           const email = uniqueEmail("holdrace");
@@ -423,11 +427,12 @@ describe.skipIf(!ADMIN_URL)(
             expect(waited).toBe(true);
             expect(approved.ok).toBe(true);
           }
-        }));
-    }
+        }),
+    );
 
-    for (const order of ["defer_first", "approve_first"] as const) {
-      it(`posting vs. deferred refund/dispute (${order}): first commit wins, zero deadlock`, () =>
+    it.each(["defer_first", "approve_first"] as const)(
+      "posting vs. deferred refund/dispute (%s): first commit wins, zero deadlock",
+      (order) =>
         withTwoSessions(async (s1, s2, fx) => {
           const financeA = await staff(db, fx.A, "finance");
 
@@ -536,11 +541,12 @@ describe.skipIf(!ADMIN_URL)(
               "deferred",
             );
           }
-        }));
-    }
+        }),
+    );
 
-    for (const order of ["s1_first", "s2_first"] as const) {
-      it(`two concurrent postings of one legal entity (${order}) allocate distinct sequential receipt numbers 1 and 2 without collision or reuse`, () =>
+    it.each(["s1_first", "s2_first"] as const)(
+      "two concurrent postings of one legal entity (%s) allocate distinct sequential receipt numbers 1 and 2 without collision or reuse",
+      (order) =>
         withTwoSessions(async (s1, s2, fx) => {
           const financeA = await staff(db, fx.A, "finance");
 
@@ -592,17 +598,18 @@ describe.skipIf(!ADMIN_URL)(
             r1.receipt_number,
             (r2.rows[0]!.r as { receipt_number: number }).receipt_number,
           ]).toEqual([1, 2]);
-        }));
-    }
+        }),
+    );
 
-    for (const cmd of [
+    it.each([
       "set_legal_entity_tax_id",
       "set_auto_posting_enabled",
       "review_staged_gift_allocations",
       "relink_staged_gift_donor",
       "approve_and_post_staged_gift",
-    ] as const) {
-      it(`revoking capability in session 2 while ${cmd} waits on membership lock raises 42501 and writes nothing`, () =>
+    ] as const)(
+      "revoking capability in session 2 while %s waits on membership lock raises 42501 and writes nothing",
+      (cmd) =>
         withTwoSessions(async (s1, s2, fx) => {
           const adminA = await staff(db, fx.A, "admin");
 
@@ -673,10 +680,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(waited).toBe(true);
           expect(res.ok).toBe(false);
           expect(res.code).toBe("42501");
-        }));
-    }
+        }),
+    );
 
-    for (const [order, label] of [
+    it.each([
       [
         "store_commits_first",
         "reversing event commits before approval reads -> approval refused 23514 staged_gift_deferred_event",
@@ -689,8 +696,9 @@ describe.skipIf(!ADMIN_URL)(
         "approve_reads_before_store",
         "approval reads before reversing event commits (event commits first, approval commits second) -> approval's pre-commit read wins and event stays received",
       ],
-    ] as const) {
-      it(`R8/A4: storing a reversing provider event vs. approval (${order}): ${label}`, () =>
+    ] as const)(
+      "R8/A4: storing a reversing provider event vs. approval (%s): %s",
+      (order, _label) =>
         withTwoSessions(async (s1, s2, fx) => {
           const financeA = await staff(db, fx.A, "finance");
 
@@ -832,7 +840,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(postedCount).toBe(1);
             expect(storedCount).toBe(1);
           }
-        }));
-    }
+        }),
+    );
   },
 );

@@ -38,77 +38,6 @@ export interface AutomationEvaluationResult {
   unsupportedActions: SupportAutomationAction[];
 }
 
-/**
- * Pure automation rule evaluator. Given a rule + conversation (+ optional
- * message), returns whether the rule matches, a set of human-readable reasons
- * for each condition, and the planned macro-runner actions.
- *
- * No side effects. The dry-run preview and (eventually) the Phase 7 inbound
- * webhook router both reuse this function.
- */
-export function evaluateSupportAutomationRule(
-  rule: SupportAutomationRule,
-  context: AutomationEvaluationContext,
-): AutomationEvaluationResult {
-  if (!rule.enabled) {
-    return {
-      ruleId: rule.id,
-      matches: false,
-      reasons: ["Rule is disabled."],
-      plannedActions: [],
-      unsupportedActions: [],
-    };
-  }
-
-  const reasons: string[] = [];
-  let matches = true;
-
-  for (const condition of rule.conditions) {
-    const result = evaluateCondition(condition, context);
-    reasons.push(result.reason);
-
-    if (!result.passed) {
-      matches = false;
-    }
-  }
-
-  if (!matches) {
-    return {
-      ruleId: rule.id,
-      matches: false,
-      reasons,
-      plannedActions: [],
-      unsupportedActions: [],
-    };
-  }
-
-  const plannedActions: SupportMacroAction[] = [];
-  const unsupportedActions: SupportAutomationAction[] = [];
-
-  for (const action of rule.actions) {
-    const mapped = mapActionToMacroAction(action);
-
-    if (mapped) {
-      plannedActions.push(mapped);
-    } else {
-      unsupportedActions.push(action);
-    }
-  }
-
-  return {
-    ruleId: rule.id,
-    matches: true,
-    reasons,
-    plannedActions,
-    unsupportedActions,
-  };
-}
-
-interface ConditionEvaluation {
-  passed: boolean;
-  reason: string;
-}
-
 function evaluateCondition(
   condition: SupportAutomationCondition,
   { conversation, message }: AutomationEvaluationContext,
@@ -269,4 +198,75 @@ function mapActionToMacroAction(
       return null;
     }
   }
+}
+
+/**
+ * Pure automation rule evaluator. Given a rule + conversation (+ optional
+ * message), returns whether the rule matches, a set of human-readable reasons
+ * for each condition, and the planned macro-runner actions.
+ *
+ * No side effects. The dry-run preview and (eventually) the Phase 7 inbound
+ * webhook router both reuse this function.
+ */
+export function evaluateSupportAutomationRule(
+  rule: SupportAutomationRule,
+  context: AutomationEvaluationContext,
+): AutomationEvaluationResult {
+  if (!rule.enabled) {
+    return {
+      ruleId: rule.id,
+      matches: false,
+      reasons: ["Rule is disabled."],
+      plannedActions: [],
+      unsupportedActions: [],
+    };
+  }
+
+  const reasons: string[] = [];
+  let matches = true;
+
+  for (const condition of rule.conditions) {
+    const result = evaluateCondition(condition, context);
+    reasons.push(result.reason);
+
+    if (!result.passed) {
+      matches = false;
+    }
+  }
+
+  if (!matches) {
+    return {
+      ruleId: rule.id,
+      matches: false,
+      reasons,
+      plannedActions: [],
+      unsupportedActions: [],
+    };
+  }
+
+  const plannedActions: SupportMacroAction[] = [];
+  const unsupportedActions: SupportAutomationAction[] = [];
+
+  for (const action of rule.actions) {
+    const mapped = mapActionToMacroAction(action);
+
+    if (mapped) {
+      plannedActions.push(mapped);
+    } else {
+      unsupportedActions.push(action);
+    }
+  }
+
+  return {
+    ruleId: rule.id,
+    matches: true,
+    reasons,
+    plannedActions,
+    unsupportedActions,
+  };
+}
+
+interface ConditionEvaluation {
+  passed: boolean;
+  reason: string;
 }

@@ -2616,7 +2616,7 @@
     },
     {
       "path": "tests/unit/packages/ui/base-ui-otp.test.tsx",
-      "sha256": "1c886aee82cb8cddebc7a0f15e0f6e3e6dcd3ceaecee6fd2d06a37e2d2ab99e3"
+      "sha256": "3bc2e0aae94dabeb373f6c8eca7d2e0e43fbef3c91585c6dc9e1c27f5d0be049"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-overlay-contracts.test.tsx",
@@ -2624,11 +2624,11 @@
     },
     {
       "path": "tests/unit/packages/ui/base-ui-select-nullability.test.tsx",
-      "sha256": "ea3b9351346a7fe05585131e2ec02ea3b539d5e60829933137af64edec7947d4"
+      "sha256": "7916b5d40385b99c0e7afab4d95a80dd99c98b9a5d55f2d359513a07383bd19e"
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/data-table-behavior.test.tsx",
-      "sha256": "eb9e2a7a692d74d3dfdc48398fea787a65c0fdc5aede8297efc0e417d1862075"
+      "sha256": "7b43ef0a4086568c95017ab1ce41302d5413c06504eda60821f9c81796c3b472"
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/kbd-contrast.test.tsx",
@@ -2640,7 +2640,7 @@
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/rich-text-editor/rich-text-editor.test.tsx",
-      "sha256": "e571c78c18d42f79f688e0cc5e1488dc2d96af80f4477dc5c815f5a65785cecb"
+      "sha256": "e3d8152e637fe7c7c0675f042a2c4a1fcbfda6c1299e00e5f207e96fd77016af"
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/toggle-group.test.tsx",

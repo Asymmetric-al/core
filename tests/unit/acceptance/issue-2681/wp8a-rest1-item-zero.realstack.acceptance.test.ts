@@ -126,7 +126,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(text.replace(filter, ""));
       }
 
-      for (const [label, column, value, filter] of [
+      it.each([
         [
           "another provider account of the same organization",
           "provider_account_ref",
@@ -139,8 +139,9 @@ describe.skipIf(!ADMIN_URL)(
           true,
           /\n\s*AND o\.livemode = v_event\.livemode/,
         ],
-      ] as const) {
-        it(`${label}: answered unknown_operation, and the answer turns red when its filter is removed`, () =>
+      ] as const)(
+        "%s: answered unknown_operation, and the answer turns red when its filter is removed",
+        (_label, column, value, filter) =>
           inTx(db, async () => {
             const fx = await seedTwoTenants(db);
             const intake = await giftIntake(db, fx.A);
@@ -173,8 +174,8 @@ describe.skipIf(!ADMIN_URL)(
                 ? (mutant.rows[0]!.r as { reason?: string }).reason
                 : mutant.code,
             ).not.toBe("unknown_operation");
-          }));
-      }
+          }),
+      );
     });
 
     describe("2838: an event for a parked request", () => {

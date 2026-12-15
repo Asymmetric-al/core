@@ -14,7 +14,11 @@ import {
   readNameGeneration,
   readNameTenantState,
 } from "./request-headers";
-import type { NameGenerationState, NameTenantState } from "./request-headers";
+import type {
+  NameGenerationState,
+  NameTenantState,
+  RequestHeaderReader,
+} from "./request-headers";
 import {
   parseSubRoleAddress,
   parseTenantAddress,
@@ -24,10 +28,59 @@ import {
 import type { AuthContext } from "./context";
 import type { DocumentScope } from "@asym/database/document-scope";
 
-export async function readAddressPrefix(): Promise<string | null> {
-  const prefix = (await headers()).get(ADDRESS_PREFIX_HEADER);
+export interface TenantRequestHeaders extends RequestHeaderReader {
+  readonly has: (name: string) => boolean;
+}
 
-  if ((await readServerNameTenantState()).kind !== "off") {
+export interface TenantServerPorts {
+  readonly headers: () => Promise<TenantRequestHeaders>;
+  readonly readSessionSignal: () => Promise<string | null>;
+}
+
+export interface TenantServerReader {
+  readonly readServerNameTenantState: () => Promise<NameTenantState>;
+  readonly readAddressPrefix: () => Promise<string | null>;
+  readonly readServerSessionSignal: () => Promise<string | null | undefined>;
+  readonly readServerNameGeneration: () => Promise<NameGenerationState>;
+  readonly readDocumentScope: (
+    auth: AuthContext,
+  ) => Promise<DocumentScope | null>;
+  readonly readPortalDocumentScope: (
+    auth: AuthContext,
+  ) => Promise<DocumentScope | null>;
+  readonly tenantHref: (path: string) => Promise<string>;
+  readonly redirectInTenant: (path: string) => Promise<never>;
+  readonly permanentRedirectInTenant: (path: string) => Promise<never>;
+  readonly redirectFromActionInTenant: (path: string) => Promise<never>;
+}
+
+const NEXT_REQUEST_PORTS: TenantServerPorts = {
+  headers: async () => await headers(),
+  readSessionSignal: async () => await readSessionSignal(),
+};
+
+async function nameTenantStateOf(
+  ports: TenantServerPorts,
+): Promise<NameTenantState> {
+  if (!isServeUnderPathsEnabled()) {
+    return { kind: "off" };
+  }
+
+  try {
+    return readNameTenantState(await ports.headers());
+  } catch (error) {
+    unstable_rethrow(error);
+
+    return { kind: "absent" };
+  }
+}
+
+async function addressPrefixOf(
+  ports: TenantServerPorts,
+): Promise<string | null> {
+  const prefix = (await ports.headers()).get(ADDRESS_PREFIX_HEADER);
+
+  if ((await nameTenantStateOf(ports)).kind !== "off") {
     return prefix === "" ||
       (prefix !== null && parseSubRoleAddress(prefix)?.prefix === prefix)
       ? prefix
@@ -45,12 +98,15 @@ function nameDocumentScope(
   nameTenantId: string | null,
   generation: NameGenerationState,
 ): DocumentScope {
-  const subRole =
-    addressPrefix === "" ? null : parseSubRoleAddress(addressPrefix)!.subRole;
+  const named =
+    addressPrefix === "" ? null : parseSubRoleAddress(addressPrefix);
+
+  const subRole = named === null ? null : named.subRole;
 
   const { assignment } = auth;
 
   if (
+    (addressPrefix !== "" && named === null) ||
     nameTenantId === null ||
     !auth.isAuthenticated ||
     !auth.userId ||
@@ -64,22 +120,23 @@ function nameDocumentScope(
     );
   }
 
-  return {
+  const scope = {
     userId: auth.userId,
     tenantId: nameTenantId,
     assignmentId: assignment.assignmentId,
     addressPrefix,
-    ...(generation.kind === "valid"
-      ? { generation: generation.generation }
-      : {}),
   };
+
+  return generation.kind === "valid"
+    ? { ...scope, generation: generation.generation }
+    : scope;
 }
 
-export async function readServerSessionSignal(): Promise<
-  string | null | undefined
-> {
+async function sessionSignalOf(
+  ports: TenantServerPorts,
+): Promise<string | null | undefined> {
   try {
-    return await readSessionSignal();
+    return await ports.readSessionSignal();
   } catch (error) {
     unstable_rethrow(error);
 
@@ -87,13 +144,15 @@ export async function readServerSessionSignal(): Promise<
   }
 }
 
-export async function readServerNameTenantState(): Promise<NameTenantState> {
+async function nameGenerationOf(
+  ports: TenantServerPorts,
+): Promise<NameGenerationState> {
   if (!isServeUnderPathsEnabled()) {
     return { kind: "off" };
   }
 
   try {
-    return readNameTenantState(await headers());
+    return readNameGeneration(await ports.headers());
   } catch (error) {
     unstable_rethrow(error);
 
@@ -101,30 +160,17 @@ export async function readServerNameTenantState(): Promise<NameTenantState> {
   }
 }
 
-export async function readServerNameGeneration(): Promise<NameGenerationState> {
-  if (!isServeUnderPathsEnabled()) {
-    return { kind: "off" };
-  }
-
-  try {
-    return readNameGeneration(await headers());
-  } catch (error) {
-    unstable_rethrow(error);
-
-    return { kind: "absent" };
-  }
-}
-
-export async function readDocumentScope(
+async function documentScopeOf(
+  ports: TenantServerPorts,
   auth: AuthContext,
 ): Promise<DocumentScope | null> {
-  const name = await readServerNameTenantState();
+  const name = await nameTenantStateOf(ports);
 
   if (isNameTenantRefused(name)) {
     throw new Error("The request carries no verified name for this dashboard.");
   }
 
-  const generation = await readServerNameGeneration();
+  const generation = await nameGenerationOf(ports);
 
   if (isNameGenerationRefused(name, generation)) {
     throw new Error(
@@ -132,7 +178,7 @@ export async function readDocumentScope(
     );
   }
 
-  const addressPrefix = await readAddressPrefix();
+  const addressPrefix = await addressPrefixOf(ports);
 
   if (name.kind === "valid" && addressPrefix !== null) {
     return {
@@ -142,7 +188,7 @@ export async function readDocumentScope(
         nameTenantIdOf(name),
         generation,
       ),
-      sessionSignal: await readServerSessionSignal(),
+      sessionSignal: await sessionSignalOf(ports),
     };
   }
 
@@ -150,7 +196,15 @@ export async function readDocumentScope(
     return null;
   }
 
-  const { tenantId, subRole } = parseTenantAddress(addressPrefix)!;
+  const address = parseTenantAddress(addressPrefix);
+
+  if (address === null) {
+    throw new Error(
+      `The resolved assignment does not match the page address "${addressPrefix}".`,
+    );
+  }
+
+  const { tenantId, subRole } = address;
   const { assignment } = auth;
   const nameTenantId = nameTenantIdOf(name);
 
@@ -168,22 +222,25 @@ export async function readDocumentScope(
     );
   }
 
-  return {
+  const scope = {
     userId: auth.userId,
     tenantId,
     assignmentId: assignment.assignmentId,
     addressPrefix,
-    ...(generation.kind === "valid"
-      ? { generation: generation.generation }
-      : {}),
-    sessionSignal: await readServerSessionSignal(),
   };
+
+  const sessionSignal = await sessionSignalOf(ports);
+
+  return generation.kind === "valid"
+    ? { ...scope, generation: generation.generation, sessionSignal }
+    : { ...scope, sessionSignal };
 }
 
-export async function readPortalDocumentScope(
+async function portalDocumentScopeOf(
+  ports: TenantServerPorts,
   auth: AuthContext,
 ): Promise<DocumentScope | null> {
-  const name = await readServerNameTenantState();
+  const name = await nameTenantStateOf(ports);
 
   if (isNameTenantRefused(name)) {
     return null;
@@ -208,12 +265,83 @@ export async function readPortalDocumentScope(
     tenantId: assignment.tenantId,
     assignmentId: assignment.assignmentId,
     addressPrefix: "",
-    sessionSignal: await readServerSessionSignal(),
+    sessionSignal: await sessionSignalOf(ports),
   };
 }
 
+async function tenantHrefOf(
+  ports: TenantServerPorts,
+  path: string,
+): Promise<string> {
+  return withTenantAddress(await addressPrefixOf(ports), path);
+}
+
+async function actionRedirectOf(
+  ports: TenantServerPorts,
+  path: string,
+): Promise<never> {
+  const target = await tenantHrefOf(ports, path);
+  const requestHeaders = await ports.headers();
+  redirect(
+    requestHeaders.has("next-action") ? target : withAppBasePath(target),
+  );
+}
+
+export function createTenantServerReader(
+  ports: TenantServerPorts,
+): TenantServerReader {
+  return {
+    readServerNameTenantState: async () => await nameTenantStateOf(ports),
+    readAddressPrefix: async () => await addressPrefixOf(ports),
+    readServerSessionSignal: async () => await sessionSignalOf(ports),
+    readServerNameGeneration: async () => await nameGenerationOf(ports),
+    readDocumentScope: async (auth) => await documentScopeOf(ports, auth),
+    readPortalDocumentScope: async (auth) =>
+      await portalDocumentScopeOf(ports, auth),
+    tenantHref: async (path) => await tenantHrefOf(ports, path),
+    redirectInTenant: async (path) => {
+      redirect(await tenantHrefOf(ports, path));
+    },
+    permanentRedirectInTenant: async (path) => {
+      permanentRedirect(await tenantHrefOf(ports, path));
+    },
+    redirectFromActionInTenant: async (path) =>
+      await actionRedirectOf(ports, path),
+  };
+}
+
+export async function readServerNameTenantState(): Promise<NameTenantState> {
+  return await nameTenantStateOf(NEXT_REQUEST_PORTS);
+}
+
+export async function readAddressPrefix(): Promise<string | null> {
+  return await addressPrefixOf(NEXT_REQUEST_PORTS);
+}
+
+export async function readServerSessionSignal(): Promise<
+  string | null | undefined
+> {
+  return await sessionSignalOf(NEXT_REQUEST_PORTS);
+}
+
+export async function readServerNameGeneration(): Promise<NameGenerationState> {
+  return await nameGenerationOf(NEXT_REQUEST_PORTS);
+}
+
+export async function readDocumentScope(
+  auth: AuthContext,
+): Promise<DocumentScope | null> {
+  return await documentScopeOf(NEXT_REQUEST_PORTS, auth);
+}
+
+export async function readPortalDocumentScope(
+  auth: AuthContext,
+): Promise<DocumentScope | null> {
+  return await portalDocumentScopeOf(NEXT_REQUEST_PORTS, auth);
+}
+
 export async function tenantHref(path: string): Promise<string> {
-  return withTenantAddress(await readAddressPrefix(), path);
+  return await tenantHrefOf(NEXT_REQUEST_PORTS, path);
 }
 
 export async function redirectInTenant(path: string): Promise<never> {
@@ -225,9 +353,5 @@ export async function permanentRedirectInTenant(path: string): Promise<never> {
 }
 
 export async function redirectFromActionInTenant(path: string): Promise<never> {
-  const target = await tenantHref(path);
-  const requestHeaders = await headers();
-  redirect(
-    requestHeaders.has("next-action") ? target : withAppBasePath(target),
-  );
+  return await actionRedirectOf(NEXT_REQUEST_PORTS, path);
 }

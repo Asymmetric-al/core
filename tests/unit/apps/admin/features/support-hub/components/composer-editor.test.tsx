@@ -26,7 +26,7 @@ const state = vi.hoisted(() => ({
   responses: [] as SupportCannedResponse[],
   agents: [] as SupportAssignee[],
   pending: false,
-  send: vi.fn(),
+  send: vi.fn(() => Promise.resolve()),
   log: vi.fn(),
   editor: null as Editor | null,
 }));
@@ -72,7 +72,7 @@ vi.mock(
         pendingAction: state.pending ? "send" : null,
         isDirty: Boolean(drafts[mode]),
         send: state.send,
-        saveDraft: vi.fn(),
+        saveDraft: vi.fn(() => Promise.resolve()),
         agent: null,
       };
     },

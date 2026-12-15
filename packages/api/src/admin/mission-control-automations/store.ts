@@ -1,12 +1,13 @@
 import { resolveMissionControlAutomationLifecycle } from "@asym/database/mission-control-automations";
 import { rpcArgs } from "@asym/database/types";
+import type { Database, Json } from "@asym/database/types";
+import { z } from "zod";
 
 import { getActivationReadinessFailure } from "./preview";
 import type { AutomationActivationReadiness } from "./preview";
 import { automationRuleSchema } from "./schemas";
 import { commandHttpError } from "../../shared/command-rpc";
 import { ApiHttpError } from "../../shared/http-errors";
-import { asString, isRecord } from "../../shared/json-coerce";
 
 import type {
   AutomationActivationStatus,
@@ -19,14 +20,41 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 
 type AutomationClient = RequestSessionClient;
 
-type JsonRecord = Record<string, unknown>;
+type ActivityLogSummaryRow = Pick<
+  Database["public"]["Tables"]["mission_control_automation_activity_logs"]["Row"],
+  "rule_id" | "failures" | "created_at"
+>;
+
+interface PersistedAutomationRuleInput {
+  id?: string | null;
+  name?: string | null;
+  mode?: string | null;
+  trigger?: Json;
+  conditions?: Json;
+  actions?: Json;
+  run_mode?: string | null;
+  enabled?: boolean | null;
+  activation_status?: string | null;
+}
+
+const persistedAutomationRuleRowSchema = z.object({
+  id: z.string().nullable().optional(),
+  name: z.string().nullable().optional(),
+  mode: z.string().nullable().optional(),
+  trigger: z.json().optional(),
+  conditions: z.json().optional(),
+  actions: z.json().optional(),
+  run_mode: z.string().nullable().optional(),
+  enabled: z.boolean().nullable().optional(),
+  activation_status: z.string().nullable().optional(),
+});
 
 const ACTIVITY_LOG_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
 /** PostgREST max_rows (supabase/config.toml): the activity read pages. */
 const ACTIVITY_LOG_PAGE_SIZE = 1000;
 
-const AUTOMATION_ACTIVATION_STATUSES = new Set<AutomationActivationStatus>([
+const activationStatusSchema = z.enum([
   "draft",
   "ready",
   "active",
@@ -34,49 +62,55 @@ const AUTOMATION_ACTIVATION_STATUSES = new Set<AutomationActivationStatus>([
   "disabled",
 ]);
 
-function toActivationStatus(value: unknown): AutomationActivationStatus {
-  const status = asString(value);
+function toActivationStatus(
+  value: string | null | undefined,
+): AutomationActivationStatus {
+  const parsed = activationStatusSchema.safeParse(value);
 
-  if (
-    status &&
-    AUTOMATION_ACTIVATION_STATUSES.has(status as AutomationActivationStatus)
-  ) {
-    return status as AutomationActivationStatus;
-  }
-
-  return "draft";
+  return parsed.success ? parsed.data : "draft";
 }
 
-const RETIRED_AUTOMATION_ACTION_TASKS: Record<string, string> = {
-  crm_repost: "crm_post_failed",
-  stripe_replay: "provider_failed",
-};
+const RETIRED_AUTOMATION_ACTION_TASKS = new Map<string, string>([
+  ["crm_repost", "crm_post_failed"],
+  ["stripe_replay", "provider_failed"],
+]);
 
-function retiredAutomationActionTask(action: unknown): string | null {
-  if (!isRecord(action) || action.kind !== "contribution_action") {
+const retiredContributionActionSchema = z.object({
+  kind: z.literal("contribution_action"),
+  actionType: z.string(),
+});
+
+function retiredAutomationActionTask(action: Json): string | null {
+  const parsed = retiredContributionActionSchema.safeParse(action);
+
+  if (!parsed.success) {
     return null;
   }
 
-  const actionType = asString(action.actionType);
-
-  return actionType
-    ? (RETIRED_AUTOMATION_ACTION_TASKS[actionType] ?? null)
-    : null;
+  return RETIRED_AUTOMATION_ACTION_TASKS.get(parsed.data.actionType) ?? null;
 }
 
-function normalizePersistedAutomationActions(value: unknown): {
-  actions: unknown[];
+interface NormalizedPersistedAutomationActions {
+  actions: Json[];
   retiredActionRemoved: boolean;
-} {
+}
+
+function normalizePersistedAutomationActions(
+  value: Json | undefined,
+): NormalizedPersistedAutomationActions {
   const rawActions = Array.isArray(value) ? value : [];
+  const retiredTasks: string[] = [];
+  const actions: Json[] = [];
 
-  const retiredTasks = rawActions
-    .map(retiredAutomationActionTask)
-    .filter((task): task is string => task !== null);
+  for (const action of rawActions) {
+    const retiredTask = retiredAutomationActionTask(action);
 
-  const actions = rawActions.filter(
-    (action) => retiredAutomationActionTask(action) === null,
-  );
+    if (retiredTask === null) {
+      actions.push(action);
+    } else {
+      retiredTasks.push(retiredTask);
+    }
+  }
 
   const [firstRetiredTask] = retiredTasks;
 
@@ -87,17 +121,17 @@ function normalizePersistedAutomationActions(value: unknown): {
   return { actions, retiredActionRemoved: retiredTasks.length > 0 };
 }
 
-function toAutomationRule(row: JsonRecord): AutomationRule {
+function toAutomationRule(row: PersistedAutomationRuleInput): AutomationRule {
   const normalizedActions = normalizePersistedAutomationActions(row.actions);
 
   return automationRuleSchema.parse({
-    id: asString(row.id) ?? undefined,
-    name: asString(row.name) ?? "Untitled automation",
-    mode: asString(row.mode) ?? "advanced",
+    id: row.id ?? undefined,
+    name: row.name ?? "Untitled automation",
+    mode: row.mode ?? "advanced",
     trigger: row.trigger,
     conditions: Array.isArray(row.conditions) ? row.conditions : [],
     actions: normalizedActions.actions,
-    runMode: asString(row.run_mode) ?? "automatic",
+    runMode: row.run_mode ?? "automatic",
     enabled: normalizedActions.retiredActionRemoved
       ? false
       : row.enabled === true,
@@ -160,7 +194,7 @@ function countRuleSummary(
   };
 }
 
-function activityLogHasFailures(row: JsonRecord): boolean {
+function activityLogHasFailures(row: ActivityLogSummaryRow): boolean {
   return Array.isArray(row.failures) && row.failures.length > 0;
 }
 
@@ -221,7 +255,7 @@ export async function listMissionControlAutomationRules(input: {
     throw new Error(error.message);
   }
 
-  return ((data ?? []) as JsonRecord[]).map(toAutomationRule);
+  return (data ?? []).map(toAutomationRule);
 }
 
 /**
@@ -250,7 +284,7 @@ async function listMissionControlAutomationRulesById(input: {
     throw new Error(error.message);
   }
 
-  return ((data ?? []) as JsonRecord[]).map(toAutomationRule);
+  return (data ?? []).map(toAutomationRule);
 }
 
 const NO_RECENT_ACTIVITY: AutomationRuleRecentActivity = {
@@ -265,12 +299,12 @@ const NO_RECENT_ACTIVITY: AutomationRuleRecentActivity = {
  * deleted) count only in the summary.
  */
 function summarizeActivityByRule(
-  rows: JsonRecord[],
+  rows: ActivityLogSummaryRow[],
 ): Map<string, AutomationRuleRecentActivity> {
   const byRule = new Map<string, AutomationRuleRecentActivity>();
 
   for (const row of rows) {
-    const ruleId = asString(row.rule_id);
+    const ruleId = row.rule_id;
 
     if (!ruleId) {
       continue;
@@ -281,7 +315,7 @@ function summarizeActivityByRule(
 
     if (activityLogHasFailures(row)) {
       current.failedRuns24h += 1;
-      const createdAt = asString(row.created_at);
+      const createdAt = row.created_at;
 
       if (
         createdAt &&
@@ -313,7 +347,7 @@ async function loadMissionControlAutomationActivitySummary(input: {
   const cutoff = new Date(Date.now() - ACTIVITY_LOG_LOOKBACK_MS).toISOString();
   // Every run in the window, page by page: a rule past one page must not
   // read as "No runs", and the totals must count every run.
-  const rows: JsonRecord[] = [];
+  const rows: ActivityLogSummaryRow[] = [];
 
   for (let from = 0; ;) {
     const { data, error } = await input.client
@@ -329,7 +363,7 @@ async function loadMissionControlAutomationActivitySummary(input: {
       throw new Error(error.message);
     }
 
-    const page = (data ?? []) as JsonRecord[];
+    const page = data ?? [];
 
     if (page.length === 0) {
       break;
@@ -347,7 +381,7 @@ async function loadMissionControlAutomationActivitySummary(input: {
     },
     byRule: summarizeActivityByRule(rows),
     failedRunsWithoutRule: rows.filter(
-      (row) => !asString(row.rule_id) && activityLogHasFailures(row),
+      (row) => !row.rule_id && activityLogHasFailures(row),
     ).length,
   };
 }
@@ -443,9 +477,11 @@ export async function saveMissionControlAutomationRule(input: {
     });
   }
 
-  if (!isRecord(data)) {
+  const savedRow = persistedAutomationRuleRowSchema.safeParse(data);
+
+  if (!savedRow.success) {
     throw new Error("Failed to save automation rule.");
   }
 
-  return toAutomationRule(data);
+  return toAutomationRule(savedRow.data);
 }

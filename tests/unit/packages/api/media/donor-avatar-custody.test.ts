@@ -1286,8 +1286,10 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
     expect(uploadFn).toBeTypeOf("function");
 
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
     try {
-      globalThis.fetch = vi.fn().mockResolvedValueOnce(
+      fetchSpy.mockResolvedValueOnce(
         new Response("null", {
           status: 500,
           headers: { "content-type": "application/json" },
@@ -1295,7 +1297,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       );
       await expect(uploadFn!(makeWebpFile())).rejects.toThrow("Upload failed.");
 
-      globalThis.fetch = vi.fn().mockResolvedValueOnce(
+      fetchSpy.mockResolvedValueOnce(
         new Response(
           JSON.stringify({ url: "https://evil.example/avatar.webp" }),
           {
@@ -1306,7 +1308,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       );
       await expect(uploadFn!(makeWebpFile())).rejects.toThrow("Upload failed.");
 
-      globalThis.fetch = vi.fn().mockResolvedValueOnce(
+      fetchSpy.mockResolvedValueOnce(
         new Response(JSON.stringify({ url: `/api/media/${ASSET_A}` }), {
           status: 201,
           headers: { "content-type": "application/json" },
@@ -1316,6 +1318,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         `/api/media/${ASSET_A}`,
       );
     } finally {
+      fetchSpy.mockRestore();
       globalThis.fetch = origFetch;
     }
   });

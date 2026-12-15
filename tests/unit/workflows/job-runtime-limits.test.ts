@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 import { loadWorkflowDocument } from "../helpers/workflow-yaml";
 
 const budgets = {
@@ -14,12 +14,13 @@ const budgets = {
   "sync-vercel-production-env": { sync: 15 },
 };
 
-for (const [workflow, jobs] of Object.entries(budgets)) {
-  it(`bounds ${workflow} jobs with room for observed runtimes`, () => {
+test.each(Object.entries(budgets))(
+  "bounds %s jobs with room for observed runtimes",
+  (workflow, jobs) => {
     const document = loadWorkflowDocument(`.github/workflows/${workflow}.yml`);
 
     for (const [id, budget] of Object.entries(jobs)) {
       expect(document.jobs?.[id]?.["timeout-minutes"], id).toBe(budget);
     }
-  });
-}
+  },
+);

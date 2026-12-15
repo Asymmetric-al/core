@@ -136,8 +136,18 @@ describe("Eve dynamic workflow policy migration", () => {
     expect(constraintMigration).toBeDefined();
     expect(rpcMigration).toBeDefined();
     expect(validationMigration).toBeDefined();
-    expect(constraintMigration! < rpcMigration!).toBe(true);
-    expect(rpcMigration! < validationMigration!).toBe(true);
+    expect(
+      Buffer.compare(
+        Buffer.from(constraintMigration!),
+        Buffer.from(rpcMigration!),
+      ),
+    ).toBeLessThan(0);
+    expect(
+      Buffer.compare(
+        Buffer.from(rpcMigration!),
+        Buffer.from(validationMigration!),
+      ),
+    ).toBeLessThan(0);
 
     const constraintSql = await readFile(
       path.join(migrationsDirectory, constraintMigration!),

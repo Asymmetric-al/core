@@ -692,11 +692,12 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     });
 
     expect(released.action).toBe("refund_claim_expired_uncreated");
-    expect(h.release).toHaveBeenCalledWith({
+    expect(h.release).toHaveBeenCalledExactlyOnceWith({
       supabaseAdmin: db.client,
       attempt: unsubmitted,
       correctionRequestId: "approval",
     });
+    h.release.mockClear();
     expect(create).not.toHaveBeenCalled();
     const now = new Date().toISOString();
     const parameters = { payment_intent: "pi_shared", amount: 5000 };
@@ -730,7 +731,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       attempt: unsubmitted,
       stripe,
     });
-    expect(h.release).toHaveBeenCalledOnce();
+    expect(h.release).not.toHaveBeenCalled();
     expect(h.note).toHaveBeenLastCalledWith(
       expect.objectContaining({ needsPerson: false }),
     );

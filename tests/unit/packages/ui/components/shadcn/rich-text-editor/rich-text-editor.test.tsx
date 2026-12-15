@@ -189,7 +189,7 @@ describe("rich-text-editor/rich-text-editor", () => {
     screen.getByRole("button", { name: "set content" }).click();
 
     await waitFor(() => {
-      expect(onChange).toHaveBeenCalled();
+      expect(onChange).toHaveBeenCalledWith(expect.any(String));
       expect(() =>
         JSON.parse(onChange.mock.calls.at(-1)?.[0] ?? ""),
       ).not.toThrow();

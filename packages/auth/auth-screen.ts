@@ -2,6 +2,7 @@ import { createClient } from "@asym/database/supabase/server";
 import { connection } from "next/server";
 
 import { getDefaultPostLoginPathForApp, safeNextParam } from "./demo-login";
+import { isText } from "./guards";
 import { passwordRecoverySecondsLeft } from "./password-recovery";
 import { keySetWatch } from "./password-recovery-session";
 import { providerDidNotAnswer } from "./provider-answer";
@@ -74,7 +75,7 @@ export async function readPasswordRecovery(): Promise<PasswordRecoveryRead> {
   const { email } = data.claims;
 
   return {
-    email: typeof email === "string" && email ? email : null,
+    email: isText(email) && email !== "" ? email : null,
     secondsLeft,
   };
 }

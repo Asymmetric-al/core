@@ -117,20 +117,22 @@ export interface EveStrictAutoMergeResult {
 
 export interface EveStrictAutoMergeDependencies {
   auditStore: EveAuditStore;
-  consultPolicy(input: {
+  consultPolicy: (input: {
     identity: EveVerifiedAuditIdentity;
     targetKey: string;
-  }): Promise<EvePolicyConsultResult>;
-  escalate(input: {
+  }) => Promise<EvePolicyConsultResult>;
+  escalate: (input: {
     evidence: EveStrictAutoMergeEvidence;
     reasons: readonly string[];
-  }): Promise<void>;
+  }) => Promise<void>;
   governanceStore: EveGovernanceStore;
-  inspect(input: EveStrictAutoMergeInput): Promise<EveStrictAutoMergeEvidence>;
-  merge(input: {
+  inspect: (
+    input: EveStrictAutoMergeInput,
+  ) => Promise<EveStrictAutoMergeEvidence>;
+  merge: (input: {
     evidence: EveStrictAutoMergeEvidence;
     request: EveStrictAutoMergeInput;
-  }): Promise<{
+  }) => Promise<{
     merged: boolean;
     message?: string;
     resourceId?: string;

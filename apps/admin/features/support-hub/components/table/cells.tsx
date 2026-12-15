@@ -23,7 +23,7 @@ import type {
   SupportLabel,
   SupportPriority,
 } from "../../types";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 type BadgeVariant = ComponentProps<typeof Badge>["variant"];
 
@@ -239,20 +239,17 @@ export function WaitingTimeCell({ row }: { row: SupportConversation }) {
 export function InboxCell({ inboxId }: { inboxId: string }) {
   const inboxes = useSupportInboxes();
   const inbox = inboxes.data.find((entry) => entry.id === inboxId);
+  let label: ReactNode = <span className="sr-only">None</span>;
 
-  return (
-    <span className="text-sm text-muted-foreground">
-      {inboxId ? (
-        inboxes.isLoading ? (
-          "Loading inbox…"
-        ) : inboxes.isError || !inbox ? (
-          "Inbox unavailable"
-        ) : (
-          inbox.name
-        )
-      ) : (
-        <span className="sr-only">None</span>
-      )}
-    </span>
-  );
+  if (inboxId) {
+    label = "Inbox unavailable";
+
+    if (inboxes.isLoading) {
+      label = "Loading inbox…";
+    } else if (!inboxes.isError && inbox) {
+      label = inbox.name;
+    }
+  }
+
+  return <span className="text-sm text-muted-foreground">{label}</span>;
 }

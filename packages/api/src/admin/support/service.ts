@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import { supportHubReadModel } from "@asym/database/collections/support-workspace";
+import {
+  SUPPORT_QUEUE_IDS,
+  SUPPORT_TICKET_CHANNELS,
+  SUPPORT_TICKET_PRIORITIES,
+  SUPPORT_TICKET_STATUSES,
+  supportHubReadModel,
+} from "@asym/database/collections/support-workspace";
 import { rpcArgs } from "@asym/database/types";
+import type { Database } from "@asym/database/types";
 import { z } from "zod";
 
 import { ApiHttpError } from "../../shared/http-errors";
@@ -17,26 +24,60 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 
 export type SupportSupabaseClient = Pick<RequestSessionClient, "from" | "rpc">;
 
-type SupportTicketRow = {
-  id: string;
-  public_id: string;
-  tenant_id: string;
-  contact_id: string | null;
-  contact_name_snapshot: string | null;
-  contact_email_snapshot: string | null;
-  created_by: string;
-  assigned_to_profile_id: string | null;
-  queue_id: SupportTicket["queueId"];
-  status: SupportTicket["status"];
-  priority: SupportTicket["priority"];
-  channel: SupportTicket["channel"];
-  subject: string;
-  summary: string;
-  tags: string[] | null;
-  follow_up_at: string | null;
-  created_at: string;
-  updated_at: string;
-};
+const queueIdSchema = z.enum(SUPPORT_QUEUE_IDS);
+const ticketStatusSchema = z.enum(SUPPORT_TICKET_STATUSES);
+const ticketPrioritySchema = z.enum(SUPPORT_TICKET_PRIORITIES);
+const ticketChannelSchema = z.enum(SUPPORT_TICKET_CHANNELS);
+
+const supportTicketRowSchema = z.object({
+  id: z.string(),
+  public_id: z.string(),
+  tenant_id: z.string(),
+  contact_id: z.string().nullable(),
+  contact_name_snapshot: z.string().nullable(),
+  contact_email_snapshot: z.string().nullable(),
+  created_by: z.string(),
+  assigned_to_profile_id: z.string().nullable(),
+  queue_id: queueIdSchema,
+  status: ticketStatusSchema,
+  priority: ticketPrioritySchema,
+  channel: ticketChannelSchema,
+  subject: z.string(),
+  summary: z.string(),
+  tags: z
+    .array(z.string())
+    .nullable()
+    .transform((value) => value ?? []),
+  follow_up_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+type SupportTicketRow = Database["public"]["Tables"]["support_tickets"]["Row"];
+
+function parseQueueId(value: string): SupportTicket["queueId"] {
+  const parsed = queueIdSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : "donor_care";
+}
+
+function parseTicketStatus(value: string): SupportTicket["status"] {
+  const parsed = ticketStatusSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : "open";
+}
+
+function parseTicketPriority(value: string): SupportTicket["priority"] {
+  const parsed = ticketPrioritySchema.safeParse(value);
+
+  return parsed.success ? parsed.data : "normal";
+}
+
+function parseTicketChannel(value: string): SupportTicket["channel"] {
+  const parsed = ticketChannelSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : "form";
+}
 
 type SupportContactRow = {
   id: string;
@@ -69,9 +110,9 @@ function supportTagSearchVariants(value: string): string[] {
   }
 
   const upper = cleaned.toUpperCase();
-  const capitalized = `${lower[0]!.toUpperCase()}${lower.slice(1)}`;
+  const capitalized = `${lower.charAt(0).toUpperCase()}${lower.slice(1)}`;
 
-  return Array.from(new Set([cleaned, lower, upper, capitalized]));
+  return [...new Set([cleaned, lower, upper, capitalized])];
 }
 
 type SupportQueryError = {
@@ -154,10 +195,10 @@ function mapTicketRow(row: SupportTicketRow): SupportTicket {
     contactEmailSnapshot: row.contact_email_snapshot ?? undefined,
     contactName: row.contact_name_snapshot ?? undefined,
     contactNameSnapshot: row.contact_name_snapshot ?? undefined,
-    queueId: row.queue_id,
-    status: row.status,
-    priority: row.priority,
-    channel: row.channel,
+    queueId: parseQueueId(row.queue_id),
+    status: parseTicketStatus(row.status),
+    priority: parseTicketPriority(row.priority),
+    channel: parseTicketChannel(row.channel),
     followUpAt: row.follow_up_at ?? undefined,
     updatedAt: row.updated_at,
     summary: row.summary,
@@ -178,19 +219,24 @@ function mapContactRow(row: SupportContactRow): SupportContact {
   };
 }
 
-export async function getSupportSummary(
+export async function listSupportContacts(
   supabase: SupportSupabaseClient,
   tenantId: string,
-): Promise<SupportHubReadModel> {
-  const [metadata, tickets] = await Promise.all([
-    getSupportMetadata(supabase, tenantId),
-    listSupportTickets(supabase, tenantId),
-  ]);
+): Promise<SupportContact[]> {
+  const { data, error } = await supabase
+    .from("support_contacts")
+    .select("*")
+    .eq("tenant_id", tenantId)
+    .order("last_seen_at", { ascending: false });
 
-  return {
-    ...metadata,
-    tickets,
-  };
+  if (error) {
+    throw supportReadError(
+      error,
+      "Support contacts are temporarily unavailable. Try again.",
+    );
+  }
+
+  return (data ?? []).map(mapContactRow);
 }
 
 export async function getSupportMetadata(
@@ -258,7 +304,22 @@ export async function listSupportTickets(
     );
   }
 
-  return ((data ?? []) as SupportTicketRow[]).map(mapTicketRow);
+  return (data ?? []).map(mapTicketRow);
+}
+
+export async function getSupportSummary(
+  supabase: SupportSupabaseClient,
+  tenantId: string,
+): Promise<SupportHubReadModel> {
+  const [metadata, tickets] = await Promise.all([
+    getSupportMetadata(supabase, tenantId),
+    listSupportTickets(supabase, tenantId),
+  ]);
+
+  return {
+    ...metadata,
+    tickets,
+  };
 }
 
 export async function getSupportTicket(
@@ -284,7 +345,7 @@ export async function getSupportTicket(
     return null;
   }
 
-  const ticket = mapTicketRow(data as SupportTicketRow);
+  const ticket = mapTicketRow(data);
 
   if (!ticket.assignedTo) {
     return ticket;
@@ -300,12 +361,7 @@ export async function getSupportTicket(
     },
   );
 
-  const profile =
-    !namesError && Array.isArray(names)
-      ? (names[0] as
-          | { first_name?: string | null; last_name?: string | null }
-          | undefined)
-      : undefined;
+  const profile = !namesError && Array.isArray(names) ? names[0] : undefined;
 
   const assignedToName = profile
     ? [profile.first_name, profile.last_name]
@@ -323,10 +379,7 @@ export async function createSupportTicket(
   _userId: string,
   input: CreateSupportTicketInput,
 ): Promise<SupportTicket> {
-  if (
-    input.contactId &&
-    !z.string().uuid().safeParse(input.contactId).success
-  ) {
+  if (input.contactId && !z.uuid().safeParse(input.contactId).success) {
     throw new ApiHttpError(422, "Choose a valid saved contact.");
   }
 
@@ -363,25 +416,5 @@ export async function createSupportTicket(
     throw new ApiHttpError(500, "The ticket couldn’t be saved. Try again.");
   }
 
-  return mapTicketRow(data as SupportTicketRow);
-}
-
-export async function listSupportContacts(
-  supabase: SupportSupabaseClient,
-  tenantId: string,
-): Promise<SupportContact[]> {
-  const { data, error } = await supabase
-    .from("support_contacts")
-    .select("*")
-    .eq("tenant_id", tenantId)
-    .order("last_seen_at", { ascending: false });
-
-  if (error) {
-    throw supportReadError(
-      error,
-      "Support contacts are temporarily unavailable. Try again.",
-    );
-  }
-
-  return ((data ?? []) as SupportContactRow[]).map(mapContactRow);
+  return mapTicketRow(supportTicketRowSchema.parse(data));
 }

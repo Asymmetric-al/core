@@ -1,3 +1,5 @@
+import type { JsonObject } from "@asym/database/types";
+
 export const EVE_ARTIFACT_KINDS = [
   "replay",
   "debug",
@@ -56,7 +58,7 @@ export interface EveRetentionLifecycleEvent {
   action: string;
   targetType: string;
   targetId: string;
-  detail: Record<string, unknown>;
+  detail: JsonObject;
   createdAt: string;
 }
 

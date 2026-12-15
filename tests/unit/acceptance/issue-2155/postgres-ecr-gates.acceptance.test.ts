@@ -183,8 +183,9 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
     ]);
   });
 
-  for (const s of SCENARIOS) {
-    it(`${s.label}: passes only on all-success; exact first-non-success Root cause`, () => {
+  it.each(SCENARIOS.map((s) => [s.label, s] as const))(
+    "%s: passes only on all-success; exact first-non-success Root cause",
+    (_label, s) => {
       for (const r of [
         ...combos(["migrate", "smoke", "test-e2e-smoke"]).map((results) => ({
           ...shardSuccess,
@@ -215,8 +216,8 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
           want === null ? [] : [`Root cause: ${want}`],
         );
       }
-    });
-  }
+    },
+  );
 
   it("an empty/unknown result fails and blames test-e2e-smoke", () => {
     const ex = run(
@@ -260,8 +261,9 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
 });
 
 describe("#2155 criterion 7: integration-gate names the first non-success", () => {
-  for (const s of SCENARIOS) {
-    it(`${s.label}: passes only when all three succeed`, () => {
+  it.each(SCENARIOS.map((s) => [s.label, s] as const))(
+    "%s: passes only when all three succeed",
+    (_label, s) => {
       for (const r of combos(ORDER)) {
         const ex = run("integration-gate", r, s);
         const want = firstCause(ORDER, r);
@@ -279,8 +281,8 @@ describe("#2155 criterion 7: integration-gate names the first non-success", () =
           new RegExp(`^Root cause: ${esc}(?:$|[^\\w(])`),
         );
       }
-    });
-  }
+    },
+  );
 });
 
 describe("#2155 criterion 6: fork PRs stay red end to end", () => {

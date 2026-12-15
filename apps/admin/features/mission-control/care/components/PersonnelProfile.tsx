@@ -57,6 +57,7 @@ import {
 import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { ACTIVITY_TYPE_LABELS, CHECK_IN_INTERVAL_DAYS } from "./care-display";
 import { LogCareContactDialog } from "./log-care-contact-dialog";
@@ -84,18 +85,28 @@ interface PersonnelProfileProps {
   requirements?: MemberCareRequirement[];
 }
 
-const HEALTH_SIGNAL_LABELS: Record<
-  keyof CarePersonnel["healthSignals"],
-  string
-> = {
-  emotional: "Emotional",
-  spiritual: "Spiritual",
-  physical: "Physical",
-  financial: "Financial",
+type HealthSignal = {
+  key: keyof CarePersonnel["healthSignals"];
+  label: string;
 };
 
+const HEALTH_SIGNALS: readonly HealthSignal[] = [
+  { key: "emotional", label: "Emotional" },
+  { key: "spiritual", label: "Spiritual" },
+  { key: "physical", label: "Physical" },
+  { key: "financial", label: "Financial" },
+];
+
+type RequirementInput = Parameters<
+  ReturnType<typeof useUpsertCareRequirement>["mutate"]
+>[0];
+
+type GoalInput = Parameters<
+  ReturnType<typeof useCreateOrUpdateCareGoal>["mutate"]
+>[0];
+
 async function runCareAction(
-  action: () => Promise<unknown>,
+  action: () => Promise<void>,
   { success, failure }: { success: string; failure: string },
 ): Promise<boolean> {
   try {
@@ -124,21 +135,22 @@ export function PersonnelProfileActions({
         variant="outline"
         size="sm"
         disabled={setManualAttention.isPending}
-        onClick={() =>
-          void runCareAction(
-            () =>
-              setManualAttention.mutateAsync({
+        onClick={() => {
+          runCareAction(
+            async () => {
+              await setManualAttention.mutateAsync({
                 personnelId: personnel.id,
                 manualAttention: !flagged,
-              }),
+              });
+            },
             {
               success: flagged
                 ? "Attention flag cleared"
                 : "Flagged for attention",
               failure: "The flag could not be updated. Try again.",
             },
-          )
-        }
+          ).catch(globalThis.reportError);
+        }}
       >
         {flagged ? <FlagOff aria-hidden="true" /> : <Flag aria-hidden="true" />}
         {flagged ? "Clear attention flag" : "Flag for attention"}
@@ -186,26 +198,35 @@ type CareContentNode = {
   content?: CareContentNode[];
 };
 
-const HTML_ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-};
+const careContentNode: z.ZodType<CareContentNode> = z.lazy(() =>
+  z.object({
+    text: z.string().optional().catch(undefined),
+    type: z.string().optional().catch(undefined),
+    attrs: z.object({ src: z.unknown() }).optional().catch(undefined),
+    content: z.array(careContentNode).optional().catch(undefined),
+  }),
+);
+
+const HTML_ENTITIES = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+  ["nbsp", " "],
+]);
 
 function decodeHtmlEntities(value: string): string {
   return value.replaceAll(
     /&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,
     (entity, code: string) => {
       if (!code.startsWith("#")) {
-        return HTML_ENTITIES[code.toLowerCase()] ?? entity;
+        return HTML_ENTITIES.get(code.toLowerCase()) ?? entity;
       }
 
       const point =
         code[1]?.toLowerCase() === "x"
-          ? parseInt(code.slice(2), 16)
+          ? Number.parseInt(code.slice(2), 16)
           : Number(code.slice(1));
 
       return point > 0 && point <= 0x10_ff_ff
@@ -249,7 +270,7 @@ function hasCustodyImage(value: string): boolean {
 
   if (isRichText(value)) {
     try {
-      return hasCustodyImageNode(JSON.parse(value) as CareContentNode);
+      return hasCustodyImageNode(careContentNode.parse(JSON.parse(value)));
     } catch {
       return false;
     }
@@ -298,7 +319,7 @@ function plainText(value: string) {
   };
 
   try {
-    return readNode(JSON.parse(value)).trim();
+    return readNode(careContentNode.parse(JSON.parse(value))).trim();
   } catch {
     return "Content could not be displayed.";
   }
@@ -398,17 +419,13 @@ function OverviewTab({
           }
         >
           <ul className="flex flex-col gap-4">
-            {(
-              Object.keys(
-                HEALTH_SIGNAL_LABELS,
-              ) as (keyof CarePersonnel["healthSignals"])[]
-            ).map((key) => {
+            {HEALTH_SIGNALS.map(({ key, label }) => {
               const value = personnel.healthSignals[key];
 
               return (
                 <li key={key} className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-sm">
-                    <span>{HEALTH_SIGNAL_LABELS[key]}</span>
+                    <span>{label}</span>
                     <span className="tabular-nums text-muted-foreground">
                       {value ?? "Not assessed"}
                     </span>
@@ -417,7 +434,7 @@ function OverviewTab({
                   {value === null ? null : (
                     <Meter
                       value={value}
-                      aria-label={`${HEALTH_SIGNAL_LABELS[key]} health ${value} out of 100`}
+                      aria-label={`${label} health ${value} out of 100`}
                     />
                   )}
                 </li>
@@ -472,6 +489,29 @@ function CareThreadTab({
   const [draft, setDraft] = useState("");
   const createThreadPost = useCreateCareThreadPost();
 
+  const postUpdate = async () => {
+    if (createThreadPost.isPending || isPostContentEmpty(draft)) {
+      return;
+    }
+
+    const posted = await runCareAction(
+      async () => {
+        await createThreadPost.mutateAsync({
+          personnelId: personnel.id,
+          content: draft,
+        });
+      },
+      {
+        success: "Update posted",
+        failure: "The update could not be posted. Try again.",
+      },
+    );
+
+    if (posted) {
+      setDraft("");
+    }
+  };
+
   return (
     <TabsContent value="care-thread">
       <ProfileCard
@@ -505,26 +545,8 @@ function CareThreadTab({
                 disabled={
                   createThreadPost.isPending || isPostContentEmpty(draft)
                 }
-                onClick={async () => {
-                  if (createThreadPost.isPending || isPostContentEmpty(draft)) {
-                    return;
-                  }
-
-                  const posted = await runCareAction(
-                    () =>
-                      createThreadPost.mutateAsync({
-                        personnelId: personnel.id,
-                        content: draft,
-                      }),
-                    {
-                      success: "Update posted",
-                      failure: "The update could not be posted. Try again.",
-                    },
-                  );
-
-                  if (posted) {
-                    setDraft("");
-                  }
+                onClick={() => {
+                  postUpdate().catch(globalThis.reportError);
                 }}
               >
                 {createThreadPost.isPending ? "Posting…" : "Post update"}
@@ -579,43 +601,48 @@ function CareRhythmForm({
   const showDaysError = daysChecked && !valid;
   const daysErrorId = `${fieldId}-days-error`;
 
+  const scheduleLabel = existing ? "Update schedule" : "Add schedule";
+
+  const saveSchedule = async () => {
+    if (upsertRequirement.isPending) {
+      return;
+    }
+
+    if (!valid) {
+      setDaysChecked(true);
+      daysRef.current?.focus();
+
+      return;
+    }
+
+    const requirement: RequirementInput = {
+      personnelId,
+      activityType: activity,
+      intervalDays: interval,
+      notes: note.trim(),
+    };
+
+    if (existing) {
+      requirement.id = existing.id;
+    }
+
+    await runCareAction(
+      async () => {
+        await upsertRequirement.mutateAsync(requirement);
+      },
+      {
+        success: "Contact schedule saved",
+        failure: "The contact schedule could not be saved. Try again.",
+      },
+    );
+  };
+
   return (
     <form
       className="flex flex-col gap-3"
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
-
-        if (upsertRequirement.isPending) {
-          return;
-        }
-
-        if (!valid) {
-          setDaysChecked(true);
-          daysRef.current?.focus();
-
-          return;
-        }
-
-        const trimmed = note.trim();
-
-        const saved = await runCareAction(
-          () =>
-            upsertRequirement.mutateAsync({
-              personnelId,
-              ...(existing ? { id: existing.id } : {}),
-              activityType: activity,
-              intervalDays: interval,
-              notes: trimmed,
-            }),
-          {
-            success: "Contact schedule saved",
-            failure: "The contact schedule could not be saved. Try again.",
-          },
-        );
-
-        if (!saved) {
-          return;
-        }
+        saveSchedule().catch(globalThis.reportError);
       }}
     >
       <p className="text-sm font-medium">
@@ -657,13 +684,11 @@ function CareRhythmForm({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {(Object.keys(RHYTHM_ACTIVITY_LABELS) as RhythmActivity[]).map(
-                (value) => (
-                  <SelectItem key={value} value={value}>
-                    {RHYTHM_ACTIVITY_LABELS[value]}
-                  </SelectItem>
-                ),
-              )}
+              {Object.entries(RHYTHM_ACTIVITY_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -713,14 +738,18 @@ function CareRhythmForm({
         className="self-start"
         disabled={upsertRequirement.isPending}
       >
-        {upsertRequirement.isPending
-          ? "Saving…"
-          : existing
-            ? "Update schedule"
-            : "Add schedule"}
+        {upsertRequirement.isPending ? "Saving…" : scheduleLabel}
       </Button>
     </form>
   );
+}
+
+function goalStatusLabel(status: MemberCareGoal["status"]): string {
+  if (status === "completed") {
+    return "Completed";
+  }
+
+  return status === "active" ? "Active" : "Pending";
 }
 
 function CarePlanTab({
@@ -738,6 +767,37 @@ function CarePlanTab({
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const upsertCareGoal = useCreateOrUpdateCareGoal();
   const { formatDate } = useLocaleFormat();
+
+  const addGoal = async () => {
+    if (!goal.trim() || upsertCareGoal.isPending) {
+      return;
+    }
+
+    const newGoal: GoalInput = {
+      personnelId: personnel.id,
+      title: goal.trim(),
+      status: "active",
+    };
+
+    if (targetDate) {
+      newGoal.targetDate = format(targetDate, "yyyy-MM-dd");
+    }
+
+    const saved = await runCareAction(
+      async () => {
+        await upsertCareGoal.mutateAsync(newGoal);
+      },
+      {
+        success: "Care goal added",
+        failure: "The goal could not be saved. Try again.",
+      },
+    );
+
+    if (saved) {
+      setGoal("");
+      setTargetDate(undefined);
+    }
+  };
 
   return (
     <TabsContent value="care-plan">
@@ -766,11 +826,7 @@ function CarePlanTab({
                     <div className="flex min-w-0 flex-col gap-1">
                       <span className="font-medium">{savedGoal.title}</span>
                       <span className="text-muted-foreground">
-                        {savedGoal.status === "completed"
-                          ? "Completed"
-                          : savedGoal.status === "active"
-                            ? "Active"
-                            : "Pending"}
+                        {goalStatusLabel(savedGoal.status)}
                         {savedGoal.targetDate
                           ? ` · Target ${formatDate(savedGoal.targetDate)}`
                           : ""}
@@ -786,10 +842,10 @@ function CarePlanTab({
                       }: ${savedGoal.title}`}
                       disabled={upsertCareGoal.isPending}
                       focusableWhenDisabled
-                      onClick={() =>
-                        void runCareAction(
-                          () =>
-                            upsertCareGoal.mutateAsync({
+                      onClick={() => {
+                        runCareAction(
+                          async () => {
+                            await upsertCareGoal.mutateAsync({
                               personnelId: personnel.id,
                               id: savedGoal.id,
                               title: savedGoal.title,
@@ -798,7 +854,8 @@ function CarePlanTab({
                                   ? "active"
                                   : "completed",
                               targetDate: savedGoal.targetDate,
-                            }),
+                            });
+                          },
                           {
                             success:
                               savedGoal.status === "completed"
@@ -807,8 +864,8 @@ function CarePlanTab({
                             failure:
                               "The goal could not be updated. Try again.",
                           },
-                        )
-                      }
+                        ).catch(globalThis.reportError);
+                      }}
                     >
                       {savedGoal.status === "completed"
                         ? "Reopen"
@@ -820,33 +877,9 @@ function CarePlanTab({
           )}
           <form
             className="flex flex-col gap-3"
-            onSubmit={async (event) => {
+            onSubmit={(event) => {
               event.preventDefault();
-
-              if (!goal.trim() || upsertCareGoal.isPending) {
-                return;
-              }
-
-              const saved = await runCareAction(
-                () =>
-                  upsertCareGoal.mutateAsync({
-                    personnelId: personnel.id,
-                    title: goal.trim(),
-                    status: "active",
-                    ...(targetDate
-                      ? { targetDate: format(targetDate, "yyyy-MM-dd") }
-                      : {}),
-                  }),
-                {
-                  success: "Care goal added",
-                  failure: "The goal could not be saved. Try again.",
-                },
-              );
-
-              if (saved) {
-                setGoal("");
-                setTargetDate(undefined);
-              }
+              addGoal().catch(globalThis.reportError);
             }}
           >
             <div className="flex flex-col gap-1.5">
@@ -974,6 +1007,29 @@ function PrivateNotesTab({
   const createPrivateNote = useCreateCarePrivateNote();
   const entryDate = useEntryDate();
 
+  const saveNote = async () => {
+    if (createPrivateNote.isPending || isPostContentEmpty(draft)) {
+      return;
+    }
+
+    const saved = await runCareAction(
+      async () => {
+        await createPrivateNote.mutateAsync({
+          personnelId,
+          content: draft,
+        });
+      },
+      {
+        success: "Private note saved",
+        failure: "The note could not be saved. Try again.",
+      },
+    );
+
+    if (saved) {
+      setDraft("");
+    }
+  };
+
   return (
     <TabsContent value="secure-notes">
       <ProfileCard
@@ -1033,29 +1089,8 @@ function PrivateNotesTab({
                 disabled={
                   createPrivateNote.isPending || isPostContentEmpty(draft)
                 }
-                onClick={async () => {
-                  if (
-                    createPrivateNote.isPending ||
-                    isPostContentEmpty(draft)
-                  ) {
-                    return;
-                  }
-
-                  const saved = await runCareAction(
-                    () =>
-                      createPrivateNote.mutateAsync({
-                        personnelId,
-                        content: draft,
-                      }),
-                    {
-                      success: "Private note saved",
-                      failure: "The note could not be saved. Try again.",
-                    },
-                  );
-
-                  if (saved) {
-                    setDraft("");
-                  }
+                onClick={() => {
+                  saveNote().catch(globalThis.reportError);
                 }}
               >
                 {createPrivateNote.isPending ? "Saving…" : "Save note"}
@@ -1078,9 +1113,9 @@ const PROFILE_TABS = [
 
 type ProfileTab = (typeof PROFILE_TABS)[number]["value"];
 
-const PROFILE_TAB_LABELS = Object.fromEntries(
-  PROFILE_TABS.map((tab) => [tab.value, tab.label]),
-) as Record<ProfileTab, string>;
+function isProfileTab(value: unknown): value is ProfileTab {
+  return PROFILE_TABS.some((tab) => tab.value === value);
+}
 
 const NO_GOALS: MemberCareGoal[] = [];
 
@@ -1098,14 +1133,22 @@ export function PersonnelProfile({
   return (
     <Tabs
       value={tab}
-      onValueChange={(next) => setTab(next as ProfileTab)}
+      onValueChange={(next) => {
+        if (isProfileTab(next)) {
+          setTab(next);
+        }
+      }}
       className="flex flex-col gap-6"
     >
       <div className="sm:hidden">
         <Select<ProfileTab>
-          items={PROFILE_TAB_LABELS}
+          items={PROFILE_TABS}
           value={tab}
-          onValueChange={(next) => next && setTab(next)}
+          onValueChange={(next) => {
+            if (next) {
+              setTab(next);
+            }
+          }}
         >
           <SelectTrigger aria-label="Profile section">
             <SelectValue />

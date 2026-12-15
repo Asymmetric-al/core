@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { classifyEveAdminMemoryExclusions } from "../admin-memory";
-import { EVE_NOTIFICATION_CHANNELS } from "./types";
 import { EVE_ENGINEERING_MONITOR_TYPES } from "../engineering-monitors/types";
+import { isNumber, isString } from "../value-guards";
+import { EVE_NOTIFICATION_CHANNELS } from "./types";
 
 import type {
   EveNotificationChannel,
@@ -15,6 +16,7 @@ import type {
   EveEngineeringFinding,
   EveEngineeringFindingSeverity,
 } from "../engineering-monitors/types";
+import type { Json, JsonObject } from "@asym/database/types";
 
 const SAFE_DETAIL_KEYS = new Set([
   "advisoryId",
@@ -40,31 +42,31 @@ const SAFE_DETAIL_KEYS = new Set([
 const envelopeSchema = z
   .object({
     version: z.literal("eve-notification-v1"),
-    eventId: z.string().uuid(),
+    eventId: z.uuid(),
     eventType: z.enum(EVE_ENGINEERING_MONITOR_TYPES),
     severity: z.enum(["low", "medium", "high", "critical"]),
     sourceKind: z.literal("engineering_monitor"),
     sourceId: z.string().trim().min(1).max(300),
     targetId: z.string().trim().min(1).max(300),
-    occurredAt: z.string().datetime({ offset: true }),
+    occurredAt: z.iso.datetime({ offset: true }),
     decisionSummary: z.string().trim().min(1).max(1000),
-    safeReference: z.string().url().optional(),
+    safeReference: z.url().optional(),
     allowedDetails: z.record(
       z.string(),
       z.union([
         z.string().trim().min(1).max(500),
-        z.number().finite(),
+        z.number(),
         z.array(z.string().trim().min(1).max(200)).max(20),
       ]),
     ),
     policyVersion: z.number().int().positive(),
     redactionVersion: z.literal("eve-notification-redaction-v1"),
-    expiresAt: z.string().datetime({ offset: true }),
+    expiresAt: z.iso.datetime({ offset: true }),
   })
   .strict();
 
-function sanitizeReference(value: unknown): string | undefined {
-  if (typeof value !== "string") {
+function sanitizeReference(value: Json | undefined): string | undefined {
+  if (!isString(value)) {
     return undefined;
   }
 
@@ -87,12 +89,14 @@ function sanitizeReference(value: unknown): string | undefined {
   return `${parsed.origin}${parsed.pathname}`;
 }
 
-function safeScalar(value: unknown): string | number | string[] | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) {
+function safeScalar(
+  value: Json | undefined,
+): string | number | string[] | undefined {
+  if (isNumber(value) && Number.isFinite(value)) {
     return value;
   }
 
-  if (typeof value === "string") {
+  if (isString(value)) {
     const trimmed = value.trim();
 
     if (!trimmed || trimmed.length > 500) {
@@ -116,7 +120,7 @@ function safeScalar(value: unknown): string | number | string[] | undefined {
 
   if (Array.isArray(value)) {
     const normalized = value.flatMap((item) => {
-      if (typeof item !== "string") {
+      if (!isString(item)) {
         return [];
       }
 
@@ -136,7 +140,7 @@ function safeScalar(value: unknown): string | number | string[] | undefined {
 }
 
 function selectAllowedDetails(
-  evidence: Record<string, unknown>,
+  evidence: JsonObject,
 ): Record<string, string | number | string[]> {
   return Object.fromEntries(
     Object.entries(evidence).flatMap(([key, value]) => {
@@ -156,7 +160,7 @@ export function prepareEveNotificationEnvelope(input: {
   now: string;
   ttlSeconds?: number;
 }): EveNotificationEnvelope {
-  const now = z.string().datetime({ offset: true }).parse(input.now);
+  const now = z.iso.datetime({ offset: true }).parse(input.now);
 
   const ttlSeconds = z
     .number()
@@ -192,11 +196,15 @@ export function prepareEveNotificationEnvelope(input: {
 }
 
 function severityBand(severity: EveEngineeringFindingSeverity): string {
-  return severity === "critical"
-    ? "critical"
-    : severity === "high"
-      ? "high"
-      : "standard";
+  if (severity === "critical") {
+    return "critical";
+  }
+
+  if (severity === "high") {
+    return "high";
+  }
+
+  return "standard";
 }
 
 export function createEveNotificationDedupeKey(input: {

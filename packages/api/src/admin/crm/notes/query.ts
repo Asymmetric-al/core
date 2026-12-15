@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import type {
   CrmNoteSortDirection,
   CrmNoteSortField,
@@ -75,8 +77,12 @@ function encodeBase64Url(value: string) {
     .toString("base64")
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replaceAll(/=+$/g, "");
+    .replaceAll(/[=]+$/g, "");
 }
+
+const crmNoteCursorSchema = z.object({
+  offset: z.number().int().min(0).max(MAX_OFFSET),
+});
 
 export function encodeCrmNoteCursor(cursor: CrmNoteCursor) {
   return encodeBase64Url(JSON.stringify(cursor));
@@ -90,21 +96,11 @@ export function decodeCrmNoteCursor(
   }
 
   try {
-    const parsed = JSON.parse(decodeBase64Url(value)) as Partial<CrmNoteCursor>;
+    const parsed = crmNoteCursorSchema.safeParse(
+      JSON.parse(decodeBase64Url(value)),
+    );
 
-    if (
-      !parsed ||
-      typeof parsed.offset !== "number" ||
-      !Number.isInteger(parsed.offset) ||
-      parsed.offset < 0 ||
-      parsed.offset > MAX_OFFSET
-    ) {
-      return null;
-    }
-
-    return {
-      offset: parsed.offset,
-    };
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

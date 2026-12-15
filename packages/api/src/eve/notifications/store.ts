@@ -1,14 +1,5 @@
 import { z } from "zod";
 
-import { fillEveNotificationChannelDefaults } from "./registry";
-import { EVE_NOTIFICATION_CHANNELS, EVE_NOTIFICATION_STATUSES } from "./types";
-import type {
-  EveNotificationAdminView,
-  EveNotificationChannelConfig,
-  EveNotificationEnvelope,
-  EveNotificationRecipient,
-  EveNotificationRecord,
-} from "./types";
 import { staffRefusalError } from "../../identity/staff-refusal";
 import { commandClient } from "../../posts/command-client";
 import type { CommandRefusal } from "../../posts/command-client";
@@ -19,10 +10,27 @@ import {
   EVE_ENGINEERING_FINDING_SEVERITIES,
   EVE_ENGINEERING_MONITOR_TYPES,
 } from "../engineering-monitors/types";
+import { EveOrganizationMismatchError } from "./organization-mismatch-error";
+import { fillEveNotificationChannelDefaults } from "./registry";
+import { EveNotificationReportRefusalError } from "./report-refusal-error";
+import { EVE_NOTIFICATION_CHANNELS, EVE_NOTIFICATION_STATUSES } from "./types";
+import type {
+  EveNotificationAdminView,
+  EveNotificationChannelConfig,
+  EveNotificationEnvelope,
+  EveNotificationRecipient,
+  EveNotificationRecord,
+} from "./types";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { rpcArgs, toJsonObject } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
+
+export {
+  EveNotificationReportRefusalError,
+  EveNotificationReportRefusalError as EveNotificationReportRefusal,
+} from "./report-refusal-error";
 
 const channelRowSchema = z.object({
   tenant_id: z.guid(),
@@ -40,7 +48,7 @@ const channelRowSchema = z.object({
 
 const envelopeSchema = z.object({
   version: z.literal("eve-notification-v1"),
-  eventId: z.string().uuid(),
+  eventId: z.uuid(),
   eventType: z.enum(EVE_ENGINEERING_MONITOR_TYPES),
   severity: z.enum(EVE_ENGINEERING_FINDING_SEVERITIES),
   sourceKind: z.literal("engineering_monitor"),
@@ -59,11 +67,11 @@ const envelopeSchema = z.object({
 });
 
 const recordRowSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   tenant_id: z.guid(),
   channel: z.enum(EVE_NOTIFICATION_CHANNELS),
   destination_class: z.string(),
-  recipient_profile_id: z.string().uuid().nullable(),
+  recipient_profile_id: z.uuid().nullable(),
   safe_envelope: envelopeSchema,
   dedupe_key: z.string(),
   idempotency_key: z.string(),
@@ -74,12 +82,14 @@ const recordRowSchema = z.object({
   provider_message_id: z.string().nullable(),
   provider_response_class: z.string().nullable(),
   last_error_code: z.string().nullable(),
-  lease_token: z.string().uuid().nullable().optional(),
+  lease_token: z.uuid().nullable().optional(),
 });
 
-function toChannel(row: unknown): EveNotificationChannelConfig {
-  const value = channelRowSchema.parse(row);
+type ChannelRow = z.infer<typeof channelRowSchema>;
 
+type RecordRow = z.infer<typeof recordRowSchema>;
+
+function toChannel(value: ChannelRow): EveNotificationChannelConfig {
   return {
     tenantId: value.tenant_id,
     channel: value.channel,
@@ -95,16 +105,14 @@ function toChannel(row: unknown): EveNotificationChannelConfig {
   };
 }
 
-function toRecord(row: unknown): EveNotificationRecord {
-  const value = recordRowSchema.parse(row);
-
+function toRecord(value: RecordRow): EveNotificationRecord {
   return {
     id: value.id,
     tenantId: value.tenant_id,
     channel: value.channel,
     destinationClass: value.destination_class,
     recipientProfileId: value.recipient_profile_id ?? undefined,
-    envelope: value.safe_envelope as EveNotificationEnvelope,
+    envelope: value.safe_envelope,
     dedupeKey: value.dedupe_key,
     idempotencyKey: value.idempotency_key,
     status: value.status,
@@ -139,17 +147,17 @@ export async function loadEveNotificationChannels(input: {
     throw new Error(error.message);
   }
 
-  return (data ?? []).map(toChannel);
+  return (data ?? []).map((row) => toChannel(channelRowSchema.parse(row)));
 }
 
 const workerNotificationContextSchema = z.union([
   z.object({
     outcome: z.literal("unknown_anchor"),
-    notification_id: z.string().uuid(),
+    notification_id: z.uuid(),
   }),
   z.object({
     tenant_id: z.guid(),
-    notification_id: z.string().uuid(),
+    notification_id: z.uuid(),
     channel: z.enum(EVE_NOTIFICATION_CHANNELS),
     channel_config: channelRowSchema.nullable(),
   }),
@@ -188,41 +196,24 @@ export async function loadEveNotificationWorkerContext(input: {
 }
 
 const directoryMemberSchema = z.object({
-  profile_id: z.string().uuid(),
+  profile_id: z.uuid(),
   email: z.string().nullable(),
   display_name: z.string().nullable(),
   role: z.string(),
   is_tenant_admin: z.boolean(),
 });
 
-interface DirectoryPageQuery extends PromiseLike<{
-  data: unknown[] | null;
-  error: { message: string } | null;
-}> {
-  eq(column: string, value: string | boolean): DirectoryPageQuery;
-  order(column: string, options: { ascending: boolean }): DirectoryPageQuery;
-  range(from: number, to: number): DirectoryPageQuery;
-}
-
-interface DirectoryPageClient {
-  rpc(
-    fn: "tenant_member_directory",
-    args: { p_tenant_id: string },
-  ): DirectoryPageQuery;
-}
-
 export async function listEveNotificationRecipients(input: {
   supabaseAdmin?: AdminSupabaseClient;
   sessionClient?: RequestSessionClient;
   tenantId: string;
 }): Promise<EveNotificationRecipient[]> {
-  if (input.sessionClient) {
-    const directoryClient =
-      input.sessionClient as unknown as DirectoryPageClient;
+  const { sessionClient, supabaseAdmin } = input;
 
+  if (sessionClient) {
     const [directoryRows, preferences] = await Promise.all([
       readAllPages((from, to) =>
-        directoryClient
+        sessionClient
           .rpc("tenant_member_directory", { p_tenant_id: input.tenantId })
           .eq("role", "staff")
           .eq("is_tenant_admin", true)
@@ -230,8 +221,8 @@ export async function listEveNotificationRecipients(input: {
           .range(from, to),
       ),
       readAllPages((from, to) =>
-        input
-          .sessionClient!.from("eve_notification_recipient_configs")
+        sessionClient
+          .from("eve_notification_recipient_configs")
           .select("profile_id, enabled, opted_out")
           .eq("tenant_id", input.tenantId)
           .order("profile_id")
@@ -243,7 +234,7 @@ export async function listEveNotificationRecipients(input: {
       z
         .array(
           z.object({
-            profile_id: z.string().uuid(),
+            profile_id: z.uuid(),
             enabled: z.boolean(),
             opted_out: z.boolean(),
           }),
@@ -252,7 +243,7 @@ export async function listEveNotificationRecipients(input: {
         .map((value) => [value.profile_id, value]),
     );
 
-    const emailValidator = z.string().email();
+    const emailValidator = z.email();
     const seen = new Set<string>();
     const results: EveNotificationRecipient[] = [];
 
@@ -288,7 +279,7 @@ export async function listEveNotificationRecipients(input: {
     return results;
   }
 
-  if (!input.supabaseAdmin) {
+  if (!supabaseAdmin) {
     throw new Error("Eve notification store client is unavailable.");
   }
 
@@ -299,7 +290,7 @@ export async function listEveNotificationRecipients(input: {
   // asks for the flagged staff rows and reads them to the end (council round
   // 1 on WP2a, F7).
   const administrators = (
-    await listTenantMembers(input.supabaseAdmin, input.tenantId, {
+    await listTenantMembers(supabaseAdmin, input.tenantId, {
       role: "staff",
       tenantAdmin: true,
     })
@@ -309,7 +300,7 @@ export async function listEveNotificationRecipients(input: {
 
   const [profiles, preferences] = await Promise.all([
     adminIds.length > 0
-      ? input.supabaseAdmin
+      ? supabaseAdmin
           .from("profiles")
           .select("id, email, display_name, full_name")
           .in("id", adminIds)
@@ -321,8 +312,8 @@ export async function listEveNotificationRecipients(input: {
     // R2, asked for this when WP2c opened them). After 10,000 non-empty pages
     // the shared reader fails rather than returning a partial recipient list.
     readAllPages((from, to) =>
-      input
-        .supabaseAdmin!.from("eve_notification_recipient_configs")
+      supabaseAdmin
+        .from("eve_notification_recipient_configs")
         .select("profile_id, enabled, opted_out")
         .eq("tenant_id", input.tenantId)
         .order("profile_id")
@@ -338,7 +329,7 @@ export async function listEveNotificationRecipients(input: {
     z
       .array(
         z.object({
-          profile_id: z.string().uuid(),
+          profile_id: z.uuid(),
           enabled: z.boolean(),
           opted_out: z.boolean(),
         }),
@@ -350,8 +341,8 @@ export async function listEveNotificationRecipients(input: {
   return z
     .array(
       z.object({
-        id: z.string().uuid(),
-        email: z.string().email(),
+        id: z.uuid(),
+        email: z.email(),
         display_name: z.string().nullable(),
         full_name: z.string().nullable(),
       }),
@@ -586,7 +577,7 @@ export const EVE_NOTIFICATION_EXPIRY_BUDGET_MS = 20_000;
 const EVE_NOTIFICATION_EXPIRY_PAGE_MAX = 1999;
 
 type RpcAnswer = {
-  data: unknown;
+  data: Json | null;
   error: { message: string; code?: string } | null;
 };
 
@@ -597,10 +588,6 @@ export function refusesEveRun(error: { message: string; code?: string }) {
     (error.code === "42501" && /permission denied/iu.test(error.message))
   );
 }
-
-class EveOrganizationMismatch extends Error {}
-
-export class EveNotificationReportRefusal extends Error {}
 
 const STALE_LEASE_SQLSTATE = "55000";
 
@@ -615,11 +602,14 @@ async function askOnceMore(
     : first;
 }
 
-function askClaim(supabaseAdmin: AdminSupabaseClient, notificationId: string) {
+function askClaim(
+  supabaseAdmin: AdminSupabaseClient,
+  notificationId: string,
+): PromiseLike<RpcAnswer> {
   return supabaseAdmin.rpc("claim_eve_notification_record", {
     p_notification_id: notificationId,
     p_lease_seconds: 120,
-  }) as PromiseLike<RpcAnswer>;
+  });
 }
 
 type ClaimReading =
@@ -629,14 +619,14 @@ type ClaimReading =
   | { kind: "not_due" };
 
 function readClaim(
-  data: unknown,
+  data: Json | null,
   notificationId: string,
   timing: { askedAtMs: number; answeredAtMs: number },
   anchorTenantId?: string,
 ): ClaimReading {
   const answer = claimAnswerSchema.parse(data);
 
-  const mismatch = new EveOrganizationMismatch(
+  const mismatch = new EveOrganizationMismatchError(
     "Notification claim answered for another organization.",
   );
 
@@ -766,7 +756,7 @@ export async function claimDueEveNotificationRecords(input: {
         run.skipped += 1;
       }
     } catch (readError) {
-      if (readError instanceof EveOrganizationMismatch) {
+      if (readError instanceof EveOrganizationMismatchError) {
         run.refusal = readError.message;
         break;
       }
@@ -799,24 +789,24 @@ async function requireStoredOrganization(
   }
 
   if (data && data.tenant_id !== record.tenantId) {
-    throw new EveNotificationReportRefusal(
+    throw new EveNotificationReportRefusalError(
       "Notification report names another organization than its record.",
     );
   }
 }
 
-function requireReportEcho(data: unknown, record: EveNotificationRecord) {
+function requireReportEcho(data: Json | null, record: EveNotificationRecord) {
   const answer = reportAnswerSchema.parse(data);
 
   if ("outcome" in answer) {
-    throw new EveNotificationReportRefusal("stale_eve_notification_lease");
+    throw new EveNotificationReportRefusalError("stale_eve_notification_lease");
   }
 
   if (
     answer.tenant_id !== record.tenantId ||
     answer.notification_id !== record.id
   ) {
-    throw new EveNotificationReportRefusal(
+    throw new EveNotificationReportRefusalError(
       "Notification report answered for another organization.",
     );
   }
@@ -830,16 +820,13 @@ export async function expireEveNotificationRecords(input: {
   sessionClient?: RequestSessionClient;
 }): Promise<EveNotificationExpiryRun> {
   const useSession = Boolean(input.sessionClient);
+  const client = input.sessionClient ?? input.supabaseAdmin;
 
-  const rpcClient = input.sessionClient
-    ? commandClient(input.sessionClient)
-    : input.supabaseAdmin
-      ? commandClient(input.supabaseAdmin)
-      : null;
-
-  if (!rpcClient) {
+  if (!client) {
     throw new Error("Eve notification store client is unavailable.");
   }
+
+  const rpcClient = commandClient(client);
 
   const listFn = useSession
     ? "platform_eve_retention_list_expired_notifications"
@@ -888,7 +875,7 @@ export async function expireEveNotificationRecords(input: {
       () =>
         rpcClient.rpc(expireFn, {
           p_notification_id: anchor.id,
-        }) as PromiseLike<RpcAnswer>,
+        }),
       () => now() - startedAt < budgetMs,
     );
 
@@ -937,7 +924,7 @@ export async function expireEveNotificationRecords(input: {
     }
   }
 
-  return {
+  const result: EveNotificationExpiryRun = {
     listed: anchors.length,
     ...run,
     failures,
@@ -947,8 +934,13 @@ export async function expireEveNotificationRecords(input: {
       run.failed > 0 ||
       busy > 0 ||
       refusal !== undefined,
-    ...(refusal === undefined ? {} : { refusal }),
   };
+
+  if (refusal !== undefined) {
+    result.refusal = refusal;
+  }
+
+  return result;
 }
 
 export type EveNotificationExpiryRun = {
@@ -997,7 +989,7 @@ export async function completeEveNotificationAttempt(input: {
   );
 
   if (error?.code === STALE_LEASE_SQLSTATE) {
-    throw new EveNotificationReportRefusal(error.message);
+    throw new EveNotificationReportRefusalError(error.message);
   }
 
   if (error) {
@@ -1070,6 +1062,8 @@ export async function loadEveNotificationAdminView(input: {
       tenantId: input.tenantId,
     }),
     recipients,
-    recentNotifications: (records.data ?? []).map(toRecord),
+    recentNotifications: (records.data ?? []).map((row) =>
+      toRecord(recordRowSchema.parse(row)),
+    ),
   };
 }

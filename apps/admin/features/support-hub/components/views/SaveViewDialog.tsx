@@ -33,33 +33,14 @@ interface SaveViewDialogProps {
   editingView?: SupportSavedView | null;
 }
 
-/**
- * Names the active inbox filter and saves it through
- * `useSaveSupportSavedView` (the saved-views route); the mutation
- * invalidates the support query cache, so the saved-views bar updates on
- * its own.
- */
-export function SaveViewDialog({
-  open,
-  onOpenChange,
-  routeState,
-  editingView,
-}: SaveViewDialogProps) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        {/* The popup unmounts while closed and the key follows the target
-            view, so the form re-initializes from props on every open without
-            a reset effect. */}
-        <SaveViewForm
-          key={editingView?.id ?? "new"}
-          onOpenChange={onOpenChange}
-          routeState={routeState}
-          editingView={editingView}
-        />
-      </DialogContent>
-    </Dialog>
-  );
+const VIEW_SCOPES = ["personal", "workspace"] as const;
+
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
+    .slice(0, 60);
 }
 
 function SaveViewForm({
@@ -139,7 +120,7 @@ function SaveViewForm({
           event.preventDefault();
 
           if (!saveSavedView.isPending) {
-            void handleSave();
+            handleSave().catch(globalThis.reportError);
           }
         }}
       >
@@ -176,9 +157,13 @@ function SaveViewForm({
             <RadioGroup
               aria-labelledby="support-save-view-scope"
               value={scope}
-              onValueChange={(next) =>
-                setScope(next as "personal" | "workspace")
-              }
+              onValueChange={(next) => {
+                const nextScope = VIEW_SCOPES.find((option) => option === next);
+
+                if (nextScope) {
+                  setScope(nextScope);
+                }
+              }}
             >
               <div className="flex items-center gap-2">
                 <RadioGroupItem value="personal" id="scope-personal" />
@@ -227,10 +212,31 @@ function SaveViewForm({
   );
 }
 
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "")
-    .slice(0, 60);
+/**
+ * Names the active inbox filter and saves it through
+ * `useSaveSupportSavedView` (the saved-views route); the mutation
+ * invalidates the support query cache, so the saved-views bar updates on
+ * its own.
+ */
+export function SaveViewDialog({
+  open,
+  onOpenChange,
+  routeState,
+  editingView,
+}: SaveViewDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        {/* The popup unmounts while closed and the key follows the target
+            view, so the form re-initializes from props on every open without
+            a reset effect. */}
+        <SaveViewForm
+          key={editingView?.id ?? "new"}
+          onOpenChange={onOpenChange}
+          routeState={routeState}
+          editingView={editingView}
+        />
+      </DialogContent>
+    </Dialog>
+  );
 }

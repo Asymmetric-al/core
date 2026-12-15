@@ -5,10 +5,6 @@ export const LOCATION_TYPE_LABELS = {
   partner: "Partner",
 } as const;
 
-export const LOCATION_TYPE_OPTIONS = (
-  Object.keys(LOCATION_TYPE_LABELS) as (keyof typeof LOCATION_TYPE_LABELS)[]
-).map((value) => ({ value, label: LOCATION_TYPE_LABELS[value] }));
-
 const LOCATION_TYPE_TONES = {
   missionary: "bg-primary",
   project: "bg-info",
@@ -21,6 +17,13 @@ export function isLocationType(
 ): value is keyof typeof LOCATION_TYPE_LABELS {
   return Object.hasOwn(LOCATION_TYPE_LABELS, value);
 }
+
+export const LOCATION_TYPE_OPTIONS = Object.keys(LOCATION_TYPE_LABELS).flatMap(
+  (value) =>
+    isLocationType(value)
+      ? [{ value, label: LOCATION_TYPE_LABELS[value] }]
+      : [],
+);
 
 export function getLocationTypeLabel(value: string) {
   return isLocationType(value) ? LOCATION_TYPE_LABELS[value] : value;

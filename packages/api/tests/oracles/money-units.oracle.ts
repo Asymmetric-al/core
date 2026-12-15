@@ -1,6 +1,7 @@
 import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
-import fc from "fast-check";
+import * as fc from "fast-check";
+import { z } from "zod";
 
 import {
   CURRENCY_METADATA,
@@ -728,12 +729,15 @@ const currencyCalls: readonly CurrencyCall[] = [
   ]),
 ];
 
+const amountKind = (amount: number | string) =>
+  z.string().safeParse(amount).success ? "string" : "number";
+
 type UnknownCurrency = { name: string; code: string; call: CurrencyCall };
 
 const unknownCurrencies: readonly UnknownCurrency[] = UNKNOWN_CODES.flatMap(
   (code) =>
     currencyCalls.map((call) => ({
-      name: `${code || "(empty)"} ${call.entry} ${call.entry === "parse" ? typeof call.amount : call.operation} ${call.amount}`,
+      name: `${code || "(empty)"} ${call.entry} ${call.entry === "parse" ? amountKind(call.amount) : call.operation} ${call.amount}`,
       code,
       call,
     })),

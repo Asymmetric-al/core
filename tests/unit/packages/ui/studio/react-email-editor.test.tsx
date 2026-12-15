@@ -438,7 +438,7 @@ describe("@asym/ui ReactEmailEditor", () => {
       />,
     );
 
-    await waitFor(() => expect(onReady).toHaveBeenCalled());
+    await waitFor(() => expect(onReady).toHaveBeenCalledWith());
     await waitFor(() =>
       expect(onDesignUpdate).toHaveBeenCalledWith({
         type: "doc",
@@ -486,7 +486,7 @@ describe("@asym/ui ReactEmailEditor", () => {
         attrs: { key: "first_name", label: null },
       }),
     );
-    expect(editorState.runMock).toHaveBeenCalled();
+    expect(editorState.runMock).toHaveBeenCalledWith();
 
     fireEvent.click(screen.getByRole("button", { name: "upload" }));
 
@@ -559,7 +559,11 @@ describe("@asym/ui ReactEmailEditor", () => {
     render(<EmailStudioEditor />);
     const editor = await screen.findByTestId("mock-react-email-editor");
     // The prompt is revealed once the editor is ready, before any focus.
-    await waitFor(() => expect(revealEmptyPlaceholdersMock).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(revealEmptyPlaceholdersMock).toHaveBeenCalledWith(
+        expect.any(Object),
+      ),
+    );
 
     // The placeholder names real slash-menu blocks.
     const placeholder = (
@@ -629,7 +633,7 @@ describe("@asym/ui ReactEmailEditor", () => {
       />,
     );
 
-    await waitFor(() => expect(onReady).toHaveBeenCalled());
+    await waitFor(() => expect(onReady).toHaveBeenCalledWith());
     onDesignUpdate.mockClear();
 
     fireEvent.click(screen.getByRole("button", { name: "load design" }));

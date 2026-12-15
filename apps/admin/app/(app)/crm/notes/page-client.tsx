@@ -94,10 +94,11 @@ import {
 } from "../crm-display";
 import { crmVirtualOptions, useCrmVirtualAllowance } from "../crm-virtual";
 import { useCrmGridLayout } from "../use-crm-grid-layout";
+import { runDetached } from "../../_lib/route-guards";
 
 import type { CrmNoteRow } from "@asym/database/hooks";
 import type { DataGridRow } from "@asym/ui/components/data-grid-panel";
-import type { FormEvent } from "react";
+import type { SubmitEvent } from "react";
 
 import {
   CRM_NOTES_PAGE_META,
@@ -108,12 +109,12 @@ import {
 const NOTE_ROW_HEIGHT = 68;
 
 /** Server sort choices for phones, where the table headers are not shown. */
-const CRM_NOTE_SORT_LABELS: Record<string, string> = {
+const CRM_NOTE_SORT_LABELS = {
   "updatedAt:desc": "Updated: newest",
   "updatedAt:asc": "Updated: oldest",
   "title:asc": "Title: A–Z",
   "title:desc": "Title: Z–A",
-};
+} satisfies Record<string, string>;
 
 const TITLE_MAX = 160;
 const NOTE_TITLE_FIELD_ID = "crm-note-title";
@@ -192,7 +193,14 @@ function CrmNoteDialog({
   const headerRef = useRef<HTMLDivElement>(null);
 
   return (
-    <Dialog open={note !== null} onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open={note !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
       {note ? (
         // The title, author, linked record and Close stay pinned while a
         // long note (up to 10,000 characters) scrolls between them.
@@ -354,9 +362,7 @@ function CrmNoteComposer({
     (saveDisabled ? titleRef.current : save)?.focus();
   }, [isCreatingNote, saveDisabled, writeBlocker]);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
+  async function submitNote() {
     if (!canSubmit) {
       return;
     }
@@ -377,6 +383,11 @@ function CrmNoteComposer({
           error instanceof Error ? error.message : "Unexpected CRM error.",
       });
     }
+  }
+
+  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    runDetached(submitNote());
   }
 
   return (
@@ -556,7 +567,9 @@ export default function CrmNotesPageClient() {
             className="xl:hidden"
             disabled={!!writeBlocker}
             onClick={() =>
-              document.getElementById(NOTE_TITLE_FIELD_ID)?.focus()
+              document
+                .querySelector<HTMLElement>(`#${NOTE_TITLE_FIELD_ID}`)
+                ?.focus()
             }
           >
             <Plus aria-hidden="true" />
@@ -625,7 +638,9 @@ export default function CrmNotesPageClient() {
               // An access denial reads "Access required", without a Retry.
               error={crmPanelError(tableError, {
                 resource: "CRM notes",
-                onRetry: () => void onRefresh(),
+                onRetry: () => {
+                  runDetached(onRefresh());
+                },
               })}
               empty={
                 <Empty>

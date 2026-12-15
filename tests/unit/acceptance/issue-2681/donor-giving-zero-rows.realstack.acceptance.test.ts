@@ -373,12 +373,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(new Set(Object.values(created)).size).toBe(4);
 
         for (const [path, id] of Object.entries(created)) {
-          expect(await rowsOfDonor(fx.A.tenant, id), path).toEqual([
+          await expect(rowsOfDonor(fx.A.tenant, id), path).resolves.toEqual([
             zero(fx.A.tenant, id),
           ]);
         }
 
-        expect(await rowsOf([fx.B.tenant])).toEqual(before);
+        await expect(rowsOf([fx.B.tenant])).resolves.toEqual(before);
       }));
 
     it("writes the row for a donor that Add Partner creates under the previous release's grants, and none in the other organization", async () => {
@@ -395,13 +395,13 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(out.code).toBeNull();
         const created = (out.r as { donorId: string }).donorId;
-        expect(await rowsOf([id.TA!])).toEqual(
+        await expect(rowsOf([id.TA!])).resolves.toEqual(
           expect.arrayContaining([zero(id.TA!, created)]),
         );
-        expect(await rowsOfDonor(id.TA!, created)).toEqual([
+        await expect(rowsOfDonor(id.TA!, created)).resolves.toEqual([
           zero(id.TA!, created),
         ]);
-        expect(await rowsOf([id.TB!])).toEqual(before);
+        await expect(rowsOf([id.TB!])).resolves.toEqual(before);
       });
     });
 
@@ -455,7 +455,7 @@ describe.skipIf(!ADMIN_URL)(
           ...[ids[1]!, ids[3]!].map((d) => zero(fx.B.tenant, d)),
         ];
 
-        expect(await rowsOf([fx.A.tenant, fx.B.tenant])).toEqual(
+        await expect(rowsOf([fx.A.tenant, fx.B.tenant])).resolves.toEqual(
           [...expected].sort(
             (x, y) =>
               x.tenant_id.localeCompare(y.tenant_id) ||
@@ -484,7 +484,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("COMMIT");
         await other.query("COMMIT");
 
-        expect(await rowsOf([A.tenant])).toEqual(
+        await expect(rowsOf([A.tenant])).resolves.toEqual(
           [zero(A.tenant, first), zero(A.tenant, created)].sort((x, y) =>
             x.donor_id.localeCompare(y.donor_id),
           ),
@@ -499,17 +499,17 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("COMMIT");
 
         await rebuildAll(A.tenant);
-        expect(await rowsOfDonor(A.tenant, created)).toEqual([
+        await expect(rowsOfDonor(A.tenant, created)).resolves.toEqual([
           zero(A.tenant, created),
         ]);
-        expect(await rowsOfDonor(A.tenant, late)).toEqual([
+        await expect(rowsOfDonor(A.tenant, late)).resolves.toEqual([
           zero(A.tenant, late),
         ]);
-        expect(await coverage(A.tenant)).toMatchObject({
+        await expect(coverage(A.tenant)).resolves.toMatchObject({
           complete: true,
           expected_keys: 3,
         });
-        expect(await rowsOf([fx.B.tenant])).toEqual(theirs);
+        await expect(rowsOf([fx.B.tenant])).resolves.toEqual(theirs);
       } finally {
         await other.query("ROLLBACK").catch(() => undefined);
         await db.query("ROLLBACK").catch(() => undefined);
@@ -548,9 +548,11 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         await rebuildAll(fx.A.tenant);
-        expect(await rowsOfDonor(fx.A.tenant, id)).toEqual(stored);
-        expect(await coverage(fx.A.tenant)).toMatchObject({ complete: true });
-        expect(await rowsOf([fx.B.tenant])).toEqual(theirs);
+        await expect(rowsOfDonor(fx.A.tenant, id)).resolves.toEqual(stored);
+        await expect(coverage(fx.A.tenant)).resolves.toMatchObject({
+          complete: true,
+        });
+        await expect(rowsOf([fx.B.tenant])).resolves.toEqual(theirs);
       }));
 
     it("keeps coverage complete when a donor is created after a complete backfill, with no second run", () =>
@@ -565,7 +567,7 @@ describe.skipIf(!ADMIN_URL)(
           await rebuildAll(t);
         }
 
-        expect(await coverage(fx.A.tenant)).toMatchObject({
+        await expect(coverage(fx.A.tenant)).resolves.toMatchObject({
           complete: true,
           expected_keys: 2,
         });
@@ -573,7 +575,7 @@ describe.skipIf(!ADMIN_URL)(
         await donor(fx.A);
         await donor(fx.B);
 
-        expect(await coverage(fx.A.tenant)).toEqual({
+        await expect(coverage(fx.A.tenant)).resolves.toEqual({
           complete: true,
           expected_keys: 3,
           stored_keys: 3,
@@ -582,7 +584,7 @@ describe.skipIf(!ADMIN_URL)(
           unready_keys: 0,
           mismatched_keys: 0,
         });
-        expect(await coverage(fx.B.tenant)).toMatchObject({
+        await expect(coverage(fx.B.tenant)).resolves.toMatchObject({
           complete: true,
           expected_keys: 1,
           missing_keys: 0,
@@ -601,7 +603,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const id = await donor({ tenant });
-        expect(await rowsOf([tenant])).toEqual([]);
+        await expect(rowsOf([tenant])).resolves.toEqual([]);
 
         await db.query(
           `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
@@ -609,15 +611,19 @@ describe.skipIf(!ADMIN_URL)(
           [randomUUID(), tenant],
         );
 
-        expect(await coverage(tenant)).toMatchObject({
+        await expect(coverage(tenant)).resolves.toMatchObject({
           complete: false,
           missing_keys: 1,
         });
 
         await rebuildAll(tenant);
-        expect(await rowsOf([tenant])).toEqual([zero(tenant, id)]);
-        expect(await coverage(tenant)).toMatchObject({ complete: true });
-        expect(await rowsOf([fx.A.tenant, fx.B.tenant])).toEqual(theirs);
+        await expect(rowsOf([tenant])).resolves.toEqual([zero(tenant, id)]);
+        await expect(coverage(tenant)).resolves.toMatchObject({
+          complete: true,
+        });
+        await expect(rowsOf([fx.A.tenant, fx.B.tenant])).resolves.toEqual(
+          theirs,
+        );
       }));
 
     it("removes a donor who never gave with its rows at zero in every currency, both by the owner and by a role that holds the table's delete right, as the service role does on a hosted database; the other donor's and the other organization's rows stay (D-18, AL-2681: the earlier wording said the service role holds no delete right, which is true only without the hosted default privileges)", () =>
@@ -632,7 +638,7 @@ describe.skipIf(!ADMIN_URL)(
         const theirs = await rowsOf([fx.B.tenant]);
         const secondRows = await rowsOfDonor(fx.A.tenant, second);
 
-        expect(await rowsOfDonor(fx.A.tenant, first)).toHaveLength(2);
+        await expect(rowsOfDonor(fx.A.tenant, first)).resolves.toHaveLength(2);
         expect(secondRows).toHaveLength(2);
 
         await role(db, "service_role");
@@ -647,9 +653,11 @@ describe.skipIf(!ADMIN_URL)(
           "a role with the table's delete right removes a donor whose rows are all at zero",
         ).toBe(1);
         await role(db, null);
-        expect(await rowsOfDonor(fx.A.tenant, first)).toEqual([]);
-        expect(await rowsOfDonor(fx.A.tenant, second)).toEqual(secondRows);
-        expect(await rowsOf([fx.B.tenant])).toEqual(theirs);
+        await expect(rowsOfDonor(fx.A.tenant, first)).resolves.toEqual([]);
+        await expect(rowsOfDonor(fx.A.tenant, second)).resolves.toEqual(
+          secondRows,
+        );
+        await expect(rowsOf([fx.B.tenant])).resolves.toEqual(theirs);
 
         const removed = await db.query(
           "DELETE FROM public.donors WHERE id = $1",
@@ -657,8 +665,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(removed.rowCount).toBe(1);
-        expect(await rowsOfDonor(fx.A.tenant, second)).toEqual([]);
-        expect(await rowsOf([fx.B.tenant])).toEqual(theirs);
+        await expect(rowsOfDonor(fx.A.tenant, second)).resolves.toEqual([]);
+        await expect(rowsOf([fx.B.tenant])).resolves.toEqual(theirs);
       }));
 
     it("still refuses to delete a donor with giving with 23503 donor_giving_donor_fkey and changes no row, its rows at zero in other currencies included", () =>
@@ -681,14 +689,14 @@ describe.skipIf(!ADMIN_URL)(
           ["usd", "1"],
         ]);
 
-        expect(
-          await attempt(db, "DELETE FROM public.donors WHERE id = $1", [id]),
-        ).toMatchObject({
+        await expect(
+          attempt(db, "DELETE FROM public.donors WHERE id = $1", [id]),
+        ).resolves.toMatchObject({
           ok: false,
           code: "23503",
           constraint: "donor_giving_donor_fkey",
         });
-        expect(await rowsOfDonor(fx.A.tenant, id)).toEqual(rows);
+        await expect(rowsOfDonor(fx.A.tenant, id)).resolves.toEqual(rows);
         expect(
           (
             await db.query(
@@ -703,13 +711,11 @@ describe.skipIf(!ADMIN_URL)(
         await post(fx.A, books, ledger, "2026-03-01", 700);
         const posted = await rowsOfDonor(fx.A.tenant, ledger);
 
-        expect(
-          await attempt(db, "DELETE FROM public.donors WHERE id = $1", [
-            ledger,
-          ]),
-        ).toMatchObject({ ok: false, code: "23503" });
-        expect(await rowsOfDonor(fx.A.tenant, ledger)).toEqual(posted);
-        expect(await rowsOf([fx.B.tenant])).toEqual(theirs);
+        await expect(
+          attempt(db, "DELETE FROM public.donors WHERE id = $1", [ledger]),
+        ).resolves.toMatchObject({ ok: false, code: "23503" });
+        await expect(rowsOfDonor(fx.A.tenant, ledger)).resolves.toEqual(posted);
+        await expect(rowsOf([fx.B.tenant])).resolves.toEqual(theirs);
       }));
 
     it("leaves a row at zero for a donor whose only gift was taken back in full, and the posted ledger's own key, posted_gifts_donor_same_tenant_fk, refuses the delete with every row kept", () =>
@@ -724,15 +730,15 @@ describe.skipIf(!ADMIN_URL)(
         const rows = await rowsOfDonor(fx.A.tenant, id);
         expect(rows).toEqual([zero(fx.A.tenant, id)]);
 
-        expect(
-          await attempt(db, "DELETE FROM public.donors WHERE id = $1", [id]),
-        ).toMatchObject({
+        await expect(
+          attempt(db, "DELETE FROM public.donors WHERE id = $1", [id]),
+        ).resolves.toMatchObject({
           ok: false,
           code: "23503",
           constraint: "posted_gifts_donor_same_tenant_fk",
         });
-        expect(await rowsOfDonor(fx.A.tenant, id)).toEqual(rows);
-        expect(await rowsOf([fx.B.tenant])).toEqual(theirs);
+        await expect(rowsOfDonor(fx.A.tenant, id)).resolves.toEqual(rows);
+        await expect(rowsOf([fx.B.tenant])).resolves.toEqual(theirs);
       }));
 
     it("leaves no row without its donor after the replica cleanup of the shared two-organization harness", async () => {
@@ -747,7 +753,9 @@ describe.skipIf(!ADMIN_URL)(
         await donor(fx.B);
         await db.query("COMMIT");
 
-        expect(await rowsOf([fx.A.tenant, fx.B.tenant])).toHaveLength(2);
+        await expect(rowsOf([fx.A.tenant, fx.B.tenant])).resolves.toHaveLength(
+          2,
+        );
         await removeTwoTenants(db, fx);
         fx = undefined;
       } finally {
@@ -785,7 +793,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-        expect(await triggers()).toEqual([
+        await expect(triggers()).resolves.toEqual([
           {
             name: "donors_donor_giving",
             fn: AFTER,
@@ -861,7 +869,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(stored).toEqual([zero(fx.A.tenant, kept)]);
 
         await db.query(downOf(MIGRATION));
-        expect(await triggers()).toEqual([]);
+        await expect(triggers()).resolves.toEqual([]);
         expect(
           (
             await db.query(
@@ -870,7 +878,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ a: null, b: null }]);
-        expect(await catalog()).toEqual(
+        await expect(catalog()).resolves.toEqual(
           live.filter(
             (x) =>
               !x.startsWith("proc private.donor_giving_after_donors(") &&
@@ -878,14 +886,14 @@ describe.skipIf(!ADMIN_URL)(
               !x.startsWith("trigger donors donors_donor_giving"),
           ),
         );
-        expect(await rowsOf([fx.A.tenant])).toEqual(stored);
+        await expect(rowsOf([fx.A.tenant])).resolves.toEqual(stored);
 
         const without = await donor(fx.A);
-        expect(await rowsOfDonor(fx.A.tenant, without)).toEqual([]);
+        await expect(rowsOfDonor(fx.A.tenant, without)).resolves.toEqual([]);
 
         await db.query(upOf(MIGRATION));
-        expect(await catalog()).toEqual(live);
-        expect(await rowsOf([fx.A.tenant])).toEqual(stored);
+        await expect(catalog()).resolves.toEqual(live);
+        await expect(rowsOf([fx.A.tenant])).resolves.toEqual(stored);
       }));
   },
 );

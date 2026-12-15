@@ -923,7 +923,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     fireEvent.click(submit);
 
     await waitFor(() => {
-      expect(detailRefetch).toHaveBeenCalled();
+      expect(detailRefetch).toHaveBeenCalledWith();
     });
     expect(view.queryByText("Updated just now")).toBeNull();
 
@@ -1261,7 +1261,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       expectedRevision: contributionDetailPayloadFor(donationId, reviewOptions)
         .contribution.revision,
     });
-    expect(detailRefetch).toHaveBeenCalled();
+    expect(detailRefetch).toHaveBeenCalledWith();
   });
 
   it("opens the full contribution detail from the result panel without leaving CRM", async () => {
@@ -1336,8 +1336,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     await expect(view.findByText("Contribution details")).resolves.toBeTruthy();
 
     // The only navigation is the CRM gift deep link — never a route away.
-    expect(routerPushMock).toHaveBeenCalledOnce();
-    expect(routerPushMock).toHaveBeenCalledWith(
+    expect(routerPushMock).toHaveBeenCalledExactlyOnceWith(
       `/crm?donor=${DONOR_RECORD_ID}&gift=${donationId}`,
       { scroll: false },
     );

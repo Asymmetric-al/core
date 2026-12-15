@@ -58,28 +58,11 @@ export interface ContributionReceiptDeliveryView {
   approverChoosesFor?: ContributionActionType[];
 }
 
-export type ViewerProjectedCorrectionRequest =
-  ContributionDetail["correctionRequests"][number] & {
-    /** Whether this viewer may approve/reject the request (ADR-CD-025). */
-    viewerCanDecide: boolean;
-  };
-
-export type ViewerProjectedContributionDetail = Omit<
-  ContributionDetail,
-  "correctionRequests"
-> & {
+export type ViewerProjectedContributionDetail = ContributionDetail & {
   canReviewPostedChanges?: boolean;
   canResolveHolds?: boolean;
   /** Present only for viewers with contributions.use_provider_actions. */
   providerProof: ContributionProviderProof | null;
-  /**
-   * `viewerCanDecide` is attached by the detail GET route via
-   * {@link projectCorrectionRequestsForViewer}; action-result projections
-   * leave it absent.
-   */
-  correctionRequests: (ContributionDetail["correctionRequests"][number] & {
-    viewerCanDecide?: boolean;
-  })[];
   /**
    * Attached by the detail GET route when a correction replaces the receipt
    * (sent, pending or failed); `null`/absent otherwise.
@@ -104,16 +87,6 @@ export type ProjectContributionDetailOptions =
 
 const REDACTED_HISTORICAL_CRM_ERROR =
   "Historical CRM posting failed. Provider details are available to authorized operators.";
-
-/** Mirrors the retired legacy decision endpoint: every legacy request answers `viewerCanDecide: false`. */
-export function projectCorrectionRequestsForViewer(
-  requests: ContributionDetail["correctionRequests"],
-): ViewerProjectedCorrectionRequest[] {
-  return requests.map((request) => ({
-    ...request,
-    viewerCanDecide: false,
-  }));
-}
 
 /**
  * Viewer-scoped operation entries appended to the detail contract (#270).

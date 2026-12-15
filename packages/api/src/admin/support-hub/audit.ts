@@ -1,4 +1,5 @@
 import { toJsonObject } from "@asym/database/types";
+import type { JsonObject } from "@asym/database/types";
 import type { getAdminClient } from "@asym/database/supabase/admin";
 
 type SupportAuditClient = NonNullable<
@@ -11,7 +12,7 @@ export interface SupportAuditEntry {
   actorProfileId: string | null;
   verb: string;
   body: string;
-  metadata: Record<string, unknown>;
+  metadata: JsonObject;
 }
 
 function toAuditRow(entry: SupportAuditEntry) {

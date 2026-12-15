@@ -108,7 +108,9 @@ export function RunMacroPopover({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void macroQuery.refetch()}
+            onClick={() => {
+              macroQuery.refetch().catch(globalThis.reportError);
+            }}
           >
             Try again
           </Button>
@@ -149,7 +151,9 @@ export function RunMacroPopover({
             <CommandItem
               key={macro.id}
               value={`${macro.name} ${macro.description ?? ""}`}
-              onSelect={() => void handleRun(macro)}
+              onSelect={() => {
+                handleRun(macro).catch(globalThis.reportError);
+              }}
               disabled={busyMacroId !== null}
             >
               <div className="flex w-full min-w-0 flex-col items-start gap-1">

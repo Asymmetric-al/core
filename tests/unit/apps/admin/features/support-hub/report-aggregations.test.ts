@@ -13,6 +13,22 @@ import type {
 
 const NOW = "2026-04-15T12:00:00.000Z";
 
+// Report days are the viewer's local days; these fixtures are written for a
+// viewer on UTC (report-range-local.test.ts covers other zones).
+const ORIGINAL_TZ = process.env.TZ;
+
+beforeAll(() => {
+  process.env.TZ = "UTC";
+});
+
+afterAll(() => {
+  if (ORIGINAL_TZ === undefined) {
+    delete process.env.TZ;
+  } else {
+    process.env.TZ = ORIGINAL_TZ;
+  }
+});
+
 it("includes the first-response sample count", () => {
   const series = buildReportSeries(buildRequest({ slice: "first-response" }), {
     conversations: [
@@ -45,22 +61,6 @@ it("counts everyone waiting now, not only conversations started in the range", (
     series.buckets.find((bucket) => bucket.key === "conversations-waiting")
       ?.value,
   ).toBe(1);
-});
-
-// Report days are the viewer's local days; these fixtures are written for a
-// viewer on UTC (report-range-local.test.ts covers other zones).
-const ORIGINAL_TZ = process.env.TZ;
-
-beforeAll(() => {
-  process.env.TZ = "UTC";
-});
-
-afterAll(() => {
-  if (ORIGINAL_TZ === undefined) {
-    delete process.env.TZ;
-  } else {
-    process.env.TZ = ORIGINAL_TZ;
-  }
 });
 
 function buildConversation(
@@ -192,6 +192,26 @@ describe("isIsoWithinRange", () => {
 });
 
 describe("buildReportSeries", () => {
+  it("reports the middle first-response time, averaging the two middle ones for an even count", () => {
+    const respondedAfter = (minutes: number) =>
+      buildConversation({
+        firstRespondedAt: new Date(
+          Date.parse(NOW) + minutes * 60_000,
+        ).toISOString(),
+      });
+
+    const medianOf = (minutes: number[]) =>
+      buildReportSeries(buildRequest({ slice: "first-response" }), {
+        conversations: minutes.map(respondedAfter),
+        messages: [],
+        labels: [],
+      }).buckets.find((bucket) => bucket.key === "median")?.value;
+
+    expect(medianOf([30, 5, 10])).toBe(10);
+    expect(medianOf([5, 40, 20, 10])).toBe(15);
+    expect(medianOf([])).toBe(0);
+  });
+
   it("groups team mix by team within the selected range and scope, keeping No team", () => {
     const team = {
       id: "team-care",

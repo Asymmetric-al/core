@@ -320,7 +320,9 @@ describe("legacy Unlayer adapter", () => {
         onExport={onExport}
       />,
     );
-    await waitFor(() => expect(onReady).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(onReady).toHaveBeenCalledWith(expect.any(Object)),
+    );
 
     await expect(ref.current?.exportDesign()).resolves.toEqual(state.design);
     await expect(
@@ -357,11 +359,12 @@ describe("legacy Unlayer adapter", () => {
 
     await waitFor(() => expect(state.listener).toBeTypeOf("function"));
     act(() => state.listener?.({ design: state.design }));
-    expect(first).toHaveBeenCalledWith(state.design);
+    expect(first).toHaveBeenCalledExactlyOnceWith(state.design);
+    first.mockClear();
     rerender(<LegacyUnlayerEmailEditor onDesignUpdate={next} />);
     act(() => state.listener?.({ design: state.design }));
     expect(next).toHaveBeenCalledWith(state.design);
-    expect(first).toHaveBeenCalledOnce();
+    expect(first).not.toHaveBeenCalled();
     unmount();
     expect(state.removeEventListener).toHaveBeenCalledWith("design:updated");
     expect(state.listener).toBeUndefined();

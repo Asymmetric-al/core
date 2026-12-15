@@ -114,6 +114,10 @@ const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
   failedOrStopped: "Failed or stopped",
 };
 
+function isStatusFilter(value: string): value is WorkflowStatusFilter {
+  return Object.hasOwn(STATUS_FILTER_LABELS, value);
+}
+
 /**
  * A `?status=` value as a filter; anything unknown lists every run. An own
  * key check, not `in`: "constructor" or "__proto__" are keys of every
@@ -122,9 +126,7 @@ const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
 export function parseWorkflowStatusFilter(
   value: string | null | undefined,
 ): WorkflowStatusFilter {
-  return value && Object.hasOwn(STATUS_FILTER_LABELS, value)
-    ? (value as WorkflowStatusFilter)
-    : "all";
+  return value && isStatusFilter(value) ? value : "all";
 }
 
 /**
@@ -184,6 +186,27 @@ export function workflowRecordHref(
   }
 }
 
+/** Staff names for the record types workflows dispatch today. */
+const RECORD_LABELS = new Map([
+  ["email_inbound_message", "Inbound email"],
+  ["support_conversation_move", "Support conversation"],
+  ["support_bulk_move_retry", "Support bulk move"],
+  ["stripe_raw_event", "Stripe event"],
+  ["donation_saga_outbox", "Donation processing"],
+]);
+
+function recordLabel(subjectType: string) {
+  const known = RECORD_LABELS.get(subjectType);
+
+  if (known) {
+    return known;
+  }
+
+  const words = subjectType.replaceAll("_", " ");
+
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 function RecordName({ run }: { run: WorkflowSummaryRow }) {
   const href = workflowRecordHref(run.subjectType, run.subjectId);
   const label = recordLabel(run.subjectType);
@@ -198,27 +221,6 @@ function RecordName({ run }: { run: WorkflowSummaryRow }) {
   ) : (
     label
   );
-}
-
-/** Staff names for the record types workflows dispatch today. */
-const RECORD_LABELS: Record<string, string> = {
-  email_inbound_message: "Inbound email",
-  support_conversation_move: "Support conversation",
-  support_bulk_move_retry: "Support bulk move",
-  stripe_raw_event: "Stripe event",
-  donation_saga_outbox: "Donation processing",
-};
-
-function recordLabel(subjectType: string) {
-  const known = RECORD_LABELS[subjectType];
-
-  if (known) {
-    return known;
-  }
-
-  const words = subjectType.replaceAll("_", " ");
-
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /**
@@ -252,9 +254,13 @@ const STATE_RANK: Record<WorkflowRunState, number> = {
   completed: 6,
 };
 
+function isWorkflowRunState(state: string): state is WorkflowRunState {
+  return Object.hasOwn(STATE_RANK, state);
+}
+
 export function workflowStateRank(state: string): number {
-  return Object.hasOwn(STATE_RANK, state)
-    ? STATE_RANK[state as WorkflowRunState]
+  return isWorkflowRunState(state)
+    ? STATE_RANK[state]
     : Object.keys(STATE_RANK).length;
 }
 
@@ -297,10 +303,9 @@ function WorkflowRecordId({ id }: { id: string }) {
       navigator.clipboard?.writeText(id) ??
       Promise.reject(new Error("Clipboard unavailable"));
 
-    void written.then(
-      () => toast.success("Record ID copied"),
-      () => toast.error("Couldn't copy to the clipboard."),
-    );
+    written
+      .then(() => toast.success("Record ID copied"))
+      .catch(() => toast.error("Couldn't copy to the clipboard."));
   };
 
   return (
@@ -330,35 +335,35 @@ function WorkflowRecordId({ id }: { id: string }) {
 
 /** A state the client does not know yet still renders, as itself. */
 export function workflowStateTone(state: string): StateTone {
-  return Object.hasOwn(STATE_TONES, state)
-    ? STATE_TONES[state as WorkflowRunState]
+  return isWorkflowRunState(state)
+    ? STATE_TONES[state]
     : {
         variant: "secondary",
         label: state.replaceAll("_", " "),
       };
 }
 
-const WORKFLOW_LABELS: Record<string, string> = {
-  "donations/saga.recovery.requested": "Gift recovery",
-  "giving/stripe-event.process.requested": "Payment update",
-  "email/inbound-email.process.requested": "Incoming email",
-  "workflows/smoke.requested": "Workflow connection check",
-};
+const WORKFLOW_LABELS = new Map([
+  ["donations/saga.recovery.requested", "Gift recovery"],
+  ["giving/stripe-event.process.requested", "Payment update"],
+  ["email/inbound-email.process.requested", "Incoming email"],
+  ["workflows/smoke.requested", "Workflow connection check"],
+]);
 
-const AREA_LABELS: Record<string, string> = {
-  donations: "Contributions",
-  giving: "Giving",
-  email: "Email",
-  support: "Support",
-};
+const AREA_LABELS = new Map([
+  ["donations", "Contributions"],
+  ["giving", "Giving"],
+  ["email", "Email"],
+  ["support", "Support"],
+]);
 
-const ERROR_LABELS: Record<string, string> = {
-  workflow_dispatch_failed: "Could not start the workflow",
-  workflow_execution_failed: "Workflow could not finish",
-};
+const ERROR_LABELS = new Map([
+  ["workflow_dispatch_failed", "Could not start the workflow"],
+  ["workflow_execution_failed", "Workflow could not finish"],
+]);
 
-function identifierLabel(labels: Record<string, string>, value: string) {
-  return Object.hasOwn(labels, value) ? labels[value] : value;
+function identifierLabel(labels: ReadonlyMap<string, string>, value: string) {
+  return labels.get(value) ?? value;
 }
 
 function WorkflowName({ name }: { name: string }) {
@@ -383,6 +388,14 @@ function WorkflowError({ code }: { code: string }) {
       )}
     </span>
   );
+}
+
+function attentionRank(run: WorkflowSummaryRow): number {
+  if (isUrgentWorkflowRun(run)) {
+    return 0;
+  }
+
+  return heldRunNextStep(run) === null ? 2 : 1;
 }
 
 const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
@@ -480,8 +493,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
   {
     id: "attention",
     // Urgent first, then runs waiting on an administrator, then the rest.
-    accessorFn: (row) =>
-      isUrgentWorkflowRun(row) ? 0 : heldRunNextStep(row) ? 1 : 2,
+    accessorFn: attentionRank,
     header: ({ column }) => (
       <DataGridColumnHeader column={column} title="Attention" />
     ),
@@ -564,7 +576,7 @@ function WorkflowRunMobileRow({ run }: { run: WorkflowSummaryRow }) {
   );
 }
 
-const WORKFLOW_SORT_LABELS: Record<string, string> = {
+const WORKFLOW_SORT_LABELS = {
   "attention:asc": "Urgent first",
   "state:asc": "Status: needs staff first",
   "state:desc": "Status: completed first",
@@ -576,7 +588,7 @@ const WORKFLOW_SORT_LABELS: Record<string, string> = {
   "workflowName:desc": "Workflow: Z–A",
 };
 
-const WORKFLOW_EXTRA_SORT_LABELS: Record<string, string> = {
+const WORKFLOW_EXTRA_SORT_LABELS = {
   "attention:desc": "Urgent last",
   "record:asc": "Record: A–Z",
   "record:desc": "Record: Z–A",
@@ -667,13 +679,11 @@ export function WorkflowSummariesTable({
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
-              {(Object.keys(STATUS_FILTER_LABELS) as StatusFilter[]).map(
-                (value) => (
-                  <SelectItem key={value} value={value}>
-                    {STATUS_FILTER_LABELS[value]}
-                  </SelectItem>
-                ),
-              )}
+              {Object.entries(STATUS_FILTER_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </>

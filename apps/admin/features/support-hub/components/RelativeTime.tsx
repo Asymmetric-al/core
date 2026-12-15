@@ -31,12 +31,13 @@ export function RelativeTime({
     timeStyle: "long",
   });
 
-  const label =
-    compact || relative === "just now"
-      ? relative
-      : date.getTime() > new Date(now).getTime()
-        ? `in ${relative}`
-        : `${relative} ago`;
+  let label = `${relative} ago`;
+
+  if (compact || relative === "just now") {
+    label = relative;
+  } else if (date.getTime() > new Date(now).getTime()) {
+    label = `in ${relative}`;
+  }
 
   return (
     <time

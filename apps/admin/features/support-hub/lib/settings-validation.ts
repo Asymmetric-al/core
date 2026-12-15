@@ -119,13 +119,15 @@ interface IncompleteRowGroup {
 export function describeIncompleteRows(
   groups: readonly IncompleteRowGroup[],
 ): string | null {
-  const parts = groups
-    .filter((group) => group.numbers.length > 0)
-    .map((group) => {
-      const noun = group.numbers.length === 1 ? group.noun : `${group.noun}s`;
+  const parts = groups.flatMap((group) => {
+    if (group.numbers.length === 0) {
+      return [];
+    }
 
-      return `${noun} ${joinWithAnd(group.numbers.map(String))}`;
-    });
+    const noun = group.numbers.length === 1 ? group.noun : `${group.noun}s`;
+
+    return [`${noun} ${joinWithAnd(group.numbers.map(String))}`];
+  });
 
   return parts.length > 0
     ? `Finish ${joinWithAnd(parts)} before saving.`

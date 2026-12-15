@@ -114,7 +114,13 @@ export function useContributionDetail(donationId: string | null) {
 
   return useQuery({
     enabled: Boolean(validDonationId),
-    queryFn: () => fetchContributionDetail(validDonationId!),
+    queryFn: () => {
+      if (!validDonationId) {
+        throw new Error(INVALID_CONTRIBUTION_LINK_MESSAGE);
+      }
+
+      return fetchContributionDetail(validDonationId);
+    },
     queryKey: contributionDetailQueryKey(validDonationId ?? "none"),
     refetchOnWindowFocus: false,
     staleTime: 30_000,

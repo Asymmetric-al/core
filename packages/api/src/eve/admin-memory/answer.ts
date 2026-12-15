@@ -87,6 +87,12 @@ function writeReceipt(write: EveAdminMemoryWrite) {
     case "delete": {
       return z.object({ deleted: z.literal(true) });
     }
+
+    default: {
+      const unreachable: never = write;
+
+      throw new Error(`Unsupported admin memory write: ${String(unreachable)}`);
+    }
   }
 }
 

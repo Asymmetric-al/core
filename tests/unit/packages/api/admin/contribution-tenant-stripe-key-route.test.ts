@@ -19,6 +19,15 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: state.getAdminClient,
 }));
 
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: async () => failingSessionClient(),
+    requestCarriesSupabaseSession: () => true,
+  }),
+);
+
 vi.mock("@asym/lib/monitoring/sentry", () => ({
   captureError: vi.fn(),
 }));
@@ -110,6 +119,20 @@ function tenantAdminAuthContext() {
   };
 }
 
+function failingSessionClient() {
+  const failed = async () => ({ data: null, error: state.tenantError });
+  const query: Record<string, unknown> = {};
+
+  for (const method of ["select", "eq", "in", "is", "order", "limit"]) {
+    query[method] = () => query;
+  }
+
+  query.maybeSingle = failed;
+  query.single = failed;
+
+  return { from: () => query, rpc: failed };
+}
+
 function makeSupabaseAdmin() {
   return {
     from: (table: string) => {
@@ -136,10 +159,10 @@ beforeEach(() => {
   state.getAuthContext.mockReset();
   state.getAuthContext.mockResolvedValue(tenantAdminAuthContext());
   state.getAdminClient.mockReset();
-  state.getAdminClient.mockImplementation(() => ({
+  state.getAdminClient.mockReturnValue({
     client: makeSupabaseAdmin(),
     error: null,
-  }));
+  });
 });
 
 describe("AL-2681 #2857 item 77: contribution operations route returns 500 Internal error regardless of tenant Stripe lookup error text", () => {
@@ -158,7 +181,7 @@ describe("AL-2681 #2857 item 77: contribution operations route returns 500 Inter
     "Unauthorized: upstream key vault rejected credentials",
     "Forbidden: tenants policy refused lookup",
   ])(
-    "GET /api/admin/contribution-operations/[contributionId] answers 500 Internal error when tenant lookup fails with %s",
+    "GET /api/admin/contribution-operations/[contributionId] answers 500 Internal error when a read on the caller's session fails with %s",
     async (lookupMessage) => {
       const consoleError = vi
         .spyOn(console, "error")

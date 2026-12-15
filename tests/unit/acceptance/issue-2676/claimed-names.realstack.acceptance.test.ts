@@ -295,7 +295,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         ).rows[0]!.generation,
       );
 
-      expect(second > first).toBe(true);
+      expect(second).toBeGreaterThan(first);
       await db.query("set constraints all immediate");
       await expect(snapshot(db, [f.tb])).resolves.toEqual(tbBefore);
     }));

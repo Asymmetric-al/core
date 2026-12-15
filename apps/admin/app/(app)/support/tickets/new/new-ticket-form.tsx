@@ -36,6 +36,7 @@ import { useId, useRef, useState } from "react";
 import { z } from "zod";
 
 import { CONVERSATION_PRIORITY_LABELS } from "../../../../../features/support-hub/lib/status-labels";
+import { readFormText, runDetached } from "../../../_lib/route-guards";
 import { supportHubRoutes } from "../../support-hub.routes";
 
 import type {
@@ -79,6 +80,16 @@ interface CreateAttempt {
   subject: string;
   email: string;
   queueId: string;
+}
+
+interface CreateTicketPayload {
+  contactId?: string;
+  contactEmail: string;
+  contactName: string;
+  priority: string;
+  queueId: string;
+  subject: string;
+  summary: string;
 }
 
 function createThing({ subject, email, queueId }: CreateAttempt) {
@@ -202,7 +213,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
   const [priorityValue, setPriorityValue] =
     useState<SupportTicketPriority>("normal");
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (submissionInFlight.current || createHeld) {
@@ -216,21 +227,21 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
     setCreatedId("");
 
     const formData = new FormData(form);
-    const contactId = String(formData.get("contact") ?? "");
+    const contactId = readFormText(formData, "contact");
     const contact = contacts.find((item) => item.id === contactId);
 
     const contactName = typingContact
-      ? String(formData.get("contactName") ?? "").trim()
+      ? readFormText(formData, "contactName").trim()
       : (contact?.name ?? "");
 
     const contactEmail = typingContact
-      ? String(formData.get("contactEmail") ?? "").trim()
+      ? readFormText(formData, "contactEmail").trim()
       : (contact?.email ?? "");
 
-    const subject = String(formData.get("subject") ?? "").trim();
-    const summary = String(formData.get("summary") ?? "").trim();
-    const queueId = String(formData.get("queueId") ?? "");
-    const priority = String(formData.get("priority") ?? "");
+    const subject = readFormText(formData, "subject").trim();
+    const summary = readFormText(formData, "summary").trim();
+    const queueId = readFormText(formData, "queueId");
+    const priority = readFormText(formData, "priority");
 
     const missing = {
       contact: typingContact || contact ? undefined : "Choose a contact.",
@@ -245,7 +256,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
       queueId: queues.some((queue) => queue.id === queueId)
         ? undefined
         : "Choose a support track.",
-      priority: priorities.includes(priority as SupportTicketPriority)
+      priority: priorities.some((value) => value === priority)
         ? undefined
         : "Choose a priority.",
     };
@@ -259,21 +270,32 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
     submissionInFlight.current = true;
     setIsSubmitting(true);
 
+    const payload: CreateTicketPayload = typingContact
+      ? {
+          contactEmail,
+          contactName,
+          priority,
+          queueId,
+          subject,
+          summary,
+        }
+      : {
+          contactId,
+          contactEmail,
+          contactName,
+          priority,
+          queueId,
+          subject,
+          summary,
+        };
+
     try {
       const ticket = await writeRoute(
         () =>
           ownApiFetch("/api/admin/support/tickets", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              ...(typingContact ? {} : { contactId }),
-              contactEmail,
-              contactName,
-              priority,
-              queueId,
-              subject,
-              summary,
-            }),
+            body: JSON.stringify(payload),
           }),
         supportTicketCreatedAnswerSchema,
         { refused: CREATE_REFUSED, unknown: UNKNOWN_TICKET_CREATE },
@@ -301,10 +323,56 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
     }
   }
 
+  let statusAlert: React.ReactNode = null;
+
+  if (creates.write) {
+    statusAlert = (
+      <Alert variant="warning">
+        <AlertTitle>The ticket may have been created</AlertTitle>
+        <AlertDescription>
+          {creates.write.message}
+          {creates.readFailed ? <p>{READ_FAILED_TOO}</p> : null}
+          {creates.readFailed ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={creates.readAgain}
+            >
+              Read again
+            </Button>
+          ) : null}
+          <Link
+            href={supportHubRoutes.tickets}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            View tickets
+          </Link>
+        </AlertDescription>
+      </Alert>
+    );
+  } else if (error) {
+    statusAlert = (
+      <Alert variant="destructive">
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
+    );
+  }
+
+  let submitButtonLabel = "Create ticket";
+
+  if (isSubmitting) {
+    submitButtonLabel = "Creating…";
+  } else if (found?.ticket) {
+    submitButtonLabel = "Create another anyway";
+  }
+
   return (
     <form
       className="space-y-4"
-      onSubmit={handleSubmit}
+      onSubmit={(event) => {
+        runDetached(handleSubmit(event));
+      }}
       onReset={() => {
         setFieldErrors({});
         setContactValue(null);
@@ -312,35 +380,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
         setPriorityValue("normal");
       }}
     >
-      {creates.write ? (
-        <Alert variant="warning">
-          <AlertTitle>The ticket may have been created</AlertTitle>
-          <AlertDescription>
-            {creates.write.message}
-            {creates.readFailed ? <p>{READ_FAILED_TOO}</p> : null}
-            {creates.readFailed ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={creates.readAgain}
-              >
-                Read again
-              </Button>
-            ) : null}
-            <Link
-              href={supportHubRoutes.tickets}
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-            >
-              View tickets
-            </Link>
-          </AlertDescription>
-        </Alert>
-      ) : error ? (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
+      {statusAlert}
       {found ? (
         <Alert>
           <AlertDescription>
@@ -562,13 +602,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
           disabled={isSubmitting || createHeld}
           type="submit"
         >
-          <span id={`${pendingActionLabelId}-10`}>
-            {isSubmitting
-              ? "Creating…"
-              : found?.ticket
-                ? "Create another anyway"
-                : "Create ticket"}
-          </span>
+          <span id={`${pendingActionLabelId}-10`}>{submitButtonLabel}</span>
         </Button>
         <ButtonLink
           variant="outline"

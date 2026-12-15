@@ -17,12 +17,12 @@ export function unknownOutcomeTitle(
     : UNKNOWN_CHANGE_TITLE;
 }
 
-const HELD_WRITE_TITLES: Readonly<Record<string, string>> = {
-  ...UNKNOWN_OUTCOME_TITLES,
-};
+const HELD_WRITE_TITLES = new Map<string, string>([
+  ["refund", "Refund may have been sent"],
+  ["resend_receipt", "Receipt may have been sent"],
+  ["approve_staged_gift", "Gift may have been approved"],
+]);
 
 export function heldWriteTitle(thing: string): string {
-  return Object.hasOwn(HELD_WRITE_TITLES, thing)
-    ? (HELD_WRITE_TITLES[thing] ?? UNKNOWN_CHANGE_TITLE)
-    : UNKNOWN_CHANGE_TITLE;
+  return HELD_WRITE_TITLES.get(thing) ?? UNKNOWN_CHANGE_TITLE;
 }

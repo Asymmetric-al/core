@@ -61,16 +61,6 @@ type RetentionAct =
   | { action: "run_expiry"; limit: number }
   | { action: "clear_hold"; holdId: string; reason: string };
 
-function sayIncompleteRun(payload: unknown) {
-  const run = eveRetentionIncompleteRunAnswerSchema.safeParse(payload);
-
-  if (!run.success) {
-    return null;
-  }
-
-  return `${incompleteRunMessage(run.data.result.failedSteps)} What is stored is being read again: check it before you run expiry again.`;
-}
-
 async function mutateRetention(act: RetentionAct) {
   const send = () =>
     ownApiFetch(RETENTION_ROUTE, {
@@ -93,7 +83,15 @@ async function mutateRetention(act: RetentionAct) {
 
   await writeRoute(send, eveRetentionExpiryAnswerSchema, {
     ...words,
-    incomplete: sayIncompleteRun,
+    incomplete: (payload) => {
+      const run = eveRetentionIncompleteRunAnswerSchema.safeParse(payload);
+
+      if (!run.success) {
+        return null;
+      }
+
+      return `${incompleteRunMessage(run.data.result.failedSteps)} What is stored is being read again: check it before you run expiry again.`;
+    },
   });
 }
 

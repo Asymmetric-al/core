@@ -16,6 +16,7 @@ beforeEach(() => {
 
 afterEach(() => {
   process.env = { ...ORIGINAL_ENV };
+  vi.restoreAllMocks();
   global.fetch = ORIGINAL_FETCH;
 });
 
@@ -109,15 +110,17 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
   it("allows same-origin sec-fetch-site when origin and referer are absent", async () => {
     const { POST } = await import("../../../packages/api/src/auth/signout");
-    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
 
-      if (url.includes("/auth/v1/logout")) {
-        return new Response("", { status: 204 });
-      }
+        if (url.includes("/auth/v1/logout")) {
+          return new Response("", { status: 204 });
+        }
 
-      throw new Error(`Unexpected fetch URL: ${url}`);
-    });
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      },
+    );
 
     const request = new Request("http://localhost/api/auth/signout", {
       method: "POST",
@@ -149,15 +152,17 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
   it("accepts loopback same-port requests across localhost and 127.0.0.1", async () => {
     const { POST } = await import("../../../packages/api/src/auth/signout");
-    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
 
-      if (url.includes("/auth/v1/logout")) {
-        return new Response("", { status: 204 });
-      }
+        if (url.includes("/auth/v1/logout")) {
+          return new Response("", { status: 204 });
+        }
 
-      throw new Error(`Unexpected fetch URL: ${url}`);
-    });
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      },
+    );
 
     const request = new Request("http://localhost:3005/api/auth/signout", {
       method: "POST",
@@ -177,15 +182,17 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
   it("returns ok true on valid same-origin request", async () => {
     const { POST } = await import("../../../packages/api/src/auth/signout");
-    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
 
-      if (url.includes("/auth/v1/logout")) {
-        return new Response("", { status: 204 });
-      }
+        if (url.includes("/auth/v1/logout")) {
+          return new Response("", { status: 204 });
+        }
 
-      throw new Error(`Unexpected fetch URL: ${url}`);
-    });
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      },
+    );
 
     const request = new Request("http://localhost/api/auth/signout", {
       method: "POST",

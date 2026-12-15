@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { isSupportedCurrency } from "../../../money";
 
 import type { AdminCrmReportParams } from "./query";
@@ -13,9 +15,11 @@ export function summarizeRowCurrencies(
     ? [...sortedKnown, "unknown"]
     : sortedKnown;
 
+  const [singleKnown] = sortedKnown;
+
   const currency =
-    !hasUnknownCurrency && sortedKnown.length === 1
-      ? sortedKnown[0]!.toUpperCase()
+    !hasUnknownCurrency && sortedKnown.length === 1 && singleKnown !== undefined
+      ? singleKnown.toUpperCase()
       : null;
 
   return {
@@ -54,11 +58,13 @@ export function summarizeReportCurrencies(
       : [];
 
     for (const entry of rawList) {
-      if (typeof entry !== "string") {
+      const parsedEntry = z.string().safeParse(entry);
+
+      if (!parsedEntry.success) {
         continue;
       }
 
-      const trimmed = entry.trim();
+      const trimmed = parsedEntry.data.trim();
 
       if (!trimmed || trimmed.toLowerCase() === "unknown") {
         hasUnknownCurrency = true;
@@ -73,8 +79,12 @@ export function summarizeReportCurrencies(
   const sortedKnown = [...known].sort();
   const hasMixedCurrencies = sortedKnown.length > 1;
 
+  const [singleKnown] = sortedKnown;
+
   const currency =
-    !hasUnknownCurrency && sortedKnown.length === 1 ? sortedKnown[0]! : null;
+    !hasUnknownCurrency && sortedKnown.length === 1 && singleKnown !== undefined
+      ? singleKnown
+      : null;
 
   const currencies = hasUnknownCurrency
     ? [...sortedKnown, "unknown"]

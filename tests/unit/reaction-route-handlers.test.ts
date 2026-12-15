@@ -243,8 +243,7 @@ describe("donor reaction route handlers", () => {
       );
       expect(requestClient.from).not.toHaveBeenCalled();
       expect(getAdminClientMock).not.toHaveBeenCalled();
-      expect(requestClient.requestRpc).toHaveBeenCalledOnce();
-      expect(requestClient.requestRpc).toHaveBeenCalledWith(
+      expect(requestClient.requestRpc).toHaveBeenCalledExactlyOnceWith(
         "react_to_ministry_update",
         {
           p_tenant_id: TENANT_ID,

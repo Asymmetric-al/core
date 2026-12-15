@@ -1,4 +1,5 @@
 import { rpcArgs } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -31,13 +32,11 @@ const locationMutationSchema = z.object({
   id: z.uuid().optional(),
   title: z.string().trim().min(1, "Title is required"),
   lat: z
-    .number()
-    .finite("Latitude must be a number")
+    .number("Latitude must be a number")
     .min(-90, "Latitude must be at least -90")
     .max(90, "Latitude must be at most 90"),
   lng: z
-    .number()
-    .finite("Longitude must be a number")
+    .number("Longitude must be a number")
     .min(-180, "Longitude must be at least -180")
     .max(180, "Longitude must be at most 180"),
   type: z.enum(["missionary", "project", "custom", "partner"]),
@@ -119,7 +118,7 @@ export const POST = withOperation(
   async ({ sessionClient, auth, request }) => {
     const body = locationMutationSchema.parse(await ensureJsonBody(request));
 
-    const location = await runCommand<Record<string, unknown>>(
+    const location = await runCommand<Json>(
       sessionClient.rpc(
         "upsert_admin_location",
         rpcArgs("upsert_admin_location", {

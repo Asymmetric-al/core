@@ -68,7 +68,7 @@ export const eveSharedContextWriteSchema = z
       "contradicts",
       "supersedes",
     ]),
-    relatedClaimIds: z.array(z.string().uuid()).max(20),
+    relatedClaimIds: z.array(z.uuid()).max(20),
   })
   .strict()
   .superRefine((value, context) => {
@@ -93,10 +93,10 @@ export const eveSharedContextWriteSchema = z
 
 export const eveSharedContextResolutionSchema = z
   .object({
-    conflictId: z.string().uuid(),
+    conflictId: z.uuid(),
     evidence: z.array(eveSharedContextEvidenceSchema).min(1).max(20),
     outcome: z.string().trim().min(1).max(2000),
     policyId: z.string().trim().min(1).max(200),
-    selectedClaimIds: z.array(z.string().uuid()).min(1).max(20),
+    selectedClaimIds: z.array(z.uuid()).min(1).max(20),
   })
   .strict();

@@ -145,7 +145,7 @@ describe("GET /api/admin/contributions/summary on the caller's session (AL-2681 
     const response = await summaryGET(request());
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       totalReceived: 152.5,
       successfulCount: 3,
       pendingAmount: 80,
@@ -171,7 +171,9 @@ describe("GET /api/admin/contributions/summary on the caller's session (AL-2681 
     const response = await summaryGET(request());
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ totalReceived: 9000 });
+    await expect(response.json()).resolves.toMatchObject({
+      totalReceived: 9000,
+    });
     expect(JSON.stringify(sessionB.rpc.mock.calls)).not.toContain(TENANT_A);
   });
 
@@ -182,7 +184,9 @@ describe("GET /api/admin/contributions/summary on the caller's session (AL-2681 
     const response = await summaryGET(request());
 
     expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({ code: "SESSION_REQUIRED" });
+    await expect(response.json()).resolves.toMatchObject({
+      code: "SESSION_REQUIRED",
+    });
     expect(routeMocks.createRequestSessionClient).not.toHaveBeenCalled();
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });

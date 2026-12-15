@@ -1,14 +1,27 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../fixtures/fake-supabase-client";
 import { resolveTenantSettlementCurrency } from "../../src/money/settlement";
 
-function fake(data: unknown, error: unknown = null) {
-  const maybeSingle = vi.fn().mockResolvedValue({ data, error });
-  const eq = vi.fn().mockReturnValue({ maybeSingle });
-  const select = vi.fn().mockReturnValue({ eq });
-  const from = vi.fn().mockReturnValue({ select });
+import type { Json } from "@asym/database/types";
 
-  return { client: { from } as never, from, select, eq };
+function fake(data: Json, error: { message: string } | null = null) {
+  const requests: URL[] = [];
+
+  const client = createFakeSupabaseClient(async (input) => {
+    requests.push(postgrestRequestUrl(input));
+
+    if (error) {
+      return Response.json(error, { status: 500 });
+    }
+
+    return Response.json(data);
+  });
+
+  return { client, requests };
 }
 
 describe("independently server-resolved existing settlement context", () => {
@@ -17,9 +30,11 @@ describe("independently server-resolved existing settlement context", () => {
     await expect(
       resolveTenantSettlementCurrency(db.client, "tenant-1"),
     ).resolves.toBe("USD");
-    expect(db.from).toHaveBeenCalledWith("tenants");
-    expect(db.select).toHaveBeenCalledWith("id");
-    expect(db.eq).toHaveBeenCalledWith("id", "tenant-1");
+    expect(db.requests).toHaveLength(1);
+    const [requestUrl] = db.requests;
+    expect(requestUrl?.pathname).toBe("/rest/v1/tenants");
+    expect(requestUrl?.searchParams.get("select")).toBe("id");
+    expect(requestUrl?.searchParams.get("id")).toBe("eq.tenant-1");
   });
 
   it.each([null, {}, { id: "other-tenant" }])(
