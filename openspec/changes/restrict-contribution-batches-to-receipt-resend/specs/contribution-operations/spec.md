@@ -26,7 +26,7 @@ Every clause in `openspec/contracts/contribution-operations.md#contract-6da60421
 - THEN the server refuses it before any batch, record, or provider write
 - AND staff can still make each change one gift at a time through the
   single-action path, which keeps its own capability, reason, and confirmation
-  rules
+  rules; a donor relink exists only before a gift is posted
 
 #### Scenario: Processing reaches a stored batch of another action
 

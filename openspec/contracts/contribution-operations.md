@@ -256,6 +256,26 @@ or prove that the schema and runtime have been implemented.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-4fb8c2eb863bd60fe990"></a>
+
+## Bulk Contribution Actions Use The Single-Action Contract
+
+<!-- BEGIN CONTRACT {"id":"4fb8c2eb863bd60fe990","name":"Bulk Contribution Actions Use The Single-Action Contract"} -->
+
+Receipt resend MUST be the only bulk contribution action, and each of its records MUST execute through the same Contribution Operations Core action contract used by the single receipt resend action. Bulk execution MUST NOT bypass permission, reason, confirmation, correction, notification, task, or audit rules.
+
+The staff contribution batch API MUST refuse every other action, including a refund, a donor relink, and an amount, designation, or fund correction, before it creates a batch, writes a record, or calls a provider. Staff MUST make each of those changes one gift at a time through the single-action path. A donor relink exists only before a gift is posted.
+
+Every bulk receipt resend MUST require confirmation. One command on the caller's session MUST record the batch and queue each receipt. A retry with the same confirmation MUST replay the batch or finish it. The screen MUST report the receipts as queued.
+
+Batch results MUST record summary counts, per-record status and reason, audit links, task links, and CSV export data.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-5cd3a500e5ce27ee5c03"></a>
 
 ## Staff Can Initiate Contribution Refunds
