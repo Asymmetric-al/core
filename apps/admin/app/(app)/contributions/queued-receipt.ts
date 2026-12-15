@@ -1,0 +1,70 @@
+"use client";
+
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useState } from "react";
+
+import { contributionDetailQueryKey } from "./contribution-detail-query";
+
+import type { ViewerProjectedContributionDetail } from "@asym/api/admin/contribution-operations";
+
+export const RECEIPT_QUEUED_MESSAGE =
+  "Receipt queued. Its delivery status shows on the gift once the email goes out.";
+
+export const QUEUED_RECEIPT_REFETCH_MS = 3000;
+
+export const QUEUED_RECEIPT_REFETCH_TRIES = 10;
+
+interface QueuedReceiptWatch {
+  contributionId: string;
+  since: string | null;
+  tries: number;
+}
+
+function deliveryLeftPending(
+  detail: ViewerProjectedContributionDetail | undefined,
+  since: string | null,
+): boolean {
+  const attempt = detail?.receiptAttempt ?? null;
+
+  return Boolean(
+    attempt && attempt.id !== since && attempt.status !== "pending",
+  );
+}
+
+export function useQueuedReceiptRefetch() {
+  const queryClient = useQueryClient();
+  const [watch, setWatch] = useState<QueuedReceiptWatch | null>(null);
+
+  useEffect(() => {
+    if (!watch) {
+      return;
+    }
+
+    const queryKey = contributionDetailQueryKey(watch.contributionId);
+
+    const timer = setTimeout(() => {
+      void queryClient.refetchQueries({ queryKey, exact: true }).finally(() => {
+        const tries = watch.tries + 1;
+
+        const done =
+          tries >= QUEUED_RECEIPT_REFETCH_TRIES ||
+          deliveryLeftPending(
+            queryClient.getQueryData<ViewerProjectedContributionDetail>(
+              queryKey,
+            ),
+            watch.since,
+          );
+
+        setWatch((current) =>
+          current === watch ? (done ? null : { ...watch, tries }) : current,
+        );
+      });
+    }, QUEUED_RECEIPT_REFETCH_MS);
+
+    return () => clearTimeout(timer);
+  }, [queryClient, watch]);
+
+  return useCallback((contributionId: string, since: string | null) => {
+    setWatch({ contributionId, since, tries: 0 });
+  }, []);
+}

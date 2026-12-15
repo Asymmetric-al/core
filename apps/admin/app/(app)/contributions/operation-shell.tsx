@@ -73,6 +73,10 @@ import {
   formatReceiptFieldList,
   receiptOutcomeStatusLabel,
 } from "./receipt-delivery-model";
+import {
+  RECEIPT_QUEUED_MESSAGE,
+  useQueuedReceiptRefetch,
+} from "./queued-receipt";
 import { heldWriteTitle } from "./unknown-outcome-title";
 
 // Type-only imports are erased at compile time, so pulling this one type
@@ -261,6 +265,13 @@ function resolveResultPresentation(
         : "The provider operation did not complete.",
       tone: "failure",
     };
+  }
+
+  if (
+    providerOutcome?.provider === "resend" &&
+    providerOutcome.status === "queued"
+  ) {
+    return { headline: RECEIPT_QUEUED_MESSAGE, tone: "pending" };
   }
 
   if (providerOutcome?.status === "pending") {
@@ -1868,6 +1879,7 @@ function useContributionOperationSession({
 }) {
   const queryClient = useQueryClient();
   const detailQuery = useContributionDetail(open ? donationId : null);
+  const watchQueuedReceipt = useQueuedReceiptRefetch();
 
   const detailReread = useRereadAfterUnknown(
     contributionDetailQueryKey(
@@ -2146,6 +2158,13 @@ function useContributionOperationSession({
       refreshFailed: false,
     });
     void refreshAfterOperation(result);
+
+    if (
+      result.providerOutcome?.provider === "resend" &&
+      result.providerOutcome.status === "queued"
+    ) {
+      watchQueuedReceipt(donationId, detail.receiptAttempt?.id ?? null);
+    }
   };
 
   const handleReloadLatestDetail = async () => {

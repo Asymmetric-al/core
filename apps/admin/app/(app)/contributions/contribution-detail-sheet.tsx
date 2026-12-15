@@ -83,6 +83,7 @@ import type {
   ContributionActionAvailability,
   ContributionCrmPostState,
   ContributionProviderProof,
+  ContributionSourceSurface,
 } from "@asym/api/admin/contribution-operations";
 import type {
   ContributionDesignationFundType,
@@ -298,8 +299,13 @@ interface ContributionDetailSheetProps {
   onSendReceipt?: (
     stagedGiftId: string,
     contributionId: string,
-    resendOf?: string,
+    resendOf: string | undefined,
+    requestKey: string,
   ) => void;
+  linkedResend?: {
+    sourceSurface: ContributionSourceSurface;
+    onQueued: (contributionId: string, since: string) => void;
+  };
   hasLegacyCorrectionReceipt?: boolean;
   receiptAttempt?: {
     reconciliation?: { kind: "ordinary" };
@@ -551,6 +557,7 @@ export function ContributionDetailSheet({
   writeHold,
   giftHolds,
   canResolveGiftHolds = false,
+  linkedResend,
 }: ContributionDetailSheetProps) {
   const { formatDate, formatDateTime } = useLocaleFormat();
   const open = isOpen ?? Boolean(contribution);
@@ -681,6 +688,7 @@ export function ContributionDetailSheet({
           isActionPending={isActionPending}
           held={held}
           onSendReceipt={onSendReceipt}
+          linkedResend={linkedResend}
           contribution={contribution}
           canApproveGift={canApproveGift}
           approveActionPending={approveActionPending}
@@ -1422,6 +1430,7 @@ function ContributionActionsSection({
   isActionPending,
   held,
   onSendReceipt,
+  linkedResend,
   contribution,
   canApproveGift,
   approveActionPending,
@@ -1443,6 +1452,7 @@ function ContributionActionsSection({
   isActionPending: boolean;
   held: (thing: string) => boolean;
   onSendReceipt: ContributionDetailSheetProps["onSendReceipt"];
+  linkedResend: ContributionDetailSheetProps["linkedResend"];
   contribution: Contribution;
   canApproveGift: boolean | string | null | undefined;
   approveActionPending: boolean;
@@ -1486,13 +1496,17 @@ function ContributionActionsSection({
             resend is unavailable.
           </span>
         )}
-        {stagedGiftId && receiptAttempt?.reconciliation && (
+        {stagedGiftId && receiptAttempt?.reconciliation && linkedResend && (
           <LinkedReceiptResendForm
             key={receiptAttempt.id}
             parentId={receiptAttempt.id}
             contributionId={contribution.id}
             stagedGiftId={stagedGiftId}
             revision={receiptRevision}
+            sourceSurface={linkedResend.sourceSurface}
+            onQueued={() =>
+              linkedResend.onQueued(contribution.id, receiptAttempt.id)
+            }
             disabled={receiptUnavailable}
           />
         )}
@@ -1511,15 +1525,14 @@ function ContributionActionsSection({
             }
             isActionPending={receiptUnavailable}
             receiptActionPending={receiptActionPending}
-            onSend={() =>
+            onSend={(requestKey) =>
               stagedGiftId &&
-              (receiptAttempt
-                ? onSendReceipt?.(
-                    stagedGiftId,
-                    contribution.id,
-                    receiptAttempt.id,
-                  )
-                : onSendReceipt?.(stagedGiftId, contribution.id))
+              onSendReceipt?.(
+                stagedGiftId,
+                contribution.id,
+                receiptAttempt?.id,
+                requestKey,
+              )
             }
           />
         )}
@@ -1606,11 +1619,6 @@ function ContributionActionsSection({
   );
 }
 
-/**
- * The gift's receipt action. A first send goes straight out; once a receipt
- * was sent the action reads "Resend receipt" and asks before sending the
- * donor a second copy, as the Hub's batch send does.
- */
 function ReceiptAction({
   alreadySent,
   disabled,
@@ -1622,9 +1630,10 @@ function ReceiptAction({
   disabled: boolean;
   isActionPending: boolean;
   receiptActionPending: boolean;
-  onSend: () => void;
+  onSend: (requestKey: string) => void;
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [requestKey, setRequestKey] = useState("");
   const label = alreadySent ? "Resend receipt" : "Send receipt";
 
   return (
@@ -1635,7 +1644,16 @@ function ReceiptAction({
         size="sm"
         disabled={disabled}
         tabIndex={workflowActionTabIndex(isActionPending, receiptActionPending)}
-        onClick={() => (alreadySent ? setConfirmOpen(true) : onSend())}
+        onClick={() => {
+          if (!alreadySent) {
+            onSend(crypto.randomUUID());
+
+            return;
+          }
+
+          setRequestKey(crypto.randomUUID());
+          setConfirmOpen(true);
+        }}
       >
         <Receipt aria-hidden="true" />
         {label}
@@ -1651,7 +1669,10 @@ function ReceiptAction({
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction disabled={disabled} onClick={onSend}>
+              <AlertDialogAction
+                disabled={disabled}
+                onClick={() => onSend(requestKey)}
+              >
                 Resend receipt
               </AlertDialogAction>
             </AlertDialogFooter>
