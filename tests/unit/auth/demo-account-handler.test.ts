@@ -33,6 +33,7 @@ beforeEach(() => {
 
 afterEach(() => {
   process.env = { ...ORIGINAL_ENV };
+  vi.restoreAllMocks();
   global.fetch = ORIGINAL_FETCH;
 });
 
@@ -59,36 +60,38 @@ describe("api/auth/demo-account", () => {
     const { POST } =
       await import("../../../packages/api/src/auth/demo-account");
 
-    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
 
-      if (url.includes("/auth/v1/token")) {
-        return new Response(
-          JSON.stringify({
-            access_token: "access-token",
-            token_type: "bearer",
-            expires_in: 3600,
-            refresh_token: "refresh-token",
-            user: {
-              id: "8bc2cdfd-1607-4a44-8ab8-4a972ce9b7af",
-              aud: "authenticated",
-              role: "authenticated",
-              email: "demo-admin@example.com",
-              app_metadata: { provider: "email", providers: ["email"] },
-              user_metadata: {},
-              identities: [],
-              created_at: "2026-02-26T00:00:00Z",
+        if (url.includes("/auth/v1/token")) {
+          return new Response(
+            JSON.stringify({
+              access_token: "access-token",
+              token_type: "bearer",
+              expires_in: 3600,
+              refresh_token: "refresh-token",
+              user: {
+                id: "8bc2cdfd-1607-4a44-8ab8-4a972ce9b7af",
+                aud: "authenticated",
+                role: "authenticated",
+                email: "demo-admin@example.com",
+                app_metadata: { provider: "email", providers: ["email"] },
+                user_metadata: {},
+                identities: [],
+                created_at: "2026-02-26T00:00:00Z",
+              },
+            }),
+            {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
             },
-          }),
-          {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          },
-        );
-      }
+          );
+        }
 
-      throw new Error(`Unexpected fetch URL: ${url}`);
-    });
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      },
+    );
 
     const request = new Request("http://localhost/api/auth/demo-account", {
       method: "POST",

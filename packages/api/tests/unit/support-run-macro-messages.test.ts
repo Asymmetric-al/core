@@ -1,4 +1,6 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import { runSupportMacroOnServer } from "../../src/admin/support-hub/mutations/run-macro";
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -22,8 +24,6 @@ vi.mock("../../src/admin/support-hub/adapter", () => ({
   },
 }));
 
-import { runSupportMacroOnServer } from "../../src/admin/support-hub/mutations/run-macro";
-
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.get.mockResolvedValue({ id: "conversation-secret" });
@@ -43,7 +43,7 @@ beforeEach(() => {
   ]);
 });
 
-it("reports names and honest unavailable team assignment without IDs or implementation phases", async () => {
+test("reports names and honest unavailable team assignment without IDs or implementation phases", async () => {
   const result = await runSupportMacroOnServer({
     conversationId: "conversation-secret",
     macroId: "macro-secret",
@@ -58,7 +58,7 @@ it("reports names and honest unavailable team assignment without IDs or implemen
   expect(result.outcomes[2]?.status).toBe("skipped");
 });
 
-it("does not leak adapter errors into action messages", async () => {
+test("does not leak adapter errors into action messages", async () => {
   mocks.assign.mockRejectedValue(new Error("unknown agent-secret in table"));
 
   const result = await runSupportMacroOnServer({

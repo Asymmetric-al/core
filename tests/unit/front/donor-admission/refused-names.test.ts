@@ -106,7 +106,7 @@ afterEach(() => {
 });
 
 describe("on: refused names return 404 no-store with empty body, no Set-Cookie and zero session reads", () => {
-  for (const host of [UNKNOWN, READY_B]) {
+  describe.each([UNKNOWN, READY_B])("%s", (host) => {
     it.each(REFUSED_PROBES)(`${host}: %s`, async (label, path, init) => {
       state.userId = USER_D;
       state.rows = [D_A, D_B];
@@ -117,5 +117,5 @@ describe("on: refused names return 404 no-store with empty body, no Set-Cookie a
         path === "/privacy" || path === "/terms" ? [host] : [],
       );
     });
-  }
+  });
 });

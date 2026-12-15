@@ -27,8 +27,9 @@ const appRouterRoot = (workspace: string) =>
   workspace === "apps/factory-console" ? "src/app" : "app";
 
 describe("workspace configuration under the standalone UI bridge and Oxlint", () => {
-  for (const workspace of workspaces) {
-    it(`preserves the TypeScript parser and all six shadcn rules for ${workspace}`, async () => {
+  it.each(workspaces)(
+    "preserves the TypeScript parser and all six shadcn rules for %s",
+    async (workspace) => {
       const workspaceRoot = path.join(root, workspace);
 
       const invocation = lintInvocation({
@@ -64,8 +65,8 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
       ]) {
         expect(effective.rules[`shadcn/${name}`][0]).toBe(2);
       }
-    });
-  }
+    },
+  );
 
   describe("App Router link policy through Oxlint", () => {
     let directory: string;
@@ -98,10 +99,9 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
 
     afterAll(() => removeFixture(tmpdir(), directory));
 
-    for (const workspace of workspaces.filter((scope) =>
-      scope.startsWith("apps/"),
-    )) {
-      it(`enforces nextjs/no-html-link-for-pages in ${workspace}`, () => {
+    it.each(workspaces.filter((scope) => scope.startsWith("apps/")))(
+      "enforces nextjs/no-html-link-for-pages in %s",
+      (workspace) => {
         const base = `${workspace}/${appRouterRoot(workspace)}`;
         expect(
           findings.filter(
@@ -117,14 +117,13 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
               row.code === "next(no-html-link-for-pages)",
           ),
         ).toEqual([]);
-      });
-    }
+      },
+    );
   });
 
-  for (const workspace of workspaces.filter((scope) =>
-    scope.startsWith("apps/"),
-  )) {
-    it(`preserves generated exclusions in both cwd modes for ${workspace}`, async () => {
+  it.each(workspaces.filter((scope) => scope.startsWith("apps/")))(
+    "preserves generated exclusions in both cwd modes for %s",
+    async (workspace) => {
       const workspaceRoot = path.join(root, workspace);
 
       const invocation = lintInvocation({
@@ -154,6 +153,6 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
           eslint.isPathIgnored(path.join(workspaceRoot, "app/page.tsx")),
         ).resolves.toBe(false);
       }
-    });
-  }
+    },
+  );
 });

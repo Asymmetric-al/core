@@ -29,39 +29,34 @@ describe.skipIf(!required && !(url && anon))(
       expect(publishable).toMatch(/^sb_publishable_/);
     });
 
-    for (const [name, key] of keys) {
-      describe(`with ${name}`, () => {
-        const client = () =>
-          createClient(url!, key!, {
-            auth: { persistSession: false, autoRefreshToken: false },
-          });
+    describe.each(keys)("with %s", (_name, key) => {
+      const client = () =>
+        createClient(url!, key!, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
 
-        it.each(CLOSED)(
-          "a read of %s is refused with 42501, not answered empty",
-          async (table) => {
-            const { data, error, status } = await client()
-              .from(table)
-              .select("id")
-              .limit(1);
+      it.each(CLOSED)(
+        "a read of %s is refused with 42501, not answered empty",
+        async (table) => {
+          const { data, error, status } = await client()
+            .from(table)
+            .select("id")
+            .limit(1);
 
-            expect(data).toBeNull();
-            expect(error?.code, error?.message).toBe("42501");
-            expect(status).toBe(401);
-          },
-        );
+          expect(data).toBeNull();
+          expect(error?.code, error?.message).toBe("42501");
+          expect(status).toBe(401);
+        },
+      );
 
-        it.each(CLOSED)(
-          "a write to %s is refused with 42501",
-          async (table) => {
-            const { error, status } = await client()
-              .from(table)
-              .insert({ id: crypto.randomUUID() });
+      it.each(CLOSED)("a write to %s is refused with 42501", async (table) => {
+        const { error, status } = await client()
+          .from(table)
+          .insert({ id: crypto.randomUUID() });
 
-            expect(error?.code, error?.message).toBe("42501");
-            expect(status).toBe(401);
-          },
-        );
+        expect(error?.code, error?.message).toBe("42501");
+        expect(status).toBe(401);
       });
-    }
+    });
   },
 );

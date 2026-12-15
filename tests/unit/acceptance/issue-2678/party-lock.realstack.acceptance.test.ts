@@ -500,8 +500,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(after.candidates).toEqual([]);
       }));
 
-    for (const order of ["A then B", "B then A"] as const) {
-      it(`(b, fix round F4 of 2859; D-18, AL-2678 WP5 claim A fix round) two logins tied to one Party with one donor, one by its sole worker row and one by an account link, claim at once, ${order}, the unlinked donor of another Party at the address they share: both refused, the second redemption waiting on the first, and one open candidate for the pair, that Party's donor and the claimed donor (D-18, AL-2678 WP5-Expand: the worker row's login is its account link to the Party, so both refusals are audited as caller_already_linked)`, () =>
+    it.each(["A then B", "B then A"] as const)(
+      "(b, fix round F4 of 2859; D-18, AL-2678 WP5 claim A fix round) two logins tied to one Party with one donor, one by its sole worker row and one by an account link, claim at once, %s, the unlinked donor of another Party at the address they share: both refused, the second redemption waiting on the first, and one open candidate for the pair, that Party's donor and the claimed donor (D-18, AL-2678 WP5-Expand: the worker row's login is its account link to the Party, so both refusals are audited as caller_already_linked)",
+      (order) =>
         inWorld(async (w) => {
           const a = await w.login();
           const b = await w.login(true, a.mail.toUpperCase());
@@ -566,8 +567,8 @@ describe.skipIf(!ADMIN_URL)(
               await finish(second);
             }
           }
-        }));
-    }
+        }),
+    );
 
     it("(a) a worker with no account link whose Party already carries a donor with no profile gets 42883 from either dropped legacy writer, and that donor stays the Party's only one (D-18, AL-2681 WP8b; at the base both gifts went to that donor) (D-18, AL-2678 WP5-Expand: 'with no account link' named the base's tie through missionaries.profile_id; a worker's login is now its account link, here the one WP8b's catch-up gave it)", () =>
       inWorld(async (w) => {
@@ -644,8 +645,9 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    for (const level of ["repeatable read", "serializable"] as const) {
-      it(`(issue 2835, 28 November, item 1) the claim's redemption refuses ${level} with 25001 before it reads: no link, no membership, no refusal audited and the claim still pending (red: it links under a snapshot taken before its lock)`, () =>
+    it.each(["repeatable read", "serializable"] as const)(
+      "(issue 2835, 28 November, item 1) the claim's redemption refuses %s with 25001 before it reads: no link, no membership, no refusal audited and the claim still pending (red: it links under a snapshot taken before its lock)",
+      (level) =>
         inWorld(async (w) => {
           const { user, mail } = await w.login();
           const claimed = await w.party("Claimable");
@@ -684,8 +686,8 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].n,
           ).toBe(0);
-        }));
-    }
+        }),
+    );
 
     it("(issue 2835, 28 November, items 1 and 4) the claim's catalog comment gives its true order: READ COMMITTED only, the organization's row share-locked first, then the donor writer's lock before any other row lock, and when a refusal offers a pair to staff (red: the writer's lock before every row lock)", () =>
       inWorld(async (w) => {

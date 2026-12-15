@@ -797,7 +797,9 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
     const response = await contributionsGET(listRequest());
 
     expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({ code: "SESSION_REQUIRED" });
+    await expect(response.json()).resolves.toMatchObject({
+      code: "SESSION_REQUIRED",
+    });
     expect(routeMocks.createRequestSessionClient).not.toHaveBeenCalled();
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });

@@ -66,14 +66,14 @@ describe("AL-2671 N4 2a: a protected link's secrets, digest and sealed credentia
     expect(digest.equals(createHash("sha256").update(verifier).digest())).toBe(
       false,
     );
-    expect(digest.includes(Buffer.from(verifier, "base64url"))).toBe(false);
+    expect(digest.indexOf(Buffer.from(verifier, "base64url"))).toBe(-1);
   });
 
   it("opens the sealed credential with the link's verifier alone, and never with another or after tampering", () => {
     const { selector, verifier } = newLinkSecrets();
     const context = contextFor(selector);
     const sealed = sealWithVerifier(TOKEN, verifier, context);
-    expect(sealed.includes(Buffer.from(TOKEN))).toBe(false);
+    expect(sealed.indexOf(Buffer.from(TOKEN))).toBe(-1);
     expect(openWithVerifier(sealed, verifier, context)).toBe(TOKEN);
     expect(
       openWithVerifier(sealed, newLinkSecrets().verifier, context),
@@ -166,9 +166,9 @@ describe("AL-2671 N4 2a: a protected link's secrets, digest and sealed credentia
       row.landing_digest,
       row.landing_sealed,
     ]) {
-      expect(column.includes(Buffer.from(TOKEN))).toBe(false);
-      expect(column.includes(Buffer.from(verifier, "base64url"))).toBe(false);
-      expect(column.includes(Buffer.from(landing, "base64url"))).toBe(false);
+      expect(column.indexOf(Buffer.from(TOKEN))).toBe(-1);
+      expect(column.indexOf(Buffer.from(verifier, "base64url"))).toBe(-1);
+      expect(column.indexOf(Buffer.from(landing, "base64url"))).toBe(-1);
     }
   });
 });

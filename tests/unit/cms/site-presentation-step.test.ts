@@ -69,8 +69,7 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
       readSite,
     });
 
-    expect(readSite).toHaveBeenCalledOnce();
-    expect(readSite).toHaveBeenCalledWith(SITE);
+    expect(readSite).toHaveBeenCalledExactlyOnceWith(SITE);
     expect(row).toMatchObject({ id: SITE, tenant: TENANT_A });
     expect([...table.values()]).toEqual([{ id: SITE, tenant: TENANT_A }]);
   });
@@ -188,8 +187,7 @@ describe("AL-2679 WP6 rest: the admin app hands a created Site to the step", () 
 
       const readSite = vi.fn();
       await presentCreatedSite({ siteId: SITE, tenantId: TENANT_A, readSite });
-      expect(h.ensure).toHaveBeenCalledOnce();
-      expect(h.ensure).toHaveBeenCalledWith(h.payload, {
+      expect(h.ensure).toHaveBeenCalledExactlyOnceWith(h.payload, {
         siteId: SITE,
         readSite,
         actingTenantId: TENANT_A,

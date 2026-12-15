@@ -153,6 +153,13 @@ describe("Eve model-policy permission", () => {
       status: 403,
       message: "Forbidden: requires ai.settings.manage",
     });
-    expect(insert).toHaveBeenCalled();
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "model_policy.permission_denied",
+        result: "blocked",
+        target: "model_policy:candidate",
+        identity_mode: "admin",
+      }),
+    );
   });
 });

@@ -76,31 +76,27 @@ const CORPUS: [label: string, tree: () => Workflows, rules: string[]][] = [
 ];
 
 describe("#2180 criterion 6: problem string format", () => {
-  for (const [label, tree, rules] of CORPUS) {
-    it(label, async () => {
-      const g = await guard();
-      const input = tree();
-      const problems = g.selfHostedRunnerProblems(input);
-      expect(problems.length).toBeGreaterThan(0);
-      const seen = new Set<string>();
+  it.each(CORPUS)("%s", async (_label, tree, rules) => {
+    const g = await guard();
+    const input = tree();
+    const problems = g.selfHostedRunnerProblems(input);
+    expect(problems.length).toBeGreaterThan(0);
+    const seen = new Set<string>();
 
-      for (const problem of problems) {
-        const m = PROBLEM_FORMAT.exec(problem);
-        expect(m, `format of ${JSON.stringify(problem)}`).not.toBeNull();
-        const [, file, slot, rule] = m!;
-        expect(Object.keys(input), `file in ${problem}`).toContain(file);
+    for (const problem of problems) {
+      const m = PROBLEM_FORMAT.exec(problem);
+      expect(m, `format of ${JSON.stringify(problem)}`).not.toBeNull();
+      const [, file, slot, rule] = m!;
+      expect(Object.keys(input), `file in ${problem}`).toContain(file);
 
-        const jobs = Object.keys(
-          W.parseWorkflowSource(input[file!]!).jobs ?? {},
-        );
+      const jobs = Object.keys(W.parseWorkflowSource(input[file!]!).jobs ?? {});
 
-        expect([...jobs, "on"], `job|on in ${problem}`).toContain(slot);
-        seen.add(rule!);
-      }
+      expect([...jobs, "on"], `job|on in ${problem}`).toContain(slot);
+      seen.add(rule!);
+    }
 
-      for (const rule of rules) {
-        expect([...seen]).toContain(rule);
-      }
-    });
-  }
+    for (const rule of rules) {
+      expect([...seen]).toContain(rule);
+    }
+  });
 });

@@ -496,7 +496,7 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal", () => {
     );
 
     for (const secret of [USER_ID, EMAIL, "refresh-1", ...access.split(".")]) {
-      expect(value.includes(secret)).toBe(false);
+      expect(value).not.toContain(secret);
     }
 
     writes.length = 0;

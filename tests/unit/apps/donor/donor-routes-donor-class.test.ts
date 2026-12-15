@@ -119,18 +119,21 @@ function throwingClient() {
 
 function postsClient() {
   const query: Record<string, unknown> = {};
+  const returnQuery = () => query;
 
-  for (const name of ["select", "order", "range", "or"]) {
-    query[name] = vi.fn(() => query);
-  }
+  Object.assign(query, {
+    select: vi.fn(returnQuery),
+    order: vi.fn(returnQuery),
+    range: vi.fn(returnQuery),
+    or: vi.fn(returnQuery),
+    eq: vi.fn((column: string, value: unknown) => {
+      h.drafts.push([column, value]);
 
-  query.eq = vi.fn((column: string, value: unknown) => {
-    h.drafts.push([column, value]);
-
-    return query;
+      return query;
+    }),
+    then: (resolve: (value: unknown) => unknown) =>
+      resolve({ data: [], error: null }),
   });
-  query.then = (resolve: (value: unknown) => unknown) =>
-    resolve({ data: [], error: null });
 
   const placed = {
     select: () => ({
@@ -182,10 +185,10 @@ beforeEach(() => {
   h.touched.length = 0;
   h.drafts.length = 0;
   h.getAdminClient.mockReset();
-  h.getAdminClient.mockImplementation(() => ({
+  h.getAdminClient.mockReturnValue({
     client: throwingClient(),
     error: null,
-  }));
+  });
   h.getAuthContext.mockReset();
 });
 
@@ -357,10 +360,10 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
   });
 
   it("GET /api/posts?status=draft refuses a staff-only membership with 403", async () => {
-    h.getAdminClient.mockImplementation(() => ({
+    h.getAdminClient.mockReturnValue({
       client: postsClient(),
       error: null,
-    }));
+    });
     h.getAuthContext.mockResolvedValue(context("staff"));
 
     const response = await postsGET(
@@ -392,10 +395,10 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
   );
 
   it("guard: a missionary reads its own drafts (AL-2680: on the caller's own token, by the author's login)", async () => {
-    h.getAdminClient.mockImplementation(() => ({
+    h.getAdminClient.mockReturnValue({
       client: postsClient(),
       error: null,
-    }));
+    });
     h.getAuthContext.mockResolvedValue(context("missionary"));
 
     const response = await postsGET(
@@ -409,10 +412,10 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
   });
 
   it("guard: a donor asking for drafts gets 403", async () => {
-    h.getAdminClient.mockImplementation(() => ({
+    h.getAdminClient.mockReturnValue({
       client: postsClient(),
       error: null,
-    }));
+    });
     h.getAuthContext.mockResolvedValue(context("donor"));
 
     const response = await postsGET(

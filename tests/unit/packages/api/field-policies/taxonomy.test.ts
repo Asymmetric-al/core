@@ -66,12 +66,12 @@ describe("field-policy sensitivity taxonomy", () => {
     },
   );
 
-  for (const category of ["internal", "care", "security"] as const) {
+  describe.each(["internal", "care", "security"] as const)("%s", (category) => {
     it.each(["donor", "missionary", "public", "export"])(
       `${category} has no default disclosure on %s`,
       (surface) => {
         expect(defaultPolicyFor(category, surface)).toMatchObject(denied);
       },
     );
-  }
+  });
 });

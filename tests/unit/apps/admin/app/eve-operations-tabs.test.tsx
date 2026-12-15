@@ -23,7 +23,11 @@ const PANELS = {
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/settings/eve");
-  Element.prototype.scrollIntoView = vi.fn();
+  Object.defineProperty(Element.prototype, "scrollIntoView", {
+    configurable: true,
+    writable: true,
+    value: vi.fn(),
+  });
 });
 
 afterEach(cleanup);

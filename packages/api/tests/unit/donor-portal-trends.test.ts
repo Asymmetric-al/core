@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { entryAt } from "../fixtures/defined";
 import { buildGivingTrends } from "../../src/donor-portal/trends";
 
 /**
@@ -26,7 +27,7 @@ describe("buildGivingTrends", () => {
       total: 35,
       giftCount: 2,
     });
-    expect(out[0]!.label).toBe("Jan 2026");
+    expect(entryAt(out, 0).label).toBe("Jan 2026");
     expect(out[1]).toMatchObject({
       monthKey: "2026-03",
       totalCents: 5000,

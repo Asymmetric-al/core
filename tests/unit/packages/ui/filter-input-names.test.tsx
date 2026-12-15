@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FilterTextInput,
   FilterNumberInput,
@@ -31,10 +31,10 @@ it("names a text filter and preserves its change payload", () => {
   expect(onChange).toHaveBeenCalledWith("Grace");
 });
 
-for (const [label, Input, type] of [
+describe.each([
   ["Age", FilterNumberInput, "number"],
   ["Gift amount", FilterCurrencyInput, "currency"],
-] as const) {
+] as const)("%s (%s)", (label, Input, type) => {
   it(`names the ${type} filter and preserves an empty editing draft`, () => {
     const onChange = vi.fn();
     render(
@@ -72,7 +72,7 @@ for (const [label, Input, type] of [
     );
     expect(onChange).toHaveBeenLastCalledWith({ min: 10, max: null });
   });
-}
+});
 
 it("names and focuses saved-view renaming while preserving the update payload", async () => {
   const { SavedFilters } =

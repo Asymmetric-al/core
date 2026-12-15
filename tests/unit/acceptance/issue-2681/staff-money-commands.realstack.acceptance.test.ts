@@ -901,7 +901,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        expect(await blockedBy(db, pid2)).toBe(true);
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
         await s1.query("COMMIT");
         const revResult = await pendingResend;
         await s2.query("ROLLBACK");
@@ -1014,7 +1014,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        expect(await blockedBy(db, pid2Susp)).toBe(true);
+        await expect(blockedBy(db, pid2Susp)).resolves.toBe(true);
         await s1.query("COMMIT");
         const suspResult = await pendingSusp;
         await s2.query("ROLLBACK");
@@ -1541,7 +1541,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        expect(await blockedBy(db, pid2)).toBe(true);
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
         await s1.query("COMMIT");
         const bulkWaitRes = await pendingBulk;
         await s2.query("ROLLBACK");
@@ -1759,7 +1759,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        expect(await blockedBy(db, pid2)).toBe(true);
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
         await s1.query("COMMIT");
         const relinkWaitRes = await pendingRelink;
         await s2.query("ROLLBACK");

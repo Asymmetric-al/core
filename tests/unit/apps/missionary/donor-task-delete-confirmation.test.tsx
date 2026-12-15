@@ -205,8 +205,7 @@ it("performs one explicit deletion, keeps pending feedback and recovers focus af
     fireEvent.click(confirm);
   });
 
-  expect(tasks.deleteTask).toHaveBeenCalledOnce();
-  expect(tasks.deleteTask).toHaveBeenCalledWith("task-anna");
+  expect(tasks.deleteTask).toHaveBeenCalledExactlyOnceWith("task-anna");
   await waitFor(() =>
     expect(confirm.getAttribute("aria-disabled")).toBe("true"),
   );

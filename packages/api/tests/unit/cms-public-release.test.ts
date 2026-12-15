@@ -1,5 +1,12 @@
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { entryAt } from "../fixtures/defined";
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../fixtures/fake-supabase-client";
 
 const T1 = "00000000-0000-4000-8000-000000000001";
 const R1 = "00000000-0000-4000-8000-0000000000a1";
@@ -9,46 +16,28 @@ const S2 = "00000000-0000-4000-8000-0000000000b2";
 const GEN = 1;
 const HOST = "site-a.localhost:3168";
 
-const state = vi.hoisted(() => ({
-  admitAnswer: { data: [] as unknown, error: null as unknown },
-  answer: { data: [] as unknown, error: null as unknown },
-  stalledRpc: null as "admit_public_request_v2" | "read_public_release" | null,
-  calls: [] as { fn: string; args: Record<string, unknown> }[],
-  signals: [] as { fn: string; signal: AbortSignal }[],
-  lives: [] as unknown[],
-  tags: [] as string[],
-}));
+type RpcAnswer = { data: unknown; error: unknown };
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+const rpcArgsSchema = z.record(z.string(), z.string());
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string, args: Record<string, unknown>) => {
-      state.calls.push({ fn, args });
+type ReleaseTestState = {
+  admitAnswer: RpcAnswer;
+  answer: RpcAnswer;
+  stalledRpc: "admit_public_request_v2" | "read_public_release" | null;
+  calls: { fn: string; args: Record<string, string> }[];
+  signals: { fn: string; signal: AbortSignal }[];
+  lives: unknown[];
+  tags: string[];
+};
 
-      const resolved =
-        fn === "admit_public_request_v2" ? state.admitAnswer : state.answer;
-
-      const answer =
-        state.stalledRpc === fn
-          ? new Promise<never>(() => undefined)
-          : Promise.resolve(resolved);
-
-      return Object.assign(answer, {
-        abortSignal: (signal: AbortSignal) => {
-          state.signals.push({ fn, signal });
-
-          return answer;
-        },
-      });
-    },
-  }),
+const state = vi.hoisted((): ReleaseTestState => ({
+  admitAnswer: { data: [], error: null },
+  answer: { data: [], error: null },
+  stalledRpc: null,
+  calls: [],
+  signals: [],
+  lives: [],
+  tags: [],
 }));
 
 vi.mock("next/cache", () => ({
@@ -97,11 +86,55 @@ beforeEach(() => {
   state.signals = [];
   state.lives = [];
   state.tags = [];
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const fn = postgrestRequestUrl(input).pathname.replace(
+        /^\/rest\/v1\/rpc\//,
+        "",
+      );
+
+      const args = await parsePostgrestJsonBody(init, rpcArgsSchema);
+      state.calls.push({ fn, args });
+
+      if (init?.signal) {
+        state.signals.push({ fn, signal: init.signal });
+      }
+
+      if (state.stalledRpc === fn) {
+        return await new Promise<Response>(() => {});
+      }
+
+      const resolved =
+        fn === "admit_public_request_v2" ? state.admitAnswer : state.answer;
+
+      if (resolved.error !== null && resolved.error !== undefined) {
+        return Response.json(resolved.error, { status: 500 });
+      }
+
+      return Response.json(resolved.data);
+    },
+  );
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
+
+async function readReleaseOutcome(): Promise<string> {
+  try {
+    await readPublicRelease(HOST, "/about-us", R1, S1, GEN);
+
+    return "answered";
+  } catch (error: unknown) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
 
 describe("readPublicRelease", () => {
   it("reads the body through read_public_release with the host, path, release ID, site ID and generation, tags it, and keeps it for good", async () => {
@@ -269,10 +302,7 @@ describe("readPublicRelease", () => {
     vi.useFakeTimers();
     state.stalledRpc = "read_public_release";
 
-    const outcome = readPublicRelease(HOST, "/about-us", R1, S1, GEN).then(
-      () => "answered",
-      (error: Error) => error.message,
-    );
+    const outcome = readReleaseOutcome();
 
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS - 1);
     await expect(
@@ -287,10 +317,10 @@ describe("readPublicRelease", () => {
       "read_public_release",
     ]);
     expect(state.signals).toHaveLength(2);
-    expect(state.signals[0]!.fn).toBe("admit_public_request_v2");
-    expect(state.signals[0]!.signal.aborted).toBe(false);
-    expect(state.signals[1]!.fn).toBe("read_public_release");
-    expect(state.signals[1]!.signal.aborted).toBe(true);
+    expect(entryAt(state.signals, 0).fn).toBe("admit_public_request_v2");
+    expect(entryAt(state.signals, 0).signal.aborted).toBe(false);
+    expect(entryAt(state.signals, 1).fn).toBe("read_public_release");
+    expect(entryAt(state.signals, 1).signal.aborted).toBe(true);
     expect(state.lives).toEqual([]);
     expect(state.tags).toEqual([]);
   });
@@ -299,10 +329,7 @@ describe("readPublicRelease", () => {
     vi.useFakeTimers();
     state.stalledRpc = "admit_public_request_v2";
 
-    const outcome = readPublicRelease(HOST, "/about-us", R1, S1, GEN).then(
-      () => "answered",
-      (error: Error) => error.message,
-    );
+    const outcome = readReleaseOutcome();
 
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS - 1);
     await expect(
@@ -316,8 +343,8 @@ describe("readPublicRelease", () => {
       "admit_public_request_v2",
     ]);
     expect(state.signals).toHaveLength(1);
-    expect(state.signals[0]!.fn).toBe("admit_public_request_v2");
-    expect(state.signals[0]!.signal.aborted).toBe(true);
+    expect(entryAt(state.signals, 0).fn).toBe("admit_public_request_v2");
+    expect(entryAt(state.signals, 0).signal.aborted).toBe(true);
     expect(state.lives).toEqual([]);
     expect(state.tags).toEqual([]);
   });

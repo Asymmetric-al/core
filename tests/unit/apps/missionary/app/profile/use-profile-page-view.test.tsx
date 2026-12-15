@@ -462,8 +462,7 @@ describe("useProfilePageView", () => {
     expect(result.current.hasChanges).toBe(false);
     expect(patchInits()[0]?.signal?.aborted).toBe(false);
     expect(patchInits()[1]?.signal?.aborted).toBe(false);
-    expect(toast.success).toHaveBeenCalledOnce();
-    expect(toast.success).toHaveBeenCalledWith("Profile saved");
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Profile saved");
   });
 
   it("aborts an in-flight save and restores the original profile on discard", async () => {

@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
-it("keeps the legacy tenant credential client out of billing, refunds, and finance reads", () => {
+test("keeps the legacy tenant credential client out of billing, refunds, and finance reads", () => {
   const api = new URL("../../src/", import.meta.url);
   expect(existsSync(new URL("stripe/tenant-client.ts", api))).toBe(false);
 

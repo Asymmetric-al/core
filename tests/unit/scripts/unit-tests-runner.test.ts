@@ -52,8 +52,7 @@ describe("unit test runner", () => {
     const spawn = vi.fn(() => ({ status: 7 }));
 
     expect(runUnitTests("win32", spawn, [])).toBe(7);
-    expect(spawn).toHaveBeenCalledOnce();
-    expect(spawn).toHaveBeenCalledWith(
+    expect(spawn).toHaveBeenCalledExactlyOnceWith(
       process.execPath,
       [path.resolve("scripts/verify/bun-version.mjs")],
       {
@@ -67,8 +66,7 @@ describe("unit test runner", () => {
     const spawn = vi.fn(() => ({ status: 0 }));
 
     expect(runUnitTests("linux", spawn, [])).toBe(0);
-    expect(spawn).toHaveBeenCalledOnce();
-    expect(spawn).toHaveBeenCalledWith(
+    expect(spawn).toHaveBeenCalledExactlyOnceWith(
       process.execPath,
       [
         path.resolve("node_modules/vitest/vitest.mjs"),

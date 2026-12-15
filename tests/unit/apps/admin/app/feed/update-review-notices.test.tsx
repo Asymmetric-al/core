@@ -429,7 +429,9 @@ it.each([
 
     try {
       fireEvent.click(within(dialog).getByRole("button", { name: submit }));
-      await waitFor(() => expect(reload).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(reload).toHaveBeenCalledWith({ queryKey: ["moderation"] }),
+      );
       expect(screen.getByRole("dialog")).toBe(dialog);
       expect(screen.queryByText("Not confirmed")).toBeNull();
     } finally {

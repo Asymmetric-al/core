@@ -142,8 +142,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
       }),
     });
 
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith("save_ministry_update", {
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("save_ministry_update", {
       p_tenant_id: "tenant-1",
       p_post_id: null,
       p_title: "Clinic opens",
@@ -257,7 +256,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
       post: { id: "post-1" },
       revision: "2026-11-11T12:00:01.000Z",
     });
-    expect(log).toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.any(String), expect.anything());
     log.mockRestore();
   });
 
@@ -296,7 +295,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
       status: 500,
       error: "Couldn’t save that update. Nothing was changed.",
     });
-    expect(log).toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.any(String), expect.anything());
     log.mockRestore();
   });
 });

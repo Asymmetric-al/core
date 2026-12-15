@@ -125,8 +125,7 @@ describe("public Payload JWT compatibility", () => {
     await expect(fixture.authenticate(token)).resolves.toEqual({
       user: { ...userFields, _strategy: "local-jwt" },
     });
-    expect(fixture.findByID).toHaveBeenCalledOnce();
-    expect(fixture.findByID).toHaveBeenCalledWith(
+    expect(fixture.findByID).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ id: 1, collection: "cms-users" }),
     );
   });

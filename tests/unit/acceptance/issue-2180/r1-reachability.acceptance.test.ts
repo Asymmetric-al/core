@@ -77,8 +77,9 @@ describe("#2180 criterion 1: real tree passes; .yml and .yaml scanned", () => {
     );
   });
 
-  for (const file of CI_WORKFLOWS) {
-    it(`reintroducing local placement in ${file} fails R1`, async () => {
+  it.each(CI_WORKFLOWS)(
+    "reintroducing local placement in %s fails R1",
+    async (file) => {
       const g = await guard();
 
       const tree = mutated(
@@ -89,8 +90,8 @@ describe("#2180 criterion 1: real tree passes; .yml and .yaml scanned", () => {
 
       expect(g.reachableWorkflows(tree)).toEqual([file]);
       expectProblem(g.selfHostedRunnerProblems(tree), file, 1, "probe");
-    });
-  }
+    },
+  );
 });
 
 describe("#2180 criterion 2: R1 runs-on mutations fail, naming file and job", () => {
@@ -110,22 +111,20 @@ describe("#2180 criterion 2: R1 runs-on mutations fail, naming file and job", ()
     ["two labels incl. ubuntu", "[ubuntu-latest, self-hosted]"],
   ];
 
-  for (const [label, runsOn] of cases) {
-    it(`new workflow with runs-on ${label}`, async () => {
-      const g = await guard();
+  it.each(cases)("new workflow with runs-on %s", async (_label, runsOn) => {
+    const g = await guard();
 
-      const tree = treeWith(
-        "runner-probe.yml",
-        workflow("pull_request", runsOnJob(runsOn)),
-      );
+    const tree = treeWith(
+      "runner-probe.yml",
+      workflow("pull_request", runsOnJob(runsOn)),
+    );
 
-      const problems = g.selfHostedRunnerProblems(tree);
-      expectProblem(problems, "runner-probe.yml", 1, "probe");
-      expect(g.reachableWorkflows(tree)).toEqual(
-        [...ALLOWED, "runner-probe.yml"].sort(),
-      );
-    });
-  }
+    const problems = g.selfHostedRunnerProblems(tree);
+    expectProblem(problems, "runner-probe.yml", 1, "probe");
+    expect(g.reachableWorkflows(tree)).toEqual(
+      [...ALLOWED, "runner-probe.yml"].sort(),
+    );
+  });
 
   it("matrix-derived runs-on added to shadscan.yml", async () => {
     const g = await guard();
@@ -145,13 +144,9 @@ describe("#2180 criterion 2: R1 runs-on mutations fail, naming file and job", ()
     expect(g.reachableWorkflows(tree)).toContain("shadscan.yml");
   });
 
-  for (const hosted of [
-    "ubuntu-latest",
-    "ubuntu-24.04",
-    "ubuntu-slim",
-    "[ubuntu-latest]",
-  ]) {
-    it(`control: ${hosted} is hosted, not reachable, no problem`, async () => {
+  it.each(["ubuntu-latest", "ubuntu-24.04", "ubuntu-slim", "[ubuntu-latest]"])(
+    "control: %s is hosted, not reachable, no problem",
+    async (hosted) => {
       const g = await guard();
 
       const tree = treeWith(
@@ -161,13 +156,14 @@ describe("#2180 criterion 2: R1 runs-on mutations fail, naming file and job", ()
 
       expect(g.selfHostedRunnerProblems(tree)).toEqual([]);
       expect(g.reachableWorkflows(tree)).toEqual(ALLOWED);
-    });
-  }
+    },
+  );
 });
 
 describe("#2180 criterion 3: reusable-workflow paths fail", () => {
-  for (const file of CI_WORKFLOWS) {
-    it(`adding local reach and workflow_call to ${file} fails R2 naming it`, async () => {
+  it.each(CI_WORKFLOWS)(
+    "adding local reach and workflow_call to %s fails R2 naming it",
+    async (file) => {
       const g = await guard();
       const tree = mutated(file, "\non:\n", "\non:\n  workflow_call:\n");
       tree[file] = tree[file]!.replace(
@@ -181,8 +177,8 @@ describe("#2180 criterion 3: reusable-workflow paths fail", () => {
         "on",
         "workflow_call",
       );
-    });
-  }
+    },
+  );
 
   it("a hosted workflow calling a locally mutated ci-integration.yml fails R1", async () => {
     const g = await guard();
@@ -248,8 +244,9 @@ describe("#2180 criterion 3: reusable-workflow paths fail", () => {
     (f) => !CI_WORKFLOWS.includes(f),
   );
 
-  for (const file of others) {
-    it(`a remote reusable workflow call added to ${file} fails R1 (fails closed)`, async () => {
+  it.each(others)(
+    "a remote reusable workflow call added to %s fails R1 (fails closed)",
+    async (file) => {
       const g = await guard();
 
       const tree = mutated(
@@ -259,14 +256,15 @@ describe("#2180 criterion 3: reusable-workflow paths fail", () => {
       );
 
       expectProblem(g.selfHostedRunnerProblems(tree), file, 1, "remote");
-    });
-  }
+    },
+  );
 
   // Scope ruling (#2180 gap 4): a remote reusable-workflow call fails R1 in
   // EVERY workflow, former allowlisted ones included; the 2158/2201 pins do not cover
   // it because isSelfHostedJob() is false for reusable-workflow calls.
-  for (const file of CI_WORKFLOWS) {
-    it(`a remote reusable workflow call added to ${file} fails R1 naming the job`, async () => {
+  it.each(CI_WORKFLOWS)(
+    "a remote reusable workflow call added to %s fails R1 naming the job",
+    async (file) => {
       const g = await guard();
 
       const tree = mutated(
@@ -277,6 +275,6 @@ describe("#2180 criterion 3: reusable-workflow paths fail", () => {
 
       expect(g.reachableWorkflows(tree)).toEqual([file]);
       expectProblem(g.selfHostedRunnerProblems(tree), file, 1, "remote");
-    });
-  }
+    },
+  );
 });
