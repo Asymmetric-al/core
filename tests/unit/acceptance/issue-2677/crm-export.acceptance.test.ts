@@ -274,7 +274,11 @@ describe("governed CRM report export", () => {
     expect(response.status).toBe(500);
     expect(response.headers.get("content-type")).not.toContain("csv");
     expect(auditRpc).not.toHaveBeenCalled();
-    expect(captureError).toHaveBeenCalled();
+    expect(captureError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ status: 500 }),
+      expect.any(Object),
+    );
   });
 
   it("does not audit or download without exportable policy rows", async () => {

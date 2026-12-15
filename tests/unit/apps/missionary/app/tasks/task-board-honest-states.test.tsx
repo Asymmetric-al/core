@@ -15,20 +15,6 @@ import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
-// jsdom has no matchMedia; the page picks its first view from screen width.
-beforeEach(() => {
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addEventListener() {},
-    removeEventListener() {},
-    addListener() {},
-    removeListener() {},
-    dispatchEvent: () => false,
-  }));
-});
-
 function makeTask(overrides: Partial<Task>): Task {
   return {
     id: "task-1",
@@ -85,7 +71,18 @@ function showListTab(name: string) {
   );
 }
 
+// jsdom has no matchMedia; the page picks its first view from screen width.
 beforeEach(() => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent: () => false,
+  }));
   state.tasks = [makeTask({})];
   state.error = null;
   state.overdue = 0;

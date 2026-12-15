@@ -379,7 +379,7 @@ function source(tree: Tree, file: string) {
 }
 
 // The rule name comes from the pending verifier's classifier; the file and first label line from the report.
-function finding(diagnostic: unknown): Finding {
+function readFinding(diagnostic: unknown): Finding {
   const [row] = countFindings({
     number_of_files: 1,
     diagnostics: [diagnostic],
@@ -408,7 +408,7 @@ function report(output: string, status: number | null): Run {
   return {
     status,
     files: parsed.number_of_files,
-    findings: parsed.diagnostics.map(finding),
+    findings: parsed.diagnostics.map(readFinding),
   };
 }
 
@@ -442,7 +442,14 @@ function seedMisses(seeds: readonly Seed[]): string[] {
   const directory = policyFixture();
 
   directories.push(directory);
-  writeProgram(directory, "packages/probe");
+
+  const programs = new Set(
+    seeds.flatMap((seed) => (seed.typed ? [path.dirname(seed.file)] : [])),
+  );
+
+  for (const workspace of programs) {
+    writeProgram(directory, workspace);
+  }
 
   const launcher = path.join(directory, "tooling/quality/lint.mts");
 
@@ -789,6 +796,7 @@ describe("lint scopes through the real root config", () => {
           file: "packages/probe/prefer-template.ts",
           fail: 'export function greet(name: string) {\n  return "hello " + name;\n}\n',
           clean:
+            // oxlint-disable-next-line eslint/no-template-curly-in-string -- The placeholder is evaluated inside the compiled template fixture AL-2728
             "export function greet(name: string) {\n  return `hello ${name}`;\n}\n",
         },
         {
@@ -1126,14 +1134,6 @@ describe("lint scopes through the real root config", () => {
       writeProgram(directory, "packages/probe");
 
       const launcher = path.join(directory, "tooling/quality/lint.mts");
-
-      type Seed = {
-        rule: string;
-        file: string;
-        fail: string;
-        clean: string;
-        typed?: boolean;
-      };
 
       const seeds: readonly Seed[] = [
         {
@@ -1498,6 +1498,31 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "enforces the 2 rules RS-packages-auth cleared from pending.json across the repository (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "eslint/curly",
+          file: "packages/probe/curly.ts",
+          fail: "export function pick(flag: boolean): number {\n  if (flag) return 1;\n\n  return 2;\n}\n",
+          clean:
+            "export function pick(flag: boolean): number {\n  if (flag) {\n    return 1;\n  }\n\n  return 2;\n}\n",
+        },
+        {
+          rule: "typescript/prefer-for-of",
+          file: "packages/probe/prefer-for-of.ts",
+          fail: "export function total(items: readonly number[]): number {\n  let sum = 0;\n\n  for (let index = 0; index < items.length; index += 1) {\n    sum += items[index];\n  }\n\n  return sum;\n}\n",
+          clean:
+            "export function total(items: readonly number[]): number {\n  let sum = 0;\n\n  for (const item of items) {\n    sum += item;\n  }\n\n  return sum;\n}\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
     "enforces typescript/no-explicit-any and eslint/no-unused-vars in root tests with the real pending list applied, once RS-tests deletes both PS-1 entries (VR-4)",
     () => {
       const directory = policyFixture();
@@ -1505,13 +1530,6 @@ describe("lint scopes through the real root config", () => {
       directories.push(directory);
 
       const launcher = path.join(directory, "tooling/quality/lint.mts");
-
-      type Seed = {
-        rule: string;
-        file: string;
-        fail: string;
-        clean: string;
-      };
 
       const seeds: readonly Seed[] = [
         {
@@ -1561,6 +1579,66 @@ describe("lint scopes through the real root config", () => {
       expect(passing).toMatchObject({ status: 0, findings: [] });
     },
     timeout,
+  );
+
+  it(
+    "enforces the six Vitest rules cleared from pending.json and the narrowed vitest/prefer-called-with scope in RS-vitest Wave 3 Batch 2 (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "vitest/no-disabled-tests",
+          file: "tests/unit/rs-vitest-batch1-no-disabled-tests.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\ntest.skip("skips check", () => {\n  expect(1).toBe(1);\n});\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("runs check", () => {\n  expect(1).toBe(1);\n});\n',
+        },
+        {
+          rule: "vitest/no-conditional-tests",
+          file: "tests/unit/rs-vitest-batch1-no-conditional-tests.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\nconst enabled = true;\n\nif (enabled) {\n  test("runs when enabled", () => {\n    expect(enabled).toBe(true);\n  });\n}\n',
+          clean:
+            'import { expect, test } from "vitest";\n\nconst enabled = true;\n\ntest.runIf(enabled)("runs when enabled", () => {\n  expect(enabled).toBe(true);\n});\n',
+        },
+        {
+          rule: "vitest/no-duplicate-hooks",
+          file: "tests/unit/rs-vitest-batch1-no-duplicate-hooks.test.ts",
+          fail: 'import { beforeEach, describe, expect, it } from "vitest";\n\ndescribe("suite", () => {\n  let count = 0;\n\n  beforeEach(() => {\n    count = 1;\n  });\n\n  beforeEach(() => {\n    count += 1;\n  });\n\n  it("tracks count", () => {\n    expect(count).toBe(2);\n  });\n});\n',
+          clean:
+            'import { beforeEach, describe, expect, it } from "vitest";\n\ndescribe("suite", () => {\n  let count = 0;\n\n  beforeEach(() => {\n    count = 2;\n  });\n\n  it("tracks count", () => {\n    expect(count).toBe(2);\n  });\n});\n',
+        },
+        {
+          rule: "vitest/prefer-equality-matcher",
+          file: "tests/unit/rs-vitest-batch1-prefer-equality-matcher.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\ntest("compares values", () => {\n  const value = 2;\n\n  expect(value === 2).toBe(true);\n});\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("compares values", () => {\n  const value = 2;\n\n  expect(value).toBe(2);\n});\n',
+        },
+        {
+          rule: "vitest/prefer-hooks-on-top",
+          file: "tests/unit/rs-vitest-batch1-prefer-hooks-on-top.test.ts",
+          fail: 'import { beforeEach, describe, expect, it } from "vitest";\n\ndescribe("suite", () => {\n  let value = 0;\n\n  it("reads value", () => {\n    expect(value).toBe(1);\n  });\n\n  beforeEach(() => {\n    value = 1;\n  });\n});\n',
+          clean:
+            'import { beforeEach, describe, expect, it } from "vitest";\n\ndescribe("suite", () => {\n  let value = 0;\n\n  beforeEach(() => {\n    value = 1;\n  });\n\n  it("reads value", () => {\n    expect(value).toBe(1);\n  });\n});\n',
+        },
+        {
+          rule: "vitest/prefer-mock-return-shorthand",
+          file: "tests/unit/rs-vitest-batch1-prefer-mock-return-shorthand.test.ts",
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("stubs return value", () => {\n  const fn = vi.fn().mockImplementation(() => 42);\n\n  expect(fn()).toBe(42);\n});\n',
+          clean:
+            'import { expect, test, vi } from "vitest";\n\ntest("stubs return value", () => {\n  const fn = vi.fn().mockReturnValue(42);\n\n  expect(fn()).toBe(42);\n});\n',
+        },
+        {
+          rule: "vitest/prefer-called-with",
+          file: "packages/api/tests/unit/rs-vitest-batch1-prefer-called-with.test.ts",
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("checks call args outside tests workspace", () => {\n  const fn = vi.fn();\n\n  fn("ok");\n  expect(fn).toHaveBeenCalled();\n});\n',
+          clean:
+            'import { expect, test, vi } from "vitest";\n\ntest("checks call args outside tests workspace", () => {\n  const fn = vi.fn();\n\n  fn("ok");\n  expect(fn).toHaveBeenCalledWith("ok");\n});\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
   );
 
   it(
@@ -1684,6 +1762,261 @@ describe("lint scopes through the real root config", () => {
           fail: "export function label(el: HTMLElement): string {\n  return el.innerText;\n}\n",
           clean:
             'export function label(el: HTMLElement): string {\n  return el.textContent ?? "";\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
+    "enforces the rules cleared by the API test repairs (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "import/first",
+          file: "packages/api/tests/unit/import-first.ts",
+          fail: 'const folder = "unit";\nimport { join } from "node:path";\n\nexport const root = join("tests", folder);\n',
+          clean:
+            'import { join } from "node:path";\n\nconst folder = "unit";\n\nexport const root = join("tests", folder);\n',
+        },
+        {
+          rule: "typescript/no-unsafe-call",
+          file: "packages/api/unsafe-call.ts",
+          fail: "export function read(text: string) { return JSON.parse(text)(); }\n",
+          clean:
+            "export function read(load: () => string) { return load(); }\n",
+          typed: true,
+        },
+        {
+          rule: "vitest/consistent-test-it",
+          file: "packages/api/tests/unit/consistent-test-it.test.ts",
+          fail: 'import { expect, it } from "vitest";\n\nit("reads", () => { expect(1).toBe(1); });\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("reads", () => { expect(1).toBe(1); });\n',
+        },
+        {
+          rule: "vitest/expect-expect",
+          file: "packages/api/tests/unit/expect-expect.test.ts",
+          fail: 'import { test } from "vitest";\n\ntest("reads", () => { Math.round(3.2); });\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("reads", () => { expect(Math.round(3.2)).toBe(3); });\n',
+        },
+        {
+          rule: "vitest/no-conditional-expect",
+          file: "packages/api/tests/unit/no-conditional-expect.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\ntest("reads", () => { if (process.env.CI) { expect(1).toBe(1); } });\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("reads", () => { expect(1).toBe(1); });\n',
+        },
+        {
+          rule: "vitest/require-to-throw-message",
+          file: "packages/api/tests/unit/require-to-throw-message.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\ntest("rejects", () => { expect(() => JSON.parse("{")).toThrow(); });\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("rejects", () => { expect(() => JSON.parse("{")).toThrow(SyntaxError); });\n',
+        },
+        {
+          rule: "unicorn/no-useless-fallback-in-spread",
+          file: "packages/api/no-useless-fallback-in-spread.ts",
+          fail: "type Item = { id: string };\n\nexport function copy(input?: Item) {\n  return { ...(input || {}) };\n}\n",
+          clean:
+            "type Item = { id: string };\n\nexport function copy(input?: Item) {\n  return { ...input };\n}\n",
+        },
+        {
+          rule: "vitest/prefer-called-once",
+          file: "packages/api/tests/unit/rs-api-prefer-called-once.test.ts",
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("calls once", () => {\n  const spy = vi.fn();\n  spy();\n  expect(spy).toHaveBeenCalledTimes(1);\n});\n',
+          clean:
+            'import { expect, test, vi } from "vitest";\n\ntest("calls once", () => {\n  const spy = vi.fn();\n  spy();\n  expect(spy).toHaveBeenCalledOnce();\n});\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
+
+  it(
+    "enforces jsx-a11y/no-redundant-roles, which RS-apps-admin cleared from pending.json (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "jsx-a11y/no-redundant-roles",
+          file: "packages/probe/redundant-role.tsx",
+          fail: 'export function Modules() {\n  return (\n    <ul role="list" aria-label="Modules">\n      <li>Care</li>\n    </ul>\n  );\n}\n',
+          clean:
+            'export function Modules() {\n  return (\n    <ul aria-label="Modules">\n      <li>Care</li>\n    </ul>\n  );\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
+
+  it(
+    "enforces the 2 rules RS-api-admin-ops cleared from pending.json (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "eslint/logical-assignment-operators",
+          file: "packages/api/rs-api-admin-ops-logical-assignment.ts",
+          fail: 'export function fallback(initial: string | undefined): string {\n  let value = initial;\n\n  value = value ?? "default";\n\n  return value;\n}\n',
+          clean:
+            'export function fallback(initial: string | undefined): string {\n  let value = initial;\n\n  value ??= "default";\n\n  return value;\n}\n',
+        },
+        {
+          rule: "eslint/no-new",
+          file: "packages/probe/rs-api-admin-ops-no-new.ts",
+          fail: 'export function checkTimeZone(timeZone: string): void {\n  new Intl.DateTimeFormat("en-US", { timeZone });\n}\n',
+          clean:
+            'export function checkTimeZone(timeZone: string): string {\n  return Intl.DateTimeFormat("en-US", { timeZone }).resolvedOptions()\n    .timeZone;\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
+    "enforces oxc/no-accumulating-spread newly cleared from pending.json by RS-packages-api eve (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "oxc/no-accumulating-spread",
+          file: "packages/probe/no-accumulating-spread.ts",
+          fail: "export function collect(items: readonly string[]): string[] {\n  let result: string[] = [];\n\n  for (const item of items) {\n    result = [...result, item];\n  }\n\n  return result;\n}\n",
+          clean:
+            "export function collect(items: readonly string[]): string[] {\n  const result: string[] = [];\n\n  for (const item of items) {\n    result.push(item);\n  }\n\n  return result;\n}\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
+
+  it(
+    "runs the released admin rules in the Admin workspace with pending applied (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "anti-slop/no-chained-type-assertions",
+          file: "apps/admin/anti-slop-no-chained-type-assertions.ts",
+          fail: "export function price(amount: number) { return amount as unknown as string; }\n",
+          clean:
+            "export function price(amount: number) { return String(amount); }\n",
+        },
+        {
+          rule: "anti-slop/no-runtime-typeof",
+          file: "apps/admin/anti-slop-no-runtime-typeof.ts",
+          fail: "export function label(active: boolean) { return typeof active; }\n",
+          clean:
+            "export function label(active: boolean) { return active ? 'Active' : 'Inactive'; }\n",
+        },
+        {
+          rule: "anti-slop/no-unknown-returns",
+          file: "apps/admin/anti-slop-no-unknown-returns.ts",
+          fail: "export function fiscalYear(): unknown { return 2026; }\n",
+          clean: "export function fiscalYear(): number { return 2026; }\n",
+        },
+        {
+          rule: "eslint/no-shadow",
+          file: "apps/admin/eslint-no-shadow.ts",
+          fail: "const level = 2; export function adjust(level: number) { return level + 1; } export { level };\n",
+          clean:
+            "export const level = 2;\n\nexport function adjust(input: number) { return input + level; }\n",
+        },
+        {
+          rule: "typescript/no-base-to-string",
+          file: "apps/admin/typescript-no-base-to-string.ts",
+          typed: true,
+          fail: "export function badge(input: { id: string }) { return String(input); }\n",
+          clean:
+            "export function badge(input: { id: string }) { return input.id; }\n",
+        },
+        {
+          rule: "typescript/no-deprecated",
+          file: "apps/admin/typescript-no-deprecated.ts",
+          typed: true,
+          fail: "/** @deprecated Use the record ID. */\nconst oldId = 'id';\nexport const id = oldId;\n",
+          clean: "export const id = 'id';\n",
+        },
+        {
+          rule: "typescript/no-unnecessary-type-assertion",
+          file: "apps/admin/typescript-no-unnecessary-type-assertion.ts",
+          typed: true,
+          fail: "export function amount(value: number) { return value as number; }\n",
+          clean: "export function amount(value: number) { return value; }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-argument",
+          file: "apps/admin/typescript-no-unsafe-argument.ts",
+          typed: true,
+          fail: "export function read(text: string) { return Math.round(JSON.parse(text)); }\n",
+          clean:
+            "export function read(text: string) { return Math.round(Number(text)); }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-assignment",
+          file: "apps/admin/typescript-no-unsafe-assignment.ts",
+          typed: true,
+          fail: "export function read(text: string) { const result = JSON.parse(text); return result; }\n",
+          clean:
+            "export function read(text: string) { const result: number = Number(text);\n\n  return result; }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-member-access",
+          file: "apps/admin/typescript-no-unsafe-member-access.ts",
+          typed: true,
+          fail: "export function read(text: string) { return JSON.parse(text).label; }\n",
+          clean:
+            "export function read(value: { label: string }) { return value.label; }\n",
+        },
+        {
+          rule: "typescript/unbound-method",
+          file: "apps/admin/typescript-unbound-method.ts",
+          typed: true,
+          fail: "export function nameOf(input: { name(): string }) { return input.name; }\n",
+          clean:
+            "export function nameOf(input: { name: () => string }) { return () => input.name(); }\n",
+        },
+        {
+          rule: "unicorn/prefer-dom-node-remove",
+          file: "apps/admin/unicorn-prefer-dom-node-remove.ts",
+          fail: "export function clear(parent: Element, child: Element) { parent.removeChild(child); }\n",
+          clean: "export function clear(child: Element) { child.remove(); }\n",
+        },
+        {
+          rule: "unicorn/prefer-query-selector",
+          file: "apps/admin/unicorn-prefer-query-selector.ts",
+          fail: "export function find() { return document.getElementById('target'); }\n",
+          clean:
+            "export function find() { return document.querySelector('#target'); }\n",
+        },
+        {
+          rule: "unicorn/prefer-spread",
+          file: "apps/admin/unicorn-prefer-spread.ts",
+          fail: "export function names(values: string[]) { return values.concat('last'); }\n",
+          clean:
+            "export function names(values: string[]) { return [...values, 'last']; }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-call",
+          file: "apps/admin/typescript-no-unsafe-call.ts",
+          typed: true,
+          fail: "export function read(text: string) { return JSON.parse(text)(); }\n",
+          clean:
+            "export function read(load: () => string) { return load(); }\n",
+        },
+        {
+          rule: "unicorn/no-useless-undefined",
+          file: "apps/admin/unicorn-no-useless-undefined.ts",
+          fail: "export function reset(clear: () => void) {\n  clear();\n\n  return undefined;\n}\n",
+          clean: "export function reset(clear: () => void) {\n  clear();\n}\n",
         },
       ];
 

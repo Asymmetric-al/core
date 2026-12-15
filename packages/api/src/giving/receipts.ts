@@ -2,6 +2,8 @@ import {
   isLinkedReceiptReplay,
   readGiftReceiptAttempt,
 } from "./receipt-attempt";
+import { receiptWithheld } from "./receipt-withheld";
+import type { ReceiptWithheld } from "./receipt-withheld";
 import { loadStagedGiftById } from "./staged-gifts";
 import {
   UNPOSTED_LINE_BASED_RECEIPT_REASON,
@@ -498,27 +500,6 @@ function receiptSubmission(
   };
 }
 
-export type ReceiptWithheld = "gift_refunded" | "gift_not_posted";
-
-export function receiptWithheld(gift: {
-  intakeFormat?: string | null;
-  status: string;
-  correctedPaymentStatus?: string | null;
-}): ReceiptWithheld | null {
-  if (
-    gift.status === "refunded" ||
-    gift.correctedPaymentStatus === "refunded"
-  ) {
-    return "gift_refunded";
-  }
-
-  if (gift.intakeFormat === "line_based" && gift.status !== "posted") {
-    return "gift_not_posted";
-  }
-
-  return null;
-}
-
 function isTimestampString(value: string | null | undefined): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
@@ -537,12 +518,25 @@ async function receiptClock(client: SupabaseAdminClient): Promise<string> {
   return clock.data;
 }
 
-export async function prepareStagedGiftReceipt(input: {
+function assertReviewedReceiptEligible(gift: ReceiptGift) {
+  if (needsCorrectedReceiptFile(gift.corrections)) {
+    throw correctedReceiptFileUnavailable();
+  }
+
+  if (receiptWithheld(gift)) {
+    throw new ApiHttpError(
+      409,
+      "This gift is no longer eligible for this receipt.",
+    );
+  }
+}
+
+async function prepareReceipt(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
   stagedGiftId: string;
   reviewedUnknown?: boolean;
-}): Promise<MailSubmission> {
+}): Promise<{ gift: ReceiptGift; submission: MailSubmission }> {
   const requestedAt = await receiptClock(input.supabaseAdmin);
   const gift = await loadReceiptGift(input, requestedAt);
 
@@ -553,15 +547,8 @@ export async function prepareStagedGiftReceipt(input: {
     throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
   }
 
-  if (input.reviewedUnknown && needsCorrectedReceiptFile(gift.corrections)) {
-    throw correctedReceiptFileUnavailable();
-  }
-
-  if (input.reviewedUnknown && receiptWithheld(gift)) {
-    throw new ApiHttpError(
-      409,
-      "This gift is no longer eligible for this receipt.",
-    );
+  if (input.reviewedUnknown) {
+    assertReviewedReceiptEligible(gift);
   }
 
   const submission = receiptSubmission(
@@ -570,11 +557,23 @@ export async function prepareStagedGiftReceipt(input: {
   );
 
   return {
-    ...submission,
-    receiptPayload: (request) =>
-      receiptMailPayload(input.supabaseAdmin, gift, request),
-    requestedAt,
+    gift,
+    submission: {
+      ...submission,
+      receiptPayload: (request) =>
+        receiptMailPayload(input.supabaseAdmin, gift, request),
+      requestedAt,
+    },
   };
+}
+
+export async function prepareStagedGiftReceipt(input: {
+  supabaseAdmin: SupabaseAdminClient;
+  tenantId: string;
+  stagedGiftId: string;
+  reviewedUnknown?: boolean;
+}): Promise<MailSubmission> {
+  return (await prepareReceipt(input)).submission;
 }
 
 export interface LinkedReceiptAuthorization {
@@ -745,7 +744,7 @@ export async function sendStagedGiftReceipt(input: {
 }): Promise<ReceiptSendResult> {
   const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
 
-  const submission = await prepareStagedGiftReceipt({
+  const { gift, submission } = await prepareReceipt({
     ...input,
     reviewedUnknown: !!input.authorization,
   });
@@ -765,6 +764,10 @@ export async function sendStagedGiftReceipt(input: {
 
     if (inProgress) {
       return { sendLogId: latest.id, status: "in_progress" };
+    }
+
+    if (reconciled && !input.authorization) {
+      assertReviewedReceiptEligible(gift);
     }
 
     if (parent.purpose === "updated_receipt") {

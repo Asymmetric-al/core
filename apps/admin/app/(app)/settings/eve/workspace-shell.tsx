@@ -42,9 +42,12 @@ export const EVE_TABS: readonly { value: EveTab; label: string }[] = [
   { value: "connections", label: "Connections" },
 ];
 
-const EVE_TAB_LABELS = Object.fromEntries(
-  EVE_TABS.map((tab) => [tab.value, tab.label]),
-) as Record<EveTab, string>;
+const EVE_TAB_LABELS: Record<EveTab, string> = {
+  overview: "Overview",
+  approvals: "Approvals and budgets",
+  policy: "Policy and memory",
+  connections: "Connections",
+};
 
 const WORKSPACE_SECTIONS = [
   {
@@ -184,9 +187,9 @@ function writeTabToUrl(
 function tabFromUrl(): EveTab {
   const fromQuery = new URL(window.location.href).searchParams.get("tab");
 
-  return EVE_TABS.some((entry) => entry.value === fromQuery)
-    ? (fromQuery as EveTab)
-    : "overview";
+  return (
+    EVE_TABS.find((entry) => entry.value === fromQuery)?.value ?? "overview"
+  );
 }
 
 function tabForSection(sectionId: string): EveTab | null {
@@ -226,24 +229,26 @@ export function EveWorkspaceIndex({
                   {tab.label}
                 </p>
                 <ul aria-labelledby={`eve-index-${tab.value}`}>
-                  {WORKSPACE_SECTIONS.filter(
-                    (section) => section.tab === tab.value,
-                  ).map((section) => (
-                    <li key={section.id}>
-                      <a
-                        className="flex flex-col rounded-md px-2 py-1.5 outline-none transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
-                        href={`#${section.id}`}
-                        onClick={() => onSelectSection?.(section.id)}
-                      >
-                        <span className="text-sm font-medium text-foreground">
-                          {section.label}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {section.description}
-                        </span>
-                      </a>
-                    </li>
-                  ))}
+                  {WORKSPACE_SECTIONS.flatMap((section) =>
+                    section.tab === tab.value
+                      ? [
+                          <li key={section.id}>
+                            <a
+                              className="flex flex-col rounded-md px-2 py-1.5 outline-none transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+                              href={`#${section.id}`}
+                              onClick={() => onSelectSection?.(section.id)}
+                            >
+                              <span className="text-sm font-medium text-foreground">
+                                {section.label}
+                              </span>
+                              <span className="text-xs text-muted-foreground">
+                                {section.description}
+                              </span>
+                            </a>
+                          </li>,
+                        ]
+                      : [],
+                  )}
                 </ul>
               </div>
             ))}
@@ -288,8 +293,11 @@ export function EveOperationsWorkspace({
   } | null>(null);
 
   const scrollToSection = useCallback((sectionId: string) => {
+    const escapedId = sectionId.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
     window.requestAnimationFrame(() => {
-      document.getElementById(sectionId)?.scrollIntoView?.({ block: "start" });
+      document
+        .querySelector(`[id="${escapedId}"]`)
+        ?.scrollIntoView?.({ block: "start" });
     });
   }, []);
 
@@ -335,14 +343,24 @@ export function EveOperationsWorkspace({
       {statusRow}
       <Tabs
         value={tab}
-        onValueChange={(next) => setTab(next as EveTab)}
+        onValueChange={(next) => {
+          const matched = EVE_TABS.find((entry) => entry.value === next);
+
+          if (matched) {
+            setTab(matched.value);
+          }
+        }}
         className="flex flex-col gap-6"
       >
         <div className="sm:hidden">
           <Select<EveTab>
             items={EVE_TAB_LABELS}
             value={tab}
-            onValueChange={(next) => next && setTab(next)}
+            onValueChange={(next) => {
+              if (next) {
+                setTab(next);
+              }
+            }}
           >
             <SelectTrigger aria-label="Eve operations section">
               <SelectValue />

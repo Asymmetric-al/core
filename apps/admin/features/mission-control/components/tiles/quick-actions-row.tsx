@@ -9,54 +9,55 @@ import { buttonVariants } from "@asym/ui/components/shadcn/button";
 
 import { getIcon } from "../icon-map";
 
-const ROLE_QUICK_ACTIONS: Record<
-  string,
-  { tileId: string; actionIndex: number }[]
-> = {
-  finance: [
-    { tileId: "contributions", actionIndex: 0 },
-    { tileId: "admin", actionIndex: 0 },
-    { tileId: "reports", actionIndex: 0 },
-    { tileId: "pdf", actionIndex: 0 },
-  ],
-  fundraising: [
-    { tileId: "crm", actionIndex: 0 },
-    { tileId: "email", actionIndex: 0 },
-    { tileId: "crm", actionIndex: 2 },
-    { tileId: "reports", actionIndex: 0 },
-  ],
-  mobilizers: [
-    { tileId: "mobilize", actionIndex: 0 },
-    { tileId: "crm", actionIndex: 0 },
-    { tileId: "automations", actionIndex: 0 },
-    { tileId: "tasks", actionIndex: 0 },
-  ],
-  member_care: [
-    { tileId: "care", actionIndex: 0 },
-    { tileId: "care", actionIndex: 1 },
-    { tileId: "support", actionIndex: 0 },
-    { tileId: "crm", actionIndex: 0 },
-  ],
-  // Events itself is not connected yet, so its staff start in giving.
-  events: [
-    { tileId: "contributions", actionIndex: 0 },
-    { tileId: "reports", actionIndex: 0 },
-    { tileId: "crm", actionIndex: 0 },
-    { tileId: "tasks", actionIndex: 0 },
-  ],
-  staff: [
-    { tileId: "crm", actionIndex: 0 },
-    { tileId: "crm", actionIndex: 1 },
-    { tileId: "crm", actionIndex: 2 },
-    { tileId: "web-studio", actionIndex: 0 },
-  ],
-  admin: [
-    { tileId: "crm", actionIndex: 0 },
-    { tileId: "contributions", actionIndex: 0 },
-    { tileId: "reports", actionIndex: 0 },
-    { tileId: "admin", actionIndex: 0 },
-  ],
-};
+type QuickActionRef = { tileId: string; actionIndex: number };
+
+const ROLE_QUICK_ACTIONS = new Map<string, QuickActionRef[]>(
+  Object.entries({
+    finance: [
+      { tileId: "contributions", actionIndex: 0 },
+      { tileId: "admin", actionIndex: 0 },
+      { tileId: "reports", actionIndex: 0 },
+      { tileId: "pdf", actionIndex: 0 },
+    ],
+    fundraising: [
+      { tileId: "crm", actionIndex: 0 },
+      { tileId: "email", actionIndex: 0 },
+      { tileId: "crm", actionIndex: 2 },
+      { tileId: "reports", actionIndex: 0 },
+    ],
+    mobilizers: [
+      { tileId: "mobilize", actionIndex: 0 },
+      { tileId: "crm", actionIndex: 0 },
+      { tileId: "automations", actionIndex: 0 },
+      { tileId: "tasks", actionIndex: 0 },
+    ],
+    member_care: [
+      { tileId: "care", actionIndex: 0 },
+      { tileId: "care", actionIndex: 1 },
+      { tileId: "support", actionIndex: 0 },
+      { tileId: "crm", actionIndex: 0 },
+    ],
+    // Events itself is not connected yet, so its staff start in giving.
+    events: [
+      { tileId: "contributions", actionIndex: 0 },
+      { tileId: "reports", actionIndex: 0 },
+      { tileId: "crm", actionIndex: 0 },
+      { tileId: "tasks", actionIndex: 0 },
+    ],
+    staff: [
+      { tileId: "crm", actionIndex: 0 },
+      { tileId: "crm", actionIndex: 1 },
+      { tileId: "crm", actionIndex: 2 },
+      { tileId: "web-studio", actionIndex: 0 },
+    ],
+    admin: [
+      { tileId: "crm", actionIndex: 0 },
+      { tileId: "contributions", actionIndex: 0 },
+      { tileId: "reports", actionIndex: 0 },
+      { tileId: "admin", actionIndex: 0 },
+    ],
+  }),
+);
 
 export function QuickActionsRow() {
   const { role, capabilities } = useMC();
@@ -66,9 +67,9 @@ export function QuickActionsRow() {
       ? [
           { tileId: "care", actionIndex: 0 },
           { tileId: "care", actionIndex: 1 },
-          ...(ROLE_QUICK_ACTIONS.staff ?? []),
+          ...(ROLE_QUICK_ACTIONS.get("staff") ?? []),
         ]
-      : (ROLE_QUICK_ACTIONS[role] ?? ROLE_QUICK_ACTIONS.staff ?? []);
+      : (ROLE_QUICK_ACTIONS.get(role) ?? ROLE_QUICK_ACTIONS.get("staff") ?? []);
 
   const actions = actionRefs
     .flatMap(({ tileId, actionIndex }) => {

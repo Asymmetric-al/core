@@ -463,6 +463,22 @@ const GIFT_HOLD_LABELS = new Map<string, string>([
   ],
 ]);
 
+function giftHoldsOf(data: unknown): GiftHold[] {
+  return ((Array.isArray(data) ? data : []) as Record<string, unknown>[]).map(
+    (row) => ({
+      id: String(row.id),
+      reason: String(row.reason),
+      label: GIFT_HOLD_LABELS.get(String(row.reason)) ?? null,
+      createdAt: typeof row.created_at === "string" ? row.created_at : null,
+      resolvedAt: typeof row.resolved_at === "string" ? row.resolved_at : null,
+      resolutionReason:
+        typeof row.resolution_reason === "string"
+          ? row.resolution_reason
+          : null,
+    }),
+  );
+}
+
 export async function loadGiftHolds(
   client: unknown,
   tenantId: string,
@@ -479,17 +495,25 @@ export async function loadGiftHolds(
     throw new Error(error.message || "Unable to load gift holds");
   }
 
-  return ((Array.isArray(data) ? data : []) as Record<string, unknown>[]).map(
-    (row) => ({
-      id: String(row.id),
-      reason: String(row.reason),
-      label: GIFT_HOLD_LABELS.get(String(row.reason)) ?? null,
-      createdAt: typeof row.created_at === "string" ? row.created_at : null,
-      resolvedAt: typeof row.resolved_at === "string" ? row.resolved_at : null,
-      resolutionReason:
-        typeof row.resolution_reason === "string"
-          ? row.resolution_reason
-          : null,
-    }),
-  );
+  return giftHoldsOf(data);
+}
+
+export async function loadStaffGiftHolds(
+  client: {
+    rpc(
+      fn: "staff_staged_gift_holds",
+      args: { p_staged_gift_id: string },
+    ): PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+  },
+  stagedGiftId: string,
+): Promise<GiftHold[]> {
+  const { data, error } = await client.rpc("staff_staged_gift_holds", {
+    p_staged_gift_id: stagedGiftId,
+  });
+
+  if (error) {
+    throw new Error(error.message || "Unable to load gift holds");
+  }
+
+  return giftHoldsOf(data);
 }

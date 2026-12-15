@@ -32,6 +32,11 @@ export function macroActionIssue(action: SupportMacroAction): string | null {
       return action.bodyText.trim() ? null : "Enter a note.";
     }
 
+    case "set_priority":
+    case "set_status": {
+      return null;
+    }
+
     default: {
       return null;
     }

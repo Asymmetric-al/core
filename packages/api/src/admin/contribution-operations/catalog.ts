@@ -328,6 +328,15 @@ export function getContributionReceiptSendBlock(input: {
   return null;
 }
 
+export const RETURNED_GIFT_REFUSAL =
+  "Pre-posted reversals exhaust gift balance.";
+
+export const RETURNED_GIFT_MESSAGE =
+  "This gift's money has all gone back, so it cannot be posted. It is closed and stays out of the totals.";
+
+export const RETURNED_GIFT_UNCLOSED_MESSAGE =
+  "This gift's money has all gone back, so it cannot be posted. It could not be closed just now. Try again.";
+
 export interface PostingCommandRefusalDescriptor {
   status: number;
   message: string;
@@ -358,7 +367,12 @@ export const POSTING_COMMAND_REFUSAL_MAP: Readonly<
   staged_gift_refunded_or_closed: {
     status: 409,
     message:
-      "This gift has already been refunded, voided, or closed, so it cannot be approved or posted. It remains received and not counted.",
+      "This gift cannot be posted: it has failed, been voided or refunded, or a refund on it is still open. Reload the latest detail to review its status.",
+    stale: true,
+  },
+  [RETURNED_GIFT_REFUSAL]: {
+    status: 409,
+    message: RETURNED_GIFT_UNCLOSED_MESSAGE,
     stale: true,
   },
   staged_gift_held: {
@@ -526,11 +540,12 @@ export function describePostingCommandRefusal(
   };
 }
 
-const STALE_POSTING_REFUSAL_MESSAGES: ReadonlySet<string> = new Set(
-  Object.values(POSTING_COMMAND_REFUSAL_MAP)
+const STALE_POSTING_REFUSAL_MESSAGES: ReadonlySet<string> = new Set([
+  RETURNED_GIFT_MESSAGE,
+  ...Object.values(POSTING_COMMAND_REFUSAL_MAP)
     .filter((entry) => entry.stale)
     .map((entry) => entry.message),
-);
+]);
 
 export function isStaleContributionErrorMessage(message: string): boolean {
   return (

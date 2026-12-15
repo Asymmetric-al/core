@@ -10,6 +10,7 @@ import {
 import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import dynamic from "next/dynamic";
+import { z } from "zod";
 
 import type { GivingTrend } from "@asym/api/reads/dashboard-stats";
 
@@ -50,6 +51,10 @@ type TrendPoint = {
   exact: string;
   soFar: boolean;
 };
+
+const trendPointName = z.object({ name: z.string() });
+
+const trendPointExact = z.object({ exact: z.string() });
 
 function monthDate(month: string): Date {
   return new Date(`${month}-01T00:00:00.000Z`);
@@ -104,15 +109,12 @@ const TrendChart = dynamic<{ data: TrendPoint[]; compact: Intl.NumberFormat }>(
                 cursor={false}
                 content={
                   <ChartTooltipContent
-                    labelFormatter={(_label, payload) => {
-                      const point = payload?.[0]?.payload as
-                        | TrendPoint
-                        | undefined;
-
-                      return point?.name ?? "";
-                    }}
+                    labelFormatter={(_label, payload) =>
+                      trendPointName.safeParse(payload?.[0]?.payload).data
+                        ?.name ?? ""
+                    }
                     formatter={(_value, _name, item) =>
-                      (item.payload as TrendPoint).exact
+                      trendPointExact.safeParse(item.payload).data?.exact
                     }
                   />
                 }
@@ -265,24 +267,28 @@ export function GivingTrendCard({
     maximumFractionDigits: 1,
   });
 
-  const data: TrendPoint[] = trend.months.map((month) => {
+  const points = trend.months.map((month) => {
     const date = monthDate(month.month);
     const cents = month.netCents ?? 0;
     const name = `${MONTH_YEAR.format(date)}${month.soFar ? " so far" : ""}`;
 
-    return {
+    const point: TrendPoint = {
       label: MONTH_SHORT.format(date),
       name,
       net: cents / minorUnitsPerMajor,
       exact: formatMoney(cents, currency, "en-US"),
       soFar: month.soFar,
     };
+
+    return { month, point };
   });
 
-  const summary = `Net giving by month, ${period} (UTC). ${trend.months
+  const data = points.map(({ point }) => point);
+
+  const summary = `Net giving by month, ${period} (UTC). ${points
     .map(
-      (month, index) =>
-        `${data[index]!.name}: ${data[index]!.exact} from ${giftWord(month.giftCount)}`,
+      ({ month, point }) =>
+        `${point.name}: ${point.exact} from ${giftWord(month.giftCount)}`,
     )
     .join("; ")}.`;
 

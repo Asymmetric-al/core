@@ -37,11 +37,15 @@ export function classifyEveDynamicWorkflowFailure(input: {
 }): EveDynamicWorkflowFailureAssessment {
   const signals = [...new Set(input.signals)];
 
-  const risk = signals.reduce<EveDynamicWorkflowRisk>((highest, signal) => {
+  let risk: EveDynamicWorkflowRisk = "low";
+
+  for (const signal of signals) {
     const candidate = SIGNAL_RISK[signal];
 
-    return RISK_ORDER[candidate] > RISK_ORDER[highest] ? candidate : highest;
-  }, "low");
+    if (RISK_ORDER[candidate] > RISK_ORDER[risk]) {
+      risk = candidate;
+    }
+  }
 
   if (risk === "critical") {
     return {

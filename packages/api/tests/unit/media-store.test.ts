@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
+import { defined, entryAt } from "../fixtures/defined";
 import {
   buildMediaMasterKey,
   buildMediaStagingKey,
@@ -26,14 +29,18 @@ import {
   runDisposableMediaPurgeAndSweep,
   runMediaPurgeAndSweep,
 } from "../../src/storage/media-store";
+import type { ReadMediaVariantResult } from "../../src/storage/media-store";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
+import type { Json } from "@asym/database/types";
+
+type RpcParams = Readonly<Record<string, Json | undefined>>;
 
 type AssetRow = {
   id: string;
   tenant_id: string;
   status: "uploading" | "ready" | "failed" | "contained" | "deleted";
-  declared_byte_size: number;
+  declared_byte_size: Json;
   declared_mime_type: string;
   mime_type: string | null;
   content_hash: string | null;
@@ -53,7 +60,7 @@ type AssetRow = {
   width: number | null;
   height: number | null;
   created_by: string | null;
-  created_at: string;
+  created_at: Json;
   updated_at: string;
   deleted_at: string | null;
   purge_after: string | null;
@@ -64,6 +71,12 @@ type AssetRow = {
   staging_swept_at?: string | null;
   purge_failure_code?: string | null;
   purge_failed_at?: string | null;
+};
+
+type MinistryUpload = {
+  tenant_id: string;
+  asset_id: string;
+  created_by: string;
 };
 
 type StoredObject = {
@@ -90,11 +103,8 @@ const fakeState = vi.hoisted(() => ({
   nextUploadError: null as null | { message: string; statusCode: string },
   nextUpdateError: null as null | { message: string; code?: string },
   nextStreamBody: null as null | ReadableStream<Uint8Array>,
-  ministryUploads: new Map<
-    string,
-    { tenant_id: string; asset_id: string; created_by: string }
-  >(),
-  rpcCalls: [] as { fn: string; params: Record<string, unknown> }[],
+  ministryUploads: new Map<string, MinistryUpload>(),
+  rpcCalls: [] as { fn: string; params: RpcParams }[],
   existsCalls: [] as string[],
   existsOverride: null as
     | ((objectPath: string) => Promise<{ data: boolean; error: unknown }>)
@@ -103,11 +113,43 @@ const fakeState = vi.hoisted(() => ({
     | null
     | ((
         fnName: string,
-        params: Record<string, unknown>,
+        params: RpcParams,
       ) => Promise<{ data: unknown; error: unknown } | null>),
   nextRemoveError: null as null | { message: string; statusCode?: string },
   keepObjectOnRemove: new Set<string>(),
 }));
+
+function cellOf(row: AssetRow | MinistryUpload, column: string) {
+  return Object.entries(row).find(([key]) => key === column)?.[1];
+}
+
+const cellText = z.string();
+
+const assetRpc = z.object({ p_tenant_id: z.string(), p_asset_id: z.string() });
+
+const finalizeRpc = assetRpc.extend({
+  p_content_hash: z.string(),
+  p_now: z.string().nullish(),
+});
+
+const declareRpc = finalizeRpc.extend({
+  p_master_key: z.string(),
+  p_mime_type: z.string(),
+  p_variants: z.record(
+    z.string(),
+    z.looseObject({
+      key: z.string(),
+      width: z.number(),
+      height: z.number(),
+      byte_size: z.number(),
+      mime_type: z.string(),
+      sha256: z.string().optional(),
+    }),
+  ),
+  p_byte_size: z.number(),
+  p_width: z.number(),
+  p_height: z.number(),
+});
 
 function ministryUploadsTable() {
   const filters: { col: string; val: unknown }[] = [];
@@ -123,10 +165,7 @@ function ministryUploadsTable() {
     },
     maybeSingle() {
       const row = [...fakeState.ministryUploads.values()].find((entry) =>
-        filters.every(
-          (filter) =>
-            (entry as Record<string, unknown>)[filter.col] === filter.val,
-        ),
+        filters.every((filter) => cellOf(entry, filter.col) === filter.val),
       );
 
       return Promise.resolve({
@@ -171,7 +210,7 @@ function matchesFilters(
   )[],
 ): boolean {
   for (const f of filters) {
-    const actual = (row as Record<string, unknown>)[f.col];
+    const actual = cellOf(row, f.col);
 
     if (f.op === "eq" && actual !== f.val) {
       return false;
@@ -194,11 +233,14 @@ function matchesFilters(
     }
 
     if (f.op === "lte") {
-      if (typeof actual !== "string" || typeof f.val !== "string") {
+      const at = cellText.safeParse(actual);
+      const limit = cellText.safeParse(f.val);
+
+      if (!at.success || !limit.success) {
         return false;
       }
 
-      if (new Date(actual).getTime() > new Date(f.val).getTime()) {
+      if (new Date(at.data).getTime() > new Date(limit.data).getTime()) {
         return false;
       }
     }
@@ -209,7 +251,7 @@ function matchesFilters(
 
 function createFakeAdminClient() {
   return {
-    async rpc(fnName: string, params: Record<string, unknown>) {
+    async rpc(fnName: string, params: RpcParams) {
       fakeState.rpcCalls.push({ fn: fnName, params: structuredClone(params) });
 
       if (fakeState.customRpcHandler) {
@@ -221,8 +263,9 @@ function createFakeAdminClient() {
       }
 
       if (fnName === "prepare_media_upload_token") {
-        const tenantId = String(params.p_tenant_id);
-        const assetId = String(params.p_asset_id);
+        const { p_tenant_id: tenantId, p_asset_id: assetId } =
+          assetRpc.parse(params);
+
         const row = fakeState.rows.get(assetId);
 
         if (!row || row.tenant_id !== tenantId || row.status !== "uploading") {
@@ -250,9 +293,12 @@ function createFakeAdminClient() {
       }
 
       if (fnName === "resolve_media_finalize_generation") {
-        const tenantId = String(params.p_tenant_id);
-        const assetId = String(params.p_asset_id);
-        const contentHash = String(params.p_content_hash);
+        const {
+          p_tenant_id: tenantId,
+          p_asset_id: assetId,
+          p_content_hash: contentHash,
+        } = finalizeRpc.parse(params);
+
         const row = fakeState.rows.get(assetId);
 
         if (!row || row.tenant_id !== tenantId) {
@@ -301,9 +347,10 @@ function createFakeAdminClient() {
       }
 
       if (fnName === "declare_media_finalize") {
-        const tenantId = String(params.p_tenant_id);
-        const assetId = String(params.p_asset_id);
-        const contentHash = String(params.p_content_hash);
+        const declared = declareRpc.parse(params);
+        const tenantId = declared.p_tenant_id;
+        const assetId = declared.p_asset_id;
+        const contentHash = declared.p_content_hash;
         const row = fakeState.rows.get(assetId);
 
         if (!row || row.tenant_id !== tenantId) {
@@ -324,20 +371,20 @@ function createFakeAdminClient() {
           };
         }
 
-        const masterKeyStr = String(params.p_master_key);
+        const masterKeyStr = declared.p_master_key;
         const genMatch = /^[^/]+\/[^/]+\/([0-9a-f-]{36})$/i.exec(masterKeyStr);
 
         const updated: AssetRow = {
           ...row,
-          mime_type: String(params.p_mime_type),
+          mime_type: declared.p_mime_type,
           content_hash: contentHash,
-          generation: genMatch ? genMatch[1]! : null,
+          generation: genMatch ? entryAt(genMatch, 1) : null,
           master_key: masterKeyStr,
-          variants: structuredClone(params.p_variants as AssetRow["variants"]),
-          byte_size: Number(params.p_byte_size),
-          width: Number(params.p_width),
-          height: Number(params.p_height),
-          updated_at: String(params.p_now ?? new Date().toISOString()),
+          variants: structuredClone(declared.p_variants),
+          byte_size: declared.p_byte_size,
+          width: declared.p_width,
+          height: declared.p_height,
+          updated_at: declared.p_now ?? new Date().toISOString(),
         };
 
         fakeState.rows.set(assetId, updated);
@@ -349,9 +396,10 @@ function createFakeAdminClient() {
       }
 
       if (fnName === "publish_media_finalize") {
-        const tenantId = String(params.p_tenant_id);
-        const assetId = String(params.p_asset_id);
-        const contentHash = String(params.p_content_hash);
+        const published = finalizeRpc.parse(params);
+        const tenantId = published.p_tenant_id;
+        const assetId = published.p_asset_id;
+        const contentHash = published.p_content_hash;
         await fakeState.onBeforeCasUpdate?.(assetId);
 
         if (fakeState.nextUpdateError) {
@@ -391,7 +439,7 @@ function createFakeAdminClient() {
         const updated: AssetRow = {
           ...row,
           status: "ready",
-          updated_at: String(params.p_now ?? new Date().toISOString()),
+          updated_at: published.p_now ?? new Date().toISOString(),
         };
 
         fakeState.rows.set(assetId, updated);
@@ -445,8 +493,10 @@ function createFakeAdminClient() {
               f.op === "eq" && f.col === "id",
           );
 
-          if (idFilter && typeof idFilter.val === "string") {
-            await fakeState.onBeforeCasUpdate?.(idFilter.val);
+          const casId = cellText.safeParse(idFilter?.val);
+
+          if (casId.success) {
+            await fakeState.onBeforeCasUpdate?.(casId.data);
           }
 
           for (const row of fakeState.rows.values()) {
@@ -464,9 +514,9 @@ function createFakeAdminClient() {
           return { data: matched, error: null };
         }
 
-        const matched = [...fakeState.rows.values()]
-          .filter((row) => matchesFilters(row, filters))
-          .map((row) => structuredClone(row));
+        const matched = [...fakeState.rows.values()].flatMap((row) =>
+          matchesFilters(row, filters) ? [structuredClone(row)] : [],
+        );
 
         if (wantCountOnly) {
           return { data: null, count: matched.length, error: null };
@@ -479,68 +529,74 @@ function createFakeAdminClient() {
         return { data: matched, error: null };
       };
 
-      const builder = {
-        select(_columns?: string, opts?: { count?: "exact"; head?: boolean }) {
-          if (opts?.head) {
-            wantCountOnly = true;
-          }
+      let settled = false;
 
-          return builder;
-        },
-        update(patch: Partial<AssetRow>) {
-          pendingUpdate = patch;
+      const builder = Object.assign(
+        new Promise<ReturnType<typeof execute>>((resolve) => {
+          queueMicrotask(() => {
+            if (!settled) {
+              resolve(execute("many"));
+            }
+          });
+        }),
+        {
+          select(
+            _columns?: string,
+            opts?: { count?: "exact"; head?: boolean },
+          ) {
+            if (opts?.head) {
+              wantCountOnly = true;
+            }
 
-          return builder;
-        },
-        eq(col: string, val: unknown) {
-          filters.push({ op: "eq", col, val });
+            return builder;
+          },
+          update(patch: Partial<AssetRow>) {
+            pendingUpdate = patch;
 
-          return builder;
-        },
-        neq(col: string, val: unknown) {
-          filters.push({ op: "neq", col, val });
+            return builder;
+          },
+          eq(col: string, val: unknown) {
+            filters.push({ op: "eq", col, val });
 
-          return builder;
-        },
-        in(col: string, vals: unknown[]) {
-          filters.push({ op: "in", col, vals });
+            return builder;
+          },
+          neq(col: string, val: unknown) {
+            filters.push({ op: "neq", col, val });
 
-          return builder;
-        },
-        is(col: string, val: unknown) {
-          filters.push({ op: "is", col, val });
+            return builder;
+          },
+          in(col: string, vals: unknown[]) {
+            filters.push({ op: "in", col, vals });
 
-          return builder;
-        },
-        not(col: string, operator: string, val: unknown) {
-          if (operator === "is") {
-            filters.push({ op: "notIs", col, val });
-          }
+            return builder;
+          },
+          is(col: string, val: unknown) {
+            filters.push({ op: "is", col, val });
 
-          return builder;
-        },
-        lte(col: string, val: unknown) {
-          filters.push({ op: "lte", col, val });
+            return builder;
+          },
+          not(col: string, operator: string, val: unknown) {
+            if (operator === "is") {
+              filters.push({ op: "notIs", col, val });
+            }
 
-          return builder;
+            return builder;
+          },
+          lte(col: string, val: unknown) {
+            filters.push({ op: "lte", col, val });
+
+            return builder;
+          },
+          limit(_n: number) {
+            return builder;
+          },
+          maybeSingle() {
+            settled = true;
+
+            return Promise.resolve(execute("maybeSingle"));
+          },
         },
-        limit(_n: number) {
-          return builder;
-        },
-        maybeSingle() {
-          return Promise.resolve(execute("maybeSingle"));
-        },
-        then<TResult1 = unknown, TResult2 = never>(
-          onfulfilled?:
-            | ((value: unknown) => TResult1 | PromiseLike<TResult1>)
-            | null,
-          onrejected?:
-            | ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
-            | null,
-        ) {
-          return Promise.resolve(execute("many")).then(onfulfilled, onrejected);
-        },
-      };
+      );
 
       return builder;
     },
@@ -651,31 +707,26 @@ function createFakeAdminClient() {
               return { data: stream, error: null };
             };
 
-            let blobPromise: ReturnType<typeof executeBlob> | null = null;
+            let streamed = false;
 
-            const getBlobPromise = () => {
-              blobPromise ??= executeBlob();
+            return Object.assign(
+              new Promise<Awaited<ReturnType<typeof executeBlob>>>(
+                (resolve, reject) => {
+                  queueMicrotask(() => {
+                    if (!streamed) {
+                      executeBlob().then(resolve).catch(reject);
+                    }
+                  });
+                },
+              ),
+              {
+                asStream() {
+                  streamed = true;
 
-              return blobPromise;
-            };
-
-            return {
-              asStream() {
-                return executeStream();
+                  return executeStream();
+                },
               },
-              then<TResult1 = unknown, TResult2 = never>(
-                onfulfilled?:
-                  | ((
-                      value: Awaited<ReturnType<typeof executeBlob>>,
-                    ) => TResult1 | PromiseLike<TResult1>)
-                  | null,
-                onrejected?:
-                  | ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
-                  | null,
-              ) {
-                return getBlobPromise().then(onfulfilled, onrejected);
-              },
-            };
+            );
           },
           async upload(
             objectPath: string,
@@ -805,6 +856,14 @@ function makeAuth(tenantId: string): AuthenticatedContext {
   };
 }
 
+function streamedRead(read: ReadMediaVariantResult) {
+  if (read.notModified) {
+    throw new Error("expected a streamed read, not a 304");
+  }
+
+  return read;
+}
+
 function makeRow(
   overrides: Partial<AssetRow> & { id: string; tenant_id: string },
 ): AssetRow {
@@ -865,7 +924,7 @@ function injectWebpXmpChunk(webp: Buffer): Buffer {
   out.writeUInt32LE(out.byteLength - 8, 4);
 
   if (out.toString("ascii", 12, 16) === "VP8X") {
-    out[20]! |= 0x04;
+    out.writeUInt8(out.readUInt8(20) | 0x04, 20);
   }
 
   return out;
@@ -1155,7 +1214,7 @@ describe("media-store custody and Sharp sanitization", () => {
       finalizeMediaUpload(authA, { assetId: assetB }),
     ).rejects.toMatchObject({ status: 404 });
     expect(fakeState.uploadCalls).toEqual([]);
-    expect(fakeState.rows.get(assetB)!.status).toBe("uploading");
+    expect(defined(fakeState.rows.get(assetB)).status).toBe("uploading");
 
     const signedB = await issueSignedUpload(authB, { assetId: assetB });
     expect(signedB.stagingPath).toBe(buildMediaStagingKey(tenantB, assetB));
@@ -1174,19 +1233,26 @@ describe("media-store custody and Sharp sanitization", () => {
     const assetB = randomUUID();
     fakeState.rows.set(assetB, makeRow({ id: assetB, tenant_id: tenantB }));
 
-    const refusal = (assetId: string) =>
-      finalizeMediaUpload(authA, { assetId }).then(
-        () => null,
-        (error: { status?: number; message?: string }) => ({
-          status: error.status,
-          message: error.message,
-        }),
-      );
+    const refusal = async (assetId: string) => {
+      try {
+        await finalizeMediaUpload(authA, { assetId });
+
+        return null;
+      } catch (error) {
+        return {
+          status:
+            error instanceof Object && "status" in error
+              ? error.status
+              : undefined,
+          message: error instanceof Error ? error.message : undefined,
+        };
+      }
+    };
 
     const foreign = await refusal(assetB);
     expect(foreign).toEqual(await refusal(randomUUID()));
     expect(foreign).toMatchObject({ status: 404 });
-    expect(fakeState.rows.get(assetB)!.status).toBe("uploading");
+    expect(defined(fakeState.rows.get(assetB)).status).toBe("uploading");
   });
 
   it("strips EXIF GPS, ICC, and XMP, applies orientation 6, produces deterministic SHA-256, and never upscales", async () => {
@@ -1225,7 +1291,10 @@ describe("media-store custody and Sharp sanitization", () => {
       false,
     );
 
-    const storedMaster = fakeState.objects.get(first.masterKey!)!;
+    const storedMaster = defined(
+      fakeState.objects.get(defined(first.masterKey)),
+    );
+
     expect(createHash("sha256").update(storedMaster.bytes).digest("hex")).toBe(
       first.contentHash,
     );
@@ -1239,7 +1308,7 @@ describe("media-store custody and Sharp sanitization", () => {
     expect(masterMeta.iptc).toBeUndefined();
 
     for (const [name, info] of Object.entries(first.variants)) {
-      const storedVariant = fakeState.objects.get(info.key)!;
+      const storedVariant = defined(fakeState.objects.get(info.key));
       const vMeta = await sharp(storedVariant.bytes).metadata();
       expect(vMeta.orientation, `variant ${name}`).toBeUndefined();
       expect(vMeta.exif, `variant ${name}`).toBeUndefined();
@@ -1254,7 +1323,9 @@ describe("media-store custody and Sharp sanitization", () => {
 
     const second = await finalizeMediaUpload(authA, { assetId: asset2 });
     expect(second.contentHash).toBe(first.contentHash);
-    expect(fakeState.objects.get(first.masterKey!)!.version).toBe(1);
+    expect(
+      defined(fakeState.objects.get(defined(first.masterKey))).version,
+    ).toBe(1);
 
     const tinyAsset = randomUUID();
 
@@ -1285,8 +1356,8 @@ describe("media-store custody and Sharp sanitization", () => {
     });
     const tinyReady = await finalizeMediaUpload(authA, { assetId: tinyAsset });
     expect(Object.keys(tinyReady.variants)).toEqual(["w320"]);
-    expect(tinyReady.variants.w320!.width).toBe(180);
-    expect(tinyReady.variants.w320!.height).toBe(120);
+    expect(defined(tinyReady.variants.w320).width).toBe(180);
+    expect(defined(tinyReady.variants.w320).height).toBe(120);
 
     for (const [label, mimeType, bytes, expectInputXmp] of [
       [
@@ -1313,9 +1384,10 @@ describe("media-store custody and Sharp sanitization", () => {
       expect(inMeta.exif, `${label} input`).toBeDefined();
       expect(inMeta.icc, `${label} input`).toBeDefined();
 
-      if (expectInputXmp) {
-        expect(inMeta.xmp, `${label} input`).toBeDefined();
-      }
+      expect(
+        !expectInputXmp || inMeta.xmp !== undefined,
+        `${label} input`,
+      ).toBe(true);
 
       const id = randomUUID();
       fakeState.rows.set(
@@ -1337,12 +1409,12 @@ describe("media-store custody and Sharp sanitization", () => {
       ]);
 
       for (const [outLabel, key] of [
-        ["master", ready.masterKey!],
-        ["w320", ready.variants.w320!.key],
-        ["w960", ready.variants.w960!.key],
-        ["w1600", ready.variants.w1600!.key],
+        ["master", defined(ready.masterKey)],
+        ["w320", defined(ready.variants.w320).key],
+        ["w960", defined(ready.variants.w960).key],
+        ["w1600", defined(ready.variants.w1600).key],
       ] as const) {
-        const stored = fakeState.objects.get(key)!;
+        const stored = defined(fakeState.objects.get(key));
         const outMeta = await sharp(stored.bytes).metadata();
         expect(outMeta.orientation, `${label}:${outLabel}`).toBeUndefined();
         expect(outMeta.exif, `${label}:${outLabel}`).toBeUndefined();
@@ -1367,7 +1439,7 @@ describe("media-store custody and Sharp sanitization", () => {
     await expect(
       finalizeMediaUpload(authA, { assetId: overBytesId }),
     ).rejects.toMatchObject({ status: 413 });
-    expect(fakeState.rows.get(overBytesId)!.status).toBe("failed");
+    expect(defined(fakeState.rows.get(overBytesId)).status).toBe("failed");
     expect(
       fakeState.objects.has(buildMediaStagingKey(tenantA, overBytesId)),
     ).toBe(false);
@@ -1392,7 +1464,7 @@ describe("media-store custody and Sharp sanitization", () => {
     await expect(
       finalizeMediaUpload(authA, { assetId: gifId }),
     ).rejects.toMatchObject({ status: 415 });
-    expect(fakeState.rows.get(gifId)!.status).toBe("failed");
+    expect(defined(fakeState.rows.get(gifId)).status).toBe("failed");
 
     const svgId = randomUUID();
     fakeState.rows.set(
@@ -1413,7 +1485,7 @@ describe("media-store custody and Sharp sanitization", () => {
     await expect(
       finalizeMediaUpload(authA, { assetId: svgId }),
     ).rejects.toMatchObject({ status: 415 });
-    expect(fakeState.rows.get(svgId)!.status).toBe("failed");
+    expect(defined(fakeState.rows.get(svgId)).status).toBe("failed");
 
     const bombId = randomUUID();
 
@@ -1444,7 +1516,7 @@ describe("media-store custody and Sharp sanitization", () => {
     await expect(
       finalizeMediaUpload(authA, { assetId: bombId }),
     ).rejects.toMatchObject({ status: 422 });
-    expect(fakeState.rows.get(bombId)!.status).toBe("failed");
+    expect(defined(fakeState.rows.get(bombId)).status).toBe("failed");
     expect(fakeState.objects.has(buildMediaStagingKey(tenantA, bombId))).toBe(
       false,
     );
@@ -1452,7 +1524,7 @@ describe("media-store custody and Sharp sanitization", () => {
 
   it("rejects trailing content appended after valid JPEG, PNG, and WebP containers and never disables Sharp limitInputPixels", async () => {
     const mediaStoreSource = readFileSync(
-      path.resolve(__dirname, "../../src/storage/media-store.ts"),
+      path.resolve(import.meta.dirname, "../../src/storage/media-store.ts"),
       "utf-8",
     );
 
@@ -1525,9 +1597,10 @@ describe("media-store custody and Sharp sanitization", () => {
         finalizeMediaUpload(authA, { assetId }),
         `${label} refusal`,
       ).rejects.toMatchObject({ status: 415 });
-      expect(fakeState.rows.get(assetId)!.status, `${label} refusal`).toBe(
-        "failed",
-      );
+      expect(
+        defined(fakeState.rows.get(assetId)).status,
+        `${label} refusal`,
+      ).toBe("failed");
       expect(
         fakeState.objects.has(buildMediaStagingKey(tenantA, assetId)),
         `${label} refusal`,
@@ -1605,8 +1678,8 @@ describe("media-store custody and Sharp sanitization", () => {
       "w320",
       "w960",
     ]);
-    expect(ready.variants.w1600!.byteSize).toBeLessThan(4_500_000);
-    expect(ready.variants.w1600!.byteSize).toBeLessThanOrEqual(
+    expect(defined(ready.variants.w1600).byteSize).toBeLessThan(4_500_000);
+    expect(defined(ready.variants.w1600).byteSize).toBeLessThanOrEqual(
       MEDIA_MAX_VARIANT_BYTES,
     );
   });
@@ -1644,7 +1717,7 @@ describe("media-store custody and Sharp sanitization", () => {
     expect(raceA.status).toBe("ready");
     expect(raceB.status).toBe("ready");
     expect(raceA.masterKey).toBe(raceB.masterKey);
-    expect(fakeState.rows.get(racedId)!.status).toBe("ready");
+    expect(defined(fakeState.rows.get(racedId)).status).toBe("ready");
 
     const missingTempWinnerId = randomUUID();
     fakeState.rows.set(
@@ -1652,7 +1725,7 @@ describe("media-store custody and Sharp sanitization", () => {
       makeRow({ id: missingTempWinnerId, tenant_id: tenantA }),
     );
     fakeState.onBeforeStagingDownload = () => {
-      const existing = fakeState.rows.get(missingTempWinnerId)!;
+      const existing = defined(fakeState.rows.get(missingTempWinnerId));
       fakeState.rows.set(missingTempWinnerId, {
         ...existing,
         status: "ready",
@@ -1661,11 +1734,11 @@ describe("media-store custody and Sharp sanitization", () => {
         master_key: first.masterKey,
         variants: {
           w320: {
-            key: first.variants.w320!.key,
-            width: first.variants.w320!.width,
-            height: first.variants.w320!.height,
-            byte_size: first.variants.w320!.byteSize,
-            mime_type: first.variants.w320!.mimeType,
+            key: defined(first.variants.w320).key,
+            width: defined(first.variants.w320).width,
+            height: defined(first.variants.w320).height,
+            byte_size: defined(first.variants.w320).byteSize,
+            mime_type: defined(first.variants.w320).mimeType,
           },
         },
         byte_size: first.byteSize,
@@ -1679,7 +1752,9 @@ describe("media-store custody and Sharp sanitization", () => {
     });
 
     expect(recovered.status).toBe("ready");
-    expect(fakeState.rows.get(missingTempWinnerId)!.status).toBe("ready");
+    expect(defined(fakeState.rows.get(missingTempWinnerId)).status).toBe(
+      "ready",
+    );
     fakeState.onBeforeStagingDownload = null;
 
     for (const status of ["failed", "deleted"] as const) {
@@ -1737,23 +1812,27 @@ describe("media-store custody and Sharp sanitization", () => {
     expect(defaultRead.notModified).toBe(false);
     expect(defaultRead.variant).toBe("w960");
 
-    if (!defaultRead.notModified) {
-      expect(fakeState.streamDownloadCalls).toContain(ready.variants.w960!.key);
-      expect(fakeState.downloadCalls).toHaveLength(blobDownloadsBeforeRead);
+    expect(fakeState.streamDownloadCalls).toContain(
+      defined(ready.variants.w960).key,
+    );
+    expect(fakeState.downloadCalls).toHaveLength(blobDownloadsBeforeRead);
 
-      const streamed = Buffer.from(
-        await new Response(defaultRead.stream).arrayBuffer(),
-      );
+    const streamed = Buffer.from(
+      await new Response(streamedRead(defaultRead).stream).arrayBuffer(),
+    );
 
-      expect(
-        streamed.equals(fakeState.objects.get(ready.variants.w960!.key)!.bytes),
-      ).toBe(true);
-      expect(
-        streamed.equals(fakeState.objects.get(ready.masterKey!)!.bytes),
-      ).toBe(false);
-    }
+    expect(
+      streamed.equals(
+        defined(fakeState.objects.get(defined(ready.variants.w960).key)).bytes,
+      ),
+    ).toBe(true);
+    expect(
+      streamed.equals(
+        defined(fakeState.objects.get(defined(ready.masterKey))).bytes,
+      ),
+    ).toBe(false);
 
-    const oversizedKey = ready.variants.w320!.key;
+    const oversizedKey = defined(ready.variants.w320).key;
     fakeState.objects.set(oversizedKey, {
       bytes: Buffer.alloc(MEDIA_MAX_VARIANT_BYTES + 1024, 0x11),
       contentType: "image/webp",
@@ -1768,11 +1847,9 @@ describe("media-store custody and Sharp sanitization", () => {
 
     expect(oversizedRead.notModified).toBe(false);
 
-    if (!oversizedRead.notModified) {
-      await expect(
-        new Response(oversizedRead.stream).arrayBuffer(),
-      ).rejects.toThrow();
-    }
+    await expect(
+      new Response(streamedRead(oversizedRead).stream).arrayBuffer(),
+    ).rejects.toThrow("Media variant exceeded maximum byte ceiling");
 
     const downloadsBefore304 =
       fakeState.downloadCalls.length + fakeState.streamDownloadCalls.length;
@@ -1829,6 +1906,10 @@ describe("media-store custody and Sharp sanitization", () => {
     let maxActiveDownloads = 0;
     let releaseFirst!: () => void;
 
+    const firstReleased = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
     const firstEntered = new Promise<void>((resolve) => {
       let seen = 0;
       fakeState.onBeforeStagingDownload = async () => {
@@ -1838,9 +1919,7 @@ describe("media-store custody and Sharp sanitization", () => {
 
         if (seen === 1) {
           resolve();
-          await new Promise<void>((r) => {
-            releaseFirst = r;
-          });
+          await firstReleased;
         }
 
         activeDownloads -= 1;
@@ -1850,7 +1929,7 @@ describe("media-store custody and Sharp sanitization", () => {
     const p1 = finalizeMediaUpload(authA, { assetId: id1 });
     await firstEntered;
     const p2 = finalizeMediaUpload(authA, { assetId: id2 });
-    await new Promise((r) => setTimeout(r, 40));
+    await delay(40);
     expect(maxActiveDownloads).toBe(1);
     releaseFirst();
 
@@ -1868,7 +1947,7 @@ describe("media-store custody and Sharp sanitization", () => {
     );
     fakeState.onBeforeCasUpdate = (id) => {
       if (id === assetId) {
-        const cur = fakeState.rows.get(assetId)!;
+        const cur = defined(fakeState.rows.get(assetId));
         fakeState.rows.set(assetId, {
           ...cur,
           status: "deleted",
@@ -1906,13 +1985,15 @@ describe("media-store custody and Sharp sanitization", () => {
 
     let releaseFirst!: () => void;
 
+    const firstReleased = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
     const firstEntered = new Promise<void>((resolve) => {
       fakeState.onBeforeStagingDownload = async (objectPath) => {
         if (objectPath === buildMediaStagingKey(tenantA, id1)) {
           resolve();
-          await new Promise<void>((r) => {
-            releaseFirst = r;
-          });
+          await firstReleased;
         }
       };
     });
@@ -1932,16 +2013,27 @@ describe("media-store custody and Sharp sanitization", () => {
       signal: ac3.signal,
     });
 
-    await new Promise((r) => setTimeout(r, 30));
+    await delay(30);
 
     ac2.abort();
 
+    const settledStatus = async (pending: Promise<unknown>) => {
+      try {
+        await pending;
+
+        return "resolved" as const;
+      } catch (error) {
+        return (
+          (error instanceof Object && "status" in error
+            ? error.status
+            : undefined) ?? -1
+        );
+      }
+    };
+
     const cancelledOutcome = await Promise.race([
-      p2.then(
-        () => "resolved" as const,
-        (error: { status?: number }) => error.status ?? -1,
-      ),
-      new Promise<"timed_out">((r) => setTimeout(() => r("timed_out"), 200)),
+      settledStatus(p2),
+      delay(200, "timed_out" as const),
     ]);
 
     releaseFirst();
@@ -1953,7 +2045,7 @@ describe("media-store custody and Sharp sanitization", () => {
     expect(fakeState.downloadCalls).not.toContain(
       buildMediaStagingKey(tenantA, id2),
     );
-    expect(fakeState.rows.get(id2)!.status).toBe("uploading");
+    expect(defined(fakeState.rows.get(id2)).status).toBe("uploading");
 
     const preAborted = new AbortController();
     preAborted.abort();
@@ -1967,12 +2059,12 @@ describe("media-store custody and Sharp sanitization", () => {
 
   it("guards Storage mutations in media-store.ts against upsert:true, move, copy, emptyBucket, deleteBucket, and unguarded canonical removal (AL-2679)", () => {
     const mediaStoreSource = readFileSync(
-      path.resolve(__dirname, "../../src/storage/media-store.ts"),
+      path.resolve(import.meta.dirname, "../../src/storage/media-store.ts"),
       "utf-8",
     );
 
     const mediaConstantsSource = readFileSync(
-      path.resolve(__dirname, "../../src/storage/media-constants.ts"),
+      path.resolve(import.meta.dirname, "../../src/storage/media-constants.ts"),
       "utf-8",
     );
 
@@ -1998,14 +2090,14 @@ describe("media-store custody and Sharp sanitization", () => {
     ];
 
     expect(removeCalls).toHaveLength(2);
-    expect(removeCalls.map((m) => m[1]!.trim())).toEqual([
+    expect(removeCalls.map((m) => entryAt(m, 1).trim())).toEqual([
       "[stagingPath]",
       "[...keys]",
     ]);
 
     const stagingPathAssignments = [
       ...mediaStoreSource.matchAll(/\bstagingPath\s*=\s*([^\n;]+)/g),
-    ].map((m) => m[1]!.trim());
+    ].map((m) => entryAt(m, 1).trim());
 
     expect(stagingPathAssignments.length).toBeGreaterThanOrEqual(1);
 
@@ -2048,7 +2140,7 @@ describe("media-store custody and Sharp sanitization", () => {
       }
     }
 
-    const row1 = fakeState.rows.get(a1)!;
+    const row1 = defined(fakeState.rows.get(a1));
     const deletedAt = "2026-11-24T00:00:00.000Z";
     const purgeAfter = "2026-12-29T00:00:00.000Z";
     fakeState.rows.set(a1, {
@@ -2058,8 +2150,8 @@ describe("media-store custody and Sharp sanitization", () => {
       purge_after: purgeAfter,
     });
 
-    expect(fakeState.objects.has(r1.masterKey!)).toBe(true);
-    expect(fakeState.objects.has(r1.variants.w320!.key)).toBe(true);
+    expect(fakeState.objects.has(defined(r1.masterKey))).toBe(true);
+    expect(fakeState.objects.has(defined(r1.variants.w320).key)).toBe(true);
     await expect(
       readMediaVariant(authA, { sessionClient: readableSession, assetId: a1 }),
     ).rejects.toMatchObject({ status: 404 });
@@ -2071,15 +2163,15 @@ describe("media-store custody and Sharp sanitization", () => {
 
     expect(surviving.notModified).toBe(false);
 
-    if (!surviving.notModified) {
-      const streamed = Buffer.from(
-        await new Response(surviving.stream).arrayBuffer(),
-      );
+    const streamed = Buffer.from(
+      await new Response(streamedRead(surviving).stream).arrayBuffer(),
+    );
 
-      expect(
-        streamed.equals(fakeState.objects.get(r2.variants.w320!.key)!.bytes),
-      ).toBe(true);
-    }
+    expect(
+      streamed.equals(
+        defined(fakeState.objects.get(defined(r2.variants.w320).key)).bytes,
+      ),
+    ).toBe(true);
 
     const midAssetId = randomUUID();
     const midStagingKey = buildMediaStagingKey(tenantA, midAssetId);
@@ -2095,7 +2187,7 @@ describe("media-store custody and Sharp sanitization", () => {
 
     fakeState.onBeforeCasUpdate = (targetId) => {
       if (targetId === midAssetId) {
-        const cur = fakeState.rows.get(midAssetId)!;
+        const cur = defined(fakeState.rows.get(midAssetId));
         fakeState.rows.set(midAssetId, {
           ...cur,
           status: "deleted",
@@ -2109,13 +2201,13 @@ describe("media-store custody and Sharp sanitization", () => {
       finalizeMediaUpload(authA, { assetId: midAssetId }),
     ).rejects.toMatchObject({ status: 404 });
 
-    const tomb = fakeState.rows.get(midAssetId)!;
+    const tomb = defined(fakeState.rows.get(midAssetId));
     expect(tomb.status).toBe("deleted");
     expect(tomb.content_hash).toBe(r1.contentHash);
     expect(tomb.master_key).toBe(r1.masterKey);
-    expect(tomb.variants.w320?.key).toBe(r1.variants.w320!.key);
-    expect(fakeState.objects.has(r1.masterKey!)).toBe(true);
-    expect(fakeState.objects.has(r1.variants.w320!.key)).toBe(true);
+    expect(tomb.variants.w320?.key).toBe(defined(r1.variants.w320).key);
+    expect(fakeState.objects.has(defined(r1.masterKey))).toBe(true);
+    expect(fakeState.objects.has(defined(r1.variants.w320).key)).toBe(true);
 
     for (const removedBatch of fakeState.removeCalls) {
       for (const removedKey of removedBatch) {
@@ -2145,7 +2237,7 @@ describe("media-store custody and Sharp sanitization", () => {
     await expect(
       finalizeMediaUpload(authA, { assetId: transientDlId }),
     ).rejects.toMatchObject({ status: 502 });
-    expect(fakeState.rows.get(transientDlId)!.status).toBe("uploading");
+    expect(defined(fakeState.rows.get(transientDlId)).status).toBe("uploading");
     expect(fakeState.objects.has(transientDlKey)).toBe(true);
 
     const retriedAfterDl = await finalizeMediaUpload(authA, {
@@ -2173,7 +2265,9 @@ describe("media-store custody and Sharp sanitization", () => {
     await expect(
       finalizeMediaUpload(authA, { assetId: transientUploadId }),
     ).rejects.toMatchObject({ status: 502 });
-    expect(fakeState.rows.get(transientUploadId)!.status).toBe("uploading");
+    expect(defined(fakeState.rows.get(transientUploadId)).status).toBe(
+      "uploading",
+    );
     expect(fakeState.objects.has(transientUploadKey)).toBe(true);
 
     const retriedAfterUpload = await finalizeMediaUpload(authA, {
@@ -2197,7 +2291,7 @@ describe("media-store custody and Sharp sanitization", () => {
     await expect(
       finalizeMediaUpload(authA, { assetId: transientDbId }),
     ).rejects.toMatchObject({ status: 500 });
-    expect(fakeState.rows.get(transientDbId)!.status).toBe("uploading");
+    expect(defined(fakeState.rows.get(transientDbId)).status).toBe("uploading");
     expect(fakeState.objects.has(transientDbKey)).toBe(true);
 
     const retriedAfterDb = await finalizeMediaUpload(authA, {
@@ -2221,7 +2315,9 @@ describe("media-store custody and Sharp sanitization", () => {
     await expect(
       finalizeMediaUpload(authA, { assetId: failWriteErrId }),
     ).rejects.toMatchObject({ status: 500 });
-    expect(fakeState.rows.get(failWriteErrId)!.status).toBe("uploading");
+    expect(defined(fakeState.rows.get(failWriteErrId)).status).toBe(
+      "uploading",
+    );
     expect(fakeState.objects.has(failWriteErrKey)).toBe(true);
 
     fakeState.nextStreamError = {
@@ -2277,7 +2373,7 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
     });
 
     expect(ready).toMatchObject({ id: assetId, status: "ready" });
-    expect(fakeState.rows.get(assetId)!.status).toBe("ready");
+    expect(defined(fakeState.rows.get(assetId)).status).toBe("ready");
     expect(fakeState.downloadCalls).toContain(
       buildMediaStagingKey(tenantA, assetId),
     );
@@ -2344,7 +2440,7 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
         tenant_id: tenantA,
         status: "ready",
         content_hash: "a".repeat(64),
-        declared_byte_size: "lots" as unknown as number,
+        declared_byte_size: "lots",
       }),
     );
     await expect(
@@ -2354,7 +2450,7 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
     });
     const uploading = randomUUID();
     await stagedJpeg(uploading);
-    fakeState.rows.get(uploading)!.created_at = 17 as unknown as string;
+    defined(fakeState.rows.get(uploading)).created_at = 17;
     await expect(
       finalizeMediaUpload(authA, { assetId: uploading }),
     ).rejects.toMatchObject({ status: 500 });
@@ -2367,7 +2463,7 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
     const assetId = randomUUID();
     await stagedJpeg(assetId);
     fakeState.onBeforeCasUpdate = (id) => {
-      fakeState.rows.get(id)!.created_at = 5 as unknown as string;
+      defined(fakeState.rows.get(id)).created_at = 5;
     };
 
     await expect(finalizeMediaUpload(authA, { assetId })).rejects.toMatchObject(
@@ -2379,9 +2475,13 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
     const assetId = randomUUID();
     await stagedJpeg(assetId);
     await finalizeMediaUpload(authA, { assetId });
+    const parkedPulls: (() => void)[] = [];
     fakeState.nextStreamBody = new ReadableStream<Uint8Array>({
-      pull: () => new Promise<void>(() => undefined),
-      cancel: () => new Promise<void>((resolve) => setTimeout(resolve, 20)),
+      pull: () =>
+        new Promise<void>((resolve) => {
+          parkedPulls.push(resolve);
+        }),
+      cancel: () => delay(20),
     });
 
     const read = await readMediaVariant(authA, {
@@ -2395,10 +2495,10 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
 
     const reader = read.stream.getReader();
     const pending = reader.read();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await delay(0);
     await expect(reader.cancel("viewer left")).resolves.toBeUndefined();
     await expect(pending).resolves.toMatchObject({ done: true });
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await delay(40);
   });
 });
 
@@ -2447,7 +2547,7 @@ describe("WP7 2a: finalize lanes (never-item 3)", () => {
     await expect(finalizeMediaUpload(authA, { assetId })).rejects.toMatchObject(
       { status: 404 },
     );
-    expect(fakeState.rows.get(assetId)!.status).toBe("uploading");
+    expect(defined(fakeState.rows.get(assetId)).status).toBe("uploading");
     expect(fakeState.downloadCalls).toEqual([]);
     expect(fakeState.uploadCalls).toEqual([]);
   });
@@ -2517,7 +2617,7 @@ describe("WP7 2a: finalize lanes (never-item 3)", () => {
     }
 
     expect(fakeState.downloadCalls).toEqual([]);
-    expect(fakeState.rows.get(another)!.status).toBe("uploading");
+    expect(defined(fakeState.rows.get(another)).status).toBe("uploading");
     await expect(
       finalizeMediaUpload(missionary, { assetId: own, ...ministry }),
     ).resolves.toMatchObject({ id: own, status: "ready" });
@@ -2759,7 +2859,7 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
     });
 
     const first = await finalizeMediaUpload(authA, { assetId: a1 });
-    const w320Key1 = first.variants.w320!.key;
+    const w320Key1 = defined(first.variants.w320).key;
     const tampered = await createDirtyJpeg(320, 240);
     fakeState.objects.set(w320Key1, {
       bytes: tampered,
@@ -2770,7 +2870,7 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
     const second = await finalizeMediaUpload(authA, { assetId: a2 });
     expect(second.status).toBe("ready");
     expect(second.masterKey).not.toBe(first.masterKey);
-    expect(second.variants.w320!.key).not.toBe(w320Key1);
+    expect(defined(second.variants.w320).key).not.toBe(w320Key1);
   });
 
   it("AL-2679 Rule 6 & Rule 8: runMediaPurgeAndSweep requires exists() absence proof after remove(), records failure when still present or remove fails, and retries cleanly", async () => {
@@ -3002,7 +3102,7 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
     const runId = randomUUID();
     let finishCalls = 0;
 
-    let finishError: { code: string; message: string } = {
+    let finishError = {
       code: "40001",
       message: "media_purge_run_token_stale",
     };
@@ -3159,7 +3259,7 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
       version: 1,
     });
 
-    const publishParams: Record<string, unknown>[] = [];
+    const publishParams: RpcParams[] = [];
     fakeState.customRpcHandler = async (fnName, params) => {
       if (fnName === "publish_media_finalize") {
         publishParams.push(structuredClone(params));
@@ -3177,11 +3277,15 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
       { status: 409 },
     );
     expect(publishParams).toHaveLength(1);
-    expect(publishParams[0]!.p_expected_master_key).toBeTypeOf("string");
-    expect(String(publishParams[0]!.p_expected_master_key)).toMatch(
-      new RegExp(`^${tenantA}/[0-9a-f]{64}/[0-9a-f-]{36}$`),
+    expect(entryAt(publishParams, 0).p_expected_master_key).toBeTypeOf(
+      "string",
     );
-    expect(fakeState.rows.get(assetId)!.status).toBe("uploading");
+    expect(entryAt(publishParams, 0).p_expected_master_key).toEqual(
+      expect.stringMatching(
+        new RegExp(`^${tenantA}/[0-9a-f]{64}/[0-9a-f-]{36}$`),
+      ),
+    );
+    expect(defined(fakeState.rows.get(assetId)).status).toBe("uploading");
   });
 
   it("Fix round Note 5: runMediaPurgeAndSweep refuses keys outside <tenant_id>/<content_hash> before calling remove() and records failure", async () => {
@@ -3271,7 +3375,7 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
   it("AL-2678 WP4b: scopes disposable fail_abandoned_media_uploads to the fixture tenant and omits the parameter in production runs", async () => {
     const runId = randomUUID();
     const token = randomUUID();
-    const seenFailParams: Record<string, unknown>[] = [];
+    const seenFailParams: RpcParams[] = [];
 
     fakeState.customRpcHandler = async (fnName, params) => {
       if (fnName === "open_media_purge_run") {

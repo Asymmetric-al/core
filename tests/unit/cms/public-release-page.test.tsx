@@ -504,7 +504,11 @@ describe("the public page reads its release by host, path and release ID", () =>
       const footerHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
 
       if (reachesProofCheck) {
-        expect(verifySiteChromeProofSpy).toHaveBeenCalled();
+        expect(verifySiteChromeProofSpy).toHaveBeenCalledWith(
+          HOST,
+          "/",
+          values["x-asym-site-chrome"] ?? null,
+        );
 
         for (const result of verifySiteChromeProofSpy.mock.results) {
           await expect(result.value).resolves.toBe(false);

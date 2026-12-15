@@ -259,6 +259,12 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
         409,
         "The gift changed while the hold was being resolved. Reload the gift and try again.",
       ],
+      [
+        "an open hold on a closed gift (23514 staged_gift_refunded_or_closed)",
+        { code: "23514", message: "staged_gift_refunded_or_closed" },
+        409,
+        "This gift is closed, so its holds stay as evidence and cannot be resolved.",
+      ],
     ])(
       "maps %s to a fixed message without the database's words",
       async (_, error, status, message) => {
@@ -321,6 +327,24 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       expect(JSON.stringify(h.captureError.mock.calls)).not.toContain(
         RAW_DATABASE_TEXT,
       );
+    });
+
+    it("answers a non-leaking 500 for any other check refusal (23514), so only a closed gift reads as closed", async () => {
+      h.auth.mockResolvedValue(makeAuth("finance"));
+      rpc.mockResolvedValueOnce({
+        data: null,
+        error: { code: "23514", message: "gift_hold_sealed" },
+      });
+
+      const res = await resolveHold({
+        holdId: HOLD,
+        reason: "Confirmed the large gift",
+      });
+
+      expect(res.status).toBe(500);
+      const body = await bodyOf(res);
+      expect(body.error).toBe("Failed to resolve gift hold.");
+      expect(JSON.stringify(body)).not.toContain("gift_hold_sealed");
     });
 
     it("answers a non-leaking 500 when the database call throws", async () => {

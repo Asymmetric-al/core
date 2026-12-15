@@ -56,6 +56,20 @@ export interface EffectiveContributionResult {
   materiallyDiffers: boolean;
 }
 
+export function effectiveDesignationAllocations(
+  lines: NonNullable<EffectiveContributionResult["effectiveDesignationLines"]>,
+  postedLines?: readonly LineBasedGiftLine[],
+): DesignationAllocationInput[] {
+  return lines.map((line, index) => ({
+    id: line.id,
+    amount: line.amountCents,
+    fund_id: line.fundId,
+    missionary_id: line.missionaryId,
+    memo: line.memo,
+    is_fee_cover: postedLines?.[index]?.is_fee_cover ?? null,
+  }));
+}
+
 /** Maps a `contribution_adjustments` database row to an adjustment record. */
 export function mapContributionAdjustmentRow(
   row: Record<string, unknown>,

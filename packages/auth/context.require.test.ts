@@ -1,8 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: vi.fn(() => ({ client: null, error: null })),
-}));
+import { describe, expect, it } from "vitest";
 
 import {
   hasContextRoleClass,
@@ -55,9 +51,7 @@ describe("requireAuth", () => {
     ["missing role", { role: null }],
     ["not authenticated", { isAuthenticated: false }],
   ] as const)("throws Unauthorized when %s", (_label, patch) => {
-    expect(() => requireAuth(baseAuthenticated(patch) as AuthContext)).toThrow(
-      "Unauthorized",
-    );
+    expect(() => requireAuth(baseAuthenticated(patch))).toThrow("Unauthorized");
   });
 });
 

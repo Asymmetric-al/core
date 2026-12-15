@@ -75,9 +75,9 @@ export function createEveEngineeringMonitorDefaults(input: {
   policyVersion: number;
   tenantId: string;
 }): EveEngineeringMonitorConfig[] {
-  const tenantId = z.string().uuid().parse(input.tenantId);
+  const tenantId = z.uuid().parse(input.tenantId);
   const policyVersion = z.number().int().positive().parse(input.policyVersion);
-  const nextRunAt = z.string().datetime({ offset: true }).parse(input.now);
+  const nextRunAt = z.iso.datetime({ offset: true }).parse(input.now);
 
   return EVE_ENGINEERING_MONITOR_TYPES.map((type) => ({
     id: `engineering:${type}:asymmetric-al-core`,

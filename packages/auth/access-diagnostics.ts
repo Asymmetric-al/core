@@ -3,6 +3,8 @@ import {
   resolveDeploymentEnvironment,
 } from "@asym/env/target-env";
 
+import { isObjectValue, isText } from "./guards";
+
 const DIAGNOSTICS = {
   no_role_class: { stage: "surface", outcome: "no_role_class" },
   membership_query_failed: {
@@ -24,44 +26,16 @@ const SAFE_ERROR_CODES = [
   "PGRST301",
 ] as const;
 
-function safeErrorCode(error: unknown) {
+function safeErrorCode(cause: unknown) {
   try {
     const code =
-      error && typeof error === "object" && "code" in error
-        ? error.code
-        : undefined;
+      isObjectValue(cause) && "code" in cause ? cause.code : undefined;
 
     return SAFE_ERROR_CODES.find((allowed) => allowed === code) ?? "other";
   } catch {
     return "other";
   }
 }
-
-const READ_FAILURE_CLASSES: Readonly<Record<string, ReadFailureClass>> = {
-  PGRST000: "connection",
-  PGRST001: "connection",
-  PGRST003: "connection",
-  "08000": "connection",
-  "08001": "connection",
-  "08003": "connection",
-  "08004": "connection",
-  "08006": "connection",
-  "53300": "connection",
-  "57P01": "connection",
-  "57P03": "connection",
-  PGRST002: "schema_cache",
-  PGRST106: "schema_cache",
-  PGRST202: "schema_cache",
-  "57014": "timeout",
-  "42501": "permission",
-  PGRST300: "jwt",
-  PGRST301: "jwt",
-  PGRST302: "jwt",
-  PGRST303: "jwt",
-  "42P01": "missing_object",
-  "42883": "missing_object",
-  PGRST116: "result",
-};
 
 type ReadFailureClass =
   | "connection"
@@ -73,9 +47,39 @@ type ReadFailureClass =
   | "result"
   | "other";
 
-function uncodedFailureClass(error: object): ReadFailureClass {
-  const name = "name" in error ? error.name : undefined;
-  const message = "message" in error ? error.message : undefined;
+const READ_FAILURE_CLASSES = new Map<string, ReadFailureClass>([
+  ["PGRST000", "connection"],
+  ["PGRST001", "connection"],
+  ["PGRST003", "connection"],
+  ["08000", "connection"],
+  ["08001", "connection"],
+  ["08003", "connection"],
+  ["08004", "connection"],
+  ["08006", "connection"],
+  ["53300", "connection"],
+  ["57P01", "connection"],
+  ["57P03", "connection"],
+  ["PGRST002", "schema_cache"],
+  ["PGRST106", "schema_cache"],
+  ["PGRST202", "schema_cache"],
+  ["57014", "timeout"],
+  ["42501", "permission"],
+  ["PGRST300", "jwt"],
+  ["PGRST301", "jwt"],
+  ["PGRST302", "jwt"],
+  ["PGRST303", "jwt"],
+  ["42P01", "missing_object"],
+  ["42883", "missing_object"],
+  ["PGRST116", "result"],
+]);
+
+function uncodedFailureClass(cause: unknown): ReadFailureClass {
+  if (!isObjectValue(cause)) {
+    return "other";
+  }
+
+  const name = "name" in cause ? cause.name : undefined;
+  const message = "message" in cause ? cause.message : undefined;
 
   if (name === "AbortError" || name === "TimeoutError") {
     return "timeout";
@@ -85,7 +89,7 @@ function uncodedFailureClass(error: object): ReadFailureClass {
     return "connection";
   }
 
-  if (typeof message !== "string") {
+  if (!isText(message)) {
     return "other";
   }
 
@@ -99,28 +103,24 @@ function uncodedFailureClass(error: object): ReadFailureClass {
   return message === "TypeError: fetch failed" ? "connection" : "other";
 }
 
-function reportMembershipReadFailure(error: unknown): void {
+function reportMembershipReadFailure(cause: unknown): boolean {
   let code: string | null = "other";
   let errorClass: ReadFailureClass = "other";
 
   try {
     const raw =
-      error && typeof error === "object" && "code" in error
-        ? error.code
-        : undefined;
+      isObjectValue(cause) && "code" in cause ? cause.code : undefined;
 
     if (raw === undefined || raw === null || raw === "") {
       code = null;
-      errorClass =
-        error && typeof error === "object"
-          ? uncodedFailureClass(error)
-          : "other";
-    } else if (
-      typeof raw === "string" &&
-      Object.hasOwn(READ_FAILURE_CLASSES, raw)
-    ) {
-      code = raw;
-      errorClass = READ_FAILURE_CLASSES[raw]!;
+      errorClass = uncodedFailureClass(cause);
+    } else if (isText(raw)) {
+      const codedClass = READ_FAILURE_CLASSES.get(raw);
+
+      if (codedClass !== undefined) {
+        code = raw;
+        errorClass = codedClass;
+      }
     }
   } catch {
     code = "other";
@@ -134,17 +134,17 @@ function reportMembershipReadFailure(error: unknown): void {
       code,
       class: errorClass,
     });
-  } catch {}
+
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export function reportAccessDiagnostic(
+function warnPreviewDiagnostic(
   kind: keyof typeof DIAGNOSTICS,
-  error?: unknown,
-): void {
-  if (kind === "membership_query_failed") {
-    reportMembershipReadFailure(error);
-  }
-
+  cause: unknown,
+): boolean {
   try {
     const environment = {
       VERCEL_ENV: process.env.VERCEL_ENV,
@@ -156,7 +156,7 @@ export function reportAccessDiagnostic(
       isProtectedDeployment(environment) ||
       !Object.hasOwn(DIAGNOSTICS, kind)
     ) {
-      return;
+      return false;
     }
 
     const diagnostic = DIAGNOSTICS[kind];
@@ -167,8 +167,23 @@ export function reportAccessDiagnostic(
       code:
         diagnostic.outcome === "query_failed" ||
         diagnostic.outcome === "exception"
-          ? safeErrorCode(error)
+          ? safeErrorCode(cause)
           : null,
     });
-  } catch {}
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function reportAccessDiagnostic(
+  kind: keyof typeof DIAGNOSTICS,
+  cause?: unknown,
+): void {
+  if (kind === "membership_query_failed") {
+    reportMembershipReadFailure(cause);
+  }
+
+  warnPreviewDiagnostic(kind, cause);
 }

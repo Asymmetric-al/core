@@ -82,7 +82,22 @@ export const manualAttentionSchema = z.object({
   manualAttention: z.boolean(),
 });
 
-const MEMBER_CARE_ACTIVITY_TYPE_TO_DB = {
+type MemberCareActivityTypeInput = z.infer<typeof activitySchema>["type"];
+
+type MemberCareDbActivityType =
+  | "video_call"
+  | "in_person_visit"
+  | "check_in"
+  | "pastoral_note"
+  | "care_plan_update"
+  | "crisis_intervention"
+  | "birthday"
+  | "prayer_request";
+
+const MEMBER_CARE_ACTIVITY_TYPE_TO_DB: Record<
+  MemberCareActivityTypeInput,
+  MemberCareDbActivityType
+> = {
   "Video Call": "video_call",
   "In-Person Visit": "in_person_visit",
   "Check-in": "check_in",
@@ -91,20 +106,20 @@ const MEMBER_CARE_ACTIVITY_TYPE_TO_DB = {
   "Crisis Intervention": "crisis_intervention",
   Birthday: "birthday",
   "Prayer Request": "prayer_request",
-} as const;
-
-type MemberCareUiActivityType = keyof typeof MEMBER_CARE_ACTIVITY_TYPE_TO_DB;
-
-type MemberCareDbActivityType =
-  (typeof MEMBER_CARE_ACTIVITY_TYPE_TO_DB)[MemberCareUiActivityType];
+  video_call: "video_call",
+  in_person_visit: "in_person_visit",
+  check_in: "check_in",
+  pastoral_note: "pastoral_note",
+  care_plan_update: "care_plan_update",
+  crisis_intervention: "crisis_intervention",
+  birthday: "birthday",
+  prayer_request: "prayer_request",
+};
 
 function toDbActivityType(
-  value: z.infer<typeof activitySchema.shape.type>,
+  value: MemberCareActivityTypeInput,
 ): MemberCareDbActivityType {
-  return (
-    MEMBER_CARE_ACTIVITY_TYPE_TO_DB[value as MemberCareUiActivityType] ??
-    (value as MemberCareDbActivityType)
-  );
+  return MEMBER_CARE_ACTIVITY_TYPE_TO_DB[value];
 }
 
 const PG_UUID_REGEX =
@@ -114,7 +129,13 @@ const careCommandResultSchema = z.object({
   id: z.string().regex(PG_UUID_REGEX),
 });
 
-function parseCareCommandResult(data: unknown): { id: string } {
+interface CareCommandRow {
+  id: string;
+}
+
+function parseCareCommandResult(
+  data: CareCommandRow | CareCommandRow[] | null,
+): { id: string } {
   const row = Array.isArray(data) ? data[0] : data;
 
   return careCommandResultSchema.parse(row);
@@ -124,9 +145,9 @@ function createCareCommandError(
   error: { code?: string } | null | undefined,
   fallbackMessage: string,
 ): Error & { code?: string } {
-  const err = new Error(fallbackMessage) as Error & { code?: string };
+  const err: Error & { code?: string } = new Error(fallbackMessage);
 
-  if (typeof error?.code === "string") {
+  if (error?.code !== undefined) {
     err.code = error.code;
   }
 

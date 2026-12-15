@@ -1,9 +1,6 @@
 import { z } from "zod";
 
-import {
-  CONTRIBUTION_ACTION_TYPES,
-  CONTRIBUTION_SOURCE_SURFACES,
-} from "./types";
+import { CONTRIBUTION_ACTION_TYPES } from "./types";
 import {
   contributionDesignationSetSchema,
   sharedContributionCrmPostStatusSchema,
@@ -15,13 +12,11 @@ import type { ContributionCrmPostState } from "./crm-post-state";
 import type {
   ContributionDetail,
   ContributionDetailInput,
-  CorrectionChangeLine,
 } from "./detail-read-model";
 import type {
   ReceiptDeliveryOption,
   ReceiptDeliveryOutcome,
   ReceiptDeliverySelection,
-  ResolvedReceiptDeliverySelection,
 } from "./receipt-delivery";
 import type {
   ContributionActionResult,
@@ -41,17 +36,6 @@ export const contributionActionTypeSchema = z.enum(CONTRIBUTION_ACTION_TYPES);
 
 const receiptDeliveryChoiceSchema = z.enum(["email", "pdf", "defer"]);
 
-const resolvedReceiptDeliverySelectionSchema = z.object({
-  choice: receiptDeliveryChoiceSchema,
-  deferReason: nullableString,
-}) satisfies z.ZodType<ResolvedReceiptDeliverySelection>;
-
-const correctionChangeLineSchema = z.object({
-  label: z.string(),
-  from: nullableString,
-  to: z.string(),
-}) satisfies z.ZodType<CorrectionChangeLine>;
-
 const correctionRequestSchema = z.object({
   id: z.string(),
   actionType: z.string(),
@@ -59,10 +43,6 @@ const correctionRequestSchema = z.object({
   reason: z.string(),
   requestedByProfileId: nullableString,
   createdAt: z.string(),
-  receiptDeliveryProposal: resolvedReceiptDeliverySelectionSchema.nullish(),
-  receiptAffectedFields: z.array(z.string()).optional(),
-  requestedByName: nullableString.optional(),
-  proposedChange: z.array(correctionChangeLineSchema).nullish(),
 }) satisfies z.ZodType<ContributionDetail["correctionRequests"][number]>;
 
 const stagedGift = z.object({
@@ -316,17 +296,11 @@ const receiptDeliveryViewSchema = z.object({
   approverChoosesFor: z.array(contributionActionTypeSchema).optional(),
 }) satisfies z.ZodType<ContributionReceiptDeliveryView>;
 
-export const viewerProjectedContributionDetailSchema = contributionDetailSchema
-  .omit({ correctionRequests: true })
-  .extend({
+export const viewerProjectedContributionDetailSchema =
+  contributionDetailSchema.extend({
     canReviewPostedChanges: z.boolean().optional(),
     canResolveHolds: z.boolean().optional(),
     providerProof: providerProofSchema.nullable(),
-    correctionRequests: z.array(
-      correctionRequestSchema.extend({
-        viewerCanDecide: z.boolean().optional(),
-      }),
-    ),
     receiptDelivery: receiptDeliveryViewSchema.nullish(),
     receiptFileVisible: z.boolean().optional(),
     correctedReceiptPending: z.boolean().optional(),
@@ -447,63 +421,6 @@ export const contributionActionAnswerSchema = z.object({
 
 export type ContributionActionAnswer = z.infer<
   typeof contributionActionAnswerSchema
->;
-
-interface StoredCorrectionRequest {
-  id: string;
-  tenantId: string;
-  donationId: string;
-  actionType: string;
-  payload: Record<string, unknown>;
-  reason: string;
-  requestedByProfileId: string | null;
-  sourceSurface: (typeof CONTRIBUTION_SOURCE_SURFACES)[number];
-  status: "pending" | "approved" | "rejected" | "superseded";
-  expectedRevision: string | null;
-  receiptDeliveryProposal: Record<string, unknown>;
-  decidedByProfileId: string | null;
-  decidedAt: string | null;
-  decisionReason: string | null;
-  appliedAdjustmentId: string | null;
-  approvalTaskId: string | null;
-  followUpTaskId: string | null;
-  lastReminderAt: string | null;
-  escalatedAt: string | null;
-  createdAt: string;
-}
-
-const correctionRequestRecordSchema = z.object({
-  id: z.string(),
-  tenantId: z.string(),
-  donationId: z.string(),
-  actionType: z.string(),
-  payload: jsonRecord,
-  reason: z.string(),
-  requestedByProfileId: nullableString,
-  sourceSurface: z.enum(CONTRIBUTION_SOURCE_SURFACES),
-  status: z.enum(["pending", "approved", "rejected", "superseded"]),
-  expectedRevision: nullableString,
-  receiptDeliveryProposal: jsonRecord,
-  decidedByProfileId: nullableString,
-  decidedAt: nullableString,
-  decisionReason: nullableString,
-  appliedAdjustmentId: nullableString,
-  approvalTaskId: nullableString,
-  followUpTaskId: nullableString,
-  lastReminderAt: nullableString,
-  escalatedAt: nullableString,
-  createdAt: z.string(),
-}) satisfies z.ZodType<StoredCorrectionRequest>;
-
-export const correctionDecisionAnswerSchema = z.object({
-  request: correctionRequestRecordSchema,
-  result: contributionActionResultSchema.nullable(),
-  idempotentReplay: z.boolean(),
-  requestId: z.string(),
-});
-
-export type CorrectionDecisionAnswer = z.infer<
-  typeof correctionDecisionAnswerSchema
 >;
 
 export const REFUND_WITHOUT_CONNECTED_ACCOUNT_MESSAGE =

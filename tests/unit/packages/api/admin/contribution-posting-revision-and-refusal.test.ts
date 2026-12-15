@@ -45,12 +45,14 @@ vi.mock("../../../../../packages/api/src/shared/cache-tags", () => ({
 }));
 
 import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
+import {
+  isStaleContributionErrorMessage,
+  RETURNED_GIFT_MESSAGE,
+} from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { parseContributionCommand } from "../../../../../packages/api/src/admin/contribution-operations/command";
-import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
-import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
@@ -361,6 +363,36 @@ const ALL_REFUSAL_CASES: {
   },
 ];
 
+function useSession(
+  tables: AdminSupabaseClient,
+  rpc: ReturnType<typeof vi.fn>,
+) {
+  mocks.createRequestSessionClient.mockResolvedValue({
+    from: tables.from,
+    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) =>
+      fn === "approve_and_post_staged_gift" || fn === "relink_staged_gift_donor"
+        ? rpc(fn, args)
+        : { data: [], error: null },
+    ),
+  });
+}
+
+function postAction(body: Record<string, unknown>) {
+  return POST(
+    new NextRequest(
+      "http://localhost/api/admin/contribution-operations/actions",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer caller-jwt",
+        },
+        body: JSON.stringify(body),
+      },
+    ),
+  );
+}
+
 describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence refusal map", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -407,13 +439,13 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
     expect(detailAtT0.revision).not.toBe(detailAtT1.revision);
   });
 
-  it("passes caller-supplied expectedStagedGiftUpdatedAt directly to relink and approve RPCs instead of re-reading fresh updated_at", async () => {
+  it("passes caller-supplied expectedStagedGiftUpdatedAt directly to relink and approve RPCs instead of re-reading fresh updated_at (D-18, AL-2681: both commands now run from the single gift route on the caller's session, and relink takes the screen's source surface as its sixth argument)", async () => {
     const admin = makeAdminStub({ stagedUpdatedAt: FRESH_DB_UPDATED_AT });
 
     const rpc = vi
       .fn()
       .mockResolvedValueOnce({
-        data: { staged_gift_id: STAGED_GIFT_ID, donor_id: NEW_DONOR_ID },
+        data: { correction_id: "corr-1", updated_at: FRESH_DB_UPDATED_AT },
         error: null,
       })
       .mockResolvedValueOnce({
@@ -421,38 +453,41 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
         error: null,
       });
 
-    const deps = createContributionActionDependencies(admin, {
-      sessionClient: { rpc } as unknown as RequestSessionClient,
+    useSession(admin, rpc);
+
+    const relink = await postAction({
+      contributionId: DONATION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "donor_relink",
+      sourceSurface: "contribution_hub",
+      expectedStagedGiftUpdatedAt: PAGE_UPDATED_AT,
+      reason: "Merged duplicate donor",
+      confirmationToken: "confirm-relink-r2",
+      payload: { donorId: NEW_DONOR_ID },
     });
 
-    await deps.relinkDonor!({
-      tenantId: TENANT_ID,
-      contributionId: DONATION_ID,
-      donorId: NEW_DONOR_ID,
-      stagedGiftId: STAGED_GIFT_ID,
-      expectedStagedGiftUpdatedAt: PAGE_UPDATED_AT,
-      idempotencyKey: "relink-r2-1",
-      reason: "Merged duplicate donor",
-    } as Parameters<NonNullable<typeof deps.relinkDonor>>[0]);
-
+    expect(relink.status, await relink.clone().text()).toBe(200);
     expect(rpc).toHaveBeenNthCalledWith(1, "relink_staged_gift_donor", {
       p_tenant_id: TENANT_ID,
       p_staged_gift_id: STAGED_GIFT_ID,
       p_donor_id: NEW_DONOR_ID,
       p_expected_updated_at: PAGE_UPDATED_AT,
       p_reason: "Merged duplicate donor",
+      p_source_surface: "contribution_hub",
     });
 
-    await deps.approveStagedGift!({
-      tenantId: TENANT_ID,
+    const approve = await postAction({
       contributionId: DONATION_ID,
       stagedGiftId: STAGED_GIFT_ID,
-      actorProfileId: PROFILE_ID,
+      actionType: "approve_staged_gift",
+      sourceSurface: "contribution_hub",
       expectedStagedGiftUpdatedAt: PAGE_UPDATED_AT,
-      note: "Verified donor and lines",
       idempotencyKey: IDEMPOTENCY_KEY,
-    } as Parameters<NonNullable<typeof deps.approveStagedGift>>[0]);
+      reason: "Verified donor and lines",
+      payload: {},
+    });
 
+    expect(approve.status, await approve.clone().text()).toBe(200);
     expect(rpc).toHaveBeenNthCalledWith(2, "approve_and_post_staged_gift", {
       p_tenant_id: TENANT_ID,
       p_staged_gift_id: STAGED_GIFT_ID,
@@ -461,25 +496,29 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
       p_reason: "Verified donor and lines",
     });
 
-    await expect(
-      deps.relinkDonor!({
-        tenantId: TENANT_ID,
-        contributionId: DONATION_ID,
-        donorId: NEW_DONOR_ID,
-        idempotencyKey: "relink-missing-rev",
-        reason: "Missing page revision",
-      }),
-    ).rejects.toMatchObject({ status: 400 });
+    const relinkWithoutRevision = await postAction({
+      contributionId: DONATION_ID,
+      actionType: "donor_relink",
+      sourceSurface: "contribution_hub",
+      reason: "Missing page revision",
+      confirmationToken: "confirm-relink-missing",
+      payload: { donorId: NEW_DONOR_ID },
+    });
 
-    await expect(
-      deps.approveStagedGift!({
-        tenantId: TENANT_ID,
-        contributionId: DONATION_ID,
-        stagedGiftId: STAGED_GIFT_ID,
-        actorProfileId: PROFILE_ID,
-        note: "Missing page revision",
-      }),
-    ).rejects.toMatchObject({ status: 400 });
+    expect(relinkWithoutRevision.status).toBe(400);
+
+    const approveWithoutRevision = await postAction({
+      contributionId: DONATION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "approve_staged_gift",
+      sourceSurface: "contribution_hub",
+      reason: "Missing page revision",
+      payload: {},
+    });
+
+    expect(approveWithoutRevision.status).toBe(400);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
   });
 
   it("refuses executeDonorRelink when expectedRevision does not match the current canonical contribution revision", async () => {
@@ -527,7 +566,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
     expect(relinkSpy).not.toHaveBeenCalled();
   });
 
-  it("forwards expectedStagedGiftUpdatedAt on POST approve_staged_gift and maps every 2a refusal code to a plain sentence (R5)", async () => {
+  it("forwards expectedStagedGiftUpdatedAt on POST approve_staged_gift and maps every 2a refusal code to a plain sentence (R5) (D-18, AL-2681: the route reads the gift on the caller's session, so the session stub now serves the detail tables)", async () => {
     for (const refusal of ALL_REFUSAL_CASES) {
       const admin = makeAdminStub({ stagedUpdatedAt: PAGE_UPDATED_AT });
 
@@ -536,8 +575,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
         error: { code: refusal.pgCode, message: refusal.rawMessage },
       });
 
-      mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
-      mocks.createRequestSessionClient.mockResolvedValue({ rpc });
+      useSession(admin, rpc);
 
       const response = await POST(
         new NextRequest(
@@ -571,5 +609,36 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
         /\b(staged_gift_|donor_not_found|legal_entity_not_found|tenant_guard:)/,
       );
     }
+  });
+
+  it("answers staged_gift_refunded_or_closed with the neutral closed-or-refunded message that stays marked stale, while keeping the returned-gift message marked stale", async () => {
+    const expectedNeutralMessage =
+      "This gift cannot be posted: it has failed, been voided or refunded, or a refund on it is still open. Reload the latest detail to review its status.";
+
+    const admin = makeAdminStub({ stagedUpdatedAt: PAGE_UPDATED_AT });
+
+    const rpc = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "23514", message: "staged_gift_refunded_or_closed" },
+    });
+
+    useSession(admin, rpc);
+
+    const response = await postAction({
+      contributionId: DONATION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "approve_staged_gift",
+      sourceSurface: "contribution_hub",
+      expectedStagedGiftUpdatedAt: PAGE_UPDATED_AT,
+      idempotencyKey: IDEMPOTENCY_KEY,
+      reason: "Checked allocations",
+      payload: {},
+    });
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { error?: string };
+    expect(body.error).toBe(expectedNeutralMessage);
+    expect(isStaleContributionErrorMessage(expectedNeutralMessage)).toBe(true);
+    expect(isStaleContributionErrorMessage(RETURNED_GIFT_MESSAGE)).toBe(true);
   });
 });

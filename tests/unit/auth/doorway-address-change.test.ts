@@ -241,14 +241,15 @@ afterEach(() => {
 });
 
 describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while signed out", () => {
-  for (const [who, setup] of [
+  it.each([
     ["signed out", () => (h.person = null)],
     [
       "signed in as another login",
       () => (h.person = { id: OTHER, email: "other@example.test" }),
     ],
-  ] as const) {
-    it(`answers a press ${who} with the sign-in page and seals nothing`, async () => {
+  ] as const)(
+    "answers a press %s with the sign-in page and seals nothing",
+    async (_who, setup) => {
       setup();
       const { selector, verifier } = link("address_change_new");
 
@@ -265,8 +266,8 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
       expect(h.press).toHaveBeenCalledOnce();
       expect(h.press.mock.calls[0]![0].landingSealed).toBeNull();
       expect(landingCookie(response)).toBeUndefined();
-    });
-  }
+    },
+  );
 
   it("seals the press of a login signed in as the link's recipient and asks it to confirm", async () => {
     const { selector, verifier } = link("address_change_new");
@@ -286,7 +287,7 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
     expect(landingCookie(response)).toMatch(/^asym_landing=[A-Za-z0-9_-]{43};/);
   });
 
-  for (const [who, setup, status] of [
+  it.each([
     ["signed out", () => (h.person = null), 401],
     [
       "signed in as another login",
@@ -294,8 +295,9 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
       401,
     ],
     ["signed in as the link's login", () => undefined, 200],
-  ] as const) {
-    it(`admits a press that resumes an earlier one again before it shows Confirm: ${who} (R6)`, async () => {
+  ] as const)(
+    "admits a press that resumes an earlier one again before it shows Confirm: %s (R6)",
+    async (_who, setup, status) => {
       setup();
       const { selector, verifier } = newLinkSecrets();
       h.press.mockResolvedValue({
@@ -323,8 +325,8 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
       }
 
       expect(h.press).toHaveBeenCalledOnce();
-    });
-  }
+    },
+  );
 
   it("records nothing for a confirmation made while signed out, and keeps the landing", async () => {
     h.person = null;
@@ -371,8 +373,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     const html = await response.text();
     expect(html).toContain("Your sign-in e-mail is changed");
     expect(html).toContain(NEW);
-    expect(h.setAddress).toHaveBeenCalledOnce();
-    expect(h.setAddress).toHaveBeenCalledWith(USER, NEW);
+    expect(h.setAddress).toHaveBeenCalledExactlyOnceWith(USER, NEW);
     expect(h.finish).toHaveBeenCalledWith(
       expect.objectContaining({ surface: "staff", nameGeneration: 0 }),
       "address_change_new",
@@ -541,7 +542,15 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     const again = await confirm();
     expect(again.status).toBe(200);
     await runAfter();
-    expect(h.send).toHaveBeenCalled();
+    expect(h.send).toHaveBeenCalledWith(
+      {
+        tenantId: TENANT,
+        purpose: "auth_address_changed",
+        requestId: REQUEST,
+        recipient: { kind: "login", id: USER, email: OLD },
+      },
+      expect.any(Object),
+    );
 
     for (const [request, mail] of h.send.mock.calls) {
       expect(request).toEqual({

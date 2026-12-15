@@ -149,9 +149,9 @@ person.
    when a cookie is missing, unsigned, forged, expired, undecodable, or has
    invalid required fields (`exp`, `userId`, `role`) or an invalid `memberships`
    list. It normalizes a non-string `tenantId` to `null` and omits a non-string,
-   non-null `profileId` instead of rejecting the cookie, and it does not guard
-   against a validly signed JSON `null` payload, which throws a `TypeError` when
-   reading `parsed.exp`. When a surface cookie parses as `null`, callers still
+   non-null `profileId` instead of rejecting the cookie. A validly signed JSON
+   `null` payload returns `null`, as other unusable payloads do. When a surface
+   cookie parses as `null`, callers still
    check the legacy `asym_e2e_auth` cookie before falling back to an
    unauthenticated context.
 

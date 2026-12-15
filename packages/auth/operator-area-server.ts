@@ -32,6 +32,10 @@ export async function readOperationsSignIn(): Promise<boolean> {
   );
 }
 
+function isStrictlyTrue(value: unknown): value is true {
+  return value === true;
+}
+
 export const readOperatorAdmission = cache(
   async (): Promise<OperatorAdmission> => {
     try {
@@ -63,7 +67,7 @@ export const readOperatorAdmission = cache(
 
       const { data, error } = await supabase.rpc("caller_is_platform_operator");
 
-      return !error && data === true ? ADMITTED : REFUSED;
+      return !error && isStrictlyTrue(data) ? ADMITTED : REFUSED;
     } catch (error) {
       unstable_rethrow(error);
 

@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { z } from "zod";
 
 type AppliedConfigurations =
   Stripe.V2.Core.AccountCloseParams["applied_configurations"];
@@ -7,13 +8,13 @@ export type TestAccountCloseClient = {
   v2: {
     core: {
       accounts: {
-        retrieve(
+        retrieve: (
           id: string,
-        ): Promise<{ applied_configurations: AppliedConfigurations }>;
-        close(
+        ) => Promise<{ applied_configurations: AppliedConfigurations }>;
+        close: (
           id: string,
           params: Stripe.V2.Core.AccountCloseParams,
-        ): Promise<unknown>;
+        ) => Promise<Partial<Stripe.V2.Core.Account>>;
       };
     };
   };
@@ -23,8 +24,10 @@ type CloseStep = "retrieve" | "close";
 
 export const DOCUMENTED_CLOSE_REFUSAL = "stripe_loss_liable_cannot_be_deleted";
 
+const detailText = z.string().min(1);
+
 function isDocumentedCloseRefusal(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) {
+  if (!(error instanceof Object)) {
     return false;
   }
 
@@ -35,7 +38,7 @@ function isDocumentedCloseRefusal(error: unknown): boolean {
 }
 
 function stripeErrorDetail(error: unknown): string {
-  if (typeof error !== "object" || error === null) {
+  if (!(error instanceof Object)) {
     return "";
   }
 
@@ -47,11 +50,11 @@ function stripeErrorDetail(error: unknown): string {
   ];
 
   return fields
-    .filter(
-      (field): field is [string, string] =>
-        typeof field[1] === "string" && field[1] !== "",
-    )
-    .map(([name, value]) => `${name}=${value}`)
+    .flatMap(([name, value]) => {
+      const detail = detailText.safeParse(value);
+
+      return detail.success ? [`${name}=${detail.data}`] : [];
+    })
     .join(" ");
 }
 

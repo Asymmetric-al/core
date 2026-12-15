@@ -14,11 +14,11 @@ export function daysSince(
 }
 
 export function formatDate(value: string | Date | null): string {
-  if (!value) {
+  if (value === null || value === "") {
     return "";
   }
 
-  const parsed = typeof value === "string" ? parseISO(value) : value;
+  const parsed = value instanceof Date ? value : parseISO(value);
 
   return isValid(parsed) ? format(parsed, "MMM d, yyyy") : "";
 }

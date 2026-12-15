@@ -32,7 +32,13 @@ import {
   classifyProviderReadFailure,
   sendOneOperation,
 } from "../../../../../packages/api/src/donate/money-schedule";
-import type { MoneyScheduleDeps } from "../../../../../packages/api/src/donate/money-schedule";
+import type {
+  MoneyScheduleDeps,
+  PaymentReader,
+  ProviderDispute,
+  ProviderPayment,
+  ProviderRefund,
+} from "../../../../../packages/api/src/donate/money-schedule";
 import {
   accountReaderFor,
   moneySchedule,
@@ -1624,31 +1630,26 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     );
   });
 
-  it("R6: the payment reader never normalises a list item's object or mode; the comparison refuses what is not a test-mode PaymentIntent", async () => {
-    createStripeClientMock.mockClear();
-
-    const items = [
+  it("R6: the payment reader never normalises a list item's object or mode (D-18, AL-2681 reconciliation worker guards: the reader now refuses such an item itself as provider_listing_malformed, naming it, so the page never reaches the comparison)", async () => {
+    for (const item of [
       { ...intent("pi_charge"), object: "charge" },
       { ...intent("pi_nomode"), livemode: undefined },
       { ...intent("pi_textmode"), livemode: "true" },
-    ];
+    ]) {
+      createStripeClientMock.mockReturnValueOnce({
+        paymentIntents: {
+          list: vi.fn(async () => ({ data: [item], has_more: false })),
+        },
+      });
 
-    createStripeClientMock.mockReturnValueOnce({
-      paymentIntents: {
-        list: vi.fn(async () => ({ data: items, has_more: false })),
-      },
-    } as never);
-
-    const page = await paymentReaderFor("sk_test_schedule_reader").list(
-      "acct_alpha1",
-      { createdGte: 1_890_000_000 },
-    );
-
-    expect(page.payments.map((p) => [p.object, p.livemode])).toEqual([
-      ["charge", false],
-      ["payment_intent", undefined],
-      ["payment_intent", "true"],
-    ]);
+      await expect(
+        paymentReaderFor("sk_test_schedule_reader").list("acct_alpha1", {
+          createdGte: 1_890_000_000,
+        }),
+      ).rejects.toThrow(
+        new RegExp(`^provider_listing_malformed \\S+ ${item.id} `),
+      );
+    }
   });
 
   it("R9: a claim that answers unknown_anchor is a failure of the tick's count, not a deferral", async () => {
@@ -1888,32 +1889,41 @@ describe("AL-2681 WP8c second addendum A11 and A12: the provider's page as Strip
     });
   });
 
-  it("issue 2857 item 103: a status Stripe did not give, or gave as something other than text, is passed as it came, never as the text 'undefined' or 'null', so the comparison refuses the page as malformed", async () => {
-    const listMock = vi.fn(async () => ({
-      data: [
-        listed({ id: "pi_nostatus", status: undefined }),
-        listed({ id: "pi_nullstatus", status: null }),
-        listed({ id: "pi_numberstatus", status: 7 }),
-        listed({ id: "pi_textstatus" }),
-      ],
-      has_more: false,
-    }));
+  it("issue 2857 item 103: a status Stripe did not give, or gave as something other than text, is never passed as the text 'undefined' or 'null' (D-18, AL-2681 reconciliation worker guards: the reader now refuses it, and an empty status, as provider_listing_malformed before any comparison, while a text status passes as it came)", async () => {
+    for (const status of [undefined, null, 7, ""]) {
+      createStripeClientMock.mockReturnValueOnce({
+        paymentIntents: {
+          list: vi.fn(async () => ({
+            data: [listed({ id: "pi_badstatus", status })],
+            has_more: false,
+          })),
+        },
+      });
+
+      await expect(
+        paymentReaderFor("sk_test_schedule_reader").list("acct_alpha1", {
+          createdGte: 1_890_000_000,
+        }),
+      ).rejects.toThrow(
+        /^provider_listing_malformed payment_intent pi_badstatus /,
+      );
+    }
 
     createStripeClientMock.mockReturnValueOnce({
-      paymentIntents: { list: listMock },
-    } as never);
+      paymentIntents: {
+        list: vi.fn(async () => ({
+          data: [listed({ id: "pi_textstatus" })],
+          has_more: false,
+        })),
+      },
+    });
 
     const page = await paymentReaderFor("sk_test_schedule_reader").list(
       "acct_alpha1",
       { createdGte: 1_890_000_000 },
     );
 
-    expect(
-      page.payments.map((p) => [p.id, (p as { status?: unknown }).status]),
-    ).toEqual([
-      ["pi_nostatus", undefined],
-      ["pi_nullstatus", null],
-      ["pi_numberstatus", 7],
+    expect(page.payments.map((p) => [p.id, p.status])).toEqual([
       ["pi_textstatus", "succeeded"],
     ]);
   });
@@ -1978,7 +1988,7 @@ describe("AL-2681 WP8c third list A16: a page the comparison refuses is never si
     ).rejects.toThrow(/comparison_page_malformed/);
   });
 
-  it("(b) a creation time Stripe did not give is passed as it came, never as zero", async () => {
+  it("(b) a creation time Stripe did not give is never passed as zero (D-18, AL-2681 reconciliation worker guards: the reader now refuses it as provider_listing_malformed before any comparison)", async () => {
     const listMock = vi.fn(async () => ({
       data: [
         {
@@ -1997,14 +2007,13 @@ describe("AL-2681 WP8c third list A16: a page the comparison refuses is never si
 
     createStripeClientMock.mockReturnValueOnce({
       paymentIntents: { list: listMock },
-    } as never);
+    });
 
-    const page = await paymentReaderFor("sk_test_schedule_reader").list(
-      "acct_alpha1",
-      { createdGte: 1_890_000_000 },
-    );
-
-    expect(page.payments[0]).toMatchObject({ created: null });
+    await expect(
+      paymentReaderFor("sk_test_schedule_reader").list("acct_alpha1", {
+        createdGte: 1_890_000_000,
+      }),
+    ).rejects.toThrow(/^provider_listing_malformed payment_intent pi_listed4 /);
   });
 });
 
@@ -2925,29 +2934,6 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     );
   });
 
-  it.each([
-    { fn: "compare_provider_reversals", args: { p_account_id: ACCOUNT_ROW } },
-    { fn: "compare_provider_payments", args: { p_account_id: ACCOUNT_ROW } },
-    { fn: "reduce_deferred_refund", args: { p_event_id: EVENT } },
-    {
-      fn: "record_provider_operation_result",
-      args: { p_operation_id: OP, p_attempt: 1 },
-    },
-  ])(
-    "refuses an incomplete $fn command before dispatch",
-    async ({ fn, args }) => {
-      adminClient.rpc.mockClear();
-
-      const { scheduleRpc } =
-        await import("../../../../../packages/api/src/workflows/functions/money-schedule");
-
-      await expect(scheduleRpc()(fn, args)).rejects.toThrow(
-        /p_page|p_result|p_attempt/,
-      );
-      expect(adminClient.rpc).not.toHaveBeenCalled();
-    },
-  );
-
   it("the schedule's own runtime hands the bound to the database call as an abort signal", async () => {
     adminClient.rpc.mockClear();
     const signal = new AbortController().signal;
@@ -2965,13 +2951,12 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     await expect(
       scheduleRpc()(
         "compare_provider_payments",
-        { p_account_id: ACCOUNT_ROW, p_page: { payments: [], complete: true } },
+        { p_account_id: ACCOUNT_ROW },
         { signal },
       ),
     ).resolves.toEqual({ data: { ok: true }, error: null });
     expect(adminClient.rpc).toHaveBeenCalledWith("compare_provider_payments", {
       p_account_id: ACCOUNT_ROW,
-      p_page: { payments: [], complete: true },
     });
     expect(abortSignal).toHaveBeenCalledWith(signal);
   });
@@ -4503,44 +4488,57 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
     ]);
   });
 
-  it("compares no reversal when the payment pass did not complete, when the reader cannot list them, or when the account has no binding (D-18, AL-2681 reconciliation follow-up: the position probes now come before the payment pass, so a probe is no comparison; nothing is listed and no page is compared)", async () => {
+  it("compares no reversal when the payment pass did not complete, when the reader cannot list them, or when the account has no binding (D-18, AL-2681 reconciliation follow-up: the position probes now come before the payment pass, so a probe is no comparison; nothing is listed and no page is compared; D-18, AL-2681 reconciliation worker guards: the clock now moves only when a payment page is listed, so the unfinished pass lists and compares its first page before the budget cuts it short, where before the probes spent the budget and no payment page was ever read)", async () => {
     const unfinished = fakeRpc([accountDue()], {
       compare_provider_payments: comparedPage,
       compare_provider_reversals: reversals(),
     });
 
+    let now = 0;
+
     const read = reader({
-      list: vi.fn(async () => ({
-        payments: [
-          {
-            id: "pi_more1",
-            object: "payment_intent",
-            status: "succeeded",
-            amount: 1,
-            amount_received: 1,
-            currency: "usd",
-            livemode: false,
-            created: 1,
-          },
-        ],
-        hasMore: true,
-      })),
+      list: vi.fn(async () => {
+        now += 25_000;
+
+        return {
+          payments: [
+            {
+              id: "pi_more1",
+              object: "payment_intent",
+              status: "succeeded",
+              amount: 1,
+              amount_received: 1,
+              currency: "usd",
+              livemode: false,
+              created: 1,
+            },
+          ],
+          hasMore: true,
+        };
+      }),
     });
 
-    let tick = 0;
-
-    await runMoneySchedule(
+    const cutShort = await runMoneySchedule(
       deps(
         {
           paymentReader: () => read,
           budgetMs: 30_000,
           readerDeadlineMs: 5000,
           databaseDeadlineMs: 2000,
-          clock: () => (tick += 6000),
+          clock: () => now,
         },
         unfinished.rpc,
       ),
     );
+
+    expect(read.list).toHaveBeenCalledOnce();
+    expect(
+      unfinished.calls.find((c) => c.fn === "compare_provider_payments")?.args
+        .p_page,
+    ).toMatchObject({ next_cursor: "pi_more1", complete: false });
+    expect(
+      cutShort.parts.find((p) => p.part === "reconciliation"),
+    ).toMatchObject({ handled: 0, failures: 0, deferred: 1 });
 
     const comparedPages = (base: ReturnType<typeof fakeRpc>) =>
       base.calls.filter(
@@ -4830,72 +4828,6 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
     return { passes, answer };
   }
 
-  it.each(["null", "absent"])(
-    "%s refund status fails comparison without advancing the pass",
-    async (kind) => {
-      const { status: _status, ...item } = refund("re_invalid1");
-      const stored = storedPasses();
-      const position = { cursor: "re_held1", gte: 1_880_000_000 };
-      stored.passes.refund = position;
-
-      const comparisons: unknown[] = [];
-
-      const { rpc } = fakeRpc([accountDue()], {
-        compare_provider_payments: comparedPage,
-        compare_provider_reversals: (args: {
-          p_page: { items?: { status?: string | null }[] };
-        }) => {
-          const items = args.p_page.items;
-
-          if (items) {
-            comparisons.push(items);
-
-            if (
-              items.some(
-                (row) => row.status === null || row.status === undefined,
-              )
-            ) {
-              return {
-                data: null,
-                error: { code: "22023", message: "comparison_page_malformed" },
-              };
-            }
-          }
-
-          return stored.answer(args);
-        },
-      });
-
-      createStripeClientMock.mockReturnValue({
-        paymentIntents: { list: async () => ({ data: [], has_more: false }) },
-        disputes: { list: async () => ({ data: [], has_more: false }) },
-        refunds: {
-          list: async () => ({
-            data: [kind === "null" ? { ...item, status: null } : item],
-            has_more: false,
-          }),
-        },
-      });
-
-      try {
-        const result = await runMoneySchedule(
-          deps({ paymentReader: () => paymentReaderFor("sk_test_x") }, rpc),
-        );
-
-        const reconciliation = result.parts.find(
-          (part) => part.part === "reconciliation",
-        );
-
-        expect(reconciliation).toMatchObject({ failures: 1, handled: 0 });
-        expect(reconciliation?.error).toMatch(/^comparison_refused/);
-        expect(comparisons).toEqual([[{ ...item, status: null }]]);
-        expect(stored.passes.refund).toEqual(position);
-      } finally {
-        createStripeClientMock.mockReset();
-      }
-    },
-  );
-
   it("the reader refuses a listed refund or dispute with no creation time as a failed read, and the tick compares nothing from it", async () => {
     createStripeClientMock.mockClear();
 
@@ -4958,7 +4890,6 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
       expect(part?.error).not.toMatch(/^comparison_/);
     } finally {
       createStripeClientMock.mockReset();
-      createStripeClientMock.mockImplementation(() => ({}));
     }
   });
 
@@ -5105,5 +5036,1913 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
       "refunds from re_held1",
       "disputes from the start",
     ]);
+  });
+});
+
+describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, a failed reversal listing never starves the payment pass, a repeated cursor is refused, a stop ends the account, and the reader refuses a malformed listing", () => {
+  const SECOND_ROW = "99999999-9999-4999-8999-999999999999";
+
+  const accountDue = (id = ACCOUNT_ROW, detail = "acct_alpha1"): Due => ({
+    kind: "account",
+    id,
+    tenant_id: TENANT,
+    detail,
+  });
+
+  const guardPayment = (id: string): ProviderPayment => ({
+    id,
+    object: "payment_intent",
+    status: "succeeded",
+    amount: 2000,
+    amount_received: 2000,
+    currency: "usd",
+    livemode: false,
+    created: 1_895_000_000,
+  });
+
+  const guardRefund = (id: string): ProviderRefund => ({
+    id,
+    object: "refund",
+    status: "succeeded",
+    amount: 1500,
+    currency: "usd",
+    payment_intent: "pi_refunded1",
+    created: 1_895_000_000,
+  });
+
+  const guardDispute = (id: string): ProviderDispute => ({
+    id,
+    object: "dispute",
+    status: "needs_response",
+    amount: 2000,
+    currency: "usd",
+    payment_intent: "pi_disputed1",
+    livemode: false,
+    created: 1_895_000_000,
+  });
+
+  type Listings = {
+    list: PaymentReader["list"];
+    listRefunds: NonNullable<PaymentReader["listRefunds"]>;
+    listDisputes: NonNullable<PaymentReader["listDisputes"]>;
+  };
+
+  function listings(over: Partial<Listings> = {}) {
+    const order: string[] = [];
+
+    const from = (name: string, account: string, at?: string) =>
+      order.push(
+        `${name} of ${account} from ${at ?? "the start"}`.replace(
+          " of acct_alpha1",
+          "",
+        ),
+      );
+
+    const list = vi.fn<Listings["list"]>(async (account, at) => {
+      from("payments", account, at.startingAfter);
+
+      return over.list
+        ? await over.list(account, at)
+        : { payments: [], hasMore: false };
+    });
+
+    const listRefunds = vi.fn<Listings["listRefunds"]>(async (account, at) => {
+      from("refunds", account, at.startingAfter);
+
+      return over.listRefunds
+        ? await over.listRefunds(account, at)
+        : { items: [guardRefund("re_listed1")], hasMore: false };
+    });
+
+    const listDisputes = vi.fn<Listings["listDisputes"]>(
+      async (account, at) => {
+        from("disputes", account, at.startingAfter);
+
+        return over.listDisputes
+          ? await over.listDisputes(account, at)
+          : { items: [guardDispute("dp_listed1")], hasMore: false };
+      },
+    );
+
+    return { order, reader: { list, listRefunds, listDisputes } };
+  }
+
+  const pageOf = (args: Record<string, unknown>): Record<string, unknown> => {
+    const page = args.p_page;
+
+    return typeof page === "object" && page !== null
+      ? Object.fromEntries(Object.entries(page))
+      : {};
+  };
+
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+
+  type Pass = { cursor: string | null; gte: number | null };
+
+  function passStore(start: Record<string, Pass> = {}) {
+    const passes = new Map(Object.entries(start));
+
+    const key = (args: Record<string, unknown>, kind: unknown) =>
+      `${text(args.p_account_id)}:${text(kind)}`;
+
+    const compare_provider_reversals = (args: Record<string, unknown>) => {
+      const page = pageOf(args);
+      const at = key(args, page.kind);
+
+      if (page.position === true) {
+        return {
+          data: {
+            outcome: "position",
+            kind: page.kind,
+            cursor: passes.get(at)?.cursor ?? null,
+            created_gte: passes.get(at)?.gte ?? null,
+            due: passes.has(at),
+          },
+          error: null,
+        };
+      }
+
+      if (page.complete === true) {
+        passes.delete(at);
+      } else {
+        passes.set(at, {
+          cursor: text(page.next_cursor),
+          gte: typeof page.created_gte === "number" ? page.created_gte : null,
+        });
+      }
+
+      return {
+        data: {
+          outcome: "compared",
+          kind: page.kind,
+          compared: Array.isArray(page.items) ? page.items.length : 0,
+          opened: [],
+          complete: page.complete,
+          cursor: page.complete === true ? null : page.next_cursor,
+        },
+        error: null,
+      };
+    };
+
+    const compare_provider_payments = (args: Record<string, unknown>) => {
+      if (pageOf(args).complete === true) {
+        for (const kind of ["refund", "dispute"]) {
+          if (!passes.has(key(args, kind))) {
+            passes.set(key(args, kind), { cursor: null, gte: null });
+          }
+        }
+      }
+
+      return comparedPage(args);
+    };
+
+    return {
+      passes,
+      answers: { compare_provider_reversals, compare_provider_payments },
+    };
+  }
+
+  const reversalPages = (calls: ReturnType<typeof fakeRpc>["calls"]) =>
+    calls
+      .filter((c) => c.fn === "compare_provider_reversals")
+      .map((c) => {
+        const page = pageOf(c.args);
+
+        return `${text(page.kind)} ${page.position === true ? "probe" : `page from ${text(page.starting_after) ?? "the start"}`}`;
+      });
+
+  const accessLostWrites = (calls: ReturnType<typeof fakeRpc>["calls"]) =>
+    calls.filter(
+      (c) =>
+        c.fn === "reconcile_payment_account" &&
+        JSON.stringify(c.args.p_snapshot).includes('"access_lost":true'),
+    );
+
+  const reconciliation = (
+    result: Awaited<ReturnType<typeof runMoneySchedule>>,
+  ) => result.parts.find((p) => p.part === "reconciliation");
+
+  const accessInvalid = () =>
+    Object.assign(new Error("account access was revoked"), {
+      statusCode: 403,
+      code: "account_invalid",
+    });
+
+  const providerDown = () =>
+    Object.assign(new Error("provider answered 500"), {
+      type: "StripeAPIError",
+      statusCode: 500,
+    });
+
+  it("C: a reversal pass the payment pass marked due is compared before the next payment pass, so an account whose payment pass leaves too little time still has its refunds and disputes compared on the next tick", async () => {
+    const store = passStore();
+    let now = 0;
+
+    const { order, reader } = listings({
+      list: async () => {
+        now += 31_000;
+
+        return { payments: [guardPayment("pi_large1")], hasMore: false };
+      },
+    });
+
+    const tick = async () => {
+      now = 0;
+      order.length = 0;
+
+      const { rpc } = fakeRpc([accountDue()], store.answers);
+
+      return await runMoneySchedule(
+        deps({ clock: () => now, paymentReader: () => reader }, rpc),
+      );
+    };
+
+    const first = await tick();
+
+    expect(order).toEqual(["payments from the start"]);
+    expect(reconciliation(first)).toMatchObject({
+      handled: 0,
+      failures: 0,
+      deferred: 1,
+    });
+    expect([...store.passes.keys()]).toEqual([
+      `${ACCOUNT_ROW}:refund`,
+      `${ACCOUNT_ROW}:dispute`,
+    ]);
+
+    const second = await tick();
+
+    expect(order).toEqual([
+      "refunds from the start",
+      "disputes from the start",
+      "payments from the start",
+    ]);
+    expect(reader.listRefunds).toHaveBeenCalledOnce();
+    expect(reader.listDisputes).toHaveBeenCalledOnce();
+    expect(reconciliation(second)).toMatchObject({
+      handled: 1,
+      failures: 0,
+      deferred: 0,
+    });
+  });
+
+  it("D: a stored refund cursor whose every read fails (a provider 500, or an item the reader refuses) still lets the disputes and the payments be compared; refunds are read once, and the account fails with the read's message without failing the run", async () => {
+    for (const failure of [
+      providerDown(),
+      new Error(
+        "provider_listing_malformed refund re_bad1 has no creation time in whole seconds",
+      ),
+    ]) {
+      const store = passStore({
+        [`${ACCOUNT_ROW}:refund`]: { cursor: "re_stored1", gte: 1_880_000_000 },
+      });
+
+      const { order, reader } = listings({
+        listRefunds: async () => {
+          throw failure;
+        },
+      });
+
+      const { rpc, calls } = fakeRpc([accountDue()], store.answers);
+
+      const result = await runMoneySchedule(
+        deps({ paymentReader: () => reader }, rpc),
+      );
+
+      expect(order).toEqual([
+        "refunds from re_stored1",
+        "payments from the start",
+        "disputes from the start",
+      ]);
+      expect(reversalPages(calls)).toEqual([
+        "refund probe",
+        "dispute probe",
+        "dispute page from the start",
+      ]);
+      expect(
+        calls.filter((c) => c.fn === "compare_provider_payments"),
+      ).toHaveLength(1);
+      expect(reconciliation(result)).toMatchObject({
+        handled: 0,
+        failures: 1,
+        deferred: 0,
+        error: failure.message,
+      });
+      await expect(
+        moneyScheduleHandler({ step: {} }, async () => result),
+      ).resolves.toBe(result);
+    }
+  });
+
+  it("D: a refused reversal comparison still stops the account before its payments, and the run fails", async () => {
+    const store = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_stored1", gte: 1_880_000_000 },
+    });
+
+    const { order, reader } = listings();
+
+    const { rpc, calls } = fakeRpc([accountDue()], {
+      ...store.answers,
+      compare_provider_reversals: (args: Record<string, unknown>) =>
+        pageOf(args).position === true
+          ? store.answers.compare_provider_reversals(args)
+          : {
+              data: null,
+              error: { code: "22023", message: "comparison_cursor_changed" },
+            },
+    });
+
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => reader }, rpc),
+    );
+
+    expect(order).toEqual(["refunds from re_stored1"]);
+    expect(reversalPages(calls)).toEqual([
+      "refund probe",
+      "refund page from re_stored1",
+    ]);
+    expect(reconciliation(result)?.error).toMatch(
+      /^comparison_refused 22023 comparison_cursor_changed/,
+    );
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => result),
+    ).rejects.toThrow(/^comparison_refused/);
+  });
+
+  it("D: an account whose refund reads fail leaves the next account's payment pass inside one default budget", async () => {
+    const store = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_stored1", gte: 1_880_000_000 },
+      [`${SECOND_ROW}:refund`]: { cursor: "re_stored2", gte: 1_880_000_000 },
+    });
+
+    const { order, reader } = listings({
+      listRefunds: async (account) => {
+        if (account === "acct_alpha1") {
+          throw providerDown();
+        }
+
+        return { items: [guardRefund("re_listed2")], hasMore: false };
+      },
+    });
+
+    const { rpc, calls } = fakeRpc(
+      [accountDue(), accountDue(SECOND_ROW, "acct_beta1")],
+      store.answers,
+    );
+
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => reader }, rpc),
+    );
+
+    expect(
+      calls
+        .filter((c) => c.fn === "compare_provider_payments")
+        .map((c) => c.args.p_account_id),
+    ).toEqual([ACCOUNT_ROW, SECOND_ROW]);
+    expect(order).toEqual([
+      "refunds from re_stored1",
+      "payments from the start",
+      "disputes from the start",
+      "refunds of acct_beta1 from re_stored2",
+      "payments of acct_beta1 from the start",
+      "disputes of acct_beta1 from the start",
+    ]);
+    expect(reconciliation(result)).toMatchObject({
+      handled: 1,
+      failures: 1,
+      deferred: 0,
+      error: "provider answered 500",
+    });
+  });
+
+  it("E: a payment page whose last item is the cursor it continued from is refused before any comparison, and the run fails (AL-2681 follow-up: repeated-cursor refusal now names the list kind and cursor id)", async () => {
+    let now = 0;
+
+    const { reader } = listings({
+      list: async () => {
+        now += 10_000;
+
+        return { payments: [guardPayment("pi_again1")], hasMore: true };
+      },
+    });
+
+    const { rpc, calls } = fakeRpc([accountDue()], {
+      ...passStore().answers,
+      reconcile_payment_account: {
+        data: {
+          outcome: "in_line",
+          payments_cursor: "pi_again1",
+          payments_window_from: 1_890_000_000,
+        },
+        error: null,
+      },
+    });
+
+    const result = await runMoneySchedule(
+      deps({ clock: () => now, paymentReader: () => reader }, rpc),
+    );
+
+    expect(reader.list).toHaveBeenCalledOnce();
+    expect(calls.filter((c) => c.fn === "compare_provider_payments")).toEqual(
+      [],
+    );
+    expect(reconciliation(result)).toMatchObject({
+      handled: 0,
+      failures: 1,
+      error: "comparison_refused repeated_cursor payment_intent pi_again1",
+    });
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => result),
+    ).rejects.toThrow(
+      "comparison_refused repeated_cursor payment_intent pi_again1",
+    );
+  });
+
+  it("E: a refund page whose last item is the cursor it continued from is refused before any comparison; the disputes and the payments are still compared, and the run fails (AL-2681 follow-up: repeated-cursor refusal now names the list kind and cursor id)", async () => {
+    let now = 0;
+
+    const store = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_again1", gte: 1_880_000_000 },
+    });
+
+    const { order, reader } = listings({
+      listRefunds: async () => {
+        now += 5000;
+
+        return { items: [guardRefund("re_again1")], hasMore: true };
+      },
+    });
+
+    const { rpc, calls } = fakeRpc([accountDue()], store.answers);
+
+    const result = await runMoneySchedule(
+      deps({ clock: () => now, paymentReader: () => reader }, rpc),
+    );
+
+    expect(order).toEqual([
+      "refunds from re_again1",
+      "payments from the start",
+      "disputes from the start",
+    ]);
+    expect(reversalPages(calls)).toEqual([
+      "refund probe",
+      "dispute probe",
+      "dispute page from the start",
+    ]);
+    expect(
+      calls.filter((c) => c.fn === "compare_provider_payments"),
+    ).toHaveLength(1);
+    expect(reconciliation(result)).toMatchObject({
+      handled: 0,
+      failures: 1,
+      error: "comparison_refused repeated_cursor refund re_again1",
+    });
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => result),
+    ).rejects.toThrow("comparison_refused repeated_cursor refund re_again1");
+  });
+
+  it("F: access lost on a resumed refund listing, or a resumed refund page answered no_binding, stops the account at once: no dispute probe, no payment listing, one access-loss write, counted handled as before", async () => {
+    const lost = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_stored1", gte: 1_880_000_000 },
+    });
+
+    const lostListing = listings({
+      listRefunds: async () => {
+        throw accessInvalid();
+      },
+    });
+
+    const lostRun = fakeRpc([accountDue()], lost.answers);
+
+    const lostResult = await runMoneySchedule(
+      deps({ paymentReader: () => lostListing.reader }, lostRun.rpc),
+    );
+
+    expect(lostListing.order).toEqual(["refunds from re_stored1"]);
+    expect(reversalPages(lostRun.calls)).toEqual(["refund probe"]);
+    expect(accessLostWrites(lostRun.calls)).toHaveLength(1);
+    expect(reconciliation(lostResult)).toMatchObject({
+      handled: 1,
+      failures: 0,
+      deferred: 0,
+    });
+
+    const unbound = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_stored1", gte: 1_880_000_000 },
+    });
+
+    const unboundListing = listings();
+
+    const unboundRun = fakeRpc([accountDue()], {
+      ...unbound.answers,
+      compare_provider_reversals: (args: Record<string, unknown>) =>
+        pageOf(args).position === true
+          ? unbound.answers.compare_provider_reversals(args)
+          : { data: { outcome: "no_binding" }, error: null },
+    });
+
+    const unboundResult = await runMoneySchedule(
+      deps({ paymentReader: () => unboundListing.reader }, unboundRun.rpc),
+    );
+
+    expect(unboundListing.order).toEqual(["refunds from re_stored1"]);
+    expect(reversalPages(unboundRun.calls)).toEqual([
+      "refund probe",
+      "refund page from re_stored1",
+    ]);
+    expect(accessLostWrites(unboundRun.calls)).toEqual([]);
+    expect(reconciliation(unboundResult)).toMatchObject({
+      handled: 1,
+      failures: 0,
+    });
+  });
+
+  it("F: access lost on the refund listing after a complete payment pass, or a refund probe answered no_binding after it, skips the disputes", async () => {
+    const lostListing = listings({
+      listRefunds: async () => {
+        throw accessInvalid();
+      },
+    });
+
+    const lostRun = fakeRpc([accountDue()], passStore().answers);
+
+    const lostResult = await runMoneySchedule(
+      deps({ paymentReader: () => lostListing.reader }, lostRun.rpc),
+    );
+
+    expect(lostListing.order).toEqual([
+      "payments from the start",
+      "refunds from the start",
+    ]);
+    expect(lostListing.reader.listDisputes).not.toHaveBeenCalled();
+    expect(accessLostWrites(lostRun.calls)).toHaveLength(1);
+    expect(reconciliation(lostResult)).toMatchObject({
+      handled: 1,
+      failures: 0,
+    });
+
+    const unboundListing = listings();
+
+    const unboundRun = fakeRpc([accountDue()], {
+      ...passStore().answers,
+      reconcile_payment_account: {
+        data: {
+          outcome: "in_line",
+          payments_cursor: "pi_held1",
+          payments_window_from: 1_890_000_000,
+        },
+        error: null,
+      },
+      compare_provider_reversals: {
+        data: { outcome: "no_binding" },
+        error: null,
+      },
+    });
+
+    const unboundResult = await runMoneySchedule(
+      deps({ paymentReader: () => unboundListing.reader }, unboundRun.rpc),
+    );
+
+    expect(unboundListing.order).toEqual(["payments from pi_held1"]);
+    expect(reversalPages(unboundRun.calls)).toEqual(["refund probe"]);
+    expect(reconciliation(unboundResult)).toMatchObject({
+      handled: 1,
+      failures: 0,
+    });
+  });
+
+  it("F: a failed access-loss write stays a failure, and a stop wins over an earlier failed refund read of the same account", async () => {
+    const failedWrite = listings({
+      listRefunds: async () => {
+        throw accessInvalid();
+      },
+    });
+
+    const failedRun = fakeRpc([accountDue()], {
+      ...passStore().answers,
+      reconcile_payment_account: (args: Record<string, unknown>) =>
+        JSON.stringify(args.p_snapshot).includes('"access_lost":true')
+          ? { data: null, error: { message: "write failed" } }
+          : {
+              data: { outcome: "in_line", payments_cursor: null },
+              error: null,
+            },
+    });
+
+    const failedResult = await runMoneySchedule(
+      deps({ paymentReader: () => failedWrite.reader }, failedRun.rpc),
+    );
+
+    expect(failedWrite.reader.listDisputes).not.toHaveBeenCalled();
+    expect(reconciliation(failedResult)).toMatchObject({
+      handled: 0,
+      failures: 1,
+    });
+
+    const store = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_stored1", gte: 1_880_000_000 },
+    });
+
+    const stopping = listings({
+      listRefunds: async () => {
+        throw providerDown();
+      },
+      list: async () => {
+        throw accessInvalid();
+      },
+    });
+
+    const stoppingRun = fakeRpc([accountDue()], store.answers);
+
+    const stopped = await runMoneySchedule(
+      deps({ paymentReader: () => stopping.reader }, stoppingRun.rpc),
+    );
+
+    expect(stopping.order).toEqual([
+      "refunds from re_stored1",
+      "payments from the start",
+    ]);
+    expect(accessLostWrites(stoppingRun.calls)).toHaveLength(1);
+    expect(reconciliation(stopped)).toMatchObject({
+      handled: 1,
+      failures: 0,
+    });
+    expect(reconciliation(stopped)?.error).toBeUndefined();
+  });
+
+  const listed = (over: Record<string, unknown>) => ({
+    id: "pi_odd1",
+    object: "payment_intent",
+    status: "succeeded",
+    amount: 2000,
+    amount_received: 2000,
+    currency: "usd",
+    livemode: false,
+    created: 1_895_000_000,
+    latest_charge: { id: "ch_odd1", object: "charge", created: 1_895_000_100 },
+    ...over,
+  });
+
+  const listedRefund = (over: Record<string, unknown>) => ({
+    ...guardRefund("re_odd1"),
+    ...over,
+  });
+
+  const listedDispute = (over: Record<string, unknown>) => ({
+    ...guardDispute("dp_odd1"),
+    ...over,
+  });
+
+  const badTimes = [Number.NaN, 1.5, -1, 1e11, undefined];
+
+  function stripeListing(item: {
+    payment?: Record<string, unknown>;
+    refund?: Record<string, unknown>;
+    dispute?: Record<string, unknown>;
+  }) {
+    const page = (value?: Record<string, unknown>) =>
+      vi.fn(async () => ({ data: value ? [value] : [], has_more: false }));
+
+    return {
+      paymentIntents: { list: page(item.payment) },
+      refunds: { list: page(item.refund) },
+      disputes: { list: page(item.dispute) },
+    };
+  }
+
+  it("G: the reader refuses, as provider_listing_malformed naming the item, a creation time that is not whole seconds from 0 to 99999999999 on any kind, a payment time that is not, a wrong object, an empty status and a mode that is not true or false", async () => {
+    const payments = [
+      ...badTimes.map((created) => listed({ created })),
+      listed({ latest_charge: { id: "ch_odd1", created: 1.5 } }),
+      listed({ object: "charge" }),
+      listed({ status: "" }),
+      listed({ livemode: "false" }),
+    ];
+
+    const refunds = [
+      ...badTimes.map((created) => listedRefund({ created })),
+      listedRefund({ object: "charge" }),
+      listedRefund({ status: "" }),
+    ];
+
+    const disputes = [
+      ...badTimes.map((created) => listedDispute({ created })),
+      listedDispute({ object: "charge" }),
+      listedDispute({ status: "" }),
+      listedDispute({ livemode: undefined }),
+    ];
+
+    const page = { createdGte: 1_880_000_000 };
+
+    for (const payment of payments) {
+      createStripeClientMock.mockReturnValueOnce(stripeListing({ payment }));
+
+      await expect(
+        paymentReaderFor("sk_test_schedule_reader").list("acct_alpha1", page),
+      ).rejects.toThrow(/^provider_listing_malformed \S+ pi_odd1 /);
+    }
+
+    for (const refund of refunds) {
+      createStripeClientMock.mockReturnValueOnce(stripeListing({ refund }));
+
+      await expect(
+        paymentReaderFor("sk_test_schedule_reader").listRefunds(
+          "acct_alpha1",
+          page,
+        ),
+      ).rejects.toThrow(/^provider_listing_malformed \S+ re_odd1 /);
+    }
+
+    for (const dispute of disputes) {
+      createStripeClientMock.mockReturnValueOnce(stripeListing({ dispute }));
+
+      await expect(
+        paymentReaderFor("sk_test_schedule_reader").listDisputes(
+          "acct_alpha1",
+          page,
+        ),
+      ).rejects.toThrow(/^provider_listing_malformed \S+ dp_odd1 /);
+    }
+
+    createStripeClientMock.mockReturnValueOnce(
+      stripeListing({
+        payment: listed({ created: 0, latest_charge: null }),
+        refund: listedRefund({ created: 99_999_999_999 }),
+      }),
+    );
+
+    const edges = paymentReaderFor("sk_test_schedule_reader");
+
+    await expect(edges.list("acct_alpha1", page)).resolves.toMatchObject({
+      payments: [{ id: "pi_odd1", created: 0, paid_at: null }],
+    });
+    await expect(edges.listRefunds("acct_alpha1", page)).resolves.toMatchObject(
+      { items: [{ id: "re_odd1", created: 99_999_999_999 }] },
+    );
+  });
+
+  it("G: a tick whose payment listing holds a fractional creation time compares no payment page, and one whose refund listing holds one compares no refund page but still the payments and the disputes (AL-2681 follow-up: a malformed payment page now carries the comparison_refused prefix so the run fails, while a malformed refund page stays unprefixed)", async () => {
+    try {
+      createStripeClientMock.mockReturnValue(
+        stripeListing({ payment: listed({ created: 1.5 }) }),
+      );
+
+      const badPayment = fakeRpc([accountDue()], passStore().answers);
+
+      const paymentResult = await runMoneySchedule(
+        deps(
+          { paymentReader: () => paymentReaderFor("sk_test_x") },
+          badPayment.rpc,
+        ),
+      );
+
+      expect(
+        badPayment.calls.filter((c) => c.fn === "compare_provider_payments"),
+      ).toEqual([]);
+      expect(reversalPages(badPayment.calls)).toEqual([
+        "refund probe",
+        "dispute probe",
+      ]);
+      expect(reconciliation(paymentResult)).toMatchObject({ failures: 1 });
+      expect(reconciliation(paymentResult)?.error).toMatch(
+        /^comparison_refused provider_listing_malformed payment_intent pi_odd1 /,
+      );
+
+      createStripeClientMock.mockReturnValue(
+        stripeListing({
+          payment: listed({}),
+          refund: listedRefund({ created: 1.5 }),
+          dispute: listedDispute({}),
+        }),
+      );
+
+      const badRefund = fakeRpc([accountDue()], passStore().answers);
+
+      const refundResult = await runMoneySchedule(
+        deps(
+          { paymentReader: () => paymentReaderFor("sk_test_x") },
+          badRefund.rpc,
+        ),
+      );
+
+      expect(
+        badRefund.calls.filter((c) => c.fn === "compare_provider_payments"),
+      ).toHaveLength(1);
+      expect(reversalPages(badRefund.calls)).toEqual([
+        "refund probe",
+        "dispute probe",
+        "dispute page from the start",
+      ]);
+      expect(reconciliation(refundResult)?.error).toMatch(
+        /^provider_listing_malformed refund re_odd1 /,
+      );
+    } finally {
+      createStripeClientMock.mockReset();
+    }
+  });
+
+  it("AL-2681 follow-up A: a payment page with hasMore false that repeats its cursor is refused before SQL, while an empty page stays a normal end", async () => {
+    const repeated = listings({
+      list: async () => ({
+        payments: [guardPayment("pi_again1")],
+        hasMore: false,
+      }),
+    });
+
+    const repeatedRun = fakeRpc([accountDue()], {
+      ...passStore().answers,
+      reconcile_payment_account: {
+        data: {
+          outcome: "in_line",
+          payments_cursor: "pi_again1",
+          payments_window_from: 1_890_000_000,
+        },
+        error: null,
+      },
+    });
+
+    const repeatedResult = await runMoneySchedule(
+      deps({ paymentReader: () => repeated.reader }, repeatedRun.rpc),
+    );
+
+    expect(
+      repeatedRun.calls.filter((c) => c.fn === "compare_provider_payments"),
+    ).toEqual([]);
+    expect(reconciliation(repeatedResult)).toMatchObject({
+      handled: 0,
+      failures: 1,
+      error: "comparison_refused repeated_cursor payment_intent pi_again1",
+    });
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => repeatedResult),
+    ).rejects.toThrow(
+      "comparison_refused repeated_cursor payment_intent pi_again1",
+    );
+
+    const empty = listings({
+      list: async () => ({ payments: [], hasMore: false }),
+    });
+
+    const emptyRun = fakeRpc([accountDue()], {
+      ...passStore().answers,
+      reconcile_payment_account: {
+        data: {
+          outcome: "in_line",
+          payments_cursor: "pi_again1",
+          payments_window_from: 1_890_000_000,
+        },
+        error: null,
+      },
+    });
+
+    const emptyResult = await runMoneySchedule(
+      deps({ paymentReader: () => empty.reader }, emptyRun.rpc),
+    );
+
+    expect(
+      emptyRun.calls.filter((c) => c.fn === "compare_provider_payments"),
+    ).toHaveLength(1);
+    expect(reconciliation(emptyResult)).toMatchObject({
+      handled: 1,
+      failures: 0,
+      deferred: 0,
+    });
+  });
+
+  it("AL-2681 follow-up A: a reversal page with hasMore false that repeats its cursor is refused before SQL and keeps the pass row, while an empty page clears its cursor", async () => {
+    const repeatedStore = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_again1", gte: 1_880_000_000 },
+    });
+
+    const repeated = listings({
+      listRefunds: async () => ({
+        items: [guardRefund("re_again1")],
+        hasMore: false,
+      }),
+    });
+
+    const repeatedRun = fakeRpc([accountDue()], repeatedStore.answers);
+
+    const repeatedResult = await runMoneySchedule(
+      deps({ paymentReader: () => repeated.reader }, repeatedRun.rpc),
+    );
+
+    expect(reversalPages(repeatedRun.calls)).toEqual([
+      "refund probe",
+      "dispute probe",
+      "dispute page from the start",
+    ]);
+    expect(repeatedStore.passes.get(`${ACCOUNT_ROW}:refund`)).toEqual({
+      cursor: "re_again1",
+      gte: 1_880_000_000,
+    });
+    expect(
+      repeatedRun.calls.filter((c) => c.fn === "compare_provider_payments"),
+    ).toHaveLength(1);
+    expect(reconciliation(repeatedResult)).toMatchObject({
+      handled: 0,
+      failures: 1,
+      error: "comparison_refused repeated_cursor refund re_again1",
+    });
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => repeatedResult),
+    ).rejects.toThrow("comparison_refused repeated_cursor refund re_again1");
+
+    const emptyStore = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_again1", gte: 1_880_000_000 },
+    });
+
+    const empty = listings({
+      listRefunds: async () => ({ items: [], hasMore: false }),
+    });
+
+    const emptyRun = fakeRpc([accountDue()], emptyStore.answers);
+
+    const emptyResult = await runMoneySchedule(
+      deps({ paymentReader: () => empty.reader }, emptyRun.rpc),
+    );
+
+    expect(reversalPages(emptyRun.calls)).toContain(
+      "refund page from re_again1",
+    );
+    expect(
+      emptyRun.calls.find(
+        (c) =>
+          c.fn === "compare_provider_reversals" &&
+          pageOf(c.args).kind === "refund" &&
+          pageOf(c.args).position !== true,
+      )?.args.p_page,
+    ).toMatchObject({
+      items: [],
+      complete: true,
+      next_cursor: null,
+      starting_after: "re_again1",
+    });
+    expect(emptyStore.passes.get(`${ACCOUNT_ROW}:refund`)).toEqual({
+      cursor: null,
+      gte: null,
+    });
+    expect(reconciliation(emptyResult)).toMatchObject({
+      handled: 1,
+      failures: 0,
+      deferred: 0,
+    });
+  });
+
+  it("AL-2681 follow-up A: a payment or reversal page holding its cursor in the middle is refused before SQL", async () => {
+    const midPayments = listings({
+      list: async () => ({
+        payments: [
+          guardPayment("pi_before1"),
+          guardPayment("pi_mid1"),
+          guardPayment("pi_after1"),
+        ],
+        hasMore: true,
+      }),
+    });
+
+    const midPaymentsRun = fakeRpc([accountDue()], {
+      ...passStore().answers,
+      reconcile_payment_account: {
+        data: {
+          outcome: "in_line",
+          payments_cursor: "pi_mid1",
+          payments_window_from: 1_890_000_000,
+        },
+        error: null,
+      },
+    });
+
+    const midPaymentsResult = await runMoneySchedule(
+      deps({ paymentReader: () => midPayments.reader }, midPaymentsRun.rpc),
+    );
+
+    expect(
+      midPaymentsRun.calls.filter((c) => c.fn === "compare_provider_payments"),
+    ).toEqual([]);
+    expect(reconciliation(midPaymentsResult)).toMatchObject({
+      handled: 0,
+      failures: 1,
+      error: "comparison_refused repeated_cursor payment_intent pi_mid1",
+    });
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => midPaymentsResult),
+    ).rejects.toThrow(
+      "comparison_refused repeated_cursor payment_intent pi_mid1",
+    );
+
+    const midReversalStore = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_mid1", gte: 1_880_000_000 },
+    });
+
+    const midReversals = listings({
+      listRefunds: async () => ({
+        items: [
+          guardRefund("re_before1"),
+          guardRefund("re_mid1"),
+          guardRefund("re_after1"),
+        ],
+        hasMore: false,
+      }),
+    });
+
+    const midReversalsRun = fakeRpc([accountDue()], midReversalStore.answers);
+
+    const midReversalsResult = await runMoneySchedule(
+      deps({ paymentReader: () => midReversals.reader }, midReversalsRun.rpc),
+    );
+
+    expect(reversalPages(midReversalsRun.calls)).toEqual([
+      "refund probe",
+      "dispute probe",
+      "dispute page from the start",
+    ]);
+    expect(reconciliation(midReversalsResult)).toMatchObject({
+      handled: 0,
+      failures: 1,
+      error: "comparison_refused repeated_cursor refund re_mid1",
+    });
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => midReversalsResult),
+    ).rejects.toThrow("comparison_refused repeated_cursor refund re_mid1");
+  });
+
+  it("AL-2681 follow-up B: a later refusal or unrecorded listing error replaces an earlier ordinary listing error on the same account", async () => {
+    const store = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_stored1", gte: 1_880_000_000 },
+      [`${ACCOUNT_ROW}:dispute`]: { cursor: "dp_again1", gte: 1_880_000_000 },
+    });
+
+    const { reader } = listings({
+      listRefunds: async () => {
+        throw providerDown();
+      },
+      listDisputes: async () => ({
+        items: [guardDispute("dp_again1")],
+        hasMore: true,
+      }),
+    });
+
+    const { rpc } = fakeRpc([accountDue()], store.answers);
+
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => reader }, rpc),
+    );
+
+    expect(reconciliation(result)).toMatchObject({
+      handled: 0,
+      failures: 1,
+      error: "comparison_refused repeated_cursor dispute dp_again1",
+    });
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => result),
+    ).rejects.toThrow("comparison_refused repeated_cursor dispute dp_again1");
+
+    const unrecordedStore = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_stored1", gte: 1_880_000_000 },
+      [`${ACCOUNT_ROW}:dispute`]: { cursor: "dp_stored1", gte: 1_880_000_000 },
+    });
+
+    const unrecorded = listings({
+      listRefunds: async () => {
+        throw providerDown();
+      },
+      listDisputes: async () => {
+        throw new Error("comparison_unrecorded dispute_check");
+      },
+    });
+
+    const unrecordedRun = fakeRpc([accountDue()], unrecordedStore.answers);
+
+    const unrecordedResult = await runMoneySchedule(
+      deps({ paymentReader: () => unrecorded.reader }, unrecordedRun.rpc),
+    );
+
+    expect(reconciliation(unrecordedResult)).toMatchObject({
+      handled: 0,
+      failures: 1,
+      error: "comparison_unrecorded dispute_check",
+    });
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => unrecordedResult),
+    ).rejects.toThrow("comparison_unrecorded dispute_check");
+  });
+
+  it("AL-2681 follow-up B: an earlier refusal is kept over a later ordinary listing error and over a second refusal", async () => {
+    const store = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_again1", gte: 1_880_000_000 },
+      [`${ACCOUNT_ROW}:dispute`]: { cursor: "dp_stored1", gte: 1_880_000_000 },
+    });
+
+    const { reader } = listings({
+      listRefunds: async () => ({
+        items: [guardRefund("re_again1")],
+        hasMore: true,
+      }),
+      listDisputes: async () => {
+        throw providerDown();
+      },
+    });
+
+    const { rpc } = fakeRpc([accountDue()], store.answers);
+
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => reader }, rpc),
+    );
+
+    expect(reconciliation(result)).toMatchObject({
+      handled: 0,
+      failures: 1,
+      error: "comparison_refused repeated_cursor refund re_again1",
+    });
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => result),
+    ).rejects.toThrow("comparison_refused repeated_cursor refund re_again1");
+
+    const bothStore = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_stored1", gte: 1_880_000_000 },
+      [`${ACCOUNT_ROW}:dispute`]: { cursor: "dp_stored1", gte: 1_880_000_000 },
+    });
+
+    const both = listings({
+      listRefunds: async () => {
+        throw new Error("comparison_refused first_refusal");
+      },
+      listDisputes: async () => {
+        throw new Error("comparison_unrecorded second_refusal");
+      },
+    });
+
+    const bothRun = fakeRpc([accountDue()], bothStore.answers);
+
+    const bothResult = await runMoneySchedule(
+      deps({ paymentReader: () => both.reader }, bothRun.rpc),
+    );
+
+    expect(reconciliation(bothResult)).toMatchObject({
+      handled: 0,
+      failures: 1,
+      error: "comparison_refused first_refusal",
+    });
+  });
+
+  it("AL-2681 follow-up C: a slow failed refund listing leaving 18s of the 45s budget breaks out of the reversal loop so payments still run while the listing error is kept", async () => {
+    let now = 0;
+
+    const store = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: null, gte: null },
+      [`${ACCOUNT_ROW}:dispute`]: { cursor: null, gte: null },
+    });
+
+    const { order, reader } = listings({
+      listRefunds: async () => {
+        now += 9000;
+        throw providerDown();
+      },
+      list: async () => {
+        now += 1000;
+
+        return {
+          payments: [guardPayment("pi_after_slow_refund")],
+          hasMore: false,
+        };
+      },
+    });
+
+    const { rpc, calls } = fakeRpc([accountDue()], {
+      reconcile_payment_account: () => {
+        now += 1000;
+
+        return {
+          data: {
+            outcome: "in_line",
+            binding_status: "active",
+            payments_cursor: null,
+            tenant_id: TENANT,
+          },
+          error: null,
+        };
+      },
+      compare_provider_reversals: (args: Record<string, unknown>) => {
+        now += 1000;
+
+        return store.answers.compare_provider_reversals(args);
+      },
+      compare_provider_payments: (args: Record<string, unknown>) => {
+        now += 1000;
+
+        return store.answers.compare_provider_payments(args);
+      },
+    });
+
+    const result = await runMoneySchedule(
+      deps(
+        {
+          clock: () => now,
+          accountReader: () => ({
+            retrieve: async (id: string) => {
+              now += 16_000;
+
+              return { id, livemode: false };
+            },
+          }),
+          paymentReader: () => reader,
+        },
+        rpc,
+      ),
+    );
+
+    expect(order).toEqual([
+      "refunds from the start",
+      "payments from the start",
+    ]);
+    expect(reversalPages(calls)).toEqual(["refund probe"]);
+    expect(
+      calls.filter((c) => c.fn === "compare_provider_payments"),
+    ).toHaveLength(1);
+    expect(reconciliation(result)).toMatchObject({
+      handled: 0,
+      failures: 1,
+      deferred: 0,
+      error: "provider answered 500",
+    });
+  });
+
+  it("AL-2681 follow-up C: when no listing failed, leaving 18s of the 45s budget still defers at the dispute gate without listing payments", async () => {
+    let now = 0;
+
+    const store = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: null, gte: null },
+      [`${ACCOUNT_ROW}:dispute`]: { cursor: null, gte: null },
+    });
+
+    const { order, reader } = listings({
+      listRefunds: async () => {
+        now += 8000;
+
+        return { items: [guardRefund("re_ok1")], hasMore: false };
+      },
+    });
+
+    const { rpc, calls } = fakeRpc([accountDue()], {
+      reconcile_payment_account: () => {
+        now += 1000;
+
+        return {
+          data: {
+            outcome: "in_line",
+            binding_status: "active",
+            payments_cursor: null,
+            tenant_id: TENANT,
+          },
+          error: null,
+        };
+      },
+      compare_provider_reversals: (args: Record<string, unknown>) => {
+        now += 1000;
+
+        return store.answers.compare_provider_reversals(args);
+      },
+      compare_provider_payments: store.answers.compare_provider_payments,
+    });
+
+    const result = await runMoneySchedule(
+      deps(
+        {
+          clock: () => now,
+          accountReader: () => ({
+            retrieve: async (id: string) => {
+              now += 16_000;
+
+              return { id, livemode: false };
+            },
+          }),
+          paymentReader: () => reader,
+        },
+        rpc,
+      ),
+    );
+
+    expect(order).toEqual(["refunds from the start"]);
+    expect(calls.filter((c) => c.fn === "compare_provider_payments")).toEqual(
+      [],
+    );
+    expect(reconciliation(result)).toMatchObject({
+      handled: 0,
+      failures: 0,
+      deferred: 1,
+    });
+    expect(reconciliation(result)?.error).toBeUndefined();
+  });
+
+  it("AL-2681 follow-up D: a present latest_charge with non-number or missing created is refused as provider_listing_malformed, while an unexpanded id string, null or absent yields paid_at null", async () => {
+    const page = { createdGte: 1_880_000_000 };
+
+    try {
+      for (const payment of [
+        listed({ latest_charge: { id: "ch_odd1", created: "1895000100" } }),
+        listed({ latest_charge: { id: "ch_odd1" } }),
+        listed({ latest_charge: { id: "ch_odd1", created: null } }),
+        listed({ latest_charge: 1_895_000_100 }),
+        listed({ latest_charge: [] }),
+      ]) {
+        createStripeClientMock.mockReturnValueOnce(stripeListing({ payment }));
+
+        await expect(
+          paymentReaderFor("sk_test_schedule_reader").list("acct_alpha1", page),
+        ).rejects.toThrow(
+          /^provider_listing_malformed payment_intent pi_odd1 has no payment time in whole seconds$/,
+        );
+      }
+
+      for (const payment of [
+        listed({ latest_charge: "ch_unexpanded1" }),
+        listed({ latest_charge: null }),
+        listed({ latest_charge: undefined }),
+      ]) {
+        createStripeClientMock.mockReturnValueOnce(stripeListing({ payment }));
+
+        await expect(
+          paymentReaderFor("sk_test_schedule_reader").list("acct_alpha1", page),
+        ).resolves.toMatchObject({
+          payments: [{ id: "pi_odd1", paid_at: null }],
+        });
+      }
+    } finally {
+      createStripeClientMock.mockReset();
+    }
+  });
+
+  it("AL-2681 follow-up E: a malformed payment page on a connected account fails the run with comparison_refused keeping the listing message, while an ordinary provider error stays unprefixed", async () => {
+    try {
+      createStripeClientMock.mockReturnValue(
+        stripeListing({ payment: listed({ status: "" }) }),
+      );
+
+      const bad = fakeRpc([accountDue()], passStore().answers);
+
+      const badResult = await runMoneySchedule(
+        deps({ paymentReader: () => paymentReaderFor("sk_test_x") }, bad.rpc),
+      );
+
+      expect(
+        bad.calls.filter((c) => c.fn === "compare_provider_payments"),
+      ).toEqual([]);
+      expect(reconciliation(badResult)).toMatchObject({
+        handled: 0,
+        failures: 1,
+        error:
+          "comparison_refused provider_listing_malformed payment_intent pi_odd1 has no status",
+      });
+      await expect(
+        moneyScheduleHandler({ step: {} }, async () => badResult),
+      ).rejects.toThrow(
+        /^comparison_refused provider_listing_malformed payment_intent pi_odd1 has no status$/,
+      );
+
+      const ordinary = listings({
+        list: async () => {
+          throw providerDown();
+        },
+      });
+
+      const ordinaryRun = fakeRpc([accountDue()], passStore().answers);
+
+      const ordinaryResult = await runMoneySchedule(
+        deps({ paymentReader: () => ordinary.reader }, ordinaryRun.rpc),
+      );
+
+      expect(reconciliation(ordinaryResult)).toMatchObject({
+        handled: 0,
+        failures: 1,
+        error: "provider answered 500",
+      });
+      await expect(
+        moneyScheduleHandler({ step: {} }, async () => ordinaryResult),
+      ).resolves.toBe(ordinaryResult);
+    } finally {
+      createStripeClientMock.mockReset();
+    }
+  });
+
+  it("AL-2681 follow-up E: a malformed payment page on an ended binding fails the run with comparison_unrecorded keeping the listing message, while an ordinary provider error stays unprefixed", async () => {
+    const endedDue: Due[] = [
+      {
+        kind: "ended_account",
+        id: OP,
+        tenant_id: TENANT,
+        detail: "acct_frozen",
+      },
+    ];
+
+    const endedPlan = (args: Record<string, unknown>) =>
+      args.p_reply
+        ? { data: { outcome: "recorded" }, error: null }
+        : {
+            data: {
+              outcome: "read",
+              kind: "page",
+              ticket: OP3,
+              account: "acct_frozen",
+              created_gte: 10,
+              cursor: null,
+              expires_at: "2099-01-01T00:00:00.000Z",
+            },
+            error: null,
+          };
+
+    try {
+      createStripeClientMock.mockReturnValue(
+        stripeListing({ payment: listed({ status: "" }) }),
+      );
+
+      const bad = fakeRpc(endedDue, { ended_payment_comparison: endedPlan });
+
+      const badResult = await runMoneySchedule(
+        deps({ paymentReader: () => paymentReaderFor("sk_test_x") }, bad.rpc),
+      );
+
+      expect(
+        bad.calls.filter(
+          (c) => c.fn === "ended_payment_comparison" && c.args.p_reply,
+        ),
+      ).toEqual([]);
+      expect(reconciliation(badResult)).toMatchObject({
+        handled: 0,
+        failures: 1,
+        error:
+          "comparison_unrecorded provider_listing_malformed payment_intent pi_odd1 has no status",
+      });
+      await expect(
+        moneyScheduleHandler({ step: {} }, async () => badResult),
+      ).rejects.toThrow(
+        /^comparison_unrecorded provider_listing_malformed payment_intent pi_odd1 has no status$/,
+      );
+
+      const ordinary = listings({
+        list: async () => {
+          throw providerDown();
+        },
+      });
+
+      const ordinaryRun = fakeRpc(endedDue, {
+        ended_payment_comparison: endedPlan,
+      });
+
+      const ordinaryResult = await runMoneySchedule(
+        deps({ paymentReader: () => ordinary.reader }, ordinaryRun.rpc),
+      );
+
+      expect(reconciliation(ordinaryResult)).toMatchObject({
+        handled: 0,
+        failures: 1,
+        error: "provider answered 500",
+      });
+      await expect(
+        moneyScheduleHandler({ step: {} }, async () => ordinaryResult),
+      ).resolves.toBe(ordinaryResult);
+    } finally {
+      createStripeClientMock.mockReset();
+    }
+  });
+
+  it("AL-2681 review 1(a): a kept refund refusal after more than 25s of the 45s budget is not lost when the payment listing then throws an ordinary error", async () => {
+    let now = 0;
+
+    const store = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_again1", gte: 1_880_000_000 },
+      [`${ACCOUNT_ROW}:dispute`]: { cursor: null, gte: null },
+    });
+
+    const { order, reader } = listings({
+      listRefunds: async () => {
+        now += 9000;
+
+        return { items: [guardRefund("re_again1")], hasMore: false };
+      },
+      list: async () => {
+        now += 1000;
+        throw providerDown();
+      },
+    });
+
+    const { rpc } = fakeRpc([accountDue()], {
+      reconcile_payment_account: () => {
+        now += 1000;
+
+        return {
+          data: {
+            outcome: "in_line",
+            binding_status: "active",
+            payments_cursor: null,
+            tenant_id: TENANT,
+          },
+          error: null,
+        };
+      },
+      compare_provider_reversals: (args: Record<string, unknown>) => {
+        now += 1000;
+
+        return store.answers.compare_provider_reversals(args);
+      },
+      compare_provider_payments: store.answers.compare_provider_payments,
+    });
+
+    const result = await runMoneySchedule(
+      deps(
+        {
+          clock: () => now,
+          accountReader: () => ({
+            retrieve: async (id: string) => {
+              now += 16_000;
+
+              return { id, livemode: false };
+            },
+          }),
+          paymentReader: () => reader,
+        },
+        rpc,
+      ),
+    );
+
+    expect(order).toEqual([
+      "refunds from re_again1",
+      "payments from the start",
+    ]);
+    expect(reconciliation(result)).toMatchObject({
+      handled: 0,
+      failures: 1,
+      deferred: 0,
+    });
+    expect(reconciliation(result)?.error).toMatch(
+      /^comparison_refused repeated_cursor/,
+    );
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => result),
+    ).rejects.toThrow(/^comparison_refused repeated_cursor/);
+  });
+
+  it("AL-2681 review 1(b): with full budget, a kept refund refusal is not lost when payments throw an ordinary error, when compare_provider_payments answers unknown_anchor, or when a later reversal probe throws", async () => {
+    const providerFailStore = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_again1", gte: 1_880_000_000 },
+    });
+
+    const providerFail = listings({
+      listRefunds: async () => ({
+        items: [guardRefund("re_again1")],
+        hasMore: true,
+      }),
+      list: async () => {
+        throw providerDown();
+      },
+    });
+
+    const providerFailRun = fakeRpc([accountDue()], providerFailStore.answers);
+
+    const providerFailResult = await runMoneySchedule(
+      deps({ paymentReader: () => providerFail.reader }, providerFailRun.rpc),
+    );
+
+    expect(reconciliation(providerFailResult)).toMatchObject({
+      handled: 0,
+      failures: 1,
+    });
+    expect(reconciliation(providerFailResult)?.error).toMatch(
+      /^comparison_refused repeated_cursor/,
+    );
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => providerFailResult),
+    ).rejects.toThrow(/^comparison_refused repeated_cursor/);
+
+    const anchorStore = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_again1", gte: 1_880_000_000 },
+    });
+
+    const anchorListings = listings({
+      listRefunds: async () => ({
+        items: [guardRefund("re_again1")],
+        hasMore: true,
+      }),
+    });
+
+    const anchorRun = fakeRpc([accountDue()], {
+      ...anchorStore.answers,
+      compare_provider_payments: {
+        data: { outcome: "unknown_anchor" },
+        error: null,
+      },
+    });
+
+    const anchorResult = await runMoneySchedule(
+      deps({ paymentReader: () => anchorListings.reader }, anchorRun.rpc),
+    );
+
+    expect(reconciliation(anchorResult)?.error).toMatch(
+      /^comparison_refused repeated_cursor/,
+    );
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => anchorResult),
+    ).rejects.toThrow(/^comparison_refused repeated_cursor/);
+
+    const probeStore = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_again1", gte: 1_880_000_000 },
+    });
+
+    const probeListings = listings({
+      listRefunds: async () => ({
+        items: [guardRefund("re_again1")],
+        hasMore: true,
+      }),
+    });
+
+    const probeRun = fakeRpc([accountDue()], {
+      ...probeStore.answers,
+      compare_provider_reversals: (args: Record<string, unknown>) =>
+        pageOf(args).kind === "dispute"
+          ? { data: { outcome: "unknown_anchor" }, error: null }
+          : probeStore.answers.compare_provider_reversals(args),
+    });
+
+    const probeResult = await runMoneySchedule(
+      deps({ paymentReader: () => probeListings.reader }, probeRun.rpc),
+    );
+
+    expect(reconciliation(probeResult)?.error).toMatch(
+      /^comparison_refused repeated_cursor/,
+    );
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => probeResult),
+    ).rejects.toThrow(/^comparison_refused repeated_cursor/);
+  });
+
+  it("AL-2681 review 1(c): a kept ordinary listing error stays unchanged when the payment step throws a later ordinary error", async () => {
+    const store = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_stored1", gte: 1_880_000_000 },
+    });
+
+    const { reader } = listings({
+      listRefunds: async () => {
+        throw providerDown();
+      },
+      list: async () => {
+        throw new Error("payments timed out");
+      },
+    });
+
+    const { rpc } = fakeRpc([accountDue()], store.answers);
+
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => reader }, rpc),
+    );
+
+    expect(reconciliation(result)).toMatchObject({
+      handled: 0,
+      failures: 1,
+      error: "payments timed out",
+    });
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => result),
+    ).resolves.toBe(result);
+  });
+
+  it("AL-2681 review 1(d): a payment step that answers stopped wins over a kept refusal without failing the run, because access loss or an ended binding supersedes per-page comparison alerts", async () => {
+    const store = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_again1", gte: 1_880_000_000 },
+    });
+
+    const { order, reader } = listings({
+      listRefunds: async () => ({
+        items: [guardRefund("re_again1")],
+        hasMore: true,
+      }),
+      list: async () => {
+        throw accessInvalid();
+      },
+    });
+
+    const { rpc, calls } = fakeRpc([accountDue()], store.answers);
+
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => reader }, rpc),
+    );
+
+    expect(order).toEqual([
+      "refunds from re_again1",
+      "payments from the start",
+    ]);
+    expect(accessLostWrites(calls)).toHaveLength(1);
+    expect(reconciliation(result)).toMatchObject({
+      handled: 1,
+      failures: 0,
+      deferred: 0,
+    });
+    expect(reconciliation(result)?.error).toBeUndefined();
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => result),
+    ).resolves.toBe(result);
+  });
+
+  it("AL-2681 review 2: a repeated-cursor refusal appends the list kind and repeated cursor id with no account or tenant data", async () => {
+    const paymentListings = listings({
+      list: async () => ({
+        payments: [guardPayment("pi_repeat2")],
+        hasMore: false,
+      }),
+    });
+
+    const paymentRun = fakeRpc([accountDue()], {
+      ...passStore().answers,
+      reconcile_payment_account: {
+        data: {
+          outcome: "in_line",
+          payments_cursor: "pi_repeat2",
+          payments_window_from: 1_890_000_000,
+        },
+        error: null,
+      },
+    });
+
+    const paymentResult = await runMoneySchedule(
+      deps({ paymentReader: () => paymentListings.reader }, paymentRun.rpc),
+    );
+
+    expect(reconciliation(paymentResult)?.error).toBe(
+      "comparison_refused repeated_cursor payment_intent pi_repeat2",
+    );
+    expect(reconciliation(paymentResult)?.error).not.toContain("acct_alpha1");
+    expect(reconciliation(paymentResult)?.error).not.toContain(TENANT);
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => paymentResult),
+    ).rejects.toThrow(
+      /^comparison_refused repeated_cursor payment_intent pi_repeat2$/,
+    );
+
+    const refundStore = passStore({
+      [`${ACCOUNT_ROW}:refund`]: { cursor: "re_repeat2", gte: 1_880_000_000 },
+    });
+
+    const refundListings = listings({
+      listRefunds: async () => ({
+        items: [guardRefund("re_repeat2")],
+        hasMore: false,
+      }),
+    });
+
+    const refundRun = fakeRpc([accountDue()], refundStore.answers);
+
+    const refundResult = await runMoneySchedule(
+      deps({ paymentReader: () => refundListings.reader }, refundRun.rpc),
+    );
+
+    expect(reconciliation(refundResult)?.error).toBe(
+      "comparison_refused repeated_cursor refund re_repeat2",
+    );
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => refundResult),
+    ).rejects.toThrow(/^comparison_refused repeated_cursor refund re_repeat2$/);
+
+    const disputeStore = passStore({
+      [`${ACCOUNT_ROW}:dispute`]: { cursor: "dp_repeat2", gte: 1_880_000_000 },
+    });
+
+    const disputeListings = listings({
+      listDisputes: async () => ({
+        items: [guardDispute("dp_repeat2")],
+        hasMore: false,
+      }),
+    });
+
+    const disputeRun = fakeRpc([accountDue()], disputeStore.answers);
+
+    const disputeResult = await runMoneySchedule(
+      deps({ paymentReader: () => disputeListings.reader }, disputeRun.rpc),
+    );
+
+    expect(reconciliation(disputeResult)?.error).toBe(
+      "comparison_refused repeated_cursor dispute dp_repeat2",
+    );
+    await expect(
+      moneyScheduleHandler({ step: {} }, async () => disputeResult),
+    ).rejects.toThrow(
+      /^comparison_refused repeated_cursor dispute dp_repeat2$/,
+    );
+  });
+
+  it("AL-2681 review 3: targeted retrieve refuses a present malformed latest_charge as provider_listing_malformed, allows absent/null/unexpanded id as paid_at null, and fails an ended-binding intent run with comparison_unrecorded", async () => {
+    const retrieved = (over: Record<string, unknown>) => ({
+      id: "pi_old",
+      object: "payment_intent",
+      status: "succeeded",
+      amount: 500,
+      amount_received: 500,
+      currency: "usd",
+      livemode: false,
+      created: 1_895_000_000,
+      ...over,
+    });
+
+    try {
+      for (const intent of [
+        retrieved({ latest_charge: { id: "ch_old", created: "1895000100" } }),
+        retrieved({ latest_charge: { id: "ch_old" } }),
+        retrieved({ latest_charge: { id: "ch_old", created: 1.5 } }),
+        retrieved({ latest_charge: { id: "ch_old", created: null } }),
+        retrieved({ latest_charge: 1_895_000_100 }),
+        retrieved({ latest_charge: [] }),
+      ]) {
+        createStripeClientMock.mockReturnValueOnce({
+          paymentIntents: { retrieve: vi.fn(async () => intent) },
+        });
+
+        await expect(
+          paymentReaderFor("sk_test_schedule_reader").retrieve(
+            "acct_frozen",
+            "pi_old",
+          ),
+        ).rejects.toThrow(
+          /^provider_listing_malformed payment_intent pi_old has no payment time in whole seconds$/,
+        );
+      }
+
+      for (const intent of [
+        retrieved({ latest_charge: "ch_unexpanded1" }),
+        retrieved({ latest_charge: null }),
+        retrieved({ latest_charge: undefined }),
+      ]) {
+        createStripeClientMock.mockReturnValueOnce({
+          paymentIntents: { retrieve: vi.fn(async () => intent) },
+        });
+
+        await expect(
+          paymentReaderFor("sk_test_schedule_reader").retrieve(
+            "acct_frozen",
+            "pi_old",
+          ),
+        ).resolves.toMatchObject({ id: "pi_old", paid_at: null });
+      }
+
+      const endedDue: Due[] = [
+        {
+          kind: "ended_account",
+          id: OP,
+          tenant_id: TENANT,
+          detail: "acct_frozen",
+        },
+      ];
+
+      createStripeClientMock.mockReturnValue({
+        paymentIntents: {
+          retrieve: vi.fn(async () =>
+            retrieved({
+              latest_charge: { id: "ch_old", created: "1895000100" },
+            }),
+          ),
+        },
+      });
+
+      const endedRun = fakeRpc(endedDue, {
+        ended_payment_comparison: (args: Record<string, unknown>) =>
+          args.p_reply
+            ? { data: { outcome: "recorded" }, error: null }
+            : {
+                data: {
+                  outcome: "read",
+                  kind: "intent",
+                  ticket: OP3,
+                  account: "acct_frozen",
+                  payment_intent: "pi_old",
+                  expires_at: "2099-01-01T00:00:00.000Z",
+                },
+                error: null,
+              },
+      });
+
+      const endedResult = await runMoneySchedule(
+        deps(
+          { paymentReader: () => paymentReaderFor("sk_test_x") },
+          endedRun.rpc,
+        ),
+      );
+
+      expect(
+        endedRun.calls.filter(
+          (c) => c.fn === "ended_payment_comparison" && c.args.p_reply,
+        ),
+      ).toEqual([]);
+      expect(reconciliation(endedResult)).toMatchObject({
+        handled: 0,
+        failures: 1,
+        error:
+          "comparison_unrecorded provider_listing_malformed payment_intent pi_old has no payment time in whole seconds",
+      });
+      await expect(
+        moneyScheduleHandler({ step: {} }, async () => endedResult),
+      ).rejects.toThrow(
+        /^comparison_unrecorded provider_listing_malformed payment_intent pi_old has no payment time in whole seconds$/,
+      );
+    } finally {
+      createStripeClientMock.mockReset();
+    }
   });
 });

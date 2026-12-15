@@ -307,7 +307,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!.ok as boolean;
 
-        expect(await readable("is_fee_cover")).toBe(true);
+        await expect(readable("is_fee_cover")).resolves.toBe(true);
 
         const down = downBody();
 
@@ -317,12 +317,12 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(down!);
 
-        expect(await readable("is_fee_cover")).toBe(false);
+        await expect(readable("is_fee_cover")).resolves.toBe(false);
 
         for (const column of LIST_AND_SUMMARY_READS.staged_gift_allocations!.filter(
           (name) => name !== "is_fee_cover",
         )) {
-          expect(await readable(column), column).toBe(true);
+          await expect(readable(column), column).resolves.toBe(true);
         }
       }));
 

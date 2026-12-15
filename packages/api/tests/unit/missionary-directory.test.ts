@@ -1,21 +1,31 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../../src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
-}));
-
 import { GET } from "../../src/admin/missionary-directory";
 
-const handler = GET as unknown as (ctx: {
-  sessionClient: { rpc: ReturnType<typeof vi.fn> };
-  auth: { role: string; tenantId: string };
-  request: NextRequest;
-}) => Promise<Response>;
+const sessionState = vi.hoisted(() => ({ rpc: vi.fn() }));
+
+vi.mock("../../src/shared/with-operation", () => ({
+  withOperation:
+    (
+      handler: (ctx: {
+        sessionClient: { rpc: typeof sessionState.rpc };
+        auth: { role: string; tenantId: string };
+        request: NextRequest;
+      }) => Promise<Response>,
+    ) =>
+    (request: NextRequest) =>
+      handler({
+        sessionClient: { rpc: sessionState.rpc },
+        auth: { tenantId: "t1", role: "staff" },
+        request,
+      }),
+}));
 
 describe("admin missionary directory context", () => {
   it("returns nullable identifying context and retains paging constraints", async () => {
-    const rpc = vi.fn().mockResolvedValue({
+    sessionState.rpc.mockReset();
+    sessionState.rpc.mockResolvedValue({
       data: [
         {
           id: "m1",
@@ -39,18 +49,19 @@ describe("admin missionary directory context", () => {
       error: null,
     });
 
-    const response = await handler({
-      sessionClient: { rpc },
-      auth: { tenantId: "t1", role: "staff" },
-      request: new NextRequest(
+    const response = await GET(
+      new NextRequest(
         "https://example.com/api/admin/missionaries?offset=10&limit=20",
       ),
-    });
+    );
 
-    expect(rpc).toHaveBeenCalledWith("admin_missionary_directory_rows", {
-      p_limit: 20,
-      p_offset: 10,
-    });
+    expect(sessionState.rpc).toHaveBeenCalledWith(
+      "admin_missionary_directory_rows",
+      {
+        p_limit: 20,
+        p_offset: 10,
+      },
+    );
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
       missionaries: [
@@ -73,21 +84,23 @@ describe("admin missionary directory context", () => {
   });
 
   it("reports a failed directory read for a tenant-scoped directory", async () => {
-    const rpc = vi.fn().mockResolvedValue({
+    sessionState.rpc.mockReset();
+    sessionState.rpc.mockResolvedValue({
       data: null,
       error: { message: "Lookup failed" },
     });
 
-    const response = await handler({
-      sessionClient: { rpc },
-      auth: { tenantId: "t1", role: "staff" },
-      request: new NextRequest("https://example.com/api/admin/missionaries"),
-    });
+    const response = await GET(
+      new NextRequest("https://example.com/api/admin/missionaries"),
+    );
 
-    expect(rpc).toHaveBeenCalledWith("admin_missionary_directory_rows", {
-      p_limit: 50,
-      p_offset: 0,
-    });
+    expect(sessionState.rpc).toHaveBeenCalledWith(
+      "admin_missionary_directory_rows",
+      {
+        p_limit: 50,
+        p_offset: 0,
+      },
+    );
     expect(response.status).toBe(500);
   });
 });

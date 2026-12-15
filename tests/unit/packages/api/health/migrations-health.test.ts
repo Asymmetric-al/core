@@ -105,7 +105,7 @@ describe("migration health route", () => {
     );
 
     expect(rpc).toHaveBeenCalledWith("platform_health");
-    expect(d.connection).toHaveBeenCalled();
+    expect(d.connection).toHaveBeenCalledWith();
     expect(status).toBe(200);
     expect(headers.get("cache-control")).toBe("no-store");
     expect(body).toMatchObject({

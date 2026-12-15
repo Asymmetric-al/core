@@ -32,13 +32,19 @@ export function nativeRenderFeedback(
       error.code === "docraptor_not_configured",
   );
 
+  let description = "The test render did not finish. Try again.";
+
+  if (setup) {
+    description =
+      "PDF output setup is incomplete. Ask an administrator to check the PDF output settings.";
+  } else if (render?.status === "error") {
+    description =
+      "The document could not be rendered. Check its content and preview diagnostics, then try again.";
+  }
+
   return {
     success: false,
     title: "Test render unavailable",
-    description: setup
-      ? "PDF output setup is incomplete. Ask an administrator to check the PDF output settings."
-      : render?.status === "error"
-        ? "The document could not be rendered. Check its content and preview diagnostics, then try again."
-        : "The test render did not finish. Try again.",
+    description,
   };
 }

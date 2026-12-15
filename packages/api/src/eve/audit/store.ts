@@ -10,11 +10,11 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { toJsonObject } from "@asym/database/types";
 
 const auditRowSchema = z.object({
-  id: z.string().uuid(),
-  run_id: z.string().uuid().nullable(),
-  tenant_id: z.string().uuid().nullable(),
+  id: z.uuid(),
+  run_id: z.uuid().nullable(),
+  tenant_id: z.uuid().nullable(),
   actor_id: z.string(),
-  actor_profile_id: z.string().uuid().nullable(),
+  actor_profile_id: z.uuid().nullable(),
   actor_role: z.string().nullable(),
   identity_mode: z.enum(EVE_AUDIT_IDENTITY_MODES),
   initiator_type: z.string(),
@@ -31,14 +31,14 @@ const auditRowSchema = z.object({
   evidence_summary: z.string(),
   change_summary: z.string(),
   decision_summary: z.string(),
-  debug_metadata: z.record(z.string(), z.unknown()),
+  debug_metadata: z.record(z.string(), z.json()),
   redaction_version: z.literal("eve-audit-v1"),
   created_at: z.string(),
 });
 
-function toAuditEventRecord(row: unknown): EveAuditEventRecord {
-  const parsed = auditRowSchema.parse(row);
+type AuditRow = z.output<typeof auditRowSchema>;
 
+function toAuditEventRecord(parsed: AuditRow): EveAuditEventRecord {
   return {
     id: parsed.id,
     runId: parsed.run_id ?? undefined,
@@ -201,5 +201,7 @@ export async function loadRecentEveAuditEvents(input: {
     throw new Error(error.message);
   }
 
-  return (data ?? []).map(toAuditEventRecord);
+  return (data ?? []).map((row) =>
+    toAuditEventRecord(auditRowSchema.parse(row)),
+  );
 }

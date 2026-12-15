@@ -938,10 +938,9 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
     await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
 
     const now = Date.now.bind(Date);
+    const futureNow = () => now() + 120_000;
 
-    const clock = vi
-      .spyOn(Date, "now")
-      .mockImplementation(() => now() + 120_000);
+    const clock = vi.spyOn(Date, "now").mockImplementation(futureNow);
 
     try {
       expect(screen.getByText(NOT_CONFIRMED)).toBeTruthy();

@@ -1057,18 +1057,20 @@ describe("WP5 scanner, fail closed: a derived table or CTE owns the names its co
 });
 
 describe("WP5 scanner decisions that require a complete expression or relation", () => {
-  for (const { column, table } of RETIRED_COLUMNS) {
-    it(`uses the first UNION branch's output names for ${table}.${column}`, () => {
+  it.each(RETIRED_COLUMNS)(
+    "uses the first UNION branch's output names for $table.$column",
+    ({ column, table }) => {
       const text = fn(
         `PERFORM 1 FROM public.${table} d WHERE EXISTS (SELECT ${column} FROM (SELECT 1 AS kept UNION ALL SELECT 2 AS ${column}) x);`,
       );
 
       expect(findings(text)).toEqual([`sql-column@${STATEMENT_LINE} ${table}`]);
-    });
-  }
+    },
+  );
 
-  for (const target of RETIRED_SIGNATURES) {
-    it(`reads the reconstructed constant call to ${target.name} and refuses mismatched brackets`, () => {
+  it.each(RETIRED_SIGNATURES)(
+    "reads the reconstructed constant call to $name and refuses mismatched brackets",
+    (target) => {
       const args = Array(target.nargs).fill("p").join(", ");
       const sql = `EXECUTE format('SELECT ${target.schema}.%I(${args})', '${target.name}');`;
       expect(callArities(sql, target.schema, target.name)).toContain(
@@ -1081,8 +1083,8 @@ describe("WP5 scanner decisions that require a complete expression or relation",
           target.name,
         ),
       ).toEqual([null]);
-    });
-  }
+    },
+  );
 
   it("follows a retired star through a column list even when only the new name is read", () => {
     for (const q of [
@@ -1450,7 +1452,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
         seed.slice(start, end + 1).replace(original, replacement) +
         seed.slice(end + 1);
 
-      expect(changed !== seed, original).toBe(true);
+      expect(changed, original).not.toBe(seed);
       expect(judge(changed).unallowed, replacement).toHaveLength(1);
       expect(judge(changed).stale, replacement).toHaveLength(1);
     }

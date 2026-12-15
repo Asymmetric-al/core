@@ -3,7 +3,14 @@ import {
   isRetiredScopeResponse,
 } from "@asym/database/request-scope-headers";
 
-import type { z } from "zod";
+import { z } from "zod";
+
+import { IncompleteWriteError } from "./incomplete-write-error";
+import { UnknownOutcomeError } from "./unknown-outcome-error";
+
+export { IncompleteWriteError } from "./incomplete-write-error";
+
+export { UnknownOutcomeError } from "./unknown-outcome-error";
 
 export const unreadAnswer = (subject: string) =>
   `${subject} couldn’t be read. Reload the page to try again.`;
@@ -11,25 +18,54 @@ export const unreadAnswer = (subject: string) =>
 export const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
-export class UnknownOutcomeError extends Error {
-  override readonly name = "UnknownOutcomeError";
+export type RouteBody =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly RouteBody[]
+  | { readonly [key: string]: RouteBody };
+
+function isRouteBody(value: unknown): value is RouteBody {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return true;
+  }
+
+  if (Array.isArray(value)) {
+    return value.every(isRouteBody);
+  }
+
+  return typeof value === "object" && Object.values(value).every(isRouteBody);
 }
 
-export class RefusedWrite extends Error {
-  override name = "RefusedWrite";
+export async function readRouteBody(response: Response): Promise<RouteBody> {
+  const payload: unknown = await response.json().catch(() => null);
 
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly payload: unknown,
-  ) {
+  return isRouteBody(payload) ? payload : null;
+}
+
+export class RefusedWriteError extends Error {
+  override name = "RefusedWriteError";
+
+  readonly status: number;
+
+  readonly payload: RouteBody;
+
+  constructor(message: string, status: number, payload: RouteBody) {
     super(message);
+    this.status = status;
+    this.payload = payload;
   }
 }
 
-export class IncompleteWriteError extends Error {
-  override readonly name = "IncompleteWriteError";
-}
+export { RefusedWriteError as RefusedWrite };
 
 export function isUnknownOutcome(error: unknown): error is UnknownOutcomeError {
   return error instanceof UnknownOutcomeError;
@@ -41,24 +77,19 @@ export function isIncompleteWrite(
   return error instanceof IncompleteWriteError;
 }
 
-export function readRefusalError(payload: unknown): string | null {
-  if (!payload || typeof payload !== "object") {
-    return null;
-  }
+const refusalErrorText = z
+  .object({ error: z.string() })
+  .transform(({ error }) => (error.trim() ? error : null))
+  .catch(null);
 
-  const { error } = payload as { error?: unknown };
+export const readRefusalError = z
+  .function({ input: [z.unknown()], output: z.string().nullable() })
+  .implement((payload) => refusalErrorText.parse(payload));
 
-  return typeof error === "string" && error.trim() ? error : null;
-}
+type RefusalReader = (payload: RouteBody) => string | null;
 
-type RefusalReader = (payload: unknown) => string | null;
-
-function outcomeUnknown(status: number | undefined, payload: unknown) {
-  return (
-    status === 408 ||
-    payload === null ||
-    (status !== undefined && status >= 500)
-  );
+function outcomeUnknown(status: number | undefined, unread: boolean) {
+  return status === 408 || unread || (status !== undefined && status >= 500);
 }
 
 interface RouteAnswerLike {
@@ -74,14 +105,34 @@ function markedWriteRefusal(answer: Response) {
   return markedByRoute(answer) || isRetiredScopeResponse(answer);
 }
 
-export function routeRefusal(
-  answer: RouteAnswerLike,
-  payload: unknown,
-): string | null {
-  return outcomeUnknown(answer.status, payload) || !markedByRoute(answer)
-    ? null
-    : readRefusalError(payload);
+function isRouteAnswerLike(value: unknown): value is RouteAnswerLike {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  const status = "status" in value ? value.status : undefined;
+  const headers = "headers" in value ? value.headers : undefined;
+
+  return (
+    (status === undefined || typeof status === "number") &&
+    (headers === undefined ||
+      (typeof headers === "object" &&
+        headers !== null &&
+        "get" in headers &&
+        typeof headers.get === "function"))
+  );
 }
+
+export const routeRefusal = z
+  .function({
+    input: [z.custom<RouteAnswerLike>(isRouteAnswerLike), z.unknown()],
+    output: z.string().nullable(),
+  })
+  .implement((answer, payload) =>
+    outcomeUnknown(answer.status, payload === null) || !markedByRoute(answer)
+      ? null
+      : readRefusalError(payload),
+  );
 
 export async function readRouteAnswer<Schema extends z.ZodType>(
   response: Response,
@@ -89,7 +140,7 @@ export async function readRouteAnswer<Schema extends z.ZodType>(
   words: { refused: string; unread: string },
   readRefusal: RefusalReader = readRefusalError,
 ): Promise<z.output<Schema>> {
-  const payload: unknown = await response.json().catch(() => null);
+  const payload = await readRouteBody(response);
 
   if (!response.ok) {
     const said = readRefusal(payload);
@@ -128,7 +179,7 @@ export async function writeRoute<Schema extends z.ZodType>(
   words: {
     refused: string;
     unknown?: string;
-    incomplete?: (payload: unknown) => string | null;
+    incomplete?: (payload: RouteBody) => string | null;
     onlyRouteRefuses?: boolean;
   },
   readRefusal: RefusalReader = readRefusalError,
@@ -142,7 +193,7 @@ export async function writeRoute<Schema extends z.ZodType>(
     throw new UnknownOutcomeError(unknown);
   }
 
-  const payload: unknown = await response.json().catch(() => null);
+  const payload = await readRouteBody(response);
 
   if (!response.ok) {
     const incomplete = words.incomplete?.(payload);
@@ -151,7 +202,7 @@ export async function writeRoute<Schema extends z.ZodType>(
       throw new IncompleteWriteError(incomplete);
     }
 
-    if (outcomeUnknown(response.status, payload)) {
+    if (outcomeUnknown(response.status, payload === null)) {
       throw new UnknownOutcomeError(unknown);
     }
 
@@ -164,7 +215,7 @@ export async function writeRoute<Schema extends z.ZodType>(
       throw new UnknownOutcomeError(unknown);
     }
 
-    throw new RefusedWrite(
+    throw new RefusedWriteError(
       said?.trim() ? said : words.refused,
       response.status,
       payload,
@@ -198,9 +249,9 @@ export async function writeRouteNoContent(
     return;
   }
 
-  const payload: unknown = await response.json().catch(() => null);
+  const payload = await readRouteBody(response);
 
-  if (response.ok || outcomeUnknown(response.status, payload)) {
+  if (response.ok || outcomeUnknown(response.status, payload === null)) {
     throw new UnknownOutcomeError(unknown);
   }
 
@@ -213,20 +264,17 @@ export async function writeRouteNoContent(
     throw new UnknownOutcomeError(unknown);
   }
 
-  throw new RefusedWrite(
+  throw new RefusedWriteError(
     said?.trim() ? said : words.refused,
     response.status,
     payload,
   );
 }
 
-export async function writeRouteWithRefusal<
-  Schema extends z.ZodType,
-  Refusal extends z.ZodType<{ error: string }>,
->(
+export async function writeRouteWithRefusal<Schema extends z.ZodType>(
   send: () => Promise<Response>,
   schema: Schema,
-  refusal: Refusal,
+  refusal: z.ZodType<{ error: string }>,
   words: { refused: string; unknown?: string },
 ): Promise<z.output<Schema>> {
   const unknown = words.unknown ?? UNKNOWN_CHANGE;
@@ -238,7 +286,7 @@ export async function writeRouteWithRefusal<
     throw new UnknownOutcomeError(unknown);
   }
 
-  const payload: unknown = await response.json().catch(() => null);
+  const payload = await readRouteBody(response);
 
   if (!response.ok) {
     if (response.status === 408) {
@@ -248,18 +296,18 @@ export async function writeRouteWithRefusal<
     const refused = refusal.safeParse(payload);
 
     if (refused.success) {
-      throw new RefusedWrite(
+      throw new RefusedWriteError(
         refused.data.error.trim() ? refused.data.error : words.refused,
         response.status,
         refused.data,
       );
     }
 
-    if (outcomeUnknown(response.status, payload)) {
+    if (outcomeUnknown(response.status, payload === null)) {
       throw new UnknownOutcomeError(unknown);
     }
 
-    throw new RefusedWrite(
+    throw new RefusedWriteError(
       readRefusalError(payload) ?? words.refused,
       response.status,
       payload,

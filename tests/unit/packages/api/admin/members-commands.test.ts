@@ -333,7 +333,9 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
           data: {
             changed: true,
             tenant_id: TENANT,
+            user_id: "00000000-0000-4000-9000-000000000002",
             membership_id: TARGET_ROW,
+            previous_membership_id: TARGET_ROW,
             role: "staff",
             staff_role: "hr",
             is_tenant_admin: true,
@@ -348,6 +350,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
           data: {
             changed: true,
             tenant_id: TENANT,
+            user_id: "00000000-0000-4000-9000-000000000002",
             membership_id: TARGET_ROW,
             revoked_at: "2026-11-23T09:07:00.000Z",
           },
@@ -694,10 +697,9 @@ describe.each([
       const first = await invite();
       expect(first.headers.get("cache-control")).toContain("no-store");
       const copy = await first.json();
-      expect(
-        copy.handoffUrl ===
-          `https://staff.asymmetric.al${value ? "/admin" : ""}/invite/${selector}#${verifier}`,
-      ).toBe(true);
+      expect(copy.handoffUrl).toBe(
+        `https://staff.asymmetric.al${value ? "/admin" : ""}/invite/${selector}#${verifier}`,
+      );
       await expect((await invite()).json()).resolves.toEqual({
         invitation: summary,
         delivery: "already_issued",
@@ -834,10 +836,12 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
     );
 
     expect(res.status).toBe(200);
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith("tenant_membership_invitations_list", {
-      p_tenant_id: TENANT,
-    });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
+      "tenant_membership_invitations_list",
+      {
+        p_tenant_id: TENANT,
+      },
+    );
     await expect(res.json()).resolves.toEqual({
       invitations: [
         expect.objectContaining({
@@ -921,10 +925,12 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
     );
 
     expect(res.status).toBe(403);
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith("tenant_membership_invitations_list", {
-      p_tenant_id: TENANT,
-    });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
+      "tenant_membership_invitations_list",
+      {
+        p_tenant_id: TENANT,
+      },
+    );
   });
 });
 

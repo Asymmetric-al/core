@@ -9,6 +9,7 @@ import {
   describe,
   expect,
   it as vitestIt,
+  test,
   vi,
 } from "vitest";
 import { caller, humanContext } from "./eve-human-commands-harness";
@@ -138,13 +139,12 @@ const it = Object.assign(
       <T>(cases: readonly T[]) =>
       (name: string, body: (value: T) => Promise<void>) =>
         vitestIt.each(cases)(name, tracked(body)),
-    runIf: (condition: unknown) => vitestIt.runIf(condition),
   },
 );
 
 let caseEnded = Promise.withResolvers<void>();
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies its local database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );

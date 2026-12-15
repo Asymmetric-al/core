@@ -78,16 +78,19 @@ const {
 
   const read = (result: () => unknown) => {
     const query: Record<string, unknown> = {};
+    const returnQuery = () => query;
 
-    for (const step of ["select", "eq", "is", "order"]) {
-      query[step] = vi.fn(() => query);
-    }
-
-    query.maybeSingle = vi.fn(async () => result());
-    query.then = (
-      resolve: (value: unknown) => unknown,
-      reject: (reason: unknown) => unknown,
-    ) => Promise.resolve(result()).then(resolve, reject);
+    Object.assign(query, {
+      select: vi.fn(returnQuery),
+      eq: vi.fn(returnQuery),
+      is: vi.fn(returnQuery),
+      order: vi.fn(returnQuery),
+      maybeSingle: vi.fn(async () => result()),
+      then: (
+        resolve: (value: unknown) => unknown,
+        reject: (reason: unknown) => unknown,
+      ) => Promise.resolve(result()).then(resolve, reject),
+    });
 
     return query;
   };
@@ -405,18 +408,19 @@ describe("api/email/webhooks/resend", () => {
         eventType: "email.bounced",
         messageId: "msg_123",
       });
-      expect(applyEventMock).toHaveBeenCalledOnce();
-      expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
-        p_event: expect.objectContaining({
-          message_id: "msg_123",
-          type: "email.bounced",
-          event_id: "evt_1",
-          legacy_event_id: "evt_123",
-        }),
-      });
+      expect(applyEventMock).toHaveBeenCalledExactlyOnceWith(
+        "mail_delivery_apply_event",
+        {
+          p_event: expect.objectContaining({
+            message_id: "msg_123",
+            type: "email.bounced",
+            event_id: "evt_1",
+            legacy_event_id: "evt_123",
+          }),
+        },
+      );
       expect(tableCalls()).toEqual([]);
-      expect(warn).toHaveBeenCalledOnce();
-      expect(warn).toHaveBeenCalledWith(
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
         expect.stringMatching(/held/i),
         expect.objectContaining({
           eventType: "email.bounced",

@@ -578,8 +578,8 @@ describe("Members screen", () => {
             .getQueryCache()
             .getAll()
             .map((q) => q.state.data),
-        ).includes(handoffUrl),
-      ).toBe(false);
+        ),
+      ).not.toContain(handoffUrl);
       fireEvent.click(view.getByRole("button", { name: "Done" }));
       fireEvent.click(view.getByRole("button", { name: /invite member/i }));
       expect(view.queryByLabelText("Private invitation link")).toBeNull();

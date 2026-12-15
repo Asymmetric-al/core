@@ -10,7 +10,7 @@ export function launchRefusal(error: CommandRefusal | null): never {
     throw staff;
   }
 
-  switch (error?.code) {
+  switch (error?.code ?? "") {
     case "42501": {
       throw new ApiHttpError(
         403,

@@ -252,7 +252,14 @@ describe("Support board keyboard moves", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: /^Tomorrow morning/ }),
     );
-    await waitFor(() => expect(move).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(move).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversationId: "c1",
+          status: "snoozed",
+        }),
+      ),
+    );
     view.rerender(board(movedTo("c1", "snoozed")));
 
     const lane = screen.getByRole("region", {
@@ -278,14 +285,23 @@ describe("Support board keyboard moves", () => {
     // focus from a disabled button.
     moveTrigger("c1").blur();
     fail(new Error("write failed"));
-    await waitFor(() => expect(showError).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(showError).toHaveBeenCalledWith(
+        "Couldn’t move the conversation. Try again.",
+      ),
+    );
     await waitFor(() => expect(document.activeElement).toBe(moveTrigger("c1")));
   });
 
   it("focuses the new lane when the moved card leaves the board", async () => {
     const view = render(board(CONVERSATIONS));
     await chooseMove("c1", "Resolved");
-    await waitFor(() => expect(move).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(move).toHaveBeenCalledWith({
+        conversationId: "c1",
+        status: "resolved",
+      }),
+    );
     // A status filter can drop the moved conversation from the list.
     view.rerender(board(CONVERSATIONS.filter((row) => row.id !== "c1")));
     await waitFor(() =>
@@ -305,7 +321,12 @@ describe("Support board keyboard moves", () => {
 
     const view = render(withSearch(CONVERSATIONS));
     await chooseMove("c1", "Pending");
-    await waitFor(() => expect(move).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(move).toHaveBeenCalledWith({
+        conversationId: "c1",
+        status: "pending",
+      }),
+    );
 
     const search = screen.getByRole("textbox", {
       name: "Search conversations",
@@ -344,13 +365,12 @@ describe("Support board keyboard moves", () => {
     const view = render(board(CONVERSATIONS));
     // The mutation awaits its cache refetch, so the card has already moved
     // lanes, and the dialog still holds focus, when the save resolves.
-    move.mockImplementation(() =>
-      Promise.resolve().then(() => {
-        view.rerender(board(movedTo("c1", "snoozed")));
+    move.mockImplementation(async () => {
+      await Promise.resolve();
+      view.rerender(board(movedTo("c1", "snoozed")));
 
-        return {};
-      }),
-    );
+      return {};
+    });
     await chooseMove("c1", "Snoozed");
 
     const option = await screen.findByRole("button", {

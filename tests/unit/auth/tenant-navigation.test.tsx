@@ -455,7 +455,7 @@ describe("one way to build an address", () => {
       scroll: false,
     });
     expect(nav.prefetch).toHaveBeenCalledWith(`${prefix}/tasks`);
-    expect(nav.back).toHaveBeenCalled();
+    expect(nav.back).toHaveBeenCalledWith();
   });
 
   it("leaves addresses alone outside a tenant document", async () => {
@@ -662,8 +662,9 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     act(() => router!.replace(`/${TB}`));
     expect(loadDocument).toHaveBeenLastCalledWith(`/${TB}`, { replace: true });
     act(() => router!.push("/care"));
-    expect(nav.push).toHaveBeenCalledWith(`${scopeA.addressPrefix}/care`);
-    expect(nav.push).toHaveBeenCalledOnce();
+    expect(nav.push).toHaveBeenCalledExactlyOnceWith(
+      `${scopeA.addressPrefix}/care`,
+    );
   });
 
   // Council round 2, AR4: a crossing loads the address the link itself

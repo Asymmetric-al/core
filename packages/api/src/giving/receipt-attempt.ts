@@ -1,3 +1,5 @@
+import type { RequestSessionClient } from "../shared/request-session-client";
+
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 import { isRecord } from "../shared/json-coerce";
@@ -103,6 +105,37 @@ export async function readGiftReceiptAttempt(
   };
 
   return id ? await read() : await latestInChain(read);
+}
+
+export async function readStaffGiftReceiptAttempt(
+  client: Pick<RequestSessionClient, "from">,
+  tenantId: string,
+  stagedGiftId: string,
+) {
+  return await latestInChain(async (parent?: string) => {
+    let query = client
+      .from("email_send_logs")
+      .select("id,status,purpose,recipient_id,resend_of,error_code")
+      .eq("tenant_id", tenantId)
+      .eq("staged_gift_id", stagedGiftId)
+      .in("purpose", ["receipt", "updated_receipt"]);
+
+    if (parent) {
+      query = query.eq("resend_of", parent);
+    }
+
+    const { data, error } = await query
+      .order("requested_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error("Could not read the gift's receipt delivery.");
+    }
+
+    return data;
+  });
 }
 
 export function isLinkedReceiptReplay(

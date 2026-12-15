@@ -51,28 +51,30 @@ function dispatch(
 }
 
 describe("DataGrid editing command ownership", () => {
-  for (const tag of ["input", "textarea", "select"]) {
-    for (const [key, options] of [
-      ["Delete", {}],
-      ["c", { ctrlKey: true }],
-      ["v", { metaKey: true }],
-      ["z", { ctrlKey: true }],
-    ] as const) {
-      it(`keeps ${key} in the native ${tag} control`, () => {
-        const { state, event } = dispatch(
-          document.createElement(tag),
-          key,
-          options,
-        );
+  it.each(
+    ["input", "textarea", "select"].flatMap((tag) =>
+      (
+        [
+          ["Delete", {}],
+          ["c", { ctrlKey: true }],
+          ["v", { metaKey: true }],
+          ["z", { ctrlKey: true }],
+        ] as const
+      ).map(([key, options]) => [key, tag, options] as const),
+    ),
+  )("keeps %s in the native %s control", (key, tag, options) => {
+    const { state, event } = dispatch(
+      document.createElement(tag),
+      key,
+      options,
+    );
 
-        expect(state.handleDeleteRows).not.toHaveBeenCalled();
-        expect(state.handleCopy).not.toHaveBeenCalled();
-        expect(state.handlePaste).not.toHaveBeenCalled();
-        expect(state.handleUndo).not.toHaveBeenCalled();
-        expect(event.defaultPrevented).toBe(false);
-      });
-    }
-  }
+    expect(state.handleDeleteRows).not.toHaveBeenCalled();
+    expect(state.handleCopy).not.toHaveBeenCalled();
+    expect(state.handlePaste).not.toHaveBeenCalled();
+    expect(state.handleUndo).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+  });
 
   it("keeps Delete in a descendant of contenteditable", () => {
     const editor = document.createElement("div");

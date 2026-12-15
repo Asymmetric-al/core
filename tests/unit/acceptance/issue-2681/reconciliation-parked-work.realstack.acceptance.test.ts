@@ -927,7 +927,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(link.rows).toEqual([{ case_id: cases[0]!.id }]);
         await expect(ledgerOf(A.tenant)).resolves.toBe(before);
-        expect(await giftOf(db, intake.donationId)).toEqual(gift);
+        await expect(giftOf(db, intake.donationId)).resolves.toEqual(gift);
 
         const item = (await queue(admin)).find((v) => v.id === cases[0]!.id);
         expect(item).toMatchObject({
@@ -956,7 +956,7 @@ describe.skipIf(!ADMIN_URL)(
           resolution: "dismissed",
         });
         await expect(ledgerOf(A.tenant)).resolves.toBe(before);
-        expect(await giftOf(db, intake.donationId)).toEqual(gift);
+        await expect(giftOf(db, intake.donationId)).resolves.toEqual(gift);
       }));
 
     const runPage =

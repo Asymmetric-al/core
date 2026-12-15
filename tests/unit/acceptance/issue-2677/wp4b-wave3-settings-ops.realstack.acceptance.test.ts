@@ -2141,11 +2141,9 @@ describe.skipIf(!ADMIN_URL)(
           await expect(state()).resolves.toEqual(before);
         }));
 
-      for (const handler of [
-        "email/test-send.ts",
-        "email/template-test-send.ts",
-      ]) {
-        it(`${handler}: the caller holds no assignment, and the mail hub refuses to read the test sender for the suspended tenant's membership`, () =>
+      it.each(["email/test-send.ts", "email/template-test-send.ts"])(
+        "%s: the caller holds no assignment, and the mail hub refuses to read the test sender for the suspended tenant's membership",
+        (handler) =>
           inTx(db, async () => {
             const T = await eveOrg(db, `Wave3 suspended ${handler}`);
             const admin = await caller(db, T, "admin");
@@ -2178,8 +2176,8 @@ describe.skipIf(!ADMIN_URL)(
               await asService(sender, [admin.assignment, admin.user]),
               "42501",
             );
-          }));
-      }
+          }),
+      );
 
       it("pdf-templates/store.ts: the template read returns nothing, and create, update and archive leave the templates as they were", () =>
         inTx(db, async () => {

@@ -12,13 +12,13 @@ import {
 } from "./row-action";
 import { crmViewSettingsLayerSchema } from "./settings-schema";
 import { ApiHttpError } from "../../../shared/http-errors";
-import { isRecord } from "../../../shared/json-coerce";
 
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 import type {
   CrmNamedView,
   CrmViewSettingsLayer,
   CrmViewSettingsPatch,
+  Json,
 } from "@asym/database/types";
 
 /**
@@ -64,15 +64,20 @@ const deleteRpcResultSchema = z.object({
 const VIEW_COLUMNS =
   "id, name, is_default, schema_version, pinned_action_id, settings";
 
-function firstRpcValue(data: unknown): unknown {
-  return Array.isArray(data) ? data[0] : data;
+interface RawNamedViewRow {
+  id: string;
+  name: string;
+  is_default: boolean;
+  schema_version: number | null;
+  pinned_action_id: string | null;
+  settings: Json;
 }
 
 function parseNamedViewRpcRow(
-  data: unknown,
+  data: RawNamedViewRow | RawNamedViewRow[] | null,
   message: string,
 ): NamedViewRow | null {
-  const row = firstRpcValue(data);
+  const row = Array.isArray(data) ? data[0] : data;
 
   if (row === null || row === undefined) {
     return null;
@@ -87,15 +92,16 @@ function parseNamedViewRpcRow(
   return parsed.data;
 }
 
-function isUniqueViolationError(error: unknown): boolean {
-  return isRecord(error) && error.code === "23505";
+function isUniqueViolationError(error: { code?: string } | null): boolean {
+  return error?.code === "23505";
 }
 
-function readDeleteRpcResult(data: unknown): {
+function readDeleteRpcResult(data: Json): {
   deleted: boolean;
   reason: string | null;
 } {
-  const parsed = deleteRpcResultSchema.safeParse(firstRpcValue(data));
+  const candidate = Array.isArray(data) ? data[0] : data;
+  const parsed = deleteRpcResultSchema.safeParse(candidate);
 
   if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid CRM named view delete result.");

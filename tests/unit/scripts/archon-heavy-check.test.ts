@@ -164,7 +164,7 @@ describe("shared heavy executor capacity", () => {
       }),
     ).rejects.toMatchObject({ code: "check-capacity" });
     expect(execute).not.toHaveBeenCalled();
-    expect(reconcile).toHaveBeenCalled();
+    expect(reconcile).toHaveBeenCalledWith(expect.any(Object));
     expect(existsSync(`${options.locks}/check-slot-0/owner`)).toBe(true);
   });
 

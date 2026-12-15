@@ -44,7 +44,14 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
 
 import {
   createTenantFixture,
@@ -737,7 +744,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
     ).toEqual([claimGateProblem(TENANT_A)]);
   });
 
-  for (const key of ["A", "B"] as const) {
+  describe.each(["A", "B"] as const)("tenant %s", (key) => {
     it(`a user of tenant ${key} sees its own profile and its tenant's claim-gated rows, so its token reached the database`, async () => {
       const { client, tenantId, userId } = callers[key];
       const problems = await identityProblems(client, userId!, tenantId!);
@@ -760,7 +767,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
         [],
       );
     });
-  }
+  });
 
   it("anon reads no tenant row, and is refused the post tables and locations", async () => {
     const result = await sweep(callers.anon);

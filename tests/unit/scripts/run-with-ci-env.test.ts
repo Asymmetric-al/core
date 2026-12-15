@@ -430,10 +430,10 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
       );
 
       expect(result.status).toBe(3);
-      const out = result.stdout;
-      const before = out.indexOf("==> Memory before the command");
-      const ran = out.indexOf("COMMAND RAN");
-      const after = out.indexOf("==> Memory after the command");
+      const out = result.stdout.toString();
+      const before = out.search(/^==> Memory before the command$/mu);
+      const ran = out.search(/^COMMAND RAN$/mu);
+      const after = out.search(/^==> Memory after the command$/mu);
       expect(before).toBeGreaterThanOrEqual(0);
       expect(ran).toBeGreaterThan(before);
       expect(after).toBeGreaterThan(ran);

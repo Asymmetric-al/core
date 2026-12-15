@@ -1,6 +1,5 @@
 export {
   planContributionAutomationAction,
-  planDonorNotificationAutomationAction,
   planTaskAutomationAction,
 } from "./adapters";
 

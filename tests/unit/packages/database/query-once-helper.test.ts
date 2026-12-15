@@ -257,8 +257,10 @@ describe("querySupabaseCollectionOnce", () => {
 
       expect(result).toBe(delegatedResult);
       expect(calls).toEqual([]);
-      expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
-      expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
+      expect(supabaseQueryOnceMock).toHaveBeenCalledExactlyOnceWith(
+        callback,
+        client,
+      );
     },
   );
 
@@ -289,8 +291,10 @@ describe("querySupabaseCollectionOnce", () => {
 
     expect(result).toBe(delegatedResult);
     expect(calls).toEqual([]);
-    expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
-    expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
+    expect(supabaseQueryOnceMock).toHaveBeenCalledExactlyOnceWith(
+      callback,
+      client,
+    );
   });
 
   it("runs ordered reads without requiring where", async () => {
@@ -548,8 +552,10 @@ describe("querySupabaseCollectionOnce", () => {
       ).rejects.toThrow(`${functionalClause} delegated`);
 
       expect(calls).toEqual([]);
-      expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
-      expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
+      expect(supabaseQueryOnceMock).toHaveBeenCalledExactlyOnceWith(
+        callback,
+        client,
+      );
     },
   );
 
@@ -648,8 +654,10 @@ describe("querySupabaseCollectionOnce", () => {
 
       expect(result).toBe(delegatedResult);
       expect(calls).toEqual([]);
-      expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
-      expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
+      expect(supabaseQueryOnceMock).toHaveBeenCalledExactlyOnceWith(
+        callback,
+        client,
+      );
     },
   );
 
@@ -671,8 +679,10 @@ describe("querySupabaseCollectionOnce", () => {
 
     expect(result).toBe(delegatedResult);
     expect(calls).toEqual([]);
-    expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
-    expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
+    expect(supabaseQueryOnceMock).toHaveBeenCalledExactlyOnceWith(
+      callback,
+      client,
+    );
   });
 
   it("delegates offset and limit reads without orderBy to upstream queryOnce", async () => {
@@ -695,8 +705,10 @@ describe("querySupabaseCollectionOnce", () => {
     );
 
     expect(calls).toEqual([]);
-    expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
-    expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
+    expect(supabaseQueryOnceMock).toHaveBeenCalledExactlyOnceWith(
+      callback,
+      client,
+    );
   });
 
   const delegatedQueryCases: [string, Record<string, unknown>][] = [
@@ -742,8 +754,10 @@ describe("querySupabaseCollectionOnce", () => {
 
       expect(result).toBe(delegatedResult);
       expect(calls).toEqual([]);
-      expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
-      expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
+      expect(supabaseQueryOnceMock).toHaveBeenCalledExactlyOnceWith(
+        callback,
+        client,
+      );
     },
   );
 

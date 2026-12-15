@@ -1,8 +1,10 @@
 import { envelopeInvalidMessage } from "./envelope-guard";
 import {
+  CONTRIBUTION_RECEIPT_RESEND_EVENT,
   workflowEventEnvelopeSchema,
   memberInvitationEvent,
   MEMBER_INVITATION_EVENT,
+  receiptResendEvent,
 } from "./events";
 import type { WorkflowEventEnvelope } from "./events";
 import { inngest } from "./inngest/client";
@@ -46,7 +48,9 @@ export function createWorkflowDispatcher(
     const parsed = (
       input.name === MEMBER_INVITATION_EVENT
         ? memberInvitationEvent
-        : workflowEventEnvelopeSchema
+        : input.name === CONTRIBUTION_RECEIPT_RESEND_EVENT
+          ? receiptResendEvent
+          : workflowEventEnvelopeSchema
     ).safeParse(input.envelope);
 
     if (!parsed.success) {

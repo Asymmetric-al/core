@@ -638,8 +638,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     });
 
     await runProviderOperation({ rpc, adapter, operationId: OPERATION });
-    expect(createPayment).toHaveBeenCalledOnce();
-    expect(createPayment).toHaveBeenCalledWith({
+    expect(createPayment).toHaveBeenCalledExactlyOnceWith({
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),

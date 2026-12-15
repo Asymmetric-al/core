@@ -126,7 +126,9 @@ export function LabelsSettingsPanel() {
                     <SettingsIconButton
                       label={`Delete ${label.name}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(label)}
+                      onClick={() => {
+                        handleDelete(label).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>

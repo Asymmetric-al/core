@@ -3275,3 +3275,46 @@ Implemented on `chore/AL-2728-rs-factory-console` (PR #3238), independently revi
   - Added 6 preservation/regression test suites (`274/274` Console tests passing; all `248` original Vitest and Playwright titles preserved verbatim).
 - **Independent Gemini 4 Neon `xhigh` review fixes (`ec7ab52762`):** Added `ResizeObserver` (observing the scroll element and its direct children, re-synced on direct `childList` mutations, guarded by `"ResizeObserver" in globalThis`) to `useScrollFocus` (`src/components/scroll-focus.ts`) so `keepMounted` tabs (`Runs`, `Health`, `Chat`) immediately become keyboard-focusable (`tabIndex={0}`) on `hidden -> visible` transitions (verified in jsdom `tests/scroll-focus.test.ts` and headless Chromium); switched `run-detail.tsx` timing lookup to `Object.hasOwn`.
 - **Pending list & VR-4 seeds:** Deleted all `30` `apps/factory-console` entries plus the repo-wide `react/memo-dependencies` entry (`452 -> 421` in `tooling/quality/pending.json`); added VR-4 failing/clean seeds for both newly cleared rules (`playwright/prefer-to-have-length`, `react/memo-dependencies`) in `tests/unit/scripts/quality-lint-scopes.test.ts`.
+
+## E122. Vitest assertion messages and asynchronous assertions
+
+Vitest 5.0.5 declares `expect(actual, message?: string)`. Oxlint 1.96.0 accepts
+a literal message under the preset but reports the same string passed by a
+variable. Core sets `maxArgs: 2` in the Vitest override. A computed reason for
+a failing assertion is useful to a developer diagnosing a test failure.
+
+At `eff4ee350f`, the typed audit of `tests` and an isolated run of the three
+assertion rules matched by file, offset and multiplicity. Of the 3,698
+`valid-expect` reports, 3,697 involved a second argument. The classic compiler
+classified 3,644 messages as assignable to the Vitest parameter, 50 as
+`any`, two as nullable and one as a buffer. The output check now reads text
+and matches complete lines so that process listings cannot supply a false
+match. The option checks arity. It permits incorrectly typed second arguments
+such as a number or object even under typed lint. They failed a separate
+compiler control with TS2769. The central tests have lint contexts only (L9).
+Message typing still needs attention during the test repairs.
+
+The remaining report was an asynchronous refund timeout assertion stored
+before advancing the fake clock. The test now awaits both the rejection and
+the clock advance in one `Promise.all`. It still checks the unsettled state
+at 199 ms, the timeout at 200 ms and both request counts. An early timeout
+and a malformed page failed before and after the edit. A separate release
+test caught its own fallback throw when the database target validator returned
+normally. A returning variant passed the old test and failed the repaired
+one, which checks for an actual error and preserves both redaction checks.
+
+The launcher controls in `quality-tk1-scopes.test.ts` reject a third argument,
+a missing matcher and an unawaited async matcher, with clean controls for
+each. The computed-message control failed under the preset. The four focused
+files passed 102 tests after the repair. The 19 related files passed 871
+tests on the source branch. The pending entries for `no-standalone-expect`
+and `no-conditional-expect` remain. A broad list of custom registrars also
+allowed assertions in callbacks that were never registered as tests.
+
+After merging the receipt changes, `node scripts/verify/lint-pending.mts --counts`
+on clean `d3be3588e9` reported 57,104 diagnostics, including 3,715 for
+`vitest/valid-expect`. At `a2a93e8ee1` the same measurement reported 53,364
+and zero respectively, with no increase in any workspace, scope and rule
+combination. The only pending entry removed here is the one for
+`vitest/valid-expect` in `tests`. All measurements in this section ran on
+Ubuntu 24.04.

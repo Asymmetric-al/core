@@ -114,9 +114,9 @@ describe("Web Studio display conventions", () => {
     });
 
     expect(
-      serializedComponents.includes("StudioTitleCell"),
+      serializedComponents,
       "Web Studio must keep native title cells",
-    ).toBe(false);
+    ).not.toContain("StudioTitleCell");
   });
 
   it("shows dates in the short form the rest of Mission Control uses", () => {
@@ -205,16 +205,17 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
 
     expect(locks).toBeDefined();
     const access = locks!.access as Record<string, unknown>;
-    expect(
-      await (access.create as (args: unknown) => unknown)({
-        req: {
-          user: {
-            id: "00000000-0000-4000-8000-0000000000a1",
-            collection: "principal-links",
-          },
+
+    const createAllowed = await (access.create as (args: unknown) => unknown)({
+      req: {
+        user: {
+          id: "00000000-0000-4000-8000-0000000000a1",
+          collection: "principal-links",
         },
-      }),
-    ).toBe(false);
+      },
+    });
+
+    expect(createAllowed).toBe(false);
 
     for (const operation of ["read", "update", "delete"]) {
       expect(access[operation], operation).toBe(lockAccessInOrganization);

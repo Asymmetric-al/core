@@ -40,13 +40,17 @@ export async function runUnlayerPdfExport(
     timer = setTimeout(() => resolve({ status: "no_answer" }), timeoutMs);
   });
 
-  const attempt = exportPdf().then(
-    (result): UnlayerPdfExportOutcome =>
-      result?.url
+  const attempt = (async (): Promise<UnlayerPdfExportOutcome> => {
+    try {
+      const result = await exportPdf();
+
+      return result?.url
         ? { status: "ready", url: result.url }
-        : { status: "no_file" },
-    (error: unknown): UnlayerPdfExportOutcome => ({ status: "failed", error }),
-  );
+        : { status: "no_file" };
+    } catch (error) {
+      return { status: "failed", error };
+    }
+  })();
 
   try {
     return await Promise.race([attempt, noAnswer]);

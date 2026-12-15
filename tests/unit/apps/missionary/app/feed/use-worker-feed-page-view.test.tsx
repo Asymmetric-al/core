@@ -167,7 +167,12 @@ describe("useWorkerFeedPageView initial loads", () => {
       wrapper: StrictModeWrapper,
     });
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Could not load feed",
+        expect.objectContaining({ id: "worker-feed-load-error" }),
+      ),
+    );
 
     const feedErrorCalls = vi
       .mocked(toast.error)

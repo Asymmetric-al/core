@@ -9,6 +9,7 @@ import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import type { SupabasePublicConfig } from "@asym/database/supabase/config";
 import type { Database, UserRole } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
@@ -17,7 +18,7 @@ import { getBearerToken, getUserBearerToken } from "./bearer";
 import { safeNextParam } from "./demo-login";
 import {
   assertSupabaseDatasourceAllowedForE2EBypass,
-  E2E_AUTH_COOKIE_NAME,
+  e2eAuthCookieNamesToRead,
   getE2EAuthCookieNameForProxyHost,
   isE2EAuthBypassEnabled,
   parseE2EAuthCookieValue,
@@ -100,7 +101,6 @@ import {
   webStudioEntryRedirect,
 } from "./web-studio-proxy";
 
-import type { AssignmentRpcClient } from "./principal/reader";
 import type { ActiveAssignment, RoleClass } from "./principal/types";
 
 export interface AuthMiddlewareOptions {
@@ -115,13 +115,7 @@ export interface AuthMiddlewareOptions {
   allowedRoles?: readonly UserRole[];
   roleClass?: RoleClass;
   allowApi?: boolean;
-  resolveUserRole?: (args: {
-    userId: string;
-    supabase: SupabaseUserRoleReader;
-    request: NextRequest;
-    roleClass: RoleClass | null;
-    nameTenantId?: string;
-  }) => Promise<RoleSnapshot | null>;
+  resolveUserRole?: (args: UserRoleLookup) => Promise<RoleSnapshot | null>;
   tenantAddress?: boolean;
   webStudio?: {
     readCookie: (value: string | undefined) => Promise<WebStudioCookieState>;
@@ -129,7 +123,47 @@ export interface AuthMiddlewareOptions {
   rootRedirect?: { signedOut: string };
 }
 
-export type SupabaseUserRoleReader = ReturnType<typeof createServerClient>;
+export type SupabaseUserRoleReader = SupabaseClient<Database>;
+
+interface UserRoleLookup {
+  userId: string;
+  supabase: SupabaseUserRoleReader;
+  request: NextRequest;
+  roleClass: RoleClass | null;
+  nameTenantId?: string;
+}
+
+interface StaffDeadlines {
+  deadlines?: string;
+}
+
+interface SessionUserRead {
+  user: User | null;
+  error: unknown;
+}
+
+function userRoleLookup(
+  lookup: UserRoleLookup,
+  nameTenantId: string | undefined,
+): UserRoleLookup {
+  if (nameTenantId) {
+    lookup.nameTenantId = nameTenantId;
+  }
+
+  return lookup;
+}
+
+async function readSessionUser(
+  supabase: SupabaseUserRoleReader,
+): Promise<SessionUserRead> {
+  try {
+    const { data, error } = await supabase.auth.getUser();
+
+    return { user: data.user, error };
+  } catch (error) {
+    return { user: null, error };
+  }
+}
 
 export interface UnauthenticatedRedirectRule {
   prefix: string;
@@ -224,6 +258,28 @@ export async function anonymousPassThrough(
   });
 }
 
+function withBasePath(base: string, path: string): string {
+  if (!base || !path.startsWith("/") || path.startsWith("//")) {
+    return path;
+  }
+
+  if (path === "/") {
+    return base;
+  }
+
+  if (path.startsWith("/?") || path.startsWith("/#")) {
+    return `${base}${path.slice(1)}`;
+  }
+
+  return `${base}${path}`;
+}
+
+export function appUrl(request: NextRequest, path: string): URL {
+  const base = request.nextUrl.basePath || "";
+
+  return new URL(withBasePath(base, path), request.nextUrl.origin);
+}
+
 function rootRedirectResponse(
   request: NextRequest,
   path: string,
@@ -237,24 +293,11 @@ function rootRedirectResponse(
     },
   });
 
-  carrier.cookies.getAll().forEach((cookie) => response.cookies.set(cookie));
+  for (const cookie of carrier.cookies.getAll()) {
+    response.cookies.set(cookie);
+  }
 
   return response;
-}
-
-export function appUrl(request: NextRequest, path: string): URL {
-  const base = request.nextUrl.basePath || "";
-
-  const full =
-    !base || !path.startsWith("/") || path.startsWith("//")
-      ? path
-      : path === "/"
-        ? base
-        : path.startsWith("/?") || path.startsWith("/#")
-          ? `${base}${path.slice(1)}`
-          : `${base}${path}`;
-
-  return new URL(full, request.nextUrl.origin);
 }
 
 function buildRedirectUrl(
@@ -406,6 +449,30 @@ function isRoleAllowedForApp(
   return allowedRoles.includes(role);
 }
 
+async function readSurfaceAssignments(
+  userId: string | null,
+  bypassSession: E2EAuthSession | null,
+  supabase: SupabaseUserRoleReader,
+): Promise<readonly ActiveAssignment[] | null> {
+  if (!userId) {
+    return bypassSession ? listE2EAuthAssignments(bypassSession) : null;
+  }
+
+  const { reader, readError } = withReadErrorCause(
+    createRpcAssignmentReader(supabase),
+  );
+
+  const read = await readActiveAssignments(userId, reader);
+
+  if (!read.ok) {
+    reportAccessDiagnostic("membership_query_failed", readError());
+
+    return null;
+  }
+
+  return read.assignments;
+}
+
 export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
   const publicRoutes = options.publicRoutes ?? [];
   const authRoutes = options.authRoutes ?? [...DEFAULT_AUTH_ROUTES];
@@ -512,7 +579,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       gatePolicy !== null &&
       request.cookies
         .getAll()
-        .some(({ name }) => isSessionCookieName(gatePolicy, name));
+        .some(({ name: cookieName }) =>
+          isSessionCookieName(gatePolicy, cookieName),
+        );
 
     const isEve = pathname.startsWith("/eve/");
 
@@ -684,8 +753,8 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         return request.cookies.getAll();
       },
       setAll(cookiesToSet, cacheHeaders) {
-        cookiesToSet.forEach(({ name, value }) => {
-          request.cookies.set(name, value);
+        cookiesToSet.forEach(({ name: cookieName, value }) => {
+          request.cookies.set(cookieName, value);
         });
         const cookieHeader = request.headers.get("cookie");
 
@@ -702,33 +771,30 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         previousCookies.forEach((cookie) => {
           supabaseResponse.cookies.set(cookie);
         });
-        cookiesToSet.forEach(({ name, value, options }) => {
-          if (
-            !isApi ||
-            isCoreSessionHost(
-              request.headers.get("host") ?? request.nextUrl.host,
-            )
-          ) {
-            supabaseResponse.cookies.set(name, value, options);
-          }
+        cookiesToSet.forEach(
+          ({ name: cookieName, value, options: cookieOptions }) => {
+            if (
+              !isApi ||
+              isCoreSessionHost(
+                request.headers.get("host") ?? request.nextUrl.host,
+              )
+            ) {
+              supabaseResponse.cookies.set(cookieName, value, cookieOptions);
+            }
+          },
+        );
+        Object.entries(cacheHeaders).forEach(([headerName, value]) => {
+          refreshHeaders.set(headerName, value);
         });
-        Object.entries(cacheHeaders).forEach(([name, value]) => {
-          refreshHeaders.set(name, value);
-        });
-        refreshHeaders.forEach((value, name) => {
-          supabaseResponse.headers.set(name, value);
+        refreshHeaders.forEach((value, headerName) => {
+          supabaseResponse.headers.set(headerName, value);
         });
       },
     });
 
     const supabase = createServerClient<Database>(url, key, session.options);
 
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth
-      .getUser()
-      .catch((error: unknown) => ({ data: { user: null }, error }));
+    const { user, error: userError } = await readSessionUser(supabase);
 
     await session.settle();
 
@@ -737,10 +803,10 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     }
 
     if (user && carriesSession) {
-      const limited: { deadlines?: string } = {};
+      const limited: StaffDeadlines = {};
 
-      const refusal = await staffSessionRefusal(request, supabase, {
-        api: Boolean(isApi || isWebStudioPath(pathname) || isEve),
+      const staffRefusal = await staffSessionRefusal(request, supabase, {
+        api: isApi || isWebStudioPath(pathname) || isEve,
         policy,
         touch: activity && !getBearerToken(request),
         endSession: () => supabase.auth.signOut({ scope: "local" }),
@@ -751,14 +817,14 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         },
       });
 
-      if (refusal && doorway && isStaffExpiryRedirect(refusal)) {
-        return doorwayWithoutEndedSession(request, refusal, (bare) =>
+      if (staffRefusal && doorway && isStaffExpiryRedirect(staffRefusal)) {
+        return doorwayWithoutEndedSession(request, staffRefusal, (bare) =>
           withPathHeader(bare, pathname, roleClass, name),
         );
       }
 
-      if (refusal) {
-        return refusal;
+      if (staffRefusal) {
+        return staffRefusal;
       }
 
       if (limited.deadlines && !isApi && !isStudioApi && !isEve) {
@@ -772,8 +838,8 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           supabaseResponse.cookies.set(kept);
         }
 
-        refreshHeaders.forEach((value, name) => {
-          supabaseResponse.headers.set(name, value);
+        refreshHeaders.forEach((value, headerName) => {
+          supabaseResponse.headers.set(headerName, value);
         });
       }
     }
@@ -802,32 +868,19 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     if (!userId && e2eAuthBypassEnabled && (isProtectedPath || atRoot)) {
       assertSupabaseDatasourceAllowedForE2EBypass(url);
 
-      const e2eCookieName = getE2EAuthCookieNameForProxyHost(
-        request.headers.get("host"),
+      const cookieNames = e2eAuthCookieNamesToRead(
+        getE2EAuthCookieNameForProxyHost(request.headers.get("host")),
       );
 
-      const rawCookie = e2eCookieName
-        ? request.cookies.get(e2eCookieName)?.value
-        : undefined;
-
-      const e2eSession = await parseE2EAuthCookieValue(rawCookie);
-
-      if (e2eSession && isRoleAllowedForApp(e2eSession.role, allowedRoles)) {
-        userId = e2eSession.userId;
-        bypassSession = e2eSession;
-      }
-
-      if (!userId) {
-        const legacySession = await parseE2EAuthCookieValue(
-          request.cookies.get(E2E_AUTH_COOKIE_NAME)?.value,
+      for (const cookieName of cookieNames) {
+        const e2eSession = await parseE2EAuthCookieValue(
+          request.cookies.get(cookieName)?.value,
         );
 
-        if (
-          legacySession &&
-          isRoleAllowedForApp(legacySession.role, allowedRoles)
-        ) {
-          userId = legacySession.userId;
-          bypassSession = legacySession;
+        if (e2eSession && isRoleAllowedForApp(e2eSession.role, allowedRoles)) {
+          userId = e2eSession.userId;
+          bypassSession = e2eSession;
+          break;
         }
       }
     }
@@ -861,13 +914,12 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       }
 
       const roleSnapshot = resolveUserRole
-        ? await resolveUserRole({
-            userId: user.id,
-            supabase,
-            request,
-            roleClass,
-            ...(nameTenantId ? { nameTenantId } : {}),
-          })
+        ? await resolveUserRole(
+            userRoleLookup(
+              { userId: user.id, supabase, request, roleClass },
+              nameTenantId,
+            ),
+          )
         : null;
 
       const allowed =
@@ -890,13 +942,12 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       if (user && redirectAuthenticatedTo) {
         if (!tenantAddress && allowedRoles && allowedRoles.length > 0) {
           const roleSnapshot = resolveUserRole
-            ? await resolveUserRole({
-                userId: user.id,
-                supabase,
-                request,
-                roleClass,
-                ...(nameTenantId ? { nameTenantId } : {}),
-              })
+            ? await resolveUserRole(
+                userRoleLookup(
+                  { userId: user.id, supabase, request, roleClass },
+                  nameTenantId,
+                ),
+              )
             : null;
 
           if (!roleSnapshot || !hasAnyRole(roleSnapshot, allowedRoles)) {
@@ -1066,6 +1117,14 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
               supabaseResponse,
             );
           }
+
+          default: {
+            const exhaustive: never = decision;
+
+            throw new Error(
+              `Unhandled name-address decision: ${String(exhaustive)}`,
+            );
+          }
         }
       }
 
@@ -1172,6 +1231,14 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
             supabaseResponse,
           );
         }
+
+        default: {
+          const exhaustive: never = decision;
+
+          throw new Error(
+            `Unhandled tenant-address decision: ${String(exhaustive)}`,
+          );
+        }
       }
     }
 
@@ -1183,13 +1250,12 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       !(tenantAddress && pathname === CHOOSER_PATH)
     ) {
       const roleSnapshot = resolveUserRole
-        ? await resolveUserRole({
-            userId: user.id,
-            supabase,
-            request,
-            roleClass,
-            ...(nameTenantId ? { nameTenantId } : {}),
-          })
+        ? await resolveUserRole(
+            userRoleLookup(
+              { userId: user.id, supabase, request, roleClass },
+              nameTenantId,
+            ),
+          )
         : null;
 
       if (!roleSnapshot || !hasAnyRole(roleSnapshot, allowedRoles)) {
@@ -1206,28 +1272,4 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     return supabaseResponse;
   };
-}
-
-async function readSurfaceAssignments(
-  userId: string | null,
-  bypassSession: E2EAuthSession | null,
-  supabase: SupabaseUserRoleReader,
-): Promise<readonly ActiveAssignment[] | null> {
-  if (!userId) {
-    return bypassSession ? listE2EAuthAssignments(bypassSession) : null;
-  }
-
-  const { reader, readError } = withReadErrorCause(
-    createRpcAssignmentReader(supabase as unknown as AssignmentRpcClient),
-  );
-
-  const read = await readActiveAssignments(userId, reader);
-
-  if (!read.ok) {
-    reportAccessDiagnostic("membership_query_failed", readError());
-
-    return null;
-  }
-
-  return read.assignments;
 }

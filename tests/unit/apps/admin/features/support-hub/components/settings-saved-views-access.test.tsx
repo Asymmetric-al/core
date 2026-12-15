@@ -120,7 +120,7 @@ beforeEach(() => {
   hooks.isLoading = false;
   hooks.isError = false;
   hooks.access = { agentId: "agent-david", canManageAll: false };
-  hooks.confirm = vi.fn().mockResolvedValue(false);
+  Object.assign(hooks, { confirm: vi.fn().mockResolvedValue(false) });
   toasts.success.mockReset();
   toasts.error.mockReset();
   hooks.views = [

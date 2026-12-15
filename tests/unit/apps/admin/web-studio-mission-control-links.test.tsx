@@ -183,11 +183,16 @@ it("loads Mission Control as a document from the phone navigation", async () => 
   const link = within(dialog).getByRole("link", { name: "Mission Control" });
   expect(link.getAttribute("href")).toBe("/");
   expect(loadsDocument(link)).toBe(true);
-  await waitFor(() => expect(fixture.serverFunction).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(fixture.serverFunction).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Object),
+    ),
+  );
+  fixture.serverFunction.mockClear();
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
-  expect(fixture.serverFunction).toHaveBeenCalledOnce();
+  expect(fixture.serverFunction).not.toHaveBeenCalled();
 });
 
 it("loads Mission Control as a document from the not-found page", () => {

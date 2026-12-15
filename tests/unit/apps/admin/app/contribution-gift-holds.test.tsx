@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY } from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   cleanup,
@@ -14,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
 import { ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
+import { ADMIN_CONTRIBUTIONS_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 vi.mock("@asym/database/hooks", () => ({
@@ -58,9 +60,11 @@ const resolvedHold = {
 function detailAnswer({
   holds,
   canResolveHolds,
+  status = "needs_review",
 }: {
   holds: (typeof openHold | typeof resolvedHold)[];
   canResolveHolds?: boolean;
+  status?: string;
 }) {
   const base = fullContributionDetail(DONATION_ID);
 
@@ -71,7 +75,7 @@ function detailAnswer({
       ...(canResolveHolds === undefined ? {} : { canResolveHolds }),
       stagedGift: {
         id: STAGED_GIFT_ID,
-        status: "needs_review",
+        status,
         receiptStatus: "pending",
         crmPostStatus: null,
         reviewReason: null,
@@ -161,6 +165,7 @@ afterEach(() => {
   cleanup();
   forgetUnconfirmedWrites();
   getQueryClient().clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -255,9 +260,11 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
     expect(routes.resolveCalls()).toHaveLength(0);
   });
 
-  it("keeps the typed reason and shows the server's refusal when the hold cannot be resolved", async () => {
+  it("keeps the typed reason, shows the server's refusal, and invalidates contribution queries on a 409 refusal", async () => {
     const refusal =
       "This hold is already resolved. Reload the gift to see its current holds.";
+
+    const invalidateSpy = vi.spyOn(getQueryClient(), "invalidateQueries");
 
     const routes = stubRoutes({
       detailReads: [detailAnswer({ holds: [openHold], canResolveHolds: true })],
@@ -294,6 +301,17 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(false);
+
+    const invalidatedKeys = invalidateSpy.mock.calls.map(
+      ([filters]) => filters?.queryKey,
+    );
+
+    expect(invalidatedKeys).toContainEqual(ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY);
+    expect(invalidatedKeys).toContainEqual(ADMIN_CONTRIBUTIONS_QUERY_KEY);
+    expect(invalidatedKeys).toContainEqual(
+      MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
+    );
+    await waitFor(() => expect(routes.detailReads()).toBe(2));
   });
 
   it.each([
@@ -311,6 +329,36 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
         name: "Large gift",
       });
 
+      expect(within(card).queryByLabelText("Resolution reason")).toBeNull();
+      expect(
+        within(card).queryByRole("button", { name: "Resolve hold" }),
+      ).toBeNull();
+    },
+  );
+
+  it.each(["refunded", "voided", "failed"])(
+    "on a %s gift says the gift is closed and its holds stay as evidence, and offers no resolve control",
+    async (status) => {
+      stubRoutes({
+        detailReads: [
+          detailAnswer({ holds: [openHold], canResolveHolds: true, status }),
+        ],
+      });
+      const view = renderOverlay();
+
+      const region = await holdsRegion(view);
+      const card = within(region).getByRole("group", { name: "Large gift" });
+
+      expect(
+        within(region).getByText(
+          "This gift is closed. Its holds stay as evidence.",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(region).queryByText(
+          "Approve and post stays blocked until every hold is resolved.",
+        ),
+      ).toBeNull();
       expect(within(card).queryByLabelText("Resolution reason")).toBeNull();
       expect(
         within(card).queryByRole("button", { name: "Resolve hold" }),

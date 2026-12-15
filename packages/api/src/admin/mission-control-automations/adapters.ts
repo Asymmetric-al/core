@@ -1,6 +1,5 @@
 import type {
   AutomationContributionActionType,
-  AutomationDonorNotificationActionType,
   PlannedAutomationAction,
 } from "./types";
 import type { MissionControlIssueType } from "../mission-control-tasks/types";
@@ -13,18 +12,6 @@ export function planContributionAutomationAction(input: {
     kind: "contribution_action",
     service: "contribution_operations" as const,
     method: "executeContributionAction" as const,
-    input,
-  };
-}
-
-export function planDonorNotificationAutomationAction(input: {
-  actionType: AutomationDonorNotificationActionType;
-  contributionId: string;
-}): Extract<PlannedAutomationAction, { kind: "send_donor_notification" }> {
-  return {
-    kind: "send_donor_notification",
-    service: "email_studio_notifications" as const,
-    method: "sendContributionCorrectionNotification" as const,
     input,
   };
 }

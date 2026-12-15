@@ -8,8 +8,8 @@ describe("session refusal response headers", () => {
     [new Error("Forbidden"), 403, "Forbidden"],
   ] as const)(
     "protects %s while retaining the error and request ID",
-    async (error, status, message) => {
-      const response = toErrorResponse(error, undefined, "request-1");
+    async (failure, status, message) => {
+      const response = toErrorResponse(failure, undefined, "request-1");
       expect(response.status).toBe(status);
       await expect(response.json()).resolves.toEqual({
         error: message,

@@ -35,7 +35,7 @@ export interface RawGiftForView {
   donorLastName?: string | null;
   donorDisplayName?: string | null;
   donorEmail?: string | null;
-  isAnonymous?: boolean | null;
+  isAnonymous: boolean;
   amountCents: number | null;
   currency: string;
   designationLabel?: string | null;
@@ -57,7 +57,7 @@ export interface PrivilegedGiftView {
   id: string;
   donorName: string | null;
   donorEmail: string | null;
-  isAnonymous?: boolean | null;
+  isAnonymous: boolean;
   /** Exact integer cents — reconciliation/audit truth (never floored). */
   amountCents: number | null;
   /** Exact amount in dollars (cents / 100), not floored. */
@@ -114,7 +114,7 @@ function exactCentsOrNull(cents: number | null | undefined): number | null {
  * explicit `false` is treated as anonymous. A null/undefined flag (e.g. the
  * `is_anonymous` column absent or unmigrated) must redact, never leak a name.
  */
-function isGiftAnonymous(raw: RawGiftForView): boolean {
+function isGiftAnonymous(raw: { isAnonymous?: boolean | null }): boolean {
   return raw.isAnonymous !== false;
 }
 

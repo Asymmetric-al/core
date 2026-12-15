@@ -144,24 +144,6 @@ function loadMemory(): Promise<ResponseBody> {
   );
 }
 
-function changeMemory(input: Mutation): Promise<ResponseBody> {
-  return writeRoute(
-    () =>
-      ownApiFetch(MEMORY_PATH, {
-        method: input.method,
-        credentials: "same-origin",
-        headers: {
-          accept: "application/json",
-          "content-type": "application/json",
-        },
-        body: JSON.stringify(input.body),
-      }),
-    eveAdminMemoryReceiptSchema(memoryWrite(input)),
-    { refused: "Could not update private Eve memory." },
-    memoryRefusal,
-  );
-}
-
 function memoryWrite(input: Mutation): EveAdminMemoryWrite {
   if (input.method === "POST") {
     return { action: "add" };
@@ -176,12 +158,28 @@ function memoryWrite(input: Mutation): EveAdminMemoryWrite {
     : { action: "set_auto_save" };
 }
 
-function memoryRefusal(payload: unknown): string | null {
-  const notStored = eveAdminMemoryRefusalSchema.safeParse(payload);
+function changeMemory(input: Mutation): Promise<ResponseBody> {
+  return writeRoute(
+    () =>
+      ownApiFetch(MEMORY_PATH, {
+        method: input.method,
+        credentials: "same-origin",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(input.body),
+      }),
+    eveAdminMemoryReceiptSchema(memoryWrite(input)),
+    { refused: "Could not update private Eve memory." },
+    (payload) => {
+      const notStored = eveAdminMemoryRefusalSchema.safeParse(payload);
 
-  return notStored.success
-    ? `Not stored: ${notStored.data.mutation.exclusions.join(", ")}.`
-    : readRefusalError(payload);
+      return notStored.success
+        ? `Not stored: ${notStored.data.mutation.exclusions.join(", ")}.`
+        : readRefusalError(payload);
+    },
+  );
 }
 
 const TIMESTAMP_FORMAT: Intl.DateTimeFormatOptions = {
@@ -189,10 +187,16 @@ const TIMESTAMP_FORMAT: Intl.DateTimeFormatOptions = {
   timeStyle: "short",
 };
 
+function queryElementById(id: string): HTMLElement | null {
+  const escapedId = id.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+
+  return document.querySelector<HTMLElement>(`[id="${escapedId}"]`);
+}
+
 function deletedEntryFocusTarget(entryId: string) {
   return (
-    document.getElementById(`memory-entry-${entryId}-title`) ??
-    document.getElementById("memory-search")
+    queryElementById(`memory-entry-${entryId}-title`) ??
+    queryElementById("memory-search")
   );
 }
 
@@ -350,127 +354,6 @@ function EntryEditor({
         </Button>
       </div>
     </form>
-  );
-}
-
-export function EveAdminMemoryPanel() {
-  const client = useQueryClient();
-  const { formatDateTime } = useLocaleFormat();
-  const [queryText, setQueryText] = useState("");
-  const [showDeleted, setShowDeleted] = useState(true);
-  const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
-
-  const [category, setCategory] =
-    useState<EveAdminMemoryCategory>("preference");
-
-  const [editingIntent, setEditingIntent] = useState<EntryMutationIntent>();
-  const [deleteIntent, setDeleteIntent] = useState<EntryMutationIntent>();
-
-  const query = useQuery({
-    queryKey: QUERY_KEY,
-    queryFn: loadMemory,
-    staleTime: 15_000,
-    refetchInterval: 15_000,
-    retry: false,
-  });
-
-  const reread = useRereadAfterUnknown(QUERY_KEY, query, (_things, read) =>
-    setEditingIntent((open) => {
-      const shown = read?.entries.find((entry) => entry.id === open?.entryId);
-
-      return shown?.version === open?.expectedVersion ? open : undefined;
-    }),
-  );
-
-  const mutation = useMutation({
-    mutationFn: changeMemory,
-    onSuccess(data, variables) {
-      client.setQueryData(QUERY_KEY, data);
-
-      if (variables.method === "PATCH" && variables.body.action === "edit") {
-        setEditingIntent(undefined);
-      }
-
-      if (variables.method === "DELETE") {
-        setDeleteIntent(undefined);
-      }
-
-      if (variables.method === "POST") {
-        setTitle("");
-        setContent("");
-      }
-    },
-    onError: (error) => reread.afterWriteError(error),
-  });
-
-  const busy = mutation.isPending || reread.unavailable;
-  const normalizedQuery = queryText.trim().toLowerCase();
-
-  const entries = (query.data?.entries ?? []).filter(
-    (entry) =>
-      (showDeleted || !entry.isDeleted) &&
-      (!normalizedQuery ||
-        `${entry.title} ${entry.content}`
-          .toLowerCase()
-          .includes(normalizedQuery)),
-  );
-
-  return (
-    <section className="space-y-6" aria-labelledby="eve-memory-title">
-      <MemoryProfileSection
-        mutation={mutation}
-        refused={reread.settledError(mutation.error)}
-        unconfirmed={{
-          write: reread.write,
-          readFailed: reread.readFailed,
-          onReadAgain: reread.readAgain,
-        }}
-        busy={busy}
-        title={title}
-        setTitle={setTitle}
-        category={category}
-        setCategory={setCategory}
-        content={content}
-        setContent={setContent}
-      />
-
-      <p
-        aria-live="polite"
-        aria-atomic="true"
-        className={
-          mutation.isIdle || mutation.isError
-            ? "sr-only"
-            : "text-sm text-muted-foreground"
-        }
-      >
-        {mutation.isPending
-          ? "Saving private memory change…"
-          : mutation.isSuccess
-            ? "Private memory change saved."
-            : ""}
-      </p>
-
-      <MemoryCategorySettings query={query} mutation={mutation} busy={busy} />
-
-      <MemoryEntriesSection
-        queryText={queryText}
-        setQueryText={setQueryText}
-        setShowDeleted={setShowDeleted}
-        showDeleted={showDeleted}
-        query={query}
-        entries={entries}
-        editingIntent={editingIntent}
-        mutation={mutation}
-        busy={busy}
-        setEditingIntent={setEditingIntent}
-        formatDateTime={formatDateTime}
-        setDeleteIntent={setDeleteIntent}
-        deleteIntent={deleteIntent}
-      />
-
-      <MemoryControlsSection query={query} formatDateTime={formatDateTime} />
-    </section>
   );
 }
 
@@ -767,7 +650,7 @@ function MemoryEntriesSection({
       editFocusRef.current = undefined;
 
       if (focusIsLost) {
-        document.getElementById(`memory-entry-${editEntryId}-edit`)?.focus();
+        queryElementById(`memory-entry-${editEntryId}-edit`)?.focus();
       }
     }
 
@@ -951,9 +834,7 @@ function MemoryEntriesSection({
                         />
                         <AlertDialogContent
                           finalFocus={() =>
-                            document.getElementById(
-                              `memory-entry-${entry.id}-delete`,
-                            )
+                            queryElementById(`memory-entry-${entry.id}-delete`)
                               ? true
                               : (deletedEntryFocusTarget(entry.id) ?? true)
                           }
@@ -1073,5 +954,130 @@ function MemoryControlsSection({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+export function EveAdminMemoryPanel() {
+  const client = useQueryClient();
+  const { formatDateTime } = useLocaleFormat();
+  const [queryText, setQueryText] = useState("");
+  const [showDeleted, setShowDeleted] = useState(true);
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+
+  const [category, setCategory] =
+    useState<EveAdminMemoryCategory>("preference");
+
+  const [editingIntent, setEditingIntent] = useState<EntryMutationIntent>();
+  const [deleteIntent, setDeleteIntent] = useState<EntryMutationIntent>();
+
+  const query = useQuery({
+    queryKey: QUERY_KEY,
+    queryFn: loadMemory,
+    staleTime: 15_000,
+    refetchInterval: 15_000,
+    retry: false,
+  });
+
+  const reread = useRereadAfterUnknown(QUERY_KEY, query, (_things, read) =>
+    setEditingIntent((open) => {
+      const shown = read?.entries.find((entry) => entry.id === open?.entryId);
+
+      return shown?.version === open?.expectedVersion ? open : undefined;
+    }),
+  );
+
+  const mutation = useMutation({
+    mutationFn: changeMemory,
+    onSuccess(data, variables) {
+      client.setQueryData(QUERY_KEY, data);
+
+      if (variables.method === "PATCH" && variables.body.action === "edit") {
+        setEditingIntent(undefined);
+      }
+
+      if (variables.method === "DELETE") {
+        setDeleteIntent(undefined);
+      }
+
+      if (variables.method === "POST") {
+        setTitle("");
+        setContent("");
+      }
+    },
+    onError: (error) => reread.afterWriteError(error),
+  });
+
+  const busy = mutation.isPending || reread.unavailable;
+  const normalizedQuery = queryText.trim().toLowerCase();
+
+  const entries = (query.data?.entries ?? []).filter(
+    (entry) =>
+      (showDeleted || !entry.isDeleted) &&
+      (!normalizedQuery ||
+        `${entry.title} ${entry.content}`
+          .toLowerCase()
+          .includes(normalizedQuery)),
+  );
+
+  let statusAnnouncement = "";
+
+  if (mutation.isPending) {
+    statusAnnouncement = "Saving private memory change…";
+  } else if (mutation.isSuccess) {
+    statusAnnouncement = "Private memory change saved.";
+  }
+
+  return (
+    <section className="space-y-6" aria-labelledby="eve-memory-title">
+      <MemoryProfileSection
+        mutation={mutation}
+        refused={reread.settledError(mutation.error)}
+        unconfirmed={{
+          write: reread.write,
+          readFailed: reread.readFailed,
+          onReadAgain: reread.readAgain,
+        }}
+        busy={busy}
+        title={title}
+        setTitle={setTitle}
+        category={category}
+        setCategory={setCategory}
+        content={content}
+        setContent={setContent}
+      />
+
+      <p
+        aria-live="polite"
+        aria-atomic="true"
+        className={
+          mutation.isIdle || mutation.isError
+            ? "sr-only"
+            : "text-sm text-muted-foreground"
+        }
+      >
+        {statusAnnouncement}
+      </p>
+
+      <MemoryCategorySettings query={query} mutation={mutation} busy={busy} />
+
+      <MemoryEntriesSection
+        queryText={queryText}
+        setQueryText={setQueryText}
+        setShowDeleted={setShowDeleted}
+        showDeleted={showDeleted}
+        query={query}
+        entries={entries}
+        editingIntent={editingIntent}
+        mutation={mutation}
+        busy={busy}
+        setEditingIntent={setEditingIntent}
+        formatDateTime={formatDateTime}
+        setDeleteIntent={setDeleteIntent}
+        deleteIntent={deleteIntent}
+      />
+
+      <MemoryControlsSection query={query} formatDateTime={formatDateTime} />
+    </section>
   );
 }

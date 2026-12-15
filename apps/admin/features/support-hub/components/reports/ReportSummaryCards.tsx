@@ -34,7 +34,13 @@ export function ReportSummaryCards({
     return null;
   }
 
-  const state = isError ? "unavailable" : isLoading ? "loading" : "ready";
+  let state: "ready" | "loading" | "unavailable" = "ready";
+
+  if (isError) {
+    state = "unavailable";
+  } else if (isLoading) {
+    state = "loading";
+  }
 
   return (
     <section className="space-y-3">
@@ -44,11 +50,7 @@ export function ReportSummaryCards({
           <MetricCard
             key={card.label}
             label={card.label}
-            value={
-              typeof card.value === "number"
-                ? card.value.toLocaleString("en-US")
-                : card.value
-            }
+            value={card.value.toLocaleString("en-US")}
             // Helpers are computed from the cards' data, which is still empty
             // placeholder data while the report loads.
             detail={state === "ready" ? card.helper : undefined}

@@ -463,7 +463,7 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
       await ask();
       await settle();
       expect(h.end).toHaveBeenCalledTimes(attempted ? 0 : 1);
-      expect(h.release).toHaveBeenCalled();
+      expect(h.release).toHaveBeenCalledWith(USER.email, LEASE);
     },
   );
 

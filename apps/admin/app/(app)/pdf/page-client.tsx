@@ -118,6 +118,7 @@ import React, {
   useReducer,
 } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { NativePdfDocumentBuilderSection } from "./native-pdf-document-builder-section";
 import type { NativePreviewState } from "./native-pdf-document-builder-section";
@@ -127,12 +128,14 @@ import {
   runUnlayerPdfExport,
 } from "./pdf-export";
 import { nativeRenderFeedback } from "./pdf-native-feedback";
+import { isObjectValue, runDetached } from "../_lib/route-guards";
 import {
   StudioDiscardDialog,
   useStudioDiscardGuard,
 } from "../../../features/studios/studio-discard-guard";
 import { useStudioSaveShortcut } from "../../../features/studios/studio-save-shortcut";
 
+import type { EmailJsonValue } from "@asym/email/types";
 import type { PDFTemplateCategory, PDFTemplateEngine } from "@/lib/pdf-studio";
 import type { UnlayerDesignJSON } from "@asym/email/email-studio-types";
 import type { LegacyUnlayerDocumentEditorHandle } from "@asym/ui/components/studio/legacy/UnlayerDocumentEditor";
@@ -184,6 +187,8 @@ interface PDFMetadata {
 
 type PDFTemplateListEntry = PdfTemplateRowAnswer;
 
+type StudioReadyConfig = PDFStudioFullConfig | EmailStudioFullConfig;
+
 interface PDFStudioUiState {
   isEditorReady: boolean;
   isSaving: boolean;
@@ -194,14 +199,14 @@ interface PDFStudioUiState {
   showExportDialog: boolean;
   showDeleteDialog: boolean;
   exportedHtml: string;
-  studioConfig: PDFStudioFullConfig | null;
+  studioConfig: StudioReadyConfig | null;
   isFullscreen: boolean;
   copiedHtml: boolean;
   isCopyingHtml: boolean;
 }
 
 type PDFStudioUiAction =
-  | { type: "editor_ready"; config: PDFStudioFullConfig }
+  | { type: "editor_ready"; config: StudioReadyConfig }
   | { type: "set_saving"; value: boolean }
   | { type: "set_exporting"; value: boolean }
   | { type: "set_unsaved_changes"; value: boolean }
@@ -270,6 +275,20 @@ const nativeToCoreCategory: Record<TemplateCategory, PDFTemplateCategory> = {
   tax_receipt: "tax_receipt",
 };
 
+function corePageSizeToNative(
+  pageSize: PDFMetadata["pageSize"],
+): DocumentTemplateV1["pageSettings"]["pageSize"] {
+  if (pageSize === "A4") {
+    return "a4";
+  }
+
+  if (pageSize === "Legal") {
+    return "legal";
+  }
+
+  return "letter";
+}
+
 function createNativeTemplateFromMetadata(
   metadata: PDFMetadata,
 ): DocumentTemplateV1 {
@@ -307,20 +326,6 @@ function stringifyNativeTemplate(template: DocumentTemplateV1): string {
 
 function parseNativeTemplateJson(value: string): DocumentTemplateV1 {
   return DocumentTemplateV1Schema.parse(JSON.parse(value));
-}
-
-function corePageSizeToNative(
-  pageSize: PDFMetadata["pageSize"],
-): DocumentTemplateV1["pageSettings"]["pageSize"] {
-  if (pageSize === "A4") {
-    return "a4";
-  }
-
-  if (pageSize === "Legal") {
-    return "legal";
-  }
-
-  return "letter";
 }
 
 function nativePageSizeToCore(
@@ -776,6 +781,17 @@ export function PDFStudioHeaderSection({
   );
 }
 
+function saveSubmitLabel(
+  templateId: string | null,
+  saveAnother: boolean,
+): string {
+  if (templateId) {
+    return "Update template";
+  }
+
+  return saveAnother ? "Save another anyway" : "Save template";
+}
+
 export function PDFSaveDialogSection({
   open,
   onOpenChange,
@@ -853,7 +869,7 @@ export function PDFSaveDialogSection({
 
                     setMetadata((prev) => ({
                       ...prev,
-                      category: value as PDFTemplateCategory,
+                      category: value,
                     }));
                   }}
                 >
@@ -968,11 +984,7 @@ export function PDFSaveDialogSection({
               ) : (
                 <>
                   <Save className="size-4 mr-2" />
-                  {metadata.id
-                    ? "Update template"
-                    : saveAnother
-                      ? "Save another anyway"
-                      : "Save template"}
+                  {saveSubmitLabel(metadata.id, saveAnother)}
                 </>
               )}
             </Button>
@@ -981,6 +993,32 @@ export function PDFSaveDialogSection({
       </DialogContent>
     </Dialog>
   );
+}
+
+function copyExportLabel(
+  isCopyingHtml: boolean,
+  copiedHtml: boolean,
+  engine: PDFTemplateEngine,
+): string {
+  if (isCopyingHtml) {
+    return "Copying…";
+  }
+
+  if (copiedHtml) {
+    return "Copied!";
+  }
+
+  return engine === "asym_pdf_document_builder" ? "Copy JSON" : "Copy HTML";
+}
+
+function templateOrientationLabel(
+  orientation: PDFTemplateListEntry["orientation"],
+): string {
+  if (orientation === null) {
+    return "Orientation unavailable";
+  }
+
+  return orientation === "portrait" ? "Portrait" : "Landscape";
 }
 
 function PDFExportDialogSection({
@@ -997,13 +1035,21 @@ function PDFExportDialogSection({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   engine: PDFTemplateEngine;
-  studioConfig: PDFStudioFullConfig | null;
+  studioConfig: StudioReadyConfig | null;
   exportedHtml: string;
   copiedHtml: boolean;
   isCopyingHtml: boolean;
   onCopyHtml: () => void;
   onDownloadHtml: () => void;
 }) {
+  let copyButtonIcon: React.ReactNode = <Copy className="size-4 mr-2" />;
+
+  if (isCopyingHtml) {
+    copyButtonIcon = <Spinner aria-hidden="true" data-icon="inline-start" />;
+  } else if (copiedHtml) {
+    copyButtonIcon = <Check className="size-4 mr-2 text-success" />;
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-170" aria-busy={isCopyingHtml}>
@@ -1052,20 +1098,8 @@ function PDFExportDialogSection({
             disabled={isCopyingHtml}
             aria-busy={isCopyingHtml}
           >
-            {isCopyingHtml ? (
-              <Spinner aria-hidden="true" data-icon="inline-start" />
-            ) : copiedHtml ? (
-              <Check className="size-4 mr-2 text-success" />
-            ) : (
-              <Copy className="size-4 mr-2" />
-            )}
-            {isCopyingHtml
-              ? "Copying…"
-              : copiedHtml
-                ? "Copied!"
-                : engine === "asym_pdf_document_builder"
-                  ? "Copy JSON"
-                  : "Copy HTML"}
+            {copyButtonIcon}
+            {copyExportLabel(isCopyingHtml, copiedHtml, engine)}
           </Button>
           <Button onClick={onDownloadHtml}>
             <Download className="size-4 mr-2" />
@@ -1139,6 +1173,84 @@ export function PDFTemplatePickerDialog({
       .includes(search.trim().toLowerCase()),
   );
 
+  let pickerContent: React.ReactNode;
+
+  if (loadFailed) {
+    pickerContent = (
+      <Alert variant="destructive">
+        <AlertDescription>
+          Templates couldn’t be loaded. Try again.
+        </AlertDescription>
+        <Button variant="outline" onClick={onRetry}>
+          Try again
+        </Button>
+      </Alert>
+    );
+  } else if (isLoading) {
+    pickerContent = (
+      <div role="status" className="space-y-2 py-4">
+        <span className="sr-only">Loading templates…</span>
+        <Skeleton className="h-16" />
+        <Skeleton className="h-16" />
+      </div>
+    );
+  } else if (templates.length === 0) {
+    pickerContent = (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>No saved PDF templates yet.</EmptyTitle>
+          <EmptyDescription>
+            Save a template to reopen it here.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  } else if (visibleTemplates.length === 0) {
+    pickerContent = (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>No matching templates</EmptyTitle>
+          <EmptyDescription>Try a different search.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  } else {
+    pickerContent = (
+      <div className="space-y-2">
+        {visibleTemplates.map((template) => (
+          <button
+            key={template.id}
+            type="button"
+            className="flex w-full items-center justify-between rounded-md border bg-background px-4 py-3 text-left transition-colors hover:bg-muted"
+            onClick={() => onSelect(template)}
+          >
+            <div className="min-w-0">
+              <div className="truncate text-sm font-medium">
+                {template.name}
+              </div>
+              <div className="mt-0.5 text-xs text-muted-foreground">
+                {PDF_TEMPLATE_CATEGORIES.find(
+                  (category) => category.value === template.category,
+                )?.label ?? "Custom"}{" "}
+                · {template.page_size ?? "Page size unavailable"} ·{" "}
+                {templateOrientationLabel(template.orientation)} ·{" "}
+                {template.engine === "asym_pdf_document_builder"
+                  ? "Native document builder"
+                  : "Unlayer"}{" "}
+                ·{" "}
+                <Badge variant="outline">
+                  {template.status?.replaceAll("_", " ") ??
+                    "Status unavailable"}
+                </Badge>
+              </div>
+            </div>
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+          </button>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-140">
@@ -1162,78 +1274,7 @@ export function PDFTemplatePickerDialog({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <div className="max-h-105 overflow-y-auto py-2">
-          {loadFailed ? (
-            <Alert variant="destructive">
-              <AlertDescription>
-                Templates couldn’t be loaded. Try again.
-              </AlertDescription>
-              <Button variant="outline" onClick={onRetry}>
-                Try again
-              </Button>
-            </Alert>
-          ) : isLoading ? (
-            <div role="status" className="space-y-2 py-4">
-              <span className="sr-only">Loading templates…</span>
-              <Skeleton className="h-16" />
-              <Skeleton className="h-16" />
-            </div>
-          ) : templates.length === 0 ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>No saved PDF templates yet.</EmptyTitle>
-                <EmptyDescription>
-                  Save a template to reopen it here.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : visibleTemplates.length === 0 ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>No matching templates</EmptyTitle>
-                <EmptyDescription>Try a different search.</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <div className="space-y-2">
-              {visibleTemplates.map((template) => (
-                <button
-                  key={template.id}
-                  type="button"
-                  className="flex w-full items-center justify-between rounded-md border bg-background px-4 py-3 text-left transition-colors hover:bg-muted"
-                  onClick={() => onSelect(template)}
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium">
-                      {template.name}
-                    </div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">
-                      {PDF_TEMPLATE_CATEGORIES.find(
-                        (category) => category.value === template.category,
-                      )?.label ?? "Custom"}{" "}
-                      · {template.page_size ?? "Page size unavailable"} ·{" "}
-                      {template.orientation === null
-                        ? "Orientation unavailable"
-                        : template.orientation === "portrait"
-                          ? "Portrait"
-                          : "Landscape"}{" "}
-                      ·{" "}
-                      {template.engine === "asym_pdf_document_builder"
-                        ? "Native document builder"
-                        : "Unlayer"}{" "}
-                      ·{" "}
-                      <Badge variant="outline">
-                        {template.status?.replaceAll("_", " ") ??
-                          "Status unavailable"}
-                      </Badge>
-                    </div>
-                  </div>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <div className="max-h-105 overflow-y-auto py-2">{pickerContent}</div>
       </DialogContent>
     </Dialog>
   );
@@ -1290,9 +1331,68 @@ async function archivePdfTemplate(templateId: string): Promise<void> {
   );
 }
 
+type TemplateSavePayload =
+  | {
+      name: string;
+      description: string | undefined;
+      design: UnlayerDesignJSON;
+      html: string;
+      category: PDFTemplateCategory;
+      page_size: PDFMetadata["pageSize"];
+      orientation: PDFMetadata["orientation"];
+      status: string;
+    }
+  | {
+      id: string;
+      name: string;
+      description: string | undefined;
+      design: DocumentTemplateV1;
+      html: null;
+      category: PDFTemplateCategory;
+      page_size: PDFMetadata["pageSize"];
+      orientation: PDFMetadata["orientation"];
+      status: string;
+      engine: "asym_pdf_document_builder";
+      native_schema_version: DocumentTemplateV1["version"];
+      migration_status: "rebuilt";
+    };
+
+const emailJsonValueSchema: z.ZodType<EmailJsonValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(emailJsonValueSchema),
+    z.record(z.string(), emailJsonValueSchema),
+  ]),
+);
+
+const storedUnlayerDesignSchema = z.looseObject({
+  counters: z.record(z.string(), z.number()).optional(),
+  schemaVersion: z.number().optional(),
+  body: z.looseObject({
+    id: z.string().optional(),
+    rows: z.array(z.unknown()),
+    headers: z.array(z.unknown()).optional(),
+    footers: z.array(z.unknown()).optional(),
+    values: z.record(z.string(), emailJsonValueSchema).default({}),
+  }),
+});
+
+function hasClipboardWriteText(
+  clipboard: unknown,
+): clipboard is { writeText: (text: string) => Promise<void> } {
+  return (
+    isObjectValue(clipboard) &&
+    "writeText" in clipboard &&
+    typeof clipboard.writeText === "function"
+  );
+}
+
 async function sendTemplateSave(
   metadata: PDFMetadata,
-  payload: Record<string, unknown>,
+  payload: TemplateSavePayload,
   refused: string,
 ): Promise<string> {
   const { template } = await writeRoute(
@@ -1360,7 +1460,7 @@ async function runSaveNativeTemplate(options: {
   metadata: PDFMetadata;
 }): Promise<SaveTemplateResult> {
   try {
-    const payload = {
+    const payload: TemplateSavePayload = {
       id: options.metadata.id ?? options.template.id,
       name: options.metadata.name,
       description: options.metadata.description || undefined,
@@ -1715,7 +1815,7 @@ export function usePDFStudioController() {
   useShortcut(
     PDF_STUDIO_SHORTCUTS.exportHtml,
     () => {
-      void handleExportHtml();
+      runDetached(handleExportHtml());
     },
     { description: "Export template source" },
   );
@@ -1725,15 +1825,12 @@ export function usePDFStudioController() {
     { description: "Exit full screen" },
   );
 
-  const handleEditorReady = useCallback(
-    (config: PDFStudioFullConfig | EmailStudioFullConfig) => {
-      dispatchUi({
-        type: "editor_ready",
-        config: config as PDFStudioFullConfig,
-      });
-    },
-    [],
-  );
+  const handleEditorReady = useCallback((config: StudioReadyConfig) => {
+    dispatchUi({
+      type: "editor_ready",
+      config,
+    });
+  }, []);
 
   const handleDesignUpdate = useCallback((design: UnlayerDesignJSON) => {
     currentDesignRef.current = design;
@@ -1750,7 +1847,9 @@ export function usePDFStudioController() {
       return;
     }
 
-    if (metadata.engine !== "asym_pdf_document_builder" && !editorRef.current) {
+    const editor = editorRef.current;
+
+    if (metadata.engine !== "asym_pdf_document_builder" && !editor) {
       return;
     }
 
@@ -1791,11 +1890,13 @@ export function usePDFStudioController() {
               : new Error("Native template JSON is invalid"),
         };
       }
-    } else {
+    } else if (editor) {
       result = await runSaveTemplate({
-        editor: editorRef.current!,
+        editor,
         metadata,
       });
+    } else {
+      return;
     }
 
     if (result.ok) {
@@ -1895,7 +1996,9 @@ export function usePDFStudioController() {
       metadata.engine === "asym_pdf_document_builder" ? "JSON" : "HTML";
 
     try {
-      if (typeof navigator.clipboard?.writeText !== "function") {
+      const clipboard: unknown = navigator.clipboard;
+
+      if (!hasClipboardWriteText(clipboard)) {
         toast.error("Copy unavailable", {
           description:
             "Clipboard access is unavailable. Download the source instead.",
@@ -1904,7 +2007,7 @@ export function usePDFStudioController() {
         return;
       }
 
-      await navigator.clipboard.writeText(exportedHtml);
+      await clipboard.writeText(exportedHtml);
       dispatchUi({ type: "set_copied_html", value: true });
       copiedHtmlTimeoutRef.current = window.setTimeout(() => {
         copiedHtmlTimeoutRef.current = null;
@@ -1934,9 +2037,9 @@ export function usePDFStudioController() {
     a.download = `${metadata.name.toLowerCase().replaceAll(/\s+/g, "-")}.${
       isNative ? "json" : "html"
     }`;
-    document.body.appendChild(a);
+    document.body.append(a);
     a.click();
-    document.body.removeChild(a);
+    a.remove();
     URL.revokeObjectURL(url);
     toast.success("HTML downloaded");
   }, [exportedHtml, metadata.engine, metadata.name]);
@@ -2050,13 +2153,9 @@ export function usePDFStudioController() {
         design: storedDesign,
       } = template;
 
-      if (
-        pageSize === null ||
-        orientation === null ||
-        typeof storedDesign !== "object" ||
-        storedDesign === null ||
-        Array.isArray(storedDesign)
-      ) {
+      const parsedDesign = storedUnlayerDesignSchema.safeParse(storedDesign);
+
+      if (pageSize === null || orientation === null || !parsedDesign.success) {
         cannotOpen("Its page size, orientation or design is unavailable.");
 
         return;
@@ -2071,7 +2170,7 @@ export function usePDFStudioController() {
         orientation,
         engine: "unlayer",
       });
-      const design = template.design as unknown as UnlayerDesignJSON;
+      const design: UnlayerDesignJSON = parsedDesign.data;
       currentDesignRef.current = design;
       editorRef.current?.loadDesign(design);
     }
@@ -2241,13 +2340,13 @@ export default function PDFStudio() {
         actions={{
           onUndo: handleUndo,
           onRedo: handleRedo,
-          onPreview: handlePreview,
-          onExportPDF: handleExportPDF,
-          onExportHtml: handleExportHtml,
+          onPreview: (device) => runDetached(handlePreview(device)),
+          onExportPDF: () => runDetached(handleExportPDF()),
+          onExportHtml: () => runDetached(handleExportHtml()),
           onSaveClick: handleSaveClick,
           onNewTemplate: handleNewTemplate,
           onNewNativeTemplate: handleNewNativeTemplate,
-          onLoadTemplate: handleOpenTemplatePicker,
+          onLoadTemplate: () => runDetached(handleOpenTemplatePicker()),
           onToggleFullscreen: () => dispatchUi({ type: "toggle_fullscreen" }),
           onOpenDeleteDialog: () =>
             dispatchUi({ type: "set_show_delete_dialog", value: true }),
@@ -2300,7 +2399,7 @@ export default function PDFStudio() {
             templateText={nativeTemplateText}
             preview={nativePreview}
             onTemplateTextChange={handleNativeTemplateTextChange}
-            onPreview={() => handlePreview(previewDevice)}
+            onPreview={() => runDetached(handlePreview(previewDevice))}
           />
         ) : (
           <div
@@ -2346,7 +2445,7 @@ export default function PDFStudio() {
         setMetadata={setMetadata}
         isSaving={isSaving}
         saveAnother={storedDraft !== null}
-        onConfirmSave={handleConfirmSave}
+        onConfirmSave={() => runDetached(handleConfirmSave())}
       />
 
       <PDFExportDialogSection
@@ -2359,7 +2458,7 @@ export default function PDFStudio() {
         exportedHtml={exportedHtml}
         copiedHtml={copiedHtml}
         isCopyingHtml={isCopyingHtml}
-        onCopyHtml={handleCopyHtml}
+        onCopyHtml={() => runDetached(handleCopyHtml())}
         onDownloadHtml={handleDownloadHtml}
       />
 
@@ -2369,7 +2468,7 @@ export default function PDFStudio() {
           dispatchUi({ type: "set_show_delete_dialog", value: open })
         }
         templateName={metadata.name}
-        onDelete={handleDelete}
+        onDelete={() => runDetached(handleDelete())}
       />
 
       <PDFTemplatePickerDialog
@@ -2379,7 +2478,7 @@ export default function PDFStudio() {
         isLoading={isLoadingTemplates}
         loadFailed={templateLoadFailed}
         onRetry={() => {
-          void handleOpenTemplatePicker();
+          runDetached(handleOpenTemplatePicker());
         }}
         onSelect={handleSelectTemplate}
       />

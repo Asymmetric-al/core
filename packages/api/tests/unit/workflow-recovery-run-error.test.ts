@@ -1,5 +1,5 @@
 import { serializeError } from "inngest";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 
 import {
   DispatchRecoveryRunError,
@@ -18,7 +18,7 @@ const SUMMARY = {
   deadLettered: 0,
 };
 
-it("accepts only the current deferred inbox verification instant, even within a millisecond", async () => {
+test("accepts only the current deferred inbox verification instant, even within a millisecond", async () => {
   const table = new WorkflowLedgerTable();
   table.deferredInboxes.push({
     id: SETTINGS_ID,

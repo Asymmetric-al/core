@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { User } from "@supabase/supabase-js";
-
 const signalOf = (person: string) => `session-of-${person}`;
 
 const { clearQueryClientMock, getQueryClientMock } = vi.hoisted(() => ({
@@ -63,7 +61,7 @@ function returnToTab() {
 
 describe("client session auth state", () => {
   it("reads the signed-in user from Core's session route, never from the provider (D-18, AL-2671 N6 PR 1: no browser client is passed or made)", async () => {
-    const user = { id: "user-1", email: "donor@example.com" } as User;
+    const user = { id: "user-1", email: "donor@example.com" };
     const route = vi.fn(async () => Response.json({ user }));
     vi.stubGlobal("fetch", route);
 
@@ -98,8 +96,8 @@ describe("client session auth state", () => {
   });
 
   it("publishes another person only when the route answers for them, after another tab rewrote the tab signal; the same person's re-read clears nothing (D-18, AL-2671 N6 PR 1: the tab signal and the route replace the provider's events)", async () => {
-    const firstUser = { id: "first" } as User;
-    const secondUser = { id: "second" } as User;
+    const firstUser = { id: "first", email: null };
+    const secondUser = { id: "second", email: null };
 
     const answers: (() => Promise<Response>)[] = [
       async () => Response.json({ user: firstUser, profile: null }),
@@ -148,8 +146,18 @@ describe("client session auth state", () => {
   });
 
   it("loads the current user and profile through one module interface (D-18, AL-2671 N6 PR 1: from Core's session route)", async () => {
-    const user = { id: "user-1", email: "donor@example.com" } as User;
-    const profile = { id: "profile-1", user_id: "user-1", role: "donor" };
+    const user = { id: "user-1", email: "donor@example.com" };
+
+    const profile = {
+      id: "profile-1",
+      user_id: "user-1",
+      email: "donor@example.com",
+      first_name: null,
+      last_name: null,
+      display_name: null,
+      avatar_url: null,
+    };
+
     const route = vi.fn(async () => Response.json({ user, profile }));
     vi.stubGlobal("fetch", route);
 
@@ -184,7 +192,7 @@ describe("client session auth state", () => {
   });
 
   it("ignores a stale initial load after a later signed-out read (D-18, AL-2671 N6 PR 1: the later read follows the tab signal)", async () => {
-    const user = { id: "old-user" } as User;
+    const user = { id: "old-user", email: null };
     const initial = deferred<Response>();
 
     const answers: (() => Promise<Response>)[] = [
@@ -219,7 +227,7 @@ describe("client session auth state", () => {
 
   it("stops following the tab signal once unsubscribed", async () => {
     const route = vi.fn(async () =>
-      Response.json({ user: { id: "user-1" }, profile: null }),
+      Response.json({ user: { id: "user-1", email: null }, profile: null }),
     );
 
     vi.stubGlobal("fetch", route);
@@ -322,7 +330,7 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       await import("../../../packages/auth/client-session");
 
     const late = deferred<Response>();
-    const personB = { id: "user-b" };
+    const personB = { id: "user-b", email: null };
     const liveState = { user: personB, profile: null, loading: false };
 
     const read = vi
@@ -376,8 +384,8 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
         window.localStorage.setItem(key, "b");
       }
 
-      late.resolve(Response.json({ user: { id: "user-a" } }));
-      await vi.waitFor(() => expect(first).toHaveBeenCalled());
+      late.resolve(Response.json({ user: { id: "user-a", email: null } }));
+      await vi.waitFor(() => expect(first).toHaveBeenCalledWith(liveState));
 
       expect(window.localStorage.getItem(giftKey)).toBe(gift);
       expect(window.sessionStorage.getItem(paymentKey)).toBe(payment);
@@ -411,8 +419,8 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
 
     window.localStorage.clear();
     window.sessionStorage.clear();
-    const personA = { id: "user-a" } as User;
-    const personB = { id: "user-b" } as User;
+    const personA = { id: "user-a", email: null };
+    const personB = { id: "user-b", email: null };
     const answers = [personA, personB];
     vi.stubGlobal(
       "fetch",

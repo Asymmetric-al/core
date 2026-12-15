@@ -14,8 +14,11 @@ import {
   pdfTemplateSchemaBoundary,
   starterPdfTemplateFixtureByCategory,
 } from "@asym/pdf-template-schema";
+import type { TemplateLifecycleRecordV1 } from "@asym/pdf-template-schema";
 
 const fixture = starterPdfTemplateFixtureByCategory.donation_receipt;
+
+const lifecycles = new Map<string, TemplateLifecycleRecordV1>();
 
 const preflight = preflightPdfTemplate({
   template: fixture.template,
@@ -53,10 +56,12 @@ const adapter = createPdfStudioAdapter({
     },
   },
   lifecycle: {
-    loadLifecycle() {
-      return undefined;
+    loadLifecycle(input) {
+      return lifecycles.get(input.templateId);
     },
     saveLifecycle(input) {
+      lifecycles.set(input.lifecycle.templateId, input.lifecycle);
+
       return input.lifecycle;
     },
   },

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { hasValidStampKey } from "./front-stamp";
 import type { VerifyStampKeys } from "./front-stamp";
+import { isText } from "./guards";
 
 export const DOMAIN_PROBE_PATH = "/_asym/domain-probe";
 export const DOMAIN_PROBE_HEADER = "x-asym-domain-probe";
@@ -38,13 +39,13 @@ function toBase64Url(bytes: ArrayBuffer): string {
   let binary = "";
 
   for (const byte of new Uint8Array(bytes)) {
-    binary += String.fromCharCode(byte);
+    binary += String.fromCodePoint(byte);
   }
 
   return btoa(binary)
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replace(/=+$/, "");
+    .replace(/[=]+$/, "");
 }
 
 function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
@@ -56,7 +57,11 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
   const bytes = new Uint8Array(new ArrayBuffer(binary.length));
 
   for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
+    const code = binary.codePointAt(index);
+
+    if (code !== undefined) {
+      bytes[index] = code;
+    }
   }
 
   return bytes;
@@ -73,7 +78,7 @@ function hmacKey(secret: string) {
 }
 
 function normalizeHost(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") {
+  if (!isText(raw)) {
     return null;
   }
 
@@ -83,9 +88,7 @@ function normalizeHost(raw: string | null | undefined): string | null {
     return null;
   }
 
-  return trimmed.replaceAll(/[A-Z]/g, (c) =>
-    String.fromCharCode(c.charCodeAt(0) + 32),
-  );
+  return trimmed.replaceAll(/[A-Z]/g, (c) => c.toLowerCase());
 }
 
 function randomNonce(): string {

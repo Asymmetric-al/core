@@ -262,7 +262,7 @@ describe("WalletPage", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Manage payment methods" }),
     );
-    await waitFor(() => expect(state.wallet.refetch).toHaveBeenCalled());
+    await waitFor(() => expect(state.wallet.refetch).toHaveBeenCalledWith());
     expect(assign).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -312,7 +312,7 @@ describe("WalletPage", () => {
     state.wallet.refetch.mockResolvedValue({ isError: true });
     render(<WalletPage />);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(state.wallet.refetch).toHaveBeenCalled();
+    expect(state.wallet.refetch).toHaveBeenCalledWith();
   });
 
   it("shows the empty wallet's Stripe button as pending while the portal opens", () => {

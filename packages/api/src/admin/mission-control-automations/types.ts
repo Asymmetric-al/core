@@ -69,15 +69,6 @@ export type PlannedAutomationAction =
       };
     }
   | {
-      kind: "send_donor_notification";
-      service: "email_studio_notifications";
-      method: "sendContributionCorrectionNotification";
-      input: {
-        actionType: AutomationDonorNotificationActionType;
-        contributionId: string;
-      };
-    }
-  | {
       kind: "create_task";
       service: "mission_control_tasks";
       method: "createMissionControlTask";

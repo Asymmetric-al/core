@@ -1443,13 +1443,13 @@ describe.skipIf(!ADMIN_URL)(
               Number(r.reversed_amount_cents) === 4125,
           ),
         ).toBe(true);
-        expect(
-          await read(
+        await expect(
+          read(
             service,
             `SELECT * FROM public.posted_gift_effective_lines_for_tenant($1,$2,false)`,
             [A.tenant, a.donorA],
           ),
-        ).toEqual([]);
+        ).resolves.toEqual([]);
       }));
 
     it("enforces two-organization isolation, refuses unauthorized roles with 42501 and rejects partial cursors or out-of-range take with 22023", () =>
@@ -1666,12 +1666,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        expect(
-          await attempt(
-            db,
-            "SELECT * FROM private.tenant_posted_lines_page(NULL)",
-          ),
-        ).toMatchObject({ ok: false, code: "22023" });
+        await expect(
+          attempt(db, "SELECT * FROM private.tenant_posted_lines_page(NULL)"),
+        ).resolves.toMatchObject({ ok: false, code: "22023" });
 
         const maxBound = await read(
           asMember(a.finance),
@@ -2077,7 +2074,7 @@ describe.skipIf(!ADMIN_URL)(
         const down = downBody();
         expect(down).toBeTruthy();
         await db.query(down!);
-        expect(await state()).toEqual({
+        await expect(state()).resolves.toEqual({
           readers: prior.readers,
           staff_page: false,
           tenant_page: false,
@@ -2085,7 +2082,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await db.query(upBody());
-        expect(await state()).toEqual(live);
+        await expect(state()).resolves.toEqual(live);
       }));
   },
 );

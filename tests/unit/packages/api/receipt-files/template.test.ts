@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -64,10 +66,11 @@ function input(overrides: Partial<ReceiptFileInput["facts"]> = {}) {
 }
 
 describe("AL-2681 WP8b P4a: the receipt file's template", () => {
-  it("(e) renders exactly the versions it knows and refuses any other", () => {
+  it("(e) renders exactly the versions it knows and refuses any other (D-18 AL-2681: template 2 is now known, so the refused list names 3 instead of 2)", () => {
     expect(receiptFileTemplate(1)).toBeTypeOf("function");
+    expect(receiptFileTemplate(2)).toBeTypeOf("function");
 
-    for (const version of [0, 2, 99, -1, 1.5]) {
+    for (const version of [0, 3, 99, -1, 1.5]) {
       expect(receiptFileTemplate(version), String(version)).toBeNull();
     }
   });
@@ -132,5 +135,110 @@ describe("AL-2681 WP8b P4a: the receipt file's template", () => {
     const template = receiptFileTemplate(1)!;
     expect(template(input()).html).toBe(template(input()).html);
     expect(template(input()).html).not.toMatch(/Generated|20\d\d-\d\d-\d\dT/);
+  });
+});
+
+function templateOf(version: number) {
+  const template = receiptFileTemplate(version);
+
+  if (!template) {
+    throw new Error(`No template ${version}`);
+  }
+
+  return template;
+}
+
+const digest = (html: string) =>
+  createHash("sha256").update(html).digest("hex");
+
+describe("AL-2681: template 2 for a receipt whose money went back", () => {
+  it("leaves template 1's bytes exactly as they were before template 2", () => {
+    const v1 = templateOf(1);
+    expect(digest(v1(input()).html)).toBe(
+      "b14d029f67b309e4784bf1ada97e38f599f6bb7cb7f7196a4757094626e142fc",
+    );
+    expect(
+      digest(
+        v1({
+          ...input({ facts_version: 2, fact_reason: "correction" }),
+          replacesPrior: false,
+        }).html,
+      ),
+    ).toBe("295aa967c42b222a166f40056802dc8761893c81b83f7b1077c6b09a25364b65");
+    expect(
+      digest(
+        v1({
+          ...input({
+            facts_version: 3,
+            fact_reason: "void",
+            total_amount_cents: 0,
+            tax_deductible_amount_cents: 0,
+          }),
+          replacesPrior: true,
+        }).html,
+      ),
+    ).toBe("0337112a28090476e042f0f184e9b19f3811234aec2decb767f5e07b974ca03e");
+  });
+
+  it("prints the number and version and the net facts, and no replacement sentence without proof of an earlier delivery", () => {
+    const { html, title } = templateOf(2)({
+      ...input({
+        facts_version: 2,
+        fact_reason: "refund",
+        gift_date: "2026-11-03",
+        total_amount_cents: 4200,
+        tax_deductible_amount_cents: 4200,
+      }),
+      replacesPrior: false,
+    });
+
+    expect(title).toBe("Receipt after a refund 41");
+    expect(html).toContain("<h1>Receipt after a refund</h1>");
+    expect(html).toContain("Receipt #41 · Version 2");
+    expect(html).not.toContain("replaces");
+    expect(html).toContain("November 3, 2026");
+    expect(html).toContain("$42.00");
+    expect(html).toContain("Mission Org Inc.<br />Tax ID 99-0011223");
+    expect(html).toContain("Ada &lt;b&gt;Donor&lt;/b&gt;");
+    expect([...html.matchAll(/<tr><td>(.*?)<\/td>/g)].map((m) => m[1])).toEqual(
+      [
+        "Project",
+        "Field partner",
+        'Building Fund<div class="phrase">Restricted to this purpose</div>',
+        'General Fund<div class="phrase">For the organization&#39;s general work</div>',
+      ],
+    );
+  });
+
+  it("adds the replacement sentence only when the file carries proof of an earlier delivery", () => {
+    const template = templateOf(2);
+    const facts = input({ facts_version: 3, fact_reason: "worker_restricted" });
+
+    const proved = template({ ...facts, replacesPrior: true }).html;
+    const neutral = template(facts).html;
+
+    expect(proved).toContain("Receipt #41 · Version 3");
+    expect(proved).toContain(
+      "This receipt replaces any earlier receipt for this gift.",
+    );
+    expect(neutral).toContain("Receipt #41 · Version 3");
+    expect(neutral).not.toContain("replaces");
+    expect(template({ ...facts, replacesPrior: true }).html).toBe(proved);
+  });
+
+  it("refuses a voided version: a void is a withdrawal, never a new receipt", () => {
+    const template = templateOf(2);
+
+    expect(() =>
+      template({
+        ...input({
+          facts_version: 2,
+          fact_reason: "void",
+          total_amount_cents: 0,
+          tax_deductible_amount_cents: 0,
+        }),
+        replacesPrior: true,
+      }),
+    ).toThrow(/void/i);
   });
 });
