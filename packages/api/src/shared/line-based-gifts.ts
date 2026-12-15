@@ -76,13 +76,17 @@ const bigintCentsSchema = z.union([
 ]);
 
 function parseCents(value: number | string): number {
-  return bigintCentsSchema.parse(value);
+  const parsed = bigintCentsSchema.safeParse(value);
+
+  if (!parsed.success) {
+    throw new TypeError("Gift read returned a malformed cent amount");
+  }
+
+  return parsed.data;
 }
 
 function parseFeeCoverCents(value: number | string | null | undefined): number {
-  return value === undefined || value === null
-    ? 0
-    : bigintCentsSchema.parse(value);
+  return value === undefined || value === null ? 0 : parseCents(value);
 }
 
 const optionalText = z.string().nullable().catch(null);

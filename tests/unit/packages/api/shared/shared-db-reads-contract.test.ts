@@ -9,6 +9,7 @@ import {
   lineRangeForFunction,
 } from "../../database/generated-client-fixture";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/api-http-error";
+import { toApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 import {
   GIFT_LINES_PAGE,
   POSTED_LINES_PAGE,
@@ -557,14 +558,70 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
           jsonResponse([{ ...maskedLine, ...posted }]),
         );
 
-        await expect(
-          loadLineBasedGiftLines(client, "tenant-a", ["don-bad"]),
-        ).rejects.toThrow(z.ZodError);
-        await expect(
-          loadPostedEffectiveLinesForStaff(postedClient),
-        ).rejects.toThrow(z.ZodError);
+        const giftRead = loadLineBasedGiftLines(client, "tenant-a", [
+          "don-bad",
+        ]);
+
+        await expect(giftRead).rejects.toThrow(TypeError);
+        await expect(giftRead.catch(toApiHttpError)).resolves.toMatchObject({
+          status: 500,
+        });
+
+        const staffRead = loadPostedEffectiveLinesForStaff(postedClient);
+        await expect(staffRead).rejects.toThrow(TypeError);
+        await expect(staffRead.catch(toApiHttpError)).resolves.toMatchObject({
+          status: 500,
+        });
       },
     );
+
+    it.each([
+      { fee: null, expected: 0 },
+      { fee: 0, expected: 0 },
+      { fee: "-150", expected: -150 },
+    ])(
+      "keeps the fee-cover amount $fee in cents",
+      async ({ fee, expected }) => {
+        const { client } = createTypedTestClient(() =>
+          jsonResponse([
+            {
+              ...maskedLine,
+              effective_amount_cents: 1000,
+              fee_cover_amount_cents: fee,
+            },
+          ]),
+        );
+
+        const lines = await loadPostedEffectiveLinesForTenant(client, {
+          tenantId: "tenant-a",
+        });
+
+        expect(lines.map((line) => line.fee_cover_amount_cents)).toEqual([
+          expected,
+        ]);
+      },
+    );
+
+    it("reports a malformed fee cover as a database failure", async () => {
+      const { client } = createTypedTestClient(() =>
+        jsonResponse([
+          {
+            ...maskedLine,
+            effective_amount_cents: 1000,
+            fee_cover_amount_cents: "not-a-number",
+          },
+        ]),
+      );
+
+      const read = loadPostedEffectiveLinesForTenant(client, {
+        tenantId: "tenant-a",
+      });
+
+      await expect(read).rejects.toThrow(TypeError);
+      await expect(read.catch(toApiHttpError)).resolves.toMatchObject({
+        status: 500,
+      });
+    });
 
     it("loadLineBasedGiftLines preserves paging, ordering, tenant args, nullable designations and zero/negative/bigint amounts, and error propagation", async () => {
       const page1: Json = Array.from(

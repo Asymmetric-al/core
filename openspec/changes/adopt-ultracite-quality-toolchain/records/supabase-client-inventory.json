@@ -9373,6 +9373,286 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 55,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 82,
+    "column": 18,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 497,
+    "column": 26,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 516,
+    "column": 26,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 542,
+    "column": 28,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 557,
+    "column": 42,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 585,
+    "column": 28,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 606,
+    "column": 26,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 656,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 728,
+    "column": 41,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 772,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 823,
+    "column": 43,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 839,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 919,
+    "column": 42,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 938,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 988,
+    "column": 41,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1002,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1033,
+    "column": 41,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1076,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1134,
+    "column": 41,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1176,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1275,
+    "column": 41,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1405,
+    "column": 36,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1445,
+    "column": 43,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1463,
+    "column": 42,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1550,
+    "column": 42,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1569,
+    "column": 49,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1599,
+    "column": 9,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1611,
+    "column": 41,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1627,
+    "column": 40,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
+    "scope": "test",
+    "line": 1668,
+    "column": 43,
+    "kind": "call",
+    "name": "createTypedTestClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/packages/api/workflows/dispatch-ledger.test.ts",
     "scope": "test",
     "line": 118,
