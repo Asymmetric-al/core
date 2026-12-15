@@ -3350,8 +3350,14 @@ while the month objects exist the Down of `20270187010000` stops with `2BP01`
 ("cannot drop type private.donor_giving_change because other objects depend
 on it") and changes nothing, and the month Up applied first stops with
 `42704` (the type does not exist). Applying `20270187010000` again creates
-that row type with `USAGE` for `PUBLIC` until `20270196010000`, which takes it
-away, is applied again too. The month Up waits for ledger writes that are
+that row type with `USAGE` for `PUBLIC`, and `20270196010000` takes it away
+only when it is applied again. Its Up creates
+`private.check_donor_giving_coverage` with `CREATE FUNCTION`, so while that
+function exists it stops with `42723` and its `REVOKE` is rolled back with
+it. A rollback that reaches `20270187010000` therefore includes
+`20270196010000`: its Down runs after the Down of `20270211010000` and before
+the Down of `20270187010000` (it grants on the row type, which must still
+exist), and it is applied again after `20270187010000`. The month Up waits for ledger writes that are
 already open, at most 2 seconds at each lock it takes (the four ledger tables,
 then `private.donor_giving`, before it replaces the maintainer) and, on a busy
 database, stops with `55P03` and changes nothing; it is run again.
