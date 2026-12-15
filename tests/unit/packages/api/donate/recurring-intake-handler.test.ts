@@ -91,13 +91,21 @@ function testCheckout() {
   const submit = (
     changes: Record<string, unknown> = {},
     host = "give.example.org",
+    websiteRoute = false,
   ) =>
     post(
-      new Request(`https://${host}/api/donate/recurring`, {
-        method: "POST",
-        headers: { host, "x-forwarded-for": "198.51.100.4" },
-        body: JSON.stringify({ ...body, ...changes }),
-      }),
+      new Request(
+        `https://${host}/api/donate${websiteRoute ? "?cadence=monthly" : "/recurring"}`,
+        {
+          method: "POST",
+          headers: { host, "x-forwarded-for": "198.51.100.4" },
+          body: JSON.stringify(
+            websiteRoute
+              ? { monthlyGift: { ...body, ...changes } }
+              : { ...body, ...changes },
+          ),
+        },
+      ),
     );
 
   return {
@@ -199,4 +207,11 @@ it.each([
   const t = testCheckout();
   expect((await t.submit(changes)).status).toBe(400);
   expect(t.rpc).not.toHaveBeenCalled();
+});
+
+it("keeps a monthly website request separate from the one-time body", async () => {
+  const t = testCheckout();
+
+  expect((await t.submit({}, "give.example.org", true)).status).toBe(200);
+  expect(t.rpc.mock.calls[1]?.[0]).toBe("begin_recurring_gift");
 });

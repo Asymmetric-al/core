@@ -11,6 +11,7 @@ import type {
   RecurringRpc,
   RecurringCommand,
 } from "./recurring-intake-handler";
+import type { RecurringDispatchPort } from "../recurring-contract";
 import { providerUnavailable } from "../../auth/sign-in-answers";
 import {
   paymentClientSecret,
@@ -88,16 +89,22 @@ const once = createGuestIntakeHandler({
   readPayment: (input) => paymentStateFor(input),
 });
 
+function hasRecurringSender(schedule: object): schedule is {
+  sendRecurringOperation: RecurringDispatchPort["sendOperation"];
+} {
+  return (
+    "sendRecurringOperation" in schedule &&
+    typeof schedule.sendRecurringOperation === "function"
+  );
+}
+
 export const recurringPOST = createRecurringIntakeHandler({
   ...admission,
   dispatch: {
     async sendOperation(opId) {
       const schedule = await import("../../workflows/functions/money-schedule");
 
-      if (
-        "sendRecurringOperation" in schedule &&
-        typeof schedule.sendRecurringOperation === "function"
-      ) {
+      if (hasRecurringSender(schedule)) {
         return schedule.sendRecurringOperation(opId);
       }
 

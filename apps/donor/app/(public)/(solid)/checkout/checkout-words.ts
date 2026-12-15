@@ -73,6 +73,8 @@ export const CHECKOUT_WORDS = {
   lostConnection:
     "We lost the connection before we could confirm your payment. Reload this page to see whether your gift went through before you try again.",
   monthly: "Give monthly",
+  monthlyUnavailable:
+    "Monthly giving isn't available online yet. You can give once now instead.",
   chooseDesignation:
     "Choose a missionary or project to give to, then come back to give.",
   toMissionary: "Your gift goes to a missionary of this ministry.",

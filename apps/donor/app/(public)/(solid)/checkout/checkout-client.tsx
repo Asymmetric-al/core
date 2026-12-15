@@ -105,6 +105,7 @@ type Config =
   | { state: "no_account"; guestHost: string | null }
   | {
       state: "ready";
+      monthlyStart: string | null;
       verifiedHeldKey: string | null;
       actorUserId: string | null;
       publishableKey: string;
@@ -500,6 +501,7 @@ function readyConfigOf(
   body: CheckoutJsonRecord,
   requestedKey: string | null,
   surface: CheckoutSurface,
+  monthlyStart: string | null,
 ): ReadyConfig | null {
   const { publishableKey, connectedAccountId: account } = body;
 
@@ -513,6 +515,7 @@ function readyConfigOf(
 
   return {
     state: "ready",
+    monthlyStart,
     verifiedHeldKey:
       requestedKey && body.verifiedHeldKey === requestedKey
         ? requestedKey
@@ -538,7 +541,14 @@ async function readConfigAnswer(
   const body = isCheckoutJsonRecord(raw) ? raw : null;
 
   const ready =
-    response.ok && body ? readyConfigOf(body, requestedKey, surface) : null;
+    response.ok && body
+      ? readyConfigOf(
+          body,
+          requestedKey,
+          surface,
+          response.headers?.get("X-Asym-Monthly-Start") ?? null,
+        )
+      : null;
 
   if (ready) {
     return { kind: "ready", config: ready };
@@ -801,11 +811,15 @@ function GiveForm(props: {
   const total =
     props.amountCents + feeCents(props.amountCents, props.coverFees);
 
-  const [previewTime] = useState(() => new Date());
+  const previewTime = props.config.monthlyStart;
 
   const schedule =
-    props.monthly && props.amountInBounds
-      ? previewMonthlySchedule("UTC", previewTime, total)
+    props.monthly && props.amountInBounds && previewTime
+      ? previewMonthlySchedule(
+          "UTC",
+          new Date(`${previewTime}T00:00:00Z`),
+          total,
+        )
       : null;
 
   const signedIn = props.mode === "signed_in";
@@ -2548,22 +2562,24 @@ function CheckoutGift(props: CheckoutPageClientProps) {
             {COVER_FEE_LABEL}
           </label>
         </div>
-        <div className="flex items-center gap-3">
-          <Checkbox
-            id="checkout-monthly"
-            aria-labelledby="checkout-monthly-label"
-            disabled={giving || paymentUnknown}
-            checked={monthly}
-            onCheckedChange={setMonthly}
-          />
-          <label
-            htmlFor="checkout-monthly"
-            id="checkout-monthly-label"
-            className="text-sm"
-          >
-            {CHECKOUT_WORDS.monthly}
-          </label>
-        </div>
+        {config.state === "ready" && config.monthlyStart ? (
+          <div className="flex items-center gap-3">
+            <Checkbox
+              id="checkout-monthly"
+              aria-labelledby="checkout-monthly-label"
+              disabled={giving || paymentUnknown}
+              checked={monthly}
+              onCheckedChange={setMonthly}
+            />
+            <label
+              htmlFor="checkout-monthly"
+              id="checkout-monthly-label"
+              className="text-sm"
+            >
+              {CHECKOUT_WORDS.monthly}
+            </label>
+          </div>
+        ) : null}
         {giveSignedInLink}
       </>
     );
@@ -2576,6 +2592,25 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       <Alert role="status">
         <AlertDescription>{CHECKOUT_WORDS.chooseDesignation}</AlertDescription>
       </Alert>
+    );
+  } else if (monthly && config.state === "ready" && !config.monthlyStart) {
+    checkoutBody = (
+      <div className="flex flex-col gap-3">
+        <Alert role="status">
+          <AlertDescription>
+            {CHECKOUT_WORDS.monthlyUnavailable}
+          </AlertDescription>
+        </Alert>
+        <Button
+          type="button"
+          className="self-start"
+          onClick={() => setMonthly(false)}
+        >
+          Give once instead
+        </Button>
+        {giveSignedInLink}
+        {signInLink}
+      </div>
     );
   } else if (held?.final) {
     checkoutBody = (
