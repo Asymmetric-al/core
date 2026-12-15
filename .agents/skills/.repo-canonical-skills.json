@@ -191,6 +191,7 @@
     "ui-sdk-unslop",
     "ui-sdk-write-code",
     "ui-sdk-write-docs",
+    "ultracite",
     "unslop",
     "vercel-react-best-practices",
     "vercel-react-view-transitions",
@@ -1808,6 +1809,11 @@
       "LICENSE",
       "SKILL.md",
       "agents/openai.yaml",
+      "references/upstream.md"
+    ],
+    "ultracite": [
+      "SKILL.md",
+      "references/UPSTREAM-LICENSE",
       "references/upstream.md"
     ],
     "unslop": [
