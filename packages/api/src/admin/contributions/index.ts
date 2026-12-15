@@ -22,3 +22,9 @@ export const GET = withOperation(
   },
   { capability: "admin.gifts.manage" },
 );
+
+export {
+  recurringCancelPOST,
+  recurringCaseAdoptPOST,
+  recurringCommitmentsGET,
+} from "../recurring/routes";
