@@ -698,7 +698,7 @@ describe("ContributionDetailSheet closed gift whose whole amount went back", () 
   it("shows the gift as Reversed with a muted workflow dot", () => {
     const view = renderClosed();
 
-    expect(view.getAllByText("Reversed").length).toBeGreaterThan(0);
+    expect(view.getAllByText("Reversed")).toHaveLength(2);
     expect(detailFieldValue(view, "Import review")).toBe("Reversed");
 
     const dot = workflowDot(view);
