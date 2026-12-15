@@ -25,12 +25,14 @@ export interface MissionControlAutomationLifecycleRule {
   activationStatus?: MissionControlAutomationActivationStatus;
 }
 
-export function resolveMissionControlAutomationLifecycle(
-  rule: MissionControlAutomationLifecycleRule,
-): {
+export interface MissionControlAutomationLifecycle {
   displayStatus: MissionControlAutomationDisplayStatus;
   summaryBucket: MissionControlAutomationSummaryBucket;
-} {
+}
+
+export function resolveMissionControlAutomationLifecycle(
+  rule: MissionControlAutomationLifecycleRule,
+): MissionControlAutomationLifecycle {
   if (rule.enabled && rule.activationStatus === "active") {
     return { displayStatus: "Active", summaryBucket: "activeRules" };
   }

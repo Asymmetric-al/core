@@ -5,11 +5,13 @@ import * as React from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { runDetached } from "../detached";
+import { readErrorText } from "../http/parse-json-response";
+
 import { useCrmNoteSubmission } from "./crm-note-submission";
 
 import type {
   AdminCrmNotesListResponse,
-  CrmNoteRow,
   CrmNoteSortField,
 } from "@asym/database/types";
 import type { SortingState } from "@tanstack/react-table";
@@ -30,10 +32,12 @@ function useDebouncedValue<T>(value: T, delayMs: number) {
   return debouncedValue;
 }
 
-function mapSortField(sorting: SortingState): {
+type CrmNoteSortOrder = {
   dir: "asc" | "desc";
   sort: CrmNoteSortField;
-} {
+};
+
+function mapSortField(sorting: SortingState): CrmNoteSortOrder {
   const primary = sorting[0];
 
   if (!primary) {
@@ -49,7 +53,6 @@ function mapSortField(sorting: SortingState): {
       return { dir: primary.desc ? "desc" : "asc", sort: "createdAt" };
     }
 
-    case "updatedAt":
     default: {
       return { dir: primary.desc ? "desc" : "asc", sort: "updatedAt" };
     }
@@ -84,14 +87,6 @@ function buildNotesSearchParams({
   return searchParams;
 }
 
-async function parseJsonError(response: Response, fallback: string) {
-  const payload = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-
-  return payload?.error ?? fallback;
-}
-
 async function fetchCrmNotes({
   after,
   search,
@@ -115,7 +110,7 @@ async function fetchCrmNotes({
 
   if (!response.ok) {
     throw new Error(
-      await parseJsonError(
+      await readErrorText(
         response,
         `Failed to load CRM notes (${response.status})`,
       ),
@@ -169,10 +164,7 @@ export function useAdminCrmNotesGrid() {
   const firstPage = notesQuery.data?.pages[0];
 
   const notes = React.useMemo(
-    () =>
-      (notesQuery.data?.pages ?? []).flatMap(
-        (page) => page.rows,
-      ) as CrmNoteRow[],
+    () => (notesQuery.data?.pages ?? []).flatMap((page) => page.rows),
     [notesQuery.data],
   );
 
@@ -180,7 +172,7 @@ export function useAdminCrmNotesGrid() {
 
   const loadMore = React.useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) {
-      void fetchNextPage();
+      runDetached(fetchNextPage());
     }
   }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 

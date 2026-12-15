@@ -36,25 +36,23 @@ export async function updateSession(request: NextRequest) {
       return request.cookies.getAll();
     },
     setAll(cookiesToSet, cacheHeaders) {
-      try {
-        cookiesToSet.forEach(({ name, value }) => {
-          request.cookies.set(name, value);
-        });
-        Object.entries(cacheHeaders).forEach(([name, value]) => {
-          refreshHeaders.set(name, value);
-        });
-        const previousCookies = supabaseResponse.cookies.getAll();
-        supabaseResponse = NextResponse.next({ request });
-        previousCookies.forEach((cookie) => {
-          supabaseResponse.cookies.set(cookie);
-        });
-        cookiesToSet.forEach(({ name, value, options }) => {
-          supabaseResponse.cookies.set(name, value, options);
-        });
-        refreshHeaders.forEach((value, name) => {
-          supabaseResponse.headers.set(name, value);
-        });
-      } catch {}
+      cookiesToSet.forEach(({ name, value }) => {
+        request.cookies.set(name, value);
+      });
+      Object.entries(cacheHeaders).forEach(([name, value]) => {
+        refreshHeaders.set(name, value);
+      });
+      const previousCookies = supabaseResponse.cookies.getAll();
+      supabaseResponse = NextResponse.next({ request });
+      previousCookies.forEach((cookie) => {
+        supabaseResponse.cookies.set(cookie);
+      });
+      cookiesToSet.forEach(({ name, value, options }) => {
+        supabaseResponse.cookies.set(name, value, options);
+      });
+      refreshHeaders.forEach((value, name) => {
+        supabaseResponse.headers.set(name, value);
+      });
     },
   });
 

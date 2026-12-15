@@ -1,3 +1,5 @@
+import type { Json } from "./types/supabase.generated";
+
 /**
  * The two request headers that name what a request acts under (plan 5.1,
  * 5.2; AL-2675), owned here because every sender sits in or above this
@@ -63,8 +65,8 @@ export function isRetiredScopeResponse(answer: Response): boolean {
  * one person would otherwise run as the next, in the next person's
  * organization (JR1).
  */
-export function retiredScopeResponse(body: unknown): Response {
-  const answer = new Response(JSON.stringify(body), {
+export function retiredScopeResponse(body: Json): Response {
+  const answer = Response.json(body, {
     status: 401,
     statusText: "Unauthorized",
     headers: {

@@ -203,6 +203,19 @@ const retiredListeners = new Set<() => void>();
 const fixedScopeListeners = new Set<() => void>();
 
 /**
+ * The session a scope's document is judged against: the signal the server
+ * read for the session it rendered for (`sessionSignal`), so a sign-out or
+ * another sign-in between the server's render and hydration is a change too
+ * (JR1); what the browser saw only for a scope that names none.
+ */
+function sessionBaseline(
+  scope: DocumentScope,
+  seen: string | null | undefined,
+): string | null | undefined {
+  return scope.sessionSignal === undefined ? seen : scope.sessionSignal;
+}
+
+/**
  * Whether the browser's signed-in person differs from the scope's baseline.
  * A cookie that cannot be read now changes nothing. When it could not be
  * read as the scope was fixed, the baseline is taken at this check instead,
@@ -221,19 +234,6 @@ function sessionChanged(): boolean {
   }
 
   return now !== fixedSessionUser;
-}
-
-/**
- * The session a scope's document is judged against: the signal the server
- * read for the session it rendered for (`sessionSignal`), so a sign-out or
- * another sign-in between the server's render and hydration is a change too
- * (JR1); what the browser saw only for a scope that names none.
- */
-function sessionBaseline(
-  scope: DocumentScope,
-  seen: string | null | undefined,
-): string | null | undefined {
-  return scope.sessionSignal === undefined ? seen : scope.sessionSignal;
 }
 
 function notifyScopeRetired(): void {
@@ -577,9 +577,9 @@ export function BrowserSessionDocument({ children }: { children: ReactNode }) {
     typeof window === "undefined" ? null : readBrowserSessionSignal(),
   );
 
-  useEffect(() => {
-    if (window.cookieStore) {
-      return;
+  useEffect((): (() => void) | undefined => {
+    if (window.cookieStore !== undefined) {
+      return undefined;
     }
 
     const timer = window.setInterval(() => {
@@ -615,6 +615,18 @@ export class DocumentScopeSegmentError extends Error {
  * document was loaded at whatever the client router did since. `false` on
  * the server and where the browser cannot say.
  */
+/**
+ * Whether this browser document has fixed a scope, wherever its address is
+ * now. `false` on the server, which keeps none.
+ */
+export function isDocumentScopeFixed(): boolean {
+  return typeof window !== "undefined" && fixedScope !== null;
+}
+
+function isSegmentPath(segment: string | DocumentSegment): segment is string {
+  return typeof segment === "string";
+}
+
 function loadedOutside(segment: DocumentSegment): boolean {
   if (typeof window === "undefined") {
     return false;
@@ -682,7 +694,10 @@ export function DocumentScopeProvider({
   segment?: string | DocumentSegment;
   children: ReactNode;
 }) {
-  if (segment === "" || (typeof segment === "object" && segment.name === "")) {
+  if (
+    segment === "" ||
+    (segment !== undefined && !isSegmentPath(segment) && segment.name === "")
+  ) {
     throw new DocumentScopeSegmentError(
       "A document scope's segment is never empty: pass the path that bounds it, such as /donor-dashboard.",
     );
@@ -695,7 +710,7 @@ export function DocumentScopeProvider({
   }
 
   const given = segment ?? scope.addressPrefix;
-  const validIn = typeof given === "string" ? pathSegment(given) : given;
+  const validIn = isSegmentPath(given) ? pathSegment(given) : given;
   const guarded = segment !== undefined;
 
   // Entered without a document load: never fix the scope here (BR1).
@@ -744,9 +759,9 @@ export function DocumentScopeProvider({
   }, [fixed]);
   // Leaving the segment softly loads the new address as a document (BR1),
   // through the bounded reload (JB2).
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!guarded || !fixed) {
-      return;
+      return undefined;
     }
 
     return () => {
@@ -856,14 +871,6 @@ export function readDocumentScopeForSend(): DocumentScopeForSend {
   return fixedSegment?.contains(appPathname(window.location.pathname))
     ? { kind: "scoped", scope: fixedScope }
     : { kind: "unscoped" };
-}
-
-/**
- * Whether this browser document has fixed a scope, wherever its address is
- * now. `false` on the server, which keeps none.
- */
-export function isDocumentScopeFixed(): boolean {
-  return typeof window !== "undefined" && fixedScope !== null;
 }
 
 function subscribeFixedScope(listener: () => void) {

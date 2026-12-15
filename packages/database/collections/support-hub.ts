@@ -2,10 +2,11 @@
 
 import { createCollection } from "@tanstack/db";
 import { queryCollectionOptions } from "@tanstack/query-db-collection";
-import type { z } from "zod";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { readErrorBody } from "../http/parse-json-response";
 import { getQueryClient } from "../providers/query-client";
 import {
   supportHubCollectionQueryKey,
@@ -38,25 +39,7 @@ const SUPPORT_HUB_FETCH_INIT = {
   headers: { Accept: "application/json" },
 } as const;
 
-async function parseJsonResponse(
-  response: Response,
-): Promise<Record<string, unknown>> {
-  const payload = (await response.json().catch(() => null)) as
-    | (Record<string, unknown> & { error?: string })
-    | null;
-
-  if (!response.ok) {
-    throw new Error(
-      payload?.error || `Request failed with status ${response.status}`,
-    );
-  }
-
-  if (!payload) {
-    throw new Error("Request returned an empty response.");
-  }
-
-  return payload;
-}
+const rowIdSchema = z.object({ id: z.string() });
 
 async function fetchSupportHubRows<T>(
   path: string,
@@ -68,10 +51,31 @@ async function fetchSupportHubRows<T>(
     signal: AbortSignal.timeout(SUPPORT_HUB_REQUEST_TIMEOUT_MS),
   });
 
-  const payload = await parseJsonResponse(response);
-  const rows = payload[key];
+  if (!response.ok) {
+    const { error } = await readErrorBody(response);
 
-  if (!Array.isArray(rows)) {
+    throw new Error(
+      error === undefined || error === ""
+        ? `Request failed with status ${response.status}`
+        : error,
+    );
+  }
+
+  const payload: unknown = await response.json().catch(() => null);
+
+  if (
+    payload === null ||
+    payload === false ||
+    payload === 0 ||
+    payload === ""
+  ) {
+    throw new Error("Request returned an empty response.");
+  }
+
+  const envelope = z.object({ [key]: z.array(z.unknown()) }).safeParse(payload);
+  const rows = envelope.success ? envelope.data[key] : undefined;
+
+  if (rows === undefined) {
     throw new Error(`Support Hub response was missing ${key}`);
   }
 
@@ -90,15 +94,12 @@ async function fetchSupportHubRows<T>(
       continue;
     }
 
-    const rowId =
-      typeof row === "object" &&
-      row !== null &&
-      "id" in row &&
-      typeof row.id === "string"
-        ? row.id
-        : null;
+    const identified = rowIdSchema.safeParse(row);
 
-    invalidRows.push({ rowId, issues: parsed.error.issues });
+    invalidRows.push({
+      rowId: identified.success ? identified.data.id : null,
+      issues: parsed.error.issues,
+    });
   }
 
   if (invalidRows.length > 0) {

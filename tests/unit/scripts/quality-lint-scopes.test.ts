@@ -1480,6 +1480,24 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "enforces query/no-unstable-deps, which RS-packages-database cleared from pending.json (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "query/no-unstable-deps",
+          file: "packages/probe/query-deps.ts",
+          fail: 'import { useQuery } from "@tanstack/react-query";\nimport { useCallback } from "react";\n\nfunction loadMember(id: string): Promise<string> {\n  return Promise.resolve(id);\n}\n\nexport function useMemberRefresh(id: string) {\n  const query = useQuery({\n    queryKey: ["member", id],\n    queryFn: () => loadMember(id),\n  });\n\n  return useCallback(async () => {\n    await query.refetch();\n  }, [query]);\n}\n',
+          clean:
+            'import { useQuery } from "@tanstack/react-query";\nimport { useCallback } from "react";\n\nfunction loadMember(id: string): Promise<string> {\n  return Promise.resolve(id);\n}\n\nexport function useMemberRefresh(id: string) {\n  const { refetch } = useQuery({\n    queryKey: ["member", id],\n    queryFn: () => loadMember(id),\n  });\n\n  return useCallback(async () => {\n    await refetch();\n  }, [refetch]);\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
+
+  it(
     "enforces typescript/no-explicit-any and eslint/no-unused-vars in root tests with the real pending list applied, once RS-tests deletes both PS-1 entries (VR-4)",
     () => {
       const directory = policyFixture();

@@ -13,11 +13,18 @@ import type { SessionCookiePolicy } from "../session-cookie";
 import { getSupabasePublicConfig } from "./config";
 
 import type { Database } from "../types/supabase.generated";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type {
+  SupabaseClient,
+  SupabaseClientOptions,
+} from "@supabase/supabase-js";
 
 export type { RequestScope } from "../request-scope-headers";
 
 export type ServerSupabaseClient = SupabaseClient<Database>;
+
+export async function requestSessionCookiePolicy(): Promise<SessionCookiePolicy | null> {
+  return sessionCookiePolicyForHeaders(await headers());
+}
 
 /**
  * Create a Supabase server client bound to the current request cookie store.
@@ -71,9 +78,9 @@ export async function createClient(
     getAll: () => cookieStore.getAll(),
     setAll(cookiesToSet) {
       try {
-        cookiesToSet.forEach(({ name, value, options }) =>
-          cookieStore.set(name, value, options),
-        );
+        for (const { name, value, options } of cookiesToSet) {
+          cookieStore.set(name, value, options);
+        }
       } catch {
         // The `setAll` method was called from a Server Component.
         // This can be ignored if proxy/middleware refreshes sessions.
@@ -81,17 +88,18 @@ export async function createClient(
     },
   });
 
+  const global: NonNullable<SupabaseClientOptions<"public">["global"]> = {
+    headers: requestScopeHeaders(scope),
+  };
+
+  if (transport.fetch !== undefined) {
+    global.fetch = transport.fetch;
+  }
+
   return createServerClient<Database>(url, key, {
     ...session.options,
-    global: {
-      headers: requestScopeHeaders(scope),
-      ...(transport.fetch ? { fetch: transport.fetch } : {}),
-    },
+    global,
   });
-}
-
-export async function requestSessionCookiePolicy(): Promise<SessionCookiePolicy | null> {
-  return sessionCookiePolicyForHeaders(await headers());
 }
 
 export async function readSessionSignal(): Promise<string | null> {
@@ -113,8 +121,13 @@ export function createAnonymousClient(
     return null;
   }
 
-  return createSessionlessClient<Database>(url, key, {
+  const options: SupabaseClientOptions<"public"> = {
     auth: { autoRefreshToken: false, persistSession: false },
-    ...(transport.fetch ? { global: { fetch: transport.fetch } } : {}),
-  });
+  };
+
+  if (transport.fetch !== undefined) {
+    options.global = { fetch: transport.fetch };
+  }
+
+  return createSessionlessClient<Database>(url, key, options);
 }

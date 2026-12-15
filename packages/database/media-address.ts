@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { withAppBasePath } from "./app-base-path";
 
 const CUSTODY_IMAGE =
@@ -6,20 +8,26 @@ const CUSTODY_IMAGE =
 const LEGACY_CARE_STORAGE_PATH =
   /^\/storage\/v1\/object\/public\/document-uploads\/editor\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:png|jpe?g|webp|gif)$/i;
 
+const imageAddressSchema = z.string();
+
 export function custodyImagePath(src: unknown): string | null {
-  if (typeof src !== "string") {
+  const address = imageAddressSchema.safeParse(src);
+
+  if (!address.success) {
     return null;
   }
 
-  const match = CUSTODY_IMAGE.exec(src);
+  const [, assetId, variant] = CUSTODY_IMAGE.exec(address.data) ?? [];
 
-  if (!match) {
+  if (assetId === undefined) {
     return null;
   }
 
-  const path = `/api/media/${match[1]!.toLowerCase()}`;
+  const path = `/api/media/${assetId.toLowerCase()}`;
 
-  return match[2] ? `${path}?variant=${match[2].toLowerCase()}` : path;
+  return variant === undefined || variant === ""
+    ? path
+    : `${path}?variant=${variant.toLowerCase()}`;
 }
 
 export function custodyImageSource(src: unknown): string | null {
@@ -29,7 +37,9 @@ export function custodyImageSource(src: unknown): string | null {
 }
 
 export function legacyCareImageSource(src: unknown): string | null {
-  if (typeof src !== "string") {
+  const address = imageAddressSchema.safeParse(src);
+
+  if (!address.success) {
     return null;
   }
 
@@ -41,7 +51,7 @@ export function legacyCareImageSource(src: unknown): string | null {
 
   try {
     const storage = new URL(configured);
-    const parsed = new URL(src);
+    const parsed = new URL(address.data);
 
     if (
       parsed.origin !== storage.origin ||
