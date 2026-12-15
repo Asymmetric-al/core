@@ -23,6 +23,24 @@ import {
 } from "../../fixtures/quality/launcher.ts";
 
 const cases = [
+  [
+    "tests/unit/expect-arity.test.ts",
+    "vitest(valid-expect)",
+    'import { expect, test } from "vitest";\n\ntest("checks quantity", () => { expect(3, "quantity", "extra").toBe(3); });',
+    'import { expect, test } from "vitest";\n\ntest("checks quantity", () => { const label = "quantity";\n\n  expect(3, label).toBe(3); });',
+  ],
+  [
+    "tests/unit/expect-await.test.ts",
+    "vitest(valid-expect)",
+    'import { expect, test } from "vitest";\n\ntest("checks an answer", () => { expect(Promise.resolve(4)).resolves.toBe(4); });',
+    'import { expect, test } from "vitest";\n\ntest("checks an answer", async () => { await expect(Promise.resolve(4)).resolves.toBe(4); });',
+  ],
+  [
+    "tests/unit/expect-matcher.test.ts",
+    "vitest(valid-expect)",
+    'import { expect, test } from "vitest";\n\ntest("checks a name", () => { expect("Pat"); });',
+    'import { expect, test } from "vitest";\n\ntest("checks a name", () => { expect("Pat").toBe("Pat"); });',
+  ],
   ...["packages/lib/motion.ts", "packages/lib/motion-provider.tsx"].map(
     (file) =>
       [

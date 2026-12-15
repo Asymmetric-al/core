@@ -100,17 +100,11 @@ beforeEach(() => {
     error: null,
   });
   mocks.getAuthContext.mockResolvedValue(refused);
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
-beforeEach(() => {
   vi.stubGlobal("fetch", network.fetchSpy);
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   expect(network.reached.splice(0)).toEqual([]);
 });
 

@@ -1219,24 +1219,6 @@
     "count": 396
   },
   {
-    "rule": "vitest/no-conditional-tests",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 17
-  },
-  {
-    "rule": "vitest/no-disabled-tests",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 7
-  },
-  {
-    "rule": "vitest/no-duplicate-hooks",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 4
-  },
-  {
     "rule": "vitest/no-standalone-expect",
     "workspace": "tests",
     "task": "RS-tests",
@@ -1250,26 +1232,21 @@
   },
   {
     "rule": "vitest/prefer-called-with",
+    "workspace": "tests",
     "task": "RS-vitest",
-    "count": 92
+    "count": 2
   },
   {
     "rule": "vitest/prefer-comparison-matcher",
     "workspace": "tests",
     "task": "RS-tests",
-    "count": 7
+    "count": 6
   },
   {
     "rule": "vitest/prefer-each",
     "workspace": "tests",
     "task": "RS-tests",
-    "count": 71
-  },
-  {
-    "rule": "vitest/prefer-equality-matcher",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 7
+    "count": 16
   },
   {
     "rule": "vitest/prefer-expect-resolves",
@@ -1289,18 +1266,6 @@
     "count": 26
   },
   {
-    "rule": "vitest/prefer-hooks-on-top",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 11
-  },
-  {
-    "rule": "vitest/prefer-mock-return-shorthand",
-    "workspace": "tests",
-    "task": "RS-vitest",
-    "count": 40
-  },
-  {
     "rule": "vitest/prefer-spy-on",
     "workspace": "tests",
     "task": "RS-tests",
@@ -1315,19 +1280,13 @@
     "rule": "vitest/prefer-to-contain",
     "workspace": "tests",
     "task": "RS-tests",
-    "count": 3
+    "count": 1
   },
   {
     "rule": "vitest/require-to-throw-message",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 111
-  },
-  {
-    "rule": "vitest/valid-expect",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 993
   },
   {
     "rule": "vitest/warn-todo",

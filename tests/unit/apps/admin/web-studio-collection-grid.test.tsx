@@ -394,7 +394,7 @@ describe("NativeCollectionGrid", () => {
     fireEvent.click(
       within(bar).getByRole("button", { name: "Clear selection" }),
     );
-    expect(fixture.toggleAll).toHaveBeenCalled();
+    expect(fixture.toggleAll).toHaveBeenCalledWith();
   });
 
   it("offers Payload's bulk Edit only where its drawer cannot publish: never on a collection with drafts, until WP7 (fix round F2)", () => {
@@ -1885,7 +1885,12 @@ describe("NativeCollectionGrid", () => {
           fields={[]}
         />,
       );
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith(
+          expect.stringMatching(/^\/api\/admin\/missionaries/),
+          expect.any(Object),
+        ),
+      );
       await act(async () => {});
       expect(fixture.handleSortChange).not.toHaveBeenCalled();
       const region = screen.getByRole("region", { name: "Giving Pages" });
@@ -1952,7 +1957,12 @@ describe("NativeCollectionGrid", () => {
           bulk={{ collection: { slug: "pages" } } as never}
         />,
       );
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith(
+          expect.stringMatching(/^\/api\/tenants\?/),
+          expect.any(Object),
+        ),
+      );
       await act(async () => {});
 
       return screen.getByRole("region", { name: "Pages" });

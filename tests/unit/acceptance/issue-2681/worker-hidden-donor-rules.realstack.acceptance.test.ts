@@ -622,22 +622,22 @@ describe.skipIf(!ADMIN_URL)(
         const { A } = await seedTwoTenants(db);
         const field = await member(A, "missionary");
 
-        expect(
-          await columnsOf(
+        await expect(
+          columnsOf(
             field,
             "SELECT * FROM public.missionary_own_follower_requests()",
           ),
-        ).toEqual(
+        ).resolves.toEqual(
           FOLLOWER_RESULT.slice("TABLE(".length, -1)
             .split(", ")
             .map((column) => column.split(" ")[0]),
         );
-        expect(
-          await columnsOf(
+        await expect(
+          columnsOf(
             field,
             "SELECT * FROM public.missionary_posted_effective_lines()",
           ),
-        ).toEqual(READER_COLUMNS);
+        ).resolves.toEqual(READER_COLUMNS);
 
         for (const dbRole of [
           "anon",
@@ -996,7 +996,7 @@ describe.skipIf(!ADMIN_URL)(
         ];
 
         const two = await day(2);
-        expect(await call(A.tenant, first.worker, everyone)).toEqual([
+        await expect(call(A.tenant, first.worker, everyone)).resolves.toEqual([
           {
             donor_id: shown,
             given_cents: "10000",
@@ -1005,25 +1005,27 @@ describe.skipIf(!ADMIN_URL)(
             last_cents: "10000",
           },
         ]);
-        expect(await call(A.tenant, second.worker, everyone)).toMatchObject([
-          { donor_id: shown, given_cents: "4400" },
-        ]);
-        expect(await call(null, first.worker, everyone)).toEqual([]);
-        expect(
-          await call(A.tenant, null, everyone),
+        await expect(
+          call(A.tenant, second.worker, everyone),
+        ).resolves.toMatchObject([{ donor_id: shown, given_cents: "4400" }]);
+        await expect(call(null, first.worker, everyone)).resolves.toEqual([]);
+        await expect(
+          call(A.tenant, null, everyone),
           "a null worker never widens to the organization's lines",
-        ).toEqual([]);
-        expect(await call(A.tenant, first.worker, null)).toEqual([]);
-        expect(await call(A.tenant, first.worker, [])).toEqual([]);
-        expect(
-          await call(A.tenant, first.worker, [
+        ).resolves.toEqual([]);
+        await expect(call(A.tenant, first.worker, null)).resolves.toEqual([]);
+        await expect(call(A.tenant, first.worker, [])).resolves.toEqual([]);
+        await expect(
+          call(A.tenant, first.worker, [
             restricted,
             anonymousOnly,
             otherOrg,
             missing,
           ]),
-        ).toEqual([]);
-        expect(await call(B.tenant, first.worker, everyone)).toEqual([]);
+        ).resolves.toEqual([]);
+        await expect(call(B.tenant, first.worker, everyone)).resolves.toEqual(
+          [],
+        );
       }));
 
     it("gives a visible requester's designated posted figure to this worker, own partner or not: 100.00 with a 3.00 fee gives 10000, a zero-fee control, partial reversal of each part, full reversal and reinstatement; no gift gives 0", () =>
@@ -1082,22 +1084,22 @@ describe.skipIf(!ADMIN_URL)(
           ];
         };
 
-        expect(await pick()).toEqual(["10000", "10000", "10000", "0"]);
+        await expect(pick()).resolves.toEqual(["10000", "10000", "10000", "0"]);
 
         for (const gift of gifts) {
           await entry(A, gift.id, gift.lines[1]!, -100);
         }
 
-        expect(
-          await pick(),
+        await expect(
+          pick(),
           "a reversal of the donor-paid fee leaves the designated figure",
-        ).toEqual(["10000", "10000", "10000", "0"]);
+        ).resolves.toEqual(["10000", "10000", "10000", "0"]);
 
         for (const gift of gifts) {
           await entry(A, gift.id, gift.lines[0]!, -2500);
         }
 
-        expect(await pick()).toEqual(["7500", "7500", "10000", "0"]);
+        await expect(pick()).resolves.toEqual(["7500", "7500", "10000", "0"]);
 
         for (const gift of gifts) {
           await entry(A, gift.id, gift.lines[0]!, -7500);
@@ -1105,14 +1107,14 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await entry(A, zeroGift.id, zeroGift.lines[0]!, -10_000);
-        expect(await pick()).toEqual(["0", "0", "0", "0"]);
+        await expect(pick()).resolves.toEqual(["0", "0", "0", "0"]);
 
         for (const gift of gifts) {
           await entry(A, gift.id, gift.lines[0]!, 10_000);
           await entry(A, gift.id, gift.lines[1]!, 300);
         }
 
-        expect(await pick()).toEqual(["10000", "10000", "0", "0"]);
+        await expect(pick()).resolves.toEqual(["10000", "10000", "0", "0"]);
       }));
 
     it("counts a requester's line only while its current target is this worker: corrected out it leaves, corrected back it returns, corrected in it counts", () =>
@@ -1154,7 +1156,7 @@ describe.skipIf(!ADMIN_URL)(
           return asked.map((id) => t.get(id));
         };
 
-        expect(await pick()).toEqual(["3700", "3700"]);
+        await expect(pick()).resolves.toEqual(["3700", "3700"]);
 
         for (const gift of moves) {
           await successor(A, gift.id, gift.lines[0]!, finance, {
@@ -1164,7 +1166,7 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        expect(await pick()).toEqual(["1500", "1500"]);
+        await expect(pick()).resolves.toEqual(["1500", "1500"]);
 
         for (const gift of moves) {
           await successor(A, gift.id, gift.lines[0]!, finance, {
@@ -1174,7 +1176,7 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        expect(await pick()).toEqual(["3700", "3700"]);
+        await expect(pick()).resolves.toEqual(["3700", "3700"]);
 
         for (const gift of comesIn) {
           await successor(A, gift.id, gift.lines[0]!, finance, {
@@ -1184,7 +1186,7 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        expect(await pick()).toEqual(["4400", "4400"]);
+        await expect(pick()).resolves.toEqual(["4400", "4400"]);
       }));
 
     it("gives a hidden requester the figure of one with no gift: a restricted requester's row equals a non-giving withheld requester's, an anonymous-only giver reads like a non-giver of the same naming, a preference-withheld giver keeps the figure, and old donations no longer count", () =>
@@ -1452,13 +1454,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(live.helpers).toEqual({ figures: true, visible: true });
 
         await downToBase();
-        expect(await state()).toEqual({
+        await expect(state()).resolves.toEqual({
           functions: BASE_CATALOG,
           helpers: { figures: false, visible: true },
         });
 
         await db.query(upBody());
-        expect(await state()).toEqual(live);
+        await expect(state()).resolves.toEqual(live);
       }));
   },
 );

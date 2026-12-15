@@ -492,10 +492,11 @@ describe("inbound email workflow adapter (#294)", () => {
     await retrieveInboundBody(mock.client, provider, target);
     await listInboundAttachments(mock.client, provider, target);
     expect(tenantKey.mock.calls).toEqual([[TENANT_ID], [TENANT_ID]]);
-    expect(fetchReceivedEmail).toHaveBeenCalledWith(
+    expect(fetchReceivedEmail).toHaveBeenCalledExactlyOnceWith(
       "fixture-tenant",
       "re_inbound_1",
     );
+    fetchReceivedEmail.mockClear();
     expect(fetchAttachments).toHaveBeenCalledWith(
       "fixture-tenant",
       "re_inbound_1",
@@ -506,7 +507,7 @@ describe("inbound email workflow adapter (#294)", () => {
     ).rejects.toThrow(
       "inbound_body_retrieval_failed: inbound_email_connection_unavailable",
     );
-    expect(fetchReceivedEmail).toHaveBeenCalledOnce();
+    expect(fetchReceivedEmail).not.toHaveBeenCalled();
   });
 
   it("retrieves the body and marks the placeholder available", async () => {

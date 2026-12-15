@@ -1823,7 +1823,7 @@ describe.skipIf(!ADMIN_URL)(
         const down = downBody();
         expect(down).toBeTruthy();
         await db.query(down!);
-        expect(await state()).toEqual({
+        await expect(state()).resolves.toEqual({
           reader: prior.reader,
           page_exists: false,
         });
@@ -1831,7 +1831,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(upBody());
         await db.query(upBody(LATER_MIGRATION));
         await db.query(upBody(NEWEST_MIGRATION));
-        expect(await state()).toEqual(live);
+        await expect(state()).resolves.toEqual(live);
       }));
   },
 );

@@ -88,26 +88,23 @@ function makeTableChain(result: { data: unknown; error: unknown }) {
   const chain: Record<string, unknown> = {};
   const returnChain = () => chain;
 
-  for (const method of [
-    "select",
-    "eq",
-    "in",
-    "neq",
-    "is",
-    "order",
-    "range",
-    "limit",
-    "insert",
-    "update",
-    "upsert",
-  ]) {
-    chain[method] = vi.fn(returnChain);
-  }
-
-  chain.maybeSingle = vi.fn().mockResolvedValue(result);
-  chain.single = vi.fn().mockResolvedValue(result);
-  chain.then = (resolve: (v: unknown) => unknown) =>
-    Promise.resolve(result).then(resolve);
+  Object.assign(chain, {
+    select: vi.fn(returnChain),
+    eq: vi.fn(returnChain),
+    in: vi.fn(returnChain),
+    neq: vi.fn(returnChain),
+    is: vi.fn(returnChain),
+    order: vi.fn(returnChain),
+    range: vi.fn(returnChain),
+    limit: vi.fn(returnChain),
+    insert: vi.fn(returnChain),
+    update: vi.fn(returnChain),
+    upsert: vi.fn(returnChain),
+    maybeSingle: vi.fn().mockResolvedValue(result),
+    single: vi.fn().mockResolvedValue(result),
+    then: (resolve: (v: unknown) => unknown) =>
+      Promise.resolve(result).then(resolve),
+  });
 
   return chain;
 }
@@ -380,13 +377,15 @@ function makeAdminStub(options: {
 
       if (table === "contribution_adjustments") {
         const chain = makeTableChain({ data: [], error: null });
-        chain.insert = vi.fn((row: Record<string, unknown>) => {
-          adjustmentInserts.push(row);
+        Object.assign(chain, {
+          insert: vi.fn((row: Record<string, unknown>) => {
+            adjustmentInserts.push(row);
 
-          return makeTableChain({
-            data: { id: "adj-r1-1" },
-            error: null,
-          });
+            return makeTableChain({
+              data: { id: "adj-r1-1" },
+              error: null,
+            });
+          }),
         });
 
         return chain;
@@ -394,13 +393,15 @@ function makeAdminStub(options: {
 
       if (table === "contribution_correction_requests") {
         const chain = makeTableChain({ data: [], error: null });
-        chain.insert = vi.fn((row: Record<string, unknown>) => {
-          requestInserts.push(row);
+        Object.assign(chain, {
+          insert: vi.fn((row: Record<string, unknown>) => {
+            requestInserts.push(row);
 
-          return makeTableChain({
-            data: { id: "req-r1-1" },
-            error: null,
-          });
+            return makeTableChain({
+              data: { id: "req-r1-1" },
+              error: null,
+            });
+          }),
         });
 
         return chain;
@@ -408,10 +409,12 @@ function makeAdminStub(options: {
 
       if (table === "contribution_refund_attempts") {
         const chain = makeTableChain({ data: null, error: null });
-        chain.upsert = vi.fn((row: Record<string, unknown>) => {
-          refundAttemptInserts.push(row);
+        Object.assign(chain, {
+          upsert: vi.fn((row: Record<string, unknown>) => {
+            refundAttemptInserts.push(row);
 
-          return makeTableChain({ data: null, error: null });
+            return makeTableChain({ data: null, error: null });
+          }),
         });
 
         return chain;
@@ -422,9 +425,11 @@ function makeAdminStub(options: {
         table === "contribution_corrections"
       ) {
         const chain = makeTableChain({ data: [], error: null });
-        chain.insert = vi.fn(() =>
-          makeTableChain({ data: { id: `${table}-1` }, error: null }),
-        );
+        Object.assign(chain, {
+          insert: vi.fn(() =>
+            makeTableChain({ data: { id: `${table}-1` }, error: null }),
+          ),
+        });
 
         return chain;
       }

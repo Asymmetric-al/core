@@ -1412,7 +1412,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(waiting.rows[0].n, "no start waits on another").toBe(0);
-          expect(Date.now() < end, "the burst settles").toBe(true);
+          expect(Date.now(), "the burst settles").toBeLessThan(end);
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
 

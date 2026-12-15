@@ -138,7 +138,10 @@ describe("GET /api/posts/[postId]/comments", () => {
     expect(status).toBe(500);
     expect(body).toEqual({ error: "Couldn’t read that update’s comments." });
     expect(state.rpcCalls).toEqual([]);
-    expect(log).toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ code: "XX000" }),
+    );
     log.mockRestore();
   });
 

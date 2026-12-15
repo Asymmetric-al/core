@@ -1285,7 +1285,7 @@ describe("runCheck when the executor throws", () => {
         clock: fastClock(),
       });
 
-      expect(reconcile).toHaveBeenCalled();
+      expect(reconcile).toHaveBeenCalledWith(expect.any(Object));
       expect(execute).toHaveBeenCalledTimes(confirmed ? 1 : 0);
       expect(existsSync(slot(0))).toBe(!confirmed);
       expect(result.isError).toBe(!confirmed);
@@ -1631,7 +1631,9 @@ describe("serve", () => {
     "cancels the running check on %s and exits only after it settles",
     async (event) => {
       const server = stoppable(event);
-      await vi.waitFor(() => expect(server.check).toHaveBeenCalled());
+      await vi.waitFor(() =>
+        expect(server.check).toHaveBeenCalledWith(expect.any(Object)),
+      );
 
       server.stop();
       await vi.waitFor(() => expect(server.signal()?.aborted).toBe(true));

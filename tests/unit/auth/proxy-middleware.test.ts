@@ -168,7 +168,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
     expect(response.headers.get("location")).not.toContain(
       "auth_misconfigured",
     );
-    expect(mockedGetSupabasePublicConfig).toHaveBeenCalled();
+    expect(mockedGetSupabasePublicConfig).toHaveBeenCalledWith();
   });
 
   it("sends signed-out checkout visitors to sign in and back to the same gift", async () => {

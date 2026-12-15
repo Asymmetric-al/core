@@ -157,7 +157,8 @@ async function openTab(name: string) {
  */
 function advanceClock(milliseconds: number) {
   const real = Date.now.bind(Date);
-  vi.spyOn(Date, "now").mockImplementation(() => real() + milliseconds);
+  const shiftedNow = () => real() + milliseconds;
+  vi.spyOn(Date, "now").mockImplementation(shiftedNow);
 }
 
 /** Disabled for the operator, whether or not it stays focusable. */

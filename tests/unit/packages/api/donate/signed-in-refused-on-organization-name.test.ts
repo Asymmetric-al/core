@@ -68,7 +68,9 @@ describe("signed-in giving on an organization's name", () => {
   it("guest giving there is unchanged (guard)", async () => {
     const s = setup();
     await s.handler(intake(ORGANIZATION, { mode: "guest" }));
-    expect(s.verifyChallenge).toHaveBeenCalled();
+    expect(s.verifyChallenge).toHaveBeenCalledWith(
+      expect.objectContaining({ token: "token-1" }),
+    );
     expect(s.resolveActor).not.toHaveBeenCalled();
   });
 
@@ -77,7 +79,7 @@ describe("signed-in giving on an organization's name", () => {
     await s.handler(
       intake(CORE_DONOR, { mode: "signed_in", surface: "donor_account" }),
     );
-    expect(s.resolveActor).toHaveBeenCalled();
+    expect(s.resolveActor).toHaveBeenCalledWith(expect.any(Request));
   });
 
   it("the config read refuses the donor account surface there and asks nothing", async () => {

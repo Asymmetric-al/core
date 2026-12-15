@@ -80,8 +80,9 @@ describe.skipIf(!ADMIN_URL)(
       return await work(db, event.id);
     }
 
-    for (const state of ["suspended organization", "restricted account"]) {
-      it(`${state}: the payment of an intake begun while it was active is applied, with one observation and one staged gift waiting for staff review, while a new intake is refused and writes nothing`, () =>
+    it.each(["suspended organization", "restricted account"])(
+      "%s: the payment of an intake begun while it was active is applied, with one observation and one staged gift waiting for staff review, while a new intake is refused and writes nothing",
+      (state) =>
         inTx(db, async () => {
           const w = await rest2aWorld(db);
           const first = begun(await begin(db, guest(w.hostsA.site, w.A)));
@@ -116,8 +117,8 @@ describe.skipIf(!ADMIN_URL)(
             observations: [{ effect_kind: "succeeded", amount: AMOUNT }],
             staged: [{ status: "needs_review", amount: AMOUNT }],
           });
-        }));
-    }
+        }),
+    );
 
     it("a disconnected account refuses new intake as binding_unavailable and writes nothing", () =>
       inTx(db, async () => {

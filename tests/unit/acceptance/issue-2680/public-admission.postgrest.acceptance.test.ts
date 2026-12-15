@@ -108,130 +108,125 @@ describe.skipIf(!required && !(url && anon && database))(
       expect(publishable).toMatch(/^sb_publishable_/);
     });
 
-    for (const [name, key] of [
+    describe.each([
       ["the publishable key", () => publishable],
       ["the legacy anon key", () => anon],
-    ] as const) {
-      describe(`with ${name}`, () => {
-        const client = () =>
-          createClient(url!, key()!, {
-            auth: { persistSession: false, autoRefreshToken: false },
-          });
-
-        const admit = (host: string | null, path: string | null) =>
-          client().rpc("admit_public_request", { p_host: host, p_path: path });
-
-        it("admits a live page with its release and its listing, and status alone with neither", async () => {
-          const page = await admit(id.hosts.a, "/about-us");
-          expect(page.error).toBeNull();
-          expect(page.data).toEqual([
-            {
-              tenant_id: id.TA,
-              release_id: seeded.releases["/about-us"],
-              listed: true,
-              site_id: id.sites.a,
-              generation: hostAGeneration,
-            },
-          ]);
-          const linkOnly = await admit(id.hosts.a, "/w-restricted-link");
-          expect(linkOnly.data).toEqual([
-            {
-              tenant_id: id.TA,
-              release_id: seeded.releases["/w-restricted-link"],
-              listed: false,
-              site_id: id.sites.a,
-              generation: hostAGeneration,
-            },
-          ]);
-          const status = await admit(id.hosts.a, null);
-          expect(status.data).toEqual([
-            {
-              tenant_id: id.TA,
-              release_id: null,
-              listed: null,
-              site_id: id.sites.a,
-              generation: hostAGeneration,
-            },
-          ]);
-          const statusA3 = await admit(id.hosts.a3, null);
-          expect(statusA3.error).toBeNull();
-          expect(statusA3.data).toEqual([
-            {
-              tenant_id: id.TA,
-              release_id: null,
-              listed: null,
-              site_id: id.sites.a3,
-              generation: hostA3Generation,
-            },
-          ]);
-          expect(id.sites.a3).not.toBe(id.sites.a);
-          expect(hostA3Generation).not.toBe(hostAGeneration);
+    ] as const)("with %s", (_name, key) => {
+      const client = () =>
+        createClient(url!, key()!, {
+          auth: { persistSession: false, autoRefreshToken: false },
         });
 
-        it.each<[string, () => string | null, string | null]>([
-          ["an unknown name", () => id.hosts.unknown, "/"],
-          ["a ready name", () => id.hosts.ready, "/"],
-          [
-            "a name that does not serve the website",
-            () => id.hosts.account,
-            null,
-          ],
-          ["a suspended organization", () => id.hosts.suspended, "/"],
-          [
-            "a suspended organization, status alone",
-            () => id.hosts.suspended,
-            null,
-          ],
-          ["an inactive Site", () => id.hosts.inactive, "/"],
-          ["an inactive Site, status alone", () => id.hosts.inactive, null],
-          ["another Site's path", () => id.hosts.a3, "/a-only"],
-          ["another organization's path", () => id.hosts.a, "/b-only"],
-          ["a withdrawn head", () => id.hosts.a, "/withdrawn"],
-          ["a path no page has", () => id.hosts.a, "/nothing-here"],
-          [
-            "a restricted worker listed",
-            () => id.hosts.a,
-            "/w-restricted-listed",
-          ],
-          ["a worker marked do not publish", () => id.hosts.a, "/w-dnp"],
-          ["a worker not yet reviewed", () => id.hosts.a, "/w-unreviewed"],
-          ["a closed project", () => id.hosts.a, "/p-closed"],
-          ["a hidden fund", () => id.hosts.a, "/f-hidden"],
-          ["no name", () => null, "/"],
-        ])(
-          "answers %s with the same empty list",
-          async (_label, host, path) => {
-            const { data, error, status } = await admit(host(), path);
-            expect(error).toBeNull();
-            expect(status).toBe(200);
-            expect(data).toEqual([]);
+      const admit = (host: string | null, path: string | null) =>
+        client().rpc("admit_public_request", { p_host: host, p_path: path });
+
+      it("admits a live page with its release and its listing, and status alone with neither", async () => {
+        const page = await admit(id.hosts.a, "/about-us");
+        expect(page.error).toBeNull();
+        expect(page.data).toEqual([
+          {
+            tenant_id: id.TA,
+            release_id: seeded.releases["/about-us"],
+            listed: true,
+            site_id: id.sites.a,
+            generation: hostAGeneration,
           },
-        );
-
-        it.each([...ADMISSION_TABLES, "tenants"])(
-          "reads nothing of %s directly",
-          async (table) => {
-            const { data, error } = await client()
-              .from(table)
-              .select("*")
-              .limit(1);
-
-            expect(data).toBeNull();
-            expect(error?.code, error?.message).toBe("42501");
+        ]);
+        const linkOnly = await admit(id.hosts.a, "/w-restricted-link");
+        expect(linkOnly.data).toEqual([
+          {
+            tenant_id: id.TA,
+            release_id: seeded.releases["/w-restricted-link"],
+            listed: false,
+            site_id: id.sites.a,
+            generation: hostAGeneration,
           },
-        );
-
-        it("cannot call the servable rule", async () => {
-          const { error } = await client().rpc("site_release_servable", {
-            p_tenant_id: id.TA,
-            p_worker_ids: [],
-            p_fund_ids: [],
-            p_reach: "listed",
-          });
-
-          expect(error).not.toBeNull();
-        });
+        ]);
+        const status = await admit(id.hosts.a, null);
+        expect(status.data).toEqual([
+          {
+            tenant_id: id.TA,
+            release_id: null,
+            listed: null,
+            site_id: id.sites.a,
+            generation: hostAGeneration,
+          },
+        ]);
+        const statusA3 = await admit(id.hosts.a3, null);
+        expect(statusA3.error).toBeNull();
+        expect(statusA3.data).toEqual([
+          {
+            tenant_id: id.TA,
+            release_id: null,
+            listed: null,
+            site_id: id.sites.a3,
+            generation: hostA3Generation,
+          },
+        ]);
+        expect(id.sites.a3).not.toBe(id.sites.a);
+        expect(hostA3Generation).not.toBe(hostAGeneration);
       });
-    }
+
+      it.each<[string, () => string | null, string | null]>([
+        ["an unknown name", () => id.hosts.unknown, "/"],
+        ["a ready name", () => id.hosts.ready, "/"],
+        [
+          "a name that does not serve the website",
+          () => id.hosts.account,
+          null,
+        ],
+        ["a suspended organization", () => id.hosts.suspended, "/"],
+        [
+          "a suspended organization, status alone",
+          () => id.hosts.suspended,
+          null,
+        ],
+        ["an inactive Site", () => id.hosts.inactive, "/"],
+        ["an inactive Site, status alone", () => id.hosts.inactive, null],
+        ["another Site's path", () => id.hosts.a3, "/a-only"],
+        ["another organization's path", () => id.hosts.a, "/b-only"],
+        ["a withdrawn head", () => id.hosts.a, "/withdrawn"],
+        ["a path no page has", () => id.hosts.a, "/nothing-here"],
+        [
+          "a restricted worker listed",
+          () => id.hosts.a,
+          "/w-restricted-listed",
+        ],
+        ["a worker marked do not publish", () => id.hosts.a, "/w-dnp"],
+        ["a worker not yet reviewed", () => id.hosts.a, "/w-unreviewed"],
+        ["a closed project", () => id.hosts.a, "/p-closed"],
+        ["a hidden fund", () => id.hosts.a, "/f-hidden"],
+        ["no name", () => null, "/"],
+      ])("answers %s with the same empty list", async (_label, host, path) => {
+        const { data, error, status } = await admit(host(), path);
+        expect(error).toBeNull();
+        expect(status).toBe(200);
+        expect(data).toEqual([]);
+      });
+
+      it.each([...ADMISSION_TABLES, "tenants"])(
+        "reads nothing of %s directly",
+        async (table) => {
+          const { data, error } = await client()
+            .from(table)
+            .select("*")
+            .limit(1);
+
+          expect(data).toBeNull();
+          expect(error?.code, error?.message).toBe("42501");
+        },
+      );
+
+      it("cannot call the servable rule", async () => {
+        const { error } = await client().rpc("site_release_servable", {
+          p_tenant_id: id.TA,
+          p_worker_ids: [],
+          p_fund_ids: [],
+          p_reach: "listed",
+        });
+
+        expect(error).not.toBeNull();
+      });
+    });
   },
 );

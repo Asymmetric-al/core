@@ -242,16 +242,19 @@ describe("CRM records workspace", () => {
     grid.hook.mockReturnValue(gridState());
     detail.hook.mockReturnValue({ data: undefined, dataUpdatedAt: 0 });
     // A desktop viewport: wide enough for the full default column set.
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query.includes("min-width: 1280px"),
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes("min-width: 1280px"),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
     globalThis.ResizeObserver = class {
       observe() {}
       unobserve() {}
@@ -373,7 +376,7 @@ describe("CRM records workspace", () => {
     const state = gridState({ hasMore: true });
     grid.hook.mockReturnValue(state);
     renderWorkspace();
-    await waitFor(() => expect(state.loadMore).toHaveBeenCalled());
+    await waitFor(() => expect(state.loadMore).toHaveBeenCalledWith());
   });
 
   it("formats lifetime giving from integer cents", async () => {
@@ -1084,7 +1087,9 @@ describe("CRM records workspace", () => {
     const state = gridState();
     grid.hook.mockReturnValue(state);
     renderWorkspace();
-    await waitFor(() => expect(state.onFiltersChange).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(state.onFiltersChange).toHaveBeenCalledWith(expect.any(Function)),
+    );
 
     const update = state.onFiltersChange.mock.calls[0]![0] as
       | unknown[]
@@ -1250,7 +1255,7 @@ describe("CRM records workspace", () => {
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).not.toMatch(/removed/);
       fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-      expect(failed.refetch).toHaveBeenCalled();
+      expect(failed.refetch).toHaveBeenCalledWith();
     });
 
     it("keeps showing a loaded record when only its refresh fails", async () => {
@@ -1340,7 +1345,7 @@ describe("CRM records workspace", () => {
     fireEvent.click(
       within(table).getByRole("button", { name: /^Lifetime giving/ }),
     );
-    expect(state.onSortingChange).toHaveBeenCalled();
+    expect(state.onSortingChange).toHaveBeenCalledWith(expect.any(Function));
   });
 
   it("shows an inline error with a working Retry", async () => {

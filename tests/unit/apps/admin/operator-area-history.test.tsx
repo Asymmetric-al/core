@@ -107,7 +107,7 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
   ])("reads and shows no history on %s", async (_state, state) => {
     mfa.readFactorState.mockResolvedValue(state);
     render(<OperatorAreaClient />);
-    await waitFor(() => expect(mfa.readFactorState).toHaveBeenCalled());
+    await waitFor(() => expect(mfa.readFactorState).toHaveBeenCalledWith());
     await act(async () => undefined);
     expect(mfa.readPlatformHistory).not.toHaveBeenCalled();
     expect(screen.queryByRole("heading", { name: HISTORY_TITLE })).toBeNull();

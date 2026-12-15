@@ -216,16 +216,6 @@ describe.each([false, true])(
       git("commit", "-m", "qualification only");
     });
 
-    it("builds when the previous successful commit is outside current ancestry", () => {
-      unrelated = git(
-        "commit-tree",
-        git("write-tree"),
-        "-m",
-        "unrelated successful history",
-      );
-      expect(check(unrelated).status).toBe(1);
-    });
-
     afterAll(() => {
       if (root) {
         rmSync(root, { recursive: true, force: true });
@@ -234,6 +224,16 @@ describe.each([false, true])(
       if (foreign) {
         rmSync(foreign, { recursive: true, force: true });
       }
+    });
+
+    it("builds when the previous successful commit is outside current ancestry", () => {
+      unrelated = git(
+        "commit-tree",
+        git("write-tree"),
+        "-m",
+        "unrelated successful history",
+      );
+      expect(check(unrelated).status).toBe(1);
     });
 
     it("keeps the foreign hook repository unchanged", () => {

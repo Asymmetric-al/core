@@ -418,7 +418,7 @@ describe("what the ended session left in the browser", () => {
     await advance(59 * MINUTE);
     expect(ended).not.toHaveBeenCalled();
     await advance(MINUTE);
-    expect(ended).toHaveBeenCalled();
+    expect(ended).toHaveBeenCalledWith();
     expect(ended.mock.invocationCallOrder[0]).toBeLessThan(
       h.reloadDocument.mock.invocationCallOrder[0]!,
     );
@@ -716,9 +716,10 @@ describe("confirming a staff session", () => {
     render(<input aria-label="Draft" defaultValue="Unfinished" />);
     const field = screen.getByRole("textbox", { name: "Draft" });
     field.focus();
+    const nextAnswer = () => answer(at(60));
     h.ownApiFetch
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
-      .mockImplementationOnce(() => answer(at(60)));
+      .mockImplementationOnce(nextAnswer);
     render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
     await advance(0);
     const reload = screen.getByRole("button", { name: "Reload page" });
@@ -769,17 +770,18 @@ describe("confirming a staff session", () => {
 
   it("says once, inside the dialog, that the session could not be verified, and leaves focus on its button through the retries", async () => {
     const first = Promise.withResolvers<Response>();
+
+    const delayedUnavailable = () =>
+      new Promise<Response>((resolve) => {
+        window.setTimeout(
+          () => resolve(new Response(null, { status: 503 })),
+          1000,
+        );
+      });
+
     h.ownApiFetch
       .mockReturnValueOnce(first.promise)
-      .mockImplementation(
-        () =>
-          new Promise<Response>((resolve) =>
-            window.setTimeout(
-              () => resolve(new Response(null, { status: 503 })),
-              1000,
-            ),
-          ),
-      );
+      .mockImplementation(delayedUnavailable);
     render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
     await advance(0);
 
@@ -1155,16 +1157,13 @@ describe("a re-read of the deadlines that never answers", () => {
 
 describe("the time an answer took to arrive", () => {
   it("never makes a passed deadline look ahead when the re-read answers late", async () => {
+    const lateAnswer = () =>
+      new Promise<Response>((resolve) => {
+        setTimeout(() => resolve(answer(at(60), at(600), at(55))), 6 * MINUTE);
+      });
+
     h.ownApiFetch
-      .mockImplementationOnce(
-        () =>
-          new Promise<Response>((resolve) => {
-            setTimeout(
-              () => resolve(answer(at(60), at(600), at(55))),
-              6 * MINUTE,
-            );
-          }),
-      )
+      .mockImplementationOnce(lateAnswer)
       .mockResolvedValue(expired());
     render(
       <StaffIdleLimit
@@ -1175,7 +1174,7 @@ describe("the time an answer took to arrive", () => {
     await advance(61 * MINUTE);
     expect(calls("GET")).toHaveLength(2);
     expect(screen.queryByText("5 minutes left")).toBeNull();
-    expect(h.reloadDocument).toHaveBeenCalled();
+    expect(h.reloadDocument).toHaveBeenCalledWith();
   });
 
   it("counts the page's own deadlines from when the page was asked for, not from when it arrived", async () => {
@@ -1327,7 +1326,7 @@ describe("round 2 of the reporter's notes", () => {
   });
 
   it("in flight in one tab, holds back another tab's renewal for the same activity", async () => {
-    h.ownApiFetch.mockImplementation(() => new Promise<Response>(() => {}));
+    h.ownApiFetch.mockReturnValue(new Promise<Response>(() => {}));
     render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
     render(
       <StaffIdleLimit appName="Mission Control" deadlines={{ ...deadlines }} />,

@@ -187,8 +187,8 @@ describe.skipIf(!ADMIN_URL)(
         recipient_user_id: who.user,
       });
       expect(
-        (row.rows[0].verifier_digest as Buffer).includes(link.verifier),
-      ).toBe(false);
+        (row.rows[0].verifier_digest as Buffer).indexOf(link.verifier),
+      ).toBe(-1);
 
       const anchored = await issue(who, {
         membership: await f.assignmentOf(who),

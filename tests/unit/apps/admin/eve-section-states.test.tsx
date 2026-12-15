@@ -34,7 +34,11 @@ it("resolves the requested hash again once its data is ready", () => {
   window.history.replaceState(null, "", "/settings/eve#eve-audit");
   const target = document.createElement("section");
   target.id = "eve-audit";
-  target.scrollIntoView = vi.fn();
+  Object.defineProperty(target, "scrollIntoView", {
+    configurable: true,
+    writable: true,
+    value: vi.fn(),
+  });
   document.body.append(target);
   const frame = vi.fn();
   vi.stubGlobal("requestAnimationFrame", frame);

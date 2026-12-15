@@ -540,6 +540,62 @@ describe.skipIf(!required && !configured)(
       }
     });
 
+    afterAll(async () => {
+      try {
+        if (realAdminClient && createdStorageKeys.size > 0) {
+          await realAdminClient.storage
+            .from(MEDIA_BUCKET)
+            .remove([...createdStorageKeys])
+            .catch(() => undefined);
+        }
+
+        if (db) {
+          await db.query("begin");
+
+          try {
+            await db.query(
+              `delete from public.media_purge_claims where tenant_id in ($1, $2)`,
+              [tenantA, tenantB],
+            );
+            await db.query(
+              `delete from public.media_assets where tenant_id in ($1, $2)`,
+              [tenantA, tenantB],
+            );
+            await db.query(
+              `delete from public.media_storage_generations where tenant_id in ($1, $2)`,
+              [tenantA, tenantB],
+            );
+            await db.query(
+              `delete from authz.memberships where tenant_id in ($1, $2)`,
+              [tenantA, tenantB],
+            );
+            await db.query(`delete from public.tenants where id in ($1, $2)`, [
+              tenantA,
+              tenantB,
+            ]);
+            await db.query("commit");
+          } catch (error) {
+            await db.query("rollback");
+            throw error;
+          } finally {
+            await db.end();
+          }
+        }
+      } finally {
+        for (const uid of createdUserIds) {
+          await fetch(`${url}/auth/v1/admin/users/${uid}`, {
+            method: "DELETE",
+            headers: {
+              apikey: serviceKey!,
+              Authorization: `Bearer ${serviceKey}`,
+            },
+          }).catch(() => undefined);
+        }
+
+        vi.unstubAllEnvs();
+      }
+    });
+
     it("uploads both care purposes through private storage and checks access before conditional reads", async () => {
       const assignment = randomUUID();
       await db!.query(
@@ -736,62 +792,6 @@ describe.skipIf(!required && !configured)(
         );
       } finally {
         await legacyBucket.remove([legacyKey]);
-      }
-    });
-
-    afterAll(async () => {
-      try {
-        if (realAdminClient && createdStorageKeys.size > 0) {
-          await realAdminClient.storage
-            .from(MEDIA_BUCKET)
-            .remove([...createdStorageKeys])
-            .catch(() => undefined);
-        }
-
-        if (db) {
-          await db.query("begin");
-
-          try {
-            await db.query(
-              `delete from public.media_purge_claims where tenant_id in ($1, $2)`,
-              [tenantA, tenantB],
-            );
-            await db.query(
-              `delete from public.media_assets where tenant_id in ($1, $2)`,
-              [tenantA, tenantB],
-            );
-            await db.query(
-              `delete from public.media_storage_generations where tenant_id in ($1, $2)`,
-              [tenantA, tenantB],
-            );
-            await db.query(
-              `delete from authz.memberships where tenant_id in ($1, $2)`,
-              [tenantA, tenantB],
-            );
-            await db.query(`delete from public.tenants where id in ($1, $2)`, [
-              tenantA,
-              tenantB,
-            ]);
-            await db.query("commit");
-          } catch (error) {
-            await db.query("rollback");
-            throw error;
-          } finally {
-            await db.end();
-          }
-        }
-      } finally {
-        for (const uid of createdUserIds) {
-          await fetch(`${url}/auth/v1/admin/users/${uid}`, {
-            method: "DELETE",
-            headers: {
-              apikey: serviceKey!,
-              Authorization: `Bearer ${serviceKey}`,
-            },
-          }).catch(() => undefined);
-        }
-
-        vi.unstubAllEnvs();
       }
     });
 

@@ -237,15 +237,17 @@ describe("reading a connected payment's refunds", () => {
         settled = true;
       });
 
-      const rejection = expect(pending).rejects.toThrow(
-        "Refund list timed out.",
-      );
+      const advanceThroughDeadline = async () => {
+        await vi.advanceTimersByTimeAsync(199);
+        expect(settled).toBe(false);
+        expect(fake.requests()).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(1);
+      };
 
-      await vi.advanceTimersByTimeAsync(199);
-      expect(settled).toBe(false);
-      expect(fake.requests()).toHaveLength(2);
-      await vi.advanceTimersByTimeAsync(1);
-      await rejection;
+      await Promise.all([
+        expect(pending).rejects.toThrow("Refund list timed out."),
+        advanceThroughDeadline(),
+      ]);
       expect(settled).toBe(true);
       expect(fake.requests()).toHaveLength(2);
     } finally {
