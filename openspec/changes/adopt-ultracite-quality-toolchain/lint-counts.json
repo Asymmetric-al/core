@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "4c27f435d980d948aa3a61d770989867909510bd",
+  "revision": "ad5ca3abbb3e69942ce5f1506b03abd31d384d4b",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -1482,13 +1482,13 @@
       "rule": "vitest/no-conditional-expect",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1328
+      "count": 1330
     },
     {
       "rule": "vitest/no-standalone-expect",
       "workspace": "tests",
       "scope": "tests",
-      "count": 846
+      "count": 848
     },
     {
       "rule": "vitest/prefer-called-exactly-once-with",
