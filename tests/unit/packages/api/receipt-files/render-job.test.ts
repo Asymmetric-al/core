@@ -215,6 +215,16 @@ function countingRenderer(bytes: Uint8Array = RENDERED) {
   return { renderer, calls };
 }
 
+function htmlAt(calls: { html: string }[], index: number) {
+  const call = calls.at(index);
+
+  if (!call) {
+    throw new Error(`No render call ${index}`);
+  }
+
+  return call.html;
+}
+
 describe("AL-2681 WP8b P4a: the receipt-file job", () => {
   it.each([
     ["JPY", "¥6,000"],
@@ -250,7 +260,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     expect(fake.storageCalls).toEqual([]);
   });
 
-  it("renders a claimed file once, stores it in gift-files at the row's own key without overwriting, and finishes with the hash and size of the bytes read back from the store", async () => {
+  it("renders a claimed file once, stores it in gift-files at the row's own key without overwriting, and finishes with the hash and size of the bytes read back from the store (D-18 AL-2681: the claim also names the highest template this build renders)", async () => {
     const fake = fakeClient({ rows: [claimedRow()] });
     const { renderer, calls } = countingRenderer();
 
@@ -271,7 +281,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     expect(calls[0]!.html).toContain("Project");
     expect(fake.rpcCalls[0]).toEqual({
       fn: "gift_receipt_file_claim",
-      args: { p_limit: 1 },
+      args: { p_limit: 1, p_max_template: 2 },
     });
     expect(fake.storageCalls).toEqual([
       {
@@ -341,8 +351,11 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     });
   });
 
-  it("(e) a template version this build does not know is refused as template_unknown, never rendered", async () => {
-    const fake = fakeClient({ rows: [claimedRow({ template_version: 2 })] });
+  it("(e) a template version this build does not know is refused as template_unknown, never rendered (D-18 AL-2681: this build knows template 2, so the unknown version is 3)", async () => {
+    const fake = fakeClient({
+      rows: [claimedRow({ template_version: 3, replaces_prior: true })],
+    });
+
     const { renderer, calls } = countingRenderer();
 
     const result = await runReceiptFileJob({
@@ -454,7 +467,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     ).rejects.toThrow("gift_receipt_file_claim: permission denied");
   });
 
-  it("the pin: across a held run, a rendered file, a stored file, an unknown template and a failed render, the service client is reached only through the four receipt-file functions and the gift-files bucket, and no table", async () => {
+  it("the pin: across a held run, a rendered file, a stored file, an unknown template and a failed render, the service client is reached only through the four receipt-file functions and the gift-files bucket, and no table (D-18 AL-2681: the unknown template, sent without replaces_prior, must also be given back as template_unknown, because the template is decided before replaces_prior is required)", async () => {
     const fns = new Set<string>();
     const buckets = new Set<string>();
     const tables: string[] = [];
@@ -480,12 +493,19 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       ],
     ];
 
+    const reasons: unknown[] = [];
+
     for (const [options, renderer] of runs) {
       const fake = fakeClient(options);
       await runReceiptFileJob({
         client: fake.client,
         resolveRenderer: async () => renderer,
       });
+      reasons.push(
+        fake.rpcCalls
+          .filter((c) => c.fn === "gift_receipt_file_fail")
+          .map((c) => c.args.p_reason),
+      );
       fake.rpcCalls.forEach((c) => fns.add(c.fn));
       fake.storageCalls.forEach((c) => buckets.add(c.bucket));
       tables.push(...fake.tables);
@@ -500,6 +520,13 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     ]);
     expect([...buckets]).toEqual(["gift-files"]);
     expect(tables).toEqual([]);
+    expect(reasons).toEqual([
+      [],
+      [],
+      [],
+      ["template_unknown"],
+      ["render_failed"],
+    ]);
   });
 
   it("sends no mail and names no storage key of its own", () => {
@@ -567,6 +594,131 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       rows.slice(0, 3).map((row) => `claim 1 -> ${row.id}`),
     );
     expect(fake.queue).toEqual(rows.slice(3));
+  });
+
+  it("claims with the highest template it can render on every call, and never more", async () => {
+    const fake = fakeClient({ rows: [fileAt(1), fileAt(2)] });
+
+    await runReceiptFileJob({
+      client: fake.client,
+      resolveRenderer: async () => loggingRenderer(fake.log),
+    });
+
+    const claims = fake.rpcCalls.filter(
+      (c) => c.fn === "gift_receipt_file_claim",
+    );
+
+    expect(claims).toHaveLength(3);
+
+    for (const c of claims) {
+      expect(c.args).toEqual({ p_limit: 1, p_max_template: 2 });
+    }
+  });
+
+  it("renders a template-2 file with the replacement sentence only when its frozen delivery proof says so", async () => {
+    const version2 = (id: number, replaces: boolean) => ({
+      ...fileAt(id),
+      template_version: 2,
+      replaces_prior: replaces,
+      facts: {
+        ...claimedRow().facts,
+        facts_version: 2,
+        fact_reason: "refund",
+        total_amount_cents: 1750,
+        tax_deductible_amount_cents: 1750,
+      },
+      lines: [{ ...claimedRow().lines[0], amount_cents: 1750 }],
+    });
+
+    const fake = fakeClient({ rows: [version2(1, true), version2(2, false)] });
+    const { renderer, calls } = countingRenderer();
+
+    await expect(
+      runReceiptFileJob({
+        client: fake.client,
+        resolveRenderer: async () => renderer,
+      }),
+    ).resolves.toMatchObject({ claimed: 2, ready: 2, failed: 0 });
+
+    expect(calls.map((c) => c.fileId)).toEqual([fileAt(1).id, fileAt(2).id]);
+    expect(htmlAt(calls, 0)).toContain("Receipt #41 · Version 2");
+    expect(htmlAt(calls, 0)).toContain(
+      "This receipt replaces any earlier receipt for this gift.",
+    );
+    expect(htmlAt(calls, 1)).toContain("Receipt #41 · Version 2");
+    expect(htmlAt(calls, 1)).not.toContain("replaces");
+    expect(htmlAt(calls, 1)).toContain("$17.50");
+  });
+
+  it("gives back a template-2 file with no frozen delivery proof, or for a void, as render_failed, and renders or stores nothing", async () => {
+    const base = claimedRow();
+
+    const fake = fakeClient({
+      rows: [
+        { ...fileAt(1), template_version: 2 },
+        { ...fileAt(2), template_version: 2, replaces_prior: "yes" },
+        {
+          ...fileAt(3),
+          template_version: 2,
+          replaces_prior: false,
+          facts: {
+            ...base.facts,
+            facts_version: 3,
+            fact_reason: "void",
+            total_amount_cents: 0,
+            tax_deductible_amount_cents: 0,
+          },
+          lines: [],
+        },
+      ],
+    });
+
+    const { renderer, calls } = countingRenderer();
+
+    await expect(
+      runReceiptFileJob({
+        client: fake.client,
+        resolveRenderer: async () => renderer,
+      }),
+    ).resolves.toMatchObject({ claimed: 3, ready: 0, failed: 3 });
+
+    expect(calls).toHaveLength(0);
+    expect(fake.storageCalls).toEqual([]);
+    expect(
+      fake.rpcCalls
+        .filter((c) => c.fn === "gift_receipt_file_fail")
+        .map((c) => [c.args.p_file_id, c.args.p_reason]),
+    ).toEqual([1, 2, 3].map((n) => [fileAt(n).id, "render_failed"]));
+  });
+
+  it("finishes a stored template-2 file from its stored bytes with no render", async () => {
+    const fake = fakeClient({
+      rows: [
+        claimedRow({
+          template_version: 2,
+          replaces_prior: false,
+          stored: true,
+          attempt: 2,
+        }),
+      ],
+      objects: { [KEY]: STORED },
+    });
+
+    const { renderer, calls } = countingRenderer();
+
+    await expect(
+      runReceiptFileJob({
+        client: fake.client,
+        resolveRenderer: async () => renderer,
+      }),
+    ).resolves.toMatchObject({ ready: 1, failed: 0 });
+
+    expect(calls).toHaveLength(0);
+    expect(fake.storageCalls.map((c) => c.op)).toEqual(["download"]);
+    expect(lastWork(fake)?.args).toMatchObject({
+      p_sha256: sha(STORED),
+      p_byte_size: STORED.byteLength,
+    });
   });
 
   it("(note 6) an empty claim ends the run", async () => {

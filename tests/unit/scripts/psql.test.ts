@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { inspect } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -347,6 +348,120 @@ describe("runPsqlQuery", () => {
       expect(JSON.stringify(call.args)).not.toContain("s3cret");
     },
   );
+
+  itPosix(
+    "ends a psql that runs past timeoutMs and throws with the code ETIMEDOUT as the cause, while a caller that gives none waits for psql to finish",
+    () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), "core-psql-stall-"));
+      roots.push(dir);
+      const bin = path.join(dir, "psql");
+      writeFileSync(
+        bin,
+        `#!${process.execPath}\nsetTimeout(() => process.stdout.write("t\\n"), 1500);\n`,
+      );
+      chmodSync(bin, 0o755);
+
+      const query = {
+        databaseUrl: "postgresql://u:pw@127.0.0.1/d",
+        sql: "select true",
+        psqlBin: bin,
+      };
+
+      let thrown: unknown;
+      const started = Date.now();
+
+      try {
+        runPsqlQuery({ ...query, timeoutMs: 200 });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(Date.now() - started).toBeLessThan(1400);
+      expect(thrown).toBeInstanceOf(Error);
+      expect(String(thrown)).toMatch(/could not run psql/);
+      expect(thrown).toHaveProperty("cause.code", "ETIMEDOUT");
+      expect(runPsqlQuery(query)).toBe("t\n");
+    },
+  );
+
+  itPosix(
+    "says a deadline ended the call and carries only the code ETIMEDOUT as its cause, so neither inspecting nor printing the error shows the connection or the statement",
+    () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), "core-psql-stall-"));
+      roots.push(dir);
+      const bin = path.join(dir, "psql");
+      writeFileSync(
+        bin,
+        `#!${process.execPath}\nsetTimeout(() => process.stdout.write("t\\n"), 1500);\n`,
+      );
+      chmodSync(bin, 0o755);
+
+      let thrown: unknown;
+
+      try {
+        runPsqlQuery({
+          databaseUrl: "postgresql://u:pw@127.0.0.1/d",
+          sql: "select 'deadline statement marker'",
+          psqlBin: bin,
+          timeoutMs: 200,
+        });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBeInstanceOf(Error);
+      expect(String(thrown)).toBe(
+        "Error: could not run psql: it ran past its 200 ms deadline (ETIMEDOUT)",
+      );
+      expect(thrown).toHaveProperty("cause", { code: "ETIMEDOUT" });
+
+      const shown = inspect(thrown, { depth: 10 });
+
+      for (const hidden of [
+        "host=",
+        "dbname=",
+        "user=",
+        "deadline statement marker",
+      ]) {
+        expect(shown, `the inspected error shows ${hidden}`).not.toContain(
+          hidden,
+        );
+      }
+    },
+  );
+
+  it("throws the base's error when psql cannot be started and no deadline is set: the same message and no cause, so neither inspecting nor printing it shows the connection or the statement", () => {
+    let thrown: unknown;
+
+    try {
+      runPsqlQuery({
+        databaseUrl: "postgresql://u:pw@127.0.0.1/d",
+        sql: "select 'unstarted statement marker'",
+        psqlBin: "definitely-not-a-psql-binary",
+      });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect(String(thrown)).toBe(
+      "Error: could not run psql: spawnSync definitely-not-a-psql-binary ENOENT",
+    );
+    expect(thrown).not.toHaveProperty("cause");
+
+    const shown = inspect(thrown, { depth: 10 });
+
+    for (const hidden of [
+      "host=",
+      "dbname=",
+      "user=",
+      "unstarted statement marker",
+    ]) {
+      expect(shown, `the inspected error shows ${hidden}`).not.toContain(
+        hidden,
+      );
+    }
+  });
 
   it("throws when psql cannot be started", () => {
     expect(() =>

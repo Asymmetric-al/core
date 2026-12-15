@@ -1,3 +1,5 @@
+import { isObjectValue } from "./guards";
+
 export function getBearerToken(
   request?: Pick<Request, "headers">,
 ): string | null {
@@ -18,12 +20,22 @@ export function getUserBearerToken(
     return null;
   }
 
+  const [, payload] = token.split(".");
+
+  if (payload === undefined) {
+    return null;
+  }
+
   try {
-    const claims = JSON.parse(
-      atob(token.split(".")[1]!.replaceAll("-", "+").replaceAll("_", "/")),
+    const claims: unknown = JSON.parse(
+      atob(payload.replaceAll("-", "+").replaceAll("_", "/")),
     );
 
-    return claims.role === "authenticated" ? token : null;
+    return isObjectValue(claims) &&
+      "role" in claims &&
+      claims.role === "authenticated"
+      ? token
+      : null;
   } catch {
     return null;
   }

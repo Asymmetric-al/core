@@ -110,6 +110,11 @@ const GUARDED = [
 const FORWARD = "20270198010000_al2681_reconciliation_recovery.sql";
 const ROLLBACK = "rollback_20270198010000_al2681_reconciliation_recovery.sql";
 
+const LATER_FORWARD = "20270203010000_al2681_reconciliation_worker_guards.sql";
+
+const LATER_ROLLBACK =
+  "rollback_20270203010000_al2681_reconciliation_worker_guards.sql";
+
 const migration = (name: string) =>
   readFileSync(
     path.resolve(process.cwd(), "supabase/migrations", name),
@@ -1291,12 +1296,15 @@ describe.skipIf(!ADMIN_URL)(
     it("a snapshot adoption waits for an uncommitted event write of the same account and then refuses for signed evidence, an event write waits for an open adoption and then applies without a second staged gift, and the other organization's writes never wait", async () => {
       const s1 = new pg.Client({ connectionString: ADMIN_URL });
       const s2 = new pg.Client({ connectionString: ADMIN_URL });
-      await s1.connect();
-      await s2.connect();
+      const connected: pg.Client[] = [];
       let fx: Awaited<ReturnType<typeof seedTwoTenants>> | undefined;
       let adminUser: string | undefined;
 
       try {
+        await s1.connect();
+        connected.push(s1);
+        await s2.connect();
+        connected.push(s2);
         const world = await committedCases();
         fx = world.fx;
         adminUser = world.admin.user;
@@ -1321,6 +1329,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
+        void waitingAdopt.catch(() => undefined);
         const adoptWaited = await blockedBy(db, s2Pid);
         await s1.query("COMMIT");
         const refused = await waitingAdopt;
@@ -1354,6 +1363,7 @@ describe.skipIf(!ADMIN_URL)(
           amount: 10_300,
         });
 
+        void waitingWrite.catch(() => undefined);
         const writeWaited = await blockedBy(db, s1Pid);
 
         await db.query("BEGIN");
@@ -1389,10 +1399,8 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("ROLLBACK");
         }
       } finally {
-        await s1.query("ROLLBACK").catch(() => undefined);
-        await s2.query("ROLLBACK").catch(() => undefined);
         await Promise.all(
-          [s1, s2].map((client) => client.end().catch(() => undefined)),
+          connected.map((client) => client.end().catch(() => undefined)),
         );
 
         if (fx) {
@@ -1489,7 +1497,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows.map((r) => r.indexname as string);
     }
 
-    it("the rollback restores each previous body, the previous open-case key and every owner, grant and mark, keeps every case and pass row, and the forward migration then restores the same catalog", () =>
+    it("the rollback restores each previous body, the previous open-case key and every owner, grant and mark, keeps every case and pass row, and the forward migration then restores the same catalog (D-18, AL-2681 reconciliation worker guards: the later worker-guards migration replaces compare_bound_reversal again, so it is rolled back first and applied again last)", () =>
       inTx(async () => {
         const { A, B } = await seedTwoTenants(db);
         const rowA = await accountRowOf(A.tenant);
@@ -1511,6 +1519,7 @@ describe.skipIf(!ADMIN_URL)(
           "payment_event_cases_one_open_comparison_per_object",
         ]);
 
+        await db.query(migration(LATER_ROLLBACK));
         await db.query(migration(ROLLBACK));
 
         const restored = await catalog();
@@ -1560,6 +1569,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(everythingOf(A.tenant)).resolves.toBe(state);
 
         await db.query(migration(FORWARD));
+        await db.query(migration(LATER_FORWARD));
         await expect(catalog()).resolves.toEqual(forward);
         await expect(indexes()).resolves.toEqual([
           "payment_event_cases_one_open_comparison_per_object",

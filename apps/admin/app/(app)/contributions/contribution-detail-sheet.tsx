@@ -687,7 +687,13 @@ export function ContributionDetailSheet({
           visibleBlockedEntries={visibleBlockedEntries}
         />
 
-        <GiftHoldsPanel holds={giftHolds} canResolve={canResolveGiftHolds} />
+        <GiftHoldsPanel
+          holds={giftHolds}
+          canResolve={canResolveGiftHolds}
+          closed={["refunded", "voided", "failed"].includes(
+            contribution.stagedGiftStatus ?? "",
+          )}
+        />
 
         {postedChangeIntakeId && (
           <PostedGiftApprovalPanel

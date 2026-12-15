@@ -1,0 +1,438 @@
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/admin/contribution-operations/answers";
+import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+
+import type * as AuthContext from "@asym/auth/context";
+
+const TENANT = "10000000-0000-4000-8000-000000000001";
+const OTHER_TENANT = "10000000-0000-4000-8000-000000000002";
+const GIFT = "20000000-0000-4000-8000-000000000001";
+const FOREIGN_GIFT = "20000000-0000-4000-8000-000000000002";
+const STAGED = "30000000-0000-4000-8000-000000000001";
+const DONOR = "40000000-0000-4000-8000-000000000001";
+const GENERAL_FUND = "50000000-0000-4000-8000-000000000001";
+const FEE_FUND = "50000000-0000-4000-8000-000000000002";
+const HOLD = "60000000-0000-4000-8000-000000000001";
+const DELIVERY = "70000000-0000-4000-8000-000000000001";
+
+const state = vi.hoisted(() => ({
+  adminClients: 0,
+  session: null as unknown,
+  sessionScopes: [] as unknown[],
+}));
+
+vi.mock("@asym/auth/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof AuthContext>()),
+  getAuthContext: async () => ({
+    userId: "user-1",
+    email: "finance@example.test",
+    tenantId: TENANT,
+    role: "staff",
+    profileId: "profile-1",
+    isAuthenticated: true,
+    memberships: [
+      {
+        tenantId: TENANT,
+        role: "staff",
+        staffRole: "finance",
+        isActive: true,
+        isTenantAdmin: false,
+      },
+    ],
+    assignment: {
+      assignmentId: "assignment-1",
+      userId: "user-1",
+      tenantId: TENANT,
+      revision: "1",
+      membershipRole: "staff",
+      staffRole: "finance",
+      isTenantAdmin: false,
+    },
+  }),
+  requireAuth: vi.fn(),
+  requireCapability: vi.fn(),
+}));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (original) => ({
+    ...(await original<object>()),
+    createRequestSessionClient: async (_request: unknown, scope: unknown) => {
+      state.sessionScopes.push(scope);
+
+      return state.session;
+    },
+    requestCarriesSupabaseSession: () => true,
+  }),
+);
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: () => {
+    state.adminClients += 1;
+
+    return { client: null, error: "the gift detail reads on the session" };
+  },
+}));
+
+vi.mock("@asym/lib/audit/logger", () => ({ createAuditLogger: () => ({}) }));
+
+vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
+
+type Row = Record<string, unknown>;
+
+function sessionOver(tables: Record<string, Row[]>, rpcAnswers: Row) {
+  const strict = strictTableClient(tables);
+  const selects: string[] = [];
+  const rpcs: { fn: string; args: unknown }[] = [];
+
+  return {
+    selects,
+    rpcs,
+    from(table: string) {
+      const query = strict.from(table);
+      const select = query.select.bind(query);
+
+      query.select = ((columns: string, options?: never) => {
+        selects.push(`${table}:${columns}`);
+
+        return select(columns, options);
+      }) as typeof query.select;
+
+      return query;
+    },
+    rpc: async (fn: string, args: unknown) => {
+      rpcs.push({ fn, args });
+
+      if (!(fn in rpcAnswers)) {
+        throw new Error(`unexpected rpc ${fn}`);
+      }
+
+      return { data: rpcAnswers[fn], error: null };
+    },
+  };
+}
+
+function donation(overrides: Row = {}): Row {
+  return {
+    id: GIFT,
+    tenant_id: TENANT,
+    donor_id: DONOR,
+    missionary_id: null,
+    fund_id: GENERAL_FUND,
+    amount: 5175,
+    currency: "usd",
+    status: "completed",
+    intake_format: "line_based",
+    gift_date: "2026-12-01",
+    created_at: "2026-12-01T00:00:00.000Z",
+    updated_at: "2026-12-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function tablesFor(stagedStatus: string, posted: boolean) {
+  return {
+    donations: [
+      donation(),
+      donation({ id: FOREIGN_GIFT, tenant_id: OTHER_TENANT }),
+    ],
+    contribution_adjustments: [],
+    donors: [{ id: DONOR, tenant_id: TENANT, name: "Ann Lee" }],
+    staged_gifts: [
+      {
+        id: STAGED,
+        tenant_id: TENANT,
+        donation_id: GIFT,
+        status: stagedStatus,
+        review_reason: stagedStatus === "posted" ? null : "held",
+        receipt_status: "pending",
+        updated_at: "2026-12-01T00:00:00.000Z",
+      },
+    ],
+    contribution_operation_audit_events: [],
+    audit_logs: [],
+    contribution_corrections: [],
+    contribution_correction_requests: [],
+    donation_crm_links: [],
+    donor_pledges: [],
+    posted_gifts: posted
+      ? [{ id: "posted-1", tenant_id: TENANT, donation_id: GIFT }]
+      : [],
+    staged_gift_allocations: [
+      {
+        id: "allocation-1",
+        tenant_id: TENANT,
+        staged_gift_id: STAGED,
+        line_number: 1,
+        amount: 5000,
+        fund_id: GENERAL_FUND,
+        missionary_id: null,
+        memo: null,
+        is_fee_cover: false,
+        created_at: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: "allocation-2",
+        tenant_id: TENANT,
+        staged_gift_id: STAGED,
+        line_number: 2,
+        amount: 175,
+        fund_id: FEE_FUND,
+        missionary_id: null,
+        memo: null,
+        is_fee_cover: true,
+        created_at: "2026-12-01T00:00:01.000Z",
+      },
+    ],
+    funds: [
+      {
+        id: GENERAL_FUND,
+        tenant_id: TENANT,
+        name: "Mission General",
+        fund_kind: "organization",
+      },
+    ],
+    contribution_approval_policies: [],
+    contribution_receipt_delivery_policies: [],
+    email_send_logs: [
+      {
+        id: DELIVERY,
+        tenant_id: TENANT,
+        staged_gift_id: STAGED,
+        purpose: "receipt",
+        status: "sent",
+        recipient_id: DONOR,
+        resend_of: null,
+        error_code: null,
+        requested_at: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: "70000000-0000-4000-8000-000000000002",
+        tenant_id: OTHER_TENANT,
+        staged_gift_id: STAGED,
+        purpose: "receipt",
+        status: "failed",
+        recipient_id: DONOR,
+        resend_of: null,
+        error_code: null,
+        requested_at: "2026-12-02T00:00:00.000Z",
+      },
+    ],
+  };
+}
+
+const POSTED_LINES = [
+  {
+    line_number: 1,
+    fund_id: GENERAL_FUND,
+    fund_name: "Mission General",
+    missionary_id: null,
+    worker_public_name: null,
+    is_fee_cover: false,
+    amount: 5000,
+  },
+  {
+    line_number: 2,
+    fund_id: FEE_FUND,
+    fund_name: "Fee cover",
+    missionary_id: null,
+    worker_public_name: null,
+    is_fee_cover: true,
+    amount: 175,
+  },
+];
+
+const HOLD_ROW = {
+  id: HOLD,
+  reason: "name_mismatch",
+  created_at: "2026-12-01T00:00:02.000Z",
+  resolved_at: null,
+  resolution_reason: null,
+};
+
+async function detailOf(id: string) {
+  const response = await GET(
+    new NextRequest(
+      `https://admin.example.test/api/admin/contribution-operations/${id}`,
+      { headers: { authorization: "Bearer session-token" } },
+    ),
+    { params: Promise.resolve({ contributionId: id }) },
+  );
+
+  return { status: response.status, body: (await response.json()) as Row };
+}
+
+describe("admin/contribution-operations GET: the gift detail on the caller's session", () => {
+  beforeEach(() => {
+    state.adminClients = 0;
+    state.sessionScopes = [];
+  });
+
+  it("reads a held gift and its holds on the session with no service-role client, labels its fee-cover line Fee cover with no designation issue though the session cannot read the fee-cover fund, and reads the crm approval policy, the staff receipt attempt and no legacy request fields", async () => {
+    const session = sessionOver(tablesFor("needs_review", false), {
+      staff_staged_gift_holds: [HOLD_ROW],
+    });
+
+    state.session = session;
+
+    const { status, body } = await detailOf(GIFT);
+
+    expect(status).toBe(200);
+    expect(state.adminClients).toBe(0);
+    expect(state.sessionScopes).toEqual([
+      { tenantId: TENANT, assignmentId: "assignment-1" },
+    ]);
+
+    const { contribution } = contributionDetailAnswerSchema.parse(body);
+
+    expect(contribution.designations.lines).toMatchObject([
+      { fundId: GENERAL_FUND, fundName: "Mission General", amountCents: 5000 },
+      {
+        fundId: FEE_FUND,
+        fundName: "Fee cover",
+        fundType: "general",
+        amountCents: 175,
+      },
+    ]);
+    expect(contribution.designations.issues).toEqual([]);
+    expect(contribution.designations.reconcilesToGiftAmount).toBe(true);
+    expect(contribution.stagedGift?.holds).toEqual([
+      {
+        id: HOLD,
+        reason: "name_mismatch",
+        label: null,
+        createdAt: HOLD_ROW.created_at,
+        resolvedAt: null,
+        resolutionReason: null,
+      },
+    ]);
+    expect(contribution.receiptAttempt).toMatchObject({
+      id: DELIVERY,
+      status: "sent",
+    });
+
+    expect(session.rpcs).toEqual([
+      { fn: "staff_staged_gift_holds", args: { p_staged_gift_id: STAGED } },
+    ]);
+    expect(session.selects).toContain(
+      "contribution_approval_policies:ownership_mode, suppressed_gates, stronger_approval_categories",
+    );
+    expect(session.selects).toContain(
+      "contribution_correction_requests:id, action_type, status, reason, requested_by_profile_id, created_at",
+    );
+    expect(session.selects).toContain(
+      "email_send_logs:id,status,purpose,recipient_id,resend_of,error_code",
+    );
+    expect(
+      session.selects.filter((select) =>
+        /idempotency_key|metadata|payload|receipt_delivery_proposal|reminder_hours|profiles/.test(
+          select,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("reads a posted gift's lines through the staff posted-row reader on the session, and its fee-cover line raises no designation issue though the fee-cover fund is hidden from the session", async () => {
+    const session = sessionOver(tablesFor("posted", true), {
+      staff_staged_gift_holds: [],
+      staff_posted_contribution_rows: [
+        {
+          donation_id: GIFT,
+          correction_state: "none",
+          line_count: 2,
+          lines: POSTED_LINES,
+        },
+      ],
+    });
+
+    state.session = session;
+
+    const { status, body } = await detailOf(GIFT);
+
+    expect(status).toBe(200);
+    expect(state.adminClients).toBe(0);
+
+    const { contribution } = contributionDetailAnswerSchema.parse(body);
+
+    expect(contribution.isPostedLineBasedGift).toBe(true);
+    expect(contribution.designations.lines).toMatchObject([
+      { fundId: GENERAL_FUND, fundName: "Mission General", amountCents: 5000 },
+      {
+        fundId: FEE_FUND,
+        fundName: "Fee cover",
+        fundType: "general",
+        amountCents: 175,
+      },
+    ]);
+    expect(contribution.designations.issues).toEqual([]);
+    expect(session.rpcs.map(({ fn }) => fn)).toEqual([
+      "staff_staged_gift_holds",
+      "staff_posted_contribution_rows",
+    ]);
+  });
+
+  it("answers another organization's gift id with the same 404 as an id that does not exist, on the session", async () => {
+    const answers: { status: number; body: Row }[] = [];
+
+    for (const id of [FOREIGN_GIFT, "20000000-0000-4000-8000-0000000000ff"]) {
+      state.session = sessionOver(tablesFor("needs_review", false), {
+        staff_staged_gift_holds: [],
+      });
+
+      const answer = await detailOf(id);
+
+      answers.push({
+        status: answer.status,
+        body: { error: answer.body.error },
+      });
+    }
+
+    expect(answers[0]).toEqual({
+      status: 404,
+      body: { error: "Contribution not found." },
+    });
+    expect(answers[1]).toEqual(answers[0]);
+    expect(state.adminClients).toBe(0);
+  });
+
+  it("reads the donor without the retired donor login column and answers the donor's profileId as null even when the donor row holds a login id (the column is retired; nothing reads the field)", async () => {
+    const tables = tablesFor("needs_review", false);
+
+    const session = sessionOver(
+      {
+        ...tables,
+        donors: [
+          {
+            id: DONOR,
+            tenant_id: TENANT,
+            profile_id: "80000000-0000-4000-8000-000000000001",
+            name: "Ann Lee",
+          },
+        ],
+      },
+      { staff_staged_gift_holds: [] },
+    );
+
+    state.session = session;
+
+    const { status, body } = await detailOf(GIFT);
+
+    expect(status).toBe(200);
+
+    const { contribution } = contributionDetailAnswerSchema.parse(body);
+
+    expect(contribution.donor).toMatchObject({
+      id: DONOR,
+      name: "Ann Lee",
+      profileId: null,
+    });
+    expect(
+      session.selects.filter((select) => select.startsWith("donors:")),
+    ).toEqual([
+      "donors:id, name, email, phone, mobile, location, organization",
+    ]);
+  });
+});

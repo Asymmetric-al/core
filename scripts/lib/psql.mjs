@@ -275,6 +275,11 @@ export function buildPsqlQueryInvocation({
 /**
  * Runs one SQL command with psql in unaligned, tuples-only mode and returns
  * its standard output. Throws with psql's error output when it fails.
+ * `timeoutMs`, when above zero, ends psql with SIGTERM once it has run that
+ * long; the thrown error then says so and its cause is `{ code: "ETIMEDOUT" }`
+ * alone, never spawnSync's error, whose arguments hold the connection and the
+ * statement. At 0, the default, psql runs until it ends, and an error is the
+ * same as before deadlines existed: its message, with no cause.
  */
 export function runPsqlQuery({
   databaseUrl,
@@ -283,6 +288,7 @@ export function runPsqlQuery({
   cwd,
   baseEnv = process.env,
   noPassword = false,
+  timeoutMs = 0,
 }) {
   const { connection, env } = psqlConnection(databaseUrl, baseEnv);
 
@@ -308,9 +314,21 @@ export function runPsqlQuery({
     options.input = invocation.input;
   }
 
+  if (timeoutMs > 0) {
+    options.timeout = timeoutMs;
+    options.killSignal = "SIGTERM";
+  }
+
   const result = spawnSync(psqlBin, invocation.args, options);
 
   if (result.error) {
+    if (timeoutMs > 0 && result.error.code === "ETIMEDOUT") {
+      throw new Error(
+        `could not run psql: it ran past its ${timeoutMs} ms deadline (ETIMEDOUT)`,
+        { cause: { code: "ETIMEDOUT" } },
+      );
+    }
+
     throw new Error(`could not run psql: ${result.error.message}`);
   }
 

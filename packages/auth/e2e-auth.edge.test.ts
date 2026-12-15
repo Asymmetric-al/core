@@ -36,9 +36,9 @@ describe("inferE2EAuthSurfaceFromHost", () => {
   });
 
   it("returns null when host has no port or unknown port", () => {
-    expect(inferE2EAuthSurfaceFromHost("localhost")).toBe(null);
-    expect(inferE2EAuthSurfaceFromHost("example.com")).toBe(null);
-    expect(inferE2EAuthSurfaceFromHost("localhost:9999")).toBe(null);
+    expect(inferE2EAuthSurfaceFromHost("localhost")).toBeNull();
+    expect(inferE2EAuthSurfaceFromHost("example.com")).toBeNull();
+    expect(inferE2EAuthSurfaceFromHost("localhost:9999")).toBeNull();
   });
 
   it("trims and lowercases host before parsing", () => {
@@ -72,7 +72,7 @@ describe("getE2EAuthCookieNameForProxyHost", () => {
 
   it("ignores invalid ASYM_E2E_AUTH_SURFACE values", () => {
     process.env.ASYM_E2E_AUTH_SURFACE = "nope";
-    expect(getE2EAuthCookieNameForProxyHost("internal.service")).toBe(null);
+    expect(getE2EAuthCookieNameForProxyHost("internal.service")).toBeNull();
   });
 });
 
@@ -101,11 +101,46 @@ describe("getE2EAuthCookieNameForRequest", () => {
   });
 });
 
+const EDGE_TEST_SECRET = "edge-test-e2e-secret";
+
+const STAFF_MEMBERSHIP = {
+  id: "11111111-1111-4111-8111-111111111111",
+  tenantId: "aaaaaaaa-2222-4222-8222-222222222222",
+  role: "staff",
+  staffRole: "finance",
+  isTenantAdmin: true,
+};
+
+async function signedToken(json: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const payloadSegment = Buffer.from(json, "utf-8").toString("base64url");
+
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(EDGE_TEST_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    encoder.encode(payloadSegment),
+  );
+
+  return `${payloadSegment}.${Buffer.from(signature).toString("base64url")}`;
+}
+
+function futureExp(): number {
+  return Math.floor(Date.now() / 1000) + 3600;
+}
+
 describe("parseE2EAuthCookieValue", () => {
   const originalSecret = process.env.E2E_AUTH_SECRET;
 
   beforeAll(() => {
-    process.env.E2E_AUTH_SECRET = "edge-test-e2e-secret";
+    process.env.E2E_AUTH_SECRET = EDGE_TEST_SECRET;
   });
 
   afterAll(() => {
@@ -128,6 +163,167 @@ describe("parseE2EAuthCookieValue", () => {
       role: "staff",
       tenantId: null,
     });
+  });
+
+  it("signs the claims in a fixed key order with the expiry last", async () => {
+    const raw = await createE2EAuthCookieValue({
+      userId: "u1",
+      role: "staff",
+      tenantId: null,
+      profileId: null,
+      memberships: [
+        {
+          id: STAFF_MEMBERSHIP.id,
+          tenantId: STAFF_MEMBERSHIP.tenantId,
+          role: "staff",
+          staffRole: "finance",
+          isTenantAdmin: true,
+        },
+      ],
+    });
+
+    const [payloadSegment] = raw.split(".");
+
+    const json = Buffer.from(payloadSegment ?? "", "base64url").toString(
+      "utf-8",
+    );
+
+    expect(json).toMatch(
+      /^\{"userId":"u1","role":"staff","tenantId":null,"profileId":null,"memberships":\[\{"id":"11111111-1111-4111-8111-111111111111","tenantId":"aaaaaaaa-2222-4222-8222-222222222222","role":"staff","staffRole":"finance","isTenantAdmin":true\}\],"exp":\d+\}$/u,
+    );
+  });
+
+  it("omits an absent profile id and absent memberships from the signed claims", async () => {
+    const raw = await createE2EAuthCookieValue({
+      userId: "u1",
+      role: "donor",
+      tenantId: null,
+    });
+
+    const [payloadSegment] = raw.split(".");
+
+    const json = Buffer.from(payloadSegment ?? "", "base64url").toString(
+      "utf-8",
+    );
+
+    expect(json).toMatch(
+      /^\{"userId":"u1","role":"donor","tenantId":null,"exp":\d+\}$/u,
+    );
+  });
+
+  it("keeps an explicit null profile id and drops a profile id of another type", async () => {
+    await expect(
+      parseE2EAuthCookieValue(
+        await signedToken(
+          JSON.stringify({
+            userId: "u1",
+            role: "donor",
+            tenantId: 7,
+            profileId: null,
+            exp: futureExp(),
+          }),
+        ),
+      ),
+    ).resolves.toStrictEqual({
+      userId: "u1",
+      role: "donor",
+      tenantId: null,
+      profileId: null,
+    });
+
+    await expect(
+      parseE2EAuthCookieValue(
+        await signedToken(
+          JSON.stringify({
+            userId: "u1",
+            role: "donor",
+            tenantId: null,
+            profileId: 42,
+            exp: futureExp(),
+          }),
+        ),
+      ),
+    ).resolves.toStrictEqual({ userId: "u1", role: "donor", tenantId: null });
+  });
+
+  it("copies only the five membership fields and refuses a signed membership that breaks a rule", async () => {
+    await expect(
+      parseE2EAuthCookieValue(
+        await signedToken(
+          JSON.stringify({
+            userId: "u1",
+            role: "staff",
+            tenantId: null,
+            memberships: [{ ...STAFF_MEMBERSHIP, extra: "dropped" }],
+            exp: futureExp(),
+          }),
+        ),
+      ),
+    ).resolves.toStrictEqual({
+      userId: "u1",
+      role: "staff",
+      tenantId: null,
+      memberships: [STAFF_MEMBERSHIP],
+    });
+
+    for (const membership of [
+      { ...STAFF_MEMBERSHIP, staffRole: null },
+      { ...STAFF_MEMBERSHIP, staffRole: "root" },
+      { ...STAFF_MEMBERSHIP, role: "donor" },
+      { ...STAFF_MEMBERSHIP, role: "donor", staffRole: null },
+      { ...STAFF_MEMBERSHIP, isTenantAdmin: "true" },
+      { ...STAFF_MEMBERSHIP, id: "not-a-uuid" },
+      {
+        ...STAFF_MEMBERSHIP,
+        tenantId: STAFF_MEMBERSHIP.tenantId.toUpperCase(),
+      },
+      [STAFF_MEMBERSHIP.id],
+      null,
+    ]) {
+      await expect(
+        parseE2EAuthCookieValue(
+          await signedToken(
+            JSON.stringify({
+              userId: "u1",
+              role: "staff",
+              tenantId: null,
+              memberships: [membership],
+              exp: futureExp(),
+            }),
+          ),
+        ),
+      ).resolves.toBeNull();
+    }
+
+    await expect(
+      parseE2EAuthCookieValue(
+        await signedToken(
+          JSON.stringify({
+            userId: "u1",
+            role: "staff",
+            tenantId: null,
+            memberships: { 0: STAFF_MEMBERSHIP },
+            exp: futureExp(),
+          }),
+        ),
+      ),
+    ).resolves.toBeNull();
+  });
+
+  it("refuses a signed payload that is not a claims object", async () => {
+    for (const json of ["null", "7", '"u1"', "[]", "{}"]) {
+      await expect(
+        parseE2EAuthCookieValue(await signedToken(json)),
+      ).resolves.toBeNull();
+    }
+
+    await expect(
+      parseE2EAuthCookieValue(
+        await signedToken(
+          JSON.stringify({ userId: "u1", role: "donor", tenantId: null }),
+        ),
+      ),
+    ).resolves.toBeNull();
   });
 
   it("round-trips seeded profile and tenant ids", async () => {
@@ -155,23 +351,23 @@ describe("parseE2EAuthCookieValue", () => {
           tenantId: null,
         }),
       ),
-    ).resolves.toBe(null);
+    ).resolves.toBeNull();
 
     const invalidRolePayload = Buffer.from(
       JSON.stringify({ userId: "x", role: "root", tenantId: null }),
       "utf-8",
     ).toString("base64url");
 
-    await expect(parseE2EAuthCookieValue(invalidRolePayload)).resolves.toBe(
-      null,
-    );
+    await expect(
+      parseE2EAuthCookieValue(invalidRolePayload),
+    ).resolves.toBeNull();
   });
 
   it("rejects malformed base64 / JSON", async () => {
-    await expect(parseE2EAuthCookieValue("not-valid-base64!!!")).resolves.toBe(
-      null,
-    );
-    await expect(parseE2EAuthCookieValue("e30")).resolves.toBe(null);
+    await expect(
+      parseE2EAuthCookieValue("not-valid-base64!!!"),
+    ).resolves.toBeNull();
+    await expect(parseE2EAuthCookieValue("e30")).resolves.toBeNull();
   });
 
   it("rejects an unsigned single-segment token", async () => {
@@ -185,7 +381,7 @@ describe("parseE2EAuthCookieValue", () => {
       "utf-8",
     ).toString("base64url");
 
-    await expect(parseE2EAuthCookieValue(unsigned)).resolves.toBe(null);
+    await expect(parseE2EAuthCookieValue(unsigned)).resolves.toBeNull();
   });
 
   it("rejects a token whose signature does not match the payload", async () => {
@@ -197,7 +393,7 @@ describe("parseE2EAuthCookieValue", () => {
 
     const [payload] = raw.split(".");
     const forged = `${payload}.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
-    await expect(parseE2EAuthCookieValue(forged)).resolves.toBe(null);
+    await expect(parseE2EAuthCookieValue(forged)).resolves.toBeNull();
   });
 
   it("rejects a token signed with a different secret", async () => {
@@ -210,7 +406,7 @@ describe("parseE2EAuthCookieValue", () => {
     });
 
     process.env.E2E_AUTH_SECRET = "edge-test-e2e-secret";
-    await expect(parseE2EAuthCookieValue(forged)).resolves.toBe(null);
+    await expect(parseE2EAuthCookieValue(forged)).resolves.toBeNull();
   });
 
   it("rejects an expired token", async () => {
@@ -224,7 +420,7 @@ describe("parseE2EAuthCookieValue", () => {
     });
 
     nowSpy.mockRestore();
-    await expect(parseE2EAuthCookieValue(expired)).resolves.toBe(null);
+    await expect(parseE2EAuthCookieValue(expired)).resolves.toBeNull();
   });
 
   it("fails closed for a real remote datasource when the secret is unset", async () => {
@@ -240,7 +436,7 @@ describe("parseE2EAuthCookieValue", () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://realproj12345.supabase.co";
 
     try {
-      await expect(parseE2EAuthCookieValue(raw)).resolves.toBe(null);
+      await expect(parseE2EAuthCookieValue(raw)).resolves.toBeNull();
       await expect(
         createE2EAuthCookieValue({
           userId: "u1",
@@ -345,15 +541,15 @@ describe("Supabase datasource binding for E2E bypass", () => {
     expect(extractSupabaseProjectRef("https://abcdefgh.supabase.in")).toBe(
       "abcdefgh",
     );
-    expect(extractSupabaseProjectRef("http://127.0.0.1:54321")).toBe(null);
-    expect(extractSupabaseProjectRef("not a url")).toBe(null);
+    expect(extractSupabaseProjectRef("http://127.0.0.1:54321")).toBeNull();
+    expect(extractSupabaseProjectRef("not a url")).toBeNull();
   });
 
   it("does not extract a ref from a Supabase lookalike host", () => {
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "myref";
-    expect(extractSupabaseProjectRef("https://myref.supabase.evil.com")).toBe(
-      null,
-    );
+    expect(
+      extractSupabaseProjectRef("https://myref.supabase.evil.com"),
+    ).toBeNull();
     expect(
       isSupabaseDatasourceAllowedForE2EBypass(
         "https://myref.supabase.evil.com",
@@ -410,6 +606,12 @@ describe("isE2EAuthBypassEnabled", () => {
   const originalVercelEnv = process.env.VERCEL_ENV;
   const originalVercelTargetEnv = process.env.VERCEL_TARGET_ENV;
 
+  beforeEach(() => {
+    process.env.NODE_ENV = "development";
+    delete process.env.VERCEL_ENV;
+    delete process.env.VERCEL_TARGET_ENV;
+  });
+
   afterEach(() => {
     process.env.E2E_AUTH_BYPASS = originalBypass;
     process.env.NODE_ENV = originalNodeEnv;
@@ -425,12 +627,6 @@ describe("isE2EAuthBypassEnabled", () => {
     } else {
       process.env.VERCEL_TARGET_ENV = originalVercelTargetEnv;
     }
-  });
-
-  beforeEach(() => {
-    process.env.NODE_ENV = "development";
-    delete process.env.VERCEL_ENV;
-    delete process.env.VERCEL_TARGET_ENV;
   });
 
   it("is false in production regardless of env flag", () => {

@@ -65,7 +65,7 @@ export function receiptFiles(db: pg.Client) {
     expect(
       (
         await db.query(
-          "UPDATE public.gift_receipt_files SET status='ready',pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3 WHERE id=$1 RETURNING id",
+          "UPDATE public.gift_receipt_files SET status='ready',pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3,prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE id=$1 RETURNING id",
           [file.id, sha(bytes), bytes.length],
         )
       ).rowCount,
