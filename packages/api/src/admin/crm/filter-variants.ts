@@ -12,7 +12,9 @@
 const SEPARATORS = ["_", " ", "-"] as const;
 
 function capitalize(word: string): string {
-  return word.length === 0 ? word : word[0]!.toUpperCase() + word.slice(1);
+  return word.length === 0
+    ? word
+    : word.charAt(0).toUpperCase() + word.slice(1);
 }
 
 /** Splits a value on any separator into lowercase words: `At Risk` → at, risk. */
@@ -41,14 +43,16 @@ export function expandStoredValueSpellings(
   for (const value of values) {
     const words = storedValueWords(value);
 
-    if (words.length === 0) {
+    const [firstWord, ...restWords] = words;
+
+    if (!firstWord) {
       continue;
     }
 
     const casings = [
       words,
       words.map(capitalize),
-      [capitalize(words[0]!), ...words.slice(1)],
+      [capitalize(firstWord), ...restWords],
       words.map((word) => word.toUpperCase()),
     ];
 
@@ -59,5 +63,5 @@ export function expandStoredValueSpellings(
     }
   }
 
-  return Array.from(spellings);
+  return [...spellings];
 }

@@ -33,6 +33,11 @@ const summaryRowSchema = z.object({
   dispatched_at: z.string().nullable(),
 });
 
+const workflowNotificationOverridesSchema = z.object({
+  urgentOnRetry: z.array(z.string()).optional(),
+  muteFailed: z.array(z.string()).optional(),
+});
+
 async function loadOverrides(
   client: RequestSessionClient,
   tenantId: string,
@@ -49,7 +54,11 @@ async function loadOverrides(
     );
   }
 
-  return (data?.overrides ?? {}) as WorkflowNotificationOverrides;
+  const parsed = workflowNotificationOverridesSchema.safeParse(
+    data?.overrides ?? {},
+  );
+
+  return parsed.success ? parsed.data : {};
 }
 
 async function loadSummaries(

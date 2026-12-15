@@ -7,7 +7,6 @@ import {
   noStoreJson,
   rpcErrorResponse,
 } from "./contract";
-import type { OrganizationFundSessionClient } from "./contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
@@ -50,13 +49,14 @@ export const POST = withOperation(
         );
       }
 
-      const client = sessionClient as unknown as OrganizationFundSessionClient;
-
-      const { data, error } = await client.rpc("close_organization_fund", {
-        p_tenant_id: auth.tenantId,
-        p_fund_id: fundId,
-        p_reason: reason.text,
-      });
+      const { data, error } = await sessionClient.rpc(
+        "close_organization_fund",
+        {
+          p_tenant_id: auth.tenantId,
+          p_fund_id: fundId,
+          p_reason: reason.text,
+        },
+      );
 
       if (error) {
         return rpcErrorResponse(

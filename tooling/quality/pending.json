@@ -212,12 +212,6 @@
     "count": 18
   },
   {
-    "rule": "eslint/logical-assignment-operators",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 1
-  },
-  {
     "rule": "eslint/max-classes-per-file",
     "task": "RS-javascript",
     "count": 18
@@ -314,11 +308,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 93
-  },
-  {
-    "rule": "eslint/no-new",
-    "task": "RS-javascript",
-    "count": 3
   },
   {
     "rule": "eslint/no-new-func",

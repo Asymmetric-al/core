@@ -4,7 +4,6 @@ import {
   RETIRED_NEEDS_ATTENTION_ISSUE_TYPES,
   withoutRetiredNeedsAttention,
 } from "./read-model";
-import type { NeedsAttentionRow } from "./read-model";
 import { createMissionControlTask } from "./service";
 import { asString, isRecord } from "../../shared/json-coerce";
 
@@ -130,7 +129,7 @@ export async function createMissionControlTaskInSupabase(input: {
             tenant_id: input.tenantId,
             task_id: taskId,
             actor_profile_id: input.actorProfileId,
-            event_type: String(event.type ?? "created"),
+            event_type: event.type || "created",
             details: toJsonObject(event),
           });
 
@@ -168,7 +167,7 @@ export async function listContributionNeedsAttention(input: {
   }
 
   const items = withoutRetiredNeedsAttention(
-    ((data ?? []) as NeedsAttentionRow[]).map(mapNeedsAttentionRow),
+    (data ?? []).map(mapNeedsAttentionRow),
   );
 
   return {

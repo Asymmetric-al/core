@@ -1,3 +1,5 @@
+import { rpcArgs } from "@asym/database/types";
+
 import {
   ORGANIZATION_FUNDS_CAPABILITY,
   createOrganizationFundBodySchema,
@@ -6,7 +8,6 @@ import {
   noStoreJson,
   rpcErrorResponse,
 } from "./contract";
-import type { OrganizationFundSessionClient } from "./contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
@@ -16,9 +17,7 @@ const ORG_FUND_SELECT =
 export const GET = withOperation(
   async ({ auth, sessionClient, requestId }) => {
     try {
-      const client = sessionClient as unknown as OrganizationFundSessionClient;
-
-      const { data, error } = await client
+      const { data, error } = await sessionClient
         .from("funds")
         .select(ORG_FUND_SELECT)
         .eq("tenant_id", auth.tenantId)
@@ -36,7 +35,7 @@ export const GET = withOperation(
       }
 
       return noStoreJson({
-        funds: Array.isArray(data) ? data : [],
+        funds: data ?? [],
         requestId,
       });
     } catch (error) {
@@ -93,16 +92,17 @@ export const POST = withOperation(
         );
       }
 
-      const client = sessionClient as unknown as OrganizationFundSessionClient;
-
-      const { data, error } = await client.rpc("create_organization_fund", {
-        p_tenant_id: auth.tenantId,
-        p_legal_entity_id: parsed.data.legalEntityId ?? null,
-        p_name: name.text,
-        p_restriction_class: parsed.data.restrictionClass ?? "unrestricted",
-        p_public_visibility: parsed.data.publicVisibility ?? "hidden",
-        p_public_note: note.text,
-      });
+      const { data, error } = await sessionClient.rpc(
+        "create_organization_fund",
+        rpcArgs("create_organization_fund", {
+          p_tenant_id: auth.tenantId,
+          p_legal_entity_id: parsed.data.legalEntityId ?? null,
+          p_name: name.text,
+          p_restriction_class: parsed.data.restrictionClass ?? "unrestricted",
+          p_public_visibility: parsed.data.publicVisibility ?? "hidden",
+          p_public_note: note.text,
+        }),
+      );
 
       if (error) {
         return rpcErrorResponse(

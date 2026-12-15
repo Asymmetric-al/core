@@ -5,7 +5,10 @@ import { listMissionControlCrmRelationships } from "../../../../packages/api/src
 import { ApiHttpError } from "../../../../packages/api/src/shared/api-http-error";
 
 import type { ActorContext } from "../../../../packages/api/src/crm/types";
-import type { CrmRelationshipDomain } from "../../../../packages/database/types/crm-relationships";
+import type {
+  CrmRelationshipDomain,
+  CrmRelationshipRow,
+} from "../../../../packages/database/types/crm-relationships";
 
 /**
  * AL-2678 (WP5 rest, r6; ruling WP5 part 2 Q11): the relationships list is
@@ -81,9 +84,40 @@ function pageClient(answer: { data: unknown; error: unknown }) {
   };
 }
 
+function relationshipRow(
+  overrides: Partial<CrmRelationshipRow> = {},
+): CrmRelationshipRow {
+  return {
+    authorityLabel: "Asym CRM",
+    authorityScope: "crm_relationship",
+    commitmentAmountCents: null,
+    commitmentCurrency: null,
+    commitmentFrequency: null,
+    createdAt: "2026-11-26T00:00:00.000Z",
+    dedupeKey: "person:jordan-lee",
+    displayName: "Jordan Lee",
+    domain: "people",
+    donorId: "d-1",
+    id: "person:d-1",
+    lastActivityAt: "2026-11-26T00:00:00.000Z",
+    location: null,
+    memberCount: null,
+    primaryContactName: null,
+    recordId: "d-1",
+    recordKind: "person",
+    relationshipKind: "person",
+    secondaryLabel: null,
+    sourceSystem: "Asym CRM",
+    status: "active",
+    tenantId: TENANT_A,
+    updatedAt: "2026-11-26T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
 describe("CRM relationships through crm_relationships_page", () => {
   it("passes the actor's tenant, the search, the domains, the sort and the page, and returns the page, its total and the report with the source notes", async () => {
-    const row = { id: "person:d-1", displayName: "Jordan Lee" };
+    const row = relationshipRow();
 
     const { calls, supabase } = pageClient({
       data: { totalCount: 2, rows: [row], report: REPORT },
@@ -138,7 +172,7 @@ describe("CRM relationships through crm_relationships_page", () => {
 
   it("ends the list at the filtered total", async () => {
     const { supabase } = pageClient({
-      data: { totalCount: 1, rows: [{ id: "person:d-1" }], report: REPORT },
+      data: { totalCount: 1, rows: [relationshipRow()], report: REPORT },
       error: null,
     });
 
@@ -169,6 +203,10 @@ describe("CRM relationships through crm_relationships_page", () => {
     for (const answer of [
       { data: null, error: { message: "denied" } },
       { data: { totalCount: "x", rows: null }, error: null },
+      {
+        data: { totalCount: 1, rows: [{ id: "person:d-1" }], report: REPORT },
+        error: null,
+      },
     ]) {
       await expect(
         listMissionControlCrmRelationships({

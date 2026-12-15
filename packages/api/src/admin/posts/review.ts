@@ -52,31 +52,38 @@ export const POST = withOperation(
       p_post_id: params.data.postId,
     };
 
-    const { error } =
-      decision === "approve"
-        ? await commandClient(sessionClient).rpc(
-            "approve_ministry_update",
-            rpcArgs("approve_ministry_update", {
-              ...target,
-              p_version: version ?? null,
-            }),
-          )
-        : decision === "reject"
-          ? await commandClient(sessionClient).rpc(
-              "reject_ministry_update",
-              rpcArgs("reject_ministry_update", {
-                ...target,
-                p_version: version ?? null,
-                p_reason: reason ?? null,
-              }),
-            )
-          : await commandClient(sessionClient).rpc(
-              "withdraw_ministry_update",
-              rpcArgs("withdraw_ministry_update", {
-                ...target,
-                p_reason: reason ?? null,
-              }),
-            );
+    const runReviewRpc = async () => {
+      if (decision === "approve") {
+        return await commandClient(sessionClient).rpc(
+          "approve_ministry_update",
+          rpcArgs("approve_ministry_update", {
+            ...target,
+            p_version: version ?? null,
+          }),
+        );
+      }
+
+      if (decision === "reject") {
+        return await commandClient(sessionClient).rpc(
+          "reject_ministry_update",
+          rpcArgs("reject_ministry_update", {
+            ...target,
+            p_version: version ?? null,
+            p_reason: reason ?? null,
+          }),
+        );
+      }
+
+      return await commandClient(sessionClient).rpc(
+        "withdraw_ministry_update",
+        rpcArgs("withdraw_ministry_update", {
+          ...target,
+          p_reason: reason ?? null,
+        }),
+      );
+    };
+
+    const { error } = await runReviewRpc();
 
     if (error?.code === "42501") {
       return NextResponse.json(
