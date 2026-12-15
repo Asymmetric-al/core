@@ -2668,7 +2668,7 @@
     },
     {
       "path": "tests/unit/packages/ui/shadscan-toaster-portal.test.tsx",
-      "sha256": "2f3d7e39cb22f6ea2629aa3118ca03698c9c3f17bc592c256cecca48055226a5"
+      "sha256": "d042b94cea1b55956afe6049d006182af6d7dceb025467b54ec8a3c4c590d88c"
     },
     {
       "path": "tests/unit/packages/ui/shadscan-trigger-name.test.tsx",

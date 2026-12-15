@@ -3,6 +3,12 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  Map as MapView,
+  MapMarker,
+  MarkerContent,
+} from "../../../../../../packages/ui/components/primitives/map";
+
 const mapMocks = vi.hoisted(() => {
   const Map = vi.fn(function MapConstructor() {
     return {
@@ -56,12 +62,6 @@ vi.mock("next-themes", () => ({
   useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }),
 }));
 
-import {
-  Map,
-  MapMarker,
-  MarkerContent,
-} from "../../../../../../packages/ui/components/primitives/map";
-
 afterEach(cleanup);
 
 async function markerElement() {
@@ -78,7 +78,7 @@ describe("MapMarker keyboard support", () => {
   it("makes a labelled, clickable marker a focusable button that Enter and Space activate", async () => {
     const onClick = vi.fn();
     render(
-      <Map>
+      <MapView>
         <MapMarker
           longitude={1}
           latitude={2}
@@ -87,7 +87,7 @@ describe("MapMarker keyboard support", () => {
         >
           <MarkerContent />
         </MapMarker>
-      </Map>,
+      </MapView>,
     );
 
     const marker = await markerElement();
@@ -103,11 +103,11 @@ describe("MapMarker keyboard support", () => {
 
   it("leaves a marker without a click handler out of the tab order", async () => {
     render(
-      <Map>
+      <MapView>
         <MapMarker longitude={1} latitude={2} label="Lima clinic">
           <MarkerContent />
         </MapMarker>
-      </Map>,
+      </MapView>,
     );
 
     const marker = await markerElement();

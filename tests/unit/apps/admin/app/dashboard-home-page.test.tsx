@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DashboardAuthorizationError as DashboardError } from "../../../../../apps/admin/app/(app)/dashboard-stats-loader";
+import MissionControlDashboard from "../../../../../apps/admin/app/(app)/page";
+
 const { authMock, loadMock, redirectMock } = vi.hoisted(() => ({
   authMock: vi.fn(),
   loadMock: vi.fn(),
@@ -38,9 +41,6 @@ vi.mock(
     },
   }),
 );
-
-import { DashboardAuthorizationError } from "../../../../../apps/admin/app/(app)/dashboard-stats-loader";
-import MissionControlDashboard from "../../../../../apps/admin/app/(app)/page";
 
 describe("apps/admin/app/(app)/page", () => {
   beforeEach(() => {
@@ -100,7 +100,7 @@ describe("apps/admin/app/(app)/page", () => {
   it("redirects an unauthenticated refusal to login and a signed-in refusal to no-access without rendering zeros or throwing to error.tsx", async () => {
     const unauth = { isAuthenticated: false, userId: null, tenantId: null };
     authMock.mockResolvedValue(unauth);
-    loadMock.mockRejectedValue(new DashboardAuthorizationError(unauth));
+    loadMock.mockRejectedValue(new DashboardError(unauth));
 
     await expect(MissionControlDashboard()).rejects.toThrow(
       "NEXT_REDIRECT:/login?next=%2F",
@@ -114,7 +114,7 @@ describe("apps/admin/app/(app)/page", () => {
     };
 
     authMock.mockResolvedValue(wrongRole);
-    loadMock.mockRejectedValue(new DashboardAuthorizationError(wrongRole));
+    loadMock.mockRejectedValue(new DashboardError(wrongRole));
 
     await expect(MissionControlDashboard()).rejects.toThrow(
       "NEXT_REDIRECT:/no-access",

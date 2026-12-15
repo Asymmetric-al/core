@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { DashboardAuthorizationError as DashboardError } from "../../../../../apps/admin/app/(app)/dashboard-stats-loader";
+import { ReportsGivingTrend } from "../../../../../apps/admin/app/(app)/reports/giving-trend-section";
+import { RefreshableGivingTrendCard } from "../../../../../apps/admin/app/(app)/reports/giving-trend-refresh";
+
 const { authMock, loadMock, redirectMock } = vi.hoisted(() => ({
   authMock: vi.fn(),
   loadMock: vi.fn(),
@@ -27,10 +31,6 @@ vi.mock("../../../../../apps/admin/app/(app)/dashboard-stats-loader", () => {
     loadDashboardStats: loadMock,
   };
 });
-
-import { DashboardAuthorizationError } from "../../../../../apps/admin/app/(app)/dashboard-stats-loader";
-import { ReportsGivingTrend } from "../../../../../apps/admin/app/(app)/reports/giving-trend-section";
-import { RefreshableGivingTrendCard } from "../../../../../apps/admin/app/(app)/reports/giving-trend-refresh";
 
 const trend = {
   periodStart: "2025-11-01T00:00:00.000Z",
@@ -80,7 +80,7 @@ describe("apps/admin/app/(app)/reports/giving-trend-section", () => {
     redirectMock.mockClear();
     const unauth = { isAuthenticated: false, userId: null, tenantId: null };
     authMock.mockResolvedValue(unauth);
-    loadMock.mockRejectedValue(new DashboardAuthorizationError(unauth));
+    loadMock.mockRejectedValue(new DashboardError(unauth));
 
     await expect(ReportsGivingTrend()).rejects.toThrow(
       "NEXT_REDIRECT:/login?next=%2Freports",
@@ -94,7 +94,7 @@ describe("apps/admin/app/(app)/reports/giving-trend-section", () => {
     };
 
     authMock.mockResolvedValue(refused);
-    loadMock.mockRejectedValue(new DashboardAuthorizationError(refused));
+    loadMock.mockRejectedValue(new DashboardError(refused));
 
     await expect(ReportsGivingTrend()).rejects.toThrow(
       "NEXT_REDIRECT:/no-access",

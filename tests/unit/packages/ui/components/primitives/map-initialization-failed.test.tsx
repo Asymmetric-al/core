@@ -3,6 +3,13 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  Map as MapView,
+  MapControls,
+  MapLegend,
+  MapStyleToggle,
+} from "../../../../../../packages/ui/components/primitives/map";
+
 const mapMocks = vi.hoisted(() => {
   class GPUInitializationError extends Error {
     constructor(message = "Failed to initialize WebGL") {
@@ -45,13 +52,6 @@ vi.mock("next-themes", () => ({
   }),
 }));
 
-import {
-  Map,
-  MapControls,
-  MapLegend,
-  MapStyleToggle,
-} from "../../../../../../packages/ui/components/primitives/map";
-
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -65,14 +65,14 @@ beforeEach(() => {
 
 function renderFailedMap() {
   return render(
-    <Map>
+    <MapView>
       <p>map children</p>
       <MapControls />
       <MapStyleToggle />
       <MapLegend title="Legend">
         <span>Global Workers</span>
       </MapLegend>
-    </Map>,
+    </MapView>,
   );
 }
 

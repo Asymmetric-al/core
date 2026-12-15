@@ -443,12 +443,6 @@
     "count": 12
   },
   {
-    "rule": "import/first",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 276
-  },
-  {
     "rule": "import/namespace",
     "task": "RS-imports",
     "count": 9

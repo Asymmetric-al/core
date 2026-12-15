@@ -2024,9 +2024,16 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "distinguishes interpolation mistakes from literal template fixtures (VR-4)",
+    "checks import order and distinguishes literal template fixtures (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
+        {
+          rule: "import/first",
+          file: "tests/unit/import-first.ts",
+          fail: 'const folder = "unit";\nimport { join } from "node:path";\n\nexport const root = join("tests", folder);\n',
+          clean:
+            'import { join } from "node:path";\n\nconst folder = "unit";\n\nexport const root = join("tests", folder);\n',
+        },
         {
           rule: "eslint/no-template-curly-in-string",
           file: "tests/support/policy-scope/no-template-curly-in-string.ts",

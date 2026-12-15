@@ -3,6 +3,11 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  Map as MapView,
+  MapControls,
+} from "../../../../../../packages/ui/components/primitives/map";
+
 const mapMocks = vi.hoisted(() => {
   const Map = vi.fn(function MapConstructor() {
     return {
@@ -42,19 +47,14 @@ vi.mock("next-themes", () => ({
   useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }),
 }));
 
-import {
-  Map,
-  MapControls,
-} from "../../../../../../packages/ui/components/primitives/map";
-
 afterEach(cleanup);
 
 describe("MapControls labels", () => {
   it("names each control in sentence case and hides its decorative icon", async () => {
     render(
-      <Map>
+      <MapView>
         <MapControls />
-      </Map>,
+      </MapView>,
     );
 
     for (const name of [
@@ -75,9 +75,9 @@ describe("MapControls labels", () => {
 
 function renderControls() {
   render(
-    <Map>
+    <MapView>
       <MapControls />
-    </Map>,
+    </MapView>,
   );
 
   const result = mapMocks.Map.mock.results.at(-1);
@@ -94,9 +94,9 @@ describe("Map status", () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
 
     const beforeLoad = renderToStaticMarkup(
-      <Map>
+      <MapView>
         <MapControls />
-      </Map>,
+      </MapView>,
     );
 
     expect(beforeLoad).toContain("Loading Map");

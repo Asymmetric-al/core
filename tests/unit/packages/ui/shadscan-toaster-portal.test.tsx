@@ -4,14 +4,14 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { Toaster } from "../../../../packages/ui/components/shadcn/sonner";
+import { ThemeProvider } from "../../../../packages/ui/lib/theme-provider";
+
 vi.mock("sonner", () => ({
   Toaster: ({ theme }: { theme: string }) => (
     <ol aria-label="Notifications" data-theme={theme} />
   ),
 }));
-
-import { Toaster } from "../../../../packages/ui/components/shadcn/sonner";
-import { ThemeProvider } from "../../../../packages/ui/lib/theme-provider";
 
 afterEach(() => {
   cleanup();
