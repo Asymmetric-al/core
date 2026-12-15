@@ -101,10 +101,13 @@ and Git writes in your normal authenticated development environment.
 
 ### Before Committing
 
-```bash
-# Fix formatting (only when needed)
-bun run format
+Use `bun run lint:fast -- <paths>` for untyped JS/TS feedback and
+`bun run format <paths>` to format only the files you intend to change.
+The read-only commit hook rejects partially staged files. If you use
+`bun run fix -- <paths>`, review the diff, run `bun run typecheck` and
+affected tests, then stage again. See the [quality rulebook](../../ai/rules/code-quality.md).
 
+```bash
 # Local checks sized by the change (docs/ai/rules/general.md, CI gate): the
 # tests that name a file you changed, then the fast profile, which git push
 # runs too. --run runs the test files of the root Vitest configuration and
@@ -236,7 +239,8 @@ import type { MetricCardProps } from "./metric-card";
 
 ## Turborepo Workflow
 
-Turborepo orchestrates tasks and enables caching where appropriate. Local scripts still work, but Turbo is the recommended path for consistency with CI.
+Turbo orchestrates workspace tasks. For the complete lint gate, use the
+root script that CI and fast preflight run.
 
 ### Common Commands
 
@@ -244,17 +248,18 @@ Turborepo orchestrates tasks and enables caching where appropriate. Local script
 # Local dev
 bunx turbo run dev
 
-# Cached checks
-bunx turbo run lint typecheck build
+# Repository lint, including all three ESLint bridges
+bun run lint
 
-# Format fix
-bun run format
+# Workspace tasks
+bunx turbo run typecheck build
 
 # Format check
 bun run format:check
 ```
 
-Lint caching does not require restored outputs; restoring the ESLint cache is optional.
+Turbo caching is disabled for `lint` and `lint:query`. A filtered workspace
+`lint` runs only typed Oxlint for that workspace.
 
 ### Remote Cache (Internal Only)
 
@@ -281,12 +286,12 @@ Avoid footguns:
 
 Run the following after changes to confirm caching is correct:
 
-| Change                                                                  | Command                                       | Expected Result                 | Evidence                      |
-| ----------------------------------------------------------------------- | --------------------------------------------- | ------------------------------- | ----------------------------- |
-| Change a source file                                                    | `bunx turbo run build`                        | Cache miss for `build`          | Task re-executes              |
-| Change a relevant env var                                               | `bunx turbo run build`                        | Cache miss for `build`          | Env invalidates hash          |
-| Change an irrelevant env var                                            | `bunx turbo run build`                        | Cache hit for `build`           | Task skipped, cache hit shown |
-| Change config (`next.config.mjs`, `tsconfig.json`, `eslint.config.mjs`) | `bunx turbo run build` / `lint` / `typecheck` | Cache miss for affected task(s) | Cache miss shown in output    |
+| Change                                                                  | Command                          | Expected Result                 | Evidence                      |
+| ----------------------------------------------------------------------- | -------------------------------- | ------------------------------- | ----------------------------- |
+| Change a source file                                                    | `bunx turbo run build`           | Cache miss for `build`          | Task re-executes              |
+| Change a relevant env var                                               | `bunx turbo run build`           | Cache miss for `build`          | Env invalidates hash          |
+| Change an irrelevant env var                                            | `bunx turbo run build`           | Cache hit for `build`           | Task skipped, cache hit shown |
+| Change build or type configuration (`next.config.mjs`, `tsconfig.json`) | `bunx turbo run build typecheck` | Cache miss for affected task(s) | Cache miss shown in output    |
 
 ## File Organization
 

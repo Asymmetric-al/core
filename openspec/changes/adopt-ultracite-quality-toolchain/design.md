@@ -30,7 +30,7 @@ otherwise. Evidence E85 to E88 records what the resumption found.
 - Decision 6.19: the two upstream regressions behind decision 6.15 are reported, as oxc-project/tsrs#1359 and a
   comment on oxc-project/oxc#30960.
 
-**Evidence.** `evidence.md` (E1 to E102). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
+**Evidence.** `evidence.md` records the checks and their revisions. Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
 taken at Core `develop` `e6a5ce81a` unless an entry says otherwise; implementation started from `d2402280c`.
 
 **Companions.** `tasks.md` (the tracker), `implementation-guide.md` (how to work on this machine and in this
@@ -127,7 +127,7 @@ command, revision, environment and result, and marked as run locally, run in CI 
 | `@typescript/native` | `npm:typescript@7.1.0-beta` | root compiler |
 | `typescript` in 14 product workspaces (E102) | 7.1.0-beta | workspace compiler |
 | `typescript` at the root | 6.0.3, unchanged | classic API, parser, editor |
-| `eslint`, `@typescript-eslint/parser` | 10.13.0, 8.72.0, unchanged | the Query bridge and the shadcn bridge |
+| `eslint`, `@typescript-eslint/parser` | 10.13.0, 8.72.0, unchanged | the Query, shadcn and residual bridges |
 | `@tanstack/eslint-plugin-query` | 5.108.0 | Query rules |
 | `eslint-plugin-playwright` | 2.12.2 | Playwright rules, as an Oxlint JS plugin |
 
@@ -482,8 +482,8 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   runs the Claude registration), so observe Cursor in each context in use and keep exactly one registration that fires per edit.
 - **Editors.** `.vscode/extensions.json` recommends the Oxc extension; `.vscode/settings.json` makes it the default
   formatter, turns the ESLint and Prettier extensions off, applies no fix on save, and points the TypeScript SDK at
-  the root classic 6.0.3. The settings land with the formatter cutover. The six shadcn rules and the two Query
-  bridge rules have no editor feedback; the rulebook names the commands that report them.
+  the root classic 6.0.3. The settings land with the formatter cutover. The three ESLint bridges have no editor feedback.
+  The rulebook names the commands that report their findings.
 
 ### L12. Hash-bound records and work in flight
 
@@ -674,7 +674,7 @@ touched, and states which pending lines it removes.
    `lint-staged`, CI and the editors; consumers move to the adapter or the Python CLI calls of L7; the direct Prettier dependency is removed; then the
    one mechanical commit.
 4. **Linter cutover.** Oxlint replaces the general ESLint configs and plugins at parity, with the pending list for
-   everything else; the two bridges stay; non-shadcn `eslint-disable` and `eslint-enable` directives in authored
+   everything else; the three bridges in L10 stay; non-shadcn `eslint-disable` and `eslint-enable` directives in authored
    sources become `oxlint-*`. The one ESLint inline configuration comment of E64 is gone (#2868 rewrote the checkout),
    so the override E64 planned is superseded.
 5. **Mechanical fixes.** The spacing fix with formatting, to a fixed point (M1). Then safe autofix rules, each in its
@@ -760,7 +760,7 @@ PRUNE-1. Section 11 says what replaced each.
   can select no task for a root-only change, so the unit run is what covers it. Fork pull requests skip the unit
   matrix and are not covered. Covering them is optional and not required for this change.
 - At most four typed lints or typechecks run at once on one machine; parallel agents set `CORE_LINT_PARALLEL=1`.
-- If the lint job passes 20 minutes, the two bridges move to parallel jobs.
+- If the lint job exceeds 20 minutes, run the bridges in parallel jobs.
 
 ---
 

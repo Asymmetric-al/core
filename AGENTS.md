@@ -79,7 +79,7 @@ Read the rulebooks for the work in scope; a small edit does not require loading 
 | Work                                 | Read before editing                                     |
 | ------------------------------------ | ------------------------------------------------------- |
 | General workflow, branches, PRs, CI  | `docs/ai/rules/general.md`                              |
-| Code quality, lint, format, comments | `docs/ai/rules/code-quality.md`                         |
+| Code quality, lint, format, comments | `docs/ai/rules/code-quality.md` and its Ultracite skill |
 | Frontend, UI, UX, accessibility      | `docs/ai/rules/frontend.md` and `packages/ui/AGENTS.md` |
 | Backend, auth, Supabase, data        | `docs/ai/rules/backend.md`                              |
 | API routes or business data access   | `docs/guides/architecture/data-access-boundary.md`      |
@@ -118,7 +118,7 @@ Use Bun and the scripts declared in the current root `package.json`.
 
 - Fresh checkout or worktree: `bun install --frozen-lockfile`; `README.md` has the credential-free setup.
 - Dev: `bun run dev:admin`, `bun run dev:donor`, `bun run dev:missionary`
-- Whole-suite code gate, which CI runs on every push to a same-repository pull request (locally only on a machine you do not share): `bun run check`
+- Whole-suite code gate (locally only on a machine you do not share): `bun run check`
 - Individual gates: `bun run lint`, `bun run typecheck`, `bun run test:unit`, `bun run format:check`
 - Workspace contract: `bun run verify:workspace-contract`
 - Docs, skills and specs: `bun run skills:verify`, `bun run openspec:validate`, `bun run verify:openspec-deltas`, then `bunx vitest run tests/unit/docs`
