@@ -3,10 +3,16 @@
 import { ownApiFetch } from "@asym/database/own-api";
 import { EMPTY_REACT_EMAIL_DESIGN } from "@asym/email/email-builder-types";
 import type {
+  EmailStudioDesignDocument,
   EmailStudioEditorHandle,
   EmailStudioExportOptions,
   EmailStudioExportResult,
 } from "@asym/email/email-builder-types";
+import type {
+  EmailJsonObject,
+  EmailJsonPrimitive,
+  EmailJsonValue,
+} from "@asym/email/types";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { composeReactEmail } from "@react-email/editor/core";
 import { StarterKit as ReactEmailStarterKit } from "@react-email/editor/extensions";
@@ -38,6 +44,7 @@ import {
 } from "./react-email-placeholder";
 
 import type { EmailEditorProps, EmailEditorRef } from "@react-email/editor";
+import type { Content, Editor, JSONContent } from "@tiptap/core";
 
 const EmailEditor = dynamic(
   () => import("@react-email/editor").then((mod) => mod.EmailEditor),
@@ -48,52 +55,206 @@ const EmailEditor = dynamic(
 );
 
 export interface ReactEmailEditorProps {
-  initialDesign?: Record<string, unknown> | string | null;
+  initialDesign?: EmailStudioDesignDocument | string | null;
   templateId?: string | null;
   className?: string;
   /** Shows the email without letting anyone change it. */
   readOnly?: boolean;
   onReady?: () => void;
-  onDesignUpdate?: (design: Record<string, unknown>) => void;
+  onDesignUpdate?: (design: EmailJsonObject) => void;
   onExport?: (result: EmailStudioExportResult) => void;
   ref?: Ref<EmailStudioEditorHandle>;
 }
 
+const EMPTY_EDITOR_CONTENT: JSONContent = {
+  type: "doc",
+  content: [],
+};
+
+function isPlainRecord(value: unknown): value is object {
+  return isObjectValue(value) && !Array.isArray(value);
+}
+
+function isJSONMark(
+  value: unknown,
+): value is NonNullable<JSONContent["marks"]>[number] {
+  if (!isPlainRecord(value) || !("type" in value) || !isText(value.type)) {
+    return false;
+  }
+
+  if (
+    "attrs" in value &&
+    value.attrs !== undefined &&
+    !isPlainRecord(value.attrs)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+function isJSONContent(value: unknown): value is JSONContent {
+  if (!isPlainRecord(value)) {
+    return false;
+  }
+
+  if ("type" in value && value.type !== undefined && !isText(value.type)) {
+    return false;
+  }
+
+  if ("text" in value && value.text !== undefined && !isText(value.text)) {
+    return false;
+  }
+
+  if (
+    "attrs" in value &&
+    value.attrs !== undefined &&
+    !isPlainRecord(value.attrs)
+  ) {
+    return false;
+  }
+
+  if (
+    "content" in value &&
+    value.content !== undefined &&
+    (!Array.isArray(value.content) || !value.content.every(isJSONContent))
+  ) {
+    return false;
+  }
+
+  if (
+    "marks" in value &&
+    value.marks !== undefined &&
+    (!Array.isArray(value.marks) || !value.marks.every(isJSONMark))
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+function isEditorContent(value: unknown): value is Content {
+  return (
+    value === null ||
+    isText(value) ||
+    isJSONContent(value) ||
+    (Array.isArray(value) && value.every(isJSONContent))
+  );
+}
+
+function isEmailJsonPrimitive(value: unknown): value is EmailJsonPrimitive {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  );
+}
+
+function isEmailJsonValue(value: unknown): value is EmailJsonValue {
+  if (isEmailJsonPrimitive(value)) {
+    return true;
+  }
+
+  if (Array.isArray(value)) {
+    return value.every(isEmailJsonValue);
+  }
+
+  if (!isPlainRecord(value)) {
+    return false;
+  }
+
+  return Object.values(value).every(
+    (entry) => entry === undefined || isEmailJsonValue(entry),
+  );
+}
+
+function isDesignJSONContent(
+  value: EmailStudioDesignDocument,
+): value is JSONContent {
+  if ("type" in value && value.type !== undefined && !isText(value.type)) {
+    return false;
+  }
+
+  if ("text" in value && value.text !== undefined && !isText(value.text)) {
+    return false;
+  }
+
+  if (
+    "attrs" in value &&
+    value.attrs !== undefined &&
+    !isPlainRecord(value.attrs)
+  ) {
+    return false;
+  }
+
+  if (
+    "content" in value &&
+    value.content !== undefined &&
+    (!Array.isArray(value.content) || !value.content.every(isJSONContent))
+  ) {
+    return false;
+  }
+
+  if (
+    "marks" in value &&
+    value.marks !== undefined &&
+    (!Array.isArray(value.marks) || !value.marks.every(isJSONMark))
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+function isValidEmailDesignObject(
+  value: JSONContent | undefined,
+): value is EmailJsonObject {
+  if (
+    value === undefined ||
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value)
+  ) {
+    return false;
+  }
+
+  return Object.values(value).every(
+    (entry) => entry === undefined || isEmailJsonValue(entry),
+  );
+}
+
 function normalizeInitialDesign(
   design: ReactEmailEditorProps["initialDesign"],
-): EmailEditorProps["content"] {
+): Content {
   if (design === undefined || design === null || design === "") {
-    return EMPTY_REACT_EMAIL_DESIGN as unknown as EmailEditorProps["content"];
+    return EMPTY_EDITOR_CONTENT;
   }
 
   if (isText(design)) {
     try {
-      return JSON.parse(design) as EmailEditorProps["content"];
+      const parsed: unknown = JSON.parse(design);
+
+      return isEditorContent(parsed) ? parsed : EMPTY_EDITOR_CONTENT;
     } catch {
-      return EMPTY_REACT_EMAIL_DESIGN as unknown as EmailEditorProps["content"];
+      return EMPTY_EDITOR_CONTENT;
     }
   }
 
-  return design;
+  return isDesignJSONContent(design) ? design : EMPTY_EDITOR_CONTENT;
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return isObjectValue(value) && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : EMPTY_REACT_EMAIL_DESIGN;
+function toEmailDesignObject(value: JSONContent | undefined): EmailJsonObject {
+  return isValidEmailDesignObject(value) ? value : EMPTY_REACT_EMAIL_DESIGN;
 }
 
 function applyLoadedDesign(
-  editor: Parameters<typeof placeCaretAtStart>[0] & {
-    commands: {
-      setContent: (content: never, options?: { emitUpdate?: boolean }) => void;
-    };
-  },
-  design: Record<string, unknown> | string,
+  editor: Editor,
+  design: EmailStudioDesignDocument | string,
 ) {
-  const nextDesign = isText(design) ? normalizeInitialDesign(design) : design;
+  const nextDesign = normalizeInitialDesign(design);
 
-  editor.commands.setContent(nextDesign as never, { emitUpdate: false });
+  editor.commands.setContent(nextDesign, { emitUpdate: false });
   // New content starts with a caret at the top: the old selection would
   // otherwise carry over, and a range opens the formatting bubble.
   placeCaretAtStart(editor);
@@ -111,7 +272,7 @@ export function ReactEmailEditor({
 }: ReactEmailEditorProps) {
   const editorRef = useRef<EmailEditorRef>(null);
 
-  const pendingDesignRef = useRef<Record<string, unknown> | string | null>(
+  const pendingDesignRef = useRef<EmailStudioDesignDocument | string | null>(
     null,
   );
 
@@ -149,7 +310,7 @@ export function ReactEmailEditor({
   );
 
   const exportDesign = useCallback(
-    async () => asRecord(editorRef.current?.getJSON()),
+    async () => toEmailDesignObject(editorRef.current?.getJSON()),
     [],
   );
 
@@ -158,7 +319,7 @@ export function ReactEmailEditor({
       options?: EmailStudioExportOptions,
     ): Promise<EmailStudioExportResult> => {
       const editor = editorRef.current?.editor;
-      const design = asRecord(editorRef.current?.getJSON());
+      const design = toEmailDesignObject(editorRef.current?.getJSON());
 
       const email = editor
         ? await composeReactEmail({
@@ -193,18 +354,21 @@ export function ReactEmailEditor({
     [exportEmail],
   );
 
-  const loadDesign = useCallback((design: Record<string, unknown> | string) => {
-    const editor = editorRef.current?.editor;
+  const loadDesign = useCallback(
+    (design: EmailStudioDesignDocument | string) => {
+      const editor = editorRef.current?.editor;
 
-    if (!editor) {
-      pendingDesignRef.current = design;
+      if (!editor) {
+        pendingDesignRef.current = design;
 
-      return;
-    }
+        return;
+      }
 
-    pendingDesignRef.current = null;
-    applyLoadedDesign(editor, design);
-  }, []);
+      pendingDesignRef.current = null;
+      applyLoadedDesign(editor, design);
+    },
+    [],
+  );
 
   const undo = useCallback(() => {
     editorRef.current?.editor?.commands.undo();
@@ -291,7 +455,7 @@ export function ReactEmailEditor({
 
   const handleUpdate = useCallback(
     (editor: EmailEditorRef) => {
-      onDesignUpdate?.(asRecord(editor.getJSON()));
+      onDesignUpdate?.(toEmailDesignObject(editor.getJSON()));
     },
     [onDesignUpdate],
   );

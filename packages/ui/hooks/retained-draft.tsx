@@ -134,19 +134,28 @@ class DraftStore {
     resource: string,
     value: Value,
     options: DraftUpdateOptions = {},
-  ) {
+  ): DraftEntry<Value> | null {
     if (!this.canWrite(resource)) {
-      return;
+      return null;
     }
 
     const dirty = options.dirty ?? true;
-    this.entries.set(resource, { value, revision: ++this.sequence, dirty });
+
+    const entry: DraftEntry<Value> = {
+      value,
+      revision: ++this.sequence,
+      dirty,
+    };
+
+    this.entries.set(resource, entry);
 
     if (dirty) {
       this.automaticBlocked.delete(resource);
     }
 
     this.publish();
+
+    return entry;
   }
   discard(resource: string) {
     if (!this.active) {
@@ -401,8 +410,9 @@ export function useRetainedDraft<Value>(resource: string) {
   useSyncExternalStore(store.subscribe, store.getVersion, store.getVersion);
 
   const update = useCallback(
-    (value: Value, options?: DraftUpdateOptions) =>
-      store.update(resource, value, options),
+    (value: Value, options?: DraftUpdateOptions) => {
+      store.update(resource, value, options);
+    },
     [store, resource],
   );
 

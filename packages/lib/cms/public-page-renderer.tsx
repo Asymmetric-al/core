@@ -197,7 +197,10 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
     case "upload": {
       const image =
         node.relationTo === "media"
-          ? readReleaseImage(node.mediaId, node.alt)
+          ? readReleaseImage(
+              isStringValue(node.mediaId) ? node.mediaId : null,
+              node.alt,
+            )
           : null;
 
       return image ? (

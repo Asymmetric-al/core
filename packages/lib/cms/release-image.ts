@@ -13,11 +13,17 @@ function isStringValue(value: unknown): value is string {
   return typeof value === "string";
 }
 
+function isReleaseAssetText(value: string | null | undefined): value is string {
+  return (
+    typeof value === "string" && value.length === 36 && ASSET_ID.test(value)
+  );
+}
+
 export function readReleaseImage(
-  assetId: unknown,
+  assetId: string | null | undefined,
   alt: unknown,
 ): ReleaseImage | null {
-  return isReleaseAssetId(assetId)
+  return isReleaseAssetText(assetId)
     ? { assetId, alt: isStringValue(alt) ? alt : "" }
     : null;
 }

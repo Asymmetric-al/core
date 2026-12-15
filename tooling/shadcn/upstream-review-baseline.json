@@ -1044,8 +1044,8 @@
       "path": "components/shadcn/input-group.tsx",
       "diffComponent": "input-group",
       "owners": ["combobox", "command", "input-group"],
-      "localSha256": "56651acf75bd1b4ddc5a6b9f51a579cf10e7f0fdaad89e2ee77cd5c8284aca0c",
-      "diffSha256": "a9ca281048ecbc7b0c86b30bc05a44d999297fd6a77ce8b7b8a80196d21c886c",
+      "localSha256": "3da1c1cf1d9592448c769216515073733273d69f9a3035cb3a5faf66fe6b2903",
+      "diffSha256": "9ad4d8bc2159e6c63de2a67d0fd4e314693adc1629cb7094cd386b1f0bbfeb08",
       "reason": "Preserve typed Base UI input composition, shared inputStyles and button wrappers; upstream changes group/addon/action presentation and composition. Core preserves functional className state callbacks through mergeBaseUIClassName. Core keeps its focus and invalid-state ring selectors without upstream's nested [popover] exclusions: no Core input group contains a native popover element, and Core's popup content mounts through Base UI portals.",
       "proofs": [
         "packages/ui/components/shadcn/input-group.tsx",
@@ -1906,7 +1906,7 @@
     },
     {
       "path": "packages/ui/components/primitives/image-upload.tsx",
-      "localSha256": "529696243c1af600f4641428a7ca162ad066553a16a61330e2b20924e30f3ffa",
+      "localSha256": "c5e93e719a4d3c0f42e9f8b40a931f6bd446b6ef8098d28c2d42655a48cc6121",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/image-upload.tsx",
@@ -2204,7 +2204,7 @@
     },
     {
       "path": "packages/ui/components/primitives/image-upload.tsx",
-      "sha256": "529696243c1af600f4641428a7ca162ad066553a16a61330e2b20924e30f3ffa"
+      "sha256": "c5e93e719a4d3c0f42e9f8b40a931f6bd446b6ef8098d28c2d42655a48cc6121"
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
@@ -2376,7 +2376,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/input-group.tsx",
-      "sha256": "56651acf75bd1b4ddc5a6b9f51a579cf10e7f0fdaad89e2ee77cd5c8284aca0c"
+      "sha256": "3da1c1cf1d9592448c769216515073733273d69f9a3035cb3a5faf66fe6b2903"
     },
     {
       "path": "packages/ui/components/shadcn/input-otp.tsx",

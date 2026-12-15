@@ -1691,4 +1691,22 @@ describe("lint scopes through the real root config", () => {
     },
     2 * timeout,
   );
+
+  it(
+    "enforces react/no-react-children cleared from pending.json by RS-packages-ui (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "react/no-react-children",
+          file: "packages/probe/react-children.tsx",
+          fail: 'import { Children } from "react";\nimport type { ReactNode } from "react";\n\nexport function Count({ children }: { children: ReactNode }) {\n  return <span>{Children.count(children)}</span>;\n}\n',
+          clean:
+            'import type { ReactNode } from "react";\n\nexport function Count({ items }: { items: readonly ReactNode[] }) {\n  return <span>{items.length}</span>;\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
 });

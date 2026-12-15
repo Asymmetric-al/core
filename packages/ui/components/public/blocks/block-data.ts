@@ -134,7 +134,7 @@ export function parseHeroBlock(raw: RawBlock): HeroBlockData {
     subheading: readText(raw, "subheading"),
     backgroundImage: raw.backgroundImage ?? null,
     releaseImage: readReleaseImage(
-      raw.backgroundImageId,
+      isText(raw.backgroundImageId) ? raw.backgroundImageId : null,
       raw.backgroundImageAlt,
     ),
     // The hero offers its button only when both halves are filled in.
@@ -151,7 +151,10 @@ export function parseMediaFeatureBlock(raw: RawBlock): MediaFeatureBlockData {
     title: readText(raw, "title"),
     body: readText(raw, "body"),
     media: raw.media ?? null,
-    releaseImage: readReleaseImage(raw.mediaId, raw.mediaAlt),
+    releaseImage: readReleaseImage(
+      isText(raw.mediaId) ? raw.mediaId : null,
+      raw.mediaAlt,
+    ),
     mediaCaption: readText(raw, "mediaCaption"),
   };
 }

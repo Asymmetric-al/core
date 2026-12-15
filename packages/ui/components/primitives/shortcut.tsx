@@ -151,6 +151,8 @@ function claimedByRegion(keys: string) {
 // run the ones that ask to repeat.
 type HeldShortcut = {
   keys: string;
+  allowInInput?: boolean;
+  description?: string;
   takes: () => boolean;
   repeat: (event: KeyboardEvent) => void;
 };
@@ -240,6 +242,8 @@ export function useShortcut(
 
     return holdKeys({
       keys,
+      allowInInput,
+      description,
       takes: () => latestRun.current.takes(),
       repeat: (event) => {
         if (latest.current.repeat) {

@@ -24,12 +24,6 @@
   },
   {
     "rule": "anti-slop/no-chained-type-assertions",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 4
-  },
-  {
-    "rule": "anti-slop/no-chained-type-assertions",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 238
@@ -181,13 +175,13 @@
     "rule": "anti-slop/no-unknown-parameters",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
-    "count": 7
+    "count": 5
   },
   {
     "rule": "anti-slop/no-unknown-parameters",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "anti-slop/no-unknown-returns",
@@ -236,12 +230,6 @@
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 3
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 9
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
@@ -731,11 +719,6 @@
     "count": 3
   },
   {
-    "rule": "react/no-react-children",
-    "task": "RS-react",
-    "count": 3
-  },
-  {
     "rule": "react/state-in-constructor",
     "workspace": "tests",
     "task": "RS-tests",
@@ -1081,7 +1064,7 @@
     "rule": "typescript/no-unsafe-type-assertion",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
-    "count": 13
+    "count": 3
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",

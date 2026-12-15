@@ -61,24 +61,69 @@ const inputGroupAddonVariants = cva(
   },
 );
 
+function isRefCallback<T>(
+  ref: React.Ref<T> | undefined,
+): ref is React.RefCallback<T> {
+  return typeof ref === "function";
+}
+
+function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null) {
+  if (isRefCallback(ref)) {
+    return ref(value);
+  }
+
+  if (ref) {
+    ref.current = value;
+  }
+}
+
 function InputGroupAddon({
   className,
   align = "inline-start",
+  ref,
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
+  const addonRef = React.useRef<HTMLDivElement | null>(null);
+  const hasCustomClick = props.onClick !== undefined;
+
+  const setAddonRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      addonRef.current = node;
+
+      return assignRef(ref, node);
+    },
+    [ref],
+  );
+
+  React.useEffect((): (() => void) | undefined => {
+    const addon = addonRef.current;
+
+    if (!addon || hasCustomClick) {
+      return undefined;
+    }
+
+    const focusInput = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest("button")) {
+        return;
+      }
+
+      addon.parentElement?.querySelector("input")?.focus();
+    };
+
+    addon.addEventListener("click", focusInput);
+
+    return () => {
+      addon.removeEventListener("click", focusInput);
+    };
+  }, [hasCustomClick]);
+
   return (
     <div
+      ref={setAddonRef}
       role="group"
       data-slot="input-group-addon"
       data-align={align}
       className={cn(inputGroupAddonVariants({ align }), className)}
-      onClick={(e) => {
-        if (e.target instanceof Element && e.target.closest("button")) {
-          return;
-        }
-
-        e.currentTarget.parentElement?.querySelector("input")?.focus();
-      }}
       {...props}
     />
   );
