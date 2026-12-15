@@ -5,6 +5,7 @@ import {
   isPublicReleaseAdmissionOn,
   withinPublicReadDeadline,
 } from "@asym/auth/release-admission";
+import type { Json } from "@asym/database/types";
 import { createAnonymousClient } from "@asym/database/supabase/server";
 import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
 import { z } from "zod";
@@ -39,15 +40,33 @@ const CANONICAL_SITE_ID =
 
 const siteRow = z.object({
   name: z.string().nullable(),
-  navigation: z.unknown(),
+  navigation: z.json(),
   footer_credit: z.boolean(),
   site_id: z.string().regex(CANONICAL_SITE_ID),
   generation: z.number().int().positive().refine(Number.isSafeInteger),
 });
 
+const organizationWebsiteHostRowSchema = z.object({
+  host: z.string(),
+});
+
 const menuItem = z.object({ label: z.string(), href: z.unknown() });
 
 const menuBody = z.object({ items: z.array(z.unknown()) });
+
+function codePointCount(value: string): number {
+  let count = 0;
+
+  for (
+    let index = 0;
+    index < value.length;
+    index += (value.codePointAt(index) ?? 0) > 65_535 ? 2 : 1
+  ) {
+    count += 1;
+  }
+
+  return count;
+}
 
 function shownText(value: string | null, maxLength: number): string | null {
   const trimmed = value?.trim() ?? "";
@@ -56,14 +75,14 @@ function shownText(value: string | null, maxLength: number): string | null {
     return null;
   }
 
-  if ([...trimmed].length > maxLength || UNSHOWABLE.test(trimmed)) {
+  if (codePointCount(trimmed) > maxLength || UNSHOWABLE.test(trimmed)) {
     return null;
   }
 
   return trimmed;
 }
 
-function menuOf(navigation: unknown): PublicSiteMenuItem[] {
+function menuOf(navigation: Json): PublicSiteMenuItem[] {
   const body = menuBody.safeParse(navigation);
 
   if (!body.success) {
@@ -163,13 +182,13 @@ export async function readOrganizationWebsiteHost(
       return null;
     }
 
-    const rawHost = (data[0] as { host?: unknown } | undefined)?.host;
+    const parsedHost = organizationWebsiteHostRowSchema.safeParse(data[0]);
 
-    if (typeof rawHost !== "string") {
+    if (!parsedHost.success) {
       return null;
     }
 
-    const host = rawHost.trim().toLowerCase();
+    const host = parsedHost.data.host.trim().toLowerCase();
 
     return host.length <= 253 && CANONICAL_WEBSITE_HOST.test(host)
       ? host

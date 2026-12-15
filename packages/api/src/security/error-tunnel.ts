@@ -22,6 +22,7 @@ import {
   APP_BASE_PATHS,
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
+import { z } from "zod";
 
 import type { AppSurface } from "@asym/database/app-base-path";
 import type { NextRequest } from "next/server";
@@ -51,8 +52,14 @@ function answer(status: number, headers: Record<string, string> = {}) {
   });
 }
 
-function parseDsn(value: unknown): Dsn | null {
-  if (typeof value !== "string") {
+const envelopeHeaderSchema = z.record(z.string(), z.json());
+
+interface EnvelopeHeader {
+  dsn?: string;
+}
+
+function parseDsn(value: string | undefined): Dsn | null {
+  if (value === undefined) {
     return null;
   }
 
@@ -146,7 +153,7 @@ async function readBounded(request: Request): Promise<Bytes | null> {
   return bytes;
 }
 
-function envelopeHeader(body: Uint8Array): Record<string, unknown> | null {
+function envelopeHeader(body: Uint8Array): EnvelopeHeader | null {
   const end = body.indexOf(NEWLINE);
 
   const line = new TextDecoder().decode(
@@ -154,13 +161,15 @@ function envelopeHeader(body: Uint8Array): Record<string, unknown> | null {
   );
 
   try {
-    const header: unknown = JSON.parse(line);
+    const parsed = envelopeHeaderSchema.safeParse(JSON.parse(line));
 
-    return typeof header === "object" &&
-      header !== null &&
-      !Array.isArray(header)
-      ? (header as Record<string, unknown>)
-      : null;
+    if (!parsed.success) {
+      return null;
+    }
+
+    const dsn = z.string().safeParse(parsed.data.dsn);
+
+    return dsn.success ? { dsn: dsn.data } : {};
   } catch {
     return null;
   }
@@ -235,7 +244,7 @@ async function fromOwnPage(
   );
 }
 
-function passedOn(upstream: Response): Record<string, string> {
+function passedOn(upstream: Response) {
   const headers: Record<string, string> = {};
 
   for (const name of PASSED_ON_HEADERS) {

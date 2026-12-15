@@ -31,7 +31,7 @@ const NO_STORE_HEADERS = {
 
 function firstNonEmpty(...values: (string | undefined)[]) {
   for (const value of values) {
-    if (typeof value === "string" && value.trim().length > 0) {
+    if (value !== undefined && value.trim().length > 0) {
       return value.trim();
     }
   }

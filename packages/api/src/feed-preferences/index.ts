@@ -54,13 +54,6 @@ interface DonorIdentity {
   id: string;
 }
 
-type FeedContextRpcClient = {
-  rpc(fn: "donor_own_feed_context"): PromiseLike<{
-    data: { donor_id?: string | null }[] | null;
-    error: { code?: string; message?: string } | null;
-  }>;
-};
-
 type AuthenticatedDonorLookup =
   | { status: "unauthenticated" }
   | { status: "forbidden" }
@@ -113,8 +106,7 @@ async function findDonorByAuthenticatedUser(
     return { status: "missing-tenant" };
   }
 
-  const rpcClient = supabase as unknown as FeedContextRpcClient;
-  const { data, error } = await rpcClient.rpc("donor_own_feed_context");
+  const { data, error } = await supabase.rpc("donor_own_feed_context");
 
   if (error) {
     if (error.code === "42501") {
@@ -132,7 +124,9 @@ async function findDonorByAuthenticatedUser(
     (row): row is { donor_id: string } => typeof row.donor_id === "string",
   );
 
-  if (rows.length === 0) {
+  const [firstRow] = rows;
+
+  if (!firstRow) {
     return { status: "missing-donor" };
   }
 
@@ -140,7 +134,7 @@ async function findDonorByAuthenticatedUser(
     return { status: "multiple-donors" };
   }
 
-  return { status: "found", donor: { id: rows[0]!.donor_id }, tenantId };
+  return { status: "found", donor: { id: firstRow.donor_id }, tenantId };
 }
 
 function donorLookupFailure(lookup: AuthenticatedDonorLookup) {
@@ -167,6 +161,11 @@ function donorLookupFailure(lookup: AuthenticatedDonorLookup) {
       );
     }
 
+    case "found":
+    case "missing-donor": {
+      return null;
+    }
+
     default: {
       return null;
     }
@@ -175,10 +174,6 @@ function donorLookupFailure(lookup: AuthenticatedDonorLookup) {
 
 async function readRequestBody(request: Request) {
   return await readJsonBodyOrNull(request);
-}
-
-function parseFeedPreferencesUpdate(body: unknown) {
-  return feedPreferencesUpdateSchema.safeParse(body);
 }
 
 function toFeedPreferencesResponse(
@@ -311,7 +306,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Donor not found" }, { status: 404 });
     }
 
-    const parsed = parseFeedPreferencesUpdate(await readRequestBody(request));
+    const parsed = feedPreferencesUpdateSchema.safeParse(
+      await readRequestBody(request),
+    );
 
     if (!parsed.success) {
       return NextResponse.json(

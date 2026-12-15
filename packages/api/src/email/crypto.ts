@@ -29,7 +29,7 @@ function heldKey(rawSecret: string): HeldKey {
   };
 }
 
-function heldKeys(): HeldKey[] {
+function heldKeys(): [HeldKey, ...HeldKey[]] {
   const current = process.env.RESEND_ENCRYPTION_KEY;
 
   if (!current) {
@@ -39,7 +39,7 @@ function heldKeys(): HeldKey[] {
     );
   }
 
-  const keys = [heldKey(current)];
+  const keys: [HeldKey, ...HeldKey[]] = [heldKey(current)];
   const previous = process.env.RESEND_ENCRYPTION_KEY_PREVIOUS;
 
   if (previous && previous !== current) {
@@ -53,7 +53,7 @@ export function encryptResendApiKey(plainApiKey: string): string {
   const [current] = heldKeys();
   const iv = randomBytes(IV_BYTES);
 
-  const cipher = createCipheriv(ENCRYPTION_ALGORITHM, current!.key, iv, {
+  const cipher = createCipheriv(ENCRYPTION_ALGORITHM, current.key, iv, {
     authTagLength: AUTH_TAG_BYTES,
   });
 
@@ -66,7 +66,7 @@ export function encryptResendApiKey(plainApiKey: string): string {
 
   return [
     "v2",
-    current!.id,
+    current.id,
     iv.toString("base64url"),
     authTag.toString("base64url"),
     encrypted.toString("base64url"),
@@ -111,12 +111,27 @@ function storedParts(encryptedApiKey: string): StoredParts {
     throw formatInvalid();
   }
 
-  if (parts[0] === "v1" && parts.length === 4) {
-    return checkedParts(null, parts[1]!, parts[2]!, parts[3]!);
+  const [version, first, second, third, fourth] = parts;
+
+  if (
+    version === "v1" &&
+    parts.length === 4 &&
+    first !== undefined &&
+    second !== undefined &&
+    third !== undefined
+  ) {
+    return checkedParts(null, first, second, third);
   }
 
-  if (parts[0] === "v2" && parts.length === 5) {
-    return checkedParts(parts[1]!, parts[2]!, parts[3]!, parts[4]!);
+  if (
+    version === "v2" &&
+    parts.length === 5 &&
+    first !== undefined &&
+    second !== undefined &&
+    third !== undefined &&
+    fourth !== undefined
+  ) {
+    return checkedParts(first, second, third, fourth);
   }
 
   throw formatInvalid();
@@ -170,5 +185,5 @@ export function isUnderCurrentResendKey(encryptedApiKey: string): boolean {
   const [current] = heldKeys();
   const parts = encryptedApiKey.split(":");
 
-  return parts[0] === "v2" && parts.length === 5 && parts[1] === current!.id;
+  return parts[0] === "v2" && parts.length === 5 && parts[1] === current.id;
 }

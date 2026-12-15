@@ -10,11 +10,15 @@ export interface StoredTenantEmailKey {
 }
 
 export interface StoredTenantEmailKeys {
-  list(
+  list: (
     afterTenantId: string | null,
     limit: number,
-  ): Promise<StoredTenantEmailKey[]>;
-  replace(tenantId: string, expected: string, next: string): Promise<boolean>;
+  ) => Promise<StoredTenantEmailKey[]>;
+  replace: (
+    tenantId: string,
+    expected: string,
+    next: string,
+  ) => Promise<boolean>;
 }
 
 export interface ReencryptionReport {
@@ -34,7 +38,7 @@ export async function reencryptStoredTenantEmailKeys(
     });
   }
 
-  const store = typeof source === "function" ? await source() : source;
+  const store = "list" in source ? source : await source();
   const pageSize = options.pageSize ?? 100;
 
   const report: ReencryptionReport = {
@@ -86,6 +90,12 @@ export async function reencryptStoredTenantEmailKeys(
       return report;
     }
 
-    after = page.at(-1)!.tenantId;
+    const last = page.at(-1);
+
+    if (!last) {
+      return report;
+    }
+
+    after = last.tenantId;
   }
 }

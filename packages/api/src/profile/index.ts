@@ -44,23 +44,16 @@ const MISSIONARY_PROJECTED_FIELDS = [
   "social_links",
 ] as const;
 
-type DonorAvatarStateClient = {
-  rpc(fn: "donor_own_avatar_state"): PromiseLike<{
-    data:
-      | { state?: string | null; asset_id?: string | null }[]
-      | { state?: string | null; asset_id?: string | null }
-      | null;
-    error: { code?: string; hint?: string | null; message: string } | null;
-  }>;
-};
+const donorAvatarStateRowSchema = z.object({
+  state: z.string().nullable().optional(),
+  asset_id: z.string().nullable().optional(),
+});
 
 async function resolveDonorOwnAvatarState(
   sessionClient: RequestSessionClient,
   profileAvatarUrl: string | null | undefined,
 ): Promise<{ cleared: boolean; url: string | null }> {
-  const { data, error } = await (
-    sessionClient as unknown as DonorAvatarStateClient
-  ).rpc("donor_own_avatar_state");
+  const { data, error } = await sessionClient.rpc("donor_own_avatar_state");
 
   if (error) {
     if (error.code === "21000" || error.hint === "multiple_donor_records") {
@@ -76,9 +69,15 @@ async function resolveDonorOwnAvatarState(
     throw toApiHttpError(error, "Unable to load donor avatar.");
   }
 
-  const row = Array.isArray(data) ? (data[0] ?? null) : data;
+  const rawRow = Array.isArray(data) ? (data[0] ?? null) : data;
+  const parsedRow = donorAvatarStateRowSchema.safeParse(rawRow);
+  const row = parsedRow.success ? parsedRow.data : null;
 
-  if (row?.state === "current" && typeof row.asset_id === "string") {
+  if (
+    row?.state === "current" &&
+    row.asset_id !== null &&
+    row.asset_id !== undefined
+  ) {
     return { cleared: false, url: `/api/media/${row.asset_id}` };
   }
 
@@ -118,7 +117,7 @@ const profilePatchSchema = z
     location: z.string().trim().max(240).nullable().optional(),
     phone: z.string().trim().max(80).nullable().optional(),
     avatarUrl: z.string().min(1).max(2048).nullable().optional(),
-    coverUrl: z.string().url().nullable().optional(),
+    coverUrl: z.url().nullable().optional(),
     socialLinks: z.record(z.string(), z.unknown()).optional(),
     submitPublicProfile: z.boolean().optional(),
   })
@@ -129,9 +128,11 @@ function fullNameFromProfilePatch(input: z.infer<typeof profilePatchSchema>) {
     return input.displayName.trim();
   }
 
-  const parts = [input.firstName, input.lastName]
-    .filter((part): part is string => Boolean(part?.trim()))
-    .map((part) => part.trim());
+  const parts = [input.firstName, input.lastName].flatMap((part) => {
+    const trimmed = part?.trim();
+
+    return trimmed ? [trimmed] : [];
+  });
 
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
@@ -151,7 +152,7 @@ type OwnMissionaryRow = {
   tagline: string | null;
   bio: string | null;
   cover_url: string | null;
-  social_links: unknown;
+  social_links: Json | null;
 };
 
 type OwnProfileRow = {
@@ -162,19 +163,103 @@ type OwnProfileRow = {
   avatar_url: string | null;
 };
 
-function serializeSocialLinks(raw: unknown): OwnSocialLinks | null {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+const rawSocialLinksSchema = z.record(z.string(), z.json());
+
+const ownProfileRowSchema = z.object({
+  id: z.string().optional(),
+  first_name: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  last_name: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  email: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  avatar_url: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+});
+
+const ownMissionaryRowSchema = z.object({
+  id: z.string(),
+  phone: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  location: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  tagline: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  bio: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  cover_url: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  social_links: z
+    .json()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+});
+
+const updateOwnProfileResultSchema = z
+  .object({
+    profile: ownProfileRowSchema.nullable().optional(),
+    missionary: ownMissionaryRowSchema.nullable().optional(),
+  })
+  .nullable();
+
+function isJsonString(value: Json | undefined): value is string {
+  return typeof value === "string";
+}
+
+function resolveProfileSurface(
+  isMissionary: boolean,
+  isDonor: boolean,
+): "missionary" | "donor" | "mission_control" {
+  if (isMissionary) {
+    return "missionary";
+  }
+
+  return isDonor ? "donor" : "mission_control";
+}
+
+function serializeSocialLinks(raw: Json | null): OwnSocialLinks | null {
+  const parsed = rawSocialLinksSchema.safeParse(raw);
+
+  if (!parsed.success) {
     return null;
   }
 
-  const record = raw as Record<string, unknown>;
+  const record = parsed.data;
 
   return {
-    facebook: typeof record.facebook === "string" ? record.facebook : null,
-    instagram: typeof record.instagram === "string" ? record.instagram : null,
-    twitter: typeof record.twitter === "string" ? record.twitter : null,
-    youtube: typeof record.youtube === "string" ? record.youtube : null,
-    website: typeof record.website === "string" ? record.website : null,
+    facebook: isJsonString(record.facebook) ? record.facebook : null,
+    instagram: isJsonString(record.instagram) ? record.instagram : null,
+    twitter: isJsonString(record.twitter) ? record.twitter : null,
+    youtube: isJsonString(record.youtube) ? record.youtube : null,
+    website: isJsonString(record.website) ? record.website : null,
   };
 }
 
@@ -250,18 +335,15 @@ async function projectOwnProfileResponse(input: {
     assignment,
     readableFields: PROFILE_PROJECTED_FIELDS,
     recordId: input.profile.id ?? input.ctx.profileId,
-    row: input.profile as unknown as Record<string, unknown>,
+    row: input.profile,
   });
 
   const nextProfile: OwnProfileRow = {
     id: input.profile.id,
-    first_name:
-      (projectedProfile.first_name as string | null | undefined) ?? null,
-    last_name:
-      (projectedProfile.last_name as string | null | undefined) ?? null,
-    email: (projectedProfile.email as string | null | undefined) ?? null,
-    avatar_url:
-      (projectedProfile.avatar_url as string | null | undefined) ?? null,
+    first_name: projectedProfile.first_name ?? null,
+    last_name: projectedProfile.last_name ?? null,
+    email: projectedProfile.email ?? null,
+    avatar_url: projectedProfile.avatar_url ?? null,
   };
 
   if (!input.missionary || !missionaryPolicies) {
@@ -276,35 +358,32 @@ async function projectOwnProfileResponse(input: {
     assignment,
     readableFields: MISSIONARY_PROJECTED_FIELDS,
     recordId: input.missionary.id,
-    row: input.missionary as unknown as Record<string, unknown>,
+    row: input.missionary,
   });
 
   return {
     profile: nextProfile,
     missionary: {
       id: input.missionary.id,
-      phone: (projectedMissionary.phone as string | null | undefined) ?? null,
-      location:
-        (projectedMissionary.location as string | null | undefined) ?? null,
-      tagline:
-        (projectedMissionary.tagline as string | null | undefined) ?? null,
-      bio: (projectedMissionary.bio as string | null | undefined) ?? null,
-      cover_url:
-        (projectedMissionary.cover_url as string | null | undefined) ?? null,
+      phone: projectedMissionary.phone ?? null,
+      location: projectedMissionary.location ?? null,
+      tagline: projectedMissionary.tagline ?? null,
+      bio: projectedMissionary.bio ?? null,
+      cover_url: projectedMissionary.cover_url ?? null,
       social_links: projectedMissionary.social_links ?? null,
     },
   };
 }
 
 export const GET = withOperation(async ({ sessionClient, auth, request }) => {
-  const ctx = auth as AuthenticatedContext;
+  const ctx = auth;
 
   const scope = hasContextRoleClass(ctx, "missionary")
     ? missionaryScope(ctx)
     : null;
 
   const isDonor = !scope && hasContextRoleClass(ctx, "donor");
-  const surface = scope ? "missionary" : isDonor ? "donor" : "mission_control";
+  const surface = resolveProfileSurface(Boolean(scope), isDonor);
 
   const { data: profile, error: profileError } = await findFullProfileById(
     sessionClient,
@@ -363,15 +442,21 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
   );
 });
 
+interface PatchProfileResponseBody {
+  profile: ReturnType<typeof serializeProfileResponse>;
+  code?: string;
+  public_profile_notice?: string;
+}
+
 export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
-  const ctx = auth as AuthenticatedContext;
+  const ctx = auth;
 
   const scope = hasContextRoleClass(ctx, "missionary")
     ? missionaryScope(ctx)
     : null;
 
   const isDonor = !scope && hasContextRoleClass(ctx, "donor");
-  const surface = scope ? "missionary" : isDonor ? "donor" : "mission_control";
+  const surface = resolveProfileSurface(Boolean(scope), isDonor);
 
   const patch = profilePatchSchema.parse(await ensureJsonBody(request));
   let missionaryRow: OwnMissionaryRow | null = null;
@@ -386,16 +471,19 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
     missionaryRow = data;
   }
 
+  const hasCoverUrl = patch.coverUrl !== null && patch.coverUrl !== undefined;
+  const avatarUrlString = patch.avatarUrl ?? null;
+
   if (
     scope &&
-    (patch.coverUrl != null ||
-      (typeof patch.avatarUrl === "string" &&
-        (!custodyImagePath(patch.avatarUrl) || patch.avatarUrl.includes("?"))))
+    (hasCoverUrl ||
+      (avatarUrlString !== null &&
+        (!custodyImagePath(avatarUrlString) || avatarUrlString.includes("?"))))
   ) {
     throw new ApiHttpError(400, "Choose a profile photo from your uploads.");
   }
 
-  if (isDonor && patch.coverUrl != null) {
+  if (isDonor && hasCoverUrl) {
     throw new ApiHttpError(
       400,
       "Cover photos are not supported for donor accounts.",
@@ -403,7 +491,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   }
 
   const storedAvatar =
-    !scope && typeof patch.avatarUrl === "string"
+    !scope && avatarUrlString !== null
       ? await sessionClient
           .from("profiles")
           .select("avatar_url")
@@ -416,7 +504,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   }
 
   const currentDonorAvatarState =
-    isDonor && typeof patch.avatarUrl === "string"
+    isDonor && avatarUrlString !== null
       ? await resolveDonorOwnAvatarState(
           sessionClient,
           storedAvatar?.data?.avatar_url,
@@ -613,10 +701,8 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
       throw toApiHttpError(error, "Unable to update profile.");
     }
 
-    const parsed = updateResult as {
-      profile?: OwnProfileRow | null;
-      missionary?: OwnMissionaryRow | null;
-    } | null;
+    const parsedResult = updateOwnProfileResultSchema.safeParse(updateResult);
+    const parsed = parsedResult.success ? parsedResult.data : null;
 
     if (parsed?.profile) {
       updatedProfile = parsed.profile;
@@ -661,20 +747,20 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
     missionary: missionaryRow,
   });
 
-  return NextResponse.json(
-    {
-      profile: serializeProfileResponse(
-        projected.profile,
-        projected.missionary,
-        revision,
-      ),
-      ...(publicBlockedCode && publicProfileNotice
-        ? {
-            code: publicBlockedCode,
-            public_profile_notice: publicProfileNotice,
-          }
-        : {}),
-    },
-    { headers: { "Cache-Control": "private, no-store" } },
-  );
+  const responseBody: PatchProfileResponseBody = {
+    profile: serializeProfileResponse(
+      projected.profile,
+      projected.missionary,
+      revision,
+    ),
+  };
+
+  if (publicBlockedCode && publicProfileNotice) {
+    responseBody.code = publicBlockedCode;
+    responseBody.public_profile_notice = publicProfileNotice;
+  }
+
+  return NextResponse.json(responseBody, {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 });

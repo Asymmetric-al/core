@@ -2,15 +2,16 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { toJsonObject } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 import { verifyResendWebhookSignature } from "@asym/email";
 import type {
-  ResendInboundEventData,
   ResendWebhookEnvelope,
   ResendWebhookHeaders,
 } from "@asym/email/types";
 import { serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { z } from "zod";
 
 import { withoutAddress } from "../address";
 import { MAIL_RECORD_MARK, mailClient } from "../gateway";
@@ -19,7 +20,16 @@ import {
   storeInboundMessage,
 } from "../inbound-delivery";
 
-type JsonRecord = Record<string, unknown>;
+type JsonRecord = JsonObject;
+
+const errorWithCodeSchema = z.object({ code: z.string() });
+
+const headerEntrySchema = z.object({
+  name: z.string(),
+  value: z.string(),
+});
+
+const headerRecordSchema = z.record(z.string(), z.string().catch(""));
 
 type AdminSupabaseClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
@@ -37,15 +47,22 @@ interface SupabaseWriteResult {
 }
 
 class WebhookPersistenceError extends Error {
+  readonly operation: string;
+  readonly context: JsonRecord;
+  readonly causeError: SupabaseErrorLike;
+
   constructor(
-    readonly operation: string,
-    readonly context: JsonRecord,
-    readonly causeError: SupabaseErrorLike,
+    operation: string,
+    context: JsonRecord,
+    causeError: SupabaseErrorLike,
   ) {
     super(
       causeError.message || `Failed to persist Resend webhook ${operation}`,
     );
     this.name = "WebhookPersistenceError";
+    this.operation = operation;
+    this.context = context;
+    this.causeError = causeError;
   }
 }
 
@@ -72,15 +89,17 @@ async function assertSupabaseWrite(
 function unexpectedFailureResponse(
   eventType: string,
   messageId: string | null,
-  error: unknown,
+  cause: unknown,
 ) {
+  const parsedCode = errorWithCodeSchema.safeParse(cause);
+
   console.error("Unexpected Resend webhook handling failure", {
     operation: "webhook",
     eventType,
     messageId,
-    sqlstate: asString((error as { code?: unknown } | null)?.code),
+    sqlstate: parsedCode.success ? parsedCode.data.code : null,
     message: withoutAddress(
-      error instanceof Error ? error.message : String(error),
+      cause instanceof Error ? cause.message : String(cause),
     ),
   });
 
@@ -128,15 +147,19 @@ function getResendWebhookConfig() {
 // Looser than shared json-coerce isRecord on purpose: arrays pass, matching
 // how this webhook's payloads have always been parsed. Do not swap without
 // deciding the array behavior.
-function isJsonRecord(value: unknown): value is JsonRecord {
+function isJsonRecord(value: Json | undefined): value is JsonRecord {
   return typeof value === "object" && value !== null;
 }
 
-function asString(value: unknown): string | null {
-  return typeof value === "string" ? value : null;
+function isStringValue(value: Json | undefined): value is string {
+  return typeof value === "string";
 }
 
-function asStringArray(value: unknown): string[] {
+function asString(value: Json | undefined): string | null {
+  return isStringValue(value) ? value : null;
+}
+
+function asStringArray(value: Json | undefined): string[] {
   if (!Array.isArray(value)) {
     return [];
   }
@@ -154,39 +177,37 @@ export function getHeaderValue(
 
   if (Array.isArray(headers)) {
     for (const entry of headers) {
-      if (!isJsonRecord(entry)) {
+      const parsed = headerEntrySchema.safeParse(entry);
+
+      if (!parsed.success) {
         continue;
       }
 
-      const name = asString(entry.name)?.toLowerCase();
-
-      if (!name || !normalizedNames.has(name)) {
+      if (!normalizedNames.has(parsed.data.name.toLowerCase())) {
         continue;
       }
 
-      const value = asString(entry.value);
-
-      if (value) {
-        return value;
+      if (parsed.data.value) {
+        return parsed.data.value;
       }
     }
 
     return null;
   }
 
-  if (!isJsonRecord(headers)) {
+  const parsedRecord = headerRecordSchema.safeParse(headers);
+
+  if (!parsedRecord.success) {
     return null;
   }
 
-  for (const [key, value] of Object.entries(headers)) {
+  for (const [key, value] of Object.entries(parsedRecord.data)) {
     if (!normalizedNames.has(key.toLowerCase())) {
       continue;
     }
 
-    const stringValue = asString(value);
-
-    if (stringValue) {
-      return stringValue;
+    if (value) {
+      return value;
     }
   }
 
@@ -206,17 +227,9 @@ function getEventData(event: ResendWebhookEnvelope): JsonRecord {
 }
 
 function getInboundEmailId(event: ResendWebhookEnvelope): string | null {
-  const data = event.data as Partial<ResendInboundEventData>;
+  const emailId = asString(getEventData(event).email_id);
 
-  if (!data || typeof data !== "object") {
-    return null;
-  }
-
-  if (typeof data.email_id === "string" && data.email_id.length > 0) {
-    return data.email_id;
-  }
-
-  return null;
+  return emailId && emailId.length > 0 ? emailId : null;
 }
 
 function extractTenantId(event: ResendWebhookEnvelope): string | null {
@@ -282,7 +295,9 @@ function eventRecipients(eventData: JsonRecord): string[] {
     return eventData.to.map((entry) => asString(entry) ?? "");
   }
 
-  return asStringArray([eventData.email]);
+  const email = asString(eventData.email);
+
+  return email ? [email] : [];
 }
 
 async function applyEvent(
@@ -326,34 +341,33 @@ async function applyOutboundEvent(
   const bounce = isJsonRecord(eventData.bounce) ? eventData.bounce : {};
   const context = { eventType: event.type, messageId };
 
-  const answer = await applyEvent(
-    supabaseAdmin,
-    {
-      message_id: messageId,
-      type: event.type,
-      occurred_at: input.occurredAt,
-      event_id: input.eventId,
-      legacy_event_id: input.olderEventId,
-      recipients: eventRecipients(eventData),
-      ...(event.type === "email.failed" && isJsonRecord(eventData.failed)
-        ? { failure_reason: asString(eventData.failed.reason) }
-        : {}),
-      bounce_type: asString(bounce.type) ?? asString(eventData.type),
-      bounce_sub_type: asString(bounce.subType),
-      reason: withoutAddress(
-        asString(bounce.message) ??
-          (Array.isArray(bounce.diagnosticCode)
-            ? asString(
-                bounce.diagnosticCode
-                  .filter((code): code is string => typeof code === "string")
-                  .join(" "),
-              )
-            : null) ??
-          asString(eventData.reason),
-      ),
-    },
-    context,
-  );
+  const eventPayload: JsonRecord = {
+    message_id: messageId,
+    type: event.type,
+    occurred_at: input.occurredAt,
+    event_id: input.eventId,
+    legacy_event_id: input.olderEventId,
+    recipients: eventRecipients(eventData),
+    bounce_type: asString(bounce.type) ?? asString(eventData.type),
+    bounce_sub_type: asString(bounce.subType),
+    reason: withoutAddress(
+      asString(bounce.message) ??
+        (Array.isArray(bounce.diagnosticCode)
+          ? asString(
+              bounce.diagnosticCode
+                .filter((code): code is string => typeof code === "string")
+                .join(" "),
+            )
+          : null) ??
+        asString(eventData.reason),
+    ),
+  };
+
+  if (event.type === "email.failed" && isJsonRecord(eventData.failed)) {
+    eventPayload.failure_reason = asString(eventData.failed.reason);
+  }
+
+  const answer = await applyEvent(supabaseAdmin, eventPayload, context);
 
   if (answer.held === true) {
     if (messageId && isRecordMarked(eventData)) {
@@ -723,7 +737,7 @@ export async function POST(request: NextRequest) {
 
   const event = verification.event;
 
-  if (!String(event.type).startsWith("email.")) {
+  if (!event.type.startsWith("email.")) {
     console.info("Resend webhook event ignored: it is not about mail", {
       eventType: event.type,
     });

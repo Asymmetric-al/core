@@ -96,10 +96,10 @@ const ANSWERS = {
 
 type Answer = { status: number; code: string; error: string };
 
-const PASSWORD_ANSWERS: Record<string, Answer> = {
-  PASSWORD_UNAVAILABLE: ANSWERS.unavailable,
-  PASSWORD_CHECK_REFUSED: ANSWERS.checkRefused,
-};
+const PASSWORD_ANSWERS = new Map<string, Answer>([
+  ["PASSWORD_UNAVAILABLE", ANSWERS.unavailable],
+  ["PASSWORD_CHECK_REFUSED", ANSWERS.checkRefused],
+]);
 
 const refuse = ({ status, code, error }: Answer) =>
   noStoreJson({ ok: false, code, error }, status);
@@ -440,7 +440,7 @@ export async function POST(request: Request): Promise<Response> {
   );
 
   if (refusal) {
-    return refuse(PASSWORD_ANSWERS[refusal.code] ?? refusal);
+    return refuse(PASSWORD_ANSWERS.get(refusal.code) ?? refusal);
   }
 
   if (change.newEmail === currentEmail) {

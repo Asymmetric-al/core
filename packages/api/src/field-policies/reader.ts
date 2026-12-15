@@ -1,4 +1,6 @@
-import { isSensitivityCategory } from "./taxonomy";
+import { z } from "zod";
+
+import { CATEGORY_ORDER } from "./taxonomy";
 import type { SensitivityCategory, Surface } from "./taxonomy";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -18,7 +20,7 @@ export type FieldPolicySet = Readonly<{
   surface: Surface;
   recordType: string;
   /** Missing, unclassified and dotted keys are denied, without a positive fallback. */
-  get(fieldKey: string): FieldPolicyRow | undefined;
+  get: (fieldKey: string) => FieldPolicyRow | undefined;
 }>;
 
 export type LoadFieldPoliciesInput = Readonly<{
@@ -51,6 +53,17 @@ const restrictedCategories = new Set<SensitivityCategory>([
 ]);
 
 const wholeKey = /^[a-z_][a-z0-9_]*$/;
+
+const rawFieldPolicyRowSchema = z.object({
+  record_type: z.string(),
+  surface: z.string(),
+  tenant_id: z.null(),
+  field_key: z.string().regex(wholeKey),
+  sensitivity_category: z.enum(CATEGORY_ORDER),
+  visible: z.boolean(),
+  editable: z.boolean(),
+  exportable: z.boolean(),
+});
 
 /** Returns a static ceiling, never actor authority. RLS remains a separate backup. */
 export async function loadFieldPolicies({
@@ -89,21 +102,18 @@ export async function loadFieldPolicies({
 
   for (const raw of data ?? []) {
     // Validate the boundary even if a privileged writer or malformed adapter supplied it.
+    const parsedRow = rawFieldPolicyRowSchema.safeParse(raw);
+
     if (
-      raw.record_type !== recordType ||
-      raw.surface !== surface ||
-      raw.tenant_id !== null ||
-      typeof raw.field_key !== "string" ||
-      !wholeKey.test(raw.field_key) ||
-      !isSensitivityCategory(raw.sensitivity_category) ||
-      typeof raw.visible !== "boolean" ||
-      typeof raw.editable !== "boolean" ||
-      typeof raw.exportable !== "boolean"
+      !parsedRow.success ||
+      parsedRow.data.record_type !== recordType ||
+      parsedRow.data.surface !== surface
     ) {
       continue;
     }
 
-    const fieldKey: string = raw.field_key;
+    const row = parsedRow.data;
+    const fieldKey: string = row.field_key;
 
     if (rows.has(fieldKey) || duplicates.has(fieldKey)) {
       rows.delete(fieldKey);
@@ -115,7 +125,7 @@ export async function loadFieldPolicies({
 
     const deny =
       surface !== "mission_control" &&
-      (processor || restrictedCategories.has(raw.sensitivity_category));
+      (processor || restrictedCategories.has(row.sensitivity_category));
 
     rows.set(
       fieldKey,
@@ -124,10 +134,10 @@ export async function loadFieldPolicies({
         fieldKey,
         surface,
         tenantId: null,
-        visible: !deny && raw.visible,
-        editable: !deny && fieldKey !== "stripe_refund_ids" && raw.editable,
-        exportable: !deny && !processor && raw.exportable,
-        sensitivityCategory: raw.sensitivity_category,
+        visible: !deny && row.visible,
+        editable: !deny && fieldKey !== "stripe_refund_ids" && row.editable,
+        exportable: !deny && !processor && row.exportable,
+        sensitivityCategory: row.sensitivity_category,
       }),
     );
   }

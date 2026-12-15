@@ -5,6 +5,7 @@ import {
   LEGACY_PLATFORM_SUFFIXES,
 } from "@asym/auth/verified-name";
 import { parseOperationsNames } from "@asym/env/operations-names";
+import { z } from "zod";
 
 export {
   EXPECTED_PROJECT_IDS,
@@ -101,9 +102,11 @@ export type DomainHostResult =
   | { ok: true; host: string }
   | { ok: false; code: "INVALID_HOST" | "RESERVED_HOST"; message: string };
 
+const stringSchema = z.string();
+
 function hasNonAsciiChar(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
-    if (value.charCodeAt(i) > 0x7f) {
+    if ((value.codePointAt(i) ?? 0) > 0x7f) {
       return true;
     }
   }
@@ -130,7 +133,7 @@ function isValidALabel(label: string): boolean {
 }
 
 export function normalizeDomainHost(raw: string): DomainHostResult {
-  if (typeof raw !== "string") {
+  if (!stringSchema.safeParse(raw).success) {
     return {
       ok: false,
       code: "INVALID_HOST",
@@ -148,7 +151,7 @@ export function normalizeDomainHost(raw: string): DomainHostResult {
   }
 
   let normalized = raw.replaceAll(/[A-Z]/g, (c) =>
-    String.fromCharCode(c.charCodeAt(0) + 32),
+    String.fromCodePoint((c.codePointAt(0) ?? 0) + 32),
   );
 
   if (normalized.endsWith(".")) {
@@ -190,7 +193,7 @@ export function normalizeDomainHost(raw: string): DomainHostResult {
     }
   }
 
-  const tld = labels[labels.length - 1] ?? "";
+  const tld = labels.at(-1) ?? "";
 
   if (NUMERIC_TLD_PATTERN.test(tld)) {
     return {
@@ -297,7 +300,9 @@ export function joinDnsTxtChunks(chunks: readonly string[]): string {
 }
 
 export function isBlankDomainReason(value: string): boolean {
-  return typeof value !== "string" || BLANK_REASON_PATTERN.test(value);
+  return (
+    !stringSchema.safeParse(value).success || BLANK_REASON_PATTERN.test(value)
+  );
 }
 
 function isApexUnderMultiLabelPublicSuffix(host: string): boolean {

@@ -21,12 +21,16 @@ export function isAuthLinkKeyConfigured(): boolean {
   return secretKey() !== null && authBase() !== null;
 }
 
+const jsonValueSchema = z.json();
+
+type JsonValue = z.output<typeof jsonValueSchema>;
+
 async function callProvider(
   path: string,
   body: Record<string, string | boolean>,
   visitor: string | null,
   method: "POST" | "PUT" = "POST",
-): Promise<{ status: number; json: unknown } | null> {
+): Promise<{ status: number; json: JsonValue } | null> {
   const key = secretKey();
   const base = authBase();
 
@@ -34,14 +38,14 @@ async function callProvider(
     return null;
   }
 
-  const headers: Record<string, string> = {
+  const headers = new Headers({
     apikey: key,
     authorization: `Bearer ${key}`,
     "content-type": "application/json",
-  };
+  });
 
   if (visitor) {
-    headers["sb-forwarded-for"] = visitor;
+    headers.set("sb-forwarded-for", visitor);
   }
 
   try {
@@ -53,10 +57,11 @@ async function callProvider(
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
 
-    let json: unknown = null;
+    let json: JsonValue = null;
 
     try {
-      json = await response.json();
+      const parsed = jsonValueSchema.safeParse(await response.json());
+      json = parsed.success ? parsed.data : null;
     } catch {
       json = null;
     }
@@ -239,9 +244,19 @@ export function visitorForwardingFetch(
 
   const publicKey = getSupabasePublicConfig().key;
 
-  return (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = input instanceof Request ? input : null;
-    const url = request ? request.url : String(input);
+  return async (input: RequestInfo | URL, init?: RequestInit) => {
+    let request: Request | null = null;
+    let url: string;
+
+    if (input instanceof Request) {
+      request = input;
+      url = input.url;
+    } else if (input instanceof URL) {
+      url = input.href;
+    } else {
+      url = input;
+    }
+
     const target = new URL(url);
     const authUrl = new URL(base);
     const prefix = `${authUrl.pathname}/`;
@@ -282,5 +297,5 @@ export function visitorForwardingFetch(
       redirect: "error",
       headers,
     });
-  }) as typeof fetch;
+  };
 }

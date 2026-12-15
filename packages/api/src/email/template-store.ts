@@ -1,20 +1,25 @@
+import { toJsonObject } from "@asym/database/types";
 import { getContributionCorrectionRequiredTags } from "@asym/email/contribution-correction-tags";
+import { z } from "zod";
 
 import {
   getContributionCorrectionTemplateBinding,
   isContributionCorrectionTemplateFamily,
   isContributionCorrectionTemplateVariantForFamily,
 } from "./contribution-correction-template-validation";
+import {
+  emailTemplateRowSchema,
+  emailTemplateVersionRowSchema,
+} from "./template-answers";
 import type {
   EmailTemplateRowAnswer,
   EmailTemplateVersionRowAnswer,
 } from "./template-answers";
 import { commandHttpError } from "../shared/command-rpc";
-import { toJsonObject } from "@asym/database/types";
-
 import { ApiHttpError } from "../shared/http-errors";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
+import type { Json, JsonObject } from "@asym/database/types";
 import type { EmailBuilderKind } from "@asym/email/email-builder-types";
 import type { EmailTemplateCategory } from "@asym/email/types";
 
@@ -22,53 +27,17 @@ const EMAIL_TEMPLATES_TABLE = "email_templates";
 const EMAIL_TEMPLATE_VERSIONS_TABLE = "email_template_versions";
 const EMAIL_TEMPLATE_SYSTEM_BINDINGS_TABLE = "email_template_system_bindings";
 
-const TEMPLATE_COLUMNS = [
-  "id",
-  "tenant_id",
-  "name",
-  "description",
-  "category",
-  "builder",
-  "builder_version",
-  "design_json",
-  "html_content",
-  "html_exported_at",
-  "text_content",
-  "text_exported_at",
-  "editor_metadata",
-  "legacy_unlayer_project_id",
-  "default_subject",
-  "default_preheader",
-  "is_active",
-  "is_system",
-  "version",
-  "created_at",
-  "updated_at",
-  "created_by",
-].join(", ");
+const TEMPLATE_COLUMNS =
+  "id, tenant_id, name, description, category, builder, builder_version, design_json, html_content, html_exported_at, text_content, text_exported_at, editor_metadata, legacy_unlayer_project_id, default_subject, default_preheader, is_active, is_system, version, created_at, updated_at, created_by" as const;
 
-const TEMPLATE_VERSION_COLUMNS = [
-  "id",
-  "template_id",
-  "tenant_id",
-  "version",
-  "builder",
-  "builder_version",
-  "design_json",
-  "html_content",
-  "text_content",
-  "subject",
-  "preheader",
-  "editor_metadata",
-  "created_at",
-  "created_by",
-].join(", ");
+const TEMPLATE_VERSION_COLUMNS =
+  "id, template_id, tenant_id, version, builder, builder_version, design_json, html_content, text_content, subject, preheader, editor_metadata, created_at, created_by" as const;
 
 type TemplateClient = RequestSessionClient;
 
 type DesignedRow<Row> = Omit<Row, "design_json" | "editor_metadata"> & {
-  design_json: Record<string, unknown>;
-  editor_metadata: Record<string, unknown>;
+  design_json: JsonObject;
+  editor_metadata: JsonObject;
 };
 
 export type EmailTemplateRow = DesignedRow<EmailTemplateRowAnswer>;
@@ -76,18 +45,40 @@ export type EmailTemplateRow = DesignedRow<EmailTemplateRowAnswer>;
 export type EmailTemplateVersionRow =
   DesignedRow<EmailTemplateVersionRowAnswer>;
 
+const jsonObjectSchema: z.ZodType<JsonObject> = z.record(
+  z.string(),
+  z.json().optional(),
+);
+
+const emailTemplateRecordSchema: z.ZodType<EmailTemplateRow> =
+  emailTemplateRowSchema.extend({
+    design_json: jsonObjectSchema,
+    editor_metadata: jsonObjectSchema,
+  });
+
+const emailTemplateVersionRecordSchema: z.ZodType<EmailTemplateVersionRow> =
+  emailTemplateVersionRowSchema.extend({
+    design_json: jsonObjectSchema,
+    editor_metadata: jsonObjectSchema,
+  });
+
+const savedTemplateSchema = z.object({
+  template: emailTemplateRecordSchema,
+  version: emailTemplateVersionRecordSchema,
+});
+
 export interface EmailTemplateMutationInput {
   name: string;
   description?: string | null;
   category?: EmailTemplateCategory;
   builder: EmailBuilderKind;
   builderVersion?: string | null;
-  designJson: Record<string, unknown>;
+  designJson: JsonObject;
   htmlContent?: string | null;
   textContent?: string | null;
   defaultSubject?: string | null;
   defaultPreheader?: string | null;
-  editorMetadata?: Record<string, unknown>;
+  editorMetadata?: JsonObject;
   legacyUnlayerProjectId?: number | null;
   isActive?: boolean;
   isSystem?: boolean;
@@ -99,12 +90,12 @@ export interface EmailTemplatePatchInput {
   category?: EmailTemplateCategory;
   builder?: EmailBuilderKind;
   builderVersion?: string | null;
-  designJson?: Record<string, unknown>;
+  designJson?: JsonObject;
   htmlContent?: string | null;
   textContent?: string | null;
   defaultSubject?: string | null;
   defaultPreheader?: string | null;
-  editorMetadata?: Record<string, unknown>;
+  editorMetadata?: JsonObject;
   legacyUnlayerProjectId?: number | null;
   isActive?: boolean;
 }
@@ -136,9 +127,7 @@ function isStorageMissing(error: { code?: string; message?: string }): boolean {
   );
 }
 
-function getValidContributionCorrectionBinding(
-  metadata: Record<string, unknown>,
-) {
+function getValidContributionCorrectionBinding(metadata: JsonObject) {
   const binding = getContributionCorrectionTemplateBinding(metadata);
 
   if (!binding || !isContributionCorrectionTemplateFamily(binding.family)) {
@@ -161,7 +150,7 @@ type TemplateBinding = {
   required_merge_tags: string[];
 };
 
-function bindingOf(metadata: Record<string, unknown>): TemplateBinding | null {
+function bindingOf(metadata: JsonObject): TemplateBinding | null {
   const binding = getValidContributionCorrectionBinding(metadata);
 
   return binding
@@ -215,23 +204,37 @@ function throwCommandError(error: {
   });
 }
 
-function savedTemplate(data: unknown): {
+function savedTemplate(data: Json): {
   template: EmailTemplateRow;
   version: EmailTemplateVersionRow;
 } {
-  if (
-    !data ||
-    typeof data !== "object" ||
-    !("template" in data) ||
-    !("version" in data)
-  ) {
+  const parsed = savedTemplateSchema.safeParse(data);
+
+  if (!parsed.success) {
     throw new ApiHttpError(500, "Email template storage error");
   }
 
-  return data as {
-    template: EmailTemplateRow;
-    version: EmailTemplateVersionRow;
-  };
+  return parsed.data;
+}
+
+function parseTemplateRow(data: Json): EmailTemplateRow {
+  const parsed = emailTemplateRecordSchema.safeParse(data);
+
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Email template storage error");
+  }
+
+  return parsed.data;
+}
+
+function parseTemplateVersionRow(data: Json): EmailTemplateVersionRow {
+  const parsed = emailTemplateVersionRecordSchema.safeParse(data);
+
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Email template storage error");
+  }
+
+  return parsed.data;
 }
 
 function toTemplatePayload(input: EmailTemplateMutationInput) {
@@ -253,8 +256,8 @@ function toTemplatePayload(input: EmailTemplateMutationInput) {
   };
 }
 
-function toPatchPayload(input: EmailTemplatePatchInput) {
-  const payload: Record<string, unknown> = {};
+function toPatchPayload(input: EmailTemplatePatchInput): JsonObject {
+  const payload: JsonObject = {};
 
   if (input.name !== undefined) {
     payload.name = input.name;
@@ -326,7 +329,7 @@ export async function listEmailTemplates(
     throwSupabaseError(error);
   }
 
-  return (data as unknown as EmailTemplateRow[]) ?? [];
+  return (data ?? []).map((row) => parseTemplateRow(row));
 }
 
 export async function readEmailTemplate(
@@ -345,7 +348,7 @@ export async function readEmailTemplate(
     throwSupabaseError(error);
   }
 
-  return (data as unknown as EmailTemplateRow | null) ?? null;
+  return data === null ? null : parseTemplateRow(data);
 }
 
 export async function requireEmailTemplate(
@@ -402,7 +405,7 @@ export async function updateEmailTemplate(input: {
     p_expected_version: current.version,
     p_patch: toJsonObject(toPatchPayload(input.patch)),
     p_binding: binding,
-    p_sync_bindings: Boolean(binding || bindingOf(current.editor_metadata)),
+    p_sync_bindings: Boolean(binding ?? bindingOf(current.editor_metadata)),
   });
 
   if (error) {
@@ -468,7 +471,7 @@ export async function listEmailTemplateVersions(
     throwSupabaseError(error);
   }
 
-  return (data as unknown as EmailTemplateVersionRow[]) ?? [];
+  return (data ?? []).map((row) => parseTemplateVersionRow(row));
 }
 
 export async function restoreEmailTemplateVersion(input: {
@@ -499,7 +502,7 @@ export async function restoreEmailTemplateVersion(input: {
     throw new ApiHttpError(404, "Email template version not found");
   }
 
-  const restored = versionRow as unknown as EmailTemplateVersionRow;
+  const restored = parseTemplateVersionRow(versionRow);
   const binding = bindingOf(restored.editor_metadata);
 
   const { data, error } = await input.client.rpc(
@@ -510,7 +513,7 @@ export async function restoreEmailTemplateVersion(input: {
       p_version: input.version,
       p_expected_version: current.version,
       p_binding: binding,
-      p_sync_bindings: Boolean(binding || bindingOf(current.editor_metadata)),
+      p_sync_bindings: Boolean(binding ?? bindingOf(current.editor_metadata)),
     },
   );
 

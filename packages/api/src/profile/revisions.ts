@@ -2,6 +2,7 @@ import { requestScopeOf } from "@asym/auth/context";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
 import { rpcArgs } from "@asym/database/types";
+import { z } from "zod";
 
 import { commandClient } from "../posts/command-client";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
@@ -18,14 +19,31 @@ export const PROFILE_REVISION_PENDING_OTHER_AUTHOR =
 export const PROFILE_REVISION_PENDING_OTHER_AUTHOR_MESSAGE =
   "Your public profile can’t be changed while another sign-in’s revision is waiting for review.";
 
-export type ProfileRevision = {
-  id: string;
-  story: string | null;
-  tagline: string | null;
-  display_name: string | null;
-  photo_asset_id: string | null;
-  review_state: "submitted" | "approved" | "rejected" | "withdrawn";
-};
+const profileRevisionSchema = z.object({
+  id: z.string(),
+  story: z.string().nullable(),
+  tagline: z.string().nullable(),
+  display_name: z.string().nullable(),
+  photo_asset_id: z.string().nullable(),
+  review_state: z.enum(["submitted", "approved", "rejected", "withdrawn"]),
+});
+
+export type ProfileRevision = z.infer<typeof profileRevisionSchema>;
+
+function resolveAvatarAssetId(
+  avatarUrl: string | null | undefined,
+  previousPhoto: string | null,
+): string | null | undefined {
+  if (avatarUrl === undefined) {
+    return previousPhoto;
+  }
+
+  if (avatarUrl === null) {
+    return null;
+  }
+
+  return custodyImagePath(avatarUrl)?.split("/").pop();
+}
 
 type PublicPatch = {
   bio?: string | null;
@@ -59,7 +77,11 @@ export async function readOwnProfileRevision(
     throw toApiHttpError(error, "Couldn’t load this profile revision.");
   }
 
-  return data as ProfileRevision | null;
+  if (!data) {
+    return null;
+  }
+
+  return profileRevisionSchema.parse(data);
 }
 
 type FallbackPublicBaseline = {
@@ -89,12 +111,7 @@ export async function submitProfileChanges(
 
   const baselineName = previous?.display_name?.trim() || null;
 
-  const assetId =
-    patch.avatarUrl === undefined
-      ? previousPhoto
-      : patch.avatarUrl === null
-        ? null
-        : custodyImagePath(patch.avatarUrl)?.split("/").pop();
+  const assetId = resolveAvatarAssetId(patch.avatarUrl, previousPhoto);
 
   if (assetId === undefined || assetId?.includes("?")) {
     throw new ApiHttpError(400, "Choose a profile photo from your uploads.");
@@ -183,7 +200,9 @@ export async function submitProfileChanges(
     throw toApiHttpError(error, "Couldn’t submit this profile for review.");
   }
 
-  if (typeof data !== "string") {
+  const parsedRevisionId = z.string().safeParse(data);
+
+  if (!parsedRevisionId.success) {
     throw new ApiHttpError(
       503,
       "Reload your profile to check whether the revision was saved.",
@@ -192,7 +211,7 @@ export async function submitProfileChanges(
 
   const revision = await readOwnProfileRevision(request, auth, ministryId);
 
-  if (revision?.id !== data) {
+  if (revision?.id !== parsedRevisionId.data) {
     throw new ApiHttpError(
       409,
       "The public profile changed. Reload it to see the current revision.",
