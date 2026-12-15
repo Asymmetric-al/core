@@ -304,7 +304,8 @@ export function matchesHubSharedFilterSelection(
 function hubOnlyGridStatus(contribution: Contribution): string | null {
   if (
     isKeyOf(SHARED_PAYMENT_STATUS_LABELS, contribution.status) ||
-    contribution.shared.paymentStatus === "refunded"
+    contribution.shared.paymentStatus === "refunded" ||
+    contribution.shared.paymentStatus === "reversed"
   ) {
     return null;
   }

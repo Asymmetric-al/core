@@ -166,6 +166,31 @@ describe("summarizeContributions", () => {
     expect(summary.average).toEqual([{ currencyCode: "USD", cents: 8500 }]);
   });
 
+  it("counts nothing received for a gift closed by a lost dispute, while its partial refund stays refunded", () => {
+    const shared = makeMobileContribution().shared;
+
+    const rows = [
+      makeMobileContribution({ id: "kept", status: "completed" }),
+      makeMobileContribution({
+        id: "reversed",
+        status: "completed",
+        shared: {
+          ...shared,
+          paymentStatus: "reversed",
+          refundState: "partial_refund",
+          refundedAmountCents: 2500,
+        },
+      }),
+    ];
+
+    const summary = summarizeContributions(rows);
+
+    expect(summary.received).toEqual([{ currencyCode: "USD", cents: 10_000 }]);
+    expect(summary.receivedCount).toBe(1);
+    expect(summary.refunded).toEqual([{ currencyCode: "USD", cents: 2500 }]);
+    expect(summary.refundedCount).toBe(1);
+  });
+
   it("preserves actual refunds when a correction lowers the effective gift amount", () => {
     const gift = makeMobileContribution({
       shared: {
@@ -279,6 +304,27 @@ describe("effectiveContributionStatus", () => {
         makeMobileContribution({ status: "processing" }),
       ),
     ).toBe("processing");
+  });
+
+  it("shows a gift closed by a lost dispute as reversed", () => {
+    const shared = makeMobileContribution().shared;
+
+    expect(
+      effectiveContributionStatus(
+        makeMobileContribution({
+          status: "completed",
+          shared: { ...shared, paymentStatus: "reversed" },
+        }),
+      ),
+    ).toBe("reversed");
+    expect(
+      effectiveContributionStatus(
+        makeMobileContribution({
+          status: "processing",
+          shared: { ...shared, paymentStatus: "reversed" },
+        }),
+      ),
+    ).toBe("reversed");
   });
 });
 
