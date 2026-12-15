@@ -53,6 +53,8 @@ LIMIT 100;
 
 If 100 rows return, page through the rest by adding `AND (g.tenant_id, g.id) > ('<last tenant_id>'::uuid, '<last id>'::uuid)` to the `WHERE` clause with the last row's values and repeating until fewer than 100 rows return.
 
+On a database whose migration head is still before `20270172010000` (which creates `private.current_receipt_source`), these queries cannot run before the release: PostgreSQL rejects them with `ERROR: function private.current_receipt_source(uuid, uuid) does not exist` (`42883`), or with `ERROR: relation "public.posted_gifts" does not exist` (`42P01`) when the head is also before `20261130051000`. Applying `20270205010000` changes or removes no stored receipt-file row or object itself (it only changes what later claims, finishes and holds admit), and while receipt-file rendering is off (`RECEIPT_FILE_RENDERING_ENABLED` unset or `false`, or DocRaptor not configured with `PDF_STUDIO_DOCRAPTOR_MODE=production`), the half-hourly `receipt-file-schedule` job calls `public.gift_receipt_file_hold()` only and claims or renders nothing. On such a database, run both census queries right after the release, before receipt-file rendering is switched on, and review every listed `inconsistent` gift then.
+
 Before `20270152010000`–`20270152020000`, count cross-tenant mismatches across
 all ten batch-key child-to-parent foreign-key pairs. Expect `0` mismatches for
 every constraint. If any count is above zero, stop and reconcile those rows out
