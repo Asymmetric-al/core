@@ -604,18 +604,18 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows.map((row) => row.donor_id as string);
 
-        expect(await visible()).toEqual([shown]);
+        await expect(visible()).resolves.toEqual([shown]);
 
         await db.query("SAVEPOINT null_restriction_answer");
         await db.query(
           `CREATE OR REPLACE FUNCTION private.donor_is_restricted_by_id(p_tenant_id uuid, p_donor_id uuid)
            RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$ SELECT NULL::boolean $$`,
         );
-        expect(await visible()).toEqual([]);
+        await expect(visible()).resolves.toEqual([]);
         await db.query("ROLLBACK TO SAVEPOINT null_restriction_answer");
         await db.query("RELEASE SAVEPOINT null_restriction_answer");
 
-        expect(await visible()).toEqual([shown]);
+        await expect(visible()).resolves.toEqual([shown]);
         expect(
           (
             await db.query(
@@ -767,11 +767,11 @@ describe.skipIf(!ADMIN_URL)(
           });
         };
 
-        expect(await pick()).toEqual([
+        await expect(pick()).resolves.toEqual([
           ["10000", one, `${one} 00:00:00`, "10000"],
           ["10000", two, `${two} 00:00:00`, "10000"],
         ]);
-        expect(await support(field)).toBe("20000");
+        await expect(support(field)).resolves.toBe("20000");
 
         await entry(A, feeGift.id, feeGift.lines[1]!, -100);
         expect((await pick())[0]).toEqual([
@@ -792,11 +792,11 @@ describe.skipIf(!ADMIN_URL)(
         await entry(A, feeGift.id, feeGift.lines[0]!, -7500);
         await entry(A, feeGift.id, feeGift.lines[1]!, -200);
         await entry(A, zeroGift.id, zeroGift.lines[0]!, -10_000);
-        expect(await pick()).toEqual([
+        await expect(pick()).resolves.toEqual([
           ["0", null, null, null],
           ["0", null, null, null],
         ]);
-        expect(await support(field)).toBe("0");
+        await expect(support(field)).resolves.toBe("0");
 
         await entry(A, feeGift.id, feeGift.lines[0]!, 10_000);
         await entry(A, feeGift.id, feeGift.lines[1]!, 300);
@@ -850,7 +850,7 @@ describe.skipIf(!ADMIN_URL)(
           return [row.total_given, row.last_gift_date, row.last_gift_amount];
         };
 
-        expect(await pick()).toEqual([
+        await expect(pick()).resolves.toEqual([
           "3700",
           `${await day(2)} 00:00:00`,
           "2200",
@@ -865,7 +865,7 @@ describe.skipIf(!ADMIN_URL)(
           workerFund,
           otherFund,
         );
-        expect(await pick()).toEqual([
+        await expect(pick()).resolves.toEqual([
           "1500",
           `${await day(5)} 00:00:00`,
           "1500",
@@ -879,7 +879,7 @@ describe.skipIf(!ADMIN_URL)(
           otherFund,
           workerFund,
         );
-        expect(await pick()).toEqual([
+        await expect(pick()).resolves.toEqual([
           "3700",
           `${await day(2)} 00:00:00`,
           "2200",
@@ -893,7 +893,7 @@ describe.skipIf(!ADMIN_URL)(
           otherFund,
           workerFund,
         );
-        expect(await pick()).toEqual([
+        await expect(pick()).resolves.toEqual([
           "4400",
           `${await day(1)} 00:00:00`,
           "700",
@@ -974,7 +974,7 @@ describe.skipIf(!ADMIN_URL)(
           anonymous: true,
         });
 
-        expect(await support(field)).toBe("16500");
+        await expect(support(field)).resolves.toBe("16500");
 
         const roster = await figures(field);
         expect([...roster.keys()].sort()).toEqual(
@@ -1113,7 +1113,7 @@ describe.skipIf(!ADMIN_URL)(
           last_gift_date: `${two} 00:00:00`,
           last_gift_amount: "4200",
         });
-        expect(await support(field)).toBe("10500");
+        await expect(support(field)).resolves.toBe("10500");
         expect((await figures(second)).size).toBe(0);
       }));
 
@@ -1255,13 +1255,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(live.helper).toBe(true);
 
         await downToBase();
-        expect(await state()).toEqual({
+        await expect(state()).resolves.toEqual({
           functions: BASE_CATALOG,
           helper: false,
         });
 
         await upFromBase();
-        expect(await state()).toEqual(live);
+        await expect(state()).resolves.toEqual(live);
       }));
   },
 );

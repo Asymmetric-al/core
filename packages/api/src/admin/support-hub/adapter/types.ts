@@ -232,103 +232,109 @@ export interface SaveNotificationPreferencesInput {
 
 export interface SupportHubAdapter {
   conversations: {
-    list(filter: SupportConversationFilter): Promise<SupportConversation[]>;
-    get(id: string): Promise<SupportConversation | null>;
-    listMessages(conversationId: string): Promise<SupportMessage[]>;
-    assign(input: AssignConversationInput): Promise<SupportConversation>;
-    setStatus(input: SetConversationStatusInput): Promise<SupportConversation>;
-    setPriority(
+    list: (filter: SupportConversationFilter) => Promise<SupportConversation[]>;
+    get: (id: string) => Promise<SupportConversation | null>;
+    listMessages: (conversationId: string) => Promise<SupportMessage[]>;
+    assign: (input: AssignConversationInput) => Promise<SupportConversation>;
+    setStatus: (
+      input: SetConversationStatusInput,
+    ) => Promise<SupportConversation>;
+    setPriority: (
       input: SetConversationPriorityInput,
-    ): Promise<SupportConversation>;
-    snooze(input: SnoozeConversationInput): Promise<SupportConversation>;
-    unsnooze(input: UnsnoozeConversationInput): Promise<SupportConversation>;
-    toggleLabel(
+    ) => Promise<SupportConversation>;
+    snooze: (input: SnoozeConversationInput) => Promise<SupportConversation>;
+    unsnooze: (
+      input: UnsnoozeConversationInput,
+    ) => Promise<SupportConversation>;
+    toggleLabel: (
       input: ToggleConversationLabelInput,
-    ): Promise<SupportConversation>;
+    ) => Promise<SupportConversation>;
   };
   messages: {
-    sendReply(input: SendReplyInput): Promise<SupportMessage>;
-    addPrivateNote(input: AddPrivateNoteInput): Promise<SupportMessage>;
+    sendReply: (input: SendReplyInput) => Promise<SupportMessage>;
+    addPrivateNote: (input: AddPrivateNoteInput) => Promise<SupportMessage>;
   };
   labels: {
-    list(): Promise<SupportLabel[]>;
-    save(input: SaveLabelInput): Promise<SupportLabel>;
-    delete(id: string): Promise<void>;
+    list: () => Promise<SupportLabel[]>;
+    save: (input: SaveLabelInput) => Promise<SupportLabel>;
+    delete: (id: string) => Promise<void>;
   };
   macros: {
-    list(): Promise<SupportMacro[]>;
-    save(input: SaveMacroInput): Promise<SupportMacro>;
-    delete(id: string): Promise<void>;
-    run?(input: {
+    list: () => Promise<SupportMacro[]>;
+    save: (input: SaveMacroInput) => Promise<SupportMacro>;
+    delete: (id: string) => Promise<void>;
+    run?: (input: {
       conversationId: string;
       macroId: string;
-    }): Promise<SupportMacroRunResult>;
+    }) => Promise<SupportMacroRunResult>;
   };
   cannedResponses: {
-    list(): Promise<SupportCannedResponse[]>;
-    save(input: SaveCannedResponseInput): Promise<SupportCannedResponse>;
-    delete(id: string): Promise<void>;
+    list: () => Promise<SupportCannedResponse[]>;
+    save: (input: SaveCannedResponseInput) => Promise<SupportCannedResponse>;
+    delete: (id: string) => Promise<void>;
   };
   savedViews: {
-    list(): Promise<SupportSavedView[]>;
-    save(input: SaveSavedViewInput): Promise<SupportSavedView>;
-    delete(id: string): Promise<void>;
+    list: () => Promise<SupportSavedView[]>;
+    save: (input: SaveSavedViewInput) => Promise<SupportSavedView>;
+    delete: (id: string) => Promise<void>;
     /**
      * Updates a personal view only while it still belongs to `ownerAgentId`;
      * null when it no longer does. The ownership condition is part of the
      * write, so a transfer after an ownership check can't be overwritten.
      */
-    updateIfOwned(
+    updateIfOwned: (
       input: SaveSavedViewInput & { id: string },
       ownerAgentId: string,
-    ): Promise<SupportSavedView | null>;
+    ) => Promise<SupportSavedView | null>;
     /** Deletes a personal view only while it belongs to `ownerAgentId`. */
-    deleteIfOwned(id: string, ownerAgentId: string): Promise<boolean>;
+    deleteIfOwned: (id: string, ownerAgentId: string) => Promise<boolean>;
   };
   inboxes: {
-    list(): Promise<SupportInbox[]>;
+    list: () => Promise<SupportInbox[]>;
   };
   inboxSettings: {
-    list(): Promise<SupportInboxSettings[]>;
-    get(inboxId?: string | null): Promise<SupportInboxSettings | null>;
-    save(input: SaveInboxSettingsInput): Promise<SupportInboxSettings>;
+    list: () => Promise<SupportInboxSettings[]>;
+    get: (inboxId?: string | null) => Promise<SupportInboxSettings | null>;
+    save: (input: SaveInboxSettingsInput) => Promise<SupportInboxSettings>;
   };
   agents: {
-    list(): Promise<SupportAgent[]>;
+    list: () => Promise<SupportAgent[]>;
   };
   teams: {
-    list(): Promise<SupportTeam[]>;
-    save(input: SaveTeamInput): Promise<SupportTeam>;
-    delete(id: string): Promise<void>;
+    list: () => Promise<SupportTeam[]>;
+    save: (input: SaveTeamInput) => Promise<SupportTeam>;
+    delete: (id: string) => Promise<void>;
   };
   businessHours: {
-    list(): Promise<SupportBusinessHours[]>;
-    save(input: SaveBusinessHoursInput): Promise<SupportBusinessHours>;
-    delete(id: string): Promise<void>;
+    list: () => Promise<SupportBusinessHours[]>;
+    save: (input: SaveBusinessHoursInput) => Promise<SupportBusinessHours>;
+    delete: (id: string) => Promise<void>;
   };
   slaPolicies: {
-    list(): Promise<SupportSlaPolicy[]>;
-    save(input: SaveSlaPolicyInput): Promise<SupportSlaPolicy>;
-    setDefault(id: string): Promise<void>;
-    delete(id: string): Promise<void>;
+    list: () => Promise<SupportSlaPolicy[]>;
+    save: (input: SaveSlaPolicyInput) => Promise<SupportSlaPolicy>;
+    setDefault: (id: string) => Promise<void>;
+    delete: (id: string) => Promise<void>;
   };
   signatures: {
-    list(): Promise<SupportSignature[]>;
-    save(input: SaveSignatureInput): Promise<SupportSignature>;
-    setDefault(id: string): Promise<void>;
-    delete(id: string): Promise<void>;
+    list: () => Promise<SupportSignature[]>;
+    save: (input: SaveSignatureInput) => Promise<SupportSignature>;
+    setDefault: (id: string) => Promise<void>;
+    delete: (id: string) => Promise<void>;
   };
   automationRules: {
-    list(): Promise<SupportAutomationRule[]>;
-    save(input: SaveAutomationRuleInput): Promise<SupportAutomationRule>;
-    toggle(input: ToggleAutomationRuleInput): Promise<SupportAutomationRule>;
-    delete(id: string): Promise<void>;
+    list: () => Promise<SupportAutomationRule[]>;
+    save: (input: SaveAutomationRuleInput) => Promise<SupportAutomationRule>;
+    toggle: (
+      input: ToggleAutomationRuleInput,
+    ) => Promise<SupportAutomationRule>;
+    delete: (id: string) => Promise<void>;
   };
   notificationPreferences: {
-    list(): Promise<SupportNotificationPreferences[]>;
-    get(agentId: string): Promise<SupportNotificationPreferences | null>;
-    save(
+    list: () => Promise<SupportNotificationPreferences[]>;
+    get: (agentId: string) => Promise<SupportNotificationPreferences | null>;
+    save: (
       input: SaveNotificationPreferencesInput,
-    ): Promise<SupportNotificationPreferences>;
+    ) => Promise<SupportNotificationPreferences>;
   };
 }

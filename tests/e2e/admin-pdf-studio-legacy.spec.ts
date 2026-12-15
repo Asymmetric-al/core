@@ -1,12 +1,13 @@
 import { expect, test } from "@playwright/test";
-import type { PdfTemplateRowAnswer } from "../../packages/api/src/pdf-templates/answers";
 import type { Page } from "@playwright/test";
 import { z } from "zod";
+
+import type { PdfTemplateRowAnswer } from "../../packages/api/src/pdf-templates/answers";
 
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
-import { demoTenantPath } from "./helpers/tenant-address";
+import { demoTenantPath, TENANTS } from "./helpers/tenant-address";
 
 const demoAvailabilitySchema = z.looseObject({
   roles: z.record(z.string(), z.boolean()).optional(),
@@ -97,9 +98,9 @@ test("recovers the selected document after an unavailable editor embed at 390px"
   const templateName = "Quarterly donor report";
   const originalText = "Three field updates for the spring report.";
 
-  const template = {
+  const template: PdfTemplateRowAnswer = {
     id: "local-pdf-quarterly",
-    tenant_id: "00000000-0000-0000-0000-000000000001",
+    tenant_id: TENANTS.demo,
     thumbnail: null,
     html: null,
     margins: null,
@@ -132,7 +133,7 @@ test("recovers the selected document after an unavailable editor embed at 390px"
         ],
       },
     },
-  } satisfies PdfTemplateRowAnswer;
+  };
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/pdf-templates", (route) =>

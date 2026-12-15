@@ -156,7 +156,11 @@ async function startSave() {
 
   save.focus();
   fireEvent.click(save);
-  await waitFor(() => expect(note.mutateAsync).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(note.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ body: "Called to thank him." }),
+    ),
+  );
 
   const setPending = (isPending: boolean) => {
     note.isPending = isPending;
@@ -179,16 +183,19 @@ describe("CRM record drawer note focus", () => {
   beforeEach(() => {
     note.isPending = false;
     note.mutateAsync.mockReset();
-    window.matchMedia = vi.fn().mockImplementation((media: string) => ({
-      matches: false,
-      media,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((media: string) => ({
+        matches: false,
+        media,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
     globalThis.ResizeObserver = class {
       observe() {}
       unobserve() {}

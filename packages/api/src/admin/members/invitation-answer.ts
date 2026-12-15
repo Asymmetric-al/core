@@ -1,4 +1,5 @@
 import { coreHostText, isCoreDevelopmentHost } from "@asym/auth/core-names";
+import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { INVITATION_MAIL_REASONS } from "../../auth/invitation-delivery";
@@ -71,42 +72,40 @@ const createdEnvelope = createdMembershipInvitationSchema.omit({
 
 const createdReason = createdMembershipInvitationSchema.shape.reason;
 
-export function readCreatedMembershipInvitation(
-  payload: unknown,
-): ReadMembershipInvitation | null {
-  const envelope = createdEnvelope.safeParse(payload);
+const rawCreatedEnvelope = createdEnvelope.extend({
+  reason: z.unknown().optional(),
+});
 
-  if (!envelope.success) {
-    return null;
-  }
+function parseCreatedMembershipInvitation(
+  payload: z.infer<typeof rawCreatedEnvelope>,
+): ReadMembershipInvitation {
+  const base = {
+    invitation: payload.invitation,
+    delivery: payload.delivery,
+  };
 
-  const reason = createdReason.safeParse(
-    (payload as { reason?: unknown }).reason,
-  );
+  const reason = createdReason.safeParse(payload.reason);
 
   if (!reason.success) {
-    return { ...envelope.data, reason: "unrecognised" };
+    return { ...base, reason: "unrecognised" };
   }
 
-  return reason.data === undefined
-    ? envelope.data
-    : { ...envelope.data, reason: reason.data };
+  return reason.data === undefined ? base : { ...base, reason: reason.data };
 }
 
-const legacyCreatedInvitation = z.unknown().transform((payload, ctx) => {
-  const answer = readCreatedMembershipInvitation(payload);
+export function readCreatedMembershipInvitation(
+  payload: Json | undefined,
+): ReadMembershipInvitation | null {
+  const envelope = rawCreatedEnvelope.safeParse(payload);
 
-  if (answer) {
-    return answer;
-  }
+  return envelope.success
+    ? parseCreatedMembershipInvitation(envelope.data)
+    : null;
+}
 
-  ctx.addIssue({
-    code: "custom",
-    message: "Not a created membership invitation.",
-  });
-
-  return z.NEVER;
-});
+const legacyCreatedInvitation = rawCreatedEnvelope.transform(
+  parseCreatedMembershipInvitation,
+);
 
 const summary = createdMembershipInvitationSchema.shape.invitation;
 

@@ -7,11 +7,7 @@
  * module owns permission, normalize, reason/confirmation, and dispatch.
  */
 
-import {
-  executeApproveStagedGift,
-  executeDonorRelink,
-  executeResendReceipt,
-} from "./action-handlers";
+import { executeDonorRelink, executeResendReceipt } from "./action-handlers";
 import {
   assertActorPermissions,
   assertReasonAndConfirmation,
@@ -29,10 +25,10 @@ import type {
   ExecuteContributionActionInput,
 } from "./types";
 
-const RETIRED_LEGACY_REFUND_MESSAGE =
+export const RETIRED_LEGACY_REFUND_MESSAGE =
   "Legacy direct refunds are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift refunds.";
 
-const RETIRED_LEGACY_CORRECTION_MESSAGE =
+export const RETIRED_LEGACY_CORRECTION_MESSAGE =
   "Legacy contribution corrections are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift corrections, or allocation review before posting.";
 
 export async function executeContributionAction<TContribution = unknown>(
@@ -70,10 +66,6 @@ export async function executeContributionAction<TContribution = unknown>(
       return await executeResendReceipt(input);
     }
 
-    case "approve_staged_gift": {
-      return await executeApproveStagedGift(input);
-    }
-
     case "donor_relink": {
       return await executeDonorRelink(input);
     }
@@ -90,6 +82,13 @@ export async function executeContributionAction<TContribution = unknown>(
     case "statement_correction":
     case "payment_state_correction": {
       throw new ApiHttpError(410, RETIRED_LEGACY_CORRECTION_MESSAGE);
+    }
+
+    case "approve_staged_gift": {
+      throw new ApiHttpError(
+        400,
+        "Unsupported contribution action: approve_staged_gift",
+      );
     }
 
     default: {

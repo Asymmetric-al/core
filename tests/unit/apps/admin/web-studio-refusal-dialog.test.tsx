@@ -134,7 +134,15 @@ it("opens one dialog with a Reload action when a call is refused, and leaves the
 it("opens it only once in a document", async () => {
   openDocument();
   await save();
-  await waitFor(() => expect(underlyingFetch).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(underlyingFetch).toHaveBeenCalledWith(
+      "/web-studio/api/pages/7",
+      expect.objectContaining({
+        method: "PATCH",
+        body: "{}",
+      }),
+    ),
+  );
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 

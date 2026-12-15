@@ -353,7 +353,7 @@ it("shows map loading, a retryable failure and the first-location action", async
     "Locations could not load",
   );
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(refetch).toHaveBeenCalled();
+  expect(refetch).toHaveBeenCalledWith();
   queryState.isError = false;
   queryState.empty = true;
   rerender(<LocationsPage />);

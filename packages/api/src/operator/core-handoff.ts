@@ -49,6 +49,18 @@ const fail = (status: number) =>
 
 const bytea = (value: Buffer) => `\\x${value.toString("hex")}`;
 
+function surfaceApp(surface: "staff" | "missionary" | "donor_account") {
+  if (surface === "staff") {
+    return "admin";
+  }
+
+  if (surface === "donor_account") {
+    return "donor";
+  }
+
+  return "missionary";
+}
+
 async function issueHandoff(
   client: RequestSessionClient,
   input: z.infer<typeof inputSchema>,
@@ -90,7 +102,7 @@ async function issueHandoff(
         const token = await generateProviderToken("signup", email, null);
 
         if (
-          !token ||
+          token === null ||
           token === "unavailable" ||
           token.email.toLowerCase() !== email
         ) {
@@ -115,7 +127,7 @@ async function issueHandoff(
       const token = await generateProviderToken("recovery", email, null);
 
       if (
-        !token ||
+        token === null ||
         token === "unavailable" ||
         token.userId !== userId ||
         token.email.toLowerCase() !== email
@@ -153,13 +165,7 @@ async function issueHandoff(
     }
 
     const { host } = issuedSchema.parse(finish.data);
-
-    const app =
-      surface === "staff"
-        ? "admin"
-        : surface === "donor_account"
-          ? "donor"
-          : "missionary";
+    const app = surfaceApp(surface);
 
     return NextResponse.json(
       {

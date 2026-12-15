@@ -291,6 +291,23 @@ export const UNPOSTED_LINE_BASED_RECEIPT_REASON =
 export const UNPOSTED_LINE_BASED_RECEIPT_NEXT_STEP =
   "Approve and post this gift before sending a receipt.";
 
+export const CLOSED_RETURNED_GIFT_REASON =
+  "This gift is closed: its whole amount went back before posting.";
+
+export const CLOSED_RETURNED_GIFT_NEXT_STEP =
+  "No action is left on it. Its history and holds stay as a record.";
+
+export function isClosedReturnedLineBasedGift(input: {
+  isLineBasedGift?: boolean;
+  stagedGiftStatus?: string | null;
+}): boolean {
+  return (
+    input.isLineBasedGift === true &&
+    (input.stagedGiftStatus === "refunded" ||
+      input.stagedGiftStatus === "voided")
+  );
+}
+
 /**
  * Why a receipt cannot be sent for a gift that has a staged gift record, or
  * null when it can. The server's `resend_receipt` availability applies this
@@ -303,6 +320,13 @@ export function getContributionReceiptSendBlock(input: {
   isLineBasedGift?: boolean;
   stagedGiftStatus?: string | null;
 }): ContributionReceiptSendBlock | null {
+  if (isClosedReturnedLineBasedGift(input)) {
+    return {
+      blockedReason: CLOSED_RETURNED_GIFT_REASON,
+      nextStep: CLOSED_RETURNED_GIFT_NEXT_STEP,
+    };
+  }
+
   if (input.isLineBasedGift === true && input.stagedGiftStatus !== "posted") {
     return {
       blockedReason: UNPOSTED_LINE_BASED_RECEIPT_REASON,
@@ -327,6 +351,15 @@ export function getContributionReceiptSendBlock(input: {
 
   return null;
 }
+
+export const RETURNED_GIFT_REFUSAL =
+  "Pre-posted reversals exhaust gift balance.";
+
+export const RETURNED_GIFT_MESSAGE =
+  "This gift's money has all gone back, so it cannot be posted. It is closed and stays out of the totals.";
+
+export const RETURNED_GIFT_UNCLOSED_MESSAGE =
+  "This gift's money has all gone back, so it cannot be posted. It could not be closed just now. Try again.";
 
 export interface PostingCommandRefusalDescriptor {
   status: number;
@@ -358,7 +391,12 @@ export const POSTING_COMMAND_REFUSAL_MAP: Readonly<
   staged_gift_refunded_or_closed: {
     status: 409,
     message:
-      "This gift has already been refunded, voided, or closed, so it cannot be approved or posted. It remains received and not counted.",
+      "This gift cannot be posted: it has failed, been voided or refunded, or a refund on it is still open. Reload the latest detail to review its status.",
+    stale: true,
+  },
+  [RETURNED_GIFT_REFUSAL]: {
+    status: 409,
+    message: RETURNED_GIFT_UNCLOSED_MESSAGE,
     stale: true,
   },
   staged_gift_held: {
@@ -526,11 +564,12 @@ export function describePostingCommandRefusal(
   };
 }
 
-const STALE_POSTING_REFUSAL_MESSAGES: ReadonlySet<string> = new Set(
-  Object.values(POSTING_COMMAND_REFUSAL_MAP)
+const STALE_POSTING_REFUSAL_MESSAGES: ReadonlySet<string> = new Set([
+  RETURNED_GIFT_MESSAGE,
+  ...Object.values(POSTING_COMMAND_REFUSAL_MAP)
     .filter((entry) => entry.stale)
     .map((entry) => entry.message),
-);
+]);
 
 export function isStaleContributionErrorMessage(message: string): boolean {
   return (

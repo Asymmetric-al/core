@@ -527,8 +527,11 @@ describe.skipIf(!ADMIN_URL)(
           "field_policies_read: every member with a resolved assignment, donor and missionary rows too",
       };
 
-      for (const table of Object.keys(expected)) {
-        it(`${table}, ${kind[table]}: each membership row reads exactly its rows; no header reads none`, async () => {
+      it.each(
+        Object.keys(expected).map((table) => [table, kind[table]] as const),
+      )(
+        "%s, %s: each membership row reads exactly its rows; no header reads none",
+        async (table) => {
           for (const [m] of PEOPLE_ROWS) {
             await expect(reads(userOf(m), under(m), table)).resolves.toEqual(
               read(expected[table]!(m)),
@@ -538,8 +541,8 @@ describe.skipIf(!ADMIN_URL)(
           for (const who of ["UX", "UDON", "UADM"] as const) {
             await expect(reads(who, {}, table)).resolves.toEqual(read([]));
           }
-        });
-      }
+        },
+      );
 
       it("a write policy refuses as before: a donor's note, a staff member's feed preference for a donor, a staff member's audit row", async () => {
         const insert = (who: User, m: string, sql: string) =>

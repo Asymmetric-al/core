@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { classifyEveAdminMemoryExclusions } from "../admin-memory";
 import { hasBlockingSandboxFinding, scanEveSandboxWrite } from "../sandbox";
+import { assertNever, isBoolean } from "../value-guards";
 
 import type { EveGithubOperatorInput, EveGithubOperatorRequest } from "./types";
 
@@ -56,6 +57,45 @@ function productDirectionPaths(request: EveGithubOperatorRequest): string[] {
   return [];
 }
 
+export function eveGithubOperationTargetKey(
+  input: EveGithubOperatorInput,
+): string {
+  const request = input.request;
+
+  const safeFixFingerprint =
+    request.operation === "push_safe_fix"
+      ? request.changedFiles.map((file) => ({
+          contentHash:
+            file.content === undefined
+              ? null
+              : createHash("sha256").update(file.content).digest("hex"),
+          path: file.path,
+          status: file.status,
+        }))
+      : null;
+
+  const fingerprint = createHash("sha256")
+    .update(
+      JSON.stringify({
+        operation: request.operation,
+        owner: input.owner,
+        repo: input.repo,
+        issueNumber: "issueNumber" in request ? request.issueNumber : null,
+        branch: "branch" in request ? request.branch : null,
+        pullRequestNumber:
+          "pullRequestNumber" in request ? request.pullRequestNumber : null,
+        targetNumber: "targetNumber" in request ? request.targetNumber : null,
+        workflowRunId:
+          "workflowRunId" in request ? request.workflowRunId : null,
+        safeFixFingerprint,
+      }),
+    )
+    .digest("hex")
+    .slice(0, 32);
+
+  return `github_operation:${fingerprint}`;
+}
+
 export function prepareEveGithubOperation(
   input: EveGithubOperatorInput,
 ): EveGithubOperatorInput {
@@ -74,7 +114,11 @@ export function prepareEveGithubOperation(
       textSchema.parse(request.title);
       textSchema.parse(request.body);
       exposedText.push(request.title, request.body, ...(request.labels ?? []));
-      request.labels?.forEach((label) => safeLabel.parse(label));
+
+      for (const label of request.labels ?? []) {
+        safeLabel.parse(label);
+      }
+
       break;
     }
 
@@ -117,7 +161,10 @@ export function prepareEveGithubOperation(
         );
       }
 
-      request.labels.forEach((label) => safeLabel.parse(label));
+      for (const label of request.labels) {
+        safeLabel.parse(label);
+      }
+
       exposedText.push(...request.labels);
       break;
     }
@@ -182,6 +229,10 @@ export function prepareEveGithubOperation(
 
       break;
     }
+
+    default: {
+      assertNever(request);
+    }
   }
 
   assertExternalTextSafe(exposedText);
@@ -189,7 +240,7 @@ export function prepareEveGithubOperation(
   if (
     (request.operation === "open_pull_request" ||
       request.operation === "push_safe_fix") &&
-    typeof request.productDirection !== "boolean"
+    !isBoolean(request.productDirection)
   ) {
     throw new Error(
       "GitHub operator requires an app-owned product-direction classification.",
@@ -199,7 +250,7 @@ export function prepareEveGithubOperation(
   if (
     (request.operation === "open_pull_request" ||
       request.operation === "push_safe_fix") &&
-    request.productDirection === true
+    request.productDirection
   ) {
     const paths = productDirectionPaths(request);
 
@@ -211,43 +262,4 @@ export function prepareEveGithubOperation(
   }
 
   return input;
-}
-
-export function eveGithubOperationTargetKey(
-  input: EveGithubOperatorInput,
-): string {
-  const request = input.request;
-
-  const safeFixFingerprint =
-    request.operation === "push_safe_fix"
-      ? request.changedFiles.map((file) => ({
-          contentHash:
-            file.content === undefined
-              ? null
-              : createHash("sha256").update(file.content).digest("hex"),
-          path: file.path,
-          status: file.status,
-        }))
-      : null;
-
-  const fingerprint = createHash("sha256")
-    .update(
-      JSON.stringify({
-        operation: request.operation,
-        owner: input.owner,
-        repo: input.repo,
-        issueNumber: "issueNumber" in request ? request.issueNumber : null,
-        branch: "branch" in request ? request.branch : null,
-        pullRequestNumber:
-          "pullRequestNumber" in request ? request.pullRequestNumber : null,
-        targetNumber: "targetNumber" in request ? request.targetNumber : null,
-        workflowRunId:
-          "workflowRunId" in request ? request.workflowRunId : null,
-        safeFixFingerprint,
-      }),
-    )
-    .digest("hex")
-    .slice(0, 32);
-
-  return `github_operation:${fingerprint}`;
 }

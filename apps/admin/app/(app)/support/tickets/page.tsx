@@ -45,7 +45,12 @@ interface SupportTicketsPageProps {
   }>;
 }
 
-const ticketStatuses = ["open", "waiting", "resolved", "escalated"];
+const ticketStatuses: readonly (keyof typeof SUPPORT_TICKET_STATUS_LABELS)[] = [
+  "open",
+  "waiting",
+  "resolved",
+  "escalated",
+];
 
 function SupportTicketFilterForm({
   params,
@@ -111,14 +116,13 @@ function SupportTicketFilterForm({
             { value: "", label: "All statuses" },
             ...ticketStatuses.map((status) => ({
               value: status,
-              label:
-                SUPPORT_TICKET_STATUS_LABELS[
-                  status as keyof typeof SUPPORT_TICKET_STATUS_LABELS
-                ],
+              label: SUPPORT_TICKET_STATUS_LABELS[status],
             })),
           ]}
           defaultValue={
-            ticketStatuses.includes(params.status ?? "") ? params.status : ""
+            ticketStatuses.some((status) => status === params.status)
+              ? params.status
+              : ""
           }
           id="support-ticket-status"
           name="status"
@@ -131,11 +135,7 @@ function SupportTicketFilterForm({
             <SelectItem value="">All statuses</SelectItem>
             {ticketStatuses.map((status) => (
               <SelectItem key={status} value={status}>
-                {
-                  SUPPORT_TICKET_STATUS_LABELS[
-                    status as keyof typeof SUPPORT_TICKET_STATUS_LABELS
-                  ]
-                }
+                {SUPPORT_TICKET_STATUS_LABELS[status]}
               </SelectItem>
             ))}
           </SelectContent>

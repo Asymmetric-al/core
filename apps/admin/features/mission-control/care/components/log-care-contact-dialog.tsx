@@ -44,6 +44,30 @@ export function LogCareContactDialog({
   const log = useLogCareActivity();
   const parsed = logCareActivityFormSchema.safeParse({ type, content });
 
+  const logContact = async () => {
+    if (!parsed.success || log.isPending) {
+      return;
+    }
+
+    setError(null);
+
+    try {
+      await log.mutateAsync({
+        personnelId: personnel.id,
+        ...parsed.data,
+      });
+      toast.success(
+        `${ACTIVITY_TYPE_LABELS[type]} logged for ${personnel.nameMissing ? "this member" : personnel.name}`,
+      );
+      setOpen(false);
+      setContent("");
+    } catch {
+      setError(
+        "The contact could not be logged. Your note is kept; try again.",
+      );
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <Button size="sm" onClick={() => setOpen(true)}>
@@ -62,30 +86,9 @@ export function LogCareContactDialog({
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
-          onSubmit={async (event) => {
+          onSubmit={(event) => {
             event.preventDefault();
-
-            if (!parsed.success || log.isPending) {
-              return;
-            }
-
-            setError(null);
-
-            try {
-              await log.mutateAsync({
-                personnelId: personnel.id,
-                ...parsed.data,
-              });
-              toast.success(
-                `${ACTIVITY_TYPE_LABELS[type]} logged for ${personnel.nameMissing ? "this member" : personnel.name}`,
-              );
-              setOpen(false);
-              setContent("");
-            } catch {
-              setError(
-                "The contact could not be logged. Your note is kept; try again.",
-              );
-            }
+            logContact().catch(globalThis.reportError);
           }}
         >
           <div className="flex flex-col gap-1.5">
@@ -94,7 +97,11 @@ export function LogCareContactDialog({
               disabled={log.isPending}
               value={type}
               items={ACTIVITY_TYPE_LABELS}
-              onValueChange={(value) => value && setType(value)}
+              onValueChange={(value) => {
+                if (value) {
+                  setType(value);
+                }
+              }}
             >
               <SelectTrigger id={`${fieldId}-type`} aria-label="Contact type">
                 <SelectValue />

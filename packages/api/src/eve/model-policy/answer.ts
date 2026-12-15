@@ -81,8 +81,16 @@ function writeReceipt(write: EveModelPolicyWrite) {
       });
     }
 
-    default: {
+    case "evaluate":
+    case "activate":
+    case "rollback": {
       return z.object({ action: z.literal(write.action) });
+    }
+
+    default: {
+      const unreachable: never = write;
+
+      throw new Error(`Unsupported model policy write: ${String(unreachable)}`);
     }
   }
 }

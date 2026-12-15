@@ -410,7 +410,12 @@ describe("Support Hub route-backed collections", () => {
         }),
       }),
     ]);
-    expect(warn).toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        path: "/api/admin/support/conversations",
+      }),
+    );
   });
 
   it("identifies rejected rows and their count without discarding valid conversations", async () => {
@@ -429,8 +434,7 @@ describe("Support Hub route-backed collections", () => {
       ),
     );
     await expect(fetchSupportConversations()).resolves.toEqual([valid]);
-    expect(warn).toHaveBeenCalledOnce();
-    expect(warn).toHaveBeenCalledWith(
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
       "Support Hub dropped invalid collection rows",
       expect.objectContaining({
         path: "/api/admin/support/conversations",

@@ -15,11 +15,12 @@ type Reader = (url: string, options: RequestInit) => Promise<Response>;
 
 const unknownExpiry = { status: "unknown", expiresAt: null } as const;
 
-async function readJson(
+async function readJson<T>(
   url: string,
   read: Reader,
   signal: AbortSignal,
-): Promise<unknown> {
+  schema: z.ZodType<T>,
+): Promise<T> {
   const response = await read(url, {
     signal,
     redirect: "error",
@@ -53,10 +54,22 @@ async function readJson(
       parts.push(value);
     }
 
-    return JSON.parse(Buffer.concat(parts).toString("utf-8"));
+    return schema.parse(JSON.parse(Buffer.concat(parts).toString("utf-8")));
   } finally {
     reader.releaseLock();
   }
+}
+
+function expiryStatus(days: number): "critical" | "warning" | "ok" {
+  if (days <= 7) {
+    return "critical";
+  }
+
+  if (days <= 30) {
+    return "warning";
+  }
+
+  return "ok";
 }
 
 export async function registrationExpiry(
@@ -73,11 +86,18 @@ export async function registrationExpiry(
   const signal = AbortSignal.timeout(8000);
 
   try {
-    const bootstrap = registry.parse(
-      await readJson("https://data.iana.org/rdap/dns.json", read, signal),
+    const bootstrap = await readJson(
+      "https://data.iana.org/rdap/dns.json",
+      read,
+      signal,
+      registry,
     );
 
-    const tld = domain.split(".").at(-1)!;
+    const tld = domain.split(".").at(-1);
+
+    if (!tld) {
+      return unknownExpiry;
+    }
 
     const base = bootstrap.services
       .find(([names]) => names.includes(tld))?.[1]
@@ -87,12 +107,11 @@ export async function registrationExpiry(
       return unknownExpiry;
     }
 
-    const record = domainRecord.parse(
-      await readJson(
-        new URL(`domain/${domain}`, base.replace(/\/?$/, "/")).href,
-        read,
-        signal,
-      ),
+    const record = await readJson(
+      new URL(`domain/${domain}`, base.replace(/\/?$/, "/")).href,
+      read,
+      signal,
+      domainRecord,
     );
 
     if (record.ldhName.toLowerCase() !== domain) {
@@ -110,7 +129,7 @@ export async function registrationExpiry(
 
     const expiry = Math.min(...dates);
     const days = (expiry - now) / 86_400_000;
-    const status = days <= 7 ? "critical" : days <= 30 ? "warning" : "ok";
+    const status = expiryStatus(days);
 
     return { status, expiresAt: new Date(expiry).toISOString() };
   } catch {

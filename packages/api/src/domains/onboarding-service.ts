@@ -2,6 +2,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 import { DOMAIN_PROBE_PATH, signDomainProbe } from "@asym/auth/domain-probe";
 import { hasValidStampKey } from "@asym/auth/front-stamp";
+import type { JsonObject } from "@asym/database/types";
+import { z } from "zod";
 
 import { isWebsiteName } from "./contract";
 import { EXPECTED_PROJECT_IDS } from "./host-validator";
@@ -29,7 +31,7 @@ export type DomainCheckOutcome =
   | {
       ok: true;
       phase: "claimed" | "ready";
-      domain: Record<string, unknown>;
+      domain: JsonObject;
     }
   | {
       ok: false;
@@ -40,6 +42,18 @@ export type DomainCheckOutcome =
       message: string;
       hostingProviderVerification?: HostingProviderVerificationPrompt;
     };
+
+const errorCodeSchema = z.object({
+  code: z.union([z.string(), z.number()]).optional(),
+});
+
+function readErrorCode(cause: unknown): string {
+  const parsed = errorCodeSchema.safeParse(cause);
+
+  return parsed.success && parsed.data.code !== undefined
+    ? String(parsed.data.code)
+    : "";
+}
 
 function sha256Buffer(value: string): Buffer {
   return createHash("sha256").update(value, "utf-8").digest();
@@ -218,10 +232,7 @@ export async function verifyAndClaimAttempt(input: {
       domain: claimed.domain,
     };
   } catch (error) {
-    const code =
-      typeof error === "object" && error !== null && "code" in error
-        ? String((error as { code?: unknown }).code ?? "")
-        : "";
+    const code = readErrorCode(error);
 
     if (code === "23505") {
       return {
@@ -324,86 +335,6 @@ interface LiveProofInput {
   workerClient?: DomainWorkerRpcClient;
 }
 
-export async function verifyAndRecordLiveProofs(
-  input: LiveProofInput,
-): Promise<DomainCheckOutcome> {
-  const { domain } = input;
-  const env = input.env ?? process.env;
-
-  if (!isWebsiteName(domain)) {
-    return {
-      ok: false,
-      status: 409,
-      code: "PROOF_RECORD_FAILED",
-      missingProof: "routing",
-      message: "Only a website name can be checked.",
-    };
-  }
-
-  if (!domain.attached_at) {
-    return {
-      ok: false,
-      status: 200,
-      code: "ATTACHMENT_PENDING",
-      missingProof: "attachment",
-      message: "This domain is awaiting attachment to the hosting project.",
-    };
-  }
-
-  const recordName = domain.claim_challenge_record_name;
-  const challengeSha = domain.claim_challenge_sha256;
-
-  if (input.recheckControl && (!recordName || !challengeSha)) {
-    return {
-      ok: false,
-      status: 409,
-      code: "CONTROL_PROOF_MISSING",
-      missingProof: "control",
-      message:
-        "Domain control proof cannot be re-verified for this attempt. Start a new verification before activating.",
-    };
-  }
-
-  const frontKey = resolveProbeKey(env);
-
-  if (!frontKey) {
-    return {
-      ok: false,
-      status: 200,
-      code: "PROBE_UNAVAILABLE",
-      missingProof: "https",
-      message: "Domain verification probe signing key is unavailable.",
-    };
-  }
-
-  const ends = Date.now() + CHECK_DEADLINE_MS;
-  let open = true;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new AbortController();
-
-  const expired = new Promise<typeof DEADLINE_PASSED>((resolve) => {
-    timer = setTimeout(() => {
-      open = false;
-      resolve(DEADLINE_PASSED);
-      deadline.abort();
-    }, CHECK_DEADLINE_MS);
-  });
-
-  try {
-    return await checkBeforeDeadline(input, {
-      frontKey,
-      recordName,
-      challengeSha,
-      within: (work) =>
-        open && Date.now() < ends
-          ? Promise.race([work(deadline.signal), expired])
-          : Promise.resolve(DEADLINE_PASSED),
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 async function checkBeforeDeadline(
   input: LiveProofInput,
   local: {
@@ -503,7 +434,7 @@ async function checkBeforeDeadline(
     observations: readonly DomainCheckObservationInput[],
     failedStep: "control" | "routing" | "https" | "refusals",
   ): Promise<
-    | { ok: true; domain: Record<string, unknown> }
+    | { ok: true; domain: JsonObject }
     | { ok: false; outcome: DomainCheckOutcome }
   > => {
     try {
@@ -541,10 +472,7 @@ async function checkBeforeDeadline(
 
       return { ok: true, domain: recorded.domain };
     } catch (error) {
-      const code =
-        typeof error === "object" && error !== null && "code" in error
-          ? String((error as { code?: unknown }).code ?? "")
-          : "";
+      const code = readErrorCode(error);
 
       if (!SQLSTATE.test(code) || OUTCOME_UNKNOWN.test(code)) {
         return { ok: false, outcome: recordUnconfirmed(failedStep) };
@@ -685,7 +613,7 @@ async function checkBeforeDeadline(
     };
   }
 
-  const routingEvidence: Record<string, unknown> =
+  const routingEvidence: JsonObject =
     attachment.kind === "manual_operator_record"
       ? {
           attachmentSource: "operator_recorded",
@@ -804,13 +732,17 @@ async function checkBeforeDeadline(
     ),
   );
 
-  const requests: Record<string, unknown>[] = [];
+  const requests: JsonObject[] = [];
   let refused = true;
   let outage = false;
   let unfinished = false;
 
   for (const [index, probe] of REFUSAL_PROBES.entries()) {
-    const answer = answers[index]!;
+    const answer = answers[index];
+
+    if (answer === undefined) {
+      continue;
+    }
 
     if (answer === DEADLINE_PASSED || answer.kind === "lookup_outage") {
       outage = true;
@@ -884,4 +816,84 @@ async function checkBeforeDeadline(
     phase: "ready",
     domain: saved.domain,
   };
+}
+
+export async function verifyAndRecordLiveProofs(
+  input: LiveProofInput,
+): Promise<DomainCheckOutcome> {
+  const { domain } = input;
+  const env = input.env ?? process.env;
+
+  if (!isWebsiteName(domain)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "PROOF_RECORD_FAILED",
+      missingProof: "routing",
+      message: "Only a website name can be checked.",
+    };
+  }
+
+  if (!domain.attached_at) {
+    return {
+      ok: false,
+      status: 200,
+      code: "ATTACHMENT_PENDING",
+      missingProof: "attachment",
+      message: "This domain is awaiting attachment to the hosting project.",
+    };
+  }
+
+  const recordName = domain.claim_challenge_record_name;
+  const challengeSha = domain.claim_challenge_sha256;
+
+  if (input.recheckControl && (!recordName || !challengeSha)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "CONTROL_PROOF_MISSING",
+      missingProof: "control",
+      message:
+        "Domain control proof cannot be re-verified for this attempt. Start a new verification before activating.",
+    };
+  }
+
+  const frontKey = resolveProbeKey(env);
+
+  if (!frontKey) {
+    return {
+      ok: false,
+      status: 200,
+      code: "PROBE_UNAVAILABLE",
+      missingProof: "https",
+      message: "Domain verification probe signing key is unavailable.",
+    };
+  }
+
+  const ends = Date.now() + CHECK_DEADLINE_MS;
+  let open = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new AbortController();
+
+  const expired = new Promise<typeof DEADLINE_PASSED>((resolve) => {
+    timer = setTimeout(() => {
+      open = false;
+      resolve(DEADLINE_PASSED);
+      deadline.abort();
+    }, CHECK_DEADLINE_MS);
+  });
+
+  try {
+    return await checkBeforeDeadline(input, {
+      frontKey,
+      recordName,
+      challengeSha,
+      within: (work) =>
+        open && Date.now() < ends
+          ? Promise.race([work(deadline.signal), expired])
+          : Promise.resolve(DEADLINE_PASSED),
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 }

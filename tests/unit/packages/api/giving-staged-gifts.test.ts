@@ -14,6 +14,17 @@ describe("giving staged gift helpers", () => {
     expect(canTransitionStagedGift("voided", "ready_to_post")).toBe(false);
   });
 
+  it("mirrors the database's close and reopen of an unposted gift whose amount went back", () => {
+    expect(canTransitionStagedGift("needs_review", "refunded")).toBe(true);
+    expect(canTransitionStagedGift("needs_review", "voided")).toBe(true);
+    expect(canTransitionStagedGift("refunded", "voided")).toBe(true);
+    expect(canTransitionStagedGift("refunded", "needs_review")).toBe(true);
+    expect(canTransitionStagedGift("voided", "refunded")).toBe(true);
+    expect(canTransitionStagedGift("voided", "needs_review")).toBe(true);
+    expect(canTransitionStagedGift("refunded", "posted")).toBe(false);
+    expect(canTransitionStagedGift("voided", "posted")).toBe(false);
+  });
+
   it("rejects retired CRM posting retries", () => {
     expect(() => rejectRetiredCrmPostingRetry()).toThrow(
       /Twenty CRM posting is retired/,
@@ -75,45 +86,45 @@ describe("stageGiftFromStripeDonation resilience", () => {
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         const chain: Record<string, unknown> = {};
-        chain.eq = vi.fn(() => chain);
-        chain.limit = vi.fn(() => chain);
-        chain.select = vi.fn(() => chain);
-        chain.insert = vi.fn(() => {
-          if (table === "staged_gift_allocations") {
-            allocationsInsertCount += 1;
-          }
+        Object.assign(chain, {
+          eq: vi.fn(() => chain),
+          limit: vi.fn(() => chain),
+          select: vi.fn(() => chain),
+          insert: vi.fn(() => {
+            if (table === "staged_gift_allocations") {
+              allocationsInsertCount += 1;
+            }
 
-          return chain;
-        });
+            return chain;
+          }),
+          single: vi.fn(() => {
+            if (table === "staged_gifts") {
+              stagedGiftsCallCount += 1;
 
-        chain.single = vi.fn(() => {
-          if (table === "staged_gifts") {
-            stagedGiftsCallCount += 1;
+              return Promise.resolve({ data: stagedGiftDbRow, error: null });
+            }
 
-            return Promise.resolve({ data: stagedGiftDbRow, error: null });
-          }
-
-          return Promise.resolve({ data: null, error: null });
-        });
-
-        chain.maybeSingle = vi.fn(() => {
-          if (table === "staged_gifts") {
-            // The retry finds the gift the first delivery staged.
-            return Promise.resolve({ data: stagedGiftDbRow, error: null });
-          }
-
-          if (table === "staged_gift_allocations") {
-            allocationsCallCount += 1;
-
-            // No allocation rows exist yet — repair needed
             return Promise.resolve({ data: null, error: null });
-          }
+          }),
+          maybeSingle: vi.fn(() => {
+            if (table === "staged_gifts") {
+              // The retry finds the gift the first delivery staged.
+              return Promise.resolve({ data: stagedGiftDbRow, error: null });
+            }
 
-          if (table === "staged_gift_audit_events") {
+            if (table === "staged_gift_allocations") {
+              allocationsCallCount += 1;
+
+              // No allocation rows exist yet — repair needed
+              return Promise.resolve({ data: null, error: null });
+            }
+
+            if (table === "staged_gift_audit_events") {
+              return Promise.resolve({ data: null, error: null });
+            }
+
             return Promise.resolve({ data: null, error: null });
-          }
-
-          return Promise.resolve({ data: null, error: null });
+          }),
         });
 
         return chain;
@@ -136,36 +147,36 @@ describe("stageGiftFromStripeDonation resilience", () => {
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         const chain: Record<string, unknown> = {};
-        chain.eq = vi.fn(() => chain);
-        chain.limit = vi.fn(() => chain);
-        chain.select = vi.fn(() => chain);
-        chain.insert = vi.fn(() => {
-          if (table === "staged_gift_allocations") {
-            allocationsInsertCount += 1;
-          }
+        Object.assign(chain, {
+          eq: vi.fn(() => chain),
+          limit: vi.fn(() => chain),
+          select: vi.fn(() => chain),
+          insert: vi.fn(() => {
+            if (table === "staged_gift_allocations") {
+              allocationsInsertCount += 1;
+            }
 
-          return chain;
-        });
+            return chain;
+          }),
+          single: vi.fn(() =>
+            Promise.resolve({ data: stagedGiftDbRow, error: null }),
+          ),
+          maybeSingle: vi.fn(() => {
+            if (table === "staged_gifts") {
+              // Gift already exists
+              return Promise.resolve({ data: stagedGiftDbRow, error: null });
+            }
 
-        chain.single = vi.fn(() =>
-          Promise.resolve({ data: stagedGiftDbRow, error: null }),
-        );
+            if (table === "staged_gift_allocations") {
+              // Allocation already exists
+              return Promise.resolve({
+                data: { id: "alloc-existing" },
+                error: null,
+              });
+            }
 
-        chain.maybeSingle = vi.fn(() => {
-          if (table === "staged_gifts") {
-            // Gift already exists
-            return Promise.resolve({ data: stagedGiftDbRow, error: null });
-          }
-
-          if (table === "staged_gift_allocations") {
-            // Allocation already exists
-            return Promise.resolve({
-              data: { id: "alloc-existing" },
-              error: null,
-            });
-          }
-
-          return Promise.resolve({ data: null, error: null });
+            return Promise.resolve({ data: null, error: null });
+          }),
         });
 
         return chain;
@@ -187,34 +198,34 @@ describe("stageGiftFromStripeDonation resilience", () => {
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         const chain: Record<string, unknown> = {};
-        chain.eq = vi.fn(() => chain);
-        chain.limit = vi.fn(() => chain);
-        chain.select = vi.fn(() => chain);
-        chain.insert = vi.fn(() => {
-          if (table === "staged_gift_allocations") {
-            allocationsInsertCount += 1;
-          }
+        Object.assign(chain, {
+          eq: vi.fn(() => chain),
+          limit: vi.fn(() => chain),
+          select: vi.fn(() => chain),
+          insert: vi.fn(() => {
+            if (table === "staged_gift_allocations") {
+              allocationsInsertCount += 1;
+            }
 
-          return chain;
-        });
+            return chain;
+          }),
+          single: vi.fn(() =>
+            Promise.resolve({ data: stagedGiftDbRow, error: null }),
+          ),
+          maybeSingle: vi.fn(() => {
+            if (table === "staged_gifts") {
+              return Promise.resolve({ data: stagedGiftDbRow, error: null });
+            }
 
-        chain.single = vi.fn(() =>
-          Promise.resolve({ data: stagedGiftDbRow, error: null }),
-        );
+            if (table === "staged_gift_allocations") {
+              return Promise.resolve({
+                data: { id: "alloc-reviewed-split" },
+                error: null,
+              });
+            }
 
-        chain.maybeSingle = vi.fn(() => {
-          if (table === "staged_gifts") {
-            return Promise.resolve({ data: stagedGiftDbRow, error: null });
-          }
-
-          if (table === "staged_gift_allocations") {
-            return Promise.resolve({
-              data: { id: "alloc-reviewed-split" },
-              error: null,
-            });
-          }
-
-          return Promise.resolve({ data: null, error: null });
+            return Promise.resolve({ data: null, error: null });
+          }),
         });
 
         return chain;
@@ -236,43 +247,43 @@ describe("stageGiftFromStripeDonation resilience", () => {
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         const chain: Record<string, unknown> = {};
-        chain.eq = vi.fn(() => chain);
-        chain.limit = vi.fn(() => chain);
-        chain.select = vi.fn(() => chain);
-        chain.insert = vi.fn(() => {
-          if (table === "staged_gift_allocations") {
-            allocationsInsertCount += 1;
-          }
+        Object.assign(chain, {
+          eq: vi.fn(() => chain),
+          limit: vi.fn(() => chain),
+          select: vi.fn(() => chain),
+          insert: vi.fn(() => {
+            if (table === "staged_gift_allocations") {
+              allocationsInsertCount += 1;
+            }
 
-          return chain;
-        });
-
-        chain.single = vi.fn(() => {
-          if (table === "staged_gifts") {
-            return Promise.resolve({
-              data: { ...stagedGiftDbRow, amount: 0 },
-              error: null,
-            });
-          }
-
-          return Promise.resolve({ data: null, error: null });
-        });
-
-        chain.maybeSingle = vi.fn(() => {
-          if (table === "staged_gifts") {
-            return Promise.resolve({
-              data: { ...stagedGiftDbRow, amount: 0 },
-              error: null,
-            });
-          }
-
-          if (table === "staged_gift_allocations") {
-            allocationsCallCount += 1;
+            return chain;
+          }),
+          single: vi.fn(() => {
+            if (table === "staged_gifts") {
+              return Promise.resolve({
+                data: { ...stagedGiftDbRow, amount: 0 },
+                error: null,
+              });
+            }
 
             return Promise.resolve({ data: null, error: null });
-          }
+          }),
+          maybeSingle: vi.fn(() => {
+            if (table === "staged_gifts") {
+              return Promise.resolve({
+                data: { ...stagedGiftDbRow, amount: 0 },
+                error: null,
+              });
+            }
 
-          return Promise.resolve({ data: null, error: null });
+            if (table === "staged_gift_allocations") {
+              allocationsCallCount += 1;
+
+              return Promise.resolve({ data: null, error: null });
+            }
+
+            return Promise.resolve({ data: null, error: null });
+          }),
         });
 
         return chain;
@@ -298,45 +309,45 @@ describe("stageGiftFromStripeDonation resilience", () => {
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         const chain: Record<string, unknown> = {};
-        chain.eq = vi.fn(() => chain);
-        chain.limit = vi.fn(() => chain);
-        chain.select = vi.fn(() => chain);
-        chain.insert = vi.fn(() => {
-          if (table === "staged_gift_audit_events") {
-            auditInsertAttempted = true;
+        Object.assign(chain, {
+          eq: vi.fn(() => chain),
+          limit: vi.fn(() => chain),
+          select: vi.fn(() => chain),
+          insert: vi.fn(() => {
+            if (table === "staged_gift_audit_events") {
+              auditInsertAttempted = true;
 
-            // The audit insert is awaited directly, not chained.
-            const failResult = {
-              data: null,
-              error: { message: "audit write failed" },
-            };
+              // The audit insert is awaited directly, not chained.
+              const failResult = {
+                data: null,
+                error: { message: "audit write failed" },
+              };
 
-            return Promise.resolve(failResult);
-          }
+              return Promise.resolve(failResult);
+            }
 
-          return chain;
-        });
+            return chain;
+          }),
+          single: vi.fn(() => {
+            if (table === "staged_gifts") {
+              return Promise.resolve({ data: stagedGiftDbRow, error: null });
+            }
 
-        chain.single = vi.fn(() => {
-          if (table === "staged_gifts") {
-            return Promise.resolve({ data: stagedGiftDbRow, error: null });
-          }
-
-          return Promise.resolve({ data: null, error: null });
-        });
-
-        chain.maybeSingle = vi.fn(() => {
-          if (table === "staged_gifts") {
-            // No existing gift — fresh insert path
             return Promise.resolve({ data: null, error: null });
-          }
+          }),
+          maybeSingle: vi.fn(() => {
+            if (table === "staged_gifts") {
+              // No existing gift — fresh insert path
+              return Promise.resolve({ data: null, error: null });
+            }
 
-          if (table === "staged_gift_allocations") {
-            // No existing allocation
+            if (table === "staged_gift_allocations") {
+              // No existing allocation
+              return Promise.resolve({ data: null, error: null });
+            }
+
             return Promise.resolve({ data: null, error: null });
-          }
-
-          return Promise.resolve({ data: null, error: null });
+          }),
         });
 
         return chain;
@@ -361,41 +372,41 @@ describe("stageGiftFromStripeDonation resilience", () => {
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         const chain: Record<string, unknown> = {};
-        chain.eq = vi.fn(() => chain);
-        chain.limit = vi.fn(() => chain);
-        chain.select = vi.fn(() => chain);
-        chain.insert = vi.fn(() => {
-          if (table === "staged_gift_allocations") {
-            // The concurrent peer already committed — unique index fires.
-            return Promise.resolve({
-              data: null,
-              error: { message: "duplicate key value", code: "23505" },
-            });
-          }
+        Object.assign(chain, {
+          eq: vi.fn(() => chain),
+          limit: vi.fn(() => chain),
+          select: vi.fn(() => chain),
+          insert: vi.fn(() => {
+            if (table === "staged_gift_allocations") {
+              // The concurrent peer already committed — unique index fires.
+              return Promise.resolve({
+                data: null,
+                error: { message: "duplicate key value", code: "23505" },
+              });
+            }
 
-          return chain;
-        });
+            return chain;
+          }),
+          single: vi.fn(() => {
+            if (table === "staged_gifts") {
+              return Promise.resolve({ data: stagedGiftDbRow, error: null });
+            }
 
-        chain.single = vi.fn(() => {
-          if (table === "staged_gifts") {
-            return Promise.resolve({ data: stagedGiftDbRow, error: null });
-          }
-
-          return Promise.resolve({ data: null, error: null });
-        });
-
-        chain.maybeSingle = vi.fn(() => {
-          if (table === "staged_gifts") {
-            // Gift already exists (concurrent winner inserted it).
-            return Promise.resolve({ data: stagedGiftDbRow, error: null });
-          }
-
-          if (table === "staged_gift_allocations") {
-            // No allocation visible yet — both workers pass the read check.
             return Promise.resolve({ data: null, error: null });
-          }
+          }),
+          maybeSingle: vi.fn(() => {
+            if (table === "staged_gifts") {
+              // Gift already exists (concurrent winner inserted it).
+              return Promise.resolve({ data: stagedGiftDbRow, error: null });
+            }
 
-          return Promise.resolve({ data: null, error: null });
+            if (table === "staged_gift_allocations") {
+              // No allocation visible yet — both workers pass the read check.
+              return Promise.resolve({ data: null, error: null });
+            }
+
+            return Promise.resolve({ data: null, error: null });
+          }),
         });
 
         return chain;
@@ -415,27 +426,27 @@ describe("stageGiftFromStripeDonation resilience", () => {
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         const chain: Record<string, unknown> = {};
-        chain.eq = vi.fn(() => chain);
-        chain.limit = vi.fn(() => chain);
-        chain.select = vi.fn(() => chain);
-        chain.insert = vi.fn(() => chain);
+        Object.assign(chain, {
+          eq: vi.fn(() => chain),
+          limit: vi.fn(() => chain),
+          select: vi.fn(() => chain),
+          insert: vi.fn(() => chain),
+          single: vi.fn(() => {
+            if (table === "staged_gifts") {
+              // Insert succeeded (no error) but returned null data
+              return Promise.resolve({ data: null, error: null });
+            }
 
-        chain.single = vi.fn(() => {
-          if (table === "staged_gifts") {
-            // Insert succeeded (no error) but returned null data
             return Promise.resolve({ data: null, error: null });
-          }
+          }),
+          maybeSingle: vi.fn(() => {
+            if (table === "staged_gifts") {
+              // No existing gift
+              return Promise.resolve({ data: null, error: null });
+            }
 
-          return Promise.resolve({ data: null, error: null });
-        });
-
-        chain.maybeSingle = vi.fn(() => {
-          if (table === "staged_gifts") {
-            // No existing gift
             return Promise.resolve({ data: null, error: null });
-          }
-
-          return Promise.resolve({ data: null, error: null });
+          }),
         });
 
         return chain;

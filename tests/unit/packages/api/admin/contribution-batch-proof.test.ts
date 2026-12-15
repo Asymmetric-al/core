@@ -15,116 +15,68 @@ vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
   requireFreshProof: proof,
 }));
 
-it.each(["create", "process"])(
-  "requires proof before a human can %s a refund batch",
-  async (mode) => {
-    const { POST, POST_PROCESS_BATCH, createContributionBatchSelectionHash } =
-      await import("../../../../../packages/api/src/admin/contribution-batches/route");
+it("answers 400 to a refund batch before any proof or write, because the batch API sends receipts only", async () => {
+  const { POST } =
+    await import("../../../../../packages/api/src/admin/contribution-batches/route");
 
-    const auth = {
-      tenantId: "tenant_1",
-      profileId: "profile_1",
-      userId: "user_1",
-      role: "admin",
-      isAuthenticated: true,
-      memberships: membershipsForRole("admin", "tenant_1"),
-    };
+  const auth = {
+    tenantId: "tenant_1",
+    profileId: "profile_1",
+    userId: "user_1",
+    role: "admin",
+    isAuthenticated: true,
+    memberships: membershipsForRole("admin", "tenant_1"),
+  };
 
-    const records = [
-      {
-        id: "00000000-0000-4000-8000-000000000001",
-        stagedGiftId: null,
-        payload: {},
-      },
-    ];
-
-    const request = new Request(
-      "https://admin.example.test/api/admin/contribution-batches",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          actionType: "refund",
-          confirmationToken: "10000000-0000-4000-8000-000000000002",
-          reason: "Fixture",
-          previewSnapshot: {
-            previewId: "fixture",
-            totalCount: 1,
-            selectionHash: createContributionBatchSelectionHash({
-              actionType: "refund",
-              records,
-            }),
+  const request = new Request(
+    "https://admin.example.test/api/admin/contribution-batches",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        actionType: "refund",
+        confirmationToken: "10000000-0000-4000-8000-000000000002",
+        reason: "Fixture",
+        previewSnapshot: {
+          previewId: "fixture",
+          totalCount: 1,
+          selectionHash: "fixture",
+        },
+        records: [
+          {
+            id: "00000000-0000-4000-8000-000000000001",
+            stagedGiftId: null,
+            payload: {},
           },
-          records,
-        }),
-      },
-    );
-
-    const write = vi.fn(() => {
-      throw new Error("unexpected mutation");
-    });
-
-    const batch = {
-      select() {
-        return this;
-      },
-      eq() {
-        return this;
-      },
-      single: async () => ({
-        data: {
-          operation: "refund",
-          status: "running",
-          execution_mode: "background",
-          created_by_profile_id: auth.profileId,
-        },
-        error: null,
+        ],
       }),
-      insert: write,
-      update: write,
-    };
+    },
+  );
 
-    const supabaseAdmin = { from: vi.fn(() => batch), rpc: write };
+  const write = vi.fn(() => {
+    throw new Error("unexpected mutation");
+  });
 
-    const refusal = NextResponse.json(
-      { code: "FRESH_PROOF_REQUIRED" },
-      {
-        status: 403,
-        headers: {
-          "cache-control": "no-store",
-          "x-asym-fresh-proof": "required",
-        },
-      },
+  const supabaseAdmin = { from: write, rpc: write };
+
+  proof
+    .mockReset()
+    .mockResolvedValue(
+      NextResponse.json({ code: "FRESH_PROOF_REQUIRED" }, { status: 403 }),
     );
 
-    proof.mockReset().mockResolvedValue(refusal);
+  const response = await (
+    POST as unknown as (context: unknown) => Promise<Response>
+  )({ auth, request, requestId: "fixture", supabaseAdmin });
 
-    const handler = (mode === "create"
-      ? POST
-      : POST_PROCESS_BATCH) as unknown as (
-      context: unknown,
-    ) => Promise<Response>;
+  expect(response.status).toBe(400);
+  expect(write).not.toHaveBeenCalled();
+  expect(proof).not.toHaveBeenCalled();
+});
 
-    const response = await handler({
-      auth,
-      request,
-      requestId: "fixture",
-      supabaseAdmin,
-      routeContext: { params: { batchId: "fixture" } },
-    });
-
-    await expect(response.json()).resolves.toMatchObject({
-      code: "FRESH_PROOF_REQUIRED",
-    });
-    expect(response.status).toBe(403);
-    expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(write).not.toHaveBeenCalled();
-    expect(proof).toHaveBeenCalledWith(request, auth);
-  },
-);
-
-it("requires each HTTP entry to the contribution action or batch engine to use the refund proof gate", () => {
+it("requires each HTTP entry to the contribution action or batch engine to use the refund proof gate, except the batch route, which sends receipts only and reaches no refund or posted-gift change", () => {
   const checked: string[] = [];
+  const resendOnly = path.join("admin", "contribution-batches", "route.ts");
 
   for (const file of readdirSync("packages/api/src", { recursive: true })
     .map(String)
@@ -136,6 +88,17 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
         source,
       )
     ) {
+      continue;
+    }
+
+    if (file === resendOnly) {
+      expect(
+        source,
+        "the batch route reaches no posted-gift change",
+      ).not.toMatch(
+        /executePostedBatchItem|apply_posted_gift_item|findPostedGiftId|"refund"/,
+      );
+      checked.push(file);
       continue;
     }
 
@@ -175,5 +138,9 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
     }
   }
 
-  expect(checked.length).toBeGreaterThanOrEqual(3);
+  expect(checked).toContain(resendOnly);
+  expect(
+    checked.length,
+    "the single-action entry is gated; the two batch handlers are one resend-only file",
+  ).toBeGreaterThanOrEqual(2);
 });

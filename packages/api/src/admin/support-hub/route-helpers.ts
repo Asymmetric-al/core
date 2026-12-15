@@ -7,7 +7,7 @@ import {
 } from "@asym/auth/context";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
-import { ZodError } from "zod";
+import { ZodError, z } from "zod";
 import type { ZodType } from "zod";
 
 import { supportHubAdapter } from "./adapter";
@@ -25,6 +25,7 @@ import {
 } from "../../shared/request-session-client";
 
 import type { RequestScope } from "@asym/database/request-scope-headers";
+import type { JsonObject } from "@asym/database/types";
 
 export type SupportHubContext = {
   tenantId: string;
@@ -38,9 +39,20 @@ type AuthResult =
   | { ok: true; context: SupportHubContext; scope: RequestScope | null }
   | { ok: false; response: Response };
 
-type JsonResult<T = unknown> =
-  | { ok: true; body: T }
-  | { ok: false; response: Response };
+type JsonResult<T> = { ok: true; body: T } | { ok: false; response: Response };
+
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isPgCodedError(value: unknown): value is { code: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "code" in value &&
+    typeof value.code === "string"
+  );
+}
 
 /**
  * Auth gate for every Support Hub route handler. Mirrors
@@ -140,14 +152,21 @@ export async function resolveCurrentSupportAgentId(
   return matchSupportAgentId(await supportHubAdapter.agents.list(), context);
 }
 
-export async function readJsonBody<T = unknown>(
+export async function readJsonBody<T>(
+  request: Request,
+  schema: ZodType<T>,
+): Promise<JsonResult<T>>;
+export async function readJsonBody(
+  request: Request,
+): Promise<JsonResult<JsonObject>>;
+export async function readJsonBody<T>(
   request: Request,
   schema?: ZodType<T>,
-): Promise<JsonResult<T>> {
+): Promise<JsonResult<T | JsonObject>> {
   try {
-    const body = await ensureJsonBody(request);
+    const body: unknown = await ensureJsonBody(request);
 
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
+    if (!isJsonObject(body)) {
       return {
         ok: false,
         response: Response.json(
@@ -166,7 +185,7 @@ export async function readJsonBody<T = unknown>(
           response: Response.json(
             {
               error: "Invalid request payload.",
-              details: parsed.error.flatten(),
+              details: z.flattenError(parsed.error),
             },
             { status: 422 },
           ),
@@ -176,7 +195,7 @@ export async function readJsonBody<T = unknown>(
       return { ok: true, body: parsed.data };
     }
 
-    return { ok: true, body: body as T };
+    return { ok: true, body };
   } catch (error) {
     // The shared reader refuses a body that is not JSON (fix check G1).
     if (error instanceof ApiHttpError && error.status === 415) {
@@ -194,28 +213,28 @@ export async function readJsonBody<T = unknown>(
 }
 
 export function toApiErrorResponse(
-  error: unknown,
+  cause: unknown,
   fallbackMessage: string,
   status = 500,
 ): Response {
-  if (error instanceof SupportCannedResponseError) {
-    return Response.json({ error: error.message }, { status: error.status });
+  if (cause instanceof SupportCannedResponseError) {
+    return Response.json({ error: cause.message }, { status: cause.status });
   }
 
-  if (error instanceof SupportHubForbiddenError) {
-    return Response.json({ error: error.message }, { status: 403 });
+  if (cause instanceof SupportHubForbiddenError) {
+    return Response.json({ error: cause.message }, { status: 403 });
   }
 
-  if (error instanceof ZodError) {
+  if (cause instanceof ZodError) {
     return Response.json(
-      { error: "Invalid request payload.", details: error.flatten() },
+      { error: "Invalid request payload.", details: z.flattenError(cause) },
       { status: 422 },
     );
   }
 
   if (
-    error instanceof Error &&
-    error.message === "SUPPORT_HUB_TENANT_MISMATCH"
+    cause instanceof Error &&
+    cause.message === "SUPPORT_HUB_TENANT_MISMATCH"
   ) {
     return Response.json(
       {
@@ -226,13 +245,7 @@ export function toApiErrorResponse(
     );
   }
 
-  const pgCode =
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof (error as { code?: unknown }).code === "string"
-      ? (error as { code: string }).code
-      : null;
+  const pgCode = isPgCodedError(cause) ? cause.code : null;
 
   if (pgCode === "42501") {
     return Response.json({ error: "Forbidden." }, { status: 403 });

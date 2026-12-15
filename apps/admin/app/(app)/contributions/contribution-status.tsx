@@ -11,6 +11,7 @@ import {
   Clock,
   LoaderCircle,
   RotateCcw,
+  Undo2,
   XCircle,
 } from "lucide-react";
 
@@ -47,6 +48,11 @@ export const CONTRIBUTION_STATUS_PRESENTATION: Record<
     icon: RotateCcw,
     variant: "outline",
     label: SHARED_PAYMENT_STATUS_LABELS.refunded,
+  },
+  reversed: {
+    icon: Undo2,
+    variant: "outline",
+    label: SHARED_PAYMENT_STATUS_LABELS.reversed,
   },
 };
 

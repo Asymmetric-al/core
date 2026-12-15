@@ -70,7 +70,7 @@ export function MacroForm({ macro, onSaved, onCancel }: MacroFormProps) {
       await save.mutateAsync({
         id: macro?.id,
         name: name.trim(),
-        description: description.trim() ? description.trim() : null,
+        description: description.trim() || null,
         ownerAgentId: macro?.ownerAgentId ?? null,
         actions,
       });
@@ -90,7 +90,9 @@ export function MacroForm({ macro, onSaved, onCancel }: MacroFormProps) {
       isNew={!macro}
       isSaving={save.isPending}
       noun="macro"
-      onSave={() => void handleSave()}
+      onSave={() => {
+        handleSave().catch(globalThis.reportError);
+      }}
       onCancel={onCancel}
     >
       <div ref={formRef} className="contents">

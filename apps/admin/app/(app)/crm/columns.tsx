@@ -40,8 +40,13 @@ import {
   toCrmLabel,
 } from "./crm-display";
 
+import { isString } from "../_lib/route-guards";
+
 import type { CrmGridRow } from "./types";
-import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  DataGridRow,
+} from "@asym/ui/components/data-grid-panel";
 
 // The vocabulary lives in crm-display; re-exported for existing imports.
 export { CRM_RECORD_TYPE_OPTIONS, CRM_STATUS_OPTIONS } from "./crm-display";
@@ -111,22 +116,28 @@ export const CRM_PORTAL_OPTIONS = [
  * Filtering runs on the server (`manualFiltering`); these functions only keep
  * the column definitions valid for TanStack's client filter stage.
  */
+type CrmFilterValue = readonly string[] | string | null | undefined;
+
 function cellIsOneOf(
-  row: { getValue: (columnId: string) => unknown },
+  row: DataGridRow<CrmGridRow>,
   columnId: string,
-  filterValue: unknown,
+  filterValue: CrmFilterValue,
 ) {
   const value = row.getValue(columnId);
 
-  return Array.isArray(filterValue) && typeof value === "string"
-    ? filterValue.includes(normalizeCrmVocabulary(value))
-    : true;
+  if (!Array.isArray(filterValue) || !isString(value)) {
+    return true;
+  }
+
+  const normalized = normalizeCrmVocabulary(value);
+
+  return normalized !== null && filterValue.includes(normalized);
 }
 
 function cellTagsIncludeAny(
-  row: { getValue: (columnId: string) => unknown },
+  row: DataGridRow<CrmGridRow>,
   columnId: string,
-  filterValue: unknown,
+  filterValue: CrmFilterValue,
 ) {
   const tags = row.getValue(columnId);
 
@@ -134,11 +145,14 @@ function cellTagsIncludeAny(
     return true;
   }
 
-  return Array.isArray(tags) && tags.some((tag) => filterValue.includes(tag));
+  return (
+    Array.isArray(tags) &&
+    tags.some((tag) => isString(tag) && filterValue.includes(tag))
+  );
 }
 
 interface ColumnOptions {
-  onViewRecord: (row: CrmGridRow) => void;
+  onViewRecord?: (row: CrmGridRow) => void;
   /** Retained for callers; tag filter options now live in the toolbar. */
   tagOptions?: { label: string; value: string }[];
 }
@@ -319,7 +333,7 @@ export function CrmRecordIdentity({
   showOwner = false,
 }: {
   record: CrmGridRow;
-  onOpen: (row: CrmGridRow) => void;
+  onOpen?: (row: CrmGridRow) => void;
   showType?: boolean;
   showOwner?: boolean;
 }) {
@@ -337,7 +351,7 @@ export function CrmRecordIdentity({
   const owner = showOwner ? crmRecordOwner(record).label : null;
 
   return (
-    <DataGridRowPrimary onClick={() => onOpen(record)}>
+    <DataGridRowPrimary onClick={() => onOpen?.(record)}>
       <SharedNamedViewTransition
         name={crmRecordAvatarTransitionName(record.id)}
       >
@@ -371,7 +385,7 @@ export function CrmRecordActions({
   onViewRecord,
 }: {
   record: CrmGridRow;
-  onViewRecord: (row: CrmGridRow) => void;
+  onViewRecord?: (row: CrmGridRow) => void;
 }) {
   const email = record.email;
 
@@ -397,7 +411,7 @@ export function CrmRecordActions({
         <DropdownMenuContent align="end">
           <DropdownMenuGroup>
             <DropdownMenuLabel>Actions</DropdownMenuLabel>
-            <DropdownMenuItem onClick={() => onViewRecord(record)}>
+            <DropdownMenuItem onClick={() => onViewRecord?.(record)}>
               Open details
             </DropdownMenuItem>
             {email ? (

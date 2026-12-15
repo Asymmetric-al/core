@@ -51,7 +51,10 @@ import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useCallback, useId, useRef, useState } from "react";
+import type { ReactNode, SubmitEvent } from "react";
 import { toast } from "sonner";
+
+import { runDetached } from "../../_lib/route-guards";
 
 import {
   ORGANIZATION_FUNDS_LIST_QUERY_KEY,
@@ -103,10 +106,27 @@ const CLASS_ORDER: FundRestrictionClass[] = [
 
 const REASON_TEXT = "Give a reason of at least 3 characters.";
 
+interface VisibilityUpdatePayload {
+  publicVisibility: FundVisibility;
+  reason?: string;
+}
+
 type Settle = () => Promise<void>;
 
 function trimmedLength(value: string) {
-  return [...value.trim()].length;
+  const trimmed = value.trim();
+  let count = 0;
+
+  for (let index = 0; index < trimmed.length; index += 1) {
+    const codePoint = trimmed.codePointAt(index);
+    count += 1;
+
+    if (codePoint !== undefined && codePoint > 0xff_ff) {
+      index += 1;
+    }
+  }
+
+  return count;
 }
 
 function pinnedFunds(funds: readonly OrganizationFund[]) {
@@ -163,8 +183,10 @@ function ChoiceGroup<T extends string>({
       <RadioGroup
         value={value}
         onValueChange={(next) => {
-          if (options.includes(next as T)) {
-            onChange(next as T);
+          const matched = options.find((option) => option === next);
+
+          if (matched !== undefined) {
+            onChange(matched);
           }
         }}
       >
@@ -197,16 +219,16 @@ function ChoiceGroup<T extends string>({
 function useSubmission(onSettled: Settle, onDone: () => void) {
   const inFlightRef = useRef(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const run = async (action: () => Promise<unknown>, success: string) => {
+  const run = async (action: () => Promise<void>, success: string) => {
     if (inFlightRef.current) {
       return;
     }
 
     inFlightRef.current = true;
     setPending(true);
-    setError(null);
+    setErrorMessage(null);
     let done = false;
 
     try {
@@ -214,7 +236,7 @@ function useSubmission(onSettled: Settle, onDone: () => void) {
       done = true;
       toast.success(success);
     } catch (error_) {
-      setError(error_);
+      setErrorMessage(errorText(error_));
     } finally {
       await onSettled();
       inFlightRef.current = false;
@@ -226,7 +248,7 @@ function useSubmission(onSettled: Settle, onDone: () => void) {
     }
   };
 
-  return { error, inFlightRef, pending, run };
+  return { errorMessage, inFlightRef, pending, run };
 }
 
 function FundFormDialog({
@@ -255,7 +277,7 @@ function FundFormDialog({
   const [nameMissing, setNameMissing] = useState(false);
   const submission = useSubmission(onSettled, onClose);
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = name.trim();
 
@@ -266,22 +288,24 @@ function FundFormDialog({
       return;
     }
 
-    const note = publicNote.trim() ? publicNote.trim() : null;
-    void submission.run(
-      () =>
-        fund
-          ? updateOrganizationFund(fund.id, {
-              name: trimmed,
-              restrictionClass,
-              publicNote: note,
-            })
-          : createOrganizationFund({
-              name: trimmed,
-              restrictionClass,
-              publicVisibility,
-              publicNote: note,
-            }),
-      fund ? `${trimmed} was saved.` : `${trimmed} was created.`,
+    const note = publicNote.trim() || null;
+    runDetached(
+      submission.run(
+        () =>
+          fund
+            ? updateOrganizationFund(fund.id, {
+                name: trimmed,
+                restrictionClass,
+                publicNote: note,
+              })
+            : createOrganizationFund({
+                name: trimmed,
+                restrictionClass,
+                publicVisibility,
+                publicNote: note,
+              }),
+        fund ? `${trimmed} was saved.` : `${trimmed} was created.`,
+      ),
     );
   };
 
@@ -354,11 +378,11 @@ function FundFormDialog({
               none.
             </FieldDescription>
           </Field>
-          {submission.error ? (
+          {submission.errorMessage === null ? null : (
             <Alert variant="destructive" role="alert">
-              <AlertDescription>{errorText(submission.error)}</AlertDescription>
+              <AlertDescription>{submission.errorMessage}</AlertDescription>
             </Alert>
-          ) : null}
+          )}
           <DialogFooter>
             <Button
               type="button"
@@ -401,7 +425,7 @@ function VisibilityDialog({
   const needsReason =
     fund.public_visibility === "listed" && visibility === "hidden";
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     if (needsReason && trimmedLength(reason) < 3) {
@@ -411,13 +435,20 @@ function VisibilityDialog({
     }
 
     const trimmed = reason.trim();
-    void submission.run(
-      () =>
-        setOrganizationFundVisibility(fund.id, {
-          publicVisibility: visibility,
-          ...(trimmed ? { reason: trimmed } : {}),
-        }),
-      `${fund.name} is now ${VISIBILITY_LABELS[visibility].toLowerCase()}.`,
+
+    const visibilityPayload: VisibilityUpdatePayload = {
+      publicVisibility: visibility,
+    };
+
+    if (trimmed) {
+      visibilityPayload.reason = trimmed;
+    }
+
+    runDetached(
+      submission.run(
+        () => setOrganizationFundVisibility(fund.id, visibilityPayload),
+        `${fund.name} is now ${VISIBILITY_LABELS[visibility].toLowerCase()}.`,
+      ),
     );
   };
 
@@ -482,11 +513,11 @@ function VisibilityDialog({
               <FieldError id={reasonErrorId}>{REASON_TEXT}</FieldError>
             ) : null}
           </Field>
-          {submission.error ? (
+          {submission.errorMessage === null ? null : (
             <Alert variant="destructive" role="alert">
-              <AlertDescription>{errorText(submission.error)}</AlertDescription>
+              <AlertDescription>{submission.errorMessage}</AlertDescription>
             </Alert>
-          ) : null}
+          )}
           <DialogFooter>
             <Button
               type="button"
@@ -528,9 +559,11 @@ function CloseFundDialog({
       return;
     }
 
-    void submission.run(
-      () => closeOrganizationFund(fund.id, reason.trim()),
-      `${fund.name} is closed.`,
+    runDetached(
+      submission.run(
+        () => closeOrganizationFund(fund.id, reason.trim()),
+        `${fund.name} is closed.`,
+      ),
     );
   };
 
@@ -573,11 +606,11 @@ function CloseFundDialog({
             <FieldError id={reasonErrorId}>{REASON_TEXT}</FieldError>
           ) : null}
         </Field>
-        {submission.error ? (
+        {submission.errorMessage === null ? null : (
           <Alert variant="destructive" role="alert">
-            <AlertDescription>{errorText(submission.error)}</AlertDescription>
+            <AlertDescription>{submission.errorMessage}</AlertDescription>
           </Alert>
-        ) : null}
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={submission.pending}>
             Cancel
@@ -599,16 +632,16 @@ function CloseFundDialog({
 function useShortcuts(funds: readonly OrganizationFund[], onSettled: Settle) {
   const pinnedIds = pinnedFunds(funds).map((fund) => fund.id);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const save = async (fundIds: string[]) => {
     setPending(true);
-    setError(null);
+    setErrorMessage(null);
 
     try {
       await setOrganizationFundShortcuts(fundIds);
     } catch (error_) {
-      setError(error_);
+      setErrorMessage(errorText(error_));
     } finally {
       await onSettled();
       setPending(false);
@@ -624,19 +657,27 @@ function useShortcuts(funds: readonly OrganizationFund[], onSettled: Settle) {
     }
 
     const next = [...pinnedIds];
-    [next[from], next[to]] = [next[to] as string, next[from] as string];
-    void save(next);
+    const fromId = next[from];
+    const toId = next[to];
+
+    if (fromId === undefined || toId === undefined) {
+      return;
+    }
+
+    next[from] = toId;
+    next[to] = fromId;
+    runDetached(save(next));
   };
 
   return {
     atLimit: pinnedIds.length >= ORGANIZATION_FUND_SHORTCUT_LIMIT,
-    error,
+    errorMessage,
     move,
     pending,
-    pin: (fundId: string) => void save([...pinnedIds, fundId]),
+    pin: (fundId: string) => runDetached(save([...pinnedIds, fundId])),
     pinnedIds,
     unpin: (fundId: string) =>
-      void save(pinnedIds.filter((id) => id !== fundId)),
+      runDetached(save(pinnedIds.filter((id) => id !== fundId))),
   };
 }
 
@@ -715,11 +756,11 @@ function ShortcutsSection({
           ))}
         </ol>
       )}
-      {shortcuts.error ? (
+      {shortcuts.errorMessage === null ? null : (
         <Alert variant="destructive" role="alert">
-          <AlertDescription>{errorText(shortcuts.error)}</AlertDescription>
+          <AlertDescription>{shortcuts.errorMessage}</AlertDescription>
         </Alert>
-      ) : null}
+      )}
     </section>
   );
 }
@@ -921,7 +962,7 @@ function FundsScreen() {
     return <FundsNoAccess />;
   }
 
-  let body: React.ReactNode;
+  let body: ReactNode;
 
   if (query.data) {
     body = <FundsLoaded funds={query.data} onSettled={refresh} />;
@@ -935,7 +976,7 @@ function FundsScreen() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => void query.refetch()}
+              onClick={() => runDetached(query.refetch())}
             >
               Try again
             </Button>

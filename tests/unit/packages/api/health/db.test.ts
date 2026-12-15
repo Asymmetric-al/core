@@ -192,7 +192,7 @@ describe("api/health/migrations", () => {
       }),
     );
 
-    expect(getAdminClientMock).toHaveBeenCalled();
+    expect(getAdminClientMock).toHaveBeenCalledWith();
     expect(rpc).toHaveBeenCalledWith("platform_health");
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     const body = (await response.json()) as { surface: string };

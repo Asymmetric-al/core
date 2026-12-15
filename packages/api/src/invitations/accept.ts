@@ -41,37 +41,55 @@ type AcceptInvitationRpcPayload = z.infer<
 
 const BUSY_TEXT = "This organization is busy right now. Try again.";
 
-const KNOWN_REFUSALS: Record<
-  string,
-  { status: number; code: string; error: string }
-> = {
-  "55006": {
-    status: 409,
-    code: "WORKER_HAS_LOGIN",
-    error: "This worker already has a login. Ask your organization for help.",
-  },
-  "21000": {
-    status: 409,
-    code: "LOGIN_TIED_ELSEWHERE",
-    error:
-      "This account already belongs to another person in this organization. Ask your organization for help.",
-  },
-  "55P03": {
-    status: 503,
-    code: "RETRY",
-    error: BUSY_TEXT,
-  },
-  "40001": {
-    status: 503,
-    code: "RETRY",
-    error: BUSY_TEXT,
-  },
-  "40P01": {
-    status: 503,
-    code: "RETRY",
-    error: BUSY_TEXT,
-  },
-};
+interface KnownRefusal {
+  status: number;
+  code: string;
+  error: string;
+}
+
+const KNOWN_REFUSALS = new Map<string, KnownRefusal>([
+  [
+    "55006",
+    {
+      status: 409,
+      code: "WORKER_HAS_LOGIN",
+      error: "This worker already has a login. Ask your organization for help.",
+    },
+  ],
+  [
+    "21000",
+    {
+      status: 409,
+      code: "LOGIN_TIED_ELSEWHERE",
+      error:
+        "This account already belongs to another person in this organization. Ask your organization for help.",
+    },
+  ],
+  [
+    "55P03",
+    {
+      status: 503,
+      code: "RETRY",
+      error: BUSY_TEXT,
+    },
+  ],
+  [
+    "40001",
+    {
+      status: 503,
+      code: "RETRY",
+      error: BUSY_TEXT,
+    },
+  ],
+  [
+    "40P01",
+    {
+      status: 503,
+      code: "RETRY",
+      error: BUSY_TEXT,
+    },
+  ],
+]);
 
 type AcceptRpcResult = {
   data: AcceptInvitationRpcPayload | null;
@@ -83,15 +101,6 @@ export interface AcceptRpcClient {
     fn: "accept_membership_invitation",
     args: { p_selector: string; p_verifier: string },
   ) => AcceptRpcCall;
-}
-
-interface AcceptInvitationClient extends AcceptRpcClient {
-  auth: {
-    getUser: () => Promise<{
-      data: { user: { id: string } | null };
-      error: unknown;
-    }>;
-  };
 }
 
 export type AcceptOutcome =
@@ -130,7 +139,7 @@ export async function acceptMembershipInvitation(
     nameTenantId,
   );
 
-  if (!error && data) {
+  if (!error && data !== null) {
     const parsed = acceptInvitationRpcPayloadSchema.safeParse(data);
 
     if (parsed.success) {
@@ -166,7 +175,7 @@ export async function acceptMembershipInvitation(
     };
   }
 
-  const worker = pgCode ? KNOWN_REFUSALS[pgCode] : undefined;
+  const worker = pgCode ? KNOWN_REFUSALS.get(pgCode) : undefined;
 
   if (worker) {
     return { ok: false, ...worker };
@@ -246,10 +255,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const sessionClient = (await createRequestSessionClient(
-    request,
-    null,
-  )) as unknown as AcceptInvitationClient;
+  const sessionClient = await createRequestSessionClient(request, null);
 
   const {
     data: { user },

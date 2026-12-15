@@ -1,6 +1,11 @@
 import { requireCapability } from "@asym/auth/context";
+import { z } from "zod";
 
-import { UUID_PATTERN, noStoreJson } from "./contract";
+import {
+  FUND_RESTRICTION_CLASSES,
+  UUID_PATTERN,
+  noStoreJson,
+} from "./contract";
 import { currenciesOf } from "./summary";
 import { requireCrmAccess } from "../../crm/auth/access";
 import { ApiHttpError, toErrorResponse } from "../../shared/http-errors";
@@ -9,17 +14,16 @@ import { CRM_LOOKUP_CHUNK_SIZE } from "../crm/member-labels";
 import { buildAdminCrmReportGiftSets } from "../crm/reports/service";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
-import type {
-  OrganizationFundGiftsResponse,
-  OrganizationFundRestrictionClass,
-} from "@asym/database/types";
+import type { OrganizationFundGiftsResponse } from "@asym/database/types";
 
-interface OrganizationFundRow {
-  id: string;
-  name: string;
-  restriction_class: OrganizationFundRestrictionClass;
-  is_active: boolean;
-}
+const organizationFundRowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  restriction_class: z.enum(FUND_RESTRICTION_CLASSES),
+  is_active: z.boolean(),
+});
+
+type OrganizationFundRow = z.infer<typeof organizationFundRowSchema>;
 
 function assertRead(error: { message?: string } | null, message: string) {
   if (error) {
@@ -42,7 +46,7 @@ async function readOrganizationFund(
     .limit(1);
 
   assertRead(error, "Failed to load the fund.");
-  const fund = ((data ?? []) as OrganizationFundRow[])[0];
+  const [fund] = organizationFundRowSchema.array().parse(data ?? []);
 
   if (!fund) {
     throw new ApiHttpError(404, "Organization fund not found.");

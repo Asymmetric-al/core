@@ -140,7 +140,9 @@ export function BusinessHoursList() {
                     <SettingsIconButton
                       label={`Delete ${row.name}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(row)}
+                      onClick={() => {
+                        handleDelete(row).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>

@@ -1,6 +1,9 @@
 "use client";
 
 import * as React from "react";
+import { z } from "zod";
+
+import { SUPPORT_CONVERSATION_STATUSES } from "../../types/conversation";
 
 import type { SupportConversationStatus } from "../../types";
 
@@ -8,6 +11,11 @@ export interface BoardDragData {
   conversationId: string;
   fromStatus: SupportConversationStatus;
 }
+
+const boardDragData = z.object({
+  conversationId: z.string(),
+  fromStatus: z.enum(SUPPORT_CONVERSATION_STATUSES),
+});
 
 interface UseBoardDndOptions {
   /** Called after a successful drop with the dragged card and the destination column. */
@@ -88,13 +96,10 @@ export function useBoardDnd({ onDrop }: UseBoardDndOptions): UseBoardDndReturn {
         const raw = event.dataTransfer.getData(MIME_TYPE);
 
         if (raw) {
-          const parsed = JSON.parse(raw) as BoardDragData;
+          const parsed = boardDragData.safeParse(JSON.parse(raw));
 
-          if (
-            typeof parsed.conversationId === "string" &&
-            typeof parsed.fromStatus === "string"
-          ) {
-            return parsed;
+          if (parsed.success) {
+            return parsed.data;
           }
         }
       } catch {

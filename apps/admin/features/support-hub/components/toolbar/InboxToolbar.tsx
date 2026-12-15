@@ -51,14 +51,14 @@ export function InboxToolbar({
   }
 
   React.useEffect(() => {
-    if (searchDraft === state.q) {
-      return;
-    }
+    let handle: number | undefined;
 
-    const handle = window.setTimeout(() => {
-      setSentQueries((sent) => [...sent, searchDraft]);
-      setState({ q: searchDraft });
-    }, 200);
+    if (searchDraft !== state.q) {
+      handle = window.setTimeout(() => {
+        setSentQueries((sent) => [...sent, searchDraft]);
+        setState({ q: searchDraft });
+      }, 200);
+    }
 
     return () => window.clearTimeout(handle);
   }, [searchDraft, setState, state.q]);

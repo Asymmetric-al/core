@@ -250,8 +250,10 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
       expectedTenantId: tenantA,
       proposedAssignmentId: assignmentA,
     });
-    expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
-    expect(mocks.createRequestSessionClient).toHaveBeenCalledWith(req, null);
+    expect(mocks.createRequestSessionClient).toHaveBeenCalledExactlyOnceWith(
+      req,
+      null,
+    );
 
     const routeClient =
       await mocks.createRequestSessionClient.mock.results[0]!.value;

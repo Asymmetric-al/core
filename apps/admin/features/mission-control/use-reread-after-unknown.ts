@@ -131,11 +131,15 @@ function releaseByChoice(key: string, thing: string) {
 }
 
 function newestOf(holds: [string, Hold][]) {
-  return holds.reduce<[string, Hold] | undefined>(
-    (found, held) =>
-      !found || held[1].ticket > found[1].ticket ? held : found,
-    undefined,
-  );
+  let found: [string, Hold] | undefined;
+
+  for (const held of holds) {
+    if (!found || held[1].ticket > found[1].ticket) {
+      found = held;
+    }
+  }
+
+  return found;
 }
 
 function finishRead(key: string, ticket: number, read: ReadResult) {
@@ -163,7 +167,6 @@ function finishRead(key: string, ticket: number, read: ReadResult) {
     answered = true;
 
     if (result === true) {
-      delete holds[thing];
       accounts.delete(id);
       released.push(thing);
     } else {
@@ -177,7 +180,11 @@ function finishRead(key: string, ticket: number, read: ReadResult) {
   }
 
   if (answered) {
-    change(key, { holds });
+    change(key, {
+      holds: Object.fromEntries(
+        Object.entries(holds).filter(([thing]) => !released.includes(thing)),
+      ),
+    });
   }
 
   return released;
@@ -217,28 +224,30 @@ export function useRereadAfterUnknown<T = unknown>(
       ? source.refetch().then(() => source.refetch())
       : source.refetch();
 
-    void read.then((result) => readApplied(ticket, result));
+    read
+      .then((result) => readApplied(ticket, result))
+      .catch(globalThis.reportError);
   };
 
   const holds = Object.entries(state.holds);
   const newest = newestOf(holds);
   const newestTicket = newest?.[1].ticket ?? 0;
 
-  const readHeldOnMount = useEffectEvent(() => {
-    if (Object.keys(stateOf(key).holds).length > 0) {
+  const readHeldOnMount = useEffectEvent((heldKey: string) => {
+    if (Object.keys(stateOf(heldKey).holds).length > 0) {
       readAgain();
     }
   });
 
-  useEffect(() => readHeldOnMount(), [key]);
+  useEffect(() => readHeldOnMount(key), [key]);
 
-  const readLateHold = useEffectEvent(() => {
-    if (newestTicket > (readsBegun.get(key) ?? 0)) {
+  const readLateHold = useEffectEvent((heldKey: string, ticket: number) => {
+    if (ticket > (readsBegun.get(heldKey) ?? 0)) {
       readAgain();
     }
   });
 
-  useEffect(() => readLateHold(), [key, newestTicket]);
+  useEffect(() => readLateHold(key, newestTicket), [key, newestTicket]);
 
   const afterWriteErrorOn = (
     writtenKey: QueryKey,
@@ -246,7 +255,7 @@ export function useRereadAfterUnknown<T = unknown>(
     thing: string = WHOLE,
     accountsFor?: AccountsFor<T | undefined>,
   ) => {
-    if (!isUnconfirmedWrite(error)) {
+    if (!isUnknownOutcome(error) && !isIncompleteWrite(error)) {
       return;
     }
 

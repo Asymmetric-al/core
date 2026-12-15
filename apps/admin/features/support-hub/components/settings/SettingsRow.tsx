@@ -14,7 +14,7 @@ type SettingsRowOrientation = "horizontal" | "vertical" | "inline";
 
 interface SettingsRowProps {
   label: string;
-  description?: React.ReactNode;
+  description?: string;
   /**
    * Id of a native control in the row, such as a Textarea. Base UI controls
    * (Input, Switch, Select, SearchableSelect) join the row's field on their

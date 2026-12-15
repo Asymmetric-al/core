@@ -451,8 +451,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     const stale = await send({ ...base, expectedReleaseId: PAGE_REL });
     expect(stale.status).toBe(409);
     await expect(stale.json()).resolves.toEqual({ error: message });
-    expect(mocks.rpc).toHaveBeenCalledOnce();
-    expect(mocks.rpc).toHaveBeenCalledWith(
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(
       "withdraw_site_release",
       expect.objectContaining({ p_expected_release_id: PAGE_REL }),
     );

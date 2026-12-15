@@ -1,57 +1,74 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { expect, test } from "vitest";
+import { z } from "zod";
 
-const mocks = vi.hoisted(() => ({ single: vi.fn(), upsert: vi.fn() }));
-
-const sessionClient = {
-  from: () => ({
-    upsert: (...args: unknown[]) => {
-      mocks.upsert(...args);
-
-      return { select: () => ({ single: mocks.single }) };
-    },
-  }),
-};
-
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: vi.fn(),
-  hasAnyContextRole: vi.fn(),
-}));
-
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../fixtures/fake-supabase-client";
 import { supabaseSupportHubAdapter } from "../../src/admin/support-hub/adapter/supabase";
 import { SupportCannedResponseError } from "../../src/admin/support-hub/canned-response-error";
 import { runWithSupportHubRequestContext } from "../../src/admin/support-hub/request-context";
 import { toApiErrorResponse } from "../../src/admin/support-hub/route-helpers";
 
-beforeEach(() => {
-  vi.clearAllMocks();
-});
+const upsertBodySchema = z.object({ tenant_id: z.string() });
 
-it("maps the atomic shortcode index conflict to a safe typed API error", async () => {
-  mocks.single.mockResolvedValue({
-    data: null,
-    error: {
-      code: "23505",
-      message:
-        'duplicate key violates unique constraint "support_canned_responses_tenant_owner_short_code_uq"',
-    },
+function failingUpsertSession(error: { code: string; message: string }) {
+  const upserts: { onConflict: string | null; body: { tenant_id: string } }[] =
+    [];
+
+  const sessionClient = createFakeSupabaseClient(async (input, init) => {
+    const url = postgrestRequestUrl(input);
+    const body = await parsePostgrestJsonBody(init, upsertBodySchema);
+    upserts.push({ onConflict: url.searchParams.get("on_conflict"), body });
+
+    return Response.json(error, { status: 409 });
   });
 
-  const error = await runWithSupportHubRequestContext(
-    { tenantId: "tenant-a", sessionClient: sessionClient as never },
-    () =>
-      supabaseSupportHubAdapter.cannedResponses.save({
-        shortCode: "receipt",
-        title: "Receipt",
-        ownerAgentId: null,
-        bodyText: "Thank you",
-      }),
-  ).catch((error_) => error_);
+  return { sessionClient, upserts };
+}
+
+async function saveFailure(
+  sessionClient: ReturnType<typeof createFakeSupabaseClient>,
+  bodyText: string,
+): Promise<Error> {
+  try {
+    await runWithSupportHubRequestContext(
+      { tenantId: "tenant-a", sessionClient },
+      () =>
+        supabaseSupportHubAdapter.cannedResponses.save({
+          shortCode: "receipt",
+          title: "Receipt",
+          ownerAgentId: null,
+          bodyText,
+        }),
+    );
+  } catch (error: unknown) {
+    if (error instanceof Error) {
+      return error;
+    }
+
+    throw new TypeError("Expected an Error from canned response save", {
+      cause: error,
+    });
+  }
+
+  throw new Error("Expected canned response save to fail");
+}
+
+test("maps the atomic shortcode index conflict to a safe typed API error", async () => {
+  const { sessionClient, upserts } = failingUpsertSession({
+    code: "23505",
+    message:
+      'duplicate key violates unique constraint "support_canned_responses_tenant_owner_short_code_uq"',
+  });
+
+  const error = await saveFailure(sessionClient, "Thank you");
 
   expect(error).toBeInstanceOf(SupportCannedResponseError);
-  expect(mocks.upsert).toHaveBeenCalledWith(
-    expect.objectContaining({ tenant_id: "tenant-a" }),
-    { onConflict: "tenant_id,id" },
-  );
+  expect(upserts).toEqual([
+    { onConflict: "tenant_id,id", body: { tenant_id: "tenant-a" } },
+  ]);
   const response = toApiErrorResponse(error, "Could not save.");
   expect(response.status).toBe(409);
   await expect(response.json()).resolves.toEqual({
@@ -59,22 +76,13 @@ it("maps the atomic shortcode index conflict to a safe typed API error", async (
   });
 });
 
-it("does not misclassify unrelated database errors as shortcode collisions", async () => {
-  mocks.single.mockResolvedValue({
-    data: null,
-    error: { code: "23505", message: "other_private_constraint" },
+test("does not misclassify unrelated database errors as shortcode collisions", async () => {
+  const { sessionClient } = failingUpsertSession({
+    code: "23505",
+    message: "other_private_constraint",
   });
 
-  const error = await runWithSupportHubRequestContext(
-    { tenantId: "tenant-a", sessionClient: sessionClient as never },
-    () =>
-      supabaseSupportHubAdapter.cannedResponses.save({
-        shortCode: "receipt",
-        title: "Receipt",
-        ownerAgentId: null,
-        bodyText: "Thanks",
-      }),
-  ).catch((error_) => error_);
+  const error = await saveFailure(sessionClient, "Thanks");
 
   const response = toApiErrorResponse(error, "Could not save.");
   expect(response.status).toBe(500);

@@ -416,15 +416,15 @@ apps (part C-2b); donor `/api/donations` answers `GET` only.
 Contribution operation routes added after the main table to avoid reflowing the
 full inventory around long dynamic path names.
 
-| App   | Route family                                                 | Runtime policy                        | Reason                                                                      |
-| ----- | ------------------------------------------------------------ | ------------------------------------- | --------------------------------------------------------------------------- |
-| admin | `/api/admin/contribution-operations/[contributionId]`        | Node.js (no `runtime` segment export) | Caller-session gift detail (`withOperation`); its actions stay service-role |
-| admin | `/api/admin/contribution-operations/actions`                 | Node.js (no `runtime` segment export) | Contribution operation action executor                                      |
-| admin | `/api/admin/contribution-operations/parked`                  | Node.js (no `runtime` segment export) | Read and resolve parked provider payments                                   |
-| admin | `/api/admin/contribution-operations/policy`                  | Node.js (no `runtime` segment export) | Set posted gift approval policy                                             |
-| admin | `/api/admin/contribution-operations/posted-changes`          | Node.js (no `runtime` segment export) | Read, request or decide posted changes                                      |
-| admin | `/api/admin/contributions/[contributionId]/receipt-file`     | Node.js (no `runtime` segment export) | Staff receipt file state                                                    |
-| admin | `/api/admin/contributions/[contributionId]/receipt-file/pdf` | Node.js (no `runtime` segment export) | Staff receipt file PDF download                                             |
+| App   | Route family                                                 | Runtime policy                        | Reason                                                                                            |
+| ----- | ------------------------------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| admin | `/api/admin/contribution-operations/[contributionId]`        | Node.js (no `runtime` segment export) | Caller-session gift detail (`withOperation`)                                                      |
+| admin | `/api/admin/contribution-operations/actions`                 | Node.js (no `runtime` segment export) | Caller-session approve and relink (`withOperation`); the single receipt resend stays service-role |
+| admin | `/api/admin/contribution-operations/parked`                  | Node.js (no `runtime` segment export) | Read and resolve parked provider payments                                                         |
+| admin | `/api/admin/contribution-operations/policy`                  | Node.js (no `runtime` segment export) | Set posted gift approval policy                                                                   |
+| admin | `/api/admin/contribution-operations/posted-changes`          | Node.js (no `runtime` segment export) | Read, request or decide posted changes                                                            |
+| admin | `/api/admin/contributions/[contributionId]/receipt-file`     | Node.js (no `runtime` segment export) | Staff receipt file state                                                                          |
+| admin | `/api/admin/contributions/[contributionId]/receipt-file/pdf` | Node.js (no `runtime` segment export) | Staff receipt file PDF download                                                                   |
 
 ## Private operator service: factory Console (VM 100)
 

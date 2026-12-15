@@ -6,9 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import {
-  POST,
   actionRequestSchema,
+  receiptResendPOST,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
+import { sessionActionPOST } from "../../../../../packages/api/src/admin/contribution-operations/session-actions";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 import { GET as crmExportGET } from "../../../../../packages/api/src/admin/crm/reports/export";
@@ -423,7 +424,7 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
   };
 
   function postHandler() {
-    return POST as unknown as (ctx: {
+    return receiptResendPOST as unknown as (ctx: {
       request: NextRequest;
       supabaseAdmin: unknown;
       auth: Record<string, unknown>;
@@ -579,14 +580,14 @@ describe("a request that names a deleted action type", () => {
   const tenantId = "tenant-1";
 
   async function postActionType(actionType: string) {
-    const supabaseAdmin = strictTableClient({
+    const sessionClient = strictTableClient({
       contribution_approval_policies: [],
     });
 
     const response = await (
-      POST as unknown as (ctx: {
+      sessionActionPOST as unknown as (ctx: {
         request: NextRequest;
-        supabaseAdmin: unknown;
+        sessionClient: unknown;
         auth: Record<string, unknown>;
         requestId: string;
       }) => Promise<Response>
@@ -599,7 +600,7 @@ describe("a request that names a deleted action type", () => {
           body: JSON.stringify({ ...VALID_ACTION_REQUEST, actionType }),
         },
       ),
-      supabaseAdmin,
+      sessionClient,
       auth: {
         isAuthenticated: true,
         tenantId,
@@ -623,7 +624,7 @@ describe("a request that names a deleted action type", () => {
     return {
       status: response.status,
       body: await response.json(),
-      tablesRead: supabaseAdmin.calls,
+      tablesRead: sessionClient.calls,
     };
   }
 

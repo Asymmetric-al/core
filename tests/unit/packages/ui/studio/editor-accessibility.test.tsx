@@ -90,7 +90,7 @@ describe("editor accessibility boundary", () => {
       String(editor.state.doc.content.size),
     );
     expect(editor.options.editorProps.attributes).toBe(attributes);
-    expect(attributes).toHaveBeenCalled();
+    expect(attributes).toHaveBeenCalledWith(editor.state);
   });
 
   it("tells assistive tech when the editor is read-only", async () => {

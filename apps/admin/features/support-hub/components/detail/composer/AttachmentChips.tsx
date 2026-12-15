@@ -15,6 +15,18 @@ interface AttachmentChipsProps {
   disabled?: boolean;
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+
+  if (bytes < 1024 * 1024) {
+    return `${Math.round(bytes / 1024)} KB`;
+  }
+
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
 /**
  * Stub UI that stages SupportAttachmentDraft entries. The real upload
  * pipeline lands in a later phase; today we accept files via the file
@@ -37,7 +49,7 @@ export function AttachmentChips({
       return;
     }
 
-    for (const file of Array.from(files)) {
+    for (const file of files) {
       onAdd({
         filename: file.name,
         contentType: file.type || "application/octet-stream",
@@ -136,16 +148,4 @@ export function AttachmentChips({
       </p>
     </div>
   );
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-
-  if (bytes < 1024 * 1024) {
-    return `${Math.round(bytes / 1024)} KB`;
-  }
-
-  return `${Math.round(bytes / (1024 * 1024))} MB`;
 }

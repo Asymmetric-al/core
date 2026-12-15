@@ -759,9 +759,7 @@ describe("AL-2671 N4 2b (issue 2877 item 22): a verified session survives a fail
     const [key, kind, recipient, stashed] = h.stash.mock.calls[0]!;
     expect(key.landingDigest.equals(landingDigest(landing))).toBe(true);
     expect([kind, recipient]).toEqual(["recovery", USER.id]);
-    expect((stashed as Buffer).includes(Buffer.from("otp-refresh"))).toBe(
-      false,
-    );
+    expect((stashed as Buffer).indexOf(Buffer.from("otp-refresh"))).toBe(-1);
     expect(h.confirm).not.toHaveBeenCalled();
 
     provider();

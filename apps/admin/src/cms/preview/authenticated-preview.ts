@@ -1,23 +1,13 @@
 import { serializePublishedPageLike } from "./serialize-published-page";
 
-import type { JsonBodyValue } from "../../../lib/value-guards";
+import type { WebStudioPreviewDocument } from "./serialize-published-page";
+
+export type { WebStudioPreviewDocument } from "./serialize-published-page";
 
 export const WEB_STUDIO_PREVIEW_COLLECTIONS = ["pages"] as const;
 
 export type WebStudioPreviewCollection =
   (typeof WEB_STUDIO_PREVIEW_COLLECTIONS)[number];
-
-export type WebStudioPreviewDocument = {
-  content?: JsonBodyValue;
-  family?: JsonBodyValue;
-  fundId?: JsonBodyValue;
-  id?: JsonBodyValue;
-  layout?: JsonBodyValue;
-  missionaryId?: JsonBodyValue;
-  slug?: JsonBodyValue;
-  summary?: JsonBodyValue;
-  title?: JsonBodyValue;
-};
 
 type WebStudioPreviewModel = {
   content?: unknown;

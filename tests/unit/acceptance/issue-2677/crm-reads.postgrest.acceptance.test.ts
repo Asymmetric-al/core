@@ -475,7 +475,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         ["lifetimeGiving", "total_given", 1, { tag }, ids],
       ] as const;
 
-      for (const dir of ["asc", "desc"]) {
+      describe.each(["asc", "desc"])("%s", (dir) => {
         it.each(cases)(
           `pages %s (%s) ${dir} at limit %i, case %#`,
           async (sort, column, limit, filters, eligible) => {
@@ -530,7 +530,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             expect(seen).toEqual(expected);
           },
         );
-      }
+      });
     });
 
     describe("creating a note through the command on the caller's token", () => {

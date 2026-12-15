@@ -29,30 +29,30 @@ export interface MacroMutationBag {
   setStatus: (input: {
     conversationId: string;
     status: SupportConversationStatus;
-  }) => Promise<unknown>;
+  }) => Promise<void>;
   setPriority: (input: {
     conversationId: string;
     priority: SupportPriority;
-  }) => Promise<unknown>;
+  }) => Promise<void>;
   assign: (input: {
     conversationId: string;
     assigneeAgentId: string | null;
-  }) => Promise<unknown>;
+  }) => Promise<void>;
   toggleLabel: (input: {
     conversationId: string;
     labelId: string;
     mode: "add" | "remove" | "toggle";
-  }) => Promise<unknown>;
+  }) => Promise<void>;
   snooze: (input: {
     conversationId: string;
     snoozedUntil: string;
-  }) => Promise<unknown>;
+  }) => Promise<void>;
   addPrivateNote: (input: {
     conversationId: string;
     authorAgentId: string;
     bodyText: string;
     bodyHtml?: string;
-  }) => Promise<unknown>;
+  }) => Promise<void>;
 }
 
 export interface MacroLookup {

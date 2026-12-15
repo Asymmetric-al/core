@@ -68,7 +68,7 @@ describe("format gate contract", () => {
       "oxc.disableNestedConfig": true,
       "eslint.enable": false,
       "prettier.enable": false,
-      "typescript.tsdk": "node_modules/typescript/lib",
+      "js/ts.tsdk.path": "node_modules/typescript/lib",
     });
   });
 

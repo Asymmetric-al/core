@@ -228,7 +228,7 @@ export async function readModeration(
       .length === 0
   ) {
     const first = await queryClient
-      .fetchQuery(profileReviews(scope, 0))
+      .query(profileReviews(scope, 0))
       .catch(() => null);
 
     if (first) {
@@ -266,10 +266,28 @@ type Sent = { status: number | null; error: string | null; unknown: boolean };
 
 const UNWRITTEN = new Set([502, 503, 504]);
 
+type ModerationRequestBody =
+  | {
+      decision: "approve" | "reject" | "withdraw";
+      version?: ModerationPost["content_version"];
+      reason?: string;
+    }
+  | {
+      revisionId: string;
+      decision: "approve" | "reject" | "withdraw";
+      reason?: string;
+    }
+  | {
+      ministryAssignmentId: string;
+      path: PublicationPolicy["path"];
+      mode: PublicationMode;
+      reason: string;
+    };
+
 async function sendJson(
   url: string,
   method: "POST" | "PUT",
-  body: unknown,
+  body: ModerationRequestBody,
   refused: string,
 ): Promise<Sent> {
   const response = await ownApiFetch(url, {
@@ -350,16 +368,20 @@ export function useModerationActions() {
     const key = decisionKey.post(post.id);
     const request = notices.begin(key);
 
+    let reviewBody: ModerationRequestBody;
+
+    if (decision === "withdraw") {
+      reviewBody = { decision, reason };
+    } else if (reason === undefined) {
+      reviewBody = { decision, version: post.content_version };
+    } else {
+      reviewBody = { decision, version: post.content_version, reason };
+    }
+
     const sent = await sendJson(
       `/api/admin/posts/${encodeURIComponent(post.id)}/review`,
       "POST",
-      decision === "withdraw"
-        ? { decision, reason }
-        : {
-            decision,
-            version: post.content_version,
-            ...(reason === undefined ? {} : { reason }),
-          },
+      reviewBody,
       "Nothing was changed. Reload the update and try again.",
     );
 

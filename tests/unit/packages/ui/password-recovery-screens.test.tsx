@@ -376,7 +376,7 @@ describe("choosing a new password", () => {
     expect(passwordRoute).toHaveBeenCalledWith({
       newPassword: "long enough phrase",
     });
-    expect(router.refresh).toHaveBeenCalled();
+    expect(router.refresh).toHaveBeenCalledWith();
   });
 
   it("says the save could not be confirmed when the answer is lost, and what to try", async () => {

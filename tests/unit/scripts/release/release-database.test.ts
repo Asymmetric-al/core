@@ -557,7 +557,9 @@ describe("release database steps", () => {
 
   it("stops before migrating, and so before deploying, when a release carries a Payload migration behind the Payload ledger's head (836 c, B4-P1-2b)", () => {
     const behind = source.payload[2]!;
-    expect(source.payload.at(-1)! > behind).toBe(true);
+    expect(
+      Buffer.compare(Buffer.from(source.payload.at(-1)), Buffer.from(behind)),
+    ).toBeGreaterThan(0);
 
     const { query } = fakeDatabase({
       payload: source.payload.filter((name) => name !== behind),

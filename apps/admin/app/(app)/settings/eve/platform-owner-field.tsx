@@ -11,6 +11,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { z } from "zod";
 
+import { runDetached } from "../../_lib/route-guards";
+
 import type { EveLaunchPermission } from "@asym/api/eve/launch-readiness";
 import type { EveLaunchOperator } from "@asym/api/eve/launch-readiness/operators";
 import type { SearchableSelectOption } from "@asym/ui/components/shadcn/searchable-select";
@@ -45,9 +47,10 @@ export const LAUNCH_PERMISSION_LABELS: Record<
   },
 };
 
-export const LAUNCH_PERMISSIONS = Object.keys(
-  LAUNCH_PERMISSION_LABELS,
-) as EveLaunchPermission[];
+export const LAUNCH_PERMISSIONS: EveLaunchPermission[] = [
+  "release.review",
+  "release.activate",
+];
 
 export function platformOperatorOption(
   operator: EveLaunchOperator,
@@ -101,7 +104,7 @@ async function loadPlatformOperators(): Promise<SearchableSelectOption[]> {
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-function isRefusal(error: unknown): boolean {
+function isRefusal(error: Error): boolean {
   return error instanceof OperatorsReadError && error.status === 403;
 }
 
@@ -147,7 +150,7 @@ export function PlatformOwnerField({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void people.refetch()}
+            onClick={() => runDetached(people.refetch())}
             disabled={isRetrying}
             focusableWhenDisabled
             aria-busy={isRetrying || undefined}

@@ -124,6 +124,32 @@ describe("readStaffGiftReceiptAttempt", () => {
     ).resolves.toBeNull();
   });
 
+  it("picks the newer root delivery when two root deliveries exist for the gift", async () => {
+    const twoRoots = [
+      delivery("older-root", { requested_at: "2026-12-01T00:00:00.000Z" }),
+      delivery("newer-root", { requested_at: "2026-12-05T00:00:00.000Z" }),
+      delivery("foreign-newest", {
+        tenant_id: "tenant-2",
+        requested_at: "2026-12-10T00:00:00.000Z",
+      }),
+    ];
+
+    const staff = await readStaffGiftReceiptAttempt(
+      sessionOver(twoRoots),
+      "tenant-1",
+      STAGED,
+    );
+
+    const admin = await readGiftReceiptAttempt(
+      strictTableClient({ email_send_logs: twoRoots }) as never,
+      "tenant-1",
+      STAGED,
+    );
+
+    expect(staff?.id).toBe("newer-root");
+    expect(admin?.id).toBe("newer-root");
+  });
+
   it("refuses a delivery history that loops back on itself", async () => {
     await expect(
       readStaffGiftReceiptAttempt(

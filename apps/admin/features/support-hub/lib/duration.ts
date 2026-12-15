@@ -9,8 +9,13 @@ const MINUTES = { minutes: 1, hours: 60, days: 1440 };
 export const DURATION_ERROR = "Enter a time of at least 1 minute.";
 
 export function toDurationParts(minutes: number): DurationParts {
-  const unit =
-    minutes % 1440 === 0 ? "days" : minutes % 60 === 0 ? "hours" : "minutes";
+  let unit: DurationUnit = "minutes";
+
+  if (minutes % 1440 === 0) {
+    unit = "days";
+  } else if (minutes % 60 === 0) {
+    unit = "hours";
+  }
 
   return { amount: String(minutes / MINUTES[unit]), unit };
 }

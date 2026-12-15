@@ -87,6 +87,14 @@ const EMPTY_DRAFT: ComposerDraft = {
 const RETRY_WAITS =
   "Another change in this conversation is still being sent. Retry once it finishes.";
 
+function extractErrorMessage(cause: unknown, fallback: string): string {
+  if (cause instanceof Error && cause.message) {
+    return cause.message;
+  }
+
+  return fallback;
+}
+
 export function useConversationComposer({
   conversationId,
   agentId,
@@ -124,14 +132,13 @@ export function useConversationComposer({
   const failure = useSupportFailureRecovery();
   const isPending = sendReply.isPending || addNote.isPending;
 
-  const pendingAction: ConversationComposerHandlers["pendingAction"] =
-    addNote.isPending
-      ? "send"
-      : sendReply.isPending
-        ? sendReply.variables?.mode === "draft"
-          ? "draft"
-          : "send"
-        : null;
+  let pendingAction: ConversationComposerHandlers["pendingAction"] = null;
+
+  if (addNote.isPending) {
+    pendingAction = "send";
+  } else if (sendReply.isPending) {
+    pendingAction = sendReply.variables?.mode === "draft" ? "draft" : "send";
+  }
 
   // Drafts are scoped to one conversation: <ConversationComposer /> is keyed
   // by conversation id, so this hook remounts (and its state resets) when the
@@ -377,12 +384,4 @@ export function useConversationComposer({
     agent: resolvedAgent,
     authorAgentId,
   };
-}
-
-function extractErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-
-  return fallback;
 }

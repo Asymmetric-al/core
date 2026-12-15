@@ -228,89 +228,92 @@ describe.skipIf(!ADMIN_URL)(
 
         const ghost = randomUUID();
 
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             "update public.donors set ministry_assignment_id = $1 where id = $2",
             [id.mB, id.dA],
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "23503",
           constraint: "donors_assignment_fkey",
         });
 
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             "update public.donors set ministry_assignment_id = $1 where id = $2",
             [ghost, id.dA],
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "23503",
           constraint: "donors_assignment_fkey",
         });
 
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             "insert into public.posts (tenant_id, ministry_assignment_id, title, content) values ($1, $2, 'Cross', 'Body')",
             [id.TA, id.mB],
           ),
-        ).toMatchObject({ code: "23503", constraint: "posts_assignment_fkey" });
+        ).resolves.toMatchObject({
+          code: "23503",
+          constraint: "posts_assignment_fkey",
+        });
 
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             "insert into public.follows (tenant_id, donor_id, ministry_assignment_id) values ($1, $2, $3)",
             [id.TA, id.dA, id.mB],
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "23503",
           constraint: "follows_assignment_fkey",
         });
 
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             "insert into public.follower_requests (tenant_id, donor_id, ministry_assignment_id) values ($1, $2, $3)",
             [id.TA, id.dA, id.mB],
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "23503",
           constraint: "follower_requests_assignment_fkey",
         });
 
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             "insert into public.missionary_tasks (tenant_id, title, ministry_assignment_id) values ($1, 'Cross', $2)",
             [id.TA, id.mB],
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "23503",
           constraint: "missionary_tasks_assignment_fkey",
         });
 
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             "insert into public.missionary_tasks (tenant_id, title, ministry_assignment_id) values ($1, 'Ghost', $2)",
             [id.TA, ghost],
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "23503",
           constraint: "missionary_tasks_assignment_fkey",
         });
 
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             "insert into public.posts (tenant_id, ministry_assignment_id, title, content) values (null, $1, 'No tenant', 'Body')",
             [workerId],
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "23514",
           constraint: "posts_assignment_has_tenant",
         });
 
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             "insert into public.follows (tenant_id, donor_id, ministry_assignment_id) values (null, $1, $2)",
             [id.dA, workerId],
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "23514",
           constraint: "follows_assignment_has_tenant",
         });
@@ -320,12 +323,12 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.dA, workerId],
         );
 
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             "insert into public.follows (tenant_id, donor_id, ministry_assignment_id) values ($1, $2, $3)",
             [id.TA, id.dA, workerId],
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "23505",
           constraint: "follows_donor_assignment_key",
         });
@@ -335,12 +338,12 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.dA, workerId],
         );
 
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             "insert into public.follower_requests (tenant_id, donor_id, ministry_assignment_id) values ($1, $2, $3)",
             [id.TA, id.dA, workerId],
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "23505",
           constraint: "follower_requests_donor_assignment_key",
         });
@@ -387,12 +390,12 @@ describe.skipIf(!ADMIN_URL)(
 
             await db.query(insertSql, params(workerId));
 
-            expect(
-              await attempt("delete from public.missionaries where id = $1", [
+            await expect(
+              attempt("delete from public.missionaries where id = $1", [
                 workerId,
               ]),
               constraint,
-            ).toMatchObject({ code: "23503", constraint });
+            ).resolves.toMatchObject({ code: "23503", constraint });
           } finally {
             await db.query("rollback to savepoint restrict_case");
             await db.query("release savepoint restrict_case");
@@ -556,7 +559,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, secondLogin, id.pMA],
         );
 
-        expect(await keys(), "after linking second login").toEqual(
+        await expect(keys(), "after linking second login").resolves.toEqual(
           expectedKeys,
         );
 
@@ -642,7 +645,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, secondLogin],
         );
 
-        expect(await keys(), "after removing second login").toEqual(
+        await expect(keys(), "after removing second login").resolves.toEqual(
           expectedKeys,
         );
       }));

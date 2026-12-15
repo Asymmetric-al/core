@@ -16,8 +16,7 @@ import { withNoStore } from "../sites/contract";
 
 const STAFF = { roleClasses: ["staff"] as const };
 
-const codeOf = (error: RpcError | null) =>
-  error && typeof error.code === "string" ? error.code : null;
+const codeOf = (error: RpcError | null) => error?.code ?? null;
 
 export const GET = withNoStore(
   withOperation(async ({ sessionClient, requestId }) => {
@@ -43,7 +42,7 @@ export const GET_UNREVIEWED_COUNT = withNoStore(
       return await workersFailure("count", codeOf(error), requestId);
     }
 
-    if (typeof count !== "number" || !Number.isInteger(count) || count < 0) {
+    if (count === null || !Number.isInteger(count) || count < 0) {
       return await workersFailure("count", null, requestId);
     }
 

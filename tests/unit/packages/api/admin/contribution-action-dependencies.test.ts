@@ -24,7 +24,7 @@ describe("contribution action dependency factory", () => {
 
     const deps = createContributionActionDependencies(client);
 
-    expect(deps.approveStagedGift).toBeUndefined();
+    expect(Object.hasOwn(deps, "approveStagedGift")).toBe(false);
     expect(Object.hasOwn(deps, "refundContribution")).toBe(false);
     expect(Object.hasOwn(deps, "linkAndReconcilePendingRefundAttempt")).toBe(
       false,

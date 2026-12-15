@@ -28,6 +28,11 @@ const MISSIONARY_PORT = Number(process.env.AUTH_MAIL_MISSIONARY_PORT || 4100);
 const ADMIN_ORIGIN = `http://localhost:${ADMIN_PORT}`;
 const MISSIONARY_ORIGIN = `http://localhost:${MISSIONARY_PORT}`;
 
+const ENROLLMENT_ORIGINS = {
+  staff: ADMIN_ORIGIN,
+  missionary: MISSIONARY_ORIGIN,
+};
+
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
 const createdUserSchema = z.object({ id: z.string() });
@@ -48,6 +53,10 @@ const mailpitMessagesSchema = z.object({
 });
 
 const errorCodeSchema = z.object({ code: z.string() });
+
+const sessionUserSchema = z.object({
+  user: z.object({ email: z.string().nullable() }).nullable(),
+});
 
 const handoffInviteSchema = z.object({
   delivery: z.string(),
@@ -270,25 +279,15 @@ async function verifyAcceptedLanding(
   expect(session.status).toBe(200);
 }
 
-async function recordCreatedUserLogin(
-  stack: AuthMailEnv,
-  email: string,
-  newLogins: string[],
-) {
-  const createdUserId = await withOwner(stack, async (db) => {
-    const { rows } = await db.query<{ id: string }>(
+async function enrolledLoginId(stack: AuthMailEnv, email: string) {
+  return await withOwner(stack, async (db) => {
+    const { rows } = await db.query(
       "select id from auth.users where email=$1",
       [email],
     );
 
-    return rows[0]?.id;
+    return z.array(createdUserSchema).parse(rows)[0]?.id;
   });
-
-  expect(createdUserId).toBeDefined();
-
-  if (createdUserId !== undefined) {
-    newLogins.push(createdUserId);
-  }
 }
 
 async function advanceRevokedInvitationUntilRefused(revokedPage: Page) {
@@ -312,7 +311,7 @@ async function advanceRevokedInvitationUntilRefused(revokedPage: Page) {
 test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role changes", () => {
   const tenantId = randomUUID();
   const originalTenant = randomUUID();
-  const newLogins: string[] = [];
+  const enrollmentEmails: string[] = [];
 
   type SuiteState = {
     stack: AuthMailEnv;
@@ -560,8 +559,12 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       ]);
     });
 
-    for (const id of newLogins) {
-      await deleteUser(env, id);
+    for (const email of enrollmentEmails) {
+      const id = await enrolledLoginId(env, email);
+
+      if (id !== undefined) {
+        await deleteUser(env, id);
+      }
     }
 
     for (const person of people) {
@@ -875,6 +878,28 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
 
       try {
         const acceptPage = await acceptCtx.newPage();
+        expect(
+          await pressCoreLink(
+            acceptPage,
+            sent.link,
+            sent.path.replace("/invite/", "/auth/link/"),
+          ),
+        ).toBe(200);
+        await expect(
+          acceptPage.getByRole("heading", {
+            name: "Sign in to accept your invitation",
+          }),
+        ).toBeVisible();
+        await expect(acceptPage.locator('input[type="password"]')).toHaveCount(
+          0,
+        );
+        await expect(
+          acceptPage.getByRole("button", { name: "Accept invitation" }),
+        ).toHaveCount(0);
+        await acceptPage.getByRole("link", { name: "Sign in" }).click();
+        await expect(acceptPage).toHaveURL(
+          (url) => url.origin === origin && url.pathname === "/login",
+        );
         await signInOnOrigin(acceptPage, origin, person.email, person.password);
         expect(
           await pressCoreLink(
@@ -887,6 +912,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         await expect(
           acceptPage.getByRole("heading", { name: "Accept your invitation" }),
         ).toBeVisible();
+        await expect(acceptPage.locator('input[type="password"]')).toHaveCount(
+          0,
+        );
         await acceptPage
           .getByRole("button", { name: "Accept invitation" })
           .click();
@@ -1433,6 +1461,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
 
     for (const role of ["staff", "missionary"] as const) {
       const email = uniqueTestEmail(`enroll-${role}`);
+      enrollmentEmails.push(email);
 
       const invitationId = await createInviteFromMembersScreen(page, {
         role,
@@ -1442,6 +1471,8 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
 
       expect(await deliverQueued(invitationId)).toBe("sent");
       const sent = await dispatchedLink(mail, email);
+      const origin = ENROLLMENT_ORIGINS[role];
+      expect(new URL(sent.link).origin, email).toBe(origin);
       const ctx = await browser.newContext();
 
       try {
@@ -1453,8 +1484,17 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
             sent.path.replace("/invite/", "/auth/link/"),
           ),
         ).toBe(200);
+        await expect(
+          join.getByRole("heading", { name: "Accept your invitation" }),
+        ).toBeVisible();
         await join.getByLabel("Password").fill(`${randomUUID()}aA1!`);
         await join.getByRole("button", { name: "Accept invitation" }).click();
+        await expect(join).toHaveURL(`${origin}/${tenantId}`);
+        const session = await ctx.request.get(`${origin}/api/auth/session`);
+        expect(session.status()).toBe(200);
+        expect(sessionUserSchema.parse(await session.json())).toEqual({
+          user: { email },
+        });
         await expect
           .poll(() =>
             withOwner(
@@ -1469,9 +1509,27 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
             ),
           )
           .toBe(1);
-        await recordCreatedUserLogin(stack, email, newLogins);
+        expect(await enrolledLoginId(stack, email)).toBeDefined();
       } finally {
         await ctx.close();
+      }
+
+      const replaying = await browser.newContext();
+
+      try {
+        const replay = await replaying.newPage();
+        expect(
+          await pressCoreLink(
+            replay,
+            sent.link,
+            sent.path.replace("/invite/", "/auth/link/"),
+          ),
+        ).toBe(409);
+        await expect(
+          replay.getByRole("heading", { name: "This link was already opened" }),
+        ).toBeVisible();
+      } finally {
+        await replaying.close();
       }
     }
 

@@ -267,7 +267,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
     expect(((await failed.json()) as { error: string }).error).toBe(
       "Couldn’t save that update. Nothing was changed.",
     );
-    expect(log).toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.any(String), expect.anything());
     log.mockRestore();
   });
 

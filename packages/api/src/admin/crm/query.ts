@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 
@@ -45,15 +47,15 @@ function isSortField(value: string): value is CrmSortField {
 }
 
 function getNormalizedValues(searchParams: URLSearchParams, key: string) {
-  return Array.from(
-    new Set(
+  return [
+    ...new Set(
       searchParams
         .getAll(key)
         .flatMap((value) => value.split(","))
         .map((value) => value.trim())
         .filter(Boolean),
     ),
-  );
+  ];
 }
 
 function parseLimit(value: string | null) {
@@ -99,8 +101,15 @@ function encodeBase64Url(value: string) {
     .toString("base64")
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replaceAll(/=+$/g, "");
+    .replaceAll(/[=]+$/g, "");
 }
+
+const crmCursorSchema = z.object({
+  id: z.string().min(1),
+  field: z.enum(SUPPORTED_CRM_SORT_FIELDS),
+  direction: z.enum(["asc", "desc"]),
+  value: z.union([z.string(), z.number(), z.null()]),
+});
 
 export function encodeCrmCursor(cursor: CrmCursor) {
   return encodeBase64Url(JSON.stringify(cursor));
@@ -114,33 +123,11 @@ export function decodeCrmCursor(
   }
 
   try {
-    const parsed = JSON.parse(decodeBase64Url(value)) as Partial<CrmCursor>;
+    const parsed = crmCursorSchema.safeParse(
+      JSON.parse(decodeBase64Url(value)),
+    );
 
-    if (
-      !parsed ||
-      typeof parsed.id !== "string" ||
-      !parsed.id ||
-      typeof parsed.field !== "string" ||
-      !isSortField(parsed.field) ||
-      (parsed.direction !== "asc" && parsed.direction !== "desc")
-    ) {
-      return null;
-    }
-
-    if (
-      parsed.value !== null &&
-      typeof parsed.value !== "string" &&
-      typeof parsed.value !== "number"
-    ) {
-      return null;
-    }
-
-    return {
-      id: parsed.id,
-      field: parsed.field,
-      direction: parsed.direction,
-      value: parsed.value ?? null,
-    };
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

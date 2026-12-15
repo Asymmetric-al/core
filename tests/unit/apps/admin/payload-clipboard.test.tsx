@@ -97,7 +97,7 @@ describe("Payload's copy-and-paste store is emptied at each change of person or 
   it("is emptied by Web Studio's Log out before the session ends", () => {
     expect(
       read("apps/admin/src/cms-ui/web-studio/shell/studio-top-bar.tsx"),
-    ).toMatch(/clearPayloadClipboard\(\);\s*void signOutClientSession\(\);/);
+    ).toMatch(/clearPayloadClipboard\(\);\s*signOutClientSession\(\)\.catch\(/);
   });
 });
 

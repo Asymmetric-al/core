@@ -78,13 +78,12 @@ describe("Inbox refinements", () => {
   it("clears every facet in one update without changing layout or view", () => {
     render(<InboxToolbar />);
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
-    expect(mocks.setState).toHaveBeenCalledWith({
+    expect(mocks.setState).toHaveBeenCalledExactlyOnceWith({
       q: "",
       status: "all",
       labelSlugs: [],
       assignee: "",
     });
-    expect(mocks.setState).toHaveBeenCalledOnce();
   });
 
   it("hands focus to the search box when Reset filters or Clear search removes itself", () => {

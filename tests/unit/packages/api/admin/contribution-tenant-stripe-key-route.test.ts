@@ -159,10 +159,10 @@ beforeEach(() => {
   state.getAuthContext.mockReset();
   state.getAuthContext.mockResolvedValue(tenantAdminAuthContext());
   state.getAdminClient.mockReset();
-  state.getAdminClient.mockImplementation(() => ({
+  state.getAdminClient.mockReturnValue({
     client: makeSupabaseAdmin(),
     error: null,
-  }));
+  });
 });
 
 describe("AL-2681 #2857 item 77: contribution operations route returns 500 Internal error regardless of tenant Stripe lookup error text", () => {

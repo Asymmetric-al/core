@@ -12,7 +12,17 @@ import type {
   SharedContributionFilterId,
 } from "@asym/api/admin/contribution-shared";
 
+import { isString } from "../_lib/route-guards";
+
 import type { Contribution } from "./types";
+
+export type HubFilterSelectionValue =
+  | readonly (string | number | boolean | null | undefined)[]
+  | string
+  | number
+  | boolean
+  | null
+  | undefined;
 
 /** One selectable value in a hub filter (label shown, value matched). */
 export interface HubFilterOption {
@@ -62,30 +72,37 @@ function isKeyOf<TRecord extends Record<string, string>>(
   return Object.hasOwn(record, value);
 }
 
-function enumValueLabels(
+function enumValueEntries(
   filterId: SharedContributionFilterId,
-): Record<string, string> {
+): [string, string][] {
   switch (filterId) {
     case "approval_state": {
-      return SHARED_CORRECTION_STATE_LABELS;
+      return Object.entries(SHARED_CORRECTION_STATE_LABELS);
     }
 
     case "refund_state": {
-      return SHARED_REFUND_STATE_LABELS;
+      return Object.entries(SHARED_REFUND_STATE_LABELS);
     }
 
     case "crm_post_state": {
-      return SHARED_CRM_POST_STATUS_LABELS;
+      return Object.entries(SHARED_CRM_POST_STATUS_LABELS);
     }
 
     case "recurring_link": {
-      return HUB_RECURRING_LINK_STATE_LABELS;
+      return Object.entries(HUB_RECURRING_LINK_STATE_LABELS);
+    }
+
+    case "payment_status":
+    case "designation_issue":
+    case "receipt_affected":
+    case "pending_correction": {
+      // payment_status renders through the Status chip; flag filters and the
+      // deferred designation_issue have no enum values.
+      return [];
     }
 
     default: {
-      // payment_status renders through the Status chip; flag filters and the
-      // deferred designation_issue have no enum values.
-      return {};
+      return [];
     }
   }
 }
@@ -97,9 +114,10 @@ function buildChipOptions(
     return [{ label: definition.label, value: definition.id }];
   }
 
-  return Object.entries(enumValueLabels(definition.id)).map(
-    ([value, label]) => ({ label, value }),
-  );
+  return enumValueEntries(definition.id).map(([value, label]) => ({
+    label,
+    value,
+  }));
 }
 
 interface HubSharedFilterChip {
@@ -176,17 +194,19 @@ export function getHubSharedFilterFacetValue(
     case "designation_issue": {
       return null;
     }
+
+    default: {
+      return null;
+    }
   }
 }
 
-function toSelectedValues(filterValue: unknown): string[] {
+function toSelectedValues(filterValue: HubFilterSelectionValue): string[] {
   if (Array.isArray(filterValue)) {
-    return filterValue.filter(
-      (value): value is string => typeof value === "string",
-    );
+    return filterValue.filter(isString);
   }
 
-  return typeof filterValue === "string" ? [filterValue] : [];
+  return isString(filterValue) ? [filterValue] : [];
 }
 
 function toSharedContributionFilter(
@@ -236,6 +256,10 @@ function toSharedContributionFilter(
       // Deferred on the Hub: grid rows do not carry designation issues yet.
       return null;
     }
+
+    default: {
+      return null;
+    }
   }
 }
 
@@ -248,7 +272,7 @@ function toSharedContributionFilter(
 export function matchesHubSharedFilterSelection(
   contribution: Contribution,
   filterId: SharedContributionFilterId,
-  filterValue: unknown,
+  filterValue: HubFilterSelectionValue,
 ): boolean {
   const selectedValues = toSelectedValues(filterValue);
 
@@ -280,7 +304,8 @@ export function matchesHubSharedFilterSelection(
 function hubOnlyGridStatus(contribution: Contribution): string | null {
   if (
     isKeyOf(SHARED_PAYMENT_STATUS_LABELS, contribution.status) ||
-    contribution.shared.paymentStatus === "refunded"
+    contribution.shared.paymentStatus === "refunded" ||
+    contribution.shared.paymentStatus === "reversed"
   ) {
     return null;
   }
@@ -301,7 +326,7 @@ function hubOnlyGridStatus(contribution: Contribution): string | null {
  */
 export function matchesHubPaymentStatusSelection(
   contribution: Contribution,
-  filterValue: unknown,
+  filterValue: HubFilterSelectionValue,
 ): boolean {
   const selectedValues = toSelectedValues(filterValue);
 

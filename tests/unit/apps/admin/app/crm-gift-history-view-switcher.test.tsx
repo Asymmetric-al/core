@@ -54,6 +54,10 @@ async function openMenu(view: ReturnType<typeof render>) {
 }
 
 describe("crm gift history view switcher", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   it("wraps unbroken view names in selection and rename actions", async () => {
     const active = makeView({ name: "Unbroken".repeat(30) });
     const view = renderSwitcher({ views: [active], activeViewId: active.id });
@@ -65,10 +69,6 @@ describe("crm gift history view switcher", () => {
     ).toBe(true);
     const rename = view.getByText(`Rename “${active.name}”…`);
     expect(rename.classList.contains("wrap-anywhere")).toBe(true);
-  });
-
-  afterEach(() => {
-    cleanup();
   });
 
   it("offers management actions for the active view only", async () => {

@@ -1,3 +1,6 @@
+import { rpcArgs } from "@asym/database/types";
+import type { Database } from "@asym/database/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
 import {
@@ -10,7 +13,7 @@ import {
   parseOperatorOnboardingPayload,
   uuidSchema,
 } from "./contract";
-import type { DomainRpcClient } from "./contract";
+import type { DomainAttemptRecord } from "./contract";
 import {
   isBlankDomainReason,
   normalizeDomainHost,
@@ -20,6 +23,10 @@ import {
   verifyAndClaimAttempt,
   verifyAndRecordLiveProofs,
 } from "./onboarding-service";
+import {
+  operatorAttachmentAnswerSchema,
+  operatorFirstChallengeAnswerSchema,
+} from "./operator-answers";
 import { createDefaultDomainOnboardingPorts } from "./ports";
 import type { DomainOnboardingPorts } from "./ports";
 import { withOperatorOperation } from "../shared/with-operator-operation";
@@ -33,32 +40,6 @@ import type {
 import type { NextRequest } from "next/server";
 
 type OperatorRouteHandler = (request: NextRequest) => Promise<NextResponse>;
-
-type OperatorCommandError = { code?: string; message?: string } | null;
-
-interface OperatorDomainCommandClient {
-  rpc(
-    fn: "start_first_domain_verification",
-    args: {
-      p_tenant_id: string;
-      p_host: string;
-      p_site_id: string | null;
-      p_surfaces: readonly string[];
-      p_environment: string;
-      p_reason: string;
-    },
-  ): PromiseLike<{
-    data: OperatorFirstChallengeAnswer;
-    error: OperatorCommandError;
-  }>;
-  rpc(
-    fn: "record_domain_attachment",
-    args: { p_tenant_id: string; p_host: string; p_reason: string },
-  ): PromiseLike<{
-    data: OperatorAttachmentAnswer["domain"];
-    error: OperatorCommandError;
-  }>;
-}
 
 export interface OperatorDomainRouteHandlers {
   readGET: OperatorRouteHandler;
@@ -135,7 +116,7 @@ function mapOperatorCommandError(
 }
 
 async function readOperatorOnboarding(
-  client: DomainRpcClient,
+  client: SupabaseClient<Database>,
   tenantId: string,
   requestId: string,
 ) {
@@ -169,6 +150,26 @@ async function readOperatorOnboarding(
   return { ok: true as const, data: parsed.data };
 }
 
+function findMatchingAttempt(
+  attempts: readonly DomainAttemptRecord[],
+  attemptId: string | undefined,
+  host: string | null,
+): DomainAttemptRecord | undefined {
+  if (attemptId) {
+    return attempts.find(
+      (item) => item.id === attemptId && (host === null || item.host === host),
+    );
+  }
+
+  if (host) {
+    return attempts.find(
+      (item) => item.host === host && item.attempt_status === "pending",
+    );
+  }
+
+  return undefined;
+}
+
 export function createOperatorDomainRouteHandlers(options?: {
   ports?: DomainOnboardingPorts;
   env?: Record<string, string | undefined>;
@@ -192,10 +193,8 @@ export function createOperatorDomainRouteHandlers(options?: {
         );
       }
 
-      const client = sessionClient as unknown as DomainRpcClient;
-
       const read = await readOperatorOnboarding(
-        client,
+        sessionClient,
         parsedId.data,
         requestId,
       );
@@ -255,27 +254,39 @@ export function createOperatorDomainRouteHandlers(options?: {
         );
       }
 
-      const client = sessionClient as unknown as OperatorDomainCommandClient;
-
-      const { data, error } = await client.rpc(
+      const { data, error } = await sessionClient.rpc(
         "start_first_domain_verification",
-        {
+        rpcArgs("start_first_domain_verification", {
           p_tenant_id: body.data.tenantId,
           p_host: hostCheck.host,
           p_site_id: body.data.siteId ?? null,
-          p_surfaces: body.data.surfaces,
+          p_surfaces: [...body.data.surfaces],
           p_environment: body.data.environment,
           p_reason: body.data.reason,
-        },
+        }),
       );
 
       if (error) {
         return mapOperatorCommandError(error, requestId);
       }
 
-      return NextResponse.json(data satisfies OperatorFirstChallengeAnswer, {
-        status: 201,
-      });
+      const parsed = operatorFirstChallengeAnswerSchema.safeParse(data);
+
+      if (!parsed.success) {
+        return NextResponse.json(
+          {
+            error: "Operator domain request failed.",
+            code: "INTERNAL_ERROR",
+            requestId,
+          },
+          { status: 500 },
+        );
+      }
+
+      return NextResponse.json(
+        parsed.data satisfies OperatorFirstChallengeAnswer,
+        { status: 201 },
+      );
     },
     { getEnv },
   );
@@ -315,22 +326,35 @@ export function createOperatorDomainRouteHandlers(options?: {
         );
       }
 
-      const client = sessionClient as unknown as OperatorDomainCommandClient;
-
-      const { data, error } = await client.rpc("record_domain_attachment", {
-        p_tenant_id: body.data.tenantId,
-        p_host: hostCheck.host,
-        p_reason: body.data.reason,
-      });
+      const { data, error } = await sessionClient.rpc(
+        "record_domain_attachment",
+        {
+          p_tenant_id: body.data.tenantId,
+          p_host: hostCheck.host,
+          p_reason: body.data.reason,
+        },
+      );
 
       if (error) {
         return mapOperatorCommandError(error, requestId);
       }
 
-      return NextResponse.json(
-        { domain: data } satisfies OperatorAttachmentAnswer,
-        { status: 200 },
-      );
+      const parsed = operatorAttachmentAnswerSchema.safeParse({ domain: data });
+
+      if (!parsed.success) {
+        return NextResponse.json(
+          {
+            error: "Operator domain request failed.",
+            code: "INTERNAL_ERROR",
+            requestId,
+          },
+          { status: 500 },
+        );
+      }
+
+      return NextResponse.json(parsed.data satisfies OperatorAttachmentAnswer, {
+        status: 200,
+      });
     },
     { getEnv },
   );
@@ -347,7 +371,11 @@ export function createOperatorDomainRouteHandlers(options?: {
         return body.response;
       }
 
-      if (!body.data.attemptId && !body.data.host && !body.data.generation) {
+      if (
+        !body.data.attemptId &&
+        !body.data.host &&
+        body.data.generation === undefined
+      ) {
         return NextResponse.json(
           {
             error: "Specify a domain or verification attempt to check.",
@@ -358,10 +386,8 @@ export function createOperatorDomainRouteHandlers(options?: {
         );
       }
 
-      const client = sessionClient as unknown as DomainRpcClient;
-
       const read = await readOperatorOnboarding(
-        client,
+        sessionClient,
         body.data.tenantId,
         requestId,
       );
@@ -399,17 +425,11 @@ export function createOperatorDomainRouteHandlers(options?: {
 
       const host = normalizedHost?.ok ? normalizedHost.host : null;
 
-      const attempt = body.data.attemptId
-        ? read.data.attempts.find(
-            (item) =>
-              item.id === body.data.attemptId &&
-              (host === null || item.host === host),
-          )
-        : host
-          ? read.data.attempts.find(
-              (item) => item.host === host && item.attempt_status === "pending",
-            )
-          : undefined;
+      const attempt = findMatchingAttempt(
+        read.data.attempts,
+        body.data.attemptId,
+        host,
+      );
 
       const domain = read.data.domains.find((item) => {
         if (
@@ -458,7 +478,7 @@ export function createOperatorDomainRouteHandlers(options?: {
           attempt,
           ports,
           touchCheck: async () => {
-            const { error } = await client.rpc(
+            const { error } = await sessionClient.rpc(
               "touch_operator_domain_verification_check",
               {
                 p_tenant_id: body.data.tenantId,
@@ -484,8 +504,19 @@ export function createOperatorDomainRouteHandlers(options?: {
         });
       }
 
+      if (!domain) {
+        return NextResponse.json(
+          {
+            error: "Domain or verification attempt not found.",
+            code: "NOT_FOUND",
+            requestId,
+          },
+          { status: 404 },
+        );
+      }
+
       const outcome = await verifyAndRecordLiveProofs({
-        domain: domain!,
+        domain,
         actor: {
           kind: "operator",
           userId: operatorId,

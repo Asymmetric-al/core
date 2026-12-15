@@ -1,6 +1,13 @@
 # Agent Skills Maintenance Log
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
+
+## Ultracite guidance — 2026-12-15
+
+Added a [canonical adapter](skills/ultracite/SKILL.md) for the official skill
+bundled with `ultracite@8.3.2`. The [source record](skills/ultracite/references/upstream.md)
+tracks the reviewed commit, original digests, MIT notice and refresh process.
+Core retains its own commands and hooks. No ecosystem install is needed.
 
 ## Design taste frontend M2 safe-autofix refresh — 2026-12-14
 

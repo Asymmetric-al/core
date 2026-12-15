@@ -66,19 +66,21 @@ function RuleStatusBadge({ rule }: { rule: MissionControlAutomationRuleDto }) {
 }
 
 /** Sort order for Status: rules needing repair first, then by how live. */
-const STATUS_SORT_RANK: Record<string, number> = {
-  Invalid: 0,
-  Active: 1,
-  Ready: 2,
-  Paused: 3,
-  Draft: 4,
-  Disabled: 5,
-};
+const STATUS_SORT_RANK = new Map<string, number>([
+  ["Invalid", 0],
+  ["Active", 1],
+  ["Ready", 2],
+  ["Paused", 3],
+  ["Draft", 4],
+  ["Disabled", 5],
+]);
+
+const UNKNOWN_STATUS_SORT_RANK = 6;
 
 function statusSortRank(rule: MissionControlAutomationRuleDto): number {
   const status = resolveMissionControlAutomationLifecycle(rule).displayStatus;
 
-  return STATUS_SORT_RANK[status] ?? STATUS_SORT_RANK.Disabled! + 1;
+  return STATUS_SORT_RANK.get(status) ?? UNKNOWN_STATUS_SORT_RANK;
 }
 
 function RuleRecentRuns({
@@ -221,7 +223,7 @@ const COLUMNS: DataGridColumnDef<MissionControlAutomationRuleDto>[] = [
   },
 ];
 
-const RULE_SORT_LABELS: Record<string, string> = {
+const RULE_SORT_LABELS = {
   "recentRuns:desc": "Most failures first",
   "status:asc": "Status: needs repair first",
   "status:desc": "Status: disabled first",
@@ -229,12 +231,12 @@ const RULE_SORT_LABELS: Record<string, string> = {
   "rule:desc": "Rule: Z–A",
   "runMode:desc": "Runs automatically first",
   "runMode:asc": "Runs after staff review first",
-};
+} satisfies Record<string, string>;
 
 /** Header sorts a wide screen can set, labelled if a phone shows them. */
-const RULE_EXTRA_SORT_LABELS: Record<string, string> = {
+const RULE_EXTRA_SORT_LABELS = {
   "recentRuns:asc": "Fewest failures first",
-};
+} satisfies Record<string, string>;
 
 /** Failing rules first; ties keep the saved order (newest change first). */
 const DEFAULT_RULE_SORT: SortingState = [{ id: "recentRuns", desc: true }];
@@ -345,6 +347,21 @@ function rulesEmptyContent({
   );
 }
 
+function formatRuleCountLabel(
+  rowCount: number,
+  allRuleCount: number,
+): string | null {
+  if (rowCount === 0) {
+    return null;
+  }
+
+  if (rowCount === allRuleCount) {
+    return `${allRuleCount} ${allRuleCount === 1 ? "rule" : "rules"}`;
+  }
+
+  return `${rowCount} of ${allRuleCount} rules`;
+}
+
 export function AutomationRulesGrid({
   allRuleCount,
   failingOnly = false,
@@ -383,12 +400,7 @@ export function AutomationRulesGrid({
     onSortingChange: setSorting,
   });
 
-  const countLabel =
-    rows.length === 0
-      ? null
-      : rows.length === allRuleCount
-        ? `${allRuleCount} ${allRuleCount === 1 ? "rule" : "rules"}`
-        : `${rows.length} of ${allRuleCount} rules`;
+  const countLabel = formatRuleCountLabel(rows.length, allRuleCount);
 
   return (
     <div className="flex flex-col gap-3">

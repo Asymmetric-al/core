@@ -153,6 +153,31 @@ const figures = (env: Envelope): Figure[] =>
 const amounts = (env: Envelope) =>
   Object.fromEntries(env.rows.map((r) => [r.group_id, r.amount_cents]));
 
+function pageGuard(label: string, expectedRows: number, take: number) {
+  const most = Math.ceil(expectedRows / take) + 1;
+  const seen = new Set<string>();
+  let rounds = 0;
+
+  return (cursor: unknown) => {
+    rounds += 1;
+    expect(
+      rounds,
+      `${label}: ${expectedRows} rows at ${take} a page take at most ${most} pages`,
+    ).toBeLessThanOrEqual(most);
+
+    if (cursor === null) {
+      return;
+    }
+
+    const key = JSON.stringify(cursor);
+    expect(
+      seen.has(key),
+      `${label}: page key ${key} came back, so the walk would never end`,
+    ).toBe(false);
+    seen.add(key);
+  };
+}
+
 function numbersIn(value: unknown): number[] {
   if (typeof value === "number") {
     return [value];
@@ -288,19 +313,47 @@ function planProblems(
       (s) =>
         indexNodes(s).length > 0 &&
         /\btenant_id\b/.test(indexCond(s)) &&
-        /\bgift_date\b/.test(indexCond(s)) &&
+        /gift_date >= '2026-03-10'::date/.test(indexCond(s)) &&
+        /gift_date < '2026-03-11'::date/.test(indexCond(s)) &&
         dated(s),
     )
   ) {
-    problems.push(`${label}: donations missing keyed org-and-date scan`);
+    problems.push(
+      `${label}: donations missing keyed org-and-date scan with both date bounds in its index condition`,
+    );
+  }
+
+  const heads = byRel("posted_gifts");
+
+  for (const s of heads) {
+    const cond = indexCond(s);
+
+    const ok =
+      indexNodes(s).length > 0 &&
+      /\btenant_id\b/.test(scanText(s)) &&
+      (/\btenant_id\b/.test(cond) ||
+        (hasIndex(s, ["posted_gifts_pkey"]) && /\bid\s*=/.test(cond)));
+
+    if (!ok) {
+      problems.push(
+        `${label}: posted_gifts ${s["Node Type"]} missing org key (${cond || scanText(s)})`,
+      );
+    }
   }
 
   if (
-    !byRel("posted_gifts").some(
-      (s) => /\btenant_id\b/.test(scanText(s)) && dated(s),
+    !heads.some(
+      (s) =>
+        hasIndex(s, ["posted_gifts_tenant_gift_date_idx"]) &&
+        /\btenant_id\b/.test(indexCond(s)) &&
+        /gift_date >= '2026-03-10'::date/.test(indexCond(s)) &&
+        /gift_date < '2026-03-11'::date/.test(indexCond(s)) &&
+        dated(s),
     )
   ) {
-    problems.push(`${label}: posted_gifts missing org-and-date scan`);
+    problems.push(
+      `${label}: posted_gifts missing scan of posted_gifts_tenant_gift_date_idx with the org and both date bounds in its index condition`,
+    );
   }
 
   const lines = byRel("posted_gift_lines");
@@ -1071,6 +1124,7 @@ describe.skipIf(!ADMIN_URL)(
       const walked: Row[] = [];
       const keys: string[] = [];
       let after: string | null = null;
+      const turn = pageGuard(`${slice} take ${take}`, whole.rows.length, take);
 
       do {
         const page: Envelope = await report(
@@ -1087,6 +1141,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(page.completeness).toEqual(whole.completeness);
         walked.push(...page.rows);
         after = page.next_key;
+        turn(after);
 
         if (after) {
           keys.push(after);
@@ -1889,6 +1944,7 @@ describe.skipIf(!ADMIN_URL)(
         for (let take = 1; take <= whole.rows.length; take += 1) {
           const walked: Row[] = [];
           let after: string | null = null;
+          const turn = pageGuard(`funds take ${take}`, whole.rows.length, take);
 
           do {
             const page: Envelope = await report(
@@ -1905,6 +1961,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(page.completeness).toEqual(whole.completeness);
             walked.push(...page.rows);
             after = page.next_key;
+            turn(after);
           } while (after);
 
           expect(walked, `take ${take}`).toEqual(whole.rows);
@@ -2161,6 +2218,12 @@ describe.skipIf(!ADMIN_URL)(
           const walked: ExportRow[] = [];
           let after: string | null = null;
 
+          const turn = pageGuard(
+            `restricted export take ${take}`,
+            restrictedExport.rows.length,
+            take,
+          );
+
           do {
             const page: ExportEnvelope = await exportReport(
               restricted,
@@ -2173,6 +2236,7 @@ describe.skipIf(!ADMIN_URL)(
 
             walked.push(...page.rows);
             after = page.next_key;
+            turn(after);
 
             for (const id of [legacyAnonymous, preferring, postedAnonymous]) {
               expect(after ?? "").not.toContain(id);
@@ -2409,6 +2473,12 @@ describe.skipIf(!ADMIN_URL)(
         const walked: ExportRow[] = [];
         let after: string | null = null;
 
+        const turn = pageGuard(
+          "restricted export take 1",
+          restrictedExport.rows.length,
+          1,
+        );
+
         do {
           const page: ExportEnvelope = await exportReport(
             restricted,
@@ -2421,6 +2491,7 @@ describe.skipIf(!ADMIN_URL)(
 
           walked.push(...page.rows);
           after = page.next_key;
+          turn(after);
           expect(after ?? "").not.toContain(publicPrefPosted);
           expect(after ?? "").not.toContain(recipientPrefPosted);
         } while (after);
@@ -2470,6 +2541,115 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(otherExport)).not.toContain(publicPrefPosted);
         expect(JSON.stringify(otherExport)).not.toContain(recipientPrefPosted);
         expect(JSON.stringify(otherExport)).not.toContain(plainPosted);
+      }));
+
+    it("keeps a posted anonymous gift off its donor's row for a caller who may not see anonymous donors, so the export cannot be compared with the view to link them; finance sees one row with the identity withheld, and the other organization's answers do not move", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const restricted = await staff(db, A, "development");
+        const finance = await staff(db, A, "finance");
+        const restrictedB = await staff(db, B, "development");
+        const financeB = await staff(db, B, "finance");
+        const giverB = await donor(B, "Other Organization Giver");
+
+        await post(B, giverB, "2026-03-04", [{ amount: 700 }]);
+        await post(B, giverB, "2026-03-05", [{ amount: 300 }], {
+          anonymous: true,
+        });
+
+        const answersOfB = async () => ({
+          restrictedView: await report(restrictedB, "donors"),
+          restrictedExport: await exportReport(restrictedB, "donors"),
+          financeView: await report(financeB, "donors"),
+          financeExport: await exportReport(financeB, "donors"),
+          restrictedMembers: await members(
+            restrictedB,
+            "donors",
+            "unassigned",
+            "usd",
+          ),
+        });
+
+        const beforeB = await answersOfB();
+        const giver = await donor(A, "Split Giver");
+        const named = await post(A, giver, "2026-03-02", [{ amount: 1000 }]);
+
+        const hidden = await post(A, giver, "2026-03-03", [{ amount: 500 }], {
+          anonymous: true,
+        });
+
+        const view = await report(restricted, "donors");
+        const exported = await exportReport(restricted, "donors");
+
+        expect(
+          view.rows.map((r) => [r.group_id, r.currency, r.amount_cents]),
+        ).toEqual([
+          [giver, "usd", 1000],
+          ["unassigned", "usd", 500],
+        ]);
+        expect(
+          exported.rows.map((r) => [
+            r.group_id,
+            r.currency,
+            r.label,
+            r.amount_cents,
+            r.identity_withheld,
+          ]),
+        ).toEqual([
+          [giver, "usd", "Split Giver", 1000, false],
+          ["unassigned", "usd", "Anonymous donor", 500, false],
+        ]);
+
+        const linkable = (rows: (Row | ExportRow)[]) =>
+          rows.map((r) => [
+            r.group_id,
+            r.currency,
+            r.amount_cents,
+            r.designated_cents,
+            r.fee_cover_cents,
+            r.given_cents,
+            r.gift_count,
+            r.donor_count,
+            r.last_gift_at,
+          ]);
+
+        expect(
+          linkable(exported.rows),
+          "the export answers each row with the view's figures, so comparing the two cannot tie the anonymous gift to its donor",
+        ).toEqual(linkable(view.rows));
+        expect(exported.totals).toEqual(view.totals);
+        expect(exported.completeness).toEqual(view.completeness);
+
+        for (const env of [view, exported]) {
+          expect(JSON.stringify(env)).not.toContain(hidden.id);
+        }
+
+        expect(await members(restricted, "donors", giver, "usd")).toEqual([
+          memberRow("posted", named.id, null, "2026-03-02", "usd", 1000),
+        ]);
+        expect(
+          await members(restricted, "donors", "unassigned", "usd"),
+        ).toEqual([
+          memberRow("posted", hidden.id, null, "2026-03-03", "usd", 500),
+        ]);
+
+        const financeView = await report(finance, "donors");
+        const financeExport = await exportReport(finance, "donors");
+
+        expect(
+          financeView.rows.map((r) => [r.group_id, r.currency, r.amount_cents]),
+        ).toEqual([[giver, "usd", 1500]]);
+        expect(
+          financeExport.rows.map((r) => [
+            r.group_id,
+            r.currency,
+            r.label,
+            r.amount_cents,
+            r.identity_withheld,
+          ]),
+        ).toEqual([[giver, "usd", "Split Giver", 1500, true]]);
+
+        expect(await answersOfB()).toEqual(beforeB);
       }));
 
     it("exports funds and missionaries with search narrowing both slices and identity_withheld false on every row", () =>
@@ -2970,7 +3150,15 @@ describe.skipIf(!ADMIN_URL)(
             const walked: Member[] = [];
             let after: [string | null, string | null] = [null, null];
 
+            const turn = pageGuard(
+              `fund members take ${take}`,
+              want.length,
+              take,
+            );
+
             for (;;) {
+              turn(after);
+
               const page = await members(
                 approver,
                 "funds",
@@ -3116,7 +3304,15 @@ describe.skipIf(!ADMIN_URL)(
             const walked: Member[] = [];
             let after: [string | null, string | null] = [null, null];
 
+            const turn = pageGuard(
+              `${slice} members take ${take}`,
+              want.length,
+              take,
+            );
+
             for (;;) {
+              turn(after);
+
               const page = await members(
                 finance,
                 slice,
@@ -3906,7 +4102,7 @@ describe.skipIf(!ADMIN_URL)(
               `WITH heads AS (
                  INSERT INTO public.posted_gifts(tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,
                    amount,currency,gift_date,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
-                 SELECT $1,gen_random_uuid()::text,'manual',$2,$3,700,'usd',DATE '2026-01-01' + (n % 60),
+                 SELECT $1,gen_random_uuid()::text,'manual',$2,$3,700,'usd',CASE WHEN n % 2 = 0 THEN DATE '2026-01-01' + (n % 60) ELSE DATE '2026-03-12' + (n % 60) END,
                    'issuer_tax_id_missing','issuer_tax_id_missing','human'
                    FROM generate_series(1,$5::int) AS n RETURNING id
                ), lines AS (
@@ -3922,7 +4118,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(`SET CONSTRAINTS ${BALANCE} DEFERRED`);
             await db.query(
               `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status, gift_date, intake_format)
-               SELECT $1, $2, 700, 'usd', 'completed', DATE '2026-01-01' + (n % 60), 'legacy_header'
+               SELECT $1, $2, 700, 'usd', 'completed', CASE WHEN n % 2 = 0 THEN DATE '2026-01-01' + (n % 60) ELSE DATE '2026-03-12' + (n % 60) END, 'legacy_header'
                  FROM generate_series(1, $3::int) AS n`,
               [side.tenant, donorId, count],
             );
@@ -4077,6 +4273,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const indexedRelations = [
           "donations",
+          "posted_gifts",
           "posted_gift_lines",
           "posted_gift_entries",
         ] as const;
@@ -4084,7 +4281,7 @@ describe.skipIf(!ADMIN_URL)(
         const [bitmapStatements] = await preparedCalls(
           "giving_report_bitmap",
           "donors",
-          "SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off;",
+          "SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_seqscan = off;",
           1,
         );
 
@@ -4135,16 +4332,13 @@ describe.skipIf(!ADMIN_URL)(
         const after = touched(large);
 
         const headerReason =
-          "posted gift headers are read by a scan filtered by organization and date until an index on organization and gift date exists, so their count grows with every organization's gifts";
+          "posted gift headers are read through the index on organization and gift date, so a one-day call examines the same headers however many gifts other organizations and other days hold";
 
         for (const index of [0, 2, 4, 6]) {
           const { postedHeads: smallHeads, ...smallRest } = before[index]!;
           const { postedHeads: largeHeads, ...largeRest } = after[index]!;
           expect(largeRest, `one-day call ${index + 1}`).toEqual(smallRest);
-          expect(largeHeads, headerReason).toBeGreaterThanOrEqual(smallHeads);
-          expect(largeHeads, headerReason).toBeLessThanOrEqual(
-            smallHeads * 10 + 100,
-          );
+          expect(largeHeads, headerReason).toBe(smallHeads);
           console.info(
             `one-day call ${index + 1}: posted gift headers examined ${smallHeads} -> ${largeHeads} (${headerReason})`,
           );
@@ -4184,7 +4378,7 @@ describe.skipIf(!ADMIN_URL)(
               `WITH heads AS (
                  INSERT INTO public.posted_gifts(tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,
                    amount,currency,gift_date,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
-                 SELECT $1,gen_random_uuid()::text,'manual',$2,$3,700,'usd',DATE '2026-01-01' + (n % 60),
+                 SELECT $1,gen_random_uuid()::text,'manual',$2,$3,700,'usd',CASE WHEN n % 2 = 0 THEN DATE '2026-01-01' + (n % 60) ELSE DATE '2026-03-12' + (n % 60) END,
                    'issuer_tax_id_missing','issuer_tax_id_missing','human'
                    FROM generate_series(1,$5::int) AS n RETURNING id
                ), lines AS (
@@ -4200,7 +4394,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(`SET CONSTRAINTS ${BALANCE} DEFERRED`);
             await db.query(
               `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status, gift_date, intake_format)
-               SELECT $1, $2, 700, 'usd', 'completed', DATE '2026-01-01' + (n % 60), 'legacy_header'
+               SELECT $1, $2, 700, 'usd', 'completed', CASE WHEN n % 2 = 0 THEN DATE '2026-01-01' + (n % 60) ELSE DATE '2026-03-12' + (n % 60) END, 'legacy_header'
                  FROM generate_series(1, $3::int) AS n`,
               [side.tenant, donorId, count],
             );
@@ -4354,7 +4548,7 @@ describe.skipIf(!ADMIN_URL)(
         const after = touched(largeDonors);
 
         const headerReason =
-          "posted gift headers are read by a scan filtered by organization and date until an index on organization and gift date exists, so their count grows with every organization's gifts";
+          "posted gift headers are read through the index on organization and gift date, so a one-day call examines the same headers however many gifts other organizations and other days hold";
 
         for (const index of [0, 2, 4, 6]) {
           const { postedHeads: smallHeads, ...smallRest } = before[index]!;
@@ -4362,10 +4556,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(largeRest, `members one-day call ${index + 1}`).toEqual(
             smallRest,
           );
-          expect(largeHeads, headerReason).toBeGreaterThanOrEqual(smallHeads);
-          expect(largeHeads, headerReason).toBeLessThanOrEqual(
-            smallHeads * 10 + 100,
-          );
+          expect(largeHeads, headerReason).toBe(smallHeads);
         }
 
         expect(

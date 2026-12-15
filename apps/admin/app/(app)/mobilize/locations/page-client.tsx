@@ -48,8 +48,11 @@ import {
 } from "@/features/mission-control/locations/hooks/use-locations";
 import {
   LOCATION_TYPE_LABELS as MARKER_LABELS,
+  LOCATION_TYPE_OPTIONS,
   getLocationTypeTone,
 } from "@/features/mission-control/locations/location-labels";
+
+import { runDetached } from "../../_lib/route-guards";
 
 /**
  * The marker key, under the map so it never covers a pin and shows on every
@@ -58,8 +61,8 @@ import {
 function LocationsMapLegend({ locations }: { locations: Location[] }) {
   const presentTypes = new Set(locations.map((location) => location.type));
 
-  const types = (Object.keys(MARKER_LABELS) as Location["type"][]).filter(
-    (type) => presentTypes.has(type),
+  const types = LOCATION_TYPE_OPTIONS.flatMap((option) =>
+    presentTypes.has(option.value) ? [option.value] : [],
   );
 
   if (types.length === 0) {
@@ -218,6 +221,47 @@ export default function LocationsPage() {
     </>
   );
 
+  let mapOverlay: React.ReactNode = null;
+
+  if (isLoading) {
+    mapOverlay = (
+      <div role="status" className="absolute inset-0 bg-background/80 p-4">
+        <Skeleton className="h-full w-full" />
+        <span className="sr-only">Loading locations…</span>
+      </div>
+    );
+  } else if (isError) {
+    mapOverlay = (
+      <div className="absolute inset-x-4 top-4">
+        <Alert variant="destructive">
+          <AlertTitle>Locations could not load</AlertTitle>
+          <AlertDescription>
+            Check your connection and try again.
+            <Button variant="outline" onClick={() => runDetached(refetch())}>
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
+      </div>
+    );
+  } else if (locations?.length === 0 && !isAdding) {
+    mapOverlay = (
+      <div className="absolute inset-0 flex items-center justify-center bg-background/80">
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>No locations yet</EmptyTitle>
+            <EmptyDescription>
+              Add your first location to the public map.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button onClick={handleAdd}>Add location</Button>
+          </EmptyContent>
+        </Empty>
+      </div>
+    );
+  }
+
   return (
     <PageShell
       title="Locations"
@@ -227,7 +271,7 @@ export default function LocationsPage() {
     >
       <Tabs
         value={view}
-        onValueChange={(next) => {
+        onValueChange={(next: string) => {
           setView(next);
 
           if (next === "table") {
@@ -261,44 +305,7 @@ export default function LocationsPage() {
                   ) : null}
                 </Map>
 
-                {isLoading ? (
-                  <div
-                    role="status"
-                    className="absolute inset-0 bg-background/80 p-4"
-                  >
-                    <Skeleton className="h-full w-full" />
-                    <span className="sr-only">Loading locations…</span>
-                  </div>
-                ) : isError ? (
-                  <div className="absolute inset-x-4 top-4">
-                    <Alert variant="destructive">
-                      <AlertTitle>Locations could not load</AlertTitle>
-                      <AlertDescription>
-                        Check your connection and try again.
-                        <Button
-                          variant="outline"
-                          onClick={() => void refetch()}
-                        >
-                          Try again
-                        </Button>
-                      </AlertDescription>
-                    </Alert>
-                  </div>
-                ) : locations?.length === 0 && !isAdding ? (
-                  <div className="absolute inset-0 flex items-center justify-center bg-background/80">
-                    <Empty>
-                      <EmptyHeader>
-                        <EmptyTitle>No locations yet</EmptyTitle>
-                        <EmptyDescription>
-                          Add your first location to the public map.
-                        </EmptyDescription>
-                      </EmptyHeader>
-                      <EmptyContent>
-                        <Button onClick={handleAdd}>Add location</Button>
-                      </EmptyContent>
-                    </Empty>
-                  </div>
-                ) : null}
+                {mapOverlay}
                 {isAdding && !isLoading && !isError && (
                   <div className="pointer-events-none absolute inset-x-4 top-4 z-20 flex justify-center">
                     <p
@@ -326,7 +333,7 @@ export default function LocationsPage() {
                 ? {
                     title: "Locations could not load",
                     message: "Check your connection and try again.",
-                    onRetry: () => void refetch(),
+                    onRetry: () => runDetached(refetch()),
                   }
                 : null
             }
@@ -371,7 +378,7 @@ export default function LocationsPage() {
             <Button
               variant="destructive"
               disabled={isDeleting}
-              onClick={() => void confirmDelete()}
+              onClick={() => runDetached(confirmDelete())}
             >
               {isDeleting ? "Deleting…" : "Delete location"}
             </Button>

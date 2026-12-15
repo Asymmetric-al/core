@@ -111,53 +111,50 @@ describe("static ceiling and immutable floors", () => {
     ).toEqual({ kind: "allowed", projection: { amount: 1250 } });
   });
 
-  for (const surface of [
-    "donor",
-    "missionary",
-    "public",
-    "export",
-    "future_surface",
-  ]) {
-    it.each([
-      "stripe_charge_id",
-      "stripe_customer_id",
-      "stripe_subscription_id",
-      "stripe_payment_intent_id",
-      "stripe_payment_method_id",
-      "stripe_refund_ids",
-    ])(`${surface} denies poisoned processor %s`, (key) => {
-      const x = fixture(surface);
-      expect(
-        resolveProjection({
-          ...x,
-          row: { ...x.row, [key]: ["secret"] },
-          auth: {
-            ...x.auth,
-            ceiling: { ...x.auth.ceiling, readableFields: [key] },
-          },
-          policies: policies(surface, x.recordType, [{ fieldKey: key }]),
-        }),
-      ).toEqual({ kind: "allowed", projection: {} });
-    });
-
-    it.each(["internal", "care", "security"])(
-      `${surface} denies category %s despite positive flags`,
-      (sensitivityCategory) => {
+  describe.each(["donor", "missionary", "public", "export", "future_surface"])(
+    "%s",
+    (surface) => {
+      it.each([
+        "stripe_charge_id",
+        "stripe_customer_id",
+        "stripe_subscription_id",
+        "stripe_payment_intent_id",
+        "stripe_payment_method_id",
+        "stripe_refund_ids",
+      ])(`${surface} denies poisoned processor %s`, (key) => {
         const x = fixture(surface);
         expect(
           resolveProjection({
             ...x,
-            policies: policies(surface, x.recordType, [
-              {
-                fieldKey: "amount",
-                sensitivityCategory: sensitivityCategory as "internal",
-              },
-            ]),
+            row: { ...x.row, [key]: ["secret"] },
+            auth: {
+              ...x.auth,
+              ceiling: { ...x.auth.ceiling, readableFields: [key] },
+            },
+            policies: policies(surface, x.recordType, [{ fieldKey: key }]),
           }),
         ).toEqual({ kind: "allowed", projection: {} });
-      },
-    );
-  }
+      });
+
+      it.each(["internal", "care", "security"])(
+        `${surface} denies category %s despite positive flags`,
+        (sensitivityCategory) => {
+          const x = fixture(surface);
+          expect(
+            resolveProjection({
+              ...x,
+              policies: policies(surface, x.recordType, [
+                {
+                  fieldKey: "amount",
+                  sensitivityCategory: sensitivityCategory as "internal",
+                },
+              ]),
+            }),
+          ).toEqual({ kind: "allowed", projection: {} });
+        },
+      );
+    },
+  );
 
   it.each([
     "receipts",

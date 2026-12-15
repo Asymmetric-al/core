@@ -1,4 +1,10 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { GET, POST } from "../../src/posts/comments";
+
+import type * as AuthContext from "@asym/auth/context";
 
 /**
  * TDD — finding 06 Gap 3: posts/comments GET reads post_comments (+ joined
@@ -27,10 +33,7 @@ vi.mock("@asym/auth/context", async () => {
   return { ...actual, getAuthContext: getAuthContextMock };
 });
 
-import { GET, POST } from "../../src/posts/comments";
-
-import type * as AuthContext from "@asym/auth/context";
-import type { NextRequest } from "next/server";
+const cookiePolicySchema = z.object({ name: z.string() });
 
 const TENANT = "00000000-0000-0000-0000-000000000002";
 const ASSIGNMENT = "00000000-0000-4000-8000-000000000152";
@@ -40,9 +43,9 @@ function ctx(postId = POST_ID) {
   return { params: Promise.resolve({ postId }) };
 }
 
-const request = new Request(
+const request = new NextRequest(
   `https://example.com/api/posts/${POST_ID}/comments`,
-) as unknown as NextRequest;
+);
 
 function signedIn(userId: string | null) {
   getAuthContextMock.mockResolvedValue(
@@ -137,12 +140,15 @@ describe("posts/comments GET — explicit auth check (finding 06 Gap 3)", () => 
     mockClient();
     await GET(request, ctx());
     expect(getAuthContextMock).toHaveBeenCalledWith(request);
-    expect(createClientMock).toHaveBeenCalledWith(
-      { tenantId: TENANT, assignmentId: ASSIGNMENT },
-      {},
-      expect.objectContaining({
-        name: expect.stringMatching(/^(?:__Host-)?sb-[^.]+-auth-token$/),
-      }),
+    expect(createClientMock).toHaveBeenCalledOnce();
+    const firstCall = createClientMock.mock.calls[0];
+    expect(firstCall?.[0]).toEqual({
+      tenantId: TENANT,
+      assignmentId: ASSIGNMENT,
+    });
+    expect(firstCall?.[1]).toEqual({});
+    expect(cookiePolicySchema.parse(firstCall?.[2]).name).toMatch(
+      /^(?:__Host-)?sb-[^.]+-auth-token$/,
     );
   });
 });

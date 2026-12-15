@@ -72,6 +72,9 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ReactNode, SubmitEvent } from "react";
+
+import { runDetached } from "../../_lib/route-guards";
 
 import {
   STAFF_SUBROLE_OPTIONS,
@@ -136,8 +139,8 @@ function ReadAfterWriteFailed({
   );
 }
 
-function writeFailure(caught: unknown, fallback: string): Error {
-  return caught instanceof Error ? caught : new Error(fallback);
+function writeFailure(cause: unknown, fallback: string): Error {
+  return cause instanceof Error ? cause : new Error(fallback);
 }
 
 function isStaffSubrole(
@@ -200,20 +203,101 @@ type CreatedInviteBanner = {
 const ANSWER_UNREAD =
   "The invitation may have been created, but its answer couldn’t be read. Pending invitations are being read again: check them before you invite again.";
 
-export default function TeamsPage() {
-  const mc = useMC();
-  const canManage = mc.canManageMembers ?? mc.role === "admin";
-  const currentMembershipId = mc.currentMembershipId ?? null;
-  const currentUserId = mc.user?.id ?? null;
+function invitationRoleLabel(invitation: PendingInvitation): string {
+  if (invitation.role === "missionary") {
+    return "Missionary";
+  }
 
-  return (
-    <MembersDirectory
-      key={JSON.stringify([currentUserId, currentMembershipId])}
-      canManage={canManage}
-      currentMembershipId={currentMembershipId}
-      currentUserId={currentUserId}
-    />
-  );
+  return invitation.is_tenant_admin
+    ? `Administrator · ${staffSubroleLabel(invitation.staff_role)}`
+    : staffSubroleLabel(invitation.staff_role);
+}
+
+function inviteDialogTitle(created: CreatedInviteBanner | null): string {
+  if (!created) {
+    return "Invite member";
+  }
+
+  switch (created.delivery) {
+    case "queued": {
+      return "Invitation queued";
+    }
+
+    case "handoff": {
+      return "Share this invitation";
+    }
+
+    case "already_issued": {
+      return "Invitation already issued";
+    }
+
+    case "mailed": {
+      return "Invitation sent";
+    }
+
+    case "not-mailed": {
+      return notMailedTitle(created.reason);
+    }
+
+    default: {
+      return "Invite member";
+    }
+  }
+}
+
+function inviteDialogDescription(created: CreatedInviteBanner | null): string {
+  if (!created) {
+    return "Invite a staff member or missionary to your organization.";
+  }
+
+  switch (created.delivery) {
+    case "queued": {
+      return "The invitation is queued for email delivery.";
+    }
+
+    case "handoff": {
+      return "Your organization’s email sender isn’t ready. Share this one-time link privately with the invited person. It is shown only here.";
+    }
+
+    case "already_issued": {
+      return "Check pending invitations. To get another link, revoke the original invitation and invite again.";
+    }
+
+    case "mailed": {
+      return "The invited person accepts from the email, on the organization’s own address.";
+    }
+
+    case "not-mailed": {
+      return notMailedLine(created.reason);
+    }
+
+    default: {
+      return "Invite a staff member or missionary to your organization.";
+    }
+  }
+}
+
+function inviteStatusMessage(
+  created: CreatedInviteBanner | null,
+  copyStatus: string,
+): string {
+  if (created?.delivery === "mailed") {
+    return `We’ve emailed ${created.email} a link to accept the invitation. It works once, until the invitation expires.`;
+  }
+
+  if (created?.delivery === "queued") {
+    return `Invitation email queued for ${created.email}.`;
+  }
+
+  return copyStatus;
+}
+
+function roleSubmitLabel(submitting: boolean, isSelf: boolean): string {
+  if (submitting) {
+    return "Saving…";
+  }
+
+  return isSelf ? "Give up administrator role" : "Save role";
 }
 
 function memberColumns({
@@ -364,6 +448,855 @@ function memberColumns({
       meta: { headerTitle: "Actions" },
     },
   ];
+}
+
+function InviteMemberDialog({
+  open,
+  onOpenChange,
+  onInvited,
+  held,
+  readFailed,
+  onReadAgain,
+  onUnknown,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onInvited: () => void;
+} & AfterUnknownWrite) {
+  const emailId = useId();
+  const roleId = useId();
+  const subroleId = useId();
+  const adminId = useId();
+  const reasonId = useId();
+
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<"staff" | "missionary">("staff");
+  const [staffRole, setStaffRole] = useState<StaffSubroleValue>("development");
+  const [isTenantAdmin, setIsTenantAdmin] = useState(false);
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [created, setCreated] = useState<CreatedInviteBanner | null>(null);
+  const pathname = useRoutePathname();
+  const initialPathnameRef = useRef(pathname);
+  const requestIdRef = useRef(0);
+  const issuance = useRef<{ draft: string; key: string } | null>(null);
+  const handoffInput = useRef<HTMLInputElement>(null);
+  const [copyStatus, setCopyStatus] = useState("");
+
+  const resetForm = useCallback(() => {
+    requestIdRef.current += 1;
+    issuance.current = null;
+    setCopyStatus("");
+    setEmail("");
+    setRole("staff");
+    setStaffRole("development");
+    setIsTenantAdmin(false);
+    setReason("");
+    setSubmitting(false);
+    setError(null);
+    setCreated(null);
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      requestIdRef.current += 1;
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (initialPathnameRef.current !== pathname) {
+      initialPathnameRef.current = pathname;
+      resetForm();
+      onOpenChange(false);
+    }
+  }, [onOpenChange, pathname, resetForm]);
+
+  useEffect(
+    () => () => {
+      requestIdRef.current += 1;
+      setCreated(null);
+    },
+    [],
+  );
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
+      resetForm();
+    }
+
+    onOpenChange(next);
+  };
+
+  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const requestId = ++requestIdRef.current;
+    setError(null);
+    setSubmitting(true);
+
+    try {
+      const proposal = {
+        email: email.trim(),
+        role,
+        staffRole: role === "staff" ? staffRole : null,
+        isTenantAdmin: role === "staff" && isTenantAdmin,
+        reason: reason.trim(),
+      };
+
+      const draft = JSON.stringify(proposal);
+
+      if (issuance.current?.draft !== draft) {
+        issuance.current = { draft, key: crypto.randomUUID() };
+      }
+
+      const body = JSON.stringify({
+        ...proposal,
+        issuanceKey: issuance.current.key,
+      });
+
+      const answer = await writeRoute(
+        () =>
+          ownApiFetch("/api/admin/members/invitations", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body,
+          }),
+        readableCreatedMembershipInvitationSchema,
+        { refused: "Could not create invitation.", unknown: ANSWER_UNREAD },
+        routeErrorText,
+      );
+
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
+
+      setCreated({
+        email: email.trim(),
+        role: answer.invitation.role,
+        staffRole: answer.invitation.staff_role,
+        isTenantAdmin: answer.invitation.is_tenant_admin,
+        delivery: answer.delivery,
+        reason: "reason" in answer ? answer.reason : undefined,
+        handoffUrl:
+          answer.delivery === "handoff" ? answer.handoffUrl : undefined,
+        expiresAt: answer.invitation.expires_at,
+      });
+      onInvited();
+    } catch (error_) {
+      const failure = writeFailure(error_, "Could not create invitation.");
+
+      if (isUnknownOutcome(failure)) {
+        onUnknown(failure);
+      } else if (requestIdRef.current === requestId) {
+        setError(failure.message);
+      }
+    } finally {
+      if (requestIdRef.current === requestId) {
+        setSubmitting(false);
+      }
+    }
+  };
+
+  const title = inviteDialogTitle(created);
+  const description = inviteDialogDescription(created);
+
+  const handoffUrl =
+    created?.delivery === "handoff" && created.handoffUrl
+      ? created.handoffUrl
+      : null;
+
+  const copyHandoffLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopyStatus("Invitation link copied.");
+    } catch {
+      handoffInput.current?.select();
+      setCopyStatus("Select and copy the invitation link.");
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent scrollable>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+
+        <p
+          role="status"
+          className={
+            created?.delivery === "mailed" || created?.delivery === "queued"
+              ? "text-sm"
+              : "sr-only"
+          }
+        >
+          {inviteStatusMessage(created, copyStatus)}
+        </p>
+        {created ? (
+          <div className="flex flex-col gap-4">
+            {handoffUrl === null ? null : (
+              <div
+                className="flex flex-col gap-2"
+                data-sentry-block
+                data-sentry-mask
+              >
+                <Label htmlFor={emailId}>Private invitation link</Label>
+                <Input
+                  ref={handoffInput}
+                  id={emailId}
+                  readOnly
+                  value={handoffUrl}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => runDetached(copyHandoffLink(handoffUrl))}
+                >
+                  Copy invitation link
+                </Button>
+              </div>
+            )}
+            {created.delivery === "not-mailed" ? (
+              <Alert variant="destructive" role="alert">
+                <AlertDescription>
+                  {notMailedSentence(created.reason)}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            <DialogFooter>
+              <Button type="button" onClick={() => handleOpenChange(false)}>
+                Done
+              </Button>
+            </DialogFooter>
+          </div>
+        ) : (
+          <form
+            onSubmit={(event) => runDetached(handleSubmit(event))}
+            className="flex flex-col gap-4"
+          >
+            {error || held ? (
+              <Alert variant="destructive" role="alert">
+                <AlertDescription>
+                  <p>{error ?? held?.message}</p>
+                  {error ? null : (
+                    <ReadAfterWriteFailed
+                      readFailed={readFailed}
+                      onReadAgain={onReadAgain}
+                    />
+                  )}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={emailId}>Email address</Label>
+              <Input
+                id={emailId}
+                type="email"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="person@organization.org"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={roleId}>Membership class</Label>
+              <Select
+                items={[
+                  { value: "staff", label: "Staff" },
+                  { value: "missionary", label: "Missionary" },
+                ]}
+                value={role}
+                onValueChange={(value) => {
+                  if (value === "staff" || value === "missionary") {
+                    setRole(value);
+
+                    if (value === "missionary") {
+                      setIsTenantAdmin(false);
+                    }
+                  }
+                }}
+              >
+                <SelectTrigger id={roleId} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="staff">Staff</SelectItem>
+                  <SelectItem value="missionary">Missionary</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {role === "staff" ? (
+              <>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor={subroleId}>Staff sub-role</Label>
+                  <Select
+                    items={STAFF_SUBROLE_OPTIONS}
+                    value={staffRole}
+                    onValueChange={(value) => {
+                      if (isStaffSubrole(value)) {
+                        setStaffRole(value);
+                      }
+                    }}
+                  >
+                    <SelectTrigger id={subroleId} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {STAFF_SUBROLE_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id={adminId}
+                    checked={isTenantAdmin}
+                    onCheckedChange={(checked) => setIsTenantAdmin(checked)}
+                  />
+                  <Label htmlFor={adminId}>Organization administrator</Label>
+                </div>
+              </>
+            ) : null}
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={reasonId}>Reason</Label>
+              <Input
+                id={reasonId}
+                required
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                placeholder="Why invite this person?"
+              />
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleOpenChange(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={submitting || Boolean(held)}>
+                {submitting ? "Creating…" : "Create invitation"}
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ChangeRoleDialog({
+  target,
+  isSelf,
+  onClose,
+  onChanged,
+  held,
+  readFailed,
+  onReadAgain,
+  onUnknown,
+}: {
+  target: StaffAccount | null;
+  isSelf: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+} & AfterUnknownWrite) {
+  const subroleId = useId();
+  const adminId = useId();
+  const reasonId = useId();
+
+  const initialSubrole: StaffSubroleValue = isStaffSubrole(target?.staff_role)
+    ? target.staff_role
+    : "development";
+
+  const initialAdmin = Boolean(
+    target && (target.is_tenant_admin || target.role === "admin"),
+  );
+
+  const [staffRole, setStaffRole] = useState<StaffSubroleValue>(initialSubrole);
+
+  const [isTenantAdmin, setIsTenantAdmin] = useState(
+    isSelf ? false : initialAdmin,
+  );
+
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [staleConflict, setStaleConflict] = useState(false);
+  const [lastTargetKey, setLastTargetKey] = useState<string | null>(null);
+
+  const currentKey = target
+    ? `${memberRowKey(target)}@${target.updated_at ?? ""}`
+    : null;
+
+  if (currentKey !== lastTargetKey) {
+    setLastTargetKey(currentKey);
+    setStaffRole(initialSubrole);
+    setIsTenantAdmin(isSelf ? false : initialAdmin);
+    setReason("");
+    setError(null);
+    setStaleConflict(false);
+  }
+
+  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!target?.membership_id || !target.updated_at) {
+      setError("Reload the member list before changing this role.");
+
+      return;
+    }
+
+    setError(null);
+    setStaleConflict(false);
+    setSubmitting(true);
+
+    try {
+      await writeRoute(
+        () =>
+          ownApiFetch("/api/admin/members/role", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({
+              membershipId: target.membership_id,
+              role: "staff",
+              staffRole: isSelf ? initialSubrole : staffRole,
+              isTenantAdmin: isSelf ? false : isTenantAdmin,
+              reason,
+              expectedUpdatedAt: target.updated_at,
+            }),
+          }),
+        memberRoleChangeReceiptSchema(target.membership_id),
+        { refused: "Could not update member role." },
+        routeErrorText,
+      );
+      onChanged();
+      onClose();
+    } catch (error_) {
+      const failure = writeFailure(error_, "Could not update member role.");
+
+      if (isUnknownOutcome(failure)) {
+        onUnknown(failure, target.membership_id);
+
+        return;
+      }
+
+      if (
+        failure instanceof RefusedWrite &&
+        failure.status === 409 &&
+        readRouteRefusal(failure.payload).code === "CONCURRENT_MODIFICATION"
+      ) {
+        setStaleConflict(true);
+      }
+
+      setError(failure.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent scrollable>
+        <DialogHeader>
+          <div className="pr-9 text-start wrap-anywhere">
+            <DialogTitle>
+              {isSelf
+                ? "Give up administrator role"
+                : `Change role for ${target ? staffName(target) : ""}`}
+            </DialogTitle>
+          </div>
+          <DialogDescription>
+            {isSelf
+              ? "Clear the administrator flag on your own membership. Another administrator must remain active."
+              : "Update the staff sub-role or administrator flag for this membership."}
+          </DialogDescription>
+        </DialogHeader>
+
+        <form
+          onSubmit={(event) => runDetached(handleSubmit(event))}
+          className="flex flex-col gap-4"
+        >
+          {error || held ? (
+            <Alert variant="destructive" role="alert">
+              <AlertDescription>
+                <p>{error ?? held?.message}</p>
+                {error ? null : (
+                  <ReadAfterWriteFailed
+                    readFailed={readFailed}
+                    onReadAgain={onReadAgain}
+                  />
+                )}
+                {staleConflict ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      onChanged();
+                      onClose();
+                    }}
+                  >
+                    Reload members
+                  </Button>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {isSelf ? null : (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={subroleId}>Staff sub-role</Label>
+                <Select
+                  items={STAFF_SUBROLE_OPTIONS}
+                  value={staffRole}
+                  onValueChange={(value) => {
+                    if (isStaffSubrole(value)) {
+                      setStaffRole(value);
+                    }
+                  }}
+                >
+                  <SelectTrigger id={subroleId} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {STAFF_SUBROLE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id={adminId}
+                  checked={isTenantAdmin}
+                  onCheckedChange={(checked) => setIsTenantAdmin(checked)}
+                />
+                <Label htmlFor={adminId}>Organization administrator</Label>
+              </div>
+            </>
+          )}
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={reasonId}>Reason</Label>
+            <Input
+              id={reasonId}
+              required
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Why change this role?"
+            />
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={submitting || Boolean(held)}>
+              {roleSubmitLabel(submitting, isSelf)}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RevokeMembershipDialog({
+  target,
+  onClose,
+  onRevoked,
+  held,
+  readFailed,
+  onReadAgain,
+  onUnknown,
+}: {
+  target: StaffAccount | null;
+  onClose: () => void;
+  onRevoked: () => void;
+} & AfterUnknownWrite) {
+  const reasonId = useId();
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lastKey, setLastKey] = useState<string | null>(null);
+
+  const currentKey = target ? memberRowKey(target) : null;
+
+  if (currentKey !== lastKey) {
+    setLastKey(currentKey);
+    setReason("");
+    setError(null);
+  }
+
+  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!target?.membership_id) {
+      return;
+    }
+
+    setError(null);
+    setSubmitting(true);
+
+    try {
+      await writeRoute(
+        () =>
+          ownApiFetch("/api/admin/members/revoke", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({
+              membershipId: target.membership_id,
+              reason,
+            }),
+          }),
+        membershipRevokeReceiptSchema(target.membership_id),
+        { refused: "Could not revoke membership." },
+        routeErrorText,
+      );
+      onRevoked();
+      onClose();
+    } catch (error_) {
+      const failure = writeFailure(error_, "Could not revoke membership.");
+
+      if (isUnknownOutcome(failure)) {
+        onUnknown(failure, target.membership_id);
+      } else {
+        setError(failure.message);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent scrollable>
+        <DialogHeader>
+          <div className="pr-9 text-start wrap-anywhere">
+            <DialogTitle>
+              Revoke {target ? staffName(target) : "membership"}
+            </DialogTitle>
+          </div>
+          <DialogDescription>
+            This immediately ends access for this membership in this
+            organization.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(event) => runDetached(handleSubmit(event))}
+          className="flex flex-col gap-4"
+        >
+          {error || held ? (
+            <Alert variant="destructive" role="alert">
+              <AlertDescription>
+                <p>{error ?? held?.message}</p>
+                {error ? null : (
+                  <ReadAfterWriteFailed
+                    readFailed={readFailed}
+                    onReadAgain={onReadAgain}
+                  />
+                )}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={reasonId}>Reason</Label>
+            <Input
+              id={reasonId}
+              required
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Why revoke access?"
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={submitting || Boolean(held)}
+            >
+              {submitting ? "Revoking…" : "Revoke membership"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RevokeInvitationDialog({
+  target,
+  onClose,
+  onRevoked,
+  held,
+  readFailed,
+  onReadAgain,
+  onUnknown,
+}: {
+  target: PendingInvitation | null;
+  onClose: () => void;
+  onRevoked: () => void;
+} & AfterUnknownWrite) {
+  const reasonId = useId();
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lastId, setLastId] = useState<string | null>(null);
+
+  const currentId = target?.id ?? null;
+
+  if (currentId !== lastId) {
+    setLastId(currentId);
+    setReason("");
+    setError(null);
+  }
+
+  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!target) {
+      return;
+    }
+
+    setError(null);
+    setSubmitting(true);
+
+    try {
+      await writeRoute(
+        () =>
+          ownApiFetch(`/api/admin/members/invitations/${target.id}/revoke`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({ reason }),
+          }),
+        invitationRevokeReceiptSchema(target.id),
+        { refused: "Could not revoke invitation." },
+        routeErrorText,
+      );
+      onRevoked();
+      onClose();
+    } catch (error_) {
+      const failure = writeFailure(error_, "Could not revoke invitation.");
+
+      if (isUnknownOutcome(failure)) {
+        onUnknown(failure);
+      } else {
+        setError(failure.message);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent scrollable>
+        <DialogHeader>
+          <DialogTitle>Revoke invitation</DialogTitle>
+          <DialogDescription>
+            Withdraw the pending invitation for{" "}
+            <span className="wrap-anywhere">{target?.email}</span>. The
+            invitation link will stop working immediately.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(event) => runDetached(handleSubmit(event))}
+          className="flex flex-col gap-4"
+        >
+          {error || held ? (
+            <Alert variant="destructive" role="alert">
+              <AlertDescription>
+                <p>{error ?? held?.message}</p>
+                {error ? null : (
+                  <ReadAfterWriteFailed
+                    readFailed={readFailed}
+                    onReadAgain={onReadAgain}
+                  />
+                )}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={reasonId}>Reason</Label>
+            <Input
+              id={reasonId}
+              required
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Why cancel this invite?"
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={submitting || Boolean(held)}
+            >
+              {submitting ? "Revoking…" : "Revoke invitation"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function MembersDirectory({
@@ -528,6 +1461,67 @@ function MembersDirectory({
     onSortingChange: setSorting,
     onPaginationChange: setPagination,
   });
+
+  let pendingInvitationsContent: ReactNode;
+
+  if (invitations.isError) {
+    pendingInvitationsContent = (
+      <Alert variant="destructive">
+        <AlertTitle>Could not load invitations</AlertTitle>
+        <AlertDescription>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={invitationsReread.readAgain}
+          >
+            Retry
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  } else if (pendingInvitations.length === 0) {
+    pendingInvitationsContent = (
+      <p className="text-sm text-muted-foreground">No pending invitations.</p>
+    );
+  } else {
+    pendingInvitationsContent = (
+      <ul className="flex flex-col gap-2">
+        {pendingInvitations.map((invitation) => (
+          <li key={invitation.id} className="wrap-anywhere">
+            <Item variant="outline" render={<div />}>
+              <ItemContent className="min-w-0 basis-48">
+                <ItemTitle className="max-w-full">{invitation.email}</ItemTitle>
+                <ItemDescription className="line-clamp-none">
+                  {invitationRoleLabel(invitation)}
+                  {` · Expires ${formatExpiry(invitation.expires_at)}`}
+                </ItemDescription>
+                {invitation.mail_delivery && (
+                  <ItemDescription className="line-clamp-none">
+                    {mailDeliveryText[invitation.mail_delivery]}
+                    {invitation.mail_delivery !== "waiting" &&
+                      invitation.mail_delivery !== "sent" &&
+                      " Revoke this invitation and invite again if a new invitation is needed."}
+                  </ItemDescription>
+                )}
+              </ItemContent>
+              <ItemActions>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Revoke invitation for ${invitation.email}`}
+                  disabled={invitationsReread.unavailable}
+                  onClick={() => setRevokeInviteTargetId(invitation.id)}
+                >
+                  Revoke invitation
+                </Button>
+              </ItemActions>
+            </Item>
+          </li>
+        ))}
+      </ul>
+    );
+  }
 
   return (
     <PageShell
@@ -734,66 +1728,7 @@ function MembersDirectory({
                 }
               />
             )}
-            {invitations.isError ? (
-              <Alert variant="destructive">
-                <AlertTitle>Could not load invitations</AlertTitle>
-                <AlertDescription>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={invitationsReread.readAgain}
-                  >
-                    Retry
-                  </Button>
-                </AlertDescription>
-              </Alert>
-            ) : pendingInvitations.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No pending invitations.
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {pendingInvitations.map((invitation) => (
-                  <li key={invitation.id} className="wrap-anywhere">
-                    <Item variant="outline" render={<div />}>
-                      <ItemContent className="min-w-0 basis-48">
-                        <ItemTitle className="max-w-full">
-                          {invitation.email}
-                        </ItemTitle>
-                        <ItemDescription className="line-clamp-none">
-                          {invitation.role === "missionary"
-                            ? "Missionary"
-                            : invitation.is_tenant_admin
-                              ? `Administrator · ${staffSubroleLabel(invitation.staff_role)}`
-                              : staffSubroleLabel(invitation.staff_role)}
-                          {` · Expires ${formatExpiry(invitation.expires_at)}`}
-                        </ItemDescription>
-                        {invitation.mail_delivery && (
-                          <ItemDescription className="line-clamp-none">
-                            {mailDeliveryText[invitation.mail_delivery]}
-                            {invitation.mail_delivery !== "waiting" &&
-                              invitation.mail_delivery !== "sent" &&
-                              " Revoke this invitation and invite again if a new invitation is needed."}
-                          </ItemDescription>
-                        )}
-                      </ItemContent>
-                      <ItemActions>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          aria-label={`Revoke invitation for ${invitation.email}`}
-                          disabled={invitationsReread.unavailable}
-                          onClick={() => setRevokeInviteTargetId(invitation.id)}
-                        >
-                          Revoke invitation
-                        </Button>
-                      </ItemActions>
-                    </Item>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {pendingInvitationsContent}
           </section>
         ) : null}
 
@@ -823,11 +1758,7 @@ function MembersDirectory({
                           </span>
                         </ItemTitle>
                         <ItemDescription className="line-clamp-none">
-                          {invitation.role === "missionary"
-                            ? "Missionary"
-                            : invitation.is_tenant_admin
-                              ? `Administrator · ${staffSubroleLabel(invitation.staff_role)}`
-                              : staffSubroleLabel(invitation.staff_role)}
+                          {invitationRoleLabel(invitation)}
                           {invitation.revoked_at
                             ? ` · Revoked ${formatExpiry(invitation.revoked_at)}`
                             : null}
@@ -864,26 +1795,26 @@ function MembersDirectory({
           <InviteMemberDialog
             open={inviteOpen}
             onOpenChange={setInviteOpen}
-            onInvited={() => void refreshAll()}
+            onInvited={() => runDetached(refreshAll())}
             {...afterInvitationsWrite}
           />
           <ChangeRoleDialog
             target={roleTarget}
             isSelf={roleTarget ? isOwnRow(roleTarget) : false}
             onClose={() => setRoleTargetKey(null)}
-            onChanged={() => void refreshAll()}
+            onChanged={() => runDetached(refreshAll())}
             {...afterMembersWrite}
           />
           <RevokeMembershipDialog
             target={revokeTarget}
             onClose={() => setRevokeTargetKey(null)}
-            onRevoked={() => void refreshAll()}
+            onRevoked={() => runDetached(refreshAll())}
             {...afterMembersWrite}
           />
           <RevokeInvitationDialog
             target={revokeInviteTarget}
             onClose={() => setRevokeInviteTargetId(null)}
-            onRevoked={() => void refreshAll()}
+            onRevoked={() => runDetached(refreshAll())}
             {...afterInvitationsWrite}
           />
         </>
@@ -892,858 +1823,18 @@ function MembersDirectory({
   );
 }
 
-function InviteMemberDialog({
-  open,
-  onOpenChange,
-  onInvited,
-  held,
-  readFailed,
-  onReadAgain,
-  onUnknown,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onInvited: () => void;
-} & AfterUnknownWrite) {
-  const emailId = useId();
-  const roleId = useId();
-  const subroleId = useId();
-  const adminId = useId();
-  const reasonId = useId();
-
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"staff" | "missionary">("staff");
-  const [staffRole, setStaffRole] = useState<StaffSubroleValue>("development");
-  const [isTenantAdmin, setIsTenantAdmin] = useState(false);
-  const [reason, setReason] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<CreatedInviteBanner | null>(null);
-  const pathname = useRoutePathname();
-  const initialPathnameRef = useRef(pathname);
-  const requestIdRef = useRef(0);
-  const issuance = useRef<{ draft: string; key: string } | null>(null);
-  const handoffInput = useRef<HTMLInputElement>(null);
-  const [copyStatus, setCopyStatus] = useState("");
-
-  const resetForm = useCallback(() => {
-    requestIdRef.current += 1;
-    issuance.current = null;
-    setCopyStatus("");
-    setEmail("");
-    setRole("staff");
-    setStaffRole("development");
-    setIsTenantAdmin(false);
-    setReason("");
-    setSubmitting(false);
-    setError(null);
-    setCreated(null);
-  }, []);
-
-  useEffect(() => {
-    if (!open) {
-      requestIdRef.current += 1;
-    }
-  }, [open]);
-
-  useEffect(() => {
-    if (initialPathnameRef.current !== pathname) {
-      initialPathnameRef.current = pathname;
-      resetForm();
-      onOpenChange(false);
-    }
-  }, [onOpenChange, pathname, resetForm]);
-
-  useEffect(
-    () => () => {
-      requestIdRef.current += 1;
-      setCreated(null);
-    },
-    [],
-  );
-
-  const handleOpenChange = (next: boolean) => {
-    if (!next) {
-      resetForm();
-    }
-
-    onOpenChange(next);
-  };
-
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const requestId = ++requestIdRef.current;
-    setError(null);
-    setSubmitting(true);
-
-    try {
-      const proposal = {
-        email: email.trim(),
-        role,
-        staffRole: role === "staff" ? staffRole : null,
-        isTenantAdmin: role === "staff" && isTenantAdmin,
-        reason: reason.trim(),
-      };
-
-      const draft = JSON.stringify(proposal);
-
-      if (issuance.current?.draft !== draft) {
-        issuance.current = { draft, key: crypto.randomUUID() };
-      }
-
-      const body = JSON.stringify({
-        ...proposal,
-        issuanceKey: issuance.current.key,
-      });
-
-      const answer = await writeRoute(
-        () =>
-          ownApiFetch("/api/admin/members/invitations", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-            },
-            body,
-          }),
-        readableCreatedMembershipInvitationSchema,
-        { refused: "Could not create invitation.", unknown: ANSWER_UNREAD },
-        routeErrorText,
-      );
-
-      if (requestIdRef.current !== requestId) {
-        return;
-      }
-
-      setCreated({
-        email: email.trim(),
-        role: answer.invitation.role,
-        staffRole: answer.invitation.staff_role,
-        isTenantAdmin: answer.invitation.is_tenant_admin,
-        delivery: answer.delivery,
-        reason: "reason" in answer ? answer.reason : undefined,
-        handoffUrl:
-          answer.delivery === "handoff" ? answer.handoffUrl : undefined,
-        expiresAt: answer.invitation.expires_at,
-      });
-      onInvited();
-    } catch (error_) {
-      const error = writeFailure(error_, "Could not create invitation.");
-
-      if (isUnknownOutcome(error)) {
-        onUnknown(error);
-      } else if (requestIdRef.current === requestId) {
-        setError(error.message);
-      }
-    } finally {
-      if (requestIdRef.current === requestId) {
-        setSubmitting(false);
-      }
-    }
-  };
-
-  const title =
-    created?.delivery === "queued"
-      ? "Invitation queued"
-      : created?.delivery === "handoff"
-        ? "Share this invitation"
-        : created?.delivery === "already_issued"
-          ? "Invitation already issued"
-          : created?.delivery === "mailed"
-            ? "Invitation sent"
-            : created?.delivery === "not-mailed"
-              ? notMailedTitle(created.reason)
-              : "Invite member";
-
-  const description =
-    created?.delivery === "queued"
-      ? "The invitation is queued for email delivery."
-      : created?.delivery === "handoff"
-        ? "Your organization’s email sender isn’t ready. Share this one-time link privately with the invited person. It is shown only here."
-        : created?.delivery === "already_issued"
-          ? "Check pending invitations. To get another link, revoke the original invitation and invite again."
-          : created?.delivery === "mailed"
-            ? "The invited person accepts from the email, on the organization’s own address."
-            : created?.delivery === "not-mailed"
-              ? notMailedLine(created.reason)
-              : "Invite a staff member or missionary to your organization.";
+export default function TeamsPage() {
+  const mc = useMC();
+  const canManage = mc.canManageMembers ?? mc.role === "admin";
+  const currentMembershipId = mc.currentMembershipId ?? null;
+  const currentUserId = mc.user?.id ?? null;
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent scrollable>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-
-        <p
-          role="status"
-          className={
-            created?.delivery === "mailed" || created?.delivery === "queued"
-              ? "text-sm"
-              : "sr-only"
-          }
-        >
-          {created?.delivery === "mailed"
-            ? `We’ve emailed ${created.email} a link to accept the invitation. It works once, until the invitation expires.`
-            : created?.delivery === "queued"
-              ? `Invitation email queued for ${created.email}.`
-              : copyStatus}
-        </p>
-        {created ? (
-          <div className="flex flex-col gap-4">
-            {created.delivery === "handoff" && created.handoffUrl ? (
-              <div
-                className="flex flex-col gap-2"
-                data-sentry-block
-                data-sentry-mask
-              >
-                <Label htmlFor={emailId}>Private invitation link</Label>
-                <Input
-                  ref={handoffInput}
-                  id={emailId}
-                  readOnly
-                  value={created.handoffUrl}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(created.handoffUrl!);
-                      setCopyStatus("Invitation link copied.");
-                    } catch {
-                      handoffInput.current?.select();
-                      setCopyStatus("Select and copy the invitation link.");
-                    }
-                  }}
-                >
-                  Copy invitation link
-                </Button>
-              </div>
-            ) : null}
-            {created.delivery === "not-mailed" ? (
-              <Alert variant="destructive" role="alert">
-                <AlertDescription>
-                  {notMailedSentence(created.reason)}
-                </AlertDescription>
-              </Alert>
-            ) : null}
-            <DialogFooter>
-              <Button type="button" onClick={() => handleOpenChange(false)}>
-                Done
-              </Button>
-            </DialogFooter>
-          </div>
-        ) : (
-          <form
-            onSubmit={(event) => void handleSubmit(event)}
-            className="flex flex-col gap-4"
-          >
-            {error || held ? (
-              <Alert variant="destructive" role="alert">
-                <AlertDescription>
-                  <p>{error ?? held?.message}</p>
-                  {error ? null : (
-                    <ReadAfterWriteFailed
-                      readFailed={readFailed}
-                      onReadAgain={onReadAgain}
-                    />
-                  )}
-                </AlertDescription>
-              </Alert>
-            ) : null}
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={emailId}>Email address</Label>
-              <Input
-                id={emailId}
-                type="email"
-                required
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="person@organization.org"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={roleId}>Membership class</Label>
-              <Select
-                items={[
-                  { value: "staff", label: "Staff" },
-                  { value: "missionary", label: "Missionary" },
-                ]}
-                value={role}
-                onValueChange={(value) => {
-                  if (value === "staff" || value === "missionary") {
-                    setRole(value);
-
-                    if (value === "missionary") {
-                      setIsTenantAdmin(false);
-                    }
-                  }
-                }}
-              >
-                <SelectTrigger id={roleId} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="staff">Staff</SelectItem>
-                  <SelectItem value="missionary">Missionary</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {role === "staff" ? (
-              <>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={subroleId}>Staff sub-role</Label>
-                  <Select
-                    items={STAFF_SUBROLE_OPTIONS}
-                    value={staffRole}
-                    onValueChange={(value) => {
-                      if (isStaffSubrole(value)) {
-                        setStaffRole(value);
-                      }
-                    }}
-                  >
-                    <SelectTrigger id={subroleId} className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {STAFF_SUBROLE_OPTIONS.map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id={adminId}
-                    checked={isTenantAdmin}
-                    onCheckedChange={(checked) =>
-                      setIsTenantAdmin(checked === true)
-                    }
-                  />
-                  <Label htmlFor={adminId}>Organization administrator</Label>
-                </div>
-              </>
-            ) : null}
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={reasonId}>Reason</Label>
-              <Input
-                id={reasonId}
-                required
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-                placeholder="Why invite this person?"
-              />
-            </div>
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => handleOpenChange(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={submitting || Boolean(held)}>
-                {submitting ? "Creating…" : "Create invitation"}
-              </Button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function ChangeRoleDialog({
-  target,
-  isSelf,
-  onClose,
-  onChanged,
-  held,
-  readFailed,
-  onReadAgain,
-  onUnknown,
-}: {
-  target: StaffAccount | null;
-  isSelf: boolean;
-  onClose: () => void;
-  onChanged: () => void;
-} & AfterUnknownWrite) {
-  const subroleId = useId();
-  const adminId = useId();
-  const reasonId = useId();
-
-  const initialSubrole: StaffSubroleValue = isStaffSubrole(target?.staff_role)
-    ? target.staff_role
-    : "development";
-
-  const initialAdmin = Boolean(
-    target && (target.is_tenant_admin || target.role === "admin"),
-  );
-
-  const [staffRole, setStaffRole] = useState<StaffSubroleValue>(initialSubrole);
-
-  const [isTenantAdmin, setIsTenantAdmin] = useState(
-    isSelf ? false : initialAdmin,
-  );
-
-  const [reason, setReason] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [staleConflict, setStaleConflict] = useState(false);
-  const [lastTargetKey, setLastTargetKey] = useState<string | null>(null);
-
-  const currentKey = target
-    ? `${memberRowKey(target)}@${target.updated_at ?? ""}`
-    : null;
-
-  if (currentKey !== lastTargetKey) {
-    setLastTargetKey(currentKey);
-    setStaffRole(initialSubrole);
-    setIsTenantAdmin(isSelf ? false : initialAdmin);
-    setReason("");
-    setError(null);
-    setStaleConflict(false);
-  }
-
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-
-    if (!target?.membership_id || !target.updated_at) {
-      setError("Reload the member list before changing this role.");
-
-      return;
-    }
-
-    setError(null);
-    setStaleConflict(false);
-    setSubmitting(true);
-
-    try {
-      await writeRoute(
-        () =>
-          ownApiFetch("/api/admin/members/role", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-            },
-            body: JSON.stringify({
-              membershipId: target.membership_id,
-              role: "staff",
-              staffRole: isSelf ? initialSubrole : staffRole,
-              isTenantAdmin: isSelf ? false : isTenantAdmin,
-              reason,
-              expectedUpdatedAt: target.updated_at,
-            }),
-          }),
-        memberRoleChangeReceiptSchema(target.membership_id),
-        { refused: "Could not update member role." },
-        routeErrorText,
-      );
-      onChanged();
-      onClose();
-    } catch (error_) {
-      const error = writeFailure(error_, "Could not update member role.");
-
-      if (isUnknownOutcome(error)) {
-        onUnknown(error, target.membership_id);
-
-        return;
-      }
-
-      if (
-        error instanceof RefusedWrite &&
-        error.status === 409 &&
-        readRouteRefusal(error.payload).code === "CONCURRENT_MODIFICATION"
-      ) {
-        setStaleConflict(true);
-      }
-
-      setError(error.message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent scrollable>
-        <DialogHeader>
-          <div className="pr-9 text-start wrap-anywhere">
-            <DialogTitle>
-              {isSelf
-                ? "Give up administrator role"
-                : `Change role for ${target ? staffName(target) : ""}`}
-            </DialogTitle>
-          </div>
-          <DialogDescription>
-            {isSelf
-              ? "Clear the administrator flag on your own membership. Another administrator must remain active."
-              : "Update the staff sub-role or administrator flag for this membership."}
-          </DialogDescription>
-        </DialogHeader>
-
-        <form
-          onSubmit={(event) => void handleSubmit(event)}
-          className="flex flex-col gap-4"
-        >
-          {error || held ? (
-            <Alert variant="destructive" role="alert">
-              <AlertDescription>
-                <p>{error ?? held?.message}</p>
-                {error ? null : (
-                  <ReadAfterWriteFailed
-                    readFailed={readFailed}
-                    onReadAgain={onReadAgain}
-                  />
-                )}
-                {staleConflict ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      onChanged();
-                      onClose();
-                    }}
-                  >
-                    Reload members
-                  </Button>
-                ) : null}
-              </AlertDescription>
-            </Alert>
-          ) : null}
-
-          {isSelf ? null : (
-            <>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor={subroleId}>Staff sub-role</Label>
-                <Select
-                  items={STAFF_SUBROLE_OPTIONS}
-                  value={staffRole}
-                  onValueChange={(value) => {
-                    if (isStaffSubrole(value)) {
-                      setStaffRole(value);
-                    }
-                  }}
-                >
-                  <SelectTrigger id={subroleId} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {STAFF_SUBROLE_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id={adminId}
-                  checked={isTenantAdmin}
-                  onCheckedChange={(checked) =>
-                    setIsTenantAdmin(checked === true)
-                  }
-                />
-                <Label htmlFor={adminId}>Organization administrator</Label>
-              </div>
-            </>
-          )}
-
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={reasonId}>Reason</Label>
-            <Input
-              id={reasonId}
-              required
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="Why change this role?"
-            />
-          </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={submitting || Boolean(held)}>
-              {submitting
-                ? "Saving…"
-                : isSelf
-                  ? "Give up administrator role"
-                  : "Save role"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function RevokeMembershipDialog({
-  target,
-  onClose,
-  onRevoked,
-  held,
-  readFailed,
-  onReadAgain,
-  onUnknown,
-}: {
-  target: StaffAccount | null;
-  onClose: () => void;
-  onRevoked: () => void;
-} & AfterUnknownWrite) {
-  const reasonId = useId();
-  const [reason, setReason] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [lastKey, setLastKey] = useState<string | null>(null);
-
-  const currentKey = target ? memberRowKey(target) : null;
-
-  if (currentKey !== lastKey) {
-    setLastKey(currentKey);
-    setReason("");
-    setError(null);
-  }
-
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-
-    if (!target?.membership_id) {
-      return;
-    }
-
-    setError(null);
-    setSubmitting(true);
-
-    try {
-      await writeRoute(
-        () =>
-          ownApiFetch("/api/admin/members/revoke", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-            },
-            body: JSON.stringify({
-              membershipId: target.membership_id,
-              reason,
-            }),
-          }),
-        membershipRevokeReceiptSchema(target.membership_id),
-        { refused: "Could not revoke membership." },
-        routeErrorText,
-      );
-      onRevoked();
-      onClose();
-    } catch (error_) {
-      const error = writeFailure(error_, "Could not revoke membership.");
-
-      if (isUnknownOutcome(error)) {
-        onUnknown(error, target.membership_id);
-      } else {
-        setError(error.message);
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent scrollable>
-        <DialogHeader>
-          <div className="pr-9 text-start wrap-anywhere">
-            <DialogTitle>
-              Revoke {target ? staffName(target) : "membership"}
-            </DialogTitle>
-          </div>
-          <DialogDescription>
-            This immediately ends access for this membership in this
-            organization.
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          onSubmit={(event) => void handleSubmit(event)}
-          className="flex flex-col gap-4"
-        >
-          {error || held ? (
-            <Alert variant="destructive" role="alert">
-              <AlertDescription>
-                <p>{error ?? held?.message}</p>
-                {error ? null : (
-                  <ReadAfterWriteFailed
-                    readFailed={readFailed}
-                    onReadAgain={onReadAgain}
-                  />
-                )}
-              </AlertDescription>
-            </Alert>
-          ) : null}
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={reasonId}>Reason</Label>
-            <Input
-              id={reasonId}
-              required
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="Why revoke access?"
-            />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="destructive"
-              disabled={submitting || Boolean(held)}
-            >
-              {submitting ? "Revoking…" : "Revoke membership"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function RevokeInvitationDialog({
-  target,
-  onClose,
-  onRevoked,
-  held,
-  readFailed,
-  onReadAgain,
-  onUnknown,
-}: {
-  target: PendingInvitation | null;
-  onClose: () => void;
-  onRevoked: () => void;
-} & AfterUnknownWrite) {
-  const reasonId = useId();
-  const [reason, setReason] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [lastId, setLastId] = useState<string | null>(null);
-
-  const currentId = target?.id ?? null;
-
-  if (currentId !== lastId) {
-    setLastId(currentId);
-    setReason("");
-    setError(null);
-  }
-
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-
-    if (!target) {
-      return;
-    }
-
-    setError(null);
-    setSubmitting(true);
-
-    try {
-      await writeRoute(
-        () =>
-          ownApiFetch(`/api/admin/members/invitations/${target.id}/revoke`, {
-            method: "POST",
-            credentials: "same-origin",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-            },
-            body: JSON.stringify({ reason }),
-          }),
-        invitationRevokeReceiptSchema(target.id),
-        { refused: "Could not revoke invitation." },
-        routeErrorText,
-      );
-      onRevoked();
-      onClose();
-    } catch (error_) {
-      const error = writeFailure(error_, "Could not revoke invitation.");
-
-      if (isUnknownOutcome(error)) {
-        onUnknown(error);
-      } else {
-        setError(error.message);
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent scrollable>
-        <DialogHeader>
-          <DialogTitle>Revoke invitation</DialogTitle>
-          <DialogDescription>
-            Withdraw the pending invitation for{" "}
-            <span className="wrap-anywhere">{target?.email}</span>. The
-            invitation link will stop working immediately.
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          onSubmit={(event) => void handleSubmit(event)}
-          className="flex flex-col gap-4"
-        >
-          {error || held ? (
-            <Alert variant="destructive" role="alert">
-              <AlertDescription>
-                <p>{error ?? held?.message}</p>
-                {error ? null : (
-                  <ReadAfterWriteFailed
-                    readFailed={readFailed}
-                    onReadAgain={onReadAgain}
-                  />
-                )}
-              </AlertDescription>
-            </Alert>
-          ) : null}
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={reasonId}>Reason</Label>
-            <Input
-              id={reasonId}
-              required
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="Why cancel this invite?"
-            />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="destructive"
-              disabled={submitting || Boolean(held)}
-            >
-              {submitting ? "Revoking…" : "Revoke invitation"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <MembersDirectory
+      key={JSON.stringify([currentUserId, currentMembershipId])}
+      canManage={canManage}
+      currentMembershipId={currentMembershipId}
+      currentUserId={currentUserId}
+    />
   );
 }

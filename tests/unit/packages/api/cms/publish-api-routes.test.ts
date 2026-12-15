@@ -181,25 +181,27 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       contentDigest: "a".repeat(64),
     });
 
-    expect(mocks.adminRpc).toHaveBeenCalledOnce();
-    expect(mocks.adminRpc).toHaveBeenCalledWith("fulfil_site_publish", {
-      p_intent_id: intentA.toLowerCase(),
-      p_page_doc_id: pageDocA.toLowerCase(),
-      p_page_version_id: pageVersionA.toLowerCase(),
-      p_page_slug: "about",
-      p_page_body: { title: "About", blocks: [] },
-      p_page_media_asset_ids: [assetA.toLowerCase()],
-      p_page_referenced_worker_ids: [],
-      p_page_referenced_fund_ids: [],
-      p_navigation_doc_id: null,
-      p_navigation_updated_at: null,
-      p_navigation_body: null,
-      p_content_digest: "a".repeat(64),
-      p_navigation_referenced_worker_ids: [],
-      p_navigation_referenced_fund_ids: [],
-      p_page_referenced_page_paths: [],
-      p_navigation_referenced_page_paths: [],
-    });
+    expect(mocks.adminRpc).toHaveBeenCalledExactlyOnceWith(
+      "fulfil_site_publish",
+      {
+        p_intent_id: intentA.toLowerCase(),
+        p_page_doc_id: pageDocA.toLowerCase(),
+        p_page_version_id: pageVersionA.toLowerCase(),
+        p_page_slug: "about",
+        p_page_body: { title: "About", blocks: [] },
+        p_page_media_asset_ids: [assetA.toLowerCase()],
+        p_page_referenced_worker_ids: [],
+        p_page_referenced_fund_ids: [],
+        p_navigation_doc_id: null,
+        p_navigation_updated_at: null,
+        p_navigation_body: null,
+        p_content_digest: "a".repeat(64),
+        p_navigation_referenced_worker_ids: [],
+        p_navigation_referenced_fund_ids: [],
+        p_page_referenced_page_paths: [],
+        p_navigation_referenced_page_paths: [],
+      },
+    );
     expect(result).toEqual({
       tenantId: tenantA,
       intentId: intentA,

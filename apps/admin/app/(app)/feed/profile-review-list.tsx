@@ -14,6 +14,9 @@ import {
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
 import { useState } from "react";
+import type { ReactNode } from "react";
+
+import { runDetached } from "../_lib/route-guards";
 
 import {
   PublicationPolicyDialog,
@@ -156,7 +159,7 @@ function ProfileCard({
                 disabled={pending || decisionHeld}
                 focusableWhenDisabled
                 aria-label={`Approve ${revisionTarget}`}
-                onClick={() => void approve()}
+                onClick={() => runDetached(approve())}
               >
                 Approve
               </Button>
@@ -212,62 +215,70 @@ export function ProfileReviewList({
   const [offset, setOffset] = useState(0);
   const query = useProfileReviews(offset);
 
+  let content: ReactNode;
+
+  if (query.isPending) {
+    content = <p role="status">Loading profile revisions…</p>;
+  } else if (query.isError) {
+    content = (
+      <>
+        <p role="alert">Couldn’t load profile revisions.</p>
+        <Button variant="outline" onClick={() => runDetached(query.refetch())}>
+          Try again
+        </Button>
+      </>
+    );
+  } else if (query.data.revisions.length === 0) {
+    content = (
+      <p className="text-sm text-muted-foreground">No profile revisions yet.</p>
+    );
+  } else {
+    content = (
+      <>
+        {query.data.revisions.map((revision) => {
+          const policy =
+            policies?.find(
+              (item) =>
+                item.ministry_assignment_id ===
+                  revision.ministry_assignment_id && item.path === "profile",
+            )?.mode ?? "review";
+
+          return (
+            <ProfileCard
+              key={revision.id}
+              revision={revision}
+              policy={policy}
+              canSetPolicy={canSetPolicy}
+            />
+          );
+        })}
+        <div className="flex flex-wrap gap-2">
+          {offset > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setOffset(Math.max(0, offset - 20))}
+            >
+              Previous
+            </Button>
+          )}
+          {query.data.hasMore && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setOffset(offset + 20)}
+            >
+              Next
+            </Button>
+          )}
+        </div>
+      </>
+    );
+  }
+
   return (
     <section aria-label="Profile revisions" className="space-y-3">
-      {query.isPending ? (
-        <p role="status">Loading profile revisions…</p>
-      ) : query.isError ? (
-        <>
-          <p role="alert">Couldn’t load profile revisions.</p>
-          <Button variant="outline" onClick={() => void query.refetch()}>
-            Try again
-          </Button>
-        </>
-      ) : query.data.revisions.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No profile revisions yet.
-        </p>
-      ) : (
-        <>
-          {query.data.revisions.map((revision) => {
-            const policy =
-              policies?.find(
-                (item) =>
-                  item.ministry_assignment_id ===
-                    revision.ministry_assignment_id && item.path === "profile",
-              )?.mode ?? "review";
-
-            return (
-              <ProfileCard
-                key={revision.id}
-                revision={revision}
-                policy={policy}
-                canSetPolicy={canSetPolicy}
-              />
-            );
-          })}
-          <div className="flex flex-wrap gap-2">
-            {offset > 0 && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setOffset(Math.max(0, offset - 20))}
-              >
-                Previous
-              </Button>
-            )}
-            {query.data.hasMore && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setOffset(offset + 20)}
-              >
-                Next
-              </Button>
-            )}
-          </div>
-        </>
-      )}
+      {content}
     </section>
   );
 }

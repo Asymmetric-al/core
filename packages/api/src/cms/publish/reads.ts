@@ -1,5 +1,6 @@
 import type { Database } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
 
 export type PublishReadClient = SupabaseClient<Database>;
 
@@ -23,8 +24,26 @@ export type WebStudioReleaseHeadRead = {
   siteHost: string | null;
 };
 
-function parseWithdrawalCause(value: unknown): WithdrawalCause | null {
+interface ReleaseHeadMetadata {
+  reach: "listed" | "link_only" | null;
+  sourceVersionId: string | null;
+  sourceUpdatedAt: string | null;
+  publishedAt: string | null;
+}
+
+const liveHostRpcAnswerSchema = z.object({
+  data: z.array(z.object({ host: z.string().nullable().optional() })),
+  error: z.null(),
+});
+
+function parseWithdrawalCause(
+  value: string | null | undefined,
+): WithdrawalCause | null {
   return value === "manual" || value === "worker_restriction" ? value : null;
+}
+
+function hasRpcMethod(client: PublishReadClient): client is PublishReadClient {
+  return typeof client.rpc === "function";
 }
 
 async function readSiteLiveHost(
@@ -35,7 +54,7 @@ async function readSiteLiveHost(
     return { ok: true, host: null };
   }
 
-  if (typeof client.rpc !== "function") {
+  if (!hasRpcMethod(client)) {
     return { ok: false };
   }
 
@@ -44,15 +63,17 @@ async function readSiteLiveHost(
     p_site_id: input.siteId,
   });
 
-  if (!answer || answer.error || !Array.isArray(answer.data)) {
+  const parsed = liveHostRpcAnswerSchema.safeParse(answer);
+
+  if (!parsed.success) {
     return { ok: false };
   }
 
-  const host = answer.data[0]?.host;
+  const host = parsed.data.data[0]?.host;
 
   return {
     ok: true,
-    host: typeof host === "string" && host !== "" ? host : null,
+    host: host !== undefined && host !== null && host !== "" ? host : null,
   };
 }
 
@@ -92,12 +113,7 @@ export async function readWebStudioReleaseHead(
 
   const rawHead = headRes.data;
 
-  let releaseInfo: {
-    reach: "listed" | "link_only" | null;
-    sourceVersionId: string | null;
-    sourceUpdatedAt: string | null;
-    publishedAt: string | null;
-  } = {
+  let releaseInfo: ReleaseHeadMetadata = {
     reach: null,
     sourceVersionId: null,
     sourceUpdatedAt: null,
@@ -125,13 +141,9 @@ export async function readWebStudioReleaseHead(
             ? rel.reach
             : null,
         sourceVersionId:
-          typeof rel.doc_version_id === "string"
-            ? rel.doc_version_id.toLowerCase()
-            : null,
-        sourceUpdatedAt:
-          typeof rel.doc_updated_at === "string" ? rel.doc_updated_at : null,
-        publishedAt:
-          typeof rel.published_at === "string" ? rel.published_at : null,
+          rel.doc_version_id === null ? null : rel.doc_version_id.toLowerCase(),
+        sourceUpdatedAt: rel.doc_updated_at ?? null,
+        publishedAt: rel.published_at ?? null,
       };
     }
   }
@@ -149,28 +161,24 @@ export async function readWebStudioReleaseHead(
     value: {
       orgDefaultReach,
       siteHost: siteHost.host,
-      head:
-        rawHead && typeof rawHead.id === "string"
-          ? {
-              id: rawHead.id.toLowerCase(),
-              status: rawHead.status === "live" ? "live" : "withdrawn",
-              path: typeof rawHead.path === "string" ? rawHead.path : null,
-              releaseId:
-                typeof rawHead.release_id === "string"
-                  ? rawHead.release_id.toLowerCase()
-                  : null,
-              headRevision: Number(rawHead.head_revision ?? 0),
-              reach: releaseInfo.reach,
-              sourceVersionId: releaseInfo.sourceVersionId,
-              sourceUpdatedAt: releaseInfo.sourceUpdatedAt,
-              withdrawalCause: parseWithdrawalCause(rawHead.withdrawal_cause),
-              publishedAt: releaseInfo.publishedAt,
-              updatedAt:
-                typeof rawHead.updated_at === "string"
-                  ? rawHead.updated_at
-                  : null,
-            }
-          : null,
+      head: rawHead
+        ? {
+            id: rawHead.id.toLowerCase(),
+            status: rawHead.status === "live" ? "live" : "withdrawn",
+            path: rawHead.path ?? null,
+            releaseId:
+              rawHead.release_id === null
+                ? null
+                : rawHead.release_id.toLowerCase(),
+            headRevision: rawHead.head_revision,
+            reach: releaseInfo.reach,
+            sourceVersionId: releaseInfo.sourceVersionId,
+            sourceUpdatedAt: releaseInfo.sourceUpdatedAt,
+            withdrawalCause: parseWithdrawalCause(rawHead.withdrawal_cause),
+            publishedAt: releaseInfo.publishedAt,
+            updatedAt: rawHead.updated_at ?? null,
+          }
+        : null,
     },
   };
 }
@@ -183,7 +191,7 @@ export async function readHasLiveSiteHead(
     docId: string;
   },
 ): Promise<"live" | "publishing" | "clear" | "unreadable"> {
-  if (typeof client.rpc !== "function") {
+  if (!hasRpcMethod(client)) {
     return "unreadable";
   }
 

@@ -8,6 +8,7 @@ import {
   describe,
   expect,
   it as vitestIt,
+  test,
   vi,
 } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB, serviceClient } from "./wp8b-3-p3-harness";
@@ -76,13 +77,12 @@ const it = Object.assign(
       <T>(cases: readonly T[]) =>
       (name: string, body: (value: T) => Promise<void>) =>
         vitestIt.each(cases)(name, tracked(body)),
-    runIf: (condition: unknown) => vitestIt.runIf(condition),
   },
 );
 
 let caseEnded = Promise.withResolvers<void>();
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies its local database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
@@ -586,7 +586,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   );
 });
 
-it.runIf(ADMIN_URL)(
+test.runIf(ADMIN_URL)(
   "links historical handoffs only to their original tenant and subject during upgrade",
   async () => {
     const migration = "20261221030000_inbound_dispatch_recovery.sql";

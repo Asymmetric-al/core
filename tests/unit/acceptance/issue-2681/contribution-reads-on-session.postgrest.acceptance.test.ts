@@ -316,7 +316,7 @@ describe.skipIf(!ready)(
              tenant_id, donation_id, adjustment_type, status, effective_values,
              reason, actor_profile_id, source_surface
            )
-           VALUES ($1, $2, 'amount_correction', 'applied', '{"amountCents": 4200}'::jsonb,
+           VALUES ($1, $2, 'amount_correction', 'applied', '{"amountCents": 4650}'::jsonb,
                    'Bank statement differs', NULL, 'contribution_hub')`,
           [fx.A.tenant, ids.lineGift],
         );
@@ -592,7 +592,10 @@ describe.skipIf(!ready)(
         | { id: string; amount: number }
         | undefined;
 
-      expect(row?.amount).toBe(4200);
+      expect(
+        row?.amount,
+        "the applied amount correction (4,650), not the lines' total (4,200), so the case fails when adjustments are not applied",
+      ).toBe(4650);
       expect(donorIdsOf(listed.body.rows)).not.toContain(ids.foreignDonor);
 
       const figures = await summary(callers.financeA!);
@@ -919,6 +922,7 @@ describe.skipIf(!ready)(
       const donorByName: Record<string, string> = {};
       const intent = tag.replaceAll("-", "");
       const giftByIntent: Record<string, string> = {};
+      const pagingGifts: string[] = [];
       const spacedMethodGifts: string[] = [];
 
       type Page = {
@@ -966,6 +970,8 @@ describe.skipIf(!ready)(
                 ],
               )
             ).rows[0].id as string;
+
+            pagingGifts.push(gift);
 
             if (pi !== null) {
               giftByIntent[pi] = gift;
@@ -1106,6 +1112,15 @@ describe.skipIf(!ready)(
           expect(whole.length).toBeGreaterThan(6);
           expect(visited).toEqual(whole);
           expect(new Set(visited).size).toBe(visited.length);
+          expect(pagingGifts).toHaveLength(PAGING_ROWS.length);
+
+          for (const gift of pagingGifts) {
+            expect(
+              visited.filter((id) => id === gift),
+              `paging row ${gift} visited exactly once in ${sort}`,
+            ).toEqual([gift]);
+          }
+
           expect(await listOfB()).toEqual(before);
         },
       );

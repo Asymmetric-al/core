@@ -3275,3 +3275,251 @@ Implemented on `chore/AL-2728-rs-factory-console` (PR #3238), independently revi
   - Added 6 preservation/regression test suites (`274/274` Console tests passing; all `248` original Vitest and Playwright titles preserved verbatim).
 - **Independent Gemini 4 Neon `xhigh` review fixes (`ec7ab52762`):** Added `ResizeObserver` (observing the scroll element and its direct children, re-synced on direct `childList` mutations, guarded by `"ResizeObserver" in globalThis`) to `useScrollFocus` (`src/components/scroll-focus.ts`) so `keepMounted` tabs (`Runs`, `Health`, `Chat`) immediately become keyboard-focusable (`tabIndex={0}`) on `hidden -> visible` transitions (verified in jsdom `tests/scroll-focus.test.ts` and headless Chromium); switched `run-detail.tsx` timing lookup to `Object.hasOwn`.
 - **Pending list & VR-4 seeds:** Deleted all `30` `apps/factory-console` entries plus the repo-wide `react/memo-dependencies` entry (`452 -> 421` in `tooling/quality/pending.json`); added VR-4 failing/clean seeds for both newly cleared rules (`playwright/prefer-to-have-length`, `react/memo-dependencies`) in `tests/unit/scripts/quality-lint-scopes.test.ts`.
+
+## E122. Vitest assertion messages and asynchronous assertions
+
+Vitest 5.0.5 declares `expect(actual, message?: string)`. Oxlint 1.96.0 accepts
+a literal message under the preset but reports the same string passed by a
+variable. Core sets `maxArgs: 2` in the Vitest override. A computed reason for
+a failing assertion is useful to a developer diagnosing a test failure.
+
+At `eff4ee350f`, the typed audit of `tests` and an isolated run of the three
+assertion rules matched by file, offset and multiplicity. Of the 3,698
+`valid-expect` reports, 3,697 involved a second argument. The classic compiler
+classified 3,644 messages as assignable to the Vitest parameter, 50 as
+`any`, two as nullable and one as a buffer. The output check now reads text
+and matches complete lines so that process listings cannot supply a false
+match. The option checks arity. It permits incorrectly typed second arguments
+such as a number or object even under typed lint. They failed a separate
+compiler control with TS2769. The central tests have lint contexts only (L9).
+Message typing still needs attention during the test repairs.
+
+The remaining report was an asynchronous refund timeout assertion stored
+before advancing the fake clock. The test now awaits both the rejection and
+the clock advance in one `Promise.all`. It still checks the unsettled state
+at 199 ms, the timeout at 200 ms and both request counts. An early timeout
+and a malformed page failed before and after the edit. A separate release
+test caught its own fallback throw when the database target validator returned
+normally. A returning variant passed the old test and failed the repaired
+one, which checks for an actual error and preserves both redaction checks.
+
+The launcher controls in `quality-tk1-scopes.test.ts` reject a third argument,
+a missing matcher and an unawaited async matcher, with clean controls for
+each. The computed-message control failed under the preset. The four focused
+files passed 102 tests after the repair. The 19 related files passed 871
+tests on the source branch. The pending entries for `no-standalone-expect`
+and `no-conditional-expect` remain. A broad list of custom registrars also
+allowed assertions in callbacks that were never registered as tests.
+
+After merging the receipt changes, `node scripts/verify/lint-pending.mts --counts`
+on clean `d3be3588e9` reported 57,104 diagnostics, including 3,715 for
+`vitest/valid-expect`. At `a2a93e8ee1` the same measurement reported 53,364
+and zero respectively, with no increase in any workspace, scope and rule
+combination. The only pending entry removed here is the one for
+`vitest/valid-expect` in `tests`. All measurements in this section ran on
+Ubuntu 24.04.
+
+## E123. Integrated repair history through the Vitest assertions [I, X]
+
+These are snapshots of the records on `develop`. The third column counts the
+entries of `tooling/quality/pending.json` at each merge. The fourth sums
+`counts[].count` from `lint-counts.json`. The last column gives that file's
+`revision`. Counts on adjacent lines can include work from other changes.
+For a regression check, compare the two actual source trees with the same
+typed command and group by workspace, scope and rule.
+
+| Pull request | Merge        | Pending entries | Recorded findings | Measured revision |
+| ------------ | ------------ | --------------: | ----------------: | ----------------- |
+| #3238        | `1a96826290` |             421 |            63,246 | `c329a1ddcc`      |
+| #3239        | `05edd020f4` |             395 |            62,439 | `5ba6a113df`      |
+| #3242        | `fe23666244` |             366 |            61,776 | `f23ab44ca6`      |
+| #3243        | `46219d3ac3` |             364 |            59,946 | `15078a56f9`      |
+| #3240        | `032fe8f4d8` |             363 |            60,345 | `6e760b85b5`      |
+| #3245        | `5eec16a643` |             346 |            60,211 | `33f3d798b4`      |
+| #3248        | `5e2818ccf4` |             336 |            60,048 | `7f4a6b786c`      |
+| #3247        | `a26828ce6c` |             319 |            58,367 | `013514dc86`      |
+| #3253        | `91e2a4d207` |             314 |            57,756 | `ad98d9d374`      |
+| #3254        | `9c56b1ed75` |             292 |            57,428 | `d3c5bdff24`      |
+| #3251        | `eff4ee350f` |             266 |            56,811 | `6fdde580e3`      |
+| #3265        | `690fb2f80f` |             246 |            54,926 | `6847cc8ee2`      |
+| #3261        | `79c39422cf` |             238 |            54,005 | `dd37be6a6f`      |
+| #3249        | `dbca54c6fa` |             231 |            49,411 | `38db0eab09`      |
+
+For each row, `git rev-parse <merge>^{tree}` equalled
+`git rev-parse <merge>^2^{tree}`. The combined Admin and API changes in #3265
+include #3255, #3256, #3258 and #3257. Five contribution pages and the
+automation evaluator were kept at their integrated versions to preserve
+concurrent work. The merge kept the independent CRM changes in #3259 and #3262.
+Both #3265 and #3261 passed all eight required checks, the full browser job
+and the integration gate on the submitted head.
+
+#3240 introduced the generated database contract into the production clients.
+At `79c39422cf` the source inventory recorded 351 production calls, 58 wrappers
+and 21 factories with generated typing, plus 25 structural assertions.
+The latter still need a typed projection or validated boundary and a
+discriminating control for each read. The source check is
+`node scripts/verify/supabase-client-inventory.mts --check`.
+
+The [oracle gap job](https://github.com/Asymmetric-al/core/actions/runs/49489626026/job/152352802397)
+on #3261 accepted the restored distinction between an omitted optional error
+and a malformed result. The three allowed alternatives for a silent successful
+result already existed in the ledger. Its contents did not change. The strict
+trace decoder still rejects a non-string error and extra result fields. The
+merged tree passed the 78 focused tests and all 1,329 API oracle cases on
+Ubuntu 24.04. The module inventory on that tree records 2,585 mocks and
+zero namespace spies. The removal of eleven mocks leaves the remaining
+internal mock repairs and external boundary reviews open.
+
+The [CI gate for #3249](https://github.com/Asymmetric-al/core/actions/runs/49497480623/job/152386383715)
+and the [full browser job](https://github.com/Asymmetric-al/core/actions/runs/49497480630/job/152382455863)
+passed for `a51401a27e`. The integrated Vitest change retained all 15
+overlapping giving tests byte for byte. It removed seven pending entries
+and narrowed `prefer-called-with` to the central tests. The typed comparison
+with `79c39422cf` found no growth in any workspace, scope and rule combination.
+The merge `dbca54c6fa` has tree `9da7e9c7acded083d0f226fd5ee7fdb564c8a143`.
+On that tree the named test run passed 7,650 tests with 1,160 gated skips
+and the isolated local API contract passed all 11 tenant isolation cases.
+After the merge `bunx vitest run tests/unit/scripts/quality-tk1-scopes.test.ts tests/unit/scripts/quality-lint-launcher.test.ts tests/unit/packages/api/donate/provider-operations-refund.test.ts tests/unit/scripts/release/database-target.test.ts`
+passed 155 tests. The public launcher rejects malformed diagnostic text and
+accepts the exact Oxlint skipped-line marker inside a source frame.
+
+## E124. Contributor tooling and editor observations [X]
+
+At `f7a176d674`, the canonical Ultracite skill follows the Core rulebook and
+routes contributors to the repository commands. Its upstream reference is
+[the Ultracite 8.3.2 skill](https://github.com/haydenbleasel/ultracite/tree/c90eb9794b55e03ed3c37b17748bbf5abb203fdf/skills/ultracite).
+The six upstream files matched the locked npm distribution. The raw entrypoint
+SHA-256 was `0a89fadb555389710ee0a756591b93e9c657f8fa8aa12a6506a13a9e936516f3`
+and the raw tree SHA-256 was `81d797c091a0b8b73b8950326fda98fd9b85c9d1d70c623ee43d83d8855fd5bf`.
+The adapted skill retains the MIT notice. The inventory test rejected the
+unregistered skill. After `bun run skills:sync` and
+`node scripts/update-skill-audit-hashes.mjs --skill ultracite` the inventory
+contained 203 canonical skills and 282 skills per runtime. The source branch
+passed `bun run skills:verify` and the 364 documentation tests.
+
+A native Windows frozen install of `690fb2f80f` used Bun 1.4.3 and Node
+24.22.3. The two VS Code 1.140.0 extension tests used separate temporary
+user-data and extension directories, a disposable checkout and the
+`--disable-workspace-trust` flag scoped to those test launches. No personal
+workspace trust or settings were changed. The first run offered TypeScript
+through the older `typescript.tsdk` key. Selecting the workspace version added
+`js/ts.tsdk.path` to the working tree. The installed VS Code and Cursor
+extensions both declare the latter key. VS Code marks the older key deprecated.
+
+The second profile used the exact settings blob `831f2cbb3e` from
+`0a2c048c7a`. Selecting the workspace SDK left the file unchanged. The
+TypeScript server log named `node_modules/typescript/lib/tsserver.js` under
+the checkout and reported version 6.0.3. Oxc 1.64.2 used the local Oxlint
+1.96.0 and Oxfmt 0.81.0 binaries. The probe reported eight diagnostics
+including the Core spacing rule. One save preserved the edited bytes.
+Format Document changed the file, and `bun run format:check` accepted the
+saved result. Both extension test processes reported success. The outer
+window launcher reached its shutdown deadline on each run. The second
+launcher also reported a Windows error while attempting to close its process.
+The test evidence comes from the extension results, saved bytes and server
+logs.
+
+The T3 probes ran in a detached Windows worktree at `eff4ee350f` using the
+same project hook files as `690fb2f80f`. Claude Code 2.1.347, Agent SDK
+0.3.321, read `.claude/settings.json` under the project profile. A Write
+returned one formatter report and three lint diagnostics to the model.
+The clean follow-up Edit returned no diagnostic. Under the T3 Codex profile,
+two actual patch edits produced neither a byte change by the formatter nor
+a model report. The untyped CLI found three violations in the same probe.
+Cursor's T3 profile stopped at its usage limit before an edit. These
+observations leave WF-7 open. A scripted hook invocation alone cannot show
+what a model received.
+
+The integrated documentation and editor changes at `0a2c048c7a` passed
+`node scripts/verify/tests-naming-changes.mjs --run --base a51401a27e`
+on Ubuntu 24.04 with 1,733 passing tests and six skips in 59 files.
+
+## E125. Hosted proof of all three compiler programs [X]
+
+On 15 December 2026 [draft #3268](https://github.com/Asymmetric-al/core/pull/3268)
+ran at head `fb65ea991d1d4165e96419f06ab06a7138ae4ae8`. Actions checked out
+`48ffde53ce0410a31552d2b94d2a5e29c99817b9`. The proof supersedes the filtered
+negative run in E105 for VR-7.
+
+The temporary step in `1273f72e8e` required this branch and checked that
+`typescript-root-programs.test.ts` belonged to the first shard. Each job
+appended one number assigned to a string in its own runner checkout. It ran
+`bun run typecheck --cache=local:rw --cache-dir="$work/cache" --concurrency=3`
+with an empty cache and `bun run test:unit --shard=1/3` with the ordinary
+unfiltered selection. Each job checked the source against its saved bytes
+after restoration.
+
+| Job                                                                                  | TypeScript diagnostic in both commands                  | Only failing program case |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------- | ------------------------- |
+| [1](https://github.com/Asymmetric-al/core/actions/runs/49517556714/job/152448120401) | `oxfmt.config.mts(14,14)` TS2322                        | `tsconfig.root.json`      |
+| [2](https://github.com/Asymmetric-al/core/actions/runs/49517556714/job/152448120743) | `scripts/verify/typescript-programs.mts(796,14)` TS2322 | `scripts/tsconfig.json`   |
+| [3](https://github.com/Asymmetric-al/core/actions/runs/49517556714/job/152448120499) | `tooling/quality/lint.mts(642,14)` TS2322               | `tooling/tsconfig.json`   |
+
+Each log recorded typecheck exit 2 and unit exit 1. Each run had 727
+passing files, one skipped and one failed. Of 11,552 tests, 11,421 passed,
+130 were skipped and only the named case failed. Each verified notice gave
+the same merge revision and `restored=yes`. The proof propagated exit 1.
+A failed control check would have exited 3. The ordinary unit step did not
+run in these jobs. The three jobs all exercised shard 1, so the coverage
+artifacts from this run cannot establish coverage of the other shards.
+
+Locally, each program failed its matching case among 24 relevant files. The
+restored control passed 1,520 cases with 28 skips. The 54 files naming the
+draft changes passed 2,458 cases with 28 skips. Commit `a399c4726e` removed
+the temporary step. The restored workflow matched both `712f389f07` and
+`dbca54c6fa` byte for byte (SHA-256
+`ce3c147efaf49906f08828afe24730fdcb756f1512b78a2fd80eb7db1f00ac30`).
+The clean revision needs the ordinary three-shard run before landing.
+
+## E126. Restored compiler checks and current sign-in origins [X, I]
+
+On 15 December 2026 the [normal run](https://github.com/Asymmetric-al/core/actions/runs/49525684394)
+on `198087494ab7473bf3f4d268c2f9664af6062482` passed all three ordinary
+unit shards after E125's temporary step was removed. All eight required
+checks, the end-to-end suite and the integration gate passed. [Pull request
+#3268](https://github.com/Asymmetric-al/core/pull/3268) merged as
+`998dba7b72c6ddeae4ddee44721dbab2af9e98e3` on `0c859e163f`.
+The head and merge have tree `9e2a0491dbaa7a81a357651027870df8bd474190`.
+The workflow has the SHA-256 recorded in E125. This completes TS-3.
+Compiling the central tests remains separate in #2732.
+
+The platform and CMS verification exposed a limitation of the legacy
+switched-build check. At `450cb5398e`, all three builds succeeded after
+the generated Payload types were checked. The local `bun run test:e2e:n2-on`
+run had **four passes and 19 failures**. The reserved-address and operations
+cases passed. The remaining cases assume session routes on
+`give-hope-demo.localhost`, which the donor proxy treats as an organization
+name. [Item 61](../adopt-tenant-owned-domains/proposal.md) and the
+[protected-link amendment](../../../packages/auth/docs/adr/0020-protected-links-on-the-organization-name.md)
+reserve those routes for Core. The old cases remain visible. The decision
+about removing dormant routing belongs to the tenant domains change.
+
+At `585771b260`, the donor project in
+`tests/e2e/auth-signup-confirmation.spec.ts` passed both Chromium journeys
+locally on 394 migrations. The change-of-address case creates an enrolled
+donor. The adjacent case proves registration. Both confirmation links open
+on the donor origin. A signed-out attempt leaves the link usable, one
+confirmation leaves the stored address unchanged, and the second changes
+it. The old inbox receives a link-free notice. The new address signs in
+and the old address is refused. That version of the test allowed a profile
+read on the Supabase origin. It did not establish whether one occurred.
+
+At `dba4d00f28`, the same test has no profile exception. Each browser
+context observes all requests, including redirect destinations, and
+blocks direct requests away from the donor origin. After the contexts
+close, the test requires one submission for both links and no requests
+to a different origin. Recovery in all three apps starts at the account
+limit and checks that saving the new password clears just the active
+window. Existing invitees start signed out. New invitees must reach their
+organization signed in, and a fresh browser must refuse a replay.
+
+On an isolated local stack with 395 migrations, the following run passed
+all eight applicable Chromium cases with ten project exclusions and no
+retries. The ordinary auth-mail workflow selects these files.
+
+```sh
+node scripts/e2e/run-auth-mail.mjs tests/e2e/auth-password-recovery.spec.ts tests/e2e/auth-members-invitations.spec.ts tests/e2e/auth-signup-confirmation.spec.ts --workers=1 --retries=0 --reporter=line
+```
+
+The run covers local Core origins. It does not establish parity for every
+older journey or cover the hosted domain check in N8.

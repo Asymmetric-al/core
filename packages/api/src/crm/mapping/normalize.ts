@@ -38,10 +38,14 @@ export function normalizePhone(
     : `+${digits}`;
 }
 
-export function splitFullName(value: string | null | undefined): {
+export interface SplitFullNameResult {
   firstName: string;
   lastName: string;
-} {
+}
+
+export function splitFullName(
+  value: string | null | undefined,
+): SplitFullNameResult {
   const normalized = normalizeWhitespace(value);
 
   if (!normalized) {

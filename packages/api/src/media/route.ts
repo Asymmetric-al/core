@@ -4,7 +4,11 @@ import {
   requestScopeOf,
   requireCapability,
 } from "@asym/auth/context";
-import type { AuthenticatedContext } from "@asym/auth/context";
+import type {
+  AuthContext,
+  AuthContextOptions,
+  AuthenticatedContext,
+} from "@asym/auth/context";
 import {
   isOrganizationNameRequest,
   requestHost,
@@ -30,12 +34,13 @@ import {
 } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createAnonymousClient } from "@asym/database/supabase/server";
-import type { Database } from "@asym/database/types";
+import type { Database, Json } from "@asym/database/types";
 import { captureError } from "@asym/lib/monitoring/sentry";
 import { createServerClient, parseCookieHeader } from "@supabase/ssr";
 import { unstable_rethrow } from "next/navigation";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { z } from "zod";
 
 import { commandClient } from "../posts/command-client";
 import { ApiHttpError } from "../shared/api-http-error";
@@ -47,6 +52,26 @@ import {
   readMediaVariant,
   readPublicMediaVariant,
 } from "../storage/media-store";
+
+const errorStatusSchema = z.object({
+  status: z.number().optional(),
+});
+
+const mediaAccessRowSchema = z.object({
+  tenant_id: z.string().min(1),
+  assignment_id: z.string().min(1),
+});
+
+const tenantRowSchema = z.object({
+  tenant_id: z.string().min(1),
+  reviewer_assignment_id: z.string().nullable().optional(),
+});
+
+function isAuthenticatedContext(
+  context: AuthContext,
+): context is AuthenticatedContext {
+  return context.isAuthenticated;
+}
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -97,7 +122,7 @@ async function createMediaSessionClient(
     const requestCookies = parseCookieHeader(
       request.headers.get("cookie") ?? "",
     ).flatMap(({ name, value }) =>
-      typeof value === "string" ? [{ name, value }] : [],
+      value === undefined ? [] : [{ name, value }],
     );
 
     const policy = sessionCookiePolicyForRequest(request);
@@ -114,19 +139,20 @@ async function createMediaSessionClient(
   }
 }
 
-function reportMediaFailure(error: unknown, stage: string): void {
+function reportMediaFailure(cause: unknown, stage: string): void {
   captureError(
-    error instanceof Error ? error : new Error(`media route ${stage} failure`),
+    cause instanceof Error ? cause : new Error(`media route ${stage} failure`),
     { route: "media", stage },
   );
 }
 
-function isAuthServiceFailure(error: unknown): boolean {
-  if (!providerDidNotAnswer(error)) {
+function isAuthServiceFailure(cause: unknown): boolean {
+  if (!providerDidNotAnswer(cause)) {
     return false;
   }
 
-  const { status } = error as { status?: number };
+  const parsed = errorStatusSchema.safeParse(cause);
+  const status = parsed.success ? parsed.data.status : undefined;
 
   return (
     status === undefined ||
@@ -137,42 +163,38 @@ function isAuthServiceFailure(error: unknown): boolean {
   );
 }
 
-function parseMediaAccessRow(data: unknown): {
+function parseMediaAccessRow(data: Json | undefined): {
   tenantId: string;
   assignmentId: string;
 } | null {
   const row = Array.isArray(data) ? data[0] : data;
+  const parsed = mediaAccessRowSchema.safeParse(row);
 
-  if (!row || typeof row !== "object") {
+  if (!parsed.success) {
     return null;
   }
 
-  const tenantId =
-    "tenant_id" in row && typeof row.tenant_id === "string"
-      ? row.tenant_id
-      : null;
-
-  const assignmentId =
-    "assignment_id" in row && typeof row.assignment_id === "string"
-      ? row.assignment_id
-      : null;
-
-  if (!tenantId || !assignmentId) {
-    return null;
-  }
-
-  return { tenantId, assignmentId };
+  return {
+    tenantId: parsed.data.tenant_id,
+    assignmentId: parsed.data.assignment_id,
+  };
 }
 
-function parseTenantRow(data: unknown): string | null {
+function parseTenantRow(data: Json | undefined): {
+  tenantId: string;
+  reviewerAssignmentId: string | null;
+} | null {
   const row = Array.isArray(data) ? data[0] : data;
+  const parsed = tenantRowSchema.safeParse(row);
 
-  return row &&
-    typeof row === "object" &&
-    "tenant_id" in row &&
-    typeof row.tenant_id === "string"
-    ? row.tenant_id
-    : null;
+  if (!parsed.success) {
+    return null;
+  }
+
+  return {
+    tenantId: parsed.data.tenant_id,
+    reviewerAssignmentId: parsed.data.reviewer_assignment_id ?? null,
+  };
 }
 
 async function serveVariant(
@@ -244,35 +266,44 @@ async function serveSignedIn(
     return emptyResponse(503);
   }
 
-  const tenantId = parseTenantRow(tenantRows);
+  const parsedTenant = parseTenantRow(tenantRows);
 
-  if (!tenantId) {
+  if (!parsedTenant) {
     return emptyResponse(404);
   }
 
-  const row = Array.isArray(tenantRows) ? tenantRows[0] : tenantRows;
-  const reviewer = row?.reviewer_assignment_id;
+  const { tenantId, reviewerAssignmentId: reviewer } = parsedTenant;
 
   const useReviewer =
-    typeof reviewer === "string" &&
+    reviewer !== null &&
     request.headers.get(ROLE_CLASS_HEADER) === "staff" &&
     !request.headers.has(ASSIGNMENT_HEADER);
 
-  const authContext = await getAuthContext(request, {
-    ...(useReviewer ? { proposedAssignmentId: reviewer } : {}),
+  const authOptions: AuthContextOptions = {
     expectedTenantId: tenantId,
-    ...(isServeUnderPathsEnabled()
-      ? { allowAbsentScopeGeneration: true as const }
-      : {}),
-  }).catch(respondToSessionOutage);
+  };
+
+  if (useReviewer) {
+    authOptions.proposedAssignmentId = reviewer;
+  }
+
+  if (isServeUnderPathsEnabled()) {
+    authOptions.allowAbsentScopeGeneration = true;
+  }
+
+  const authContext = await getAuthContext(request, authOptions).catch(
+    respondToSessionOutage,
+  );
 
   if (authContext instanceof Response) {
     return authContext;
   }
 
-  const scope = authContext.isAuthenticated
-    ? requestScopeOf(authContext)
-    : null;
+  if (!isAuthenticatedContext(authContext)) {
+    return emptyResponse(404);
+  }
+
+  const scope = requestScopeOf(authContext);
 
   if (!scope || scope.tenantId !== tenantId) {
     return emptyResponse(404);
@@ -291,13 +322,13 @@ async function serveSignedIn(
     return emptyResponse(503);
   }
 
-  if (readable !== true) {
+  if (!readable) {
     return emptyResponse(404);
   }
 
   return await serveVariant(
     request,
-    authContext as AuthenticatedContext,
+    authContext,
     scopedClient,
     assetId,
     variant,
@@ -356,7 +387,7 @@ async function servePublic(
     return publicRefusal(503);
   }
 
-  const tenantId = parseTenantRow(answer.data);
+  const tenantId = parseTenantRow(answer.data)?.tenantId ?? null;
 
   if (!tenantId) {
     return publicRefusal(404);
@@ -474,14 +505,19 @@ export async function GET(
     return await serveSignedIn(request, sessionClient, assetId, rawVariant);
   }
 
-  const authContext = await getAuthContext(request, {
+  const staffAuthOptions: AuthContextOptions = {
     roleClass: "staff",
     expectedTenantId: access.tenantId,
     proposedAssignmentId: access.assignmentId,
-    ...(isServeUnderPathsEnabled()
-      ? { allowAbsentScopeGeneration: true as const }
-      : {}),
-  }).catch(respondToSessionOutage);
+  };
+
+  if (isServeUnderPathsEnabled()) {
+    staffAuthOptions.allowAbsentScopeGeneration = true;
+  }
+
+  const authContext = await getAuthContext(request, staffAuthOptions).catch(
+    respondToSessionOutage,
+  );
 
   if (authContext instanceof Response) {
     return authContext;

@@ -4,7 +4,27 @@ import type {
   EveDynamicWorkflowFailureAssessment,
   EveDynamicWorkflowPlan,
   EveDynamicWorkflowRuntimeState,
+  EveDynamicWorkflowStepStatus,
 } from "./types";
+
+export interface EveDynamicWorkflowStepDispatch {
+  state: EveDynamicWorkflowRuntimeState;
+  stepId: string;
+}
+
+function stepStatusForFailureAction(
+  action: EveDynamicWorkflowFailureAssessment["action"],
+): EveDynamicWorkflowStepStatus {
+  if (action === "retry_step") {
+    return "pending";
+  }
+
+  if (action === "stop_branch") {
+    return "stopped";
+  }
+
+  return "failed";
+}
 
 export function createEveDynamicWorkflowRuntimeState(): EveDynamicWorkflowRuntimeState {
   return { status: "idle", dispatchedSubagents: 0, steps: {} };
@@ -58,7 +78,7 @@ export function dispatchEveDynamicWorkflowStep(input: {
   callId: string;
   specialistId: string;
   state: EveDynamicWorkflowRuntimeState;
-}): { state: EveDynamicWorkflowRuntimeState; stepId: string } {
+}): EveDynamicWorkflowStepDispatch {
   assertExecutable(input.state);
   const plan = input.state.plan;
 
@@ -158,12 +178,7 @@ export function failEveDynamicWorkflowStep(input: {
 
   const [stepId, current] = entry;
 
-  const status =
-    input.assessment.action === "retry_step"
-      ? "pending"
-      : input.assessment.action === "stop_branch"
-        ? "stopped"
-        : "failed";
+  const status = stepStatusForFailureAction(input.assessment.action);
 
   const stateStatus =
     input.assessment.action === "pause_run" ||
@@ -231,7 +246,7 @@ export function resumeEveDynamicWorkflow(input: {
     );
   }
 
-  let steps = Object.fromEntries(
+  const steps: EveDynamicWorkflowRuntimeState["steps"] = Object.fromEntries(
     Object.entries(input.state.steps).map(([id, step]) => {
       if (step.status !== "failed") {
         return [id, step];
@@ -265,10 +280,7 @@ export function resumeEveDynamicWorkflow(input: {
             (dependency) => steps[dependency]?.status === "stopped",
           )
         ) {
-          steps = {
-            ...steps,
-            [planStep.id]: { ...current, status: "stopped" },
-          };
+          steps[planStep.id] = { ...current, status: "stopped" };
           changed = true;
         }
       }

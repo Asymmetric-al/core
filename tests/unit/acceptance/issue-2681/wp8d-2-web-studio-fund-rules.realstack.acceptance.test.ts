@@ -366,7 +366,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0];
     }
 
-    for (const change of ["close", "hide"] as const) {
+    describe.each(["close", "hide"] as const)("%s", (change) => {
       it(`a ${change} that holds the fund first makes a publish wait, and once it commits the publish is refused with fund_closed_or_hidden (two sessions, committed)`, async () => {
         const { fx, adminA, fund } = await committedOpenFund();
         const blocker = new pg.Client({ connectionString: ADMIN_URL });
@@ -443,6 +443,6 @@ describe.skipIf(!ADMIN_URL)(
           await removeTwoTenants(db, fx);
         }
       });
-    }
+    });
   },
 );

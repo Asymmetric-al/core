@@ -23,6 +23,7 @@ import { invalidateContributionOperationQueries } from "./contribution-detail-qu
 
 import {
   isUnknownOutcome,
+  RefusedWrite,
   UNKNOWN_CHANGE,
   UnknownOutcomeError,
   writeRoute,
@@ -76,9 +77,11 @@ async function resolveGiftHold(input: { holdId: string; reason: string }) {
 export function GiftHoldsPanel({
   holds,
   canResolve,
+  closed = false,
 }: {
   holds: readonly GiftHoldView[] | undefined;
   canResolve: boolean;
+  closed?: boolean;
 }) {
   const headingId = useId();
   const openHolds = (holds ?? []).filter((hold) => hold.resolvedAt === null);
@@ -97,13 +100,21 @@ export function GiftHoldsPanel({
         <h3 id={headingId} className="text-sm font-medium text-foreground">
           Gift holds
         </h3>
-        <Badge variant="warning">{openHolds.length} open</Badge>
+        <Badge variant={closed ? "outline" : "warning"}>
+          {openHolds.length} {closed ? "on record" : "open"}
+        </Badge>
       </div>
       <p className="text-sm text-muted-foreground">
-        Approve and post stays blocked until every hold is resolved.
+        {closed
+          ? "This gift is closed. Its holds stay as evidence."
+          : "Approve and post stays blocked until every hold is resolved."}
       </p>
       {openHolds.map((hold) => (
-        <GiftHoldCard key={hold.id} hold={hold} canResolve={canResolve} />
+        <GiftHoldCard
+          key={hold.id}
+          hold={hold}
+          canResolve={canResolve && !closed}
+        />
       ))}
     </section>
   );
@@ -150,7 +161,10 @@ function ResolveHoldForm({ holdId }: { holdId: string }) {
   const resolution = useMutation({
     mutationFn: resolveGiftHold,
     onError(error) {
-      if (isUnknownOutcome(error)) {
+      if (
+        isUnknownOutcome(error) ||
+        (error instanceof RefusedWrite && error.status === 409)
+      ) {
         void invalidateContributionOperationQueries(queryClient);
       }
     },

@@ -91,6 +91,7 @@ import {
 } from "../crm-display";
 import { crmVirtualOptions, useCrmVirtualAllowance } from "../crm-virtual";
 import { useCrmGridLayout } from "../use-crm-grid-layout";
+import { runDetached } from "../../_lib/route-guards";
 
 import type {
   CrmRelationshipDomain,
@@ -112,7 +113,7 @@ const ALL_DOMAINS = "all";
 const DETAIL_PLACEHOLDER = <span aria-hidden="true" className="block h-lh" />;
 
 /** Server sort choices for phones, where the table headers are not shown. */
-const CRM_RELATIONSHIP_SORT_LABELS: Record<string, string> = {
+const CRM_RELATIONSHIP_SORT_LABELS = {
   "updatedAt:desc": "Updated: newest",
   "updatedAt:asc": "Updated: oldest",
   "lastActivityAt:desc": "Last activity: newest",
@@ -121,13 +122,13 @@ const CRM_RELATIONSHIP_SORT_LABELS: Record<string, string> = {
   "displayName:desc": "Name: Z–A",
   "commitmentAmountCents:desc": "Commitment: highest",
   "commitmentAmountCents:asc": "Commitment: lowest",
-};
+} satisfies Record<string, string>;
 
 /** Header sorts a wide screen can set, labelled if a phone shows them. */
-const CRM_RELATIONSHIP_EXTRA_SORT_LABELS: Record<string, string> = {
+const CRM_RELATIONSHIP_EXTRA_SORT_LABELS = {
   "status:asc": "Status: A–Z",
   "status:desc": "Status: Z–A",
-};
+} satisfies Record<string, string>;
 
 /** The relationships list's box: the "Skip to relationships" target. */
 const CRM_RELATIONSHIPS_LIST_ID = "crm-relationships-list";
@@ -169,11 +170,13 @@ function CrmRelationshipsMetrics({
 }) {
   // A cached report stays on screen through a failed refresh; never a
   // stand-in zero, which would read as a real total.
-  const state: MetricState = report
-    ? "ready"
-    : isLoading
-      ? "loading"
-      : "unavailable";
+  let state: MetricState = "unavailable";
+
+  if (report) {
+    state = "ready";
+  } else if (isLoading) {
+    state = "loading";
+  }
 
   const commitments = report?.activeCommitments;
 
@@ -183,15 +186,18 @@ function CrmRelationshipsMetrics({
   const commitmentsState: MetricState =
     state === "ready" && !commitments ? "unavailable" : state;
 
-  const monthly = commitments
-    ? commitments.monthlyByCurrency.length > 0
-      ? commitments.monthlyByCurrency
-          .map((entry) =>
-            formatCrmMoneyCents(entry.monthlyCents, entry.currency),
-          )
-          .join(" + ")
-      : formatCrmMoneyCents(0)
-    : undefined;
+  let monthly: string | undefined;
+
+  if (commitments) {
+    monthly =
+      commitments.monthlyByCurrency.length > 0
+        ? commitments.monthlyByCurrency
+            .map((entry) =>
+              formatCrmMoneyCents(entry.monthlyCents, entry.currency),
+            )
+            .join(" + ")
+        : formatCrmMoneyCents(0);
+  }
 
   const pledges = commitments
     ? describeActivePledges(
@@ -207,11 +213,14 @@ function CrmRelationshipsMetrics({
     ? `${counts.people} people, ${counts.churches + counts.organizations} churches and organizations`
     : null;
 
-  const activityDetail = report
-    ? excludedCare > 0
-      ? `Leaves out ${excludedCare} private care ${excludedCare === 1 ? "entry" : "entries"}`
-      : "From Member Care"
-    : null;
+  let activityDetail: string | null = null;
+
+  if (report) {
+    activityDetail =
+      excludedCare > 0
+        ? `Leaves out ${excludedCare} private care ${excludedCare === 1 ? "entry" : "entries"}`
+        : "From Member Care";
+  }
 
   return (
     <MetricGrid
@@ -260,7 +269,7 @@ function CrmRelationshipsSourceBadges({
   mode,
 }: {
   configured: boolean;
-  mode: "local" | string;
+  mode: string;
 }) {
   return (
     <CrmDataSources mode={mode} configured={configured}>
@@ -316,7 +325,11 @@ export function CrmRelationshipsFilters({
 
   return (
     <>
-      {searchAction ? (
+      {searchAction !== undefined &&
+      searchAction !== null &&
+      searchAction !== false &&
+      searchAction !== "" &&
+      searchAction !== 0 ? (
         <div
           data-slot="crm-search-row"
           className="flex w-full min-w-0 items-center gap-2"
@@ -434,7 +447,11 @@ function CrmRelationshipDialog({
   return (
     <Dialog
       open={relationship !== null}
-      onOpenChange={(open) => !open && onClose()}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
     >
       {relationship ? (
         <DialogContent className="sm:max-w-lg">
@@ -655,7 +672,7 @@ export default function CrmRelationshipsPageClient() {
 
   const actionsBesideSearch =
     !isMobile &&
-    panelWidth != null &&
+    panelWidth !== null &&
     panelWidth < RELATIONSHIP_TOOLBAR_ONE_ROW_WIDTH;
 
   const sortId = sorting[0]?.id;
@@ -668,6 +685,55 @@ export default function CrmRelationshipsPageClient() {
       <DataGridViewOptions table={table} />
     </div>
   );
+
+  let searchAction: ReactNode;
+
+  if (isMobile) {
+    searchAction = (
+      <CrmRefreshButton compact refreshing={isLoading} onRefresh={onRefresh} />
+    );
+  } else if (actionsBesideSearch) {
+    searchAction = desktopActions;
+  }
+
+  let toolbarTrailing: ReactNode = null;
+
+  if (isMobile) {
+    toolbarTrailing = (
+      // Phones get cards without headers, so sorting moves here.
+      <DataGridSortSelect
+        label="Sort relationships"
+        options={CRM_RELATIONSHIP_SORT_LABELS}
+        extraOptions={CRM_RELATIONSHIP_EXTRA_SORT_LABELS}
+        fallback="lastActivityAt:desc"
+        sorting={sorting}
+        onSortingChange={onSortingChange}
+      />
+    );
+  } else if (!actionsBesideSearch) {
+    toolbarTrailing = (
+      <>
+        <DataGridToolbarSpacer />
+        {desktopActions}
+      </>
+    );
+  }
+
+  let footerSummary: ReactNode = null;
+
+  if (relationships.length > 0) {
+    footerSummary = (
+      <p className="text-xs text-muted-foreground tabular-nums">
+        {hasMore
+          ? `${relationships.length} of ${totalRows} relationships loaded`
+          : `${relationships.length} ${
+              relationships.length === 1 ? "relationship" : "relationships"
+            }`}
+      </p>
+    );
+  } else if (isLoading) {
+    footerSummary = <Skeleton aria-hidden="true" className="h-4 w-24" />;
+  }
 
   return (
     <PageShell
@@ -746,7 +812,9 @@ export default function CrmRelationshipsPageClient() {
             // An access denial reads "Access required", without a Retry.
             error={crmPanelError(tableError, {
               resource: "CRM relationships",
-              onRetry: () => void onRefresh(),
+              onRetry: () => {
+                runDetached(onRefresh());
+              },
             })}
             empty={<CrmRelationshipsEmptyState filtered={filtered} />}
             renderMobileRow={(row: DataGridRow<CrmRelationshipRow>) => (
@@ -764,52 +832,15 @@ export default function CrmRelationshipsPageClient() {
                   onSearchChange={onSearchChange}
                   onDomainToggle={onDomainToggle}
                   clearDomains={clearDomains}
-                  searchAction={
-                    isMobile ? (
-                      <CrmRefreshButton
-                        compact
-                        refreshing={isLoading}
-                        onRefresh={onRefresh}
-                      />
-                    ) : actionsBesideSearch ? (
-                      desktopActions
-                    ) : undefined
-                  }
+                  searchAction={searchAction}
                   growSearch={isMobile}
                 />
-                {isMobile ? (
-                  // Phones get cards without headers, so sorting moves here.
-                  <DataGridSortSelect
-                    label="Sort relationships"
-                    options={CRM_RELATIONSHIP_SORT_LABELS}
-                    extraOptions={CRM_RELATIONSHIP_EXTRA_SORT_LABELS}
-                    fallback="lastActivityAt:desc"
-                    sorting={sorting}
-                    onSortingChange={onSortingChange}
-                  />
-                ) : actionsBesideSearch ? null : (
-                  <>
-                    <DataGridToolbarSpacer />
-                    {desktopActions}
-                  </>
-                )}
+                {toolbarTrailing}
               </>
             }
             footer={
               <div className="flex flex-col gap-4">
-                {relationships.length > 0 ? (
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    {hasMore
-                      ? `${relationships.length} of ${totalRows} relationships loaded`
-                      : `${relationships.length} ${
-                          relationships.length === 1
-                            ? "relationship"
-                            : "relationships"
-                        }`}
-                  </p>
-                ) : isLoading ? (
-                  <Skeleton aria-hidden="true" className="h-4 w-24" />
-                ) : null}
+                {footerSummary}
                 <CrmRelationshipsSourceBadges
                   configured={configured}
                   mode={mode}

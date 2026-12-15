@@ -1,3 +1,4 @@
+import type { Json, JsonObject, NullableRpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -60,12 +61,16 @@ export const operatorDomainOnboardingRpcSchema = z.object({
   attempts: z.array(domainAttemptRecordSchema),
 });
 
-const tenantOnboardingEnvelopeSchema = z.object({
+export const tenantOnboardingEnvelopeSchema = z.object({
   onboarding_enabled: z.boolean().optional().default(false),
   home_primary_domain: z.string().nullable(),
   domains: z.array(z.unknown()),
   attempts: z.array(z.unknown()),
 });
+
+export type TenantOnboardingEnvelope = z.output<
+  typeof tenantOnboardingEnvelopeSchema
+>;
 
 const operatorOnboardingEnvelopeSchema = z.object({
   onboarding_enabled: z.boolean().optional().default(false),
@@ -76,10 +81,15 @@ const operatorOnboardingEnvelopeSchema = z.object({
   attempts: z.array(z.unknown()),
 });
 
+interface ResilientParseResult<T> {
+  items: T[];
+  omitted: number;
+}
+
 function parseArrayItemsResiliently<T>(
   rawItems: readonly unknown[],
   schema: z.ZodType<T>,
-): { items: T[]; omitted: number } {
+): ResilientParseResult<T> {
   const items: T[] = [];
   let omitted = 0;
 
@@ -108,8 +118,33 @@ export type ParsedOperatorOnboarding = z.infer<
   omitted_rows: OmittedRowsCount;
 };
 
+export function parseTenantOnboardingEnvelope(
+  envelope: TenantOnboardingEnvelope,
+): ParsedTenantOnboarding {
+  const domains = parseArrayItemsResiliently(
+    envelope.domains,
+    domainRecordSchema,
+  );
+
+  const attempts = parseArrayItemsResiliently(
+    envelope.attempts,
+    domainAttemptRecordSchema,
+  );
+
+  return {
+    onboarding_enabled: envelope.onboarding_enabled,
+    home_primary_domain: envelope.home_primary_domain,
+    domains: domains.items,
+    attempts: attempts.items,
+    omitted_rows: {
+      domains: domains.omitted,
+      attempts: attempts.omitted,
+    },
+  };
+}
+
 export function parseTenantOnboardingPayload(
-  raw: unknown,
+  raw: Json,
 ): { ok: true; data: ParsedTenantOnboarding } | { ok: false } {
   const envelope = tenantOnboardingEnvelopeSchema.safeParse(raw);
 
@@ -117,33 +152,14 @@ export function parseTenantOnboardingPayload(
     return { ok: false };
   }
 
-  const domains = parseArrayItemsResiliently(
-    envelope.data.domains,
-    domainRecordSchema,
-  );
-
-  const attempts = parseArrayItemsResiliently(
-    envelope.data.attempts,
-    domainAttemptRecordSchema,
-  );
-
   return {
     ok: true,
-    data: {
-      onboarding_enabled: envelope.data.onboarding_enabled,
-      home_primary_domain: envelope.data.home_primary_domain,
-      domains: domains.items,
-      attempts: attempts.items,
-      omitted_rows: {
-        domains: domains.omitted,
-        attempts: attempts.omitted,
-      },
-    },
+    data: parseTenantOnboardingEnvelope(envelope.data),
   };
 }
 
 export function parseOperatorOnboardingPayload(
-  raw: unknown,
+  raw: Json,
 ): { ok: true; data: ParsedOperatorOnboarding } | { ok: false } {
   const envelope = operatorOnboardingEnvelopeSchema.safeParse(raw);
 
@@ -249,10 +265,10 @@ export function decorateDomainView(domain: DomainRecord): DecoratedDomainView {
 }
 
 export interface DomainRpcClient {
-  rpc(
+  rpc: (
     fn: string,
-    args?: Record<string, unknown>,
-  ): PromiseLike<{
+    args?: JsonObject & Partial<NullableRpcArgs<"activate_domain">>,
+  ) => PromiseLike<{
     data: unknown;
     error: { code?: string; message?: string } | null;
   }>;

@@ -38,8 +38,9 @@ baselined pass, and for the simplest setup that does it.
   Classic `typescript@6.0.3` stays for the API, parser and editor consumers.
 - **BREAKING (workflow): Core retires its direct use of Prettier and the general ESLint rules.**
   Oxfmt 0.81.0 formats Core with Prettier's current style kept. ESLint keeps
-  two narrow jobs: two TanStack Query rules that need type information Oxlint's
-  plugin bridge cannot give, and the six shadcn rules on their existing bridge.
+  three narrow jobs. The Query bridge enforces two type-aware rules. The UI
+  bridge enforces six shadcn rules. The residual bridge preserves the oracle,
+  JavaScript and React checks listed in design L10.
 - **A reviewed patch for a crashing rule pair.** Two bundled anti-slop rules
   overflow the stack on valid code and then hide real findings. A small patch
   with a regression test fixes both until upstream does.

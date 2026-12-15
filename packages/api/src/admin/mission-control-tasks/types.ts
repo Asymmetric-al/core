@@ -1,3 +1,5 @@
+import type { JsonObject } from "@asym/database/types";
+
 export type MissionControlTaskStatus =
   | "open"
   | "in_progress"
@@ -40,7 +42,7 @@ export interface MissionControlLinkedRecord {
   type: MissionControlLinkedRecordType;
   id: string;
   relationship?: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 export interface MissionControlTaskAssignment {

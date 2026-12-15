@@ -71,7 +71,10 @@ export function ReportScopeSelect({
         return teams.data.map((row) => ({ id: row.id, name: row.name }));
       }
 
-      case "all":
+      case "all": {
+        return [];
+      }
+
       default: {
         return [];
       }
@@ -93,6 +96,14 @@ export function ReportScopeSelect({
 
     setState({ scopeId: selectedScopeId });
   }, [scopeSupported, selectedScopeId, setState, state.scopeId]);
+
+  let teamsStatus = "No teams yet. Create a team in Support settings.";
+
+  if (teams.isError) {
+    teamsStatus = "Teams unavailable.";
+  } else if (teams.isLoading) {
+    teamsStatus = "Loading teams…";
+  }
 
   return (
     <div className="flex flex-wrap items-end gap-2">
@@ -132,11 +143,7 @@ export function ReportScopeSelect({
       {activeKind === "team" &&
       (teams.isError || teams.isLoading || teams.data.length === 0) ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {teams.isError
-            ? "Teams unavailable."
-            : teams.isLoading
-              ? "Loading teams…"
-              : "No teams yet. Create a team in Support settings."}
+          {teamsStatus}
         </p>
       ) : null}
       {activeKind === "team" && teams.isError ? (
@@ -144,7 +151,9 @@ export function ReportScopeSelect({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => void teams.refetch()}
+          onClick={() => {
+            teams.refetch().catch(globalThis.reportError);
+          }}
         >
           Try again
         </Button>
@@ -160,12 +169,10 @@ export function ReportScopeSelect({
       {options.length > 0 ? (
         <div className="flex min-w-45 flex-col gap-1.5 text-sm font-medium leading-none">
           <SearchableSelect
-            items={[
-              ...options.map((option) => ({
-                value: option.id,
-                label: option.name,
-              })),
-            ]}
+            items={options.map((option) => ({
+              value: option.id,
+              label: option.name,
+            }))}
             value={selectedScopeId}
             onValueChange={(value) => {
               if (value === null) {

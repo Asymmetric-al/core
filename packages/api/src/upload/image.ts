@@ -6,6 +6,7 @@ import {
 } from "@asym/auth/context";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import {
   extensionForImageType,
@@ -74,6 +75,16 @@ function assertProfilesBucket(value: FormDataEntryValue | null) {
   }
 }
 
+const donorAvatarUploadResultSchema = z.object({
+  asset_id: z.string().min(1),
+});
+
+function isTypedProfileImageFile(
+  file: File,
+): file is File & { type: ProfileImageType } {
+  return isProfileImageType(file.type);
+}
+
 export async function validateImageFile(
   value: FormDataEntryValue | null,
 ): Promise<File & { type: ProfileImageType }> {
@@ -81,7 +92,7 @@ export async function validateImageFile(
     throw new ApiHttpError(400, "Image file is required.");
   }
 
-  if (!isProfileImageType(value.type)) {
+  if (!isTypedProfileImageFile(value)) {
     throw new ApiHttpError(415, "Unsupported image type.");
   }
 
@@ -95,7 +106,7 @@ export async function validateImageFile(
     throw new ApiHttpError(415, "Image content does not match its type.");
   }
 
-  return value as File & { type: ProfileImageType };
+  return value;
 }
 
 export type StorageBucket = ReturnType<RequestSessionClient["storage"]["from"]>;
@@ -194,14 +205,13 @@ export async function POST(request: Request) {
       throw new ApiResponseContractError(502, UPLOAD_FAILED);
     }
 
-    const assetId =
-      started && typeof started === "object" && "asset_id" in started
-        ? (started as { asset_id?: unknown }).asset_id
-        : null;
+    const parsedStart = donorAvatarUploadResultSchema.safeParse(started);
 
-    if (typeof assetId !== "string" || !assetId) {
+    if (!parsedStart.success) {
       throw new ApiResponseContractError(502, UPLOAD_FAILED);
     }
+
+    const assetId = parsedStart.data.asset_id;
 
     const signed = await issueSignedUpload(ctx, { assetId });
 

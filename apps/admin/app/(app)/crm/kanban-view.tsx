@@ -135,63 +135,65 @@ function KanbanLanes({
 
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
+    let cleanup: (() => void) | undefined;
 
-    if (!scroller) {
-      return;
+    if (scroller) {
+      const laneLabels = labelsKey.split("\n");
+
+      const measure = () => {
+        if (scroller.clientWidth === 0) {
+          setMeasured(null);
+
+          return;
+        }
+
+        const lanes = Array.from(scroller.children, (lane, index) => ({
+          label: laneLabels[index] ?? "",
+          left: lane instanceof HTMLElement ? lane.offsetLeft : 0,
+          width: lane instanceof HTMLElement ? lane.offsetWidth : 0,
+        }));
+
+        const cue = crmKanbanLaneCue(lanes, {
+          scrollLeft: scroller.scrollLeft,
+          clientWidth: scroller.clientWidth,
+        });
+
+        // Re-render only when the cue's words change, not on every scroll.
+        setMeasured((current) =>
+          current && current.cue?.text === cue?.text ? current : { cue },
+        );
+      };
+
+      measure();
+      scroller.addEventListener("scroll", measure, { passive: true });
+
+      const observer =
+        typeof ResizeObserver === "undefined"
+          ? null
+          : new ResizeObserver(measure);
+
+      observer?.observe(scroller);
+
+      cleanup = () => {
+        scroller.removeEventListener("scroll", measure);
+        observer?.disconnect();
+      };
     }
 
-    const laneLabels = labelsKey.split("\n");
-
-    const measure = () => {
-      if (scroller.clientWidth === 0) {
-        setMeasured(null);
-
-        return;
-      }
-
-      const lanes = Array.from(scroller.children, (lane, index) => ({
-        label: laneLabels[index] ?? "",
-        left: (lane as HTMLElement).offsetLeft,
-        width: (lane as HTMLElement).offsetWidth,
-      }));
-
-      const cue = crmKanbanLaneCue(lanes, {
-        scrollLeft: scroller.scrollLeft,
-        clientWidth: scroller.clientWidth,
-      });
-
-      // Re-render only when the cue's words change, not on every scroll.
-      setMeasured((current) =>
-        current && current.cue?.text === cue?.text ? current : { cue },
-      );
-    };
-
-    measure();
-    scroller.addEventListener("scroll", measure, { passive: true });
-
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(measure);
-
-    observer?.observe(scroller);
-
-    return () => {
-      scroller.removeEventListener("scroll", measure);
-      observer?.disconnect();
-    };
+    return cleanup;
   }, [labelsKey]);
 
   const unmeasured = labels.slice(1);
+  let cue: CrmKanbanLaneCue | null = null;
 
-  const cue = measured
-    ? measured.cue
-    : unmeasured.length > 0
-      ? {
-          direction: "after" as const,
-          text: `Scroll sideways for ${joinLabels(unmeasured)}`,
-        }
-      : null;
+  if (measured) {
+    cue = measured.cue;
+  } else if (unmeasured.length > 0) {
+    cue = {
+      direction: "after",
+      text: `Scroll sideways for ${joinLabels(unmeasured)}`,
+    };
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -217,7 +219,7 @@ function KanbanLanes({
 }
 
 function orderStatuses(statuses: Iterable<string>) {
-  return Array.from(new Set(statuses)).sort((a, b) => {
+  return [...new Set(statuses)].sort((a, b) => {
     const rankA = CRM_LIFECYCLE_ORDER.indexOf(a);
     const rankB = CRM_LIFECYCLE_ORDER.indexOf(b);
 

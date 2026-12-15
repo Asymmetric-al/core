@@ -40,6 +40,132 @@ interface BusinessHoursFormProps {
   onCancel?: () => void;
 }
 
+function businessHoursIssues(draft: BusinessHoursDraft) {
+  const errors: Record<string, string> = {};
+
+  if (!draft.name.trim()) {
+    errors["biz-name"] = "Enter a schedule name.";
+  }
+
+  if (!draft.timezone.trim()) {
+    errors["biz-tz"] = "Enter a timezone.";
+  }
+
+  const validTime = (time: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+
+  for (const day of draft.schedule) {
+    if (!day.enabled) {
+      continue;
+    }
+
+    if (!validTime(day.openTime)) {
+      errors[`${day.day}-open`] = "Choose an opening time.";
+    }
+
+    if (!validTime(day.closeTime)) {
+      errors[`${day.day}-close`] = "Choose a closing time.";
+    } else if (validTime(day.openTime) && day.closeTime <= day.openTime) {
+      errors[`${day.day}-close`] = "Closing time must be after opening time.";
+    }
+  }
+
+  for (const holiday of draft.holidays) {
+    const date = holiday.date.slice(0, 10);
+    const parsed = makeDisplayDate(holiday.date);
+
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      !Number.isFinite(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== date
+    ) {
+      errors[`${holiday.id}-date`] = "Choose a valid holiday date.";
+    }
+
+    if (!holiday.label.trim()) {
+      errors[`${holiday.id}-name`] = "Enter a holiday name.";
+    }
+  }
+
+  return errors;
+}
+
+function upsertDay(
+  schedule: SupportBusinessHours["weeklySchedule"],
+  day: SupportBusinessHours["weeklySchedule"][number]["day"],
+  patch: Partial<SupportBusinessHours["weeklySchedule"][number]>,
+): SupportBusinessHours["weeklySchedule"] {
+  const exists = schedule.some((entry) => entry.day === day);
+
+  if (!exists) {
+    return [
+      ...schedule,
+      {
+        day,
+        enabled: false,
+        openTime: "09:00",
+        closeTime: "17:00",
+        ...patch,
+      },
+    ];
+  }
+
+  return schedule.map((entry) =>
+    entry.day === day ? { ...entry, ...patch } : entry,
+  );
+}
+
+function defaultSchedule(): SupportBusinessHours["weeklySchedule"] {
+  return DAYS.map((day) => ({
+    day,
+    enabled: day !== "saturday" && day !== "sunday",
+    openTime: "09:00",
+    closeTime: "17:00",
+  }));
+}
+
+function createBusinessHoursDraft(
+  hours?: SupportBusinessHours | null,
+): BusinessHoursDraft {
+  return {
+    name: hours?.name ?? "Standard support hours",
+    timezone: hours?.timezone ?? "UTC",
+    schedule: hours?.weeklySchedule ?? defaultSchedule(),
+    holidays: hours?.holidays ?? [],
+    isDefault: hours?.isDefault ?? false,
+  };
+}
+
+function reduceBusinessHoursDraft(
+  state: BusinessHoursDraft,
+  action: BusinessHoursDraftAction,
+): BusinessHoursDraft {
+  switch (action.type) {
+    case "name": {
+      return { ...state, name: action.value };
+    }
+
+    case "timezone": {
+      return { ...state, timezone: action.value };
+    }
+
+    case "schedule": {
+      return { ...state, schedule: action.value(state.schedule) };
+    }
+
+    case "holidays": {
+      return { ...state, holidays: action.value(state.holidays) };
+    }
+
+    case "isDefault": {
+      return { ...state, isDefault: action.value };
+    }
+
+    default: {
+      return state;
+    }
+  }
+}
+
 export function BusinessHoursForm({
   hours,
   onSaved,
@@ -118,7 +244,9 @@ export function BusinessHoursForm({
       isNew={!hours}
       isSaving={saveHours.isPending}
       noun="schedule"
-      onSave={() => void handleSave()}
+      onSave={() => {
+        handleSave().catch(globalThis.reportError);
+      }}
       onCancel={() => onCancel?.()}
     >
       <div ref={fieldsRef} className="contents">
@@ -435,91 +563,6 @@ export function BusinessHoursForm({
   );
 }
 
-function businessHoursIssues(
-  draft: BusinessHoursDraft,
-): Record<string, string> {
-  const errors: Record<string, string> = {};
-
-  if (!draft.name.trim()) {
-    errors["biz-name"] = "Enter a schedule name.";
-  }
-
-  if (!draft.timezone.trim()) {
-    errors["biz-tz"] = "Enter a timezone.";
-  }
-
-  const validTime = (time: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
-
-  for (const day of draft.schedule) {
-    if (!day.enabled) {
-      continue;
-    }
-
-    if (!validTime(day.openTime)) {
-      errors[`${day.day}-open`] = "Choose an opening time.";
-    }
-
-    if (!validTime(day.closeTime)) {
-      errors[`${day.day}-close`] = "Choose a closing time.";
-    } else if (validTime(day.openTime) && day.closeTime <= day.openTime) {
-      errors[`${day.day}-close`] = "Closing time must be after opening time.";
-    }
-  }
-
-  for (const holiday of draft.holidays) {
-    const date = holiday.date.slice(0, 10);
-    const parsed = makeDisplayDate(holiday.date);
-
-    if (
-      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-      !Number.isFinite(parsed.getTime()) ||
-      parsed.toISOString().slice(0, 10) !== date
-    ) {
-      errors[`${holiday.id}-date`] = "Choose a valid holiday date.";
-    }
-
-    if (!holiday.label.trim()) {
-      errors[`${holiday.id}-name`] = "Enter a holiday name.";
-    }
-  }
-
-  return errors;
-}
-
-function defaultSchedule(): SupportBusinessHours["weeklySchedule"] {
-  return DAYS.map((day) => ({
-    day,
-    enabled: day !== "saturday" && day !== "sunday",
-    openTime: "09:00",
-    closeTime: "17:00",
-  }));
-}
-
-function upsertDay(
-  schedule: SupportBusinessHours["weeklySchedule"],
-  day: SupportBusinessHours["weeklySchedule"][number]["day"],
-  patch: Partial<SupportBusinessHours["weeklySchedule"][number]>,
-): SupportBusinessHours["weeklySchedule"] {
-  const exists = schedule.some((entry) => entry.day === day);
-
-  if (!exists) {
-    return [
-      ...schedule,
-      {
-        day,
-        enabled: false,
-        openTime: "09:00",
-        closeTime: "17:00",
-        ...patch,
-      },
-    ];
-  }
-
-  return schedule.map((entry) =>
-    entry.day === day ? { ...entry, ...patch } : entry,
-  );
-}
-
 type BusinessHoursDraft = {
   name: string;
   timezone: string;
@@ -528,66 +571,11 @@ type BusinessHoursDraft = {
   isDefault: boolean;
 };
 
-type BusinessHoursDraftAction = {
-  [Key in keyof BusinessHoursDraft]: {
-    type: Key;
-    value: React.SetStateAction<BusinessHoursDraft[Key]>;
-  };
-}[keyof BusinessHoursDraft];
+type DraftUpdate<Value> = (previous: Value) => Value;
 
-function createBusinessHoursDraft(
-  hours?: SupportBusinessHours | null,
-): BusinessHoursDraft {
-  return {
-    name: hours?.name ?? "Standard support hours",
-    timezone: hours?.timezone ?? "UTC",
-    schedule: hours?.weeklySchedule ?? defaultSchedule(),
-    holidays: hours?.holidays ?? [],
-    isDefault: hours?.isDefault ?? false,
-  };
-}
-
-function applyDraftValue<T>(current: T, next: React.SetStateAction<T>): T {
-  return typeof next === "function"
-    ? (next as (previous: T) => T)(current)
-    : next;
-}
-
-function reduceBusinessHoursDraft(
-  state: BusinessHoursDraft,
-  action: BusinessHoursDraftAction,
-): BusinessHoursDraft {
-  switch (action.type) {
-    case "name": {
-      return { ...state, name: applyDraftValue(state.name, action.value) };
-    }
-
-    case "timezone": {
-      return {
-        ...state,
-        timezone: applyDraftValue(state.timezone, action.value),
-      };
-    }
-
-    case "schedule": {
-      return {
-        ...state,
-        schedule: applyDraftValue(state.schedule, action.value),
-      };
-    }
-
-    case "holidays": {
-      return {
-        ...state,
-        holidays: applyDraftValue(state.holidays, action.value),
-      };
-    }
-
-    case "isDefault": {
-      return {
-        ...state,
-        isDefault: applyDraftValue(state.isDefault, action.value),
-      };
-    }
-  }
-}
+type BusinessHoursDraftAction =
+  | { type: "name"; value: string }
+  | { type: "timezone"; value: string }
+  | { type: "isDefault"; value: boolean }
+  | { type: "schedule"; value: DraftUpdate<BusinessHoursDraft["schedule"]> }
+  | { type: "holidays"; value: DraftUpdate<BusinessHoursDraft["holidays"]> };

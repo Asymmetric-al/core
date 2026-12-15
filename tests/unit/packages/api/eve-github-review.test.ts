@@ -126,7 +126,10 @@ describe("Eve GitHub review publication", () => {
   function dependencies(snapshot: EveGovernanceSnapshot) {
     const audit: EveAuditEventRecord[] = [];
     const decisions: unknown[] = [];
-    const postReview = vi.fn(async (_review: EveGithubPreparedReview) => ({}));
+
+    const postReview = vi.fn(
+      async (_review: EveGithubPreparedReview) => undefined,
+    );
 
     return {
       audit,

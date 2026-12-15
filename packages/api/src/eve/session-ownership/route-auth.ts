@@ -18,18 +18,20 @@ export type EveRouteAuthFailure =
   | "unauthenticated";
 
 export class EveRouteAuthError extends Error {
-  constructor(
-    readonly reason: EveRouteAuthFailure,
-    readonly status: 401 | 403 | 503,
-  ) {
+  readonly reason: EveRouteAuthFailure;
+  readonly status: 401 | 403 | 503;
+
+  constructor(reason: EveRouteAuthFailure, status: 401 | 403 | 503) {
     super(reason);
+    this.reason = reason;
+    this.status = status;
     this.name = "EveRouteAuthError";
   }
 }
 
 export function getEveSessionIdFromRoute(request: Request): string | null {
   const segments = new URL(request.url).pathname.split("/").filter(Boolean);
-  const sessionIndex = segments.findIndex((segment) => segment === "session");
+  const sessionIndex = segments.indexOf("session");
 
   const candidate =
     sessionIndex !== -1 && segments.length > sessionIndex + 1

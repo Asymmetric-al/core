@@ -5,6 +5,8 @@ import { useOrganizationFundGifts } from "@asym/database/hooks";
 import type { OrganizationFundGiftsSelection } from "@asym/database/hooks";
 import { Button } from "@asym/ui/components/shadcn/button";
 
+import { runDetached } from "../_lib/route-guards";
+
 import type { Contribution } from "./types";
 import type { OrganizationFundGiftsResponse } from "@asym/database/types";
 
@@ -123,7 +125,9 @@ function FundFilterStatus({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void scope.onRefresh()}
+            onClick={() => {
+              runDetached(scope.onRefresh());
+            }}
           >
             Try again
           </Button>
@@ -196,12 +200,13 @@ export function ContributionsFundFilterBar({
   }
 
   const fund = scope.gifts?.fund;
+  let title = "Organization funds";
 
-  const title = scope.selection.fundId
-    ? fund
+  if (scope.selection.fundId) {
+    title = fund
       ? `Fund: ${fund.name}${fund.isActive ? "" : " (closed)"}`
-      : "Fund"
-    : "Organization funds";
+      : "Fund";
+  }
 
   return (
     <section

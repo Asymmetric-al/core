@@ -58,22 +58,24 @@ function emailMessageChrome(message: SupportMessage) {
     isOutbound &&
     (message.deliveryState === "stored" || message.deliveryState === "queued");
 
-  return {
-    isDraft,
-    isOutbound,
-    ariaLabel: isDraft
-      ? "Draft reply"
-      : isStoredOnly
-        ? "Stored reply (not sent by email)"
-        : isOutbound
-          ? "Outbound email"
-          : "Inbound email",
-    className: isDraft
-      ? "border-warning/30 bg-warning/5"
-      : isOutbound
-        ? "border-border border-l-2 border-l-success/30"
-        : "border-border border-l-2 border-l-border",
-  };
+  let ariaLabel = "Inbound email";
+  let className = "border-border border-l-2 border-l-border";
+
+  if (isDraft) {
+    ariaLabel = "Draft reply";
+  } else if (isStoredOnly) {
+    ariaLabel = "Stored reply (not sent by email)";
+  } else if (isOutbound) {
+    ariaLabel = "Outbound email";
+  }
+
+  if (isDraft) {
+    className = "border-warning/30 bg-warning/5";
+  } else if (isOutbound) {
+    className = "border-border border-l-2 border-l-success/30";
+  }
+
+  return { isDraft, isOutbound, ariaLabel, className };
 }
 
 function EmailMessageHeader({
@@ -136,91 +138,6 @@ function EmailMessageHeader({
   );
 }
 
-function EmailMessageAttachmentsFooter({
-  message,
-  onRetryRequested,
-}: {
-  message: SupportMessage;
-  onRetryRequested: () => void;
-}) {
-  if (
-    message.attachments.length === 0 &&
-    !showInboundAttachmentState(message)
-  ) {
-    return null;
-  }
-
-  return (
-    <footer className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-2">
-      {message.attachments.map((attachment) => (
-        <span
-          key={attachment.id}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-1 text-xs font-medium text-foreground"
-        >
-          <Paperclip className="size-3 text-muted-foreground" />
-          <span className="max-w-50 truncate">{attachment.filename}</span>
-          <span className="text-muted-foreground">
-            {formatAttachmentSize(attachment.sizeBytes)} · Not available to
-            download
-          </span>
-        </span>
-      ))}
-      {showInboundAttachmentState(message) ? (
-        <InboundAttachmentState
-          message={message}
-          onRetryRequested={onRetryRequested}
-        />
-      ) : null}
-    </footer>
-  );
-}
-
-/**
- * Inbound or outbound email rendering. Inbound = neutral left accent;
- * outbound = success-toned left accent so agents can scan threads quickly.
- * Drafts use the warning tint and never surface as "delivered" content.
- */
-export function EmailMessage({ message }: EmailMessageProps) {
-  const chrome = emailMessageChrome(message);
-  const articleRef = useRef<HTMLElement>(null);
-
-  return (
-    // Not a tab stop; it takes focus when its Retry goes away (and, as any
-    // tabIndex -1 element does, when a click inside it lands on no control).
-    <article
-      ref={articleRef}
-      tabIndex={-1}
-      className={cn(
-        "rounded-2xl border bg-card shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-        chrome.className,
-      )}
-      aria-label={chrome.ariaLabel}
-    >
-      <EmailMessageHeader message={message} isDraft={chrome.isDraft} />
-
-      <div className="px-4 py-3">
-        <RichTextViewer value={renderableBody(message)} />
-      </div>
-
-      <EmailMessageAttachmentsFooter
-        message={message}
-        onRetryRequested={() =>
-          articleRef.current?.focus({ preventScroll: true })
-        }
-      />
-    </article>
-  );
-}
-
-const INBOUND_ATTACHMENT_TONES: Record<
-  "pending" | "retrying" | "failed",
-  { variant: BadgeVariant; label: string }
-> = {
-  pending: { variant: "secondary", label: "Attachments pending" },
-  retrying: { variant: "secondary", label: "Attachments retrying" },
-  failed: { variant: "warning", label: "Attachments unavailable" },
-};
-
 function showInboundAttachmentState(
   message: SupportMessage,
 ): message is SupportMessage & { inboundEmailId: string } {
@@ -251,13 +168,19 @@ function InboundAttachmentState({
     "idle" | "requesting" | "requested" | "error"
   >("idle");
 
-  const status =
-    message.inboundAttachmentStatus as keyof typeof INBOUND_ATTACHMENT_TONES;
-
-  const config = INBOUND_ATTACHMENT_TONES[status];
+  const status = message.inboundAttachmentStatus;
+  const config = INBOUND_ATTACHMENT_TONES.get(status);
 
   if (!config) {
     return null;
+  }
+
+  let retryLabel = "Retry";
+
+  if (retryState === "requesting") {
+    retryLabel = "Retrying…";
+  } else if (retryState === "error") {
+    retryLabel = "Retry failed — try again";
   }
 
   const requestRetry = async (event: MouseEvent<HTMLButtonElement>) => {
@@ -299,22 +222,57 @@ function InboundAttachmentState({
           type="button"
           variant="ghost"
           size="sm"
-          onClick={requestRetry}
+          onClick={(event) => {
+            requestRetry(event).catch(globalThis.reportError);
+          }}
           disabled={retryState === "requesting"}
           focusableWhenDisabled={retryState === "requesting"}
           aria-labelledby={retryLabelId}
         >
           <RotateCcw className="size-3" />
-          <span id={retryLabelId}>
-            {retryState === "requesting"
-              ? "Retrying…"
-              : retryState === "error"
-                ? "Retry failed — try again"
-                : "Retry"}
-          </span>
+          <span id={retryLabelId}>{retryLabel}</span>
         </Button>
       ) : null}
     </span>
+  );
+}
+
+function EmailMessageAttachmentsFooter({
+  message,
+  onRetryRequested,
+}: {
+  message: SupportMessage;
+  onRetryRequested: () => void;
+}) {
+  if (
+    message.attachments.length === 0 &&
+    !showInboundAttachmentState(message)
+  ) {
+    return null;
+  }
+
+  return (
+    <footer className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-2">
+      {message.attachments.map((attachment) => (
+        <span
+          key={attachment.id}
+          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-1 text-xs font-medium text-foreground"
+        >
+          <Paperclip className="size-3 text-muted-foreground" />
+          <span className="max-w-50 truncate">{attachment.filename}</span>
+          <span className="text-muted-foreground">
+            {formatAttachmentSize(attachment.sizeBytes)} · Not available to
+            download
+          </span>
+        </span>
+      ))}
+      {showInboundAttachmentState(message) ? (
+        <InboundAttachmentState
+          message={message}
+          onRetryRequested={onRetryRequested}
+        />
+      ) : null}
+    </footer>
   );
 }
 
@@ -333,3 +291,49 @@ function renderableBody(message: SupportMessage): string {
 
   return "";
 }
+
+/**
+ * Inbound or outbound email rendering. Inbound = neutral left accent;
+ * outbound = success-toned left accent so agents can scan threads quickly.
+ * Drafts use the warning tint and never surface as "delivered" content.
+ */
+export function EmailMessage({ message }: EmailMessageProps) {
+  const chrome = emailMessageChrome(message);
+  const articleRef = useRef<HTMLElement>(null);
+
+  return (
+    // Not a tab stop; it takes focus when its Retry goes away (and, as any
+    // tabIndex -1 element does, when a click inside it lands on no control).
+    <article
+      ref={articleRef}
+      tabIndex={-1}
+      className={cn(
+        "rounded-2xl border bg-card shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+        chrome.className,
+      )}
+      aria-label={chrome.ariaLabel}
+    >
+      <EmailMessageHeader message={message} isDraft={chrome.isDraft} />
+
+      <div className="px-4 py-3">
+        <RichTextViewer value={renderableBody(message)} />
+      </div>
+
+      <EmailMessageAttachmentsFooter
+        message={message}
+        onRetryRequested={() =>
+          articleRef.current?.focus({ preventScroll: true })
+        }
+      />
+    </article>
+  );
+}
+
+const INBOUND_ATTACHMENT_TONES: ReadonlyMap<
+  SupportMessage["inboundAttachmentStatus"],
+  { variant: BadgeVariant; label: string }
+> = new Map([
+  ["pending", { variant: "secondary", label: "Attachments pending" }],
+  ["retrying", { variant: "secondary", label: "Attachments retrying" }],
+  ["failed", { variant: "warning", label: "Attachments unavailable" }],
+]);

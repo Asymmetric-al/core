@@ -270,8 +270,7 @@ describe("launch safety control authority", () => {
 
       if (passed) {
         expect(response.status).toBe(200);
-        expect(sessionRpc).toHaveBeenCalledOnce();
-        expect(sessionRpc).toHaveBeenCalledWith(
+        expect(sessionRpc).toHaveBeenCalledExactlyOnceWith(
           needsOperator
             ? "set_eve_release_control"
             : "engage_eve_emergency_off",
@@ -414,13 +413,15 @@ describe("the launch steps of the platform need the shared operator check", () =
       expect(confirmed).toHaveBeenCalledOnce();
 
       if (fn === "activate_eve_launch_manifest") {
-        expect(rpc).toHaveBeenCalledOnce();
-        expect(rpc).toHaveBeenCalledWith("attest_eve_launch_runtime", {
-          p_tenant_id: "tenant",
-          p_manifest_id: MANIFEST_ID,
-          p_operator_id: "login",
-          p_target: TARGET,
-        });
+        expect(rpc).toHaveBeenCalledExactlyOnceWith(
+          "attest_eve_launch_runtime",
+          {
+            p_tenant_id: "tenant",
+            p_manifest_id: MANIFEST_ID,
+            p_operator_id: "login",
+            p_target: TARGET,
+          },
+        );
         expect(sessionRpc).toHaveBeenCalledOnce();
         expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
         expect(sessionRpc.mock.calls[0]![1]).toMatchObject({
@@ -453,8 +454,7 @@ describe("the launch steps of the platform need the shared operator check", () =
     });
     const response = await post(steps[2]![1]);
     expect(response.status).toBe(500);
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith(
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
       "attest_eve_launch_runtime",
       expect.anything(),
     );

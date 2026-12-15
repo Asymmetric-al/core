@@ -104,9 +104,11 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
   },
   "scripts/db/backfill-donor-giving.mjs": {
     reason:
-      "AL-2681: the donor giving backfill imports the loopback check and the shared runner, which is its runner's default query and runs each committed batch and the coverage check with --no-password and the environment it is given, names the binary in its one error message, and passes PSQL_BIN on; it starts no database client of its own",
+      "AL-2681: the donor giving backfill imports the loopback check and the shared runner, which is its runner's default query and runs each committed batch and the coverage check with --no-password, the client deadline and the environment it is given, names the binary in its one error message, refuses at admission an address the shared check would refuse for psql (naming psql in that usage message), and passes PSQL_BIN on; it starts no database client of its own",
     lines: [
+      '"BACKFILL_DATABASE_URL is refused: psql would not take it as written (a key in its query, such as options, or its shape); give the plain address and set nothing else in it.",',
       "`error: ${where}: the database could not be reached, or its client could not start (postgresql-client 16 or later, PSQL_BIN).`,",
+      "if (databaseUrlProblem(databaseUrl, { forPsql: true }) !== null) {",
       'import { isLoopbackDatabaseUrl, runPsqlQuery } from "../lib/psql.mjs";',
       'psqlBin: env.PSQL_BIN?.trim() || "psql",',
       "query = runPsqlQuery,",

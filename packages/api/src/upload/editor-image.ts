@@ -5,6 +5,7 @@ import {
   requireAuth,
 } from "@asym/auth/context";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { assertUploadSession, readForm, validateImageFile } from "./image";
 import { isEditorImagePurpose } from "../editor-images/key";
@@ -64,11 +65,14 @@ export async function adminPOST(request: Request) {
       throw new ApiHttpError(403, "Forbidden");
     }
 
-    if (error || typeof assetId !== "string") {
+    const parsedAssetId = z.string().safeParse(assetId);
+
+    if (error || !parsedAssetId.success) {
       throw new ApiHttpError(500, "Could not start the image upload.");
     }
 
-    const signed = await issueSignedUpload(ctx, { assetId });
+    const validAssetId = parsedAssetId.data;
+    const signed = await issueSignedUpload(ctx, { assetId: validAssetId });
 
     const staged = await client.storage
       .from(MEDIA_BUCKET)
@@ -83,12 +87,12 @@ export async function adminPOST(request: Request) {
     }
 
     await finalizeMediaUpload(ctx, {
-      assetId,
+      assetId: validAssetId,
       lane: "care",
       sessionClient,
       signal: request.signal,
     });
-    const path = `/api/media/${assetId}`;
+    const path = `/api/media/${validAssetId}`;
 
     return NextResponse.json({ url: path, path }, { status: 201 });
   } catch (error) {

@@ -132,9 +132,10 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
         "Could not find the table 'public.support_tickets' in the schema cache",
     };
 
-    mocks.fromMock.mockImplementation(() =>
-      makeQuery({ data: null, error: missingTable }),
-    );
+    const missingTableQuery = () =>
+      makeQuery({ data: null, error: missingTable });
+
+    mocks.fromMock.mockImplementation(missingTableQuery);
 
     const listErr = await getSupportTicketsRoute(
       new NextRequest("http://localhost/api/admin/support/tickets"),
@@ -155,9 +156,8 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
 
     expect(summaryErr.status).toBe(503);
 
-    mocks.fromMock.mockImplementation(() =>
-      makeQuery({ data: [], error: null }),
-    );
+    const emptyListQuery = () => makeQuery({ data: [], error: null });
+    mocks.fromMock.mockImplementation(emptyListQuery);
 
     const listEmpty = await getSupportTicketsRoute(
       new NextRequest("http://localhost/api/admin/support/tickets"),
@@ -166,9 +166,8 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     expect(listEmpty.status).toBe(200);
     await expect(listEmpty.json()).resolves.toEqual([]);
 
-    mocks.fromMock.mockImplementation(() =>
-      makeQuery({ data: null, error: null }),
-    );
+    const emptyDetailQuery = () => makeQuery({ data: null, error: null });
+    mocks.fromMock.mockImplementation(emptyDetailQuery);
 
     const detailNotFound = await getSupportTicketRoute(
       new NextRequest("http://localhost/api/admin/support/tickets/SUP-404"),

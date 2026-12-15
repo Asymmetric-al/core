@@ -30,7 +30,7 @@ otherwise. Evidence E85 to E88 records what the resumption found.
 - Decision 6.19: the two upstream regressions behind decision 6.15 are reported, as oxc-project/tsrs#1359 and a
   comment on oxc-project/oxc#30960.
 
-**Evidence.** `evidence.md` (E1 to E102). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
+**Evidence.** `evidence.md` records the checks and their revisions. Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
 taken at Core `develop` `e6a5ce81a` unless an entry says otherwise; implementation started from `d2402280c`.
 
 **Companions.** `tasks.md` (the tracker), `implementation-guide.md` (how to work on this machine and in this
@@ -127,7 +127,7 @@ command, revision, environment and result, and marked as run locally, run in CI 
 | `@typescript/native` | `npm:typescript@7.1.0-beta` | root compiler |
 | `typescript` in 14 product workspaces (E102) | 7.1.0-beta | workspace compiler |
 | `typescript` at the root | 6.0.3, unchanged | classic API, parser, editor |
-| `eslint`, `@typescript-eslint/parser` | 10.13.0, 8.72.0, unchanged | the Query bridge and the shadcn bridge |
+| `eslint`, `@typescript-eslint/parser` | 10.13.0, 8.72.0, unchanged | the Query, shadcn and residual bridges |
 | `@tanstack/eslint-plugin-query` | 5.108.0 | Query rules |
 | `eslint-plugin-playwright` | 2.12.2 | Playwright rules, as an Oxlint JS plugin |
 
@@ -482,8 +482,8 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   runs the Claude registration), so observe Cursor in each context in use and keep exactly one registration that fires per edit.
 - **Editors.** `.vscode/extensions.json` recommends the Oxc extension; `.vscode/settings.json` makes it the default
   formatter, turns the ESLint and Prettier extensions off, applies no fix on save, and points the TypeScript SDK at
-  the root classic 6.0.3. The settings land with the formatter cutover. The six shadcn rules and the two Query
-  bridge rules have no editor feedback; the rulebook names the commands that report them.
+  the root classic 6.0.3. The settings land with the formatter cutover. The three ESLint bridges have no editor feedback.
+  The rulebook names the commands that report their findings.
 
 ### L12. Hash-bound records and work in flight
 
@@ -557,7 +557,7 @@ Each adaptation is in the final override block with its reason as data (L2).
 | It contradicts a Core convention or another rule | `func-style`, `unicorn/filename-case`, `no-inline-comments`, `no-warning-comments`, `prefer-named-capture-group`, `oxc/no-barrel-file`, `typescript/consistent-type-definitions`, `typescript/non-nullable-type-assertion-style`, `anti-slop/require-safety-comment-for-type-assertion` (the comment ban, decision 6.1), `react/hook-use-state` (Core's `useState` naming, decision 6.8); `no-use-before-define` for classes only; `eqeqeq` with `null` ignored |
 | It is an arbitrary metric or style | `complexity`, `class-methods-use-this`, `prefer-destructuring`, `no-plusplus`, `no-bitwise`, `unicorn/no-await-expression-member`, `unicorn/consistent-function-scoping`, `promise/avoid-new`, `unicorn/no-array-for-each`, `react/jsx-handler-names`, `react/todo`, `vitest/require-mock-type-parameters` |
 | It weakens tests | `vitest/prefer-to-be-truthy`, `vitest/prefer-to-be-falsy`, `vitest/prefer-strict-equal`, `vitest/max-expects`, `vitest/require-top-level-describe`, `vitest/prefer-import-in-mock`, `vitest/prefer-describe-function-title` |
-| Configured | `strict-boolean-expressions` allows nullable strings and booleans, never numbers; `prefer-nullish-coalescing` ignores primitives; `no-confusing-void-expression` allows arrow shorthand; `no-floating-promises` with `ignoreVoid: false`; `return-await` always; `object-shorthand` ignores constructors; `ban-ts-comment` allows only a described `@ts-expect-error`; `unicorn/no-useless-undefined` allows an arrow that returns `undefined`, Core's one explicit no-op, while `no-empty-function` stays on (decision 6.14) |
+| Configured | `vitest/valid-expect` accepts a value and an optional message (`maxArgs: 2`, E122); `strict-boolean-expressions` allows nullable strings and booleans, never numbers; `prefer-nullish-coalescing` ignores primitives; `no-confusing-void-expression` allows arrow shorthand; `no-floating-promises` with `ignoreVoid: false`; `return-await` always; `object-shorthand` ignores constructors; `ban-ts-comment` allows only a described `@ts-expect-error`; `unicorn/no-useless-undefined` allows an arrow that returns `undefined`, Core's one explicit no-op, while `no-empty-function` stays on (decision 6.14) |
 
 **Framework scoping.** React rules that inspect JSX apply to `*.{tsx,jsx}`; the rest of the React preset applies to
 all TypeScript in apps, packages and tests. The Next preset applies to the four apps, resolved from the root. The
@@ -674,7 +674,7 @@ touched, and states which pending lines it removes.
    `lint-staged`, CI and the editors; consumers move to the adapter or the Python CLI calls of L7; the direct Prettier dependency is removed; then the
    one mechanical commit.
 4. **Linter cutover.** Oxlint replaces the general ESLint configs and plugins at parity, with the pending list for
-   everything else; the two bridges stay; non-shadcn `eslint-disable` and `eslint-enable` directives in authored
+   everything else; the three bridges in L10 stay; non-shadcn `eslint-disable` and `eslint-enable` directives in authored
    sources become `oxlint-*`. The one ESLint inline configuration comment of E64 is gone (#2868 rewrote the checkout),
    so the override E64 planned is superseded.
 5. **Mechanical fixes.** The spacing fix with formatting, to a fixed point (M1). Then safe autofix rules, each in its
@@ -760,7 +760,7 @@ PRUNE-1. Section 11 says what replaced each.
   can select no task for a root-only change, so the unit run is what covers it. Fork pull requests skip the unit
   matrix and are not covered. Covering them is optional and not required for this change.
 - At most four typed lints or typechecks run at once on one machine; parallel agents set `CORE_LINT_PARALLEL=1`.
-- If the lint job passes 20 minutes, the two bridges move to parallel jobs.
+- If the lint job exceeds 20 minutes, run the bridges in parallel jobs.
 
 ---
 

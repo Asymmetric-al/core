@@ -10,7 +10,7 @@ const emailFieldSchema = z
   .string()
   .trim()
   .min(1, "Email is required")
-  .email("Enter a valid email address");
+  .pipe(z.email("Enter a valid email address"));
 
 const optionalEmailFieldSchema = z
   .string()

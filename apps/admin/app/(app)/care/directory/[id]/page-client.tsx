@@ -29,6 +29,8 @@ import { Flag, UserX } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useId, useSyncExternalStore } from "react";
 
+import { runDetached } from "../../../_lib/route-guards";
+
 import type {
   ActivityLogEntry,
   CarePersonnel,
@@ -60,7 +62,7 @@ import {
 import { formatDate } from "@/features/mission-control/care/utils";
 
 const minuteClock = {
-  subscribe(onChange: () => void) {
+  subscribe: (onChange: () => void) => {
     const timer = setInterval(onChange, 60_000);
 
     return () => clearInterval(timer);
@@ -241,7 +243,10 @@ function CareProfileContent({ id }: { id: string }) {
             {profile.error instanceof Error
               ? profile.error.message
               : "The care record is unavailable."}
-            <Button variant="outline" onClick={() => void profile.refetch()}>
+            <Button
+              variant="outline"
+              onClick={() => runDetached(profile.refetch())}
+            >
               Try again
             </Button>
           </AlertDescription>

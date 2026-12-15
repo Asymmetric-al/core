@@ -27,7 +27,51 @@ describe.skipIf(!secret || !optedIn)(
       const origin = "https://development-admin.asymmetric.al";
       vi.stubEnv("NEXT_PUBLIC_APP_URL", origin);
       const stripe = createStripeClient(assertStripeTestModeKey(secret));
-      const connect = stripe as unknown as StripeConnectClient;
+
+      const connect: StripeConnectClient = {
+        v2: {
+          core: {
+            accounts: {
+              create: async (params, options) => {
+                const created = await stripe.v2.core.accounts.create(
+                  params,
+                  options,
+                );
+
+                return {
+                  id: created.id,
+                  livemode: created.livemode,
+                  closed: created.closed,
+                  dashboard: created.dashboard,
+                  metadata: created.metadata,
+                  configuration: created.configuration,
+                };
+              },
+              retrieve: async (id, params, options) => {
+                const retrieved = await stripe.v2.core.accounts.retrieve(
+                  id,
+                  params,
+                  options,
+                );
+
+                return {
+                  id: retrieved.id,
+                  livemode: retrieved.livemode,
+                  closed: retrieved.closed,
+                  dashboard: retrieved.dashboard,
+                  metadata: retrieved.metadata,
+                  configuration: retrieved.configuration,
+                };
+              },
+            },
+            accountLinks: {
+              create: async (params, options) =>
+                await stripe.v2.core.accountLinks.create(params, options),
+            },
+          },
+        },
+      };
+
       const intentId = randomUUID();
 
       const intent = {

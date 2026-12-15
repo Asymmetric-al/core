@@ -280,8 +280,12 @@ describe("Composer initiating action through the real mutation hooks", () => {
       target: { value: bodyJson },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send twice" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(fetchMock).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        "/api/admin/support/conversations/conversation-1/replies",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
   });
 
   it.each([

@@ -14,16 +14,6 @@ import { shouldRethrowSupportLoadError } from "../../../../../features/support-h
 import { SupportLoadErrorState } from "../../../../../features/support-hub/components/workspace/SupportLoadErrorState";
 import { SupportSubNav } from "../../../../../features/support-hub/components/workspace/SupportSubNav";
 
-export default function NewSupportTicketPage() {
-  return (
-    <Suspense fallback={<p role="status">Loading ticket intake…</p>}>
-      <TicketIntake />
-    </Suspense>
-  );
-}
-
-export const metadata = { title: "New support ticket" };
-
 async function TicketIntake() {
   let model;
 
@@ -91,3 +81,13 @@ async function TicketIntake() {
     </PageShell>
   );
 }
+
+export default function NewSupportTicketPage() {
+  return (
+    <Suspense fallback={<p role="status">Loading ticket intake…</p>}>
+      <TicketIntake />
+    </Suspense>
+  );
+}
+
+export const metadata = { title: "New support ticket" };

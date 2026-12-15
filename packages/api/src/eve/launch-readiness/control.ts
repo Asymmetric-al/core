@@ -13,6 +13,7 @@ import {
   loadEveLaunchManifest,
 } from "./store";
 import { commandClient } from "../../posts/command-client";
+import { isString } from "../value-guards";
 
 import type {
   EveLaunchCanaryId,
@@ -30,14 +31,14 @@ import type { Database, RpcFunctionName } from "@asym/database/types";
 const reviewResultSchema = z.object({
   createdAt: z.string(),
   decision: z.enum(["approved", "rejected"]),
-  manifestId: z.string().uuid(),
-  reviewerProfileId: z.string().uuid(),
+  manifestId: z.uuid(),
+  reviewerProfileId: z.uuid(),
   reviewerRole: z.enum(["release", "security"]),
   summary: z.string(),
 });
 
 const activationResultSchema = z.object({
-  launchId: z.string().uuid(),
+  launchId: z.uuid(),
   stateVersion: z.number().int().positive(),
 });
 
@@ -49,7 +50,7 @@ async function command<FnName extends RpcFunctionName>(
   sessionClient: RequestSessionClient,
   fn: FnName,
   args: Database["public"]["Functions"][FnName]["Args"],
-): Promise<unknown> {
+): Promise<Database["public"]["Functions"][FnName]["Returns"]> {
   const { data, error } = await commandClient(sessionClient).rpc(fn, args);
 
   if (error) {
@@ -192,11 +193,15 @@ export async function activateEveLaunchManifest(input: {
     },
   );
 
-  if (attestation.error || typeof attestation.data !== "string") {
-    if (attestation.error && "code" in attestation.error) {
+  if (attestation.error) {
+    if ("code" in attestation.error) {
       launchRefusal(attestation.error);
     }
 
+    throw new Error("eve_launch_runtime_attestation_failed");
+  }
+
+  if (!isString(attestation.data)) {
     throw new Error("eve_launch_runtime_attestation_failed");
   }
 

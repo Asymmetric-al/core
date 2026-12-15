@@ -171,7 +171,9 @@ export function SlaPolicyList() {
                         label={`Make ${row.name} default`}
                         tooltip="Make default"
                         disabled={setDefault.isPending}
-                        onClick={() => void handleMakeDefault(row)}
+                        onClick={() => {
+                          handleMakeDefault(row).catch(globalThis.reportError);
+                        }}
                       >
                         <Star aria-hidden="true" />
                       </SettingsIconButton>
@@ -179,7 +181,9 @@ export function SlaPolicyList() {
                     <SettingsIconButton
                       label={`Delete ${row.name}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(row)}
+                      onClick={() => {
+                        handleDelete(row).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>
