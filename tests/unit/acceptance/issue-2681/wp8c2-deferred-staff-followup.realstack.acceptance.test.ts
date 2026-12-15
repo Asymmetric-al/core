@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { createClient } from "@supabase/supabase-js";
-import pg from "pg";
+import { Client } from "pg";
+import type { DatabaseError } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -35,7 +36,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const db = new pg.Client({ connectionString: ADMIN_URL });
+const db = new Client({ connectionString: ADMIN_URL });
 
 const { deferCharge } = deferredFixtures(db);
 
@@ -1123,7 +1124,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!.xid as string;
 
-          await runner.query(sql).catch((error: pg.DatabaseError) => {
+          await runner.query(sql).catch((error: DatabaseError) => {
             throw new Error(`${error.code ?? "error"}: ${error.message}`, {
               cause: error,
             });

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
@@ -41,7 +41,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2910: Eve's commands, reads and rows answer only a verified platform operator on an aal2 session (ADR-0241:23-24; real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

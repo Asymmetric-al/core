@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
@@ -38,7 +38,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2679 clause 1099: the delayed purge keeps a storage generation another asset of the organization still holds under the same hash, and claims it once every holder is deleted and due (real stack, the purge commands called as service_role)",
   { timeout: 120_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
 

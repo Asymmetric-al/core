@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import { exerciseMovedDonorPatch } from "../../../fixtures/missionary-task-patch";
@@ -9,7 +9,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
 );
 
 describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());

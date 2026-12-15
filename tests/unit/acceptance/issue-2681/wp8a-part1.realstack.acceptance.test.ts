@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -47,8 +47,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 1 (real stack; needs a disposable database: it commits fixtures and deletes only the rows it created, by id)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sessions: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sessions: Client[] = [];
 
     const created = {
       tenantlessConnectEvents: [] as string[],
@@ -65,8 +65,8 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function openSession(): Promise<pg.Client> {
-      const client = new pg.Client({ connectionString: ADMIN_URL });
+    async function openSession(): Promise<Client> {
+      const client = new Client({ connectionString: ADMIN_URL });
       client.on("error", () => {});
       await client.connect();
       sessions.push(client);
@@ -74,13 +74,13 @@ describe.skipIf(!ADMIN_URL)(
       return client;
     }
 
-    async function backendPid(client: pg.Client): Promise<number> {
+    async function backendPid(client: Client): Promise<number> {
       return (await client.query("SELECT pg_backend_pid() AS pid")).rows[0]
         .pid as number;
     }
 
     async function asService<T>(
-      client: pg.Client,
+      client: Client,
       fn: () => Promise<T>,
     ): Promise<T> {
       await client.query("BEGIN");
@@ -98,7 +98,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function asUser<T>(
-      client: pg.Client,
+      client: Client,
       userId: string,
       tenantId: string,
       assignmentId: string,
@@ -503,7 +503,7 @@ describe.skipIf(!ADMIN_URL)(
     async function underContention(opts: {
       holderSql: string;
       holderParams: unknown[];
-      run: (client: pg.Client) => Promise<unknown>;
+      run: (client: Client) => Promise<unknown>;
       restoreSql: string;
       restoreParams: unknown[];
     }) {

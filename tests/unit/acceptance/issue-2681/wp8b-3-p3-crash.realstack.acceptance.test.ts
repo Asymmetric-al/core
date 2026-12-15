@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -32,7 +32,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b 3 P3: a send that ended part way is taken up by the mail part, with its own key, or left to a person (real stack)",
   () => {
     let replay: Awaited<ReturnType<typeof openMailReplay>>;
-    let db: pg.Client;
+    let db: Client;
     let files: ReturnType<typeof receiptFiles>;
     const side = (label: string) => files.side(label);
 
@@ -119,7 +119,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error("Unexpected external fetch in realstack test");
       });
       replay = await openMailReplay(ADMIN_URL);
-      db = new pg.Client({ connectionString: replay.url });
+      db = new Client({ connectionString: replay.url });
       await db.connect();
       files = receiptFiles(db);
     }, 120_000);

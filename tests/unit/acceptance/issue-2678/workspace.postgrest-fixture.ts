@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { expect } from "vitest";
 
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
@@ -41,7 +41,7 @@ export function workspaceFixture() {
 
   const user = {} as Record<Person, string>;
   const token = {} as Record<Person, string>;
-  const db = new pg.Client({ connectionString: database });
+  const db = new Client({ connectionString: database });
   let connected = false;
 
   const publicEnv = {

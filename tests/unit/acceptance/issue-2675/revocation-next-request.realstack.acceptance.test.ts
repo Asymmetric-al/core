@@ -1,5 +1,5 @@
 import { fixtureSessionId } from "../shared/provider-session";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, fixtureIds, fixtureSql } from "./harness";
@@ -33,7 +33,7 @@ type Outcome = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c rest: a membership revoked with revoke_membership is refused at the next request (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let id: Record<string, string> = {};
 
     beforeAll(async () => {

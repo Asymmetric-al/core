@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -93,7 +93,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681: the Eve retention run and the notification enqueue are guarded worker lanes anchored on their stored rows (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
     const strayAudit: string[] = [];
     const straySummaries: string[] = [];
@@ -213,7 +213,7 @@ describe.skipIf(!ADMIN_URL)(
       ] as const;
 
       const held: Record<string, string | undefined> = {};
-      const mutex = new pg.Client({ connectionString: ADMIN_URL });
+      const mutex = new Client({ connectionString: ADMIN_URL });
       await mutex.connect();
 
       try {
@@ -1226,7 +1226,7 @@ describe.skipIf(!ADMIN_URL)(
       await launchManifestCiting(db, a, cited);
       const gaining = await runSummary(db, null);
       straySummaries.push(gaining);
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -1268,7 +1268,7 @@ describe.skipIf(!ADMIN_URL)(
     it("N11: a due run summary of no organization that another transaction has since given one, committed, is left by the unowned step and listed by its organization's record step", async () => {
       const gained = await runSummary(db, null);
       straySummaries.push(gained);
-      const owner = new pg.Client({ connectionString: ADMIN_URL });
+      const owner = new Client({ connectionString: ADMIN_URL });
       await owner.connect();
 
       try {
@@ -1342,7 +1342,7 @@ describe.skipIf(!ADMIN_URL)(
       const event = await auditEvent(db, a.tenant);
       const summary = await runSummary(db, a.profile);
       const artifact = await replayArtifact(db, a);
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -1413,8 +1413,8 @@ describe.skipIf(!ADMIN_URL)(
       const who = await laneOperatorCaller(db, a.tenant, admin.profile);
       const ctx = await humanContext(db, who);
       const event = await auditEvent(db, a.tenant);
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
-      const caller = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
+      const caller = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
       await caller.connect();
 

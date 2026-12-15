@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client, DatabaseError } from "pg";
 import { describe, expect, it, test } from "vitest";
 
 import {
@@ -25,7 +25,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 const SAMPLE_DEADLINE_MS = 12_000;
 
 async function measure(headCount: number) {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   await db.connect();
   const giving = await createGivingWorld(db, journeyAccounts());
   const world = await seedReleaseWorld(db, giving, headCount - 4);
@@ -48,7 +48,7 @@ async function measure(headCount: number) {
         elapsed = await restrictWorker(db, world);
       } catch (error) {
         if (
-          error instanceof pg.DatabaseError &&
+          error instanceof DatabaseError &&
           error.code === "57014" &&
           error.message === "canceling statement due to statement timeout"
         ) {
@@ -116,7 +116,7 @@ describe.skipIf(!ADMIN_URL)(
   "a worker restriction re-screens live Site heads",
   () => {
     it("reserves the exact index page and preserves its children", async () => {
-      const db = new pg.Client({ connectionString: ADMIN_URL });
+      const db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
 
       try {
@@ -133,7 +133,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("screens a literal index link against the home head's worker in publication and restriction", async () => {
-      const db = new pg.Client({ connectionString: ADMIN_URL });
+      const db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       const giving = await createGivingWorld(db, journeyAccounts());
       const world = await seedReleaseWorld(db, giving, 0);

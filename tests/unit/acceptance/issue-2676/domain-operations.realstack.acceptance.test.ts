@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   beforeAll,
@@ -19,7 +19,7 @@ import {
 describe.skipIf(!ADMIN_URL)(
   "operator handoffs and website observations",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const email = "operator-handoff-target@fixture.org";
     const invite = randomUUID();

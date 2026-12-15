@@ -13,7 +13,7 @@
  */
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import pg from "pg";
+import { Client } from "pg";
 import { describe } from "vitest";
 import { createProviderSession } from "../../unit/acceptance/shared/provider-session";
 
@@ -94,7 +94,7 @@ export const anonClient = (stack: LiveStack) =>
 
 /** The access-token claims GoTrue would issue for `userId`. */
 export async function claimsOfUser(
-  db: pg.Client,
+  db: Client,
   userId: string,
 ): Promise<JwtClaims> {
   const { rows } = await db.query<AuthUserRow>(
@@ -122,15 +122,15 @@ export const claimsClient = (
 /** A client signed in as `userId`, with the claims GoTrue would issue. */
 export async function userClient(
   stack: LiveStack,
-  db: pg.Client,
+  db: Client,
   userId: string,
   headers?: Record<string, string>,
 ): Promise<SupabaseClient> {
   return claimsClient(stack, await claimsOfUser(db, userId), headers);
 }
 
-export async function adminDatabase(stack: LiveStack): Promise<pg.Client> {
-  const client = new pg.Client({ connectionString: stack.databaseUrl });
+export async function adminDatabase(stack: LiveStack): Promise<Client> {
+  const client = new Client({ connectionString: stack.databaseUrl });
   await client.connect();
 
   return client;
@@ -144,7 +144,7 @@ const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
  * break the fixture; a NOT NULL column it adds fails loudly by name.
  */
 export async function upsertFixture(
-  db: pg.Client,
+  db: Client,
   qualifiedTable: string,
   values: Record<string, unknown>,
   conflict: readonly string[] = ["id"],

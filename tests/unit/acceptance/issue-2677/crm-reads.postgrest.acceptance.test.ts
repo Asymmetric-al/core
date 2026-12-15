@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -84,7 +84,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
     const noteTitles: string[] = [];
     let entityA: string;
     let entityB: string;
-    let db: pg.Client;
+    let db: Client;
     let sole: { token: string; assignment: string };
     let dual: { token: string; assignment: string };
     let provedSession: string | undefined;
@@ -109,7 +109,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key);
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
 
       const entities = await db.query<{ id: string; tenant_id: string }>(

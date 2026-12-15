@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -82,7 +82,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 R2: an alert over its organization's hourly limit waits for the next window, more severe first (real stack, real budget consult)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
     let saved: Record<string, unknown> | undefined;
 

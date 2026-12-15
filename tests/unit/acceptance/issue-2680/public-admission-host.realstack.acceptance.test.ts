@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
@@ -31,12 +31,12 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4d: one host spelling rule for the four anonymous name reads, on the real database",
   () => {
     const id = admissionIds();
-    let db: pg.Client;
+    let db: Client;
     let seeded: Seeded;
     const generations = new Map<string, string>();
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("begin");
       seeded = await seedAdmission(db, id);

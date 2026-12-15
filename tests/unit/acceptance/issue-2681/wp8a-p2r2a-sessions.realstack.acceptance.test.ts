@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -29,8 +29,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: two applies on one payment (index 4.1, 4.8; real stack; C7 (b), the two C14 races and B2 commit and remove their own tenants)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sessions: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sessions: Client[] = [];
     beforeAll(() => db.connect());
 
     afterAll(async () => {
@@ -42,7 +42,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function openSession() {
-      const s = new pg.Client({ connectionString: ADMIN_URL });
+      const s = new Client({ connectionString: ADMIN_URL });
       s.on("error", () => {});
       await s.connect();
       sessions.push(s);
@@ -53,7 +53,7 @@ describe.skipIf(!ADMIN_URL)(
     type Settled = { value: Outcome } | { error: unknown };
 
     async function heldOnLock(
-      watcher: pg.Client,
+      watcher: Client,
       pid: number,
       early: { settled?: Settled },
       blocker: number,
@@ -79,7 +79,7 @@ describe.skipIf(!ADMIN_URL)(
       return false;
     }
 
-    function directCore(s: pg.Client, tenant: string, eventId: string) {
+    function directCore(s: Client, tenant: string, eventId: string) {
       const early: { settled?: Settled } = {};
 
       const pending: Promise<Settled> = (async () => {
@@ -197,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(
         const pid2 = (await s2.query("SELECT pg_backend_pid() AS pid")).rows[0]
           .pid as number;
 
-        const coreIn = async (s: pg.Client, eventId: string) => {
+        const coreIn = async (s: Client, eventId: string) => {
           await s.query("BEGIN");
           await s.query("SET LOCAL ROLE tenant_guard");
           await s.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);

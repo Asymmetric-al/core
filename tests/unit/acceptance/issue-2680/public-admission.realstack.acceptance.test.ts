@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
@@ -28,11 +29,11 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4c: public admission on the real database",
   () => {
     const id = admissionIds();
-    let db: pg.Client;
+    let db: Client;
     let seeded: Seeded;
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("begin");
       seeded = await seedAdmission(db, id);
@@ -43,7 +44,7 @@ describe.skipIf(!ADMIN_URL)(
       await db?.end();
     });
 
-    async function read<T extends pg.QueryResultRow>(
+    async function read<T extends QueryResultRow>(
       sql: string,
       params: unknown[] = [],
       role?: string,

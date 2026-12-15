@@ -22,7 +22,7 @@
  */
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
@@ -42,7 +42,7 @@ const NO_CALLER = "platform: a platform command needs a signed-in caller";
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c: the operator list and the shared operator check (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let id: Record<string, string> = {};
     const as = asRole(db, new Proxy({}, { get: (_t, k: string) => id[k] }));
 

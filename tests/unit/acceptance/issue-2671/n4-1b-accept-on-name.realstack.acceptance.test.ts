@@ -1,7 +1,8 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -15,7 +16,7 @@ type Outcome =
   | { ok: true; r: Record<string, unknown> }
   | { ok: false; code?: string };
 
-function answerRow(result: pg.QueryResult): Record<string, unknown> {
+function answerRow(result: QueryResult): Record<string, unknown> {
   const answer: unknown = result.rows.length === 1 ? result.rows[0].r : null;
 
   if (typeof answer !== "object" || answer === null || Array.isArray(answer)) {
@@ -27,7 +28,7 @@ function answerRow(result: pg.QueryResult): Record<string, unknown> {
   return answer as Record<string, unknown>;
 }
 
-const outcome = (call: Promise<pg.QueryResult>): Promise<Outcome> =>
+const outcome = (call: Promise<QueryResult>): Promise<Outcome> =>
   call.then(
     (r) => ({ ok: true as const, r: answerRow(r) }),
     (error: { code?: string }) => ({ ok: false as const, code: error.code }),
@@ -36,11 +37,11 @@ const outcome = (call: Promise<pg.QueryResult>): Promise<Outcome> =>
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 N4 1b (issue 2877 item 1, with issue 2835 items 3, 6 and 11): an invitation is accepted only on its own organization's name, a retry by the login that accepted is answered as the first, an active missionary is tied to the worker it was invited as, and the isolation check comes before the organization's lock (real stack)",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const tenant = randomUUID();
     const otherName = randomUUID();
     const users: string[] = [];
-    const opened = new Set<pg.Client>();
+    const opened = new Set<Client>();
 
     async function login() {
       const user = randomUUID();
@@ -76,7 +77,7 @@ describe.skipIf(!ADMIN_URL)(
       headers: Record<string, string> | null,
       isolation: "read committed" | "repeatable read" = "read committed",
     ) {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
       opened.add(c);
       await c.query(`begin isolation level ${isolation}`);
@@ -99,7 +100,7 @@ describe.skipIf(!ADMIN_URL)(
       return c;
     }
 
-    async function finish(c: pg.Client) {
+    async function finish(c: Client) {
       await c.query("rollback").catch(() => undefined);
       await c.end().catch(() => undefined);
       opened.delete(c);
@@ -108,7 +109,7 @@ describe.skipIf(!ADMIN_URL)(
     async function committed(
       user: string,
       headers: Record<string, string> | null,
-      run: (c: pg.Client) => Promise<Outcome>,
+      run: (c: Client) => Promise<Outcome>,
     ) {
       const c = await session(user, headers);
 
@@ -184,7 +185,7 @@ describe.skipIf(!ADMIN_URL)(
       return { party, ...issued };
     }
 
-    const accept = (c: pg.Client, link: Record<string, unknown>) =>
+    const accept = (c: Client, link: Record<string, unknown>) =>
       outcome(
         c.query("select public.accept_membership_invitation($1, $2) as r", [
           link.selector,
@@ -419,7 +420,7 @@ describe.skipIf(!ADMIN_URL)(
         const firstAnswer = await accept(a, link);
         expect(firstAnswer.ok, JSON.stringify(firstAnswer)).toBe(true);
 
-        const pidOf = async (c: pg.Client) =>
+        const pidOf = async (c: Client) =>
           Number((await c.query("select pg_backend_pid() as pid")).rows[0].pid);
 
         const [pidA, pidB] = [await pidOf(a), await pidOf(b)];

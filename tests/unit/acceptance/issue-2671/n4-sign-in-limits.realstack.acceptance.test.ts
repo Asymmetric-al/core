@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -27,10 +27,10 @@ const uniqueAddress = () => {
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 N4 PR 1: Core's sign-in limits reserve each attempt, per account and per address (real stack)",
   () => {
-    let db: pg.Client;
+    let db: Client;
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
     });
 
@@ -123,7 +123,7 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       const clients = await Promise.all(
         Array.from({ length: sessions }, async () => {
-          const client = new pg.Client({ connectionString: ADMIN_URL });
+          const client = new Client({ connectionString: ADMIN_URL });
           await client.connect();
           await client.query("SET ROLE service_role");
 
@@ -278,7 +278,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const clients = await Promise.all(
           accounts.map(async () => {
-            const client = new pg.Client({ connectionString: ADMIN_URL });
+            const client = new Client({ connectionString: ADMIN_URL });
             await client.connect();
             await client.query("SET ROLE service_role");
 
@@ -343,7 +343,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     async function connected(role?: "service_role") {
-      const client = new pg.Client({ connectionString: ADMIN_URL });
+      const client = new Client({ connectionString: ADMIN_URL });
       await client.connect();
 
       if (role) {

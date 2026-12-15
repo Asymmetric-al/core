@@ -1,7 +1,7 @@
 import { createProviderSession } from "../shared/provider-session";
 import { randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
@@ -207,7 +207,7 @@ describe.skipIf(!ADMIN_URL)(
             throw new Error(`refused rpc ${fn}`);
           }
 
-          const client = new pg.Client({ connectionString: ADMIN_URL });
+          const client = new Client({ connectionString: ADMIN_URL });
           await client.connect();
 
           try {
@@ -544,7 +544,7 @@ describe.skipIf(!ADMIN_URL)(
       ];
 
       const provision = async () => {
-        const client = new pg.Client({ connectionString: ADMIN_URL });
+        const client = new Client({ connectionString: ADMIN_URL });
         await client.connect();
 
         try {

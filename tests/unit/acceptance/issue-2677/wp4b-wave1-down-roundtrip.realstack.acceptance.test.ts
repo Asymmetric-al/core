@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 
 import {
@@ -21,7 +21,7 @@ const PR2_MIGRATION =
 const WAVE3_MIGRATION =
   "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql";
 
-async function wave3PolicyName(db: pg.Client) {
+async function wave3PolicyName(db: Client) {
   const result = await db.query<{ polname: string }>(
     `SELECT polname FROM pg_policy
       WHERE polrelid = 'public.workflow_dispatch_requests'::regclass
@@ -255,10 +255,10 @@ describe("WP4b Wave 1 (#3128 and #3129) Down ownership brackets", () => {
 describe.skipIf(!ADMIN_URL)(
   "WP4b Wave 1 (#3128 and #3129) real-stack Down and re-apply round-trip",
   () => {
-    let db: pg.Client;
+    let db: Client;
 
     beforeEach(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("BEGIN");
     });

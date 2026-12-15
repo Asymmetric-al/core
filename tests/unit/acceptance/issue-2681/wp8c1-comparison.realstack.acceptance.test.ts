@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -24,7 +24,7 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Outcome } from "./wp8a-rest2a-harness";
 
-async function moneyOnly(client: pg.Client, tenant: string) {
+async function moneyOnly(client: Client, tenant: string) {
   const rows = await moneyRows(client, tenant);
 
   return {
@@ -77,7 +77,7 @@ const page = (
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8c pull request 1, issue 2857 items 20, 21 and 25: the scheduled comparison of payments with Stripe, and access loss (real stack, every test rolled back unless it says two sessions)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -119,7 +119,7 @@ describe.skipIf(!ADMIN_URL)(
         "wp8c1_reconcile",
       );
 
-    async function accountRowOf(client: pg.Client, tenant: string) {
+    async function accountRowOf(client: Client, tenant: string) {
       return (
         await client.query(
           "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",

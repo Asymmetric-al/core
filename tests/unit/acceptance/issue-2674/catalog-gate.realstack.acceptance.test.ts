@@ -19,7 +19,7 @@
  */
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
@@ -340,7 +340,7 @@ const CASES: [string, string, string[], unknown?][] = [
 ];
 
 describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());

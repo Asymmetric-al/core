@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { InngestTestEngine } from "@inngest/test";
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
@@ -153,13 +153,13 @@ describe.skipIf(!ADMIN_URL)(
   "inbound mail of a suspended or closed organization on PostgreSQL",
   () => {
     let replay: Awaited<ReturnType<typeof openMailReplay>>;
-    let db: pg.Client;
+    let db: Client;
     let client: ReturnType<typeof serviceClient>;
 
     const [active, held] = [randomUUID(), randomUUID()];
     beforeAll(async () => {
       replay = await openMailReplay(ADMIN_URL);
-      db = new pg.Client({ connectionString: replay.url });
+      db = new Client({ connectionString: replay.url });
       await db.connect();
       client = serviceClient(replay.url);
       wire.client = client;

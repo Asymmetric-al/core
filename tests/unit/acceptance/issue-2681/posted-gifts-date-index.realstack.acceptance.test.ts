@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fixtureSessionId } from "../shared/provider-session";
@@ -98,7 +98,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 posted gifts index on organization and gift date",
   { timeout: 240_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

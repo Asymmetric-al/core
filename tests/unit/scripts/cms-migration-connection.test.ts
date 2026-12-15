@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { libpqQueryEntries } from "../../../packages/env/src/database-url.mjs";
 import { describe, expect, it } from "vitest";
 
@@ -10,7 +10,7 @@ import {
 
 /** How node-postgres, which Payload uses, reads the connection string. */
 function parse(connectionString: string) {
-  const client = new pg.Client({ connectionString }) as unknown as {
+  const client = new Client({ connectionString }) as unknown as {
     connectionParameters: { database: string; options?: string; user: string };
   };
 

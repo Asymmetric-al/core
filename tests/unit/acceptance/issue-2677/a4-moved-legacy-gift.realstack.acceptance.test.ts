@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { mapContributionAdjustmentRow } from "../../../../packages/api/src/admin/contribution-shared/effective-values";
@@ -79,7 +80,7 @@ type PartnerRow = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 lane A4 (audit C1 N7, fix round): each worker's raw legacy readers return that worker's own share of a moved or split gift, name a donor only for a gift given to that worker, and nothing to a former worker (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let seq = 0;
 
     const id = {
@@ -163,7 +164,7 @@ describe.skipIf(!ADMIN_URL)(
       id.tenantBGift,
     ];
 
-    async function asCaller<T extends pg.QueryResultRow>(
+    async function asCaller<T extends QueryResultRow>(
       ctx: Ctx,
       sql: string,
       params: unknown[] = [],

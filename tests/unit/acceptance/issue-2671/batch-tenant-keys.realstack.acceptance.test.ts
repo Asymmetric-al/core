@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../scripts/lib/psql.mjs";
@@ -121,7 +121,7 @@ type Organization = ReturnType<typeof organization>;
 const own = organization();
 const other = organization();
 
-async function plant(db: pg.Client, org: Organization, label: string) {
+async function plant(db: Client, org: Organization, label: string) {
   await db.query(
     "insert into public.tenants (id, name, slug) values ($1, $2, $3)",
     [org.tenant, `Batch keys ${label}`, `batch-keys-${label}-${org.tenant}`],
@@ -245,7 +245,7 @@ test.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "tenant-scoped keys on contribution batches, their audit trail, follower requests and bulk-move retries",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);

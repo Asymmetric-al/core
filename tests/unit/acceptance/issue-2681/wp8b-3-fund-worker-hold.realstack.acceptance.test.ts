@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -31,7 +31,7 @@ const TAX_ID = "99-0011223";
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 3, P1 (a): intake finds the worker who owns a line's fund, so a gift to a restricted worker's own fund is held at staging and approval by hand sees the hold (real stack, single session, rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {

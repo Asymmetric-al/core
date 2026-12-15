@@ -1,6 +1,7 @@
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
+import type { DatabaseError } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -38,7 +39,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 const readPage =
   "SELECT public.run_local_giving_reconciliation($1::uuid) AS page";
 
-async function intakes(db: pg.Client, side: Side, count: number) {
+async function intakes(db: Client, side: Side, count: number) {
   const ids = Array.from({ length: count }, () => randomUUID()).sort();
   await enterAs(db, "tenant_guard", side.tenant);
   await db.query(
@@ -59,7 +60,7 @@ async function intakes(db: pg.Client, side: Side, count: number) {
   return ids;
 }
 
-async function observedPayment(db: pg.Client, side: Side, id: string) {
+async function observedPayment(db: Client, side: Side, id: string) {
   const event = await storeEvent(db, side, { amount: 100 });
   await recordReference(db, id, event.pi);
 
@@ -77,7 +78,7 @@ async function observedPayment(db: pg.Client, side: Side, id: string) {
 describe.skipIf(!ADMIN_URL)(
   "local giving reconciliation in a staff session",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let fx: Fixture;
     let finance: Staff;
     let other: Staff;
@@ -600,7 +601,7 @@ describe.skipIf(!ADMIN_URL)(
 
               return null;
             } catch (error) {
-              const e = error as pg.DatabaseError;
+              const e = error as DatabaseError;
 
               return { code: e.code, hint: e.hint };
             } finally {
@@ -623,7 +624,7 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("gives two simultaneous callers the same findings and records each run once", async () => {
-      const second = new pg.Client({ connectionString: ADMIN_URL });
+      const second = new Client({ connectionString: ADMIN_URL });
       await second.connect();
 
       const countRuns = async () =>

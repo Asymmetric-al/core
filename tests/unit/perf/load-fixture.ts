@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import http from "node:http";
 
-import pg from "pg";
+import { Client } from "pg";
 
 import { runLoad } from "../../perf/load";
 import { planBudgets } from "../../perf/report";
@@ -133,7 +133,7 @@ export async function loadFixture() {
 
   const origin = `http://127.0.0.1:${address.port}`;
 
-  const db = Object.assign(new pg.Client(), {
+  const db = Object.assign(new Client(), {
     query: async () => ({ rows: rows() }),
   });
 

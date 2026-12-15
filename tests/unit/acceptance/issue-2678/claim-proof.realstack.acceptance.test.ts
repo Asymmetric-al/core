@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -44,7 +44,7 @@ const PROVENANCE = "private.donor_email_provenance";
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 claim A: where a donor's address came from, and a claim that links a login only to a record that is its own",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Record<string, string> = {};
     const key = (k: string) => (id[k] ??= randomUUID());
     const act = keepAs(db, id);
@@ -812,7 +812,7 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 claim A, carry item 16: a claim that lands while another login's gift is open cannot move that gift to the claimant's record, in either order",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -840,7 +840,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     async function claimAs(
-      client: pg.Client,
+      client: Client,
       user: string,
       tenant: string,
       sql: string,
@@ -968,7 +968,7 @@ describe.skipIf(!ADMIN_URL)(
       return { ...r, gift: r.gift ?? (await begin(w, r.g)) };
     }
 
-    const redemption = (client: pg.Client, s: Ready) =>
+    const redemption = (client: Client, s: Ready) =>
       claimAs(
         client,
         s.claimant,
@@ -995,10 +995,10 @@ describe.skipIf(!ADMIN_URL)(
 
     async function committedRace<S extends Ready>(
       build: (w: World) => Promise<S>,
-      fn: (s: S, s1: pg.Client, s2: pg.Client) => Promise<void>,
+      fn: (s: S, s1: Client, s2: Client) => Promise<void>,
     ) {
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
       await s1.connect();
       await s2.connect();
       let w: World | undefined;

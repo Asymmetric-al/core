@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -22,7 +22,7 @@ const lit = (v: string) => `'${v.replaceAll("'", "''")}'`;
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 Media Purge PR 2a: donor avatar custody (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const as = asRole(db, id);
 
@@ -1444,8 +1444,8 @@ describe.skipIf(!ADMIN_URL)(
       const pId = randomUUID();
       const dId = randomUUID();
       const legacyUrl = `https://proj.supabase.co/storage/v1/object/public/profiles/avatars/${tId}/${uId}/race.webp`;
-      const db1 = new pg.Client({ connectionString: ADMIN_URL });
-      const db2 = new pg.Client({ connectionString: ADMIN_URL });
+      const db1 = new Client({ connectionString: ADMIN_URL });
+      const db2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([db1.connect(), db2.connect()]);
       let assetId = "";
 

@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -40,7 +40,7 @@ const REASON = "A reason is required";
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 pull request 1: missionary updates under review (invariants 1-3, 5, 9 and 10)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const queryAs = asRole(db, id);
     const writeAs = keepAs(db, id);

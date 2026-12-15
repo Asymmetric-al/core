@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 
 type PgErrorLike = {
   code?: string;
@@ -67,9 +67,9 @@ async function withPgRole<T>(
   connectionString: string,
   role: "authenticated" | "service_role",
   session: RealPgSessionSpec | null,
-  fn: (client: pg.Client) => Promise<T>,
+  fn: (client: Client) => Promise<T>,
 ): Promise<T> {
-  const client = new pg.Client({ connectionString });
+  const client = new Client({ connectionString });
   await client.connect();
 
   try {
@@ -116,7 +116,7 @@ export function createRealPgSupabaseClient(
     | { role: "authenticated"; session: RealPgSessionSpec }
     | { role: "service_role" },
 ) {
-  const run = <T>(fn: (client: pg.Client) => Promise<T>) =>
+  const run = <T>(fn: (client: Client) => Promise<T>) =>
     withPgRole(
       connectionString,
       mode.role,

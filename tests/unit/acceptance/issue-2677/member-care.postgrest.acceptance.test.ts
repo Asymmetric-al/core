@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { GET as getCrmRelationships } from "../../../../packages/api/src/admin/crm/relationships";
@@ -103,7 +103,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
     const reqB1 = randomUUID();
     const noteB1 = randomUUID();
 
-    let db: pg.Client;
+    let db: Client;
     let entityA: string;
     let entityB: string;
     let anonKey: string;
@@ -271,7 +271,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anonKey);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", anonKey);
 
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
 
       const entities = await db.query<{ id: string; tenant_id: string }>(

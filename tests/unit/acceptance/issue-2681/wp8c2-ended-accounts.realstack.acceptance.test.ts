@@ -1,5 +1,5 @@
 import { z } from "zod";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
@@ -29,7 +29,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 );
 
 describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());

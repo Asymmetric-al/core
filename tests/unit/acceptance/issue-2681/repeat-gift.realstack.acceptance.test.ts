@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { attempt, claim } from "./wp8a-p2r1a-harness";
@@ -49,14 +49,14 @@ const CHECK =
 const CHECKED =
   "SELECT public.signed_in_gift_for_fund($1::uuid, 'checked_begin', $2::jsonb) AS r";
 
-const begin = (client: pg.Client, r: GiftRequest) =>
+const begin = (client: Client, r: GiftRequest) =>
   r.surface === "donor_account"
     ? signedInStep(client, r, "begin")
     : beginOnHost(client, r);
 
 const AMOUNT = 5000;
 
-async function eventTime(client: pg.Client, agoSeconds = 0) {
+async function eventTime(client: Client, agoSeconds = 0) {
   const clock = await client.query<{ seconds: string }>(
     "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS seconds",
   );
@@ -67,7 +67,7 @@ async function eventTime(client: pg.Client, agoSeconds = 0) {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 issue 2857 item 61: the signed-in repeat-gift check (real stack, every test rolled back unless it says two sessions)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -93,11 +93,7 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    async function asService(
-      client: pg.Client,
-      sql: string,
-      params: unknown[],
-    ) {
+    async function asService(client: Client, sql: string, params: unknown[]) {
       await role(client, null);
       await client.query(
         "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
@@ -120,7 +116,7 @@ describe.skipIf(!ADMIN_URL)(
     ];
 
     async function donorLogin(
-      client: pg.Client,
+      client: Client,
       side: Parameters<typeof person>[1],
       options: Parameters<typeof person>[2] = {},
     ) {
@@ -146,16 +142,16 @@ describe.skipIf(!ADMIN_URL)(
       a.ok ? "answered" : `${a.code} ${a.message}`;
 
     const check = async (
-      client: pg.Client,
+      client: Client,
       r: GiftRequest,
       provider: unknown = {},
     ) => answer(await signedInStep(client, r, "check", { provider }));
 
-    const checked = (client: pg.Client, r: GiftRequest, decision: string) =>
+    const checked = (client: Client, r: GiftRequest, decision: string) =>
       signedInStep(client, r, "checked_begin", { repeat_check: decision });
 
     async function prior(
-      client: pg.Client,
+      client: Client,
       side: Side,
       r: GiftRequest,
       effect: "succeeded" | "processing" | "payment_failed" | null,
@@ -182,7 +178,7 @@ describe.skipIf(!ADMIN_URL)(
       return { ...g, pi };
     }
 
-    async function pauseRow(client: pg.Client, tenant: string) {
+    async function pauseRow(client: Client, tenant: string) {
       await role(client, null);
 
       return (
@@ -193,7 +189,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows as Record<string, unknown>[];
     }
 
-    async function repeatAudits(client: pg.Client, tenant: string) {
+    async function repeatAudits(client: Client, tenant: string) {
       await role(client, null);
 
       return (
@@ -720,11 +716,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(pauseRow(db, w.A.tenant)).resolves.toEqual([]);
       }));
 
-    const continueIn = async (
-      s: pg.Client,
-      r: GiftRequest,
-      decision: string,
-    ) => {
+    const continueIn = async (s: Client, r: GiftRequest, decision: string) => {
       await s.query("BEGIN");
       await s.query("SET LOCAL ROLE service_role");
 
@@ -847,7 +839,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     async function staffAbandon(
-      client: pg.Client,
+      client: Client,
       tenant: string,
       donationId: string,
     ) {
@@ -861,7 +853,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function backdate(
-      client: pg.Client,
+      client: Client,
       donationId: string,
       minutes: number,
     ) {
@@ -874,7 +866,7 @@ describe.skipIf(!ADMIN_URL)(
       await client.query("SET LOCAL session_replication_role = origin");
     }
 
-    async function caseKinds(client: pg.Client, donationId: string) {
+    async function caseKinds(client: Client, donationId: string) {
       await role(client, null);
 
       return (
@@ -1340,7 +1332,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    async function lockRequestFirst(s: pg.Client, operationId: string) {
+    async function lockRequestFirst(s: Client, operationId: string) {
       await s.query("BEGIN");
       await s.query(
         "SELECT 1 FROM public.donation_saga_outbox WHERE id = $1 FOR NO KEY UPDATE",

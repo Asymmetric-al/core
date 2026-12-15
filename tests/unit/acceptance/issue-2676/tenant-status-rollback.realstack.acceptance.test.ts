@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
@@ -24,8 +24,8 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
   const name = `acc2676_rb_${randomUUID().replaceAll("-", "")}`;
-  let admin: pg.Client;
-  let db: pg.Client;
+  let admin: Client;
+  let db: Client;
   let url: string;
   let created = false;
   let before: ReturnType<typeof captureFingerprint>;
@@ -76,8 +76,8 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
     const target = new URL(ADMIN_URL);
     target.pathname = `/${name}`;
     url = target.toString();
-    admin = new pg.Client({ connectionString: ADMIN_URL });
-    db = new pg.Client({ connectionString: url });
+    admin = new Client({ connectionString: ADMIN_URL });
+    db = new Client({ connectionString: url });
     await admin.connect();
     const [self] = (await admin.query("select current_database() as d")).rows;
     expect(self.d, "the throwaway name differs from the CI database").not.toBe(

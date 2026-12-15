@@ -1,7 +1,7 @@
 import { proveOnlyProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { expect } from "vitest";
 
 export const url = process.env.WP5_IDENTITY_IT_URL;
@@ -270,7 +270,7 @@ export function as(key: keyof typeof contexts) {
   return c.who;
 }
 
-let db: pg.Client | undefined;
+let db: Client | undefined;
 
 const publicEnv = {
   url: process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -278,7 +278,7 @@ const publicEnv = {
   publishable: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
 };
 
-export async function provisionWorkerRecordStack(): Promise<pg.Client> {
+export async function provisionWorkerRecordStack(): Promise<Client> {
   if (
     !url ||
     !database ||
@@ -318,7 +318,7 @@ export async function provisionWorkerRecordStack(): Promise<pg.Client> {
     token[who] = (await login.json()).access_token;
   }
 
-  db = new pg.Client({ connectionString: database });
+  db = new Client({ connectionString: database });
   await db.connect();
   await db.query("begin");
 

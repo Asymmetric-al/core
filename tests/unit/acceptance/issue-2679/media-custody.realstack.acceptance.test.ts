@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { loadManifest } from "../../../../scripts/verify/field-policy-census.mjs";
@@ -71,7 +71,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2679 WP6 part 1 media custody (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = makeFixtureIds();
     const [lowerSubId, higherSubId] = sortedPair(id.mSub1, id.mSub2);
     const sampleHashA = "a".repeat(64);
@@ -1125,8 +1125,8 @@ describe.skipIf(!ADMIN_URL)(
         },
       });
 
-      const blocker = new pg.Client({ connectionString: ADMIN_URL });
-      const caller = new pg.Client({ connectionString: ADMIN_URL });
+      const blocker = new Client({ connectionString: ADMIN_URL });
+      const caller = new Client({ connectionString: ADMIN_URL });
       await blocker.connect();
       await caller.connect();
 

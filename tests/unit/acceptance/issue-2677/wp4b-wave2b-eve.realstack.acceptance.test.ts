@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { executeEveRuntimePolicyConsult } from "../../../../packages/api/src/eve/approval-budget/control";
@@ -176,7 +176,7 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b Wave 2B: Assistant routes & runtime real-stack acceptance",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

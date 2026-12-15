@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
@@ -60,7 +60,7 @@ function ordered(rows: Row[], key: Key, descending: boolean) {
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest r6 (brief invariants 9 and 10, ruling WP5 part 2 Q11): CRM notes and relationships page in Postgres on the caller's token, keeping what the Node model guaranteed and adding the paging and care-gate rules; each case rolls back",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

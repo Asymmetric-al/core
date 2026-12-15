@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -119,7 +120,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 private donor giving summary, scoped reducer and owner rebuild",
   { timeout: 240_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -1267,8 +1268,8 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("waits for a writer holding a donor's row and then replaces what that writer committed (D-18, AL-2681: a server-side lock timeout bounds the waiting rebuild, and cleanup releases the writer, settles the pending rebuild and rolls back, so a failed step never hangs or hides its own error; clients connect and the organizations are seeded and committed inside the protected block)", async () => {
-      const other = new pg.Client({ connectionString: ADMIN_URL });
-      const watcher = new pg.Client({ connectionString: ADMIN_URL });
+      const other = new Client({ connectionString: ADMIN_URL });
+      const watcher = new Client({ connectionString: ADMIN_URL });
       let fx: Awaited<ReturnType<typeof seedTwoTenants>> | undefined;
       let key = "";
 
@@ -1326,7 +1327,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("BEGIN");
         await db.query("SET LOCAL lock_timeout = '60s'");
 
-        let pending: Promise<pg.QueryResult> | undefined;
+        let pending: Promise<QueryResult> | undefined;
 
         try {
           pending = db.query(

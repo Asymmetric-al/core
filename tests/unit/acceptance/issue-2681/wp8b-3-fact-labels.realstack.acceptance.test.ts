@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -38,7 +38,7 @@ const ALIAS = "Field partner";
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 3, P1 (b): a facts line for a worker's own fund is labelled by the worker's name projection and keeps its Fund ID, by approval and by the worker alike, from one helper (real stack, single session, rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -20,7 +20,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 const WRITER = "public.donor_party_for_insert(uuid,uuid,text,text)";
 const NBSP = "\u00A0";
 
-async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
+async function tx<T>(db: Client, fn: () => Promise<T>) {
   await db.query("begin");
 
   try {
@@ -30,7 +30,7 @@ async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
   }
 }
 
-async function failure(db: pg.Client, sql: string, args: unknown[] = []) {
+async function failure(db: Client, sql: string, args: unknown[] = []) {
   await db.query("savepoint failure");
 
   try {
@@ -85,7 +85,7 @@ test("the external-identifier checks carry private.normalize_safety_text's remov
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest (brief invariants 1-4, 8 and 11; rulings WP5 part 2 Q8, Q15, Q-C, Q1 (b)): one Party writer for every donor writer, the saga's legacy-only lookups, the one catch-up of account links, and blank as the safety normalizer means it",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     beforeAll(() => db.connect());
 

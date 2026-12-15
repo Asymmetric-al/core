@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -25,7 +25,7 @@ const SEED = {
 };
 
 describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());

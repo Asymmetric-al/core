@@ -14,7 +14,7 @@
  */
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
@@ -46,8 +46,8 @@ const NEW_SPLIT = [
 describe.skipIf(!ADMIN_URL)(
   "WP0 staged-gift allocation replacement checks the gift's status (B5)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const other = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
+    const other = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       await db.connect();
@@ -60,7 +60,7 @@ describe.skipIf(!ADMIN_URL)(
 
     /** A tenant, a donation, a staged gift in `status` and one allocation. */
     async function makeFixture(
-      client: pg.Client,
+      client: Client,
       status: string,
     ): Promise<Fixture> {
       const tenantId = randomUUID();
@@ -86,7 +86,7 @@ describe.skipIf(!ADMIN_URL)(
       return { tenantId, donationId, giftId };
     }
 
-    async function split(client: pg.Client, giftId: string) {
+    async function split(client: Client, giftId: string) {
       const { rows } = await client.query(
         "select amount::int, memo from public.staged_gift_allocations where staged_gift_id = $1 order by amount desc",
         [giftId],

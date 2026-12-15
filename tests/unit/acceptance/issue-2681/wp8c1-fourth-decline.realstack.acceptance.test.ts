@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -37,14 +37,14 @@ type Side = Awaited<ReturnType<typeof rest2aWorld>>["A"];
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: the fourth decline on one PaymentIntent closes the gift by the sweep's path (real stack, every test rolled back unless it says two sessions)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
     const AMOUNT = 2000;
 
-    async function openGift(client: pg.Client, side: Side, host: string) {
+    async function openGift(client: Client, side: Side, host: string) {
       const request: GiftRequest = {
         host,
         key: randomUUID(),
@@ -67,7 +67,7 @@ describe.skipIf(!ADMIN_URL)(
         ...(created === undefined ? {} : { created }),
       });
 
-    async function intakeState(client: pg.Client, donationId: string) {
+    async function intakeState(client: Client, donationId: string) {
       await role(client, null);
 
       return (
@@ -78,7 +78,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0] as { status: string; abandoned_by: string | null };
     }
 
-    async function cancels(client: pg.Client, donationId: string) {
+    async function cancels(client: Client, donationId: string) {
       await role(client, null);
 
       return (
@@ -96,7 +96,7 @@ describe.skipIf(!ADMIN_URL)(
       }[];
     }
 
-    async function stagedCount(client: pg.Client, donationId: string) {
+    async function stagedCount(client: Client, donationId: string) {
       await role(client, null);
 
       return (
@@ -258,7 +258,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     async function guardSession(
-      client: pg.Client,
+      client: Client,
       tenant: string,
       sql: string,
       params: unknown[],
@@ -715,7 +715,7 @@ describe.skipIf(!ADMIN_URL)(
       payment_intent: string | null;
     };
 
-    async function replay(client: pg.Client, request: GiftRequest) {
+    async function replay(client: Client, request: GiftRequest) {
       const a = await begin(client, request);
 
       if (!a.ok) {
@@ -725,7 +725,7 @@ describe.skipIf(!ADMIN_URL)(
       return a.rows[0]!.r as Replayed;
     }
 
-    async function replayIn(client: pg.Client, request: GiftRequest) {
+    async function replayIn(client: Client, request: GiftRequest) {
       await client.query("BEGIN");
 
       try {
@@ -736,7 +736,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function beganOnce(
-      client: pg.Client,
+      client: Client,
       request: GiftRequest,
       donationId: string,
     ) {
@@ -934,7 +934,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    async function due(client: pg.Client, operationId: string) {
+    async function due(client: Client, operationId: string) {
       await role(client, null);
       await client.query("SET LOCAL session_replication_role = replica");
       await client.query(
@@ -944,7 +944,7 @@ describe.skipIf(!ADMIN_URL)(
       await client.query("SET LOCAL session_replication_role = origin");
     }
 
-    async function closedGift(client: pg.Client, side: Side, host: string) {
+    async function closedGift(client: Client, side: Side, host: string) {
       const gift = await openGift(client, side, host);
 
       for (let n = 1; n <= 4; n += 1) {

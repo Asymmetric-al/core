@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import pg from "pg";
+import { Client } from "pg";
 import { expect, test } from "vitest";
 import {
   ADMIN_URL,
@@ -17,7 +17,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
 test.skipIf(!ADMIN_URL)(
   "staff retain scoped command metadata but cannot select stored request content",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {

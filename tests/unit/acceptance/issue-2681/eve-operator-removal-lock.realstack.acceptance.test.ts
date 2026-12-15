@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -55,8 +55,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2910 lane A2b fix round, items 2 and 3: an Eve write holds its operator's row on the operator list from its operator check to its end, and waits for a row only as long as its own bound (real stack, separate sessions, committed fixtures removed afterwards)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sessions: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sessions: Client[] = [];
     const pending: Promise<unknown>[] = [];
     const fixtures: Fixture[] = [];
 
@@ -125,7 +125,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function session() {
-      const client = new pg.Client({ connectionString: ADMIN_URL });
+      const client = new Client({ connectionString: ADMIN_URL });
       await client.connect();
       sessions.push(client);
 
@@ -162,7 +162,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function remove(client: pg.Client, who: Caller) {
+    async function remove(client: Client, who: Caller) {
       await client.query("SET LOCAL lock_timeout = '30s'");
       await client.query(
         "LOCK TABLE authz.platform_operators IN SHARE ROW EXCLUSIVE MODE",
@@ -174,7 +174,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function committedAttempt(
-      client: pg.Client,
+      client: Client,
       ctx: HumanContext,
       sql: string,
       params: unknown[],
@@ -418,8 +418,8 @@ describe.skipIf(!ADMIN_URL)(
       const GUARD_MS = 12_000;
 
       async function behindUncommitted(
-        hold: (client: pg.Client) => Promise<unknown>,
-        attempt: (client: pg.Client) => Promise<Outcome>,
+        hold: (client: Client) => Promise<unknown>,
+        attempt: (client: Client) => Promise<Outcome>,
       ) {
         const a = await session();
         const b = await session();
@@ -450,7 +450,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       async function rolledBackAttempt(
-        client: pg.Client,
+        client: Client,
         ctx: HumanContext,
         sql: string,
         params: unknown[],

@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -29,7 +29,7 @@ const SERVICE_REVIEW_GRANTS = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 1: review of a paid line-based gift through both replace_staged_gift_allocations overloads (W8-R14, plan :1147, :1175; real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
@@ -103,7 +103,7 @@ function assertLoopbackHttp(url: string) {
 describe.skipIf(!READY)(
   "AL-2676 WP3a part 2a: platform.provision_tenant second-factor proof on local Supabase",
   () => {
-    const db = new pg.Client({
+    const db = new Client({
       connectionString: DB_URL,
       connectionTimeoutMillis: 10_000,
       query_timeout: 15_000,

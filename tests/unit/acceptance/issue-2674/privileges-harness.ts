@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 
 export const ROOT = path.resolve(__dirname, "../../../..");
 export const MIG = "supabase/migrations";
@@ -258,15 +258,15 @@ function psql(url: string, args: string[]): Promise<number | null> {
 export class Replay {
   readonly database = `acc2674_${randomUUID().replaceAll("-", "")}`;
   readonly url: string;
-  private readonly admin: pg.Client;
-  private client: pg.Client | null = null;
+  private readonly admin: Client;
+  private client: Client | null = null;
   private created = false;
 
   constructor(
     private readonly adminUrl: string,
     readonly hosted: boolean,
   ) {
-    this.admin = new pg.Client({ connectionString: adminUrl });
+    this.admin = new Client({ connectionString: adminUrl });
     const url = new URL(adminUrl);
     url.pathname = `/${this.database}`;
     this.url = url.toString();
@@ -325,7 +325,7 @@ export class Replay {
 
   async db() {
     if (!this.client) {
-      this.client = new pg.Client({ connectionString: this.url });
+      this.client = new Client({ connectionString: this.url });
       await this.client.connect();
       await this.client.query(
         "set lock_timeout = '10s'; set statement_timeout = '60s'",

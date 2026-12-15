@@ -1,7 +1,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -33,7 +33,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 2a: non-worker two-session concurrency races in both orders (real stack, fresh tenants)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -48,15 +48,15 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function withTwoSessions<T>(
-      fn: (s1: pg.Client, s2: pg.Client, fx: Fixture) => Promise<T>,
+      fn: (s1: Client, s2: Client, fx: Fixture) => Promise<T>,
     ): Promise<T> {
       const fx = await seedTwoTenants(db);
       await db.query(
         "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
         [fx.A.entity],
       );
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([s1.connect(), s2.connect()]);
 
       try {
@@ -67,7 +67,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function prepareCallerTx(client: pg.Client, who: Staff) {
+    async function prepareCallerTx(client: Client, who: Staff) {
       await client.query("BEGIN");
 
       const sessionId = await fixtureSessionId(
@@ -730,7 +730,7 @@ describe.skipIf(!ADMIN_URL)(
             .update(rawPayload)
             .digest("hex");
 
-          const insertReceivedEvent = async (client: pg.Client) => {
+          const insertReceivedEvent = async (client: Client) => {
             await client.query("BEGIN");
             await client.query("SET LOCAL ROLE service_role");
             await client.query(

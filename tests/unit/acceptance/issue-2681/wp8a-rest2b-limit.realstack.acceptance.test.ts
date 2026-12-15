@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -55,7 +55,7 @@ const answerOf = (a: Awaited<ReturnType<typeof signedInStep>>) => {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 2b item zero 5 and 6: the limit of gift attempts and the config read told its surface (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

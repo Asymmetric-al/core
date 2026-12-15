@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
@@ -49,7 +49,7 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
 describe.skipIf(!READY)(
   "AL-2676: a donor's avatar folder through the migrated Storage API follows the organization's status",
   () => {
-    const db = new pg.Client({
+    const db = new Client({
       connectionString: DB_URL,
       connectionTimeoutMillis: 10_000,
       query_timeout: 15_000,

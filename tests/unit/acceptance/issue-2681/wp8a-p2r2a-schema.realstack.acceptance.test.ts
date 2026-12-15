@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -49,7 +49,7 @@ const flatten = (text: string) =>
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: the schema of the paid intake (index sections 3.1 and 3.2; real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

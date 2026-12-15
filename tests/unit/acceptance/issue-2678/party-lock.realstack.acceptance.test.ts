@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -19,10 +19,10 @@ const digest = (t: string) => createHash("sha256").update(t, "utf-8").digest();
 const LOGIN_PARTY = "private.login_party(uuid,uuid)";
 const MERGE_PAIR = "private.record_claim_merge_candidate(uuid,uuid,uuid)";
 
-const opened = new Set<pg.Client & { pid: number }>();
+const opened = new Set<Client & { pid: number }>();
 
 type World = {
-  admin: pg.Client;
+  admin: Client;
   tenant: string;
   login: (
     confirmed?: boolean,
@@ -39,7 +39,7 @@ type World = {
 };
 
 async function inWorld(run: (w: World) => Promise<void>) {
-  const admin = new pg.Client({ connectionString: ADMIN_URL });
+  const admin = new Client({ connectionString: ADMIN_URL });
   const tenant = randomUUID();
   const users: string[] = [];
   await admin.connect();
@@ -188,7 +188,7 @@ async function session(
     | "repeatable read"
     | "serializable" = "read committed",
 ) {
-  const c = new pg.Client({ connectionString: ADMIN_URL });
+  const c = new Client({ connectionString: ADMIN_URL });
   await c.connect();
 
   try {
@@ -220,7 +220,7 @@ const LEGACY_WRITERS = [
 ] as const;
 
 const legacyGiftCode = (
-  c: pg.Client,
+  c: Client,
   tenant: string,
   user: string | null,
   writer: (typeof LEGACY_WRITERS)[number],
@@ -262,12 +262,12 @@ async function droppedFor(w: World, user: string | null) {
   ]);
 }
 
-const redeem = (c: pg.Client, tenant: string, t: string) =>
+const redeem = (c: Client, tenant: string, t: string) =>
   c
     .query("select public.redeem_account_claim($1, $2) r", [tenant, t])
     .then((r) => r.rows[0].r as { status: string });
 
-async function finish(...clients: (pg.Client & { pid: number })[]) {
+async function finish(...clients: (Client & { pid: number })[]) {
   for (const c of clients) {
     await c.query("rollback").catch(() => undefined);
     await c.end().catch(() => undefined);

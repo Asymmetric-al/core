@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { fixtureSessionId } from "../shared/provider-session";
@@ -36,7 +36,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 / AL-2671: staff money commands, session read grants, and staff contributions summary (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -197,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(
       return row;
     }
 
-    async function prepareCallerTx(client: pg.Client, who: Staff) {
+    async function prepareCallerTx(client: Client, who: Staff) {
       await client.query("BEGIN");
 
       const sessionId = await fixtureSessionId(
@@ -228,15 +228,15 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function withTwoSessions<T>(
-      fn: (s1: pg.Client, s2: pg.Client, fx: Fixture) => Promise<T>,
+      fn: (s1: Client, s2: Client, fx: Fixture) => Promise<T>,
     ): Promise<T> {
       const fx = await seedTwoTenants(db);
       await db.query(
         "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
         [fx.A.entity],
       );
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([s1.connect(), s2.connect()]);
 
       try {

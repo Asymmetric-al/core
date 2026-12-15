@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { expect, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
@@ -37,7 +37,7 @@ const readColumns = {
 test.skipIf(!ADMIN_URL)(
   "grants exactly the columns the CRM and staff contribution operations query, without direct writes or anonymous access (D-18, AL-2678 WP5-Expand: the CRM's worker labels reach a worker's login through missionaries.party_id and its account link; D-18, AL-2681 / AL-2671: 20270175010000 grants caller-session staff read columns on staged_gifts, donation_crm_links, contribution_corrections, and contribution_correction_requests; AL-2681 / AL-2671: 20270193010000 grants staged_gift_allocations.is_fee_cover, so a staff session names a fee-cover line whose reserved fund row it cannot read; D-18, AL-2681 / AL-2671: 20270204010000 grants staged_gift_allocations.line_number and contribution_adjustments.actor_profile_id, adjustment_type, reason and source_surface, because the staff gift detail reads them on the caller's session, and rows stay limited by the staff read policy)",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {

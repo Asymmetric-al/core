@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -29,13 +29,13 @@ const signature =
 
 const call = "select pg_temp.apply_successor($1,$2,$3,$4,$5,$6,true) as id";
 
-async function installCaller(db: pg.Client) {
+async function installCaller(db: Client) {
   await db.query(`create function pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean)
     returns uuid language plpgsql security definer set search_path='' as $$
     begin return private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7); end $$`);
 }
 
-async function gift(db: pg.Client, side: Side, imported = false) {
+async function gift(db: Client, side: Side, imported = false) {
   const donor = await existingDonor(db, side, { name: "Donor fixture" });
   const id = randomUUID();
   await db.query("set constraints all deferred");
@@ -108,7 +108,7 @@ const factsCopy = copyReceiptFacts(`CASE WHEN $2 = 'void' THEN
   ELSE jsonb_set(lines_snapshot,'{0,label}','"Safe label"') END`);
 
 describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   let fx: Fixture;
   let finance: Staff;
   let other: Staff;
@@ -1083,7 +1083,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     }));
 
   it("refuses a stale restriction blocked behind a financial write and reissues the new amount", async () => {
-    const peer = new pg.Client({ connectionString: ADMIN_URL });
+    const peer = new Client({ connectionString: ADMIN_URL });
     await peer.connect();
 
     try {
@@ -1152,7 +1152,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
   });
 
   it("serializes a restriction with a financial revision and preserves the restricted labels", async () => {
-    const peer = new pg.Client({ connectionString: ADMIN_URL });
+    const peer = new Client({ connectionString: ADMIN_URL });
     await peer.connect();
     await installCaller(peer);
 

@@ -1,7 +1,7 @@
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -46,8 +46,8 @@ type Settled =
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 1: two sessions at once (identity serialized, resolution against promotion, revocation, two sweeps, two reviewers, and the fix round's F3, F4 and F9: the sweep, the apply, the disconnect and the worker in one order, the first threshold audited; real stack; each test commits two tenants, closes its sessions, then removes the tenants in its finally)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sessions: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sessions: Client[] = [];
     beforeAll(() => db.connect());
 
     afterAll(async () => {
@@ -59,7 +59,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function openSession() {
-      const s = new pg.Client({ connectionString: ADMIN_URL });
+      const s = new Client({ connectionString: ADMIN_URL });
       s.on("error", () => {});
       await s.connect();
       sessions.push(s);
@@ -67,7 +67,7 @@ describe.skipIf(!ADMIN_URL)(
       return s;
     }
 
-    const backend = new WeakMap<pg.Client, number>();
+    const backend = new WeakMap<Client, number>();
 
     async function opened() {
       const s = await openSession();
@@ -76,9 +76,9 @@ describe.skipIf(!ADMIN_URL)(
       return s;
     }
 
-    const pidOf = (s: pg.Client) => backend.get(s)!;
+    const pidOf = (s: Client) => backend.get(s)!;
 
-    async function pid(s: pg.Client) {
+    async function pid(s: Client) {
       return (await s.query("SELECT pg_backend_pid() AS p")).rows[0]
         .p as number;
     }
@@ -133,11 +133,11 @@ describe.skipIf(!ADMIN_URL)(
       throw new Error(`backend ${waiter} neither finished nor waited`);
     }
 
-    async function finish(s: pg.Client, result: Settled) {
+    async function finish(s: Client, result: Settled) {
       await s.query("value" in result ? "COMMIT" : "ROLLBACK");
     }
 
-    async function sweepIn(s: pg.Client, donationId: string) {
+    async function sweepIn(s: Client, donationId: string) {
       await s.query("BEGIN");
       await s.query("SELECT set_config('app.current_tenant_id', '', true)");
       await s.query("SET LOCAL ROLE service_role");
@@ -149,7 +149,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0].r as Outcome;
     }
 
-    async function closeIn(s: pg.Client, eventId: string) {
+    async function closeIn(s: Client, eventId: string) {
       await s.query("BEGIN");
       await s.query("SELECT set_config('app.current_tenant_id', '', true)");
       await s.query("SET LOCAL ROLE service_role");
@@ -217,7 +217,7 @@ describe.skipIf(!ADMIN_URL)(
       return await storeEvent(db, fx.A, { pi, amount: intake.amount });
     }
 
-    async function coreIn(s: pg.Client, tenant: string, eventId: string) {
+    async function coreIn(s: Client, tenant: string, eventId: string) {
       await s.query("BEGIN");
       await s.query("SET LOCAL ROLE tenant_guard");
       await s.query("SELECT tenant_guard.enter($1)", [tenant]);
@@ -339,7 +339,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function resolveIn(
-      s: pg.Client,
+      s: Client,
       fx: Fixture,
       who: Awaited<ReturnType<typeof staff>>,
       holdId: string,
@@ -369,7 +369,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0].r as Outcome;
     }
 
-    async function promoteIn(s: pg.Client, giftId: string) {
+    async function promoteIn(s: Client, giftId: string) {
       await s.query("BEGIN");
       await s.query(
         "UPDATE public.staged_gifts SET status = 'posted' WHERE id = $1",
@@ -399,7 +399,7 @@ describe.skipIf(!ADMIN_URL)(
           };
         });
 
-        const holdOwnIntake = async (s: pg.Client, donationId: string) => {
+        const holdOwnIntake = async (s: Client, donationId: string) => {
           await s.query("BEGIN");
           await s.query("SET LOCAL lock_timeout = '10s'");
           await s.query("SET LOCAL statement_timeout = '20s'");
@@ -409,7 +409,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         };
 
-        const applyHeld = async (s: pg.Client, eventId: string) => {
+        const applyHeld = async (s: Client, eventId: string) => {
           await s.query("SET LOCAL ROLE tenant_guard");
           await s.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
 
@@ -472,13 +472,13 @@ describe.skipIf(!ADMIN_URL)(
         const s1 = await opened();
         const s2 = await opened();
 
-        const limited = async (s: pg.Client) => {
+        const limited = async (s: Client) => {
           await s.query("BEGIN");
           await s.query("SET LOCAL lock_timeout = '10s'");
           await s.query("SET LOCAL statement_timeout = '20s'");
         };
 
-        const partyFor = (s: pg.Client) =>
+        const partyFor = (s: Client) =>
           s
             .query(
               "SELECT public.donor_party_for_insert($1, $2, 'Dana Writer', $3) AS party",
@@ -580,7 +580,7 @@ describe.skipIf(!ADMIN_URL)(
         const s1 = await openSession();
         const s2 = await openSession();
 
-        const sweepIn = async (s: pg.Client) => {
+        const sweepIn = async (s: Client) => {
           await s.query("BEGIN");
           await s.query("SET LOCAL ROLE service_role");
 
@@ -1117,7 +1117,7 @@ describe.skipIf(!ADMIN_URL)(
           return await staff(db, fx.A, "admin");
         });
 
-        const setIn = async (s: pg.Client, cents: number) => {
+        const setIn = async (s: Client, cents: number) => {
           await s.query("BEGIN");
           await s.query(
             `SELECT set_config('request.jwt.claims', $1, true),

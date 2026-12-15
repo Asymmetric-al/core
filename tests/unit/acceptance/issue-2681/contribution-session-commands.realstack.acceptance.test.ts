@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -46,7 +46,7 @@ function named(schema: string, fn: string, args: Record<string, unknown>) {
 describe.skipIf(!ADMIN_URL)(
   "the commands the gift action route and the receipt resend worker call accept the arguments the product builds (real stack, two organizations)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {

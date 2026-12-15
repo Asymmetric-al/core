@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -21,7 +21,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
+async function tx<T>(db: Client, fn: () => Promise<T>) {
   await db.query("begin");
 
   try {
@@ -31,7 +31,7 @@ async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
   }
 }
 
-async function failure(db: pg.Client, sql: string, params: unknown[] = []) {
+async function failure(db: Client, sql: string, params: unknown[] = []) {
   await db.query("savepoint probe");
 
   try {
@@ -59,7 +59,7 @@ function transactionBody(sql: string) {
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 r5b: public.donors.party_id is NOT NULL and the temporary fill trigger is dropped",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const queryAs = asRole(db, id);
     const keep = keepAs(db, id);

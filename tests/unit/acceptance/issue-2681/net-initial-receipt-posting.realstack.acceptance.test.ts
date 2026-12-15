@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
@@ -67,7 +67,7 @@ function extractDownSql(sql: string) {
 describe.skipIf(!ADMIN_URL)(
   "net initial receipt posting and retirement of duplicate stage finalizer triggers",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

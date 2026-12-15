@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -943,7 +943,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 describe.skipIf(!ADMIN_URL)(
   "money-table embeds resolve on the migrated catalog as PostgREST does (round M M1, round N F1, round O A)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

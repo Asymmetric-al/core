@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 import { PERMANENT_PUBLIC_PAGE_SEGMENTS } from "@asym/lib/cms/public-page";
 import { readCoreLinkTargets } from "@asym/lib/payments/checkout-designations";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -61,7 +61,7 @@ describe.skipIf(!ADMIN_URL)(
   { timeout: 120_000 },
   () => {
     const id = fixtureIds();
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const notices: string[] = [];
 
     const hosts = {
@@ -1082,7 +1082,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("holds a fund close, a party or worker change and a publication until it commits", async () => {
-        const other = new pg.Client({ connectionString: ADMIN_URL });
+        const other = new Client({ connectionString: ADMIN_URL });
         await other.connect();
 
         try {

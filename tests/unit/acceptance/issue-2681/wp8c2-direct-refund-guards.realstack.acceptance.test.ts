@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -49,7 +49,7 @@ const READ_PAGE =
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8c-2: the direct refund commands check the refund capability, the approval policy and open disputes themselves (plan:1145-1147; real stack, every case rolled back; tests/docs/adr/0010)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -340,7 +340,7 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8c-2: the local reconciliation check reports its findings and changes nothing (plan:1152; real stack, fixture committed so a write in the check's own transaction shows; tests/docs/adr/0010)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let fx: Fixture;
     let finance: Staff;
     let admin: Staff;

@@ -24,7 +24,7 @@
  */
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
@@ -56,7 +56,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 the Web Studio tenant cookie against live memberships (real stack; D-18: WP6 part 2b's strategy reads no public.tenants and links the login as a principal-links row)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
 
     // UWS: development staff in TA (wsA) and finance staff in TB (wsB), and a

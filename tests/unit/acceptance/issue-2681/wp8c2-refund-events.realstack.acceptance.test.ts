@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
 import { beforeAll, afterAll, describe, it, expect } from "vitest";
 import {
   ADMIN_URL,
@@ -38,7 +38,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 );
 
 describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const files = receiptFiles(db);
 
   const mailClient = () => ({

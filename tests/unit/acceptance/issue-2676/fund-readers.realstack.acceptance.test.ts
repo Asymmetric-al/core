@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { readFund } from "../../../../apps/admin/src/cms/tenancy/core-session";
@@ -32,7 +32,7 @@ describe("giving target boundaries", () => {
 describe.skipIf(!ADMIN_URL)(
   "Web Studio's fund lookup as a staff editor",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const queryAs = asRole(db, id);
     beforeAll(() => db.connect());

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg, { types } from "pg";
+import { Client, types } from "pg";
+import type { CustomTypesConfig } from "pg";
 
 import type {
   MailDependencies,
@@ -89,7 +90,7 @@ function errorOf(error: unknown) {
   };
 }
 
-const restTypes: pg.CustomTypesConfig = {
+const restTypes: CustomTypesConfig = {
   getTypeParser: (oid, format) =>
     oid === types.builtins.TIMESTAMPTZ
       ? (value: string) => {
@@ -110,8 +111,8 @@ export function sessionClient(url: string, session: SessionContext) {
 }
 
 export function serviceClient(url: string, session?: SessionContext) {
-  const run = async <T>(fn: (c: pg.Client) => Promise<T>) => {
-    const c = new pg.Client({ connectionString: url, types: restTypes });
+  const run = async <T>(fn: (c: Client) => Promise<T>) => {
+    const c = new Client({ connectionString: url, types: restTypes });
     await c.connect();
 
     try {
@@ -491,7 +492,7 @@ export function receiptClockClient(
   };
 }
 
-export function historicalReceiptClient(url: string, db: pg.Client) {
+export function historicalReceiptClient(url: string, db: Client) {
   const client = receiptClockClient(
     url,
     async () =>
@@ -536,7 +537,7 @@ export type MailSide = {
 };
 
 export async function mailGift(
-  db: pg.Client,
+  db: Client,
   side: { tenant: string; donor: string },
   amount = 2500,
 ) {
@@ -560,10 +561,7 @@ export async function mailGift(
   return { donation, gift };
 }
 
-export async function mailSide(
-  db: pg.Client,
-  label: string,
-): Promise<MailSide> {
+export async function mailSide(db: Client, label: string): Promise<MailSide> {
   const tenant = randomUUID();
   const email = `p3-${label.toLowerCase()}-${tenant.slice(0, 8)}@example.test`;
   await db.query(
@@ -591,21 +589,21 @@ const MAIL_PART_FILES = "AL-2681 P3 real-stack files that run the mail part";
 
 export const MAIL_PART_WAIT_MS = 900_000;
 
-export async function holdMailPart(db: pg.Client) {
+export async function holdMailPart(db: Client) {
   await db.query(
     "SELECT pg_catalog.pg_advisory_lock(pg_catalog.hashtext($1))",
     [MAIL_PART_FILES],
   );
 }
 
-export async function releaseMailPart(db: pg.Client) {
+export async function releaseMailPart(db: Client) {
   await db.query(
     "SELECT pg_catalog.pg_advisory_unlock(pg_catalog.hashtext($1))",
     [MAIL_PART_FILES],
   );
 }
 
-export async function removeMailSides(db: pg.Client, sides: MailSide[]) {
+export async function removeMailSides(db: Client, sides: MailSide[]) {
   const tenants = sides.map((side) => side.tenant);
   await db.query("BEGIN");
 
@@ -729,7 +727,7 @@ export function mailDeps(
   };
 }
 
-export async function recordsOf(db: pg.Client, tenant: string) {
+export async function recordsOf(db: Client, tenant: string) {
   return (
     await db.query(
       `SELECT id, status, purpose, source_kind, source_id, staged_gift_id,
@@ -744,7 +742,7 @@ export async function recordsOf(db: pg.Client, tenant: string) {
   ).rows as Row[];
 }
 
-export async function giftReceipt(db: pg.Client, gift: string) {
+export async function giftReceipt(db: Client, gift: string) {
   return (
     await db.query(
       `SELECT receipt_status, receipt_send_log_id, last_error_code, last_error_message
@@ -755,7 +753,7 @@ export async function giftReceipt(db: pg.Client, gift: string) {
 }
 
 export async function setReceipt(
-  db: pg.Client,
+  db: Client,
   gift: string,
   status: string,
   record: string | null = null,

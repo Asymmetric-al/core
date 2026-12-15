@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -48,7 +48,7 @@ test.runIf(required && !ready)(
 describe.skipIf(!ready)(
   "the dispatch ledger records an outcome through the Data API (PostgREST, #3013; the fixture commits and is removed in afterAll)",
   () => {
-    const db = new pg.Client({ connectionString: database });
+    const db = new Client({ connectionString: database });
 
     const clientFor = (key: string) =>
       createClient(url!, key, {

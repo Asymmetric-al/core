@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 import { PERMANENT_PUBLIC_PAGE_SEGMENTS } from "@asym/lib/cms/public-page";
 import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { claimSql } from "../issue-2676/site-fixture";
@@ -50,7 +50,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4c: the migration over a live page head under a name it reserves (real database, rolled back)",
   { timeout: 120_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const dev = who(id, "UST", "mST", "TA");
     const site = randomUUID();

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { vi } from "vitest";
 
 import { ADMIN_URL } from "../issue-2674/harness";
@@ -95,12 +95,12 @@ export async function bootCmsStack() {
   const { webStudioTenantCookie } =
     await import("../../../../apps/admin/src/cms/web-studio-tenant-cookie");
 
-  const owner = new pg.Client({
+  const owner = new Client({
     connectionString: withRole(ADMIN_URL, "cms_owner"),
   });
 
   await owner.connect();
-  const admin = new pg.Client({ connectionString: ADMIN_URL });
+  const admin = new Client({ connectionString: ADMIN_URL });
   await admin.connect();
 
   const created: [string, string][] = [];

@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -59,7 +60,7 @@ function readPgError(err: unknown): {
 }
 
 async function waitForLockWait(
-  admin: pg.Client,
+  admin: Client,
   pid: number,
   timeoutMs = 5000,
 ): Promise<void> {
@@ -116,7 +117,7 @@ type Caller = {
 describe.skipIf(!ADMIN_URL)(
   "N2 part 3 PR A: public Site identity, default-off footer credit, and expand-safe admission (AL-2671)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const tag = randomUUID().slice(0, 8);
 
     const id = {
@@ -187,7 +188,7 @@ describe.skipIf(!ADMIN_URL)(
       roleClass: "staff",
     };
 
-    async function asRole<T extends pg.QueryResultRow = pg.QueryResultRow>(
+    async function asRole<T extends QueryResultRow = QueryResultRow>(
       role: "anon" | "authenticated",
       caller: Caller | null,
       sql: string,
@@ -1186,9 +1187,9 @@ test.skipIf(!ADMIN_URL)(
   "rejects a contended set_site_identity when staff proof lapses while waiting on FOR UPDATE (T4)",
   async () => {
     assertSafeReplayAdminUrl(ADMIN_URL);
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    const conn1 = new pg.Client({ connectionString: ADMIN_URL });
-    const conn2 = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
+    const conn1 = new Client({ connectionString: ADMIN_URL });
+    const conn2 = new Client({ connectionString: ADMIN_URL });
     const tenantId = randomUUID();
     const userId = randomUUID();
     const membershipId = randomUUID();
@@ -1343,9 +1344,9 @@ test.skipIf(!ADMIN_URL)(
   "preserves both edits and records the first committed state in the second audit entry across two concurrent set_site_identity sessions (T7)",
   async () => {
     assertSafeReplayAdminUrl(ADMIN_URL);
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    const conn1 = new pg.Client({ connectionString: ADMIN_URL });
-    const conn2 = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
+    const conn1 = new Client({ connectionString: ADMIN_URL });
+    const conn2 = new Client({ connectionString: ADMIN_URL });
     const tenantId = randomUUID();
     const userId = randomUUID();
     const membershipId = randomUUID();
@@ -1379,7 +1380,7 @@ test.skipIf(!ADMIN_URL)(
       sessionId = await createProviderSession(admin, userId, tenantId);
       await admin.query("commit");
 
-      const setupSession = async (client: pg.Client) => {
+      const setupSession = async (client: Client) => {
         await client.query("begin");
         await client.query("set local role authenticated");
         await client.query(
@@ -1513,7 +1514,7 @@ test.skipIf(!ADMIN_URL)(
   "defaults footer_credit to false on a Site seeded before migration 20270116010000 runs (N11)",
   async () => {
     assertSafeReplayAdminUrl(ADMIN_URL);
-    const preUpDb = new pg.Client({ connectionString: ADMIN_URL });
+    const preUpDb = new Client({ connectionString: ADMIN_URL });
     await preUpDb.connect();
 
     try {

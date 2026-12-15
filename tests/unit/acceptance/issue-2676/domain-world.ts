@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 
 import { fixtureSessionId } from "../shared/provider-session";
 
@@ -51,9 +51,9 @@ export async function codeOf(work: Promise<unknown>): Promise<string | null> {
 }
 
 export function createDomainWorld(url: string) {
-  const s1 = new pg.Client({ connectionString: url });
-  const s2 = new pg.Client({ connectionString: url });
-  const observer = new pg.Client({ connectionString: url });
+  const s1 = new Client({ connectionString: url });
+  const s2 = new Client({ connectionString: url });
+  const observer = new Client({ connectionString: url });
   const orgs: Org[] = [];
   const pids = { s1: 0, s2: 0 };
 
@@ -140,7 +140,7 @@ export function createDomainWorld(url: string) {
   }
 
   async function asCaller(
-    client: pg.Client,
+    client: Client,
     role: string,
     opts: { sub?: string; aal?: string; headers?: Record<string, string> },
   ) {
@@ -170,7 +170,7 @@ export function createDomainWorld(url: string) {
     );
   }
 
-  function asStaff(client: pg.Client, org: Org) {
+  function asStaff(client: Client, org: Org) {
     return asCaller(client, "authenticated", {
       sub: org.userId,
       headers: {
@@ -180,13 +180,13 @@ export function createDomainWorld(url: string) {
     });
   }
 
-  function asOperator(client: pg.Client, org: Org, aal = "aal2") {
+  function asOperator(client: Client, org: Org, aal = "aal2") {
     return asCaller(client, "authenticated", { sub: org.operatorId, aal });
   }
 
   async function inTx<T>(
-    client: pg.Client,
-    enter: (client: pg.Client) => Promise<void>,
+    client: Client,
+    enter: (client: Client) => Promise<void>,
     sql: string,
     params: unknown[] = [],
   ): Promise<T> {
@@ -294,7 +294,7 @@ export function createDomainWorld(url: string) {
   }
 
   async function record(
-    client: pg.Client,
+    client: Client,
     org: Org,
     observations: Observation[],
     observedAt: string | null = null,
@@ -325,7 +325,7 @@ export function createDomainWorld(url: string) {
   }
 
   async function recordShifted(
-    client: pg.Client,
+    client: Client,
     org: Org,
     observations: Observation[],
     seconds: number,
@@ -362,7 +362,7 @@ export function createDomainWorld(url: string) {
     return org;
   }
 
-  function activate(org: Org, client: pg.Client = s1) {
+  function activate(org: Org, client: Client = s1) {
     return inTx(
       client,
       (c) => asStaff(c, org),
@@ -384,7 +384,7 @@ export function createDomainWorld(url: string) {
     return res.rows[0]!;
   }
 
-  function worker(client: pg.Client): DomainWorkerRpcClient {
+  function worker(client: Client): DomainWorkerRpcClient {
     return {
       rpc: async (fn, args = {}) => {
         const names = Object.keys(args);

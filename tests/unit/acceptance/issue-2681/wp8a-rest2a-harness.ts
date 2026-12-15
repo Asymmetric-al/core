@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 
 import {
   attempt,
@@ -24,7 +24,7 @@ const hostOf = (label: string) =>
 const PROOFS =
   "control_proved_at, attached_at, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at";
 
-export async function admitHosts(db: pg.Client, side: Side): Promise<Hosts> {
+export async function admitHosts(db: Client, side: Side): Promise<Hosts> {
   await role(db, null);
 
   const siteId = (
@@ -50,7 +50,7 @@ export async function admitHosts(db: pg.Client, side: Side): Promise<Hosts> {
   return { site, siteId, home };
 }
 
-export async function dualHost(db: pg.Client, side: Side, hosts: Hosts) {
+export async function dualHost(db: Client, side: Side, hosts: Hosts) {
   await role(db, null);
   const host = hostOf("both");
   await db.query(
@@ -72,7 +72,7 @@ export const verifiedActor = (email = uniqueEmail("signed")) => ({
   email_confirmed: true,
 });
 
-export async function rest2aWorld(db: pg.Client) {
+export async function rest2aWorld(db: Client) {
   const fx = await seedTwoTenants(db);
   const hostsA = await admitHosts(db, fx.A);
   const hostsB = await admitHosts(db, fx.B);
@@ -82,7 +82,7 @@ export async function rest2aWorld(db: pg.Client) {
   return { fx, A: fx.A, B: fx.B, hostsA, hostsB, feeA };
 }
 
-export async function intakeOf(db: pg.Client, donationId: string) {
+export async function intakeOf(db: Client, donationId: string) {
   await role(db, null);
 
   return (
@@ -96,7 +96,7 @@ export async function intakeOf(db: pg.Client, donationId: string) {
   ).rows[0] as Record<string, unknown>;
 }
 
-export async function intakeLinesOf(db: pg.Client, donationId: string) {
+export async function intakeLinesOf(db: Client, donationId: string) {
   await role(db, null);
 
   return (
@@ -108,7 +108,7 @@ export async function intakeLinesOf(db: pg.Client, donationId: string) {
   ).rows as Record<string, unknown>[];
 }
 
-export async function intakeContactOf(db: pg.Client, donationId: string) {
+export async function intakeContactOf(db: Client, donationId: string) {
   await role(db, null);
 
   return (
@@ -120,7 +120,7 @@ export async function intakeContactOf(db: pg.Client, donationId: string) {
   ).rows[0] as Record<string, unknown>;
 }
 
-export async function intakeRequestsOf(db: pg.Client, donationId: string) {
+export async function intakeRequestsOf(db: Client, donationId: string) {
   await role(db, null);
 
   return (
@@ -133,7 +133,7 @@ export async function intakeRequestsOf(db: pg.Client, donationId: string) {
   ).rows as Record<string, unknown>[];
 }
 
-export async function readyOnlyHost(db: pg.Client, side: Side) {
+export async function readyOnlyHost(db: Client, side: Side) {
   await role(db, null);
 
   const siteId = (
@@ -231,7 +231,7 @@ export function signedInRequest(
   };
 }
 
-export async function donorOfDesignation(db: pg.Client, r: GiftRequest) {
+export async function donorOfDesignation(db: Client, r: GiftRequest) {
   const first = r.lines[0];
   const user = (r.actor as { user_id?: unknown } | null | undefined)?.user_id;
 
@@ -255,7 +255,7 @@ export async function donorOfDesignation(db: pg.Client, r: GiftRequest) {
 }
 
 export async function signedInStep(
-  db: pg.Client,
+  db: Client,
   r: GiftRequest,
   step: string,
   extra: Record<string, unknown> = {},
@@ -283,7 +283,7 @@ export async function signedInStep(
   return a;
 }
 
-export async function begin(db: pg.Client, r: GiftRequest): Promise<Attempt> {
+export async function begin(db: Client, r: GiftRequest): Promise<Attempt> {
   await role(db, null);
   await db.query(
     "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
@@ -311,7 +311,7 @@ export function begun(a: Attempt) {
   };
 }
 
-export async function intakeCounts(db: pg.Client, tenant: string) {
+export async function intakeCounts(db: Client, tenant: string) {
   await role(db, null);
 
   return (
@@ -327,7 +327,7 @@ export async function intakeCounts(db: pg.Client, tenant: string) {
 }
 
 export async function configRead(
-  db: pg.Client,
+  db: Client,
   host: string,
   targets: { fund?: string; missionary?: string }[],
   surface = "website",
@@ -363,7 +363,7 @@ export async function configRead(
 }
 
 export async function configFor(
-  db: pg.Client,
+  db: Client,
   host: string,
   targets: { fund?: string; missionary?: string }[],
   surface = "website",
@@ -398,7 +398,7 @@ export const attemptArgs = (r: AttemptRequest) => [
 ];
 
 export async function attemptGift(
-  db: pg.Client,
+  db: Client,
   r: AttemptRequest,
 ): Promise<AttemptAnswer> {
   await role(db, "service_role");
@@ -416,7 +416,7 @@ type Answer =
   | { ok: false; code?: string; message?: string };
 
 export function launch(
-  client: pg.Client,
+  client: Client,
   sql: string,
   params: unknown[] = [],
 ): Promise<Answer> {
@@ -433,7 +433,7 @@ export function launch(
 export const said = (a: Answer) =>
   a.ok ? "committed" : `${a.code} ${a.message}`;
 
-export async function blockedBy(db: pg.Client, pid: number) {
+export async function blockedBy(db: Client, pid: number) {
   for (let i = 0; i < 100; i += 1) {
     const blockers = (await db.query("SELECT pg_blocking_pids($1) AS b", [pid]))
       .rows[0].b as number[];
@@ -448,10 +448,10 @@ export async function blockedBy(db: pg.Client, pid: number) {
   return false;
 }
 
-export const pidOf = async (client: pg.Client) =>
+export const pidOf = async (client: Client) =>
   (await client.query("SELECT pg_backend_pid() AS p")).rows[0].p as number;
 
-export async function committedWorld(db: pg.Client) {
+export async function committedWorld(db: Client) {
   await db.query("BEGIN");
 
   try {
@@ -467,13 +467,13 @@ export async function committedWorld(db: pg.Client) {
 }
 
 export async function twoSessions<T>(
-  db: pg.Client,
+  db: Client,
   url: string,
-  fn: (s1: pg.Client, s2: pg.Client, fx: Fixture, hosts: Hosts) => Promise<T>,
+  fn: (s1: Client, s2: Client, fx: Fixture, hosts: Hosts) => Promise<T>,
 ): Promise<T> {
-  const s1 = new pg.Client({ connectionString: url });
-  const s2 = new pg.Client({ connectionString: url });
-  const opened: pg.Client[] = [];
+  const s1 = new Client({ connectionString: url });
+  const s2 = new Client({ connectionString: url });
+  const opened: Client[] = [];
   let fx: Fixture | undefined;
 
   try {
@@ -497,7 +497,7 @@ export async function twoSessions<T>(
   }
 }
 
-export async function removeRest2aTenants(db: pg.Client, fx: Fixture) {
+export async function removeRest2aTenants(db: Client, fx: Fixture) {
   const tenants = [fx.A.tenant, fx.B.tenant];
   await db.query("BEGIN");
 
@@ -528,7 +528,7 @@ export async function removeRest2aTenants(db: pg.Client, fx: Fixture) {
   await removeTwoTenants(db, fx);
 }
 
-export async function secondEntityBinding(db: pg.Client, side: Side) {
+export async function secondEntityBinding(db: Client, side: Side) {
   await role(db, null);
   const account = `acct_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
   const intent = randomUUID();

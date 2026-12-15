@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { createGivingConfigHandler } from "../../../../packages/api/src/donate/guest/config-handler";
@@ -45,7 +45,7 @@ type Wire = {
 
 type Line = { fundId?: string; missionaryId?: string; amountCents: number };
 
-function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
+function onDatabase(db: Client, who: { actor: GuestActor | null }) {
   const wire: Wire = { calls: [] };
   const counts = { readPayment: 0, sendFirst: 0, clientSecret: 0 };
   const sent = new Map<string, string>();
@@ -173,7 +173,7 @@ const without = (counts: Record<string, number>, key: string) =>
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 N5 part 2, PR 2, fix round: the signed-in checkout through HTTP against the database (real stack; the intake and config handlers call the wrappers as service_role; every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

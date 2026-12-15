@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
@@ -131,7 +131,7 @@ const bodyOf = (file: string, fn: string) =>
 describe.skipIf(!ADMIN_URL)(
   "provider reconciliation recovery: settled refund attempts no longer hide a refund, a late event after a snapshot adoption is stale, each reversal keeps its own case and a dismissal holds, snapshot adoption waits for an account's event writes, and a reversal page names where it continues from",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -1294,9 +1294,9 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("a snapshot adoption waits for an uncommitted event write of the same account and then refuses for signed evidence, an event write waits for an open adoption and then applies without a second staged gift, and the other organization's writes never wait", async () => {
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
-      const connected: pg.Client[] = [];
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
+      const connected: Client[] = [];
       let fx: Awaited<ReturnType<typeof seedTwoTenants>> | undefined;
       let adminUser: string | undefined;
 

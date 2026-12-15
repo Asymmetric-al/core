@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { expect } from "vitest";
 
 export type Answer = Record<string, unknown>;
@@ -75,7 +75,7 @@ function storedLinkOf(row: StoredRow | undefined): StoredLink {
 }
 
 export function protectedLinkFixtures(adminUrl: string, label: string) {
-  const admin = new pg.Client({ connectionString: adminUrl });
+  const admin = new Client({ connectionString: adminUrl });
   const tenantA = randomUUID();
   const tenantB = randomUUID();
   const tenantC = randomUUID();
@@ -173,8 +173,8 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     return (rows[0]?.id as string | undefined) ?? randomUUID();
   }
 
-  async function asService<T>(run: (c: pg.Client) => Promise<T>) {
-    const c = new pg.Client({ connectionString: adminUrl });
+  async function asService<T>(run: (c: Client) => Promise<T>) {
+    const c = new Client({ connectionString: adminUrl });
     await c.connect();
 
     try {

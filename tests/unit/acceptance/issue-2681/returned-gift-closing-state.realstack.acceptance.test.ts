@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createProviderSession } from "../shared/provider-session";
@@ -83,7 +83,7 @@ const NEW_FUNCTIONS = [
 describe.skipIf(!ADMIN_URL)(
   "returned unposted gifts close as refunded or voided, reopen when a reversal is undone, and never reach the ledger",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

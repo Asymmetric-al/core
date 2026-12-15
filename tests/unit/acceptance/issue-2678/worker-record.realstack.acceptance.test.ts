@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { BLANK_ALIASES, REAL_ALIAS, codePoints } from "./blank-aliases";
@@ -138,7 +138,7 @@ function downSql(file: string) {
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 part 2-r2b1: the worker's record, the audited reveal and the narrowed grants (plan lines 984, 1004, 1006; R2B-Q1, R-P7, Q6)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     const id = {
       ...fixtureIds(),
@@ -801,8 +801,8 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 part 2-r2b1, the migration on a scratch database: the committed check, a second run and the Down",
   () => {
     const name = `acc2678r2b1_${randomUUID().replaceAll("-", "")}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    let db: pg.Client;
+    const admin = new Client({ connectionString: ADMIN_URL });
+    let db: Client;
     let url = "";
     let created = false;
     let file = "";
@@ -855,7 +855,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe(0);
       }
 
-      db = new pg.Client({ connectionString: url });
+      db = new Client({ connectionString: url });
       await db.connect();
     }, 900_000);
 

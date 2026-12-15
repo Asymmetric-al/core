@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fixtureSessionId } from "../shared/provider-session";
@@ -429,7 +429,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 staff giving report aggregate over one filtered population",
   { timeout: 1_200_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

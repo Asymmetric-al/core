@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
@@ -280,7 +280,7 @@ const BASE = (v: Ids) => {
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 part 2-r2s: public.donor_is_restricted_party, the one fact a colleague's reader asks (ruling point 2; Q4; D-18, AL-2678 WP5-Expand: a donor's or worker's login is the account link the fixture writes to its row's Party, and the fixture refuses a second Party for a login that already holds a link in that organization)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(async () => {
       await db.connect();
     });

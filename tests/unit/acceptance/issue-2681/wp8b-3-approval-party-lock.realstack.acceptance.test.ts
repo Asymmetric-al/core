@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -36,7 +36,7 @@ type Worker = { party: string; worker: string; gift: string };
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 3, P1 fix F1: approval by hand share-locks the Party of each line's worker before it writes receipt facts, as the worker does, so a restriction cannot commit between approval's read of the worker's name and approval's commit (real stack, two committed sessions)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let fx: Fixture | undefined;
     let adminA: Staff;
     let financeA: Staff;
@@ -118,7 +118,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function approveIn(client: pg.Client, giftId: string) {
+    async function approveIn(client: Client, giftId: string) {
       const rev = (
         await client.query(
           "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
@@ -134,7 +134,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    const restrictIn = (client: pg.Client, party: string) =>
+    const restrictIn = (client: Client, party: string) =>
       asCaller(
         client,
         adminA,
@@ -163,11 +163,9 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function twoSessions(
-      fn: (a: pg.Client, r: pg.Client) => Promise<void>,
-    ) {
-      const a = new pg.Client({ connectionString: ADMIN_URL });
-      const r = new pg.Client({ connectionString: ADMIN_URL });
+    async function twoSessions(fn: (a: Client, r: Client) => Promise<void>) {
+      const a = new Client({ connectionString: ADMIN_URL });
+      const r = new Client({ connectionString: ADMIN_URL });
 
       try {
         await Promise.all([a.connect(), r.connect()]);

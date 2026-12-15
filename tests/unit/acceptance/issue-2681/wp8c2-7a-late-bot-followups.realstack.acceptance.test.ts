@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
@@ -21,7 +21,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 );
 
 describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());
@@ -132,7 +132,7 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
   it.each(["request", "batch"] as const)(
     "refuses stale Named %s after waiting for the intervening Anonymous change",
     async (kind) => {
-      const right = new pg.Client({ connectionString: ADMIN_URL });
+      const right = new Client({ connectionString: ADMIN_URL });
       await right.connect();
 
       try {

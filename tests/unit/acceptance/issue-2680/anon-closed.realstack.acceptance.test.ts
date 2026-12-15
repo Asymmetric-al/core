@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
@@ -25,11 +25,11 @@ const WRITES = (table: string) => [
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4b NA-06: anon reads none of the six content tables, under the role",
   () => {
-    let db: pg.Client;
+    let db: Client;
     let as: ReturnType<typeof asRole>;
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("begin");
       as = asRole(db, {});

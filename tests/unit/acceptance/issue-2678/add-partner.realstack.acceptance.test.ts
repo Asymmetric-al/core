@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { addPartnerHarness } from "./add-partner.harness";
@@ -33,7 +33,7 @@ const NAMED = '{"defaultAnonymousToRecipient": false}';
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest (brief invariants 5 and 6, rule 13; D-16 ruling on Add Partner, items 5-9): Add Partner is a human command on the caller's token; every refusal (42501, 22023 for a payload that is not a partner, 23505 for a key used otherwise) writes no Party, donor or command-log row",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -637,15 +637,15 @@ describe.skipIf(!ADMIN_URL)(
     it("two sessions with one key at once leave one Party, one donor and one log row, and both answer the original pair", async () => {
       const id: Record<string, string> = fixtureIds();
       const key = randomUUID();
-      const first = new pg.Client({ connectionString: ADMIN_URL });
-      const second = new pg.Client({ connectionString: ADMIN_URL });
+      const first = new Client({ connectionString: ADMIN_URL });
+      const second = new Client({ connectionString: ADMIN_URL });
       await db.query(fixtureSql(id as never));
 
       try {
         await first.connect();
         await second.connect();
 
-        const start = async (client: pg.Client) => {
+        const start = async (client: Client) => {
           await client.query("begin");
           await client.query("set local role authenticated");
           await client.query(
@@ -713,8 +713,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a revocation or a suspension committed while the command waits on its key refuses it (42501) and nothing is written: what the preamble checked is held to commit (fix round F4; red: the partner is written)", async () => {
       const id: Record<string, string> = fixtureIds();
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
-      const callerClient = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
+      const callerClient = new Client({ connectionString: ADMIN_URL });
       await db.query(fixtureSql(id as never));
 
       try {

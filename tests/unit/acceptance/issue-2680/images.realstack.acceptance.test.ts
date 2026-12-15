@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -48,7 +48,7 @@ const docWith = (title: string, assets: string[]) =>
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 pull request 2a: images of missionary updates in custody (invariants 6, 7 and 8; issue 2850 item 12)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const queryAs = asRole(db, id);
     const writeAs = keepAs(db, id);

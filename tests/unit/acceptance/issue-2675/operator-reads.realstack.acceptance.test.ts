@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -68,7 +68,7 @@ const HISTORY_COLUMNS = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c rest: the operators' picker list and the history with no organization (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let id: Record<string, string> = {};
     const as = asRole(db, new Proxy({}, { get: (_t, k: string) => id[k] }));
 

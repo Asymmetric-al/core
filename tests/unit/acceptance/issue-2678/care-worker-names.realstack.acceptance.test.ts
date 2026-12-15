@@ -1,7 +1,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
@@ -13,7 +13,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest 2b (brief stage5/wp5-rest.md, pull request 2, outcome 4 and invariant 12): Care's directory names a worker with no login by the Party's display name, keeps its care.access gate and gives no one a new column",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const tenant = randomUUID();
     const users: string[] = [];
 
@@ -63,7 +63,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function directory(user: string) {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
 
       try {

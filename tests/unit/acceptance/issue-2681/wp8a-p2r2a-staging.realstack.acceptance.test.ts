@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -34,7 +34,7 @@ const STAGING_BALANCE =
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: the staging generation and the observations (index sections 3.3 and 3.4; real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

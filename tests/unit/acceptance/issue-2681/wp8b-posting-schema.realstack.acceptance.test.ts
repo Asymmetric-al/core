@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -63,7 +63,7 @@ describe("WP8b PR 2a Plan 431 amendment and seed tax ID check", () => {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 2a: posted tables immutability, ready_to_post retirement, open-hold guard, no-cascade (real stack, single-session rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {

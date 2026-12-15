@@ -1,7 +1,7 @@
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -42,7 +42,7 @@ const A4_NAME_LOCK_MESSAGE =
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8d PR 1: two-session concurrency proofs for R1, R2, B1 seventh pin, and concurrent Legal Entity creation (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -77,7 +77,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function setCallerSession(client: pg.Client, who: Staff) {
+    async function setCallerSession(client: Client, who: Staff) {
       await client.query(
         `SELECT set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),

@@ -5,7 +5,8 @@ import {
   sendPriorBuildReceipt,
 } from "./wp8b-3-legacy-receipt-fixture";
 import type { LegacyReceiptSnapshotFixtureContent } from "./wp8b-3-legacy-receipt-fixture";
-import pg from "pg";
+import { Client } from "pg";
+import type { DatabaseError, QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -48,7 +49,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b 3 P3b: legacy-header receipts across builds: a correction made before the first receipt went replaces it, and the donor gets one mail with the corrected amount (real stack)",
   () => {
     let replay: Awaited<ReturnType<typeof openMailReplay>>;
-    let db: pg.Client;
+    let db: Client;
     let files: ReturnType<typeof receiptFiles>;
 
     const side = async (label: string) => {
@@ -158,7 +159,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const serviceSession = async () => {
-      const c = new pg.Client({ connectionString: replay.url });
+      const c = new Client({ connectionString: replay.url });
 
       try {
         await c.connect();
@@ -173,7 +174,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const rpcIn = async (
-      c: pg.Client,
+      c: Client,
       name: string,
       params: Record<string, unknown>,
     ) => {
@@ -196,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const correctIn = async (
-      c: pg.Client,
+      c: Client,
       s: MailSide,
       cents: number,
       choice: "email" | "pdf" | null = null,
@@ -352,7 +353,7 @@ describe.skipIf(!ADMIN_URL)(
       return { answer, calls: callsFor(p, s) };
     };
 
-    const waitersOn = async (c: pg.Client) => {
+    const waitersOn = async (c: Client) => {
       const pid = (await c.query("SELECT pg_backend_pid() AS p")).rows[0]
         .p as number;
 
@@ -379,7 +380,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error("Unexpected external fetch in realstack test");
       });
       replay = await openMailReplay(ADMIN_URL);
-      db = new pg.Client({ connectionString: replay.url });
+      db = new Client({ connectionString: replay.url });
       await db.connect();
       files = receiptFiles(db);
     }, MAIL_PART_WAIT_MS);
@@ -1412,7 +1413,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe(0);
       const first = await serviceSession();
       const contender = await serviceSession();
-      let retry: Promise<pg.QueryResult> | undefined;
+      let retry: Promise<QueryResult> | undefined;
 
       try {
         const key = [gift.tenant, gift.donation, "paid"];
@@ -1917,7 +1918,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the claim and the settle", () => {
-      const refundGift = (client: pg.Client, s: MailSide) =>
+      const refundGift = (client: Client, s: MailSide) =>
         client.query(
           "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = $1",
           [s.gift],
@@ -1979,7 +1980,7 @@ describe.skipIf(!ADMIN_URL)(
                 } catch (error) {
                   await c.query("ROLLBACK");
 
-                  return (error as pg.DatabaseError).code;
+                  return (error as DatabaseError).code;
                 }
               })(),
             );

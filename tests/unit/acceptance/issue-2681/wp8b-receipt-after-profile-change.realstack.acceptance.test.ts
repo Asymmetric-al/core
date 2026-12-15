@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
@@ -89,7 +89,7 @@ function memoryBucket(url: string) {
           return { data: null, error: { statusCode: "409" } };
         }
 
-        const db = new pg.Client({ connectionString: url });
+        const db = new Client({ connectionString: url });
         await db.connect();
 
         try {
@@ -142,7 +142,7 @@ const renderer: ReceiptRenderer = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b-3: a stored receipt stays byte-for-byte the same after the donor changes their name and address (plan:1140; real stack, committed fixture; the real render job, the donor's own profile command and the donor receipt route run, and only the PDF provider and Storage are stand-ins; tests/docs/adr/0010)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const bucket = memoryBucket(ADMIN_URL);
     let fx: Fixture | undefined;
     let donorLogin: Staff;
@@ -389,7 +389,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       };
 
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
       let job: Awaited<ReturnType<typeof runReceiptFileJob>>;
 

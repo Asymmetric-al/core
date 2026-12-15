@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
@@ -90,7 +90,7 @@ describe.skipIf(!ADMIN_URL)(
         AccessExclusiveLock: 8,
       };
 
-      const readHeldLocks = async (client: pg.Client) => {
+      const readHeldLocks = async (client: Client) => {
         const res = await client.query<{ rel: string; mode: string }>(
           `SELECT n.nspname || '.' || c.relname AS rel, l.mode
              FROM pg_catalog.pg_locks AS l
@@ -130,7 +130,7 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const waitForSleepOrBlock = async (
-        observer: pg.Client,
+        observer: Client,
         pid: number,
         deadlineMs: number,
       ) => {
@@ -179,7 +179,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const { locksBlock, rest } = extractLocksAndRest(sql);
-        const tx = new pg.Client({ connectionString: replay.url });
+        const tx = new Client({ connectionString: replay.url });
         await tx.connect();
 
         try {
@@ -249,8 +249,8 @@ describe.skipIf(!ADMIN_URL)(
 
       await checkNoEscalation("T", tablesSql);
 
-      const s1 = new pg.Client({ connectionString: replay.url });
-      const s2 = new pg.Client({ connectionString: replay.url });
+      const s1 = new Client({ connectionString: replay.url });
+      const s2 = new Client({ connectionString: replay.url });
       await s1.connect();
       await s2.connect();
 
@@ -302,8 +302,8 @@ describe.skipIf(!ADMIN_URL)(
 
       await checkNoEscalation("C", commandsSql);
 
-      const c1 = new pg.Client({ connectionString: replay.url });
-      const c2 = new pg.Client({ connectionString: replay.url });
+      const c1 = new Client({ connectionString: replay.url });
+      const c2 = new Client({ connectionString: replay.url });
       await c1.connect();
       await c2.connect();
 
@@ -352,8 +352,8 @@ describe.skipIf(!ADMIN_URL)(
       });
       await observer.query("rollback").catch(() => undefined);
 
-      const busyHolder = new pg.Client({ connectionString: replay.url });
-      const busyRunner = new pg.Client({ connectionString: replay.url });
+      const busyHolder = new Client({ connectionString: replay.url });
+      const busyRunner = new Client({ connectionString: replay.url });
       await busyHolder.connect();
       await busyRunner.connect();
 
@@ -454,7 +454,7 @@ describe.skipIf(!ADMIN_URL)(
         "DELETE FROM supabase_migrations.schema_migrations WHERE version = '20991231000000'",
       );
 
-      const downBusyHolder = new pg.Client({ connectionString: replay.url });
+      const downBusyHolder = new Client({ connectionString: replay.url });
       await downBusyHolder.connect();
 
       try {

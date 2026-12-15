@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -87,7 +87,7 @@ const GUARDS: [string, string, string][] = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 part 2-r1: a worker's name outside Mission Control, and the safety text (plan :1003, #2805 note 1 and obligation 2)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     const id = {
       ...fixtureIds(),

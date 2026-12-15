@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { deliverTestSend } from "../../../../packages/api/src/email/test-send-mail";
 import {
   storedMailLink,
@@ -171,7 +171,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b 3 P3b-2a: auth mail goes through the mail gateway, with one delivery record and no address (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const sides: MailSide[] = [];
     const users: string[] = [];
 

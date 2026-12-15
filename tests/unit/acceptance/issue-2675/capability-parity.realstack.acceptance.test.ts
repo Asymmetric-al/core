@@ -11,7 +11,7 @@
  */
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
@@ -128,7 +128,7 @@ describe("the registry's subjects (no database)", () => {
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 SQL capability function and registry (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const tenant = randomUUID();
     const sql: Record<string, string[]> = {};
 

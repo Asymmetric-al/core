@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -36,7 +36,7 @@ describe.skipIf(!ADMIN_URL)(
       const { STAFF_SESSION_REACH_SQL, staffSessionMarkingProblems } =
         await import("../../../../scripts/verify/tenant-rls-catalog.mjs");
 
-      const db = new pg.Client({ connectionString: ADMIN_URL });
+      const db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
 
       try {
@@ -62,7 +62,7 @@ describe.skipIf(!ADMIN_URL)(
       const { STAFF_SESSION_REACH_SQL, staffSessionMarkingProblems } =
         await import("../../../../scripts/verify/tenant-rls-catalog.mjs");
 
-      const db = new pg.Client({ connectionString: ADMIN_URL });
+      const db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
 
       try {

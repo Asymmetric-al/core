@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { GET } from "../../../../packages/api/src/donations";
@@ -101,7 +102,7 @@ const PUBLISHABLE_A = SELF_WORKERS.filter((key) => WORKERS[key].publishable);
 describe.skipIf(!ADMIN_URL)(
   "AL-2677: a donor's gift list carries a withheld worker (do_not_publish, restricted or high risk) as its id, public name and record dates only, at the database function and the donations route, while a publishable worker keeps every field the donor surface allows (Phase 10 publication firewall, the audit C1 donor-gift contract; real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const tag = randomUUID().slice(0, 8);
     let savepoint = 0;
     let queue: Promise<unknown> = Promise.resolve();
@@ -221,7 +222,7 @@ describe.skipIf(!ADMIN_URL)(
       return next;
     }
 
-    function asCaller<T extends pg.QueryResultRow>(
+    function asCaller<T extends QueryResultRow>(
       ctx: Ctx,
       sql: string,
       params: unknown[] = [],
@@ -275,7 +276,7 @@ describe.skipIf(!ADMIN_URL)(
     function asOwner(
       sql: string,
       params: unknown[] = [],
-    ): Promise<Outcome<pg.QueryResultRow>> {
+    ): Promise<Outcome<QueryResultRow>> {
       return serial(async () => {
         const sp = `sp_gift_withheld_${++savepoint}`;
         await db.query(`SAVEPOINT ${sp}`);

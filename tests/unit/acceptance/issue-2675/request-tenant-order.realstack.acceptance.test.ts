@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { expect, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
@@ -12,7 +12,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
 test.skipIf(!ADMIN_URL)(
   "protects restricted CRM notes using the selected tenant assignment on the joined chain",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {
@@ -60,7 +60,7 @@ test.skipIf(!ADMIN_URL)(
 test.skipIf(!ADMIN_URL)(
   "keeps a person with rows in two tenants to the selected tenant's notes, and a restricted note to the selected row's flag",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Record<string, string> = {};
 
     for (const k of ["TA", "TB", "U", "aFin", "aAdm", "bAdm"]) {

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -64,7 +64,7 @@ describe("AL-2677 WP4b part 1b: the demonstration Member Care grant (migration t
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b part 1b: the demonstration Member Care grant (real stack; every check is rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const notices: string[] = [];
 
     beforeAll(async () => {

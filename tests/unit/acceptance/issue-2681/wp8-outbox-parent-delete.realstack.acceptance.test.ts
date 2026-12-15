@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -23,7 +23,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8 donation outbox parent deletion",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -61,7 +61,7 @@ describe.skipIf(!ADMIN_URL)(
     ])(
       "refuses immediately at %s, parent first, when another transaction holds %s",
       async (table, holder) => {
-        const busy = new pg.Client({ connectionString: ADMIN_URL });
+        const busy = new Client({ connectionString: ADMIN_URL });
         await busy.connect();
 
         try {

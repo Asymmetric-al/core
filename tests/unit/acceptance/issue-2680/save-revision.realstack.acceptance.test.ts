@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -39,7 +39,7 @@ function saveSql(
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 pull request 1e: a save's revision comes from that save (issue 2850 items 27 and 28)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const writeAs = keepAs(db, id);
     const queryAs = asRole(db, id);

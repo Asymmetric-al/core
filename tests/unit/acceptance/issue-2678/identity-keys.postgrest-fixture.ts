@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, expect } from "vitest";
 
 export const url = process.env.WP5_IDENTITY_IT_URL;
@@ -81,7 +81,7 @@ export function identityKeysFixture() {
     plain: [TA, ids.mPlain!],
   };
 
-  const state: { db: pg.Client | undefined } = { db: undefined };
+  const state: { db: Client | undefined } = { db: undefined };
 
   async function api(
     path: string,
@@ -183,7 +183,7 @@ export function identityKeysFixture() {
       worker[w] = (await created.json()).id;
     }
 
-    const db = new pg.Client({ connectionString: database });
+    const db = new Client({ connectionString: database });
     state.db = db;
     await db.connect();
     await db.query("begin");

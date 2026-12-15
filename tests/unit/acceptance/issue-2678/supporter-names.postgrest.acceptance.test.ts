@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import * as followers from "../../../../packages/api/src/follower-requests";
@@ -275,7 +275,7 @@ const fullPatch = (name: string) => ({
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "AL-2678 WP5 part 2-r2s: a restricted person is an anonymous partner to a colleague, through PostgREST and each reader's own route",
   () => {
-    let db: pg.Client;
+    let db: Client;
 
     beforeAll(async () => {
       if (
@@ -313,7 +313,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         token[who] = (await login.json()).access_token;
       }
 
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
 

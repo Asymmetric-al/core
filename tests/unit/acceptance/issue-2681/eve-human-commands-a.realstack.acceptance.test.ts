@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -80,7 +80,7 @@ it("the capability mapping is replaced with one row added and its parallel mark 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 Eve human commands, A: the retention commands under the guard (real stack, every test rolled back; D-18, AL-2910 under ADR-0241:23, every Eve endpoint enforces a verified operator identity with MFA: each acting administrator is on the operator list with an aal2 session)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -567,7 +567,7 @@ describe.skipIf(!ADMIN_URL)(
         const runB = await runSummary(db, adminB.user);
         const eventB = await auditEvent(db, B);
         const holdB = await hold(db, own(adminB), "category", "audit_record");
-        const holder = new pg.Client({ connectionString: ADMIN_URL });
+        const holder = new Client({ connectionString: ADMIN_URL });
         await holder.connect();
 
         try {

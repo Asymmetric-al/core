@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./wp8a-rest2a-harness";
@@ -214,7 +214,7 @@ describe("AL-2681 WP8d PR 1 (R1): no road places a line-based gift's line in a c
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8d PR 1 (R1): the live writers of public.staged_gift_allocations are the listed ones, each with its check (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

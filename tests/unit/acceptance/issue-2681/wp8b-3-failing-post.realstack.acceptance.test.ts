@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -74,7 +74,7 @@ const FAULT = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 3, P1 (c): a post that keeps failing goes to a person: held at once when the failure is not transient, after three runs when it is, with a count of failed runs that survives the failed post's rollback (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -134,7 +134,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function failWith(
-      client: pg.Client,
+      client: Client,
       giftIds: string[],
       sqlstate: string,
     ) {
@@ -400,8 +400,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("two runs on one gift at once count once (two sessions, committed)", async () => {
       const fx: Fixture = await seedTwoTenants(db);
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
 
       try {
         await db.query(
@@ -432,7 +432,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await Promise.all([s1.connect(), s2.connect()]);
 
-        const prepare = async (client: pg.Client) => {
+        const prepare = async (client: Client) => {
           await client.query("BEGIN");
           await failWith(client, [id], "40001");
           await client.query(

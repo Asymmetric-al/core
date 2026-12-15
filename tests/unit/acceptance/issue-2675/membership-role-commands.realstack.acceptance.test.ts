@@ -32,7 +32,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, fixtureIds, fixtureSql } from "./harness";
@@ -73,7 +73,7 @@ type Outcome = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c: the role-change and revoke commands (real stack) (D-18: AL-2676: human commands require x-asym-tenant)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let id: Record<string, string> = {};
 
     beforeAll(() => db.connect());
@@ -1163,9 +1163,9 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c: two administrators demoting each other at once (real stack, committed) (D-18: AL-2676: human commands require x-asym-tenant)",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    const one = new pg.Client({ connectionString: ADMIN_URL });
-    const two = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
+    const one = new Client({ connectionString: ADMIN_URL });
+    const two = new Client({ connectionString: ADMIN_URL });
     const t = randomUUID();
     const u1 = randomUUID();
     const u2 = randomUUID();
@@ -1208,7 +1208,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    async function begin(client: pg.Client, user: string) {
+    async function begin(client: Client, user: string) {
       await client.query("begin");
 
       const sessionId = await fixtureSessionId(

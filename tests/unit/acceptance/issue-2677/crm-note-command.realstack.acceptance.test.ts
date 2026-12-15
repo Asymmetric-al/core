@@ -2,7 +2,7 @@ import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
@@ -77,7 +77,7 @@ const SUITE_TITLE =
   "the CRM note command (D-18: AL-2676: human commands require x-asym-tenant)";
 
 describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
-  let db: pg.Client;
+  let db: Client;
   let id: Record<string, string>;
 
   async function act(
@@ -170,7 +170,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   }
 
   beforeEach(async () => {
-    db = new pg.Client({ connectionString: ADMIN_URL });
+    db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
     await db.query("begin");
     id = fixtureIds();
@@ -700,9 +700,9 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 describe.skipIf(!ADMIN_URL)(
   "the CRM note command against a membership change in flight (committed) (D-18: AL-2676: human commands require x-asym-tenant)",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    const one = new pg.Client({ connectionString: ADMIN_URL });
-    const two = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
+    const one = new Client({ connectionString: ADMIN_URL });
+    const two = new Client({ connectionString: ADMIN_URL });
     const tenant = randomUUID();
     const users: string[] = [];
     let twoPid = 0;
@@ -773,7 +773,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function begin(
-      client: pg.Client,
+      client: Client,
       person: { user: string; assignment: string },
     ) {
       await client.query("begin");
@@ -801,7 +801,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    function create(client: pg.Client, key: string) {
+    function create(client: Client, key: string) {
       return client
         .query(
           "select public.create_crm_note($1, $2, 'Pastoral', 'Sensitive detail', 'restricted', null, null, null, null) as result",

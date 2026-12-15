@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
@@ -45,7 +45,7 @@ const refusal = (a: { ok: boolean; code?: string; message?: string }) =>
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a: a payment is recorded whatever state the organization or its account is in, while new intake is refused (plan:1156, 1157, 1161, 1169, 1137; real stack, every case rolled back; tests/docs/adr/0010)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -327,7 +327,7 @@ describe.skipIf(!ADMIN_URL)(
 const CHECKED =
   "SELECT public.signed_in_gift_for_fund($1::uuid, 'checked_begin', $2::jsonb) AS r";
 
-async function dbSeconds(db: pg.Client) {
+async function dbSeconds(db: Client) {
   await role(db, null);
 
   return Number(
@@ -339,7 +339,7 @@ async function dbSeconds(db: pg.Client) {
   );
 }
 
-async function donorLogin(db: pg.Client, side: Side, made: string[]) {
+async function donorLogin(db: Client, side: Side, made: string[]) {
   const login = await person(db, side);
   made.push(login.user);
   await role(db, null);
@@ -370,7 +370,7 @@ function signed(
   };
 }
 
-async function backdate(db: pg.Client, donationId: string, minutes: number) {
+async function backdate(db: Client, donationId: string, minutes: number) {
   await replica(
     db,
     "UPDATE public.donations SET created_at = clock_timestamp() - make_interval(mins => $2) WHERE id = $1",
@@ -379,7 +379,7 @@ async function backdate(db: pg.Client, donationId: string, minutes: number) {
 }
 
 async function paidPrior(
-  db: pg.Client,
+  db: Client,
   side: Side,
   r: GiftRequest,
   beganMinutesAgo: number,
@@ -409,7 +409,7 @@ const DAY = 24 * 60;
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 item 61: clear locks and reads only this login's gifts begun in the last 24 hours, so the seven-day sweep and any writer on an older gift never make it wait (D-18, AL-2681 lane T-B2: beside the static migration-text pins C4 and B6 of repeat-gift.static, which stay; two sessions, committed fixtures; tests/docs/adr/0010)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const made = { tenants: [] as string[], users: [] as string[] };
     beforeAll(() => db.connect());
 
@@ -422,7 +422,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    async function continueClear(s: pg.Client, r: GiftRequest) {
+    async function continueClear(s: Client, r: GiftRequest) {
       await s.query("BEGIN");
       await s.query("SET LOCAL ROLE service_role");
       await s.query("SET LOCAL lock_timeout = '3s'");
@@ -434,7 +434,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function holdRows(
-      s: pg.Client,
+      s: Client,
       g: { donation_id: string; operation_id: string },
     ) {
       await s.query("BEGIN");
@@ -550,7 +550,7 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 item 61: the sweep's seven days and the repeat window's 24 hours are exact cutoffs, each shown a minute either side by the database's clock (D-18, AL-2681 lane T-B2 fix round: beside the static pins C4 and B6 of repeat-gift.static, which stay; real stack, every case rolled back; tests/docs/adr/0010)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

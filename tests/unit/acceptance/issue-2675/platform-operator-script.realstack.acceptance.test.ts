@@ -22,7 +22,7 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
@@ -47,7 +47,7 @@ const LAST =
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c: the operator script (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     const a = {
       id: randomUUID(),

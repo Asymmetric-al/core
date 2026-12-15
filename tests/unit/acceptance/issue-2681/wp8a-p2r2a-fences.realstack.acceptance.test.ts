@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -77,7 +77,7 @@ function unqualifiedCalls(definition: string) {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: the entry's fences, the stored event's checks and the privileges (index sections 3.5, 4.1, 4.2; real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

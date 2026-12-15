@@ -1,7 +1,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, backendPid, waitsOn } from "./harness";
@@ -43,7 +43,7 @@ const outcome = (call: Promise<unknown>) =>
   );
 
 async function signIn(
-  client: pg.Client,
+  client: Client,
   user: string,
   tenant: string,
   assignment: string,
@@ -65,12 +65,12 @@ describe.skipIf(!ADMIN_URL)(
       run: (
         f: Fixture,
         post: string,
-        connections: [pg.Client, pg.Client, pg.Client],
+        connections: [Client, Client, Client],
       ) => Promise<void>,
     ) {
-      const admin = new pg.Client({ connectionString: ADMIN_URL });
-      const first = new pg.Client({ connectionString: ADMIN_URL });
-      const second = new pg.Client({ connectionString: ADMIN_URL });
+      const admin = new Client({ connectionString: ADMIN_URL });
+      const first = new Client({ connectionString: ADMIN_URL });
+      const second = new Client({ connectionString: ADMIN_URL });
 
       const f: Fixture = {
         tenant: randomUUID(),
@@ -175,7 +175,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    const reviewState = async (client: pg.Client, post: string) =>
+    const reviewState = async (client: Client, post: string) =>
       (
         await client.query(
           "select review_state, worker_withheld from public.posts where id = $1",
@@ -183,7 +183,7 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0];
 
-    const readers = async (f: Fixture, client: pg.Client, post: string) => {
+    const readers = async (f: Fixture, client: Client, post: string) => {
       const byPost = "select id from public.posts where id = $1";
       await client.query("begin; set local role anon");
       const anon = await outcome(client.query(byPost, [post]));
@@ -201,7 +201,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const ANON_REFUSED = "42501 permission denied for table posts";
 
-    const automatic = (f: Fixture, client: pg.Client) =>
+    const automatic = (f: Fixture, client: Client) =>
       client.query(
         "insert into public.publication_policies (tenant_id, ministry_assignment_id, path, mode, reason, set_by, set_by_assignment_id) values ($1, $2, 'update', 'automatic', 'Trusted writer', $3, $4)",
         [f.tenant, f.ministry, f.admin, f.adminAssignment],

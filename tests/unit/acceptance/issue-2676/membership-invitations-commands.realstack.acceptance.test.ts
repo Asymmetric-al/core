@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -16,7 +16,7 @@ type RawOutcome = {
 };
 
 async function runAs(
-  client: pg.Client,
+  client: Client,
   role: string,
   sub: string | null,
   sql: string,
@@ -90,7 +90,7 @@ async function runAs(
 }
 
 async function runCommittedAs(
-  client: pg.Client,
+  client: Client,
   role: string,
   sub: string | null,
   sql: string,
@@ -229,7 +229,7 @@ function seedFixtureSql(i: ReturnType<typeof makeIds>) {
 }
 
 async function cleanupCommittedFixture(
-  client: pg.Client,
+  client: Client,
   i: ReturnType<typeof makeIds>,
 ) {
   const tenants = [i.tenantA, i.tenantB, i.tenantNoAdmin];
@@ -303,7 +303,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2676 WP3c part 1: invite, revoke, operator admin invite, and accept commands (real stack) (D-18: AL-2676: human commands require x-asym-tenant)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
 
@@ -1060,7 +1060,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("serializes simultaneous consumers without crossing organizations that share a Core host", async () => {
       const i = makeIds();
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
       await s2.connect();
 
       try {
@@ -2090,8 +2090,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F2: wrong-email, bad-verifier, and unconfirmed-email accept calls return generic refusal immediately without touching any locked tenant/membership/invitation row or setting tenant context", async () => {
       const i = makeIds();
-      const c1 = new pg.Client({ connectionString: ADMIN_URL });
-      const c2 = new pg.Client({ connectionString: ADMIN_URL });
+      const c1 = new Client({ connectionString: ADMIN_URL });
+      const c2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([c1.connect(), c2.connect()]);
 
       try {
@@ -2202,8 +2202,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F4: post-lock capability and operator re-checks refuse invite_member, revoke_membership_invitation, and issue_admin_invitation when authority is removed while waiting on locks", async () => {
       const i = makeIds();
-      const c1 = new pg.Client({ connectionString: ADMIN_URL });
-      const c2 = new pg.Client({ connectionString: ADMIN_URL });
+      const c1 = new Client({ connectionString: ADMIN_URL });
+      const c2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([c1.connect(), c2.connect()]);
 
       try {
@@ -2321,9 +2321,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F1 & R6: concurrent double-accept, concurrent revoke-vs-accept, and concurrent issue_admin_invitation-vs-accept serialize cleanly with zero invariant violations (AL-2671 N4 1b fix round R5: the same login's two overlapping acceptances both get the first answer; base: one was refused 42501)", async () => {
       const i = makeIds();
-      const barrier = new pg.Client({ connectionString: ADMIN_URL });
-      const c1 = new pg.Client({ connectionString: ADMIN_URL });
-      const c2 = new pg.Client({ connectionString: ADMIN_URL });
+      const barrier = new Client({ connectionString: ADMIN_URL });
+      const c1 = new Client({ connectionString: ADMIN_URL });
+      const c2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([barrier.connect(), c1.connect(), c2.connect()]);
 
       try {
@@ -2696,9 +2696,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("R17: revoke_membership against invite_member (both orders) never deadlocks (40P01) and tenant-referencing inserts are not blocked while tenant locks are held", async () => {
       const i = makeIds();
-      const observer = new pg.Client({ connectionString: ADMIN_URL });
-      const c1 = new pg.Client({ connectionString: ADMIN_URL });
-      const c2 = new pg.Client({ connectionString: ADMIN_URL });
+      const observer = new Client({ connectionString: ADMIN_URL });
+      const c1 = new Client({ connectionString: ADMIN_URL });
+      const c2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([observer.connect(), c1.connect(), c2.connect()]);
 
       const waitForLock = async (pid: number) => {

@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { mapContributionAdjustmentRow } from "../../../../packages/api/src/admin/contribution-shared/effective-values";
@@ -99,7 +100,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 Audit C1 real-stack PG17 proofs (H-1, H2, M5, M6, H5, M7)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let savepointSeq = 0;
 
     const ids = {
@@ -167,7 +168,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const profiledUsers = allUsers.filter((u) => u !== ids.userDonorNoProfile);
 
-    async function asCaller<T extends pg.QueryResultRow = pg.QueryResultRow>(
+    async function asCaller<T extends QueryResultRow = QueryResultRow>(
       ctx: { userId: string; tenantId: string; assignmentId: string },
       sql: string,
       params: unknown[] = [],

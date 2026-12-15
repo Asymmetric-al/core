@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
@@ -89,13 +89,13 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   let replay: Awaited<ReturnType<typeof openMailReplay>>;
-  let db: pg.Client;
+  let db: Client;
   let client: ReturnType<typeof serviceClient>;
 
   const owners = [randomUUID(), randomUUID()];
   beforeAll(async () => {
     replay = await openMailReplay(ADMIN_URL);
-    db = new pg.Client({ connectionString: replay.url });
+    db = new Client({ connectionString: replay.url });
     await db.connect();
     client = serviceClient(replay.url);
     wire.client = client;
@@ -591,7 +591,7 @@ test.runIf(ADMIN_URL)(
   async () => {
     const migration = "20261221030000_inbound_dispatch_recovery.sql";
     const replay = await openMailReplay(ADMIN_URL, migration);
-    const db = new pg.Client({ connectionString: replay.url });
+    const db = new Client({ connectionString: replay.url });
 
     try {
       await db.connect();

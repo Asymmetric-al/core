@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -47,7 +47,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const user = {} as Record<Person, string>;
     const token = {} as Record<Person, string>;
     const membership = {} as Record<Person, string>;
-    const db = new pg.Client({ connectionString: database });
+    const db = new Client({ connectionString: database });
 
     const api = (path: string, init: RequestInit & { key: string }) =>
       fetch(`${url}/${path}`, {

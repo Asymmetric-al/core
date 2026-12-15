@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
 import { evaluateEmailConsentRecord } from "../../../../packages/api/src/email/consent";
@@ -28,8 +28,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 it.runIf(ADMIN_URL)(
   "the first event-path migration commits all readable suppressions together",
   async () => {
-    const locker = new pg.Client({ connectionString: replay.url });
-    const reader = new pg.Client({ connectionString: replay.url });
+    const locker = new Client({ connectionString: replay.url });
+    const reader = new Client({ connectionString: replay.url });
     const a = randomUUID();
     const b = randomUUID();
 

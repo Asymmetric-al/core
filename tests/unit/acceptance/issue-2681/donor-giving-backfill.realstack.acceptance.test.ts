@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -127,7 +127,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 donor giving backfill: resumable owner job and its owner-only coverage check",
   { timeout: 300_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -183,7 +183,7 @@ describe.skipIf(!ADMIN_URL)(
         imported?: boolean;
         id?: string;
         donation?: string;
-        q?: pg.Client;
+        q?: Client;
       } = {},
     ): Promise<Gift> {
       const q = options.q ?? db;
@@ -874,7 +874,7 @@ describe.skipIf(!ADMIN_URL)(
     it("runs beside posting, refund and correction on donors it has rebuilt and donors it has not: an open posting holds a batch's row until the batch meets 55P03, the retry after that posting commits succeeds, every write is counted once, the other organization is untouched and nothing deadlocks", async () => {
       const kit = postingKit(db);
       const w = await committedWorld();
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {

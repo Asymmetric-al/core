@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -46,7 +47,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   let replay: Awaited<ReturnType<typeof openMailReplay>>;
-  let db: pg.Client;
+  let db: Client;
   let world: Awaited<ReturnType<typeof seedTwoTenants>>;
   let files: ReturnType<typeof receiptFiles>;
   beforeAll(async () => {
@@ -54,7 +55,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       throw new Error("Unexpected external request");
     });
     replay = await openMailReplay(ADMIN_URL);
-    db = new pg.Client({ connectionString: replay.url });
+    db = new Client({ connectionString: replay.url });
     await db.connect();
     files = receiptFiles(db);
     await db.query("BEGIN");
@@ -1273,8 +1274,8 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         ).rows,
       ).toEqual([{ resend_of: first.sendLogId }]);
 
-      const claiming = new pg.Client({ connectionString: replay.url });
-      const opening = new pg.Client({ connectionString: replay.url });
+      const claiming = new Client({ connectionString: replay.url });
+      const opening = new Client({ connectionString: replay.url });
       await Promise.all([claiming.connect(), opening.connect()]);
 
       try {
@@ -1419,7 +1420,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     ).rows[0].answer;
 
     expect(separate).toMatchObject({ created: true, status: "pending" });
-    const probe = new pg.Client({ connectionString: replay.url });
+    const probe = new Client({ connectionString: replay.url });
     await probe.connect();
 
     try {
@@ -1471,11 +1472,11 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const parent = await send();
     const child = await send(parent.sendLogId!);
 
-    const opened = new pg.Client({ connectionString: replay.url });
-    const settling = new pg.Client({ connectionString: replay.url });
+    const opened = new Client({ connectionString: replay.url });
+    const settling = new Client({ connectionString: replay.url });
 
     await Promise.all([opened.connect(), settling.connect()]);
-    let settle: Promise<pg.QueryResult> | undefined;
+    let settle: Promise<QueryResult> | undefined;
 
     try {
       const claim = (

@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -62,8 +62,8 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest 2a, fix round F6 of pull request 2859, WP5 rest 2b and 2c (D-18: parts B's and C's files join the cycle): on a scratch database built to just before 20261127060000, each file's committed check is valid and false before the file, true after it; its Down restores every function, comment and grant the file changed, changes only the rows the file changed, and leaves the check false; and the file applies again",
   () => {
     const name = `acc2678rest2_${randomUUID().replaceAll("-", "")}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    let db: pg.Client;
+    const admin = new Client({ connectionString: ADMIN_URL });
+    let db: Client;
     let url = "";
     let created = false;
 
@@ -195,7 +195,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(run.status, `replay stopped at ${step}: ${run.stderr}`).toBe(0);
       }
 
-      db = new pg.Client({ connectionString: url });
+      db = new Client({ connectionString: url });
       await db.connect();
     }, 900_000);
 

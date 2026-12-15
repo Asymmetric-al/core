@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { expect, it } from "vitest";
 import {
   ADMIN_URL,
@@ -22,7 +22,7 @@ it.runIf(ADMIN_URL)(
   async () => {
     const migration = "20261227010000_receipt_claim_decision.sql";
     const replay = await openMailReplay(ADMIN_URL, migration);
-    const db = new pg.Client({ connectionString: replay.url });
+    const db = new Client({ connectionString: replay.url });
 
     try {
       await db.connect();

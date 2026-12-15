@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, migration, read } from "./harness";
@@ -131,7 +131,7 @@ describe("AL-2675 WP2c rest B: the migration's form", () => {
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c rest B: the migrated catalog and the Down (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

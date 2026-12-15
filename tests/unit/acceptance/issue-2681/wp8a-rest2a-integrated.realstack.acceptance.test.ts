@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { legacySagaGift } from "./wp8a-p2r1a-harness";
@@ -46,7 +46,7 @@ import {
 import type { StripeProviderFake } from "../../../fixtures/stripe-provider-fake";
 
 function autocommitWorker(
-  client: pg.Client,
+  client: Client,
   operationId: string,
   fake: StripeProviderFake,
 ) {
@@ -105,18 +105,18 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 2a: the integrated gate (W8-R22, plan :1134, :1135; real stack, the provider fake)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
-    async function legacyGift(client: pg.Client, side: Side) {
+    async function legacyGift(client: Client, side: Side) {
       await grant(client, HOSTED_SERVICE_GRANTS);
 
       return await legacySagaGift(client, side.tenant);
     }
 
-    async function legacyRows(client: pg.Client, tenant: string) {
+    async function legacyRows(client: Client, tenant: string) {
       return (
         await client.query(
           `SELECT d.id, d.status, d.intake_format, o.status AS outbox_status, o.attempt_count
@@ -128,7 +128,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function effects(
-      client: pg.Client,
+      client: Client,
       tenant: string,
       donationId: string,
       email: string,
@@ -349,9 +349,9 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("committed, removed in finally", () => {
       it("two workers on one request: one claims and sends, the other sends nothing; two sessions claiming one event: one claims", async () => {
-        const s1 = new pg.Client({ connectionString: ADMIN_URL });
-        const s2 = new pg.Client({ connectionString: ADMIN_URL });
-        const opened: pg.Client[] = [];
+        const s1 = new Client({ connectionString: ADMIN_URL });
+        const s2 = new Client({ connectionString: ADMIN_URL });
+        const opened: Client[] = [];
         let fx: Fixture | undefined;
         let fake: StripeProviderFake | undefined;
         let firstWorker: Promise<unknown> | undefined;

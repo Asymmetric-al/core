@@ -25,7 +25,7 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { createProviderSession } from "../shared/provider-session";
@@ -60,7 +60,7 @@ type LaneRow = {
 };
 
 /** Every function in a command schema, with what the lane rules read. */
-async function laneRows(db: pg.Client, schema: "tenant_guard" | "platform") {
+async function laneRows(db: Client, schema: "tenant_guard" | "platform") {
   const r = await db.query(
     `select p.oid::regprocedure::text fn,
             format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)) signature,
@@ -124,7 +124,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const id = fixtureIds();
   const as = asRole(db, id);
 
@@ -1295,7 +1295,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
   });
 
   describe("a reset script refuses a database that has no marker (WP1 acceptance)", () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const base = new URL(ADMIN_URL || "postgresql://localhost/postgres");
 
     const scratch =
@@ -1335,7 +1335,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
     };
 
     async function standIn(kind: string | null) {
-      const c = new pg.Client({ connectionString: scratchUrl.toString() });
+      const c = new Client({ connectionString: scratchUrl.toString() });
       await c.connect();
 
       try {

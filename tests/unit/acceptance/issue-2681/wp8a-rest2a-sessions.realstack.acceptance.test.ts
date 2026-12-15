@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -38,14 +38,14 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 2a: two sessions at once (committed, removed in finally; real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
     describe("a change committed while the command waits on its lock", () => {
       function race(
-        change: (fx: Fixture, hosts: Hosts, s1: pg.Client) => Promise<void>,
+        change: (fx: Fixture, hosts: Hosts, s1: Client) => Promise<void>,
         request: (fx: Fixture, hosts: Hosts) => GiftRequest = (fx, hosts) => ({
           host: hosts.site,
           lines: [{ fund: fx.A.fund, amount: 1000 }],

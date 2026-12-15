@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { GET as listFollowerRequests } from "../../../../packages/api/src/follower-requests";
@@ -172,7 +173,7 @@ const READERS = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 lane A4b: the task and follower-request readers return only whether a donor is named, never why a donor is withheld (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let seq = 0;
 
     const id = {
@@ -225,7 +226,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     };
 
-    async function asCaller<T extends pg.QueryResultRow>(
+    async function asCaller<T extends QueryResultRow>(
       ctx: Ctx,
       sql: string,
       params: unknown[] = [],

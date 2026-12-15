@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, MIG, migration } from "./harness";
@@ -43,8 +43,8 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2678 the backfills of 050000 and 050100, run on the chain just before them, each case rolled back (review findings A1 and A4)",
   () => {
     const name = `acc2678_backfill_${randomBytes(4).toString("hex")}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    let db: pg.Client | undefined;
+    const admin = new Client({ connectionString: ADMIN_URL });
+    let db: Client | undefined;
     const TA = randomUUID();
     const TB = randomUUID();
 
@@ -71,7 +71,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(r.status, `${f}: ${r.stderr}`).toBe(0);
       }
 
-      db = new pg.Client({ connectionString: url });
+      db = new Client({ connectionString: url });
       await db.connect();
     }, 900_000);
 

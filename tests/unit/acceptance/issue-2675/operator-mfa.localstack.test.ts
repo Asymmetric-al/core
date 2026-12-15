@@ -26,7 +26,7 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { totp } from "../../../e2e/helpers/totp";
@@ -204,7 +204,7 @@ test("recovers an unrecorded login and attempts every cleanup after a failed ope
 describe.skipIf(!READY)(
   "AL-2675 WP2c: the operators' second factor on a real Supabase stack",
   () => {
-    const db = new pg.Client({
+    const db = new Client({
       connectionString: DB_URL,
       connectionTimeoutMillis: 10_000,
       query_timeout: 15_000,
@@ -416,7 +416,7 @@ describe.skipIf(!READY)(
 describe.skipIf(!READY)(
   "AL-2675 WP2c part 2a, T5: what Supabase Auth does with operators' factors, refreshes and removals",
   () => {
-    const db = new pg.Client({
+    const db = new Client({
       connectionString: DB_URL,
       connectionTimeoutMillis: 10_000,
       query_timeout: 15_000,
@@ -684,7 +684,7 @@ describe.skipIf(!READY)(
     const NO_STAFF_ROW =
       "platform: the request has no live staff assignment of the caller in this organization";
 
-    const db = new pg.Client({
+    const db = new Client({
       connectionString: DB_URL,
       connectionTimeoutMillis: 10_000,
       query_timeout: 15_000,

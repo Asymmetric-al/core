@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { CORE_LINK_CASES } from "./core-link-cases";
@@ -162,10 +162,10 @@ const text = (value: string) => ({
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 pull request 3b: complete name screening of Web Studio publishes (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sessA = new pg.Client({ connectionString: ADMIN_URL });
-    const sessB = new pg.Client({ connectionString: ADMIN_URL });
-    const sessC = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sessA = new Client({ connectionString: ADMIN_URL });
+    const sessB = new Client({ connectionString: ADMIN_URL });
+    const sessC = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const extraUsers: string[] = [];
     const dev = who(id, "UST", "mST", "TA");
@@ -183,7 +183,7 @@ describe.skipIf(!ADMIN_URL)(
       };
     };
 
-    const begin = async (client: pg.Client, person: Who | "service") => {
+    const begin = async (client: Client, person: Who | "service") => {
       if (person === "service") {
         await client.query("begin; set local role service_role;");
 
@@ -217,7 +217,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const attempt = async (
-      client: pg.Client,
+      client: Client,
       sql: string,
       params: unknown[],
     ): Promise<Outcome> => {
@@ -236,7 +236,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     };
 
-    const finish = async (client: pg.Client, outcome: Outcome) => {
+    const finish = async (client: Client, outcome: Outcome) => {
       await client.query(outcome.ok ? "commit" : "rollback");
 
       return outcome;
@@ -246,7 +246,7 @@ describe.skipIf(!ADMIN_URL)(
       person: Who | "service",
       sql: string,
       params: unknown[] = [],
-      client: pg.Client = db,
+      client: Client = db,
     ) => {
       await begin(client, person);
 
@@ -449,7 +449,7 @@ describe.skipIf(!ADMIN_URL)(
         [id.TA, party, FIELD_ALIAS],
       );
 
-    const pidOf = async (client: pg.Client) =>
+    const pidOf = async (client: Client) =>
       Number(
         (await client.query("select pg_catalog.pg_backend_pid() as pid"))
           .rows[0].pid,
@@ -494,7 +494,7 @@ describe.skipIf(!ADMIN_URL)(
       return { promise: wrapped, isDone: () => state.done };
     };
 
-    const race = async (sessions: pg.Client[], run: () => Promise<void>) => {
+    const race = async (sessions: Client[], run: () => Promise<void>) => {
       try {
         await run();
       } finally {
@@ -578,7 +578,7 @@ describe.skipIf(!ADMIN_URL)(
       return { user, email };
     };
 
-    const beginAsLogin = async (client: pg.Client, user: string) => {
+    const beginAsLogin = async (client: Client, user: string) => {
       await client.query("begin");
       const sessionId = await createProviderSession(client, user);
       await client.query("set local role authenticated");

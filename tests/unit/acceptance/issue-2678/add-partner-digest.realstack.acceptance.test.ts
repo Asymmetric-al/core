@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { addPartnerHarness } from "./add-partner.harness";
@@ -14,7 +14,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest 2 item zero (c) and (f) (moved from add-partner.realstack, fix round F9 of pull request 2859): Add Partner's command log keeps only the submission's digest, the migration rewrites earlier payloads to theirs, and a hand-added partner prefers a channel it has",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

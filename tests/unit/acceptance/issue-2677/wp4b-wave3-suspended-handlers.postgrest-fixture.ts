@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, expect, vi } from "vitest";
 import { z } from "zod";
 
@@ -163,7 +163,7 @@ export function suspendedHandlersFixture() {
 
   const authUsers: string[] = [];
   const tenants: string[] = [];
-  const db = new pg.Client({ connectionString: database });
+  const db = new Client({ connectionString: database });
   let dbConnected = false;
   let tenantTables: string[] = [];
 

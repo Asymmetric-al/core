@@ -13,7 +13,7 @@ import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { resolvePayloadDatabaseConfig } from "../../../apps/admin/src/cms/payload-database-config";
@@ -76,7 +76,7 @@ function renamedRoleMigrationSql(prefix: string) {
 
 /** Drops throwaway databases, then throwaway roles, ignoring what is gone. */
 async function dropAll(
-  admin: pg.Client,
+  admin: Client,
   databases: string[],
   roles: string[] = [],
 ) {
@@ -125,11 +125,11 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "CMS database roles (real stack; it sets cluster-wide role passwords, so it runs only on a local cluster of its own)",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const ownerPassword = randomBytes(24).toString("hex");
     const runtimePassword = randomBytes(24).toString("hex");
-    let owner: pg.Client;
-    let runtime: pg.Client;
+    let owner: Client;
+    let runtime: Client;
 
     beforeAll(async () => {
       requireDisposableAdmin(ADMIN_URL);
@@ -146,10 +146,10 @@ describe.skipIf(!ADMIN_URL)(
         role: "cms_runtime",
         password: runtimePassword,
       });
-      owner = new pg.Client({
+      owner = new Client({
         connectionString: loginUrl("cms_owner", ownerPassword),
       });
-      runtime = new pg.Client({
+      runtime = new Client({
         connectionString: loginUrl("cms_runtime", runtimePassword),
       });
       await owner.connect();
@@ -337,7 +337,7 @@ describe.skipIf(!ADMIN_URL)(
       const SWITCH = `${PROBE}_switch`;
 
       const protectedPool = (connectionString: string) =>
-        new pg.Pool(
+        new Pool(
           resolvePayloadDatabaseConfig({
             PAYLOAD_DATABASE_URI: connectionString,
             VERCEL_ENV: "production",
@@ -562,14 +562,14 @@ describe.skipIf(!ADMIN_URL)(
       // applications fail with "tuple concurrently updated".
       const sql = roleMigrationSql();
       const names = Array.from({ length: 4 }, (_, i) => `${PROBE}_conc_${i}`);
-      const clients: pg.Client[] = [];
+      const clients: Client[] = [];
 
       try {
         for (const name of names) {
           await admin.query(`CREATE DATABASE ${name} TEMPLATE template0`);
           const url = new URL(ADMIN_URL);
           url.pathname = `/${name}`;
-          const client = new pg.Client({ connectionString: url.toString() });
+          const client = new Client({ connectionString: url.toString() });
           await client.connect();
           clients.push(client);
         }
@@ -604,12 +604,12 @@ describe.skipIf(!ADMIN_URL)(
       const prefix = `${PROBE}_fresh`;
       const sql = renamedRoleMigrationSql(prefix);
       const names = Array.from({ length: 4 }, (_, i) => `${prefix}_db_${i}`);
-      const clients: pg.Client[] = [];
+      const clients: Client[] = [];
 
       try {
         for (const name of names) {
           await admin.query(`CREATE DATABASE ${name} TEMPLATE template0`);
-          const client = new pg.Client({ connectionString: databaseUrl(name) });
+          const client = new Client({ connectionString: databaseUrl(name) });
           await client.connect();
           clients.push(client);
         }
@@ -653,7 +653,7 @@ describe.skipIf(!ADMIN_URL)(
       const password = randomBytes(24).toString("hex");
       const database = `${prefix}_db`;
 
-      const client = new pg.Client({
+      const client = new Client({
         connectionString: databaseUrl(database, [runner, password]),
       });
 
@@ -699,7 +699,7 @@ describe.skipIf(!ADMIN_URL)(
     it("refuses a CMS role that another role is a member of", async () => {
       const prefix = `${PROBE}_member`;
       const database = `${prefix}_db`;
-      const client = new pg.Client({ connectionString: databaseUrl(database) });
+      const client = new Client({ connectionString: databaseUrl(database) });
 
       try {
         await admin.query(`CREATE ROLE ${prefix}_owner LOGIN NOINHERIT`);
@@ -758,12 +758,12 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("stops the eleventh cms_runtime connection at the role's limit", async () => {
-      const extra: pg.Client[] = [];
+      const extra: Client[] = [];
 
       try {
         // One runtime connection is already open.
         for (let index = 0; index < 9; index += 1) {
-          const client = new pg.Client({
+          const client = new Client({
             connectionString: loginUrl("cms_runtime", runtimePassword),
           });
 
@@ -771,7 +771,7 @@ describe.skipIf(!ADMIN_URL)(
           extra.push(client);
         }
 
-        const eleventh = new pg.Client({
+        const eleventh = new Client({
           connectionString: loginUrl("cms_runtime", runtimePassword),
         });
 

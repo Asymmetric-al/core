@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -70,7 +70,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 Eve human commands, C: the launch family under the guard and the platform commands, and the budget emergency grant on the caller's session (real stack, every test rolled back; D-18, AL-2910 under ADR-0241:23, every Eve endpoint enforces a verified operator identity with MFA: A's and B's acting administrators are on the operator list with an aal2 session, and A's outsider is an administrator who is not)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -1280,7 +1280,7 @@ describe.skipIf(!ADMIN_URL)(
             const waiter = (await db.query("SELECT pg_backend_pid() AS pid"))
               .rows[0].pid;
 
-            const locker = new pg.Client({ connectionString: ADMIN_URL });
+            const locker = new Client({ connectionString: ADMIN_URL });
             await locker.connect();
             let pending: Promise<Answer> | undefined;
 
@@ -1392,7 +1392,7 @@ describe.skipIf(!ADMIN_URL)(
             const waiter = (await db.query("SELECT pg_backend_pid() AS pid"))
               .rows[0].pid;
 
-            const locker = new pg.Client({ connectionString: ADMIN_URL });
+            const locker = new Client({ connectionString: ADMIN_URL });
             await locker.connect();
             let pending: Promise<Answer> | undefined;
 
@@ -1703,7 +1703,7 @@ describe.skipIf(!ADMIN_URL)(
             "INSERT INTO public.eve_retention_holds (tenant_id, hold_type, scope_type, target_id, reason, set_by_profile_id) VALUES ($1, 'legal', 'category', 'launch_manifest', 'Fixture hold', $2)",
             [A, adminA.user],
           );
-          const lock = new pg.Client({ connectionString: ADMIN_URL });
+          const lock = new Client({ connectionString: ADMIN_URL });
           await lock.connect();
 
           const expire = () =>
@@ -1747,7 +1747,7 @@ describe.skipIf(!ADMIN_URL)(
           const { user } = await caller(setup, tenant, "admin");
           const busy = await expiredManifest(tenant, user, setup);
           const free = await expiredManifest(tenant, user, setup);
-          const locker = new pg.Client({ connectionString: replay.url });
+          const locker = new Client({ connectionString: replay.url });
           await locker.connect();
 
           try {
@@ -2220,8 +2220,8 @@ describe.skipIf(!ADMIN_URL)(
         const adminA = await verifiedOperator(db, A);
         await permit(A, adminA);
         await humanContext(db, adminA);
-        const first = new pg.Client({ connectionString: ADMIN_URL });
-        const second = new pg.Client({ connectionString: ADMIN_URL });
+        const first = new Client({ connectionString: ADMIN_URL });
+        const second = new Client({ connectionString: ADMIN_URL });
         await first.connect();
         await second.connect();
         const exp = expiresAt();

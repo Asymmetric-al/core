@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
@@ -64,7 +65,7 @@ describe.skipIf(!ADMIN_URL)(
   { timeout: 180_000 },
   () => {
     const id = admissionIds();
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let seeded: Seeded;
 
     const migrationText = () =>
@@ -211,7 +212,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function read<T extends pg.QueryResultRow>(
+    async function read<T extends QueryResultRow>(
       sql: string,
       params: unknown[] = [],
       role?: string,

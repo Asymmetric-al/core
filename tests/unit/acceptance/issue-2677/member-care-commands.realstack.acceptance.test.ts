@@ -2,7 +2,7 @@ import { rewriteCareParent } from "../../../../scripts/db/import-care-images.mjs
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -39,7 +39,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b part 1: member care RLS, directory reader, care commands, and locks (real stack) (D-18, AL-2678: each fixture missionary names its own Party, as the identity-key migration requires, and the lock fixture removes its Party with its tenant)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
 
     const extra = {
@@ -1110,7 +1110,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function scopedAuditCounts(
-      client: pg.Client,
+      client: Client,
       scopeFilter: {
         tenantIds: readonly string[];
         actorIds: readonly string[];
@@ -1813,8 +1813,8 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("serializes concurrent care insert and update commands behind raw UPDATE races (membership revocation, role change, tenant suspension) across two connections", async () => {
-      const connA = new pg.Client({ connectionString: ADMIN_URL });
-      const connB = new pg.Client({ connectionString: ADMIN_URL });
+      const connA = new Client({ connectionString: ADMIN_URL });
+      const connB = new Client({ connectionString: ADMIN_URL });
       const tenantId = randomUUID();
       const userId = randomUUID();
       const membershipId = randomUUID();

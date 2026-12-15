@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -54,7 +54,7 @@ const linkedPaymentRefusals: (EventTerms & { name: string })[] = [
   { name: "amount_received one cent over", extraCents: 0, receivedDelta: 1 },
 ];
 
-async function paymentState(db: pg.Client, tenant: string) {
+async function paymentState(db: Client, tenant: string) {
   const { tasks, intakes: _intakes, ...payment } = await moneyRows(db, tenant);
 
   const { rows } = await db.query(
@@ -90,7 +90,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 payment event amount refusal (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

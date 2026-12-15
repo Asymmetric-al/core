@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -39,11 +39,11 @@ const CURRENCY_COLUMNS = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4b NA-06: the gates hold anon to currency_metadata",
   () => {
-    let db: pg.Client;
+    let db: Client;
     const manifest = loadManifest();
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
     });
 

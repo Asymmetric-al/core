@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
 import {
   afterAll,
   afterEach,
@@ -35,7 +36,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-function settle(query: Promise<pg.QueryResult>): Promise<Settled> {
+function settle(query: Promise<QueryResult>): Promise<Settled> {
   return query.then(
     (res) => ({ code: null, message: "", result: res.rows[0]?.r }),
     (error: { code?: string; message?: string }) => ({
@@ -48,10 +49,10 @@ function settle(query: Promise<pg.QueryResult>): Promise<Settled> {
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 lane A4 (wp3a #1, fix round): the production checkout command (public.begin_line_gift as service_role) that runs while an operator closes the organization is either seen or blocked (real stack, committed sessions)",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    const checkout = new pg.Client({ connectionString: ADMIN_URL });
-    const closer = new pg.Client({ connectionString: ADMIN_URL });
-    const blocker = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
+    const checkout = new Client({ connectionString: ADMIN_URL });
+    const closer = new Client({ connectionString: ADMIN_URL });
+    const blocker = new Client({ connectionString: ADMIN_URL });
     const operator = randomUUID();
     const fixtures: Fixture[] = [];
     const worlds: World[] = [];
@@ -315,7 +316,7 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 lane A4 (wp3a #3b, #3c): closure reads a reconciled legacy refund by its own amount, and the handoff check names no always-true column (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const operator = randomUUID();
     let seq = 0;
 

@@ -12,7 +12,7 @@ import {
   unstable_getResponseFromNextConfig,
 } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
@@ -387,11 +387,11 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b-3 P8a: legacy receipt snapshot retirement (real PG17)",
   () => {
-    let db: pg.Client;
+    let db: Client;
     const sides: MailSide[] = [];
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
     }, 60_000);
 

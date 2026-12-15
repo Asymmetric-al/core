@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -68,7 +68,7 @@ const target = (
 describe.skipIf(!ADMIN_URL)(
   "receipt owed by every money fact is recorded and held from mail (real stack, two organizations)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -970,8 +970,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("never waits on a busy target: the producer skips it and a later producer for the gift closes it", async () => {
       const fx = await seedTwoTenants(db);
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
 
       try {
         await Promise.all([s1.connect(), s2.connect()]);

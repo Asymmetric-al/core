@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -33,7 +33,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 clause 1086: an image a republish drops is refused publicly at the next request unless another live page still uses it (real stack: pages published by a publisher through request_site_publish and by service_role through fulfil_site_publish; the media read asked as anon)",
   { timeout: 180_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const queryAs = asRole(db, id);
     const writeAs = keepAs(db, id);

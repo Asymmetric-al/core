@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -27,7 +27,7 @@ type RawOutcome = {
 };
 
 async function runAs(
-  client: pg.Client,
+  client: Client,
   role: string,
   sub: string | null,
   sql: string,
@@ -178,7 +178,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2676: losing live administrator status revokes open organization invitations in the same transaction",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
 
@@ -1103,8 +1103,8 @@ describe.skipIf(!ADMIN_URL)(
     it("serializes concurrent demotions of two admin memberships so the open invitation is revoked", async () => {
       const i = makeIds();
       const secondAdminRowId = randomUUID();
-      const tx1 = new pg.Client({ connectionString: ADMIN_URL });
-      const tx2 = new pg.Client({ connectionString: ADMIN_URL });
+      const tx1 = new Client({ connectionString: ADMIN_URL });
+      const tx2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([tx1.connect(), tx2.connect()]);
       let inviteId = "";
 

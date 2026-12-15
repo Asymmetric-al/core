@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -33,7 +33,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681: a held summary keeps its organization, a release clears only its own claim's start, a finalize names a hold, and the enqueue locks its finding (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
     const summaries: string[] = [];
     let a: LaneOrg;
@@ -85,10 +85,10 @@ describe.skipIf(!ADMIN_URL)(
     async function whileDeleted<T>(
       findingId: string,
       fn: string,
-      call: (caller: pg.Client) => Promise<T>,
+      call: (caller: Client) => Promise<T>,
     ) {
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
-      const caller = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
+      const caller = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
       await caller.connect();
 
@@ -622,7 +622,7 @@ describe.skipIf(!ADMIN_URL)(
     it("a lock on B's finding holds up neither A's channel setup nor A's enqueue", async () => {
       const foundA = await finding(db, a);
       const foundB = await finding(db, b);
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {

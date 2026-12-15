@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -167,7 +167,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 donor giving upkeep: ledger triggers keep every row equal to its rebuild",
   { timeout: 300_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -1555,7 +1555,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      async function cleanup(fx: Fixture, clients: pg.Client[]) {
+      async function cleanup(fx: Fixture, clients: Client[]) {
         for (const c of clients) {
           await c.query("ROLLBACK").catch(() => undefined);
           await c.end().catch(() => undefined);
@@ -1572,7 +1572,7 @@ describe.skipIf(!ADMIN_URL)(
       async function open(n: number) {
         const list = Array.from(
           { length: n },
-          () => new pg.Client({ connectionString: ADMIN_URL }),
+          () => new Client({ connectionString: ADMIN_URL }),
         );
 
         for (const c of list) {
@@ -1588,7 +1588,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      async function waitsOn(watcher: pg.Client, pid: number, on: number) {
+      async function waitsOn(watcher: Client, pid: number, on: number) {
         for (let i = 0; i < 400; i += 1) {
           const blockers = (
             await watcher.query("SELECT pg_blocking_pids($1) AS b", [pid])
@@ -1604,13 +1604,13 @@ describe.skipIf(!ADMIN_URL)(
         return false;
       }
 
-      async function begin(c: pg.Client) {
+      async function begin(c: Client) {
         await c.query("BEGIN");
         await c.query("SET LOCAL lock_timeout = '10s'");
       }
 
       async function give(
-        c: pg.Client,
+        c: Client,
         side: Side,
         books: Books,
         donorId: string,
@@ -1837,7 +1837,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       });
 
-      async function rebuild(c: pg.Client, tenant: string) {
+      async function rebuild(c: Client, tenant: string) {
         let after: string | null = null;
         let last: string | null = null;
 

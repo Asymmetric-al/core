@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { Replay } from "../issue-2674/privileges-harness";
@@ -45,8 +45,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("B-115 and reads.10: a restriction open while the migration starts commits first, and every post that existed starts approved with its author, the restricted worker's withheld", async () => {
-      const restrictor = new pg.Client({ connectionString: replay.url });
-      const migrator = new pg.Client({ connectionString: replay.url });
+      const restrictor = new Client({ connectionString: replay.url });
+      const migrator = new Client({ connectionString: replay.url });
 
       try {
         await restrictor.connect();

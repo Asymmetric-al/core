@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -42,7 +42,7 @@ function answer(result: Attempt) {
   };
 }
 
-async function post(db: pg.Client, side: Side, actor: Staff) {
+async function post(db: Client, side: Side, actor: Staff) {
   const intake = await giftIntake(db, side);
   await pay(db, intake);
   const stage = await giftOf(db, intake.donationId);
@@ -81,7 +81,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "posted gift change approval in the selected assignment",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let fx: Fixture;
     let asker: Staff;
     let admin: Staff;
@@ -733,7 +733,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("executes the first approval once and returns a conflict to the losing approver", async () => {
-      const right = new pg.Client({ connectionString: ADMIN_URL });
+      const right = new Client({ connectionString: ADMIN_URL });
       await right.connect();
 
       try {

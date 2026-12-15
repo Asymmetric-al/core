@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
@@ -40,7 +40,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 async function removeCommitted(
-  db: pg.Client,
+  db: Client,
   rows: {
     tenants: string[];
     users: string[];
@@ -100,7 +100,7 @@ async function removeCommitted(
 describe.skipIf(!ADMIN_URL)(
   "an emergency grant is applied once per identity",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const TA = randomUUID();
     const TB = randomUUID();
 
@@ -299,7 +299,7 @@ describe.skipIf(!ADMIN_URL)(
         const actor = randomUUID();
         const granter = randomUUID();
         const id = randomUUID();
-        const sessions: pg.Client[] = [];
+        const sessions: Client[] = [];
 
         try {
           await db.query(
@@ -343,12 +343,12 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           for (const _ of [0, 1]) {
-            const session = new pg.Client({ connectionString: ADMIN_URL });
+            const session = new Client({ connectionString: ADMIN_URL });
             await session.connect();
             sessions.push(session);
           }
 
-          const [first, second] = sessions as [pg.Client, pg.Client];
+          const [first, second] = sessions as [Client, Client];
           const params = [id, 1, expiresAt, "One-hour emergency allowance."];
 
           const secondPid = (
@@ -573,7 +573,7 @@ describe.skipIf(!ADMIN_URL)(
         const actor = randomUUID();
         const policy = randomUUID();
         const id = randomUUID();
-        const sessions: pg.Client[] = [];
+        const sessions: Client[] = [];
         let restorePolicies: string[] = [];
 
         try {
@@ -606,7 +606,7 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           for (const _ of [0, 1]) {
-            const session = new pg.Client({ connectionString: ADMIN_URL });
+            const session = new Client({ connectionString: ADMIN_URL });
             await session.connect();
             sessions.push(session);
             await session.query(
@@ -616,9 +616,9 @@ describe.skipIf(!ADMIN_URL)(
             await session.query("set role service_role");
           }
 
-          const [first, second] = sessions as [pg.Client, pg.Client];
+          const [first, second] = sessions as [Client, Client];
 
-          const send = (session: pg.Client) =>
+          const send = (session: Client) =>
             session.query<{ granted: string | null }>(
               `select public.apply_eve_model_budget_override(
                  $1, $2, 'role', 'agent', 1000000, 0, 0, 10, $3::timestamptz, 'Emergency allowance.',

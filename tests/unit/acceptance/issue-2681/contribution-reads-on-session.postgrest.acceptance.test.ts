@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -87,7 +87,7 @@ type Caller = {
 describe.skipIf(!ready)(
   "AL-2681: the staff contribution list, summary and gift detail read through the caller's session under row security, two organizations, the real loaders and PostgREST (the fixture commits and is removed in afterAll)",
   () => {
-    const db = new pg.Client({ connectionString: database });
+    const db = new Client({ connectionString: database });
 
     let fx: Fixture;
     const createdUsers: string[] = [];

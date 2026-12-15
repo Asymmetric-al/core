@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { expect, test } from "vitest";
 import {
   catalogProblems,
@@ -21,7 +21,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
 test.skipIf(!ADMIN_URL)(
   "the catalog detects a physical relation shadowing the derived report",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {
@@ -49,7 +49,7 @@ test.skipIf(!ADMIN_URL)(
 test.skipIf(!ADMIN_URL)(
   "field-policy baseline is present only under the selected tenant and assignment",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {

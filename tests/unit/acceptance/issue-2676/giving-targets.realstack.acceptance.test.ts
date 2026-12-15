@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
@@ -13,7 +14,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 const D18 = "D-18, AL-2678: each fixture missionary names a Party";
 
 describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());
@@ -621,7 +622,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       );
 
       const results = async (sql: string) =>
-        (await db.query(sql)) as unknown as pg.QueryResult[];
+        (await db.query(sql)) as unknown as QueryResult[];
 
       await db.query(
         `insert into ${schema}.tenants values ('${a}','First'),('${b}','Second');

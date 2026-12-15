@@ -1,7 +1,8 @@
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { caller, claimSql, resolveAsAnon, snapshot } from "./site-fixture";
@@ -18,7 +19,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 describe.skipIf(!ADMIN_URL)("Site commands", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const id = fixtureIds();
 
   for (const key of [
@@ -63,7 +64,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mBAdm! },
   };
 
-  const db2 = new pg.Client({ connectionString: ADMIN_URL });
+  const db2 = new Client({ connectionString: ADMIN_URL });
   beforeAll(async () => {
     await db.connect();
     await db2.connect();
@@ -601,7 +602,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     const user = randomUUID();
     const assignment = randomUUID();
     const home = randomUUID();
-    const observer = new pg.Client({ connectionString: ADMIN_URL });
+    const observer = new Client({ connectionString: ADMIN_URL });
     await observer.connect();
 
     const headers = JSON.stringify({
@@ -611,7 +612,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
 
     let testError: unknown;
     let secondSettled = false;
-    let secondResult: pg.QueryResult | undefined;
+    let secondResult: QueryResult | undefined;
     let secondError: unknown;
     let secondPromise: Promise<void> | undefined;
 

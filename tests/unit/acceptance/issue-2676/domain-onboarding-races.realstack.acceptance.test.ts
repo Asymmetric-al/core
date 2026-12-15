@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
@@ -16,7 +16,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 async function waitForBlocker(
-  observer: pg.Client,
+  observer: Client,
   waitingPid: number,
   blockerPid: number,
   settled: () => boolean,
@@ -66,9 +66,9 @@ interface OrgSeed {
 describe.skipIf(!ADMIN_URL)(
   "N5 PR 1 domain onboarding two-session concurrency races",
   () => {
-    const s1 = new pg.Client({ connectionString: ADMIN_URL });
-    const s2 = new pg.Client({ connectionString: ADMIN_URL });
-    const observer = new pg.Client({ connectionString: ADMIN_URL });
+    const s1 = new Client({ connectionString: ADMIN_URL });
+    const s2 = new Client({ connectionString: ADMIN_URL });
+    const observer = new Client({ connectionString: ADMIN_URL });
 
     let pid1 = 0;
     let pid2 = 0;
@@ -267,7 +267,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function setCallerSession(
-      client: pg.Client,
+      client: Client,
       role: string,
       opts: {
         sub?: string;

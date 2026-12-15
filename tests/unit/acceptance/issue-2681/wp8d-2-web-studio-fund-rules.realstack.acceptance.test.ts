@@ -1,5 +1,5 @@
 import { createProviderSession } from "../shared/provider-session";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -36,7 +36,7 @@ type Refusal = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8d PR 2: Web Studio binds and publishes only open, shown funds, and shows an organization fund's public note (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -283,7 +283,7 @@ describe.skipIf(!ADMIN_URL)(
     } as const;
 
     function send(
-      client: pg.Client,
+      client: Client,
       sql: string,
       params: unknown[],
     ): Promise<Refusal> {
@@ -303,7 +303,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function beginAs(client: pg.Client, who: Staff | null) {
+    async function beginAs(client: Client, who: Staff | null) {
       await client.query("BEGIN");
 
       if (!who) {
@@ -369,8 +369,8 @@ describe.skipIf(!ADMIN_URL)(
     describe.each(["close", "hide"] as const)("%s", (change) => {
       it(`a ${change} that holds the fund first makes a publish wait, and once it commits the publish is refused with fund_closed_or_hidden (two sessions, committed)`, async () => {
         const { fx, adminA, fund } = await committedOpenFund();
-        const blocker = new pg.Client({ connectionString: ADMIN_URL });
-        const waiter = new pg.Client({ connectionString: ADMIN_URL });
+        const blocker = new Client({ connectionString: ADMIN_URL });
+        const waiter = new Client({ connectionString: ADMIN_URL });
         await Promise.all([blocker.connect(), waiter.connect()]);
 
         try {
@@ -408,8 +408,8 @@ describe.skipIf(!ADMIN_URL)(
 
       it(`a publish that holds the fund first makes a ${change} wait until the publish commits, and the ${change} then commits (two sessions, committed)`, async () => {
         const { fx, adminA, fund } = await committedOpenFund();
-        const blocker = new pg.Client({ connectionString: ADMIN_URL });
-        const waiter = new pg.Client({ connectionString: ADMIN_URL });
+        const blocker = new Client({ connectionString: ADMIN_URL });
+        const waiter = new Client({ connectionString: ADMIN_URL });
         await Promise.all([blocker.connect(), waiter.connect()]);
 
         try {

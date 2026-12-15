@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
@@ -161,8 +161,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R1b: the provider worker against the record and the fake provider, and the repair-case INSERT rule (real stack; every test rolls back, except C4, which commits and removes its own tenants)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sessions: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sessions: Client[] = [];
     beforeAll(() => db.connect());
 
     afterAll(async () => {
@@ -174,7 +174,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     function rpcIn(
-      client: pg.Client,
+      client: Client,
       hooks: { beforeReport?: () => Promise<void> } = {},
     ): ProviderOperationRpc {
       return async (
@@ -198,7 +198,7 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    function rpcCommitted(s: pg.Client): ProviderOperationRpc {
+    function rpcCommitted(s: Client): ProviderOperationRpc {
       return async (
         fn: ProviderOperationRpcName,
         args: ProviderOperationRpcArgs[ProviderOperationRpcName],
@@ -321,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function openSession() {
-      const s = new pg.Client({ connectionString: ADMIN_URL });
+      const s = new Client({ connectionString: ADMIN_URL });
       s.on("error", () => {});
       await s.connect();
       sessions.push(s);

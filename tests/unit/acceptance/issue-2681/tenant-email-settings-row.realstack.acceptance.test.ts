@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -70,7 +70,7 @@ describe("the store's own declared shape", () => {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 PR 2959 review, guard (passes on the base): the tenant email settings row the store reads states each column's existence, type and nullability as the database does (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

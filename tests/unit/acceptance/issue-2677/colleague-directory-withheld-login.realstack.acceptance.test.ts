@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { GET } from "../../../../packages/api/src/missionaries";
@@ -105,7 +106,7 @@ const PUBLISHABLE_A = IN_A.filter((key) => WORKERS[key].publishable);
 describe.skipIf(!ADMIN_URL)(
   "AL-2677: the missionary colleague directory carries a withheld colleague (do_not_publish, restricted or high risk) without its login, at the database function and the missionaries route, while a publishable colleague keeps its login (Phase 10 publication firewall; real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const tag = randomUUID().slice(0, 8);
     let savepoint = 0;
     let queue: Promise<unknown> = Promise.resolve();
@@ -149,7 +150,7 @@ describe.skipIf(!ADMIN_URL)(
       return next;
     }
 
-    function asCaller<T extends pg.QueryResultRow>(
+    function asCaller<T extends QueryResultRow>(
       ctx: Ctx,
       sql: string,
       params: unknown[] = [],

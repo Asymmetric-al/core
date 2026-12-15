@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { caller } from "./site-fixture";
@@ -21,7 +21,7 @@ const SITE_KEYS = ["id", "is_default", "name", "primary_domain", "status"];
 describe.skipIf(!ADMIN_URL)(
   "The staff read of an organization's Sites and brand (WP3b part 3, T1)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
 
     for (const key of [

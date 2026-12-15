@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addPartnerHarness } from "../issue-2678/add-partner.harness";
@@ -109,8 +109,8 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 donor giving zero rows: every donor has a ready row at zero from creation, and a row at zero never blocks a delete",
   { timeout: 300_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const other = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
+    const other = new Client({ connectionString: ADMIN_URL });
     beforeAll(async () => {
       await db.connect();
       await other.connect();

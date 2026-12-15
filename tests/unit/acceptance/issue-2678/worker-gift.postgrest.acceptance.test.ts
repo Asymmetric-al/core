@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -33,7 +33,7 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
     ) as Record<string, string>;
 
     const user = {} as Record<Person, string>;
-    const db = new pg.Client({ connectionString: database });
+    const db = new Client({ connectionString: database });
 
     const api = (path: string, init: RequestInit) =>
       fetch(`${url}/${path}`, {

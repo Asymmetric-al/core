@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
@@ -54,10 +54,10 @@ const CLOSED = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4b NA-06: the migration, its check and the Down its header holds",
   () => {
-    let db: pg.Client;
+    let db: Client;
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
     });
 

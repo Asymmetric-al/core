@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -49,7 +49,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 const STEPS = ["config", "limit", "check", "begin", "checked_begin"] as const;
 
 async function backfilledLink(
-  db: pg.Client,
+  db: Client,
   side: Side,
   user: string,
   party: string,
@@ -63,7 +63,7 @@ async function backfilledLink(
 }
 
 async function ownedPerson(
-  db: pg.Client,
+  db: Client,
   side: Side,
   options: NonNullable<Parameters<typeof person>[2]>,
 ) {
@@ -77,7 +77,7 @@ async function ownedPerson(
 }
 
 async function linkDonorToLogin(
-  db: pg.Client,
+  db: Client,
   side: Side,
   donor: string,
   user: string,
@@ -114,7 +114,7 @@ async function linkDonorToLogin(
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 N5 part 2, PR 2: a signed-in gift on Core takes its organization from the designation and needs a live donor assignment there (real stack; every test rolled back unless it says two sessions)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

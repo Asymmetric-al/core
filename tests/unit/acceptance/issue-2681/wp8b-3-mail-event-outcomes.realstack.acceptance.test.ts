@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { openMailReplay } from "./wp8b-mail-migration-replay";
@@ -28,7 +29,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).toBeTruthy(),
 );
 
-function outcomeFixtures(db: pg.Client, url: string) {
+function outcomeFixtures(db: Client, url: string) {
   const sides: MailSide[] = [];
 
   const side = async () => {
@@ -96,7 +97,7 @@ function outcomeFixtures(db: pg.Client, url: string) {
 }
 
 describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
 
   const { sides, side, inboundAddress, send, apply, event, receipt } =
     outcomeFixtures(db, ADMIN_URL);
@@ -759,10 +760,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       [owner.tenant, `help@${domain}`, domain],
     );
 
-    const a = new pg.Client({ connectionString: ADMIN_URL });
-    const b = new pg.Client({ connectionString: ADMIN_URL });
+    const a = new Client({ connectionString: ADMIN_URL });
+    const b = new Client({ connectionString: ADMIN_URL });
 
-    let storing: Promise<pg.QueryResult> | undefined;
+    let storing: Promise<QueryResult> | undefined;
 
     try {
       await a.connect();
@@ -866,8 +867,8 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       },
     ]);
 
-    const a = new pg.Client({ connectionString: ADMIN_URL });
-    const b = new pg.Client({ connectionString: ADMIN_URL });
+    const a = new Client({ connectionString: ADMIN_URL });
+    const b = new Client({ connectionString: ADMIN_URL });
 
     const notification = event("email.delivered", message, 1);
     let sending: ReturnType<typeof send> | undefined;
@@ -987,7 +988,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       "20261221010200_mail_event_outcomes.sql",
     );
 
-    const history = new pg.Client({ connectionString: replay.url });
+    const history = new Client({ connectionString: replay.url });
 
     try {
       await history.connect();
@@ -1040,7 +1041,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       const rerun = () =>
         replay.apply("20261221010200_mail_event_outcomes.sql");
 
-      const holder = new pg.Client({ connectionString: replay.url });
+      const holder = new Client({ connectionString: replay.url });
       await holder.connect();
 
       try {
@@ -1254,11 +1255,11 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
 
   it("the scrub leaves a diagnostic reclassified between discovery and lock", async () => {
     const { s, id } = await receipt();
-    const locker = new pg.Client({ connectionString: ADMIN_URL });
-    const scrubber = new pg.Client({ connectionString: ADMIN_URL });
+    const locker = new Client({ connectionString: ADMIN_URL });
+    const scrubber = new Client({ connectionString: ADMIN_URL });
     await locker.connect();
     await scrubber.connect();
-    let scrubbing: Promise<pg.QueryResult> | undefined;
+    let scrubbing: Promise<QueryResult> | undefined;
 
     try {
       await db.query(

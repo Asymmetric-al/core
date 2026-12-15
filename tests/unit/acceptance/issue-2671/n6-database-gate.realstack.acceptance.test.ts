@@ -1,5 +1,5 @@
 import { expect, it, describe, test } from "vitest";
-import pg from "pg";
+import { Client } from "pg";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import { fixtureIds, fixtureSql } from "../issue-2675/harness";
@@ -35,7 +35,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   },
 );
 
-async function singlyGuardedCommandNames(db: pg.Client): Promise<string[]> {
+async function singlyGuardedCommandNames(db: Client): Promise<string[]> {
   const res =
     await db.query(`select proname from pg_proc where pronamespace='tenant_guard'::regnamespace
         group by proname having count(*)=1 and bool_and(prosrc ~* 'BEGIN[[:space:]]+v_ctx[[:space:]]*:=[[:space:]]*tenant_guard[.]begin_human_command[(][^;]+;[[:space:]]*PERFORM[[:space:]]+private[.]require_fresh_staff_proof[(]')
@@ -47,7 +47,7 @@ async function singlyGuardedCommandNames(db: pg.Client): Promise<string[]> {
 type Answer = { rows: Record<string, unknown>[]; code?: string; hint?: string };
 
 async function callAs(
-  db: pg.Client,
+  db: Client,
   role: "authenticated" | "tenant_guard",
   claims: { sub: string; session_id: string },
   headers: Record<string, string>,
@@ -77,7 +77,7 @@ async function callAs(
 describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
   it("leaves every guarded command owned by tenant_guard, and tenant_guard without CREATE on its own schema", async () => {
     expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {
@@ -124,7 +124,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
     "$entry returns staff authority on a fresh provider session and none once the session is 12 hours 1 minute old",
     async ({ entry, role, sql }) => {
       expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
-      const db = new pg.Client({ connectionString: ADMIN_URL });
+      const db = new Client({ connectionString: ADMIN_URL });
       const id = fixtureIds();
       await db.connect();
       await db.query("begin");
@@ -170,7 +170,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
 
   it("requires fresh proof immediately after admission in exactly the guarded commands", async () => {
     expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {
@@ -184,7 +184,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
 
   it("detects an additional overload of a guarded command", async () => {
     expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {

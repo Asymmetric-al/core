@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { addPartnerHarness } from "./add-partner.harness";
@@ -23,7 +23,7 @@ const NOT_SET_UP = { code: "42501", hint: "worker_record_not_set_up" };
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest part C: Add Partner and the ministry-update commands place a caller by the workspace's five conditions",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const h = addPartnerHarness(db);
     beforeAll(() => db.connect());
 
@@ -194,7 +194,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    type Relink = (c: pg.Client, id: Record<string, string>) => Promise<void>;
+    type Relink = (c: Client, id: Record<string, string>) => Promise<void>;
 
     const RELINKS: Record<string, Relink> = {
       "staff unlink the caller's worker": async (c, id) => {
@@ -280,8 +280,8 @@ describe.skipIf(!ADMIN_URL)(
       "two sessions: %s while %s under the ministry_assignment_key lock and commits is refused 42501 worker_record_not_set_up, and nothing is written (C1; D-18, AL-2678 worker-keys expand: derivation triggers ended per docs/security/tenant-guard.md so the test holder takes ministry_assignment_key explicitly to prove the commands still wait on that lock before reading placement)",
       async (command, relink) => {
         const id: Record<string, string> = fixtureIds();
-        const holder = new pg.Client({ connectionString: ADMIN_URL });
-        const callerClient = new pg.Client({ connectionString: ADMIN_URL });
+        const holder = new Client({ connectionString: ADMIN_URL });
+        const callerClient = new Client({ connectionString: ADMIN_URL });
         await db.query(fixtureSql(id as never));
 
         let outcome: Promise<{ code: string; hint: string | null }> | null =

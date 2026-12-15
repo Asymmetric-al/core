@@ -2,7 +2,7 @@ import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { storedMailLink } from "./wp8b-3-auth-mail-sources";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -141,7 +141,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
 
   const owner = randomUUID();
   const other = randomUUID();
@@ -559,7 +559,7 @@ it.runIf(ADMIN_URL)(
   "AL-2681 E1: a recipient without a connected organization is held by the store itself",
   async () => {
     const email = randomUUID();
-    const client = new pg.Client({ connectionString: ADMIN_URL });
+    const client = new Client({ connectionString: ADMIN_URL });
     await client.connect();
 
     try {
@@ -600,7 +600,7 @@ it.runIf(ADMIN_URL)(
   async () => {
     const migration = "20261221020000_inbound_mail_organization.sql";
     const replay = await openMailReplay(ADMIN_URL, migration);
-    const db = new pg.Client({ connectionString: replay.url });
+    const db = new Client({ connectionString: replay.url });
 
     try {
       replay.apply(migration);
@@ -689,7 +689,7 @@ it.runIf(ADMIN_URL)(
 it.runIf(ADMIN_URL)(
   "a suppression rewrite preserves the base reader's mailbox comparison",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const reader = serviceClient(ADMIN_URL);
 
     const cases = [
@@ -814,7 +814,7 @@ it.runIf(ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b 3 P3b-2b: a provider event attaches to the record of its message or is held; no event row and no hold keeps an address, a link or a payload (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const sides: MailSide[] = [];
     const users: string[] = [];
     const messages: string[] = [];
@@ -1128,7 +1128,7 @@ describe.skipIf(!ADMIN_URL)(
       sql: string,
       params: unknown[] = [],
     ) => {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
 
       try {
@@ -1861,7 +1861,7 @@ describe.skipIf(!ADMIN_URL)(
       const diagnosticSql =
         "SELECT count(*) AS others_left FROM public.email_send_logs WHERE purpose IS NULL AND strpos(metadata::text, '@') > 0";
 
-      const observer = new pg.Client({ connectionString: ADMIN_URL });
+      const observer = new Client({ connectionString: ADMIN_URL });
       await observer.connect();
 
       try {
@@ -2679,7 +2679,7 @@ describe.skipIf(!ADMIN_URL)(
       const locked = message();
       const free = message();
       await dirtyEvents(s.tenant, s.email, [locked, free]);
-      const other = new pg.Client({ connectionString: ADMIN_URL });
+      const other = new Client({ connectionString: ADMIN_URL });
       await other.connect();
 
       try {

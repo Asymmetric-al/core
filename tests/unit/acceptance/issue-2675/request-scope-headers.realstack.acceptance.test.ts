@@ -43,7 +43,7 @@
  * that job, where it fails. In one transaction that is always rolled back.
  * Callers are emulated as PostgREST does it (../issue-2674).
  */
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
@@ -259,7 +259,7 @@ const lines = (rows: Record<string, unknown>[]) =>
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 request scope headers on the seeded application (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     /** Seed people by name, for the PostgREST emulation. */
     const people: Record<string, string> = { OWNER, MORGAN };
     const as = asRole(db, people);

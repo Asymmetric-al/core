@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
 import { describe, it, beforeAll, afterAll, expect } from "vitest";
 import {
   ADMIN_URL,
@@ -41,7 +41,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 );
 
 describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const files = receiptFiles(db);
 
   const mailClient = () => ({
@@ -53,7 +53,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   afterAll(() => db.end());
 
-  async function command(c: pg.Client, sql: string, args: unknown[]) {
+  async function command(c: Client, sql: string, args: unknown[]) {
     await role(c, null);
     await c.query("select set_config('app.current_tenant_id','',true)");
     await role(c, "service_role");
@@ -172,7 +172,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
   }
 
   async function drain(
-    c: pg.Client,
+    c: Client,
     id: string,
     kind: "refund" | "dispute" = "dispute",
   ) {
@@ -462,7 +462,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       }));
 
       const second = first === "refund" ? "dispute" : "refund";
-      const right = new pg.Client({ connectionString: ADMIN_URL });
+      const right = new Client({ connectionString: ADMIN_URL });
       await right.connect();
       let other: Promise<Record<string, unknown>> | undefined;
 
@@ -574,7 +574,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ),
       ).resolves.toMatchObject({ state: "claimed" });
     });
-    const right = new pg.Client({ connectionString: ADMIN_URL });
+    const right = new Client({ connectionString: ADMIN_URL });
     await right.connect();
 
     try {

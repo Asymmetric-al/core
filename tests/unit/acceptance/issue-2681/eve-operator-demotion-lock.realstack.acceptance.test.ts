@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -44,8 +44,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2910 carry item 12: an Eve command holds its operator's administrator row from its opening to its end (real stack, separate sessions, committed fixtures removed afterwards)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sessions: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sessions: Client[] = [];
     const fixtures: Fixture[] = [];
 
     beforeAll(() => db.connect());
@@ -89,7 +89,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function session() {
-      const client = new pg.Client({ connectionString: ADMIN_URL });
+      const client = new Client({ connectionString: ADMIN_URL });
       await client.connect();
       sessions.push(client);
 
@@ -120,7 +120,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    const demote = (client: pg.Client, who: Caller) =>
+    const demote = (client: Client, who: Caller) =>
       client.query(
         "UPDATE authz.memberships SET is_tenant_admin = false WHERE id = $1",
         [who.assignment],

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { expect, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
@@ -23,7 +23,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
 test.skipIf(!ADMIN_URL)(
   "checks the writer, service helper and human wrapper independently against real grants",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const suffix = randomUUID().replaceAll("-", "");
     const writer = `tenant_guard.wp4a1_writer_${suffix}`;
     const helper = `tenant_guard.wp4a1_helper_${suffix}`;

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { CRM_LOOKUP_CHUNK_SIZE } from "../../../../packages/api/src/admin/crm/member-labels";
-import pg from "pg";
+import { Client } from "pg";
 import { expect, test } from "vitest";
 import {
   ADMIN_URL,
@@ -18,7 +18,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
 test.skipIf(!ADMIN_URL)(
   "returns only requested live profiles, once per person, with the directory's same labels (D-18, AL-2678: each fixture missionary names a Party; WP5-Expand: its login is that Party's account link)",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
@@ -39,7 +39,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
 );
 
 describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());
@@ -68,7 +68,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
   }
 
   const read = (
-    c: pg.Client,
+    c: Client,
     who: Staff,
     limit = 50,
     before: string | null = null,
@@ -81,7 +81,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
     ]);
 
   const resolve = (
-    c: pg.Client,
+    c: Client,
     who: Staff,
     id: string,
     action: string,
@@ -1489,7 +1489,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       throw error;
     }
 
-    const other = new pg.Client({ connectionString: ADMIN_URL });
+    const other = new Client({ connectionString: ADMIN_URL });
     await other.connect();
 
     try {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
 import { NextRequest } from "next/server";
 import { describe, expect, it, test, vi } from "vitest";
 
@@ -33,8 +33,8 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 async function signOutDuringCheck(
-  actor: pg.Client,
-  other: pg.Client,
+  actor: Client,
+  other: Client,
   session: string,
   check: () => ReturnType<typeof changeRole>,
 ) {
@@ -93,8 +93,8 @@ describe.skipIf(!ADMIN_URL)(
       async (change) => {
         expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
 
-        const actor = new pg.Client({ connectionString: ADMIN_URL });
-        const other = new pg.Client({ connectionString: ADMIN_URL });
+        const actor = new Client({ connectionString: ADMIN_URL });
+        const other = new Client({ connectionString: ADMIN_URL });
 
         const user = randomUUID();
         const tenant = randomUUID();

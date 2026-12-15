@@ -1,7 +1,7 @@
 import { proveOnlyProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ALL_SURFACES, HOME_SURFACES, claimSql } from "./site-fixture";
@@ -28,7 +28,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const home = randomUUID();
 
     const host = `ready.${tenant}.example.org`;
-    let db: pg.Client | undefined;
+    let db: Client | undefined;
     let user: string | undefined;
     let token: string;
     let created: string | undefined;
@@ -102,7 +102,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(login.ok, `Sign-in status: ${login.status}`).toBe(true);
       token = (await login.json()).access_token;
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
 
@@ -384,7 +384,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     const homeHost = `home.${tenant}.example.org`;
     const siteHost = `site.${tenant}.example.org`;
-    let db: pg.Client | undefined;
+    let db: Client | undefined;
 
     const homeRead = (host: string) =>
       fetch(`${url}/rest/v1/rpc/resolve_home_host`, {
@@ -410,7 +410,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         throw new Error("A disposable local Supabase stack is required");
       }
 
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
 
@@ -515,7 +515,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     ] as const;
 
     const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string>> = {};
-    let db: pg.Client | undefined;
+    let db: Client | undefined;
     let user: string | undefined;
     let token = "";
     let forged = false;
@@ -674,7 +674,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(login.ok, `Sign-in status: ${login.status}`).toBe(true);
       token = (await login.json()).access_token;
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
 

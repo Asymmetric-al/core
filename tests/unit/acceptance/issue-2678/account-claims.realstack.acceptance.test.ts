@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -33,7 +33,7 @@ const CLAIM_REVISION =
   "(select p.email_revision from private.donor_email_provenance p where p.tenant_id = $1 and p.donor_id = $2)";
 
 async function insertProvenDonor(
-  admin: pg.Client,
+  admin: Client,
   donor: string,
   tenant: string,
   name: string,
@@ -49,7 +49,7 @@ async function insertProvenDonor(
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 account claims (plan WP5 lines 1000-1001, rulings W5-R4 and W5-R5, record line 582)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     const id = {
       ...fixtureIds(),
@@ -889,16 +889,16 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     async function race(
       plant: (
-        admin: pg.Client,
+        admin: Client,
         tenant: string,
       ) => Promise<{
         calls: [string, string][];
-        check: (admin: pg.Client) => Promise<void>;
+        check: (admin: Client) => Promise<void>;
       }>,
     ) {
-      const admin = new pg.Client({ connectionString: ADMIN_URL });
-      const first = new pg.Client({ connectionString: ADMIN_URL });
-      const second = new pg.Client({ connectionString: ADMIN_URL });
+      const admin = new Client({ connectionString: ADMIN_URL });
+      const first = new Client({ connectionString: ADMIN_URL });
+      const second = new Client({ connectionString: ADMIN_URL });
       const tenant = randomUUID();
       const users: string[] = [];
       await admin.connect();
@@ -919,7 +919,7 @@ describe.skipIf(!ADMIN_URL)(
         await first.connect();
         await second.connect();
 
-        const prepare = (c: pg.Client, user: string) =>
+        const prepare = (c: Client, user: string) =>
           c.query(
             `begin; set local role authenticated;
            select set_config('request.jwt.claims', '${JSON.stringify({ sub: user, role: "authenticated" })}', true),
@@ -927,7 +927,7 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant })}', true);`,
           );
 
-        const redeemOn = (c: pg.Client, t: string) =>
+        const redeemOn = (c: Client, t: string) =>
           c
             .query("select public.redeem_account_claim($1, $2) as r", [
               tenant,
@@ -991,7 +991,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function claimFor(
-      admin: pg.Client,
+      admin: Client,
       tenant: string,
       user: string,
       donor: string,
@@ -1007,7 +1007,7 @@ describe.skipIf(!ADMIN_URL)(
       return t;
     }
 
-    async function newUser(admin: pg.Client, mail: string) {
+    async function newUser(admin: Client, mail: string) {
       const user = randomUUID();
       await admin.query(
         "insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())",
@@ -1133,12 +1133,12 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 a matched claim start never waits on another caller (ruling D-16; confirmation half B, new problem 2)",
   () => {
-    type Fixture = { admin: pg.Client; tenant: string; user: string };
+    type Fixture = { admin: Client; tenant: string; user: string };
 
     async function withMatchedDonor(
       fn: (f: Fixture & { party: string }) => Promise<void>,
     ) {
-      const admin = new pg.Client({ connectionString: ADMIN_URL });
+      const admin = new Client({ connectionString: ADMIN_URL });
       const tenant = randomUUID();
       const user = randomUUID();
       const donor = randomUUID();
@@ -1194,14 +1194,14 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function startCaller(user: string, tenant: string) {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
       const pid = await backendPid(c);
 
       return { pid, call: () => startOn(c, user, tenant) };
     }
 
-    async function startOn(c: pg.Client, user: string, tenant: string) {
+    async function startOn(c: Client, user: string, tenant: string) {
       try {
         await c.query(
           `begin; set local role authenticated;
@@ -1226,7 +1226,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    const outcomes = async (admin: pg.Client, tenant: string, user: string) =>
+    const outcomes = async (admin: Client, tenant: string, user: string) =>
       (
         await admin.query(
           "select details->>'outcome' o from public.audit_logs where tenant_id = $1 and user_id = $2 and action = 'account_claim_started' order by o",
@@ -1234,7 +1234,7 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows.map((r) => r.o as string);
 
-    const openClaims = async (admin: pg.Client, tenant: string) =>
+    const openClaims = async (admin: Client, tenant: string) =>
       (
         await admin.query(
           "select count(*)::int n from public.account_claim_requests where tenant_id = $1 and status = 'pending'",
@@ -1253,7 +1253,7 @@ describe.skipIf(!ADMIN_URL)(
             );
           }
 
-          const holder = new pg.Client({ connectionString: ADMIN_URL });
+          const holder = new Client({ connectionString: ADMIN_URL });
           await holder.connect();
           let pending: Promise<unknown> | undefined;
           let answer: unknown;
@@ -1299,7 +1299,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("while the donor-party writer is held, start returns received without opening a claim", () =>
       withMatchedDonor(async ({ admin, tenant, user }) => {
-        const holder = new pg.Client({ connectionString: ADMIN_URL });
+        const holder = new Client({ connectionString: ADMIN_URL });
         await holder.connect();
         let pending: Promise<unknown> | undefined;
 
@@ -1346,7 +1346,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows as { id: string }[];
 
         expect(open).toBeTruthy();
-        const holder = new pg.Client({ connectionString: ADMIN_URL });
+        const holder = new Client({ connectionString: ADMIN_URL });
         await holder.connect();
         let pending: Promise<unknown> | undefined;
         let answer: unknown;

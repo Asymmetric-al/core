@@ -28,7 +28,7 @@
  */
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
@@ -73,7 +73,7 @@ const idOf = (value: unknown) =>
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 document locks stay inside the organization (real stack; D-18: WP6 part 2b signs Web Studio in as principal-links, keys tenants by UUID and puts every menu on a Site presentation)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const stamp = randomUUID().slice(0, 8);
     let payload: PayloadLike;
     let webStudioFormState: (args: Record<string, unknown>) => Promise<unknown>;

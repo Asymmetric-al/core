@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, keepAs } from "./harness";
@@ -32,7 +32,7 @@ type Issued = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 claim B: the claim's link is issued from the stored Site for the login's own open claim, on Core's donor name, and lives as long as its token",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Record<string, string> = {};
     const key = (k: string) => (id[k] ??= randomUUID());
     const act = keepAs(db, id);

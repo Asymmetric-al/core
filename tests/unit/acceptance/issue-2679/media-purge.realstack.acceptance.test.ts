@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import pg from "pg";
+import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { loadManifest } from "../../../../scripts/verify/field-policy-census.mjs";
@@ -30,7 +30,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 async function queryAs(
-  pool: pg.Pool,
+  pool: Pool,
   role: "service_role" | "authenticated" | "anon",
   sql: string,
   params: unknown[] = [],
@@ -83,7 +83,7 @@ async function queryAs(
 describe.skipIf(!ADMIN_URL)(
   "AL-2679 Media Purge PR 1: generation fence, DB-clock bounds, 2-session races, grants, and fail-closed Down (real stack)",
   () => {
-    let pool: pg.Pool;
+    let pool: Pool;
     const tenantA = randomUUID();
     const tenantB = randomUUID();
     const userStaffA = randomUUID();
@@ -207,7 +207,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     beforeAll(async () => {
-      pool = new pg.Pool({ connectionString: ADMIN_URL, max: 6 });
+      pool = new Pool({ connectionString: ADMIN_URL, max: 6 });
       await seedTenant(tenantA, `mp-a-${tenantA.slice(0, 8)}`);
       await seedTenant(tenantB, `mp-b-${tenantB.slice(0, 8)}`);
       await seedUser(

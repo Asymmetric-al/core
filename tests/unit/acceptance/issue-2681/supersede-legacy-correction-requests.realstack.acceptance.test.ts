@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -34,7 +34,7 @@ function migrationBodyWithoutTx(sql: string): string {
     .trim();
 }
 
-async function postLineBasedGift(db: pg.Client, side: Side, actor: Staff) {
+async function postLineBasedGift(db: Client, side: Side, actor: Staff) {
   const intake = await giftIntake(db, side);
   await pay(db, intake);
   const stage = await giftOf(db, intake.donationId);
@@ -91,7 +91,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681: supersede pending legacy correction requests on real PG17",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       await db.connect();

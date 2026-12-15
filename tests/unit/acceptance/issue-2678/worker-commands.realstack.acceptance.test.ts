@@ -1,7 +1,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
@@ -14,7 +14,7 @@ const BLOCKED =
   "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
 
 async function blockedOrSettled(
-  observer: pg.Client,
+  observer: Client,
   call: Promise<unknown>,
   waiter: number,
   holder: number,
@@ -49,10 +49,10 @@ async function blockedOrSettled(
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest 2b: a worker's commands under a race (issue 2835: the stale confirm)",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const tenant = randomUUID();
     const staff: string[] = [];
-    const opened = new Set<pg.Client & { pid: number }>();
+    const opened = new Set<Client & { pid: number }>();
 
     async function staffLogin() {
       const user = randomUUID();
@@ -93,7 +93,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function session(user: string) {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
 
       try {
@@ -116,18 +116,13 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function finish(c: pg.Client & { pid: number }) {
+    async function finish(c: Client & { pid: number }) {
       await c.query("rollback").catch(() => undefined);
       await c.end().catch(() => undefined);
       opened.delete(c);
     }
 
-    const confirm = (
-      c: pg.Client,
-      party: string,
-      level: string,
-      source: string,
-    ) =>
+    const confirm = (c: Client, party: string, level: string, source: string) =>
       c
         .query(
           "select public.confirm_worker_security_level($1, $2, $3, $4, 'Reviewed') as r",
@@ -142,7 +137,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
 
-    const lift = (c: pg.Client, party: string) =>
+    const lift = (c: Client, party: string) =>
       c.query(
         "select public.lift_worker_restriction($1, $2, 'standard', false, 'Back home') as r",
         [tenant, party],
@@ -285,7 +280,7 @@ describe.skipIf(!ADMIN_URL)(
       const [first, second] = [await staffLogin(), await staffLogin()];
       const party = await worker("sensitive", "unreviewed_default");
       const lifter = await session(second);
-      let confirmer: (pg.Client & { pid: number }) | undefined;
+      let confirmer: (Client & { pid: number }) | undefined;
       let pending: Promise<unknown> | undefined;
 
       try {
@@ -323,7 +318,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const create = (
-      c: pg.Client,
+      c: Client,
       fields: {
         display?: string;
         legal?: string;
@@ -558,7 +553,7 @@ describe.skipIf(!ADMIN_URL)(
     it("two sessions: a create whose caller lost the capability in a change committed first is refused 42501 and writes nothing (red: no create_worker)", async () => {
       const user = await staffLogin();
       const before = await counts();
-      const changer = new pg.Client({ connectionString: ADMIN_URL });
+      const changer = new Client({ connectionString: ADMIN_URL });
       await changer.connect();
       const c = await session(user);
 
@@ -608,7 +603,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function holdingRemoval(user: string) {
-      const remover = new pg.Client({ connectionString: ADMIN_URL });
+      const remover = new Client({ connectionString: ADMIN_URL });
       await remover.connect();
       const pid = await backendPid(remover);
       await remover.query("begin");
@@ -629,7 +624,7 @@ describe.skipIf(!ADMIN_URL)(
         const user = await staffLogin();
         const party = await worker("sensitive", "unreviewed_default");
         const remover = await holdingRemoval(user);
-        let confirmer: (pg.Client & { pid: number }) | undefined;
+        let confirmer: (Client & { pid: number }) | undefined;
         let pending: Promise<unknown> | undefined;
 
         try {
@@ -679,7 +674,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       const before = await counts();
       const remover = await holdingRemoval(user);
-      let creator: (pg.Client & { pid: number }) | undefined;
+      let creator: (Client & { pid: number }) | undefined;
       let pending: Promise<unknown> | undefined;
 
       try {
@@ -722,7 +717,7 @@ describe.skipIf(!ADMIN_URL)(
       const [first, second] = [await staffLogin(), await staffLogin()];
       const party = await worker("sensitive", "unreviewed_default");
       const confirmer = await session(first);
-      let lifter: (pg.Client & { pid: number }) | undefined;
+      let lifter: (Client & { pid: number }) | undefined;
       let pending: Promise<unknown> | undefined;
 
       try {
@@ -768,7 +763,7 @@ describe.skipIf(!ADMIN_URL)(
       const [first, second] = [await staffLogin(), await staffLogin()];
       const party = await worker("sensitive", "unreviewed_default");
       const one = await session(first);
-      let two: (pg.Client & { pid: number }) | undefined;
+      let two: (Client & { pid: number }) | undefined;
       let pending: Promise<unknown> | undefined;
 
       try {

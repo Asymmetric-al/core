@@ -2,7 +2,7 @@ import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
@@ -59,7 +59,7 @@ const BLOCKED =
   "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
 
 async function waitedOn(
-  observer: pg.Client,
+  observer: Client,
   call: Promise<unknown>,
   waiter: number,
   holder: number,
@@ -91,7 +91,7 @@ async function waitedOn(
 }
 
 async function signIn(
-  client: pg.Client,
+  client: Client,
   user: string,
   tenant: string,
   assignment: string,
@@ -143,12 +143,12 @@ describe.skipIf(!ADMIN_URL)(
       run: (
         f: Fixture,
         post: string,
-        connections: [pg.Client, pg.Client, pg.Client],
+        connections: [Client, Client, Client],
       ) => Promise<void>,
     ) {
-      const admin = new pg.Client({ connectionString: ADMIN_URL });
-      const first = new pg.Client({ connectionString: ADMIN_URL });
-      const second = new pg.Client({ connectionString: ADMIN_URL });
+      const admin = new Client({ connectionString: ADMIN_URL });
+      const first = new Client({ connectionString: ADMIN_URL });
+      const second = new Client({ connectionString: ADMIN_URL });
 
       const f: Fixture = {
         tenant: randomUUID(),
@@ -248,7 +248,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    const stateOf = async (client: pg.Client, post: string) =>
+    const stateOf = async (client: Client, post: string) =>
       (
         await client.query(
           "select ministry_assignment_id, worker_withheld from public.posts where id = $1",
@@ -313,7 +313,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const ACCEPT = "select public.accept_membership_invitation($1, $2)";
 
-    async function invitation(client: pg.Client, f: Fixture) {
+    async function invitation(client: Client, f: Fixture) {
       await signIn(client, f.admin, f.tenant, f.adminAssignment);
 
       const { rows } = await client.query(INVITE, [
@@ -327,7 +327,7 @@ describe.skipIf(!ADMIN_URL)(
       return rows[0].r as { selector: string; verifier: string };
     }
 
-    async function asInvited(client: pg.Client, f: Fixture) {
+    async function asInvited(client: Client, f: Fixture) {
       await client.query("begin");
 
       const sessionId = await fixtureSessionId(
@@ -472,7 +472,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("its committed check is true on the chain, false under 2863's function, which its Down restores byte for byte; a second run of the file commits the same text", async () => {
-      const client = new pg.Client({ connectionString: ADMIN_URL });
+      const client = new Client({ connectionString: ADMIN_URL });
       await client.connect();
 
       const source = () =>

@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import type * as ServerClient from "../../../../packages/database/supabase/server";
@@ -54,7 +54,7 @@ describe.skipIf(!READY)(
     let changePassword: Handler;
     let signInAccountKey: (email: string) => string;
     let createClient: typeof ServerClient.createClient;
-    let db: pg.Client;
+    let db: Client;
     const created: string[] = [];
 
     beforeAll(async () => {
@@ -71,7 +71,7 @@ describe.skipIf(!READY)(
         await import("../../../../packages/api/src/auth/sign-in-answers"));
       ({ createClient } =
         await import("../../../../packages/database/supabase/server"));
-      db = new pg.Client({ connectionString: DB_URL });
+      db = new Client({ connectionString: DB_URL });
       await db.connect();
     });
 

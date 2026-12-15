@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -153,7 +153,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2, issue 2841: service_role loses TRUNCATE, REFERENCES, TRIGGER, MAINTAIN in public and CREATE on authz, and the five sealed tables refuse TRUNCATE (a replay with the hosted defaults; each table holds a committed line-based row)",
   () => {
     let replay: Replay;
-    let db: pg.Client;
+    let db: Client;
     let fx: Fixture;
 
     const rows = async (sql: string, params: unknown[] = []) =>
@@ -202,7 +202,7 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       replay = await new Replay(ADMIN_URL, true).build();
-      db = new pg.Client({ connectionString: replay.url });
+      db = new Client({ connectionString: replay.url });
       await db.connect();
       await db.query("set lock_timeout = '10s'; set statement_timeout = '60s'");
       await db.query("BEGIN");
@@ -684,7 +684,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2, issue 2841, F0: the migration on a replay with the hosted defaults whose postgres also holds default privileges in another schema (as on the platform's storage) and for every schema (D-18, AL-2681 fix round F8: the replay ends before this migration, since 20261127030000 now refuses to run until it is applied)",
   () => {
     let replay: Replay;
-    let db: pg.Client;
+    let db: Client;
 
     const rows = async (sql: string, params: unknown[] = []) =>
       (await db.query(sql, params)).rows as Record<string, unknown>[];
@@ -695,7 +695,7 @@ describe.skipIf(!ADMIN_URL)(
       replay = await new Replay(ADMIN_URL, true).build(
         (file) => file >= MIGRATION.slice(MIGRATION.lastIndexOf("/") + 1),
       );
-      db = new pg.Client({ connectionString: replay.url });
+      db = new Client({ connectionString: replay.url });
       await db.connect();
       await db.query(
         `CREATE SCHEMA acc2841_platform;

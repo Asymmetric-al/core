@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { supportMessageSchema } from "../../../../packages/database/collections/support-hub.schema";
@@ -21,7 +21,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b PR 2: Support Hub server lanes, P12 authorship, routing authority, locks, and worker commands (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
 
     const extra = {
@@ -129,7 +129,7 @@ describe.skipIf(!ADMIN_URL)(
     const MACRO_A1 = "macro-a1";
     const LABEL_A1 = "label-a1";
 
-    async function seedSupportFixture(client: pg.Client) {
+    async function seedSupportFixture(client: Client) {
       const q = (key: string) => `'${allIds[key]}'`;
       const extraUsers = ["UMOB", "UHR", "UMISS", "UINACT", "UNOAG"];
       await client.query(fixtureSql(allIds));
@@ -1073,8 +1073,8 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     describe("two concurrent committed sessions", () => {
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
       const tA = randomUUID();
       const tB = randomUUID();
       const uDev = randomUUID();
@@ -1183,7 +1183,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       async function runAsUser(
-        client: pg.Client,
+        client: Client,
         userId: string,
         assignmentId: string,
         sql: string,

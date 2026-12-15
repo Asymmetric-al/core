@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -94,7 +94,7 @@ type Login = { id: string; email: string; token: string };
 describe.skipIf(!ready)(
   "AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gift, through the routes, readers and Data API they use, beside a legacy gift whose reading does not change (closes :1161; :1162 in part; fix round F1, F2, F5, F7, F12; real stack and PostgREST; the fixture commits and is removed in afterAll)",
   () => {
-    const db = new pg.Client({ connectionString: database });
+    const db = new Client({ connectionString: database });
 
     const admin = () =>
       createClient(url!, service!, {

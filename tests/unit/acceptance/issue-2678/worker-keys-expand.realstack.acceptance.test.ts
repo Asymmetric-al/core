@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fixtureSessionId } from "../shared/provider-session";
@@ -97,7 +97,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 / AL-2671 worker-keys expand: written constrained ministry_assignment_id on five tables and Release 10 task writer compatibility",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
 
@@ -918,8 +918,8 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2678 / AL-2671 worker-keys expand migration replay on a hosted-defaults scratch database (M1-M4, Amendment 1, and Down roundtrip)",
   () => {
     const dbName = `acc2678w5_${randomUUID().replaceAll("-", "")}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    let db: pg.Client;
+    const admin = new Client({ connectionString: ADMIN_URL });
+    let db: Client;
     let url = "";
     let created = false;
     let expandFile = "";
@@ -970,7 +970,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(run.status, `replay stopped at ${step}: ${run.stderr}`).toBe(0);
       }
 
-      db = new pg.Client({ connectionString: url });
+      db = new Client({ connectionString: url });
       await db.connect();
     }, 900_000);
 

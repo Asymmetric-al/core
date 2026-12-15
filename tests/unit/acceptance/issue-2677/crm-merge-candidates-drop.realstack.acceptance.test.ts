@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 
 import {
@@ -53,12 +53,12 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
 );
 
 describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
-  let db: pg.Client;
+  let db: Client;
   const notices: string[] = [];
 
   beforeEach(async () => {
     notices.length = 0;
-    db = new pg.Client({ connectionString: ADMIN_URL });
+    db = new Client({ connectionString: ADMIN_URL });
     db.on("notice", (notice) => notices.push(notice.message ?? ""));
     await db.connect();
     await db.query("begin");

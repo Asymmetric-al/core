@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 
 import { expect, test } from "@playwright/test";
-import pg from "pg";
+import { Client } from "pg";
 
 import { observeDirectoryPrefetch } from "./browser-prefetch.mjs";
 import { directoryPath } from "./directory";
@@ -18,7 +18,7 @@ test("the directory meets its budgets before and after withdrawal with one admis
     true,
   );
 
-  const db = new pg.Client({
+  const db = new Client({
     connectionString: process.env.PUBLIC_RELEASE_E2E_DB_URL,
   });
 

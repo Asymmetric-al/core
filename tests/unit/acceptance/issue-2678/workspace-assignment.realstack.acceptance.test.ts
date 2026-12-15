@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -65,16 +65,16 @@ describe.skipIf(!ADMIN_URL)(
     >;
 
     const wY = () => id.X;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    const s1 = new pg.Client({ connectionString: ADMIN_URL });
-    const s2 = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
+    const s1 = new Client({ connectionString: ADMIN_URL });
+    const s2 = new Client({ connectionString: ADMIN_URL });
 
     type Failure = { code: string; hint: string | null; message: string };
 
     async function asService<T = Record<string, unknown>>(
       sql: string,
       params: unknown[] = [],
-      then?: (client: pg.Client) => Promise<void>,
+      then?: (client: Client) => Promise<void>,
     ): Promise<{ rows: T[] } | Failure> {
       await admin.query("begin");
 

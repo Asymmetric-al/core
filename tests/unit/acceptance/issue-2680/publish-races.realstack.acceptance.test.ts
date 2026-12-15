@@ -1,7 +1,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, backendPid, waitsOn } from "./harness";
@@ -40,7 +40,7 @@ const settle = (promise: Promise<unknown>) =>
   );
 
 async function beginAsUser(
-  client: pg.Client,
+  client: Client,
   user: string,
   tenant: string,
   assignment: string,
@@ -66,12 +66,12 @@ async function beginAsUser(
   );
 }
 
-async function beginAsService(client: pg.Client) {
+async function beginAsService(client: Client) {
   await client.query("begin; set local role service_role;");
 }
 
 async function requestIntent(
-  client: pg.Client,
+  client: Client,
   f: RaceFixture,
   opts: {
     pageDoc?: string | null;
@@ -112,7 +112,7 @@ async function requestIntent(
 }
 
 function fulfilQuery(
-  client: pg.Client,
+  client: Client,
   opts: {
     intentId: string;
     pageDoc?: string | null;
@@ -149,14 +149,11 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 pull request 3: 2-session concurrency races (real stack)",
   () => {
     async function withFixture(
-      run: (
-        f: RaceFixture,
-        conns: [pg.Client, pg.Client, pg.Client],
-      ) => Promise<void>,
+      run: (f: RaceFixture, conns: [Client, Client, Client]) => Promise<void>,
     ) {
-      const admin = new pg.Client({ connectionString: ADMIN_URL });
-      const first = new pg.Client({ connectionString: ADMIN_URL });
-      const second = new pg.Client({ connectionString: ADMIN_URL });
+      const admin = new Client({ connectionString: ADMIN_URL });
+      const first = new Client({ connectionString: ADMIN_URL });
+      const second = new Client({ connectionString: ADMIN_URL });
 
       const f: RaceFixture = {
         tenant: randomUUID(),

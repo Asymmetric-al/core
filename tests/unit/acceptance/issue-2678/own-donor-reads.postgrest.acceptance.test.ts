@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -129,7 +129,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     };
 
-    const db = new pg.Client({ connectionString: database });
+    const db = new Client({ connectionString: database });
 
     const admin = () =>
       createClient(url!, service!, {

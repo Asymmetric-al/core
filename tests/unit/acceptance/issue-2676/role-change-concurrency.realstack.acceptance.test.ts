@@ -1,7 +1,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -13,7 +13,7 @@ type RawOutcome = {
 };
 
 async function runAs(
-  client: pg.Client,
+  client: Client,
   role: string,
   sub: string | null,
   sql: string,
@@ -80,7 +80,7 @@ async function runAs(
 }
 
 async function runCommittedAs(
-  client: pg.Client,
+  client: Client,
   role: string,
   sub: string | null,
   sql: string,
@@ -187,10 +187,7 @@ function seedFixtureSql(i: ReturnType<typeof makeIds>) {
   `;
 }
 
-async function cleanupFixture(
-  client: pg.Client,
-  i: ReturnType<typeof makeIds>,
-) {
+async function cleanupFixture(client: Client, i: ReturnType<typeof makeIds>) {
   const users = [i.admin1, i.admin2, i.staffTarget, i.operatorUser];
   await client.query(
     "delete from public.membership_invitations where tenant_id = $1",
@@ -225,7 +222,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2676 WP3c part 1: role-change self-demotion, optimistic concurrency, F1 admin-lock and old-build compatibility (real stack) (D-18: AL-2676: human commands require x-asym-tenant)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
 
@@ -529,9 +526,9 @@ describe.skipIf(!ADMIN_URL)(
         },
       ];
 
-      const barrier = new pg.Client({ connectionString: ADMIN_URL });
-      const c1 = new pg.Client({ connectionString: ADMIN_URL });
-      const c2 = new pg.Client({ connectionString: ADMIN_URL });
+      const barrier = new Client({ connectionString: ADMIN_URL });
+      const c1 = new Client({ connectionString: ADMIN_URL });
+      const c2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([barrier.connect(), c1.connect(), c2.connect()]);
 
       try {
@@ -698,9 +695,9 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("F1, D-113 & record line 640: serializes issue_admin_invitation vs change_membership_role(is_tenant_admin=true), two admins moving into one revoked sub-role (23505), and racing self-demotions", async () => {
-      const barrier = new pg.Client({ connectionString: ADMIN_URL });
-      const c1 = new pg.Client({ connectionString: ADMIN_URL });
-      const c2 = new pg.Client({ connectionString: ADMIN_URL });
+      const barrier = new Client({ connectionString: ADMIN_URL });
+      const c1 = new Client({ connectionString: ADMIN_URL });
+      const c2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([barrier.connect(), c1.connect(), c2.connect()]);
 
       try {
@@ -945,9 +942,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("R17: revoke_membership against change_membership_role (both orders) never deadlocks (40P01)", async () => {
       const i = makeIds();
-      const observer = new pg.Client({ connectionString: ADMIN_URL });
-      const c1 = new pg.Client({ connectionString: ADMIN_URL });
-      const c2 = new pg.Client({ connectionString: ADMIN_URL });
+      const observer = new Client({ connectionString: ADMIN_URL });
+      const c1 = new Client({ connectionString: ADMIN_URL });
+      const c2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([observer.connect(), c1.connect(), c2.connect()]);
 
       const waitForLock = async (pid: number) => {

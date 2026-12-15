@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path, { resolve } from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -145,7 +145,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
     }
   };
 
-  const admin = new pg.Client({ connectionString: adminUrl });
+  const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
   let created = false;
 
@@ -212,7 +212,7 @@ const CATALOG_FUNCTIONS = `
   ('private','receipt_file_template'),('private','receipt_file_admitted'),
   ('private','receipt_prior_delivery_event')`;
 
-async function catalogOf(client: pg.Client) {
+async function catalogOf(client: Client) {
   return (
     await client.query(
       `select n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' sig, pg_get_userbyid(p.proowner) owner,
@@ -225,7 +225,7 @@ async function catalogOf(client: pg.Client) {
   ).rows;
 }
 
-function kit(c: pg.Client) {
+function kit(c: Client) {
   async function rpcTry(sql: string, args: unknown[] = []) {
     await role(c, null);
     await c.query(
@@ -721,7 +721,7 @@ function kit(c: pg.Client) {
 describe.skipIf(!ADMIN_URL)(
   "the receipt file for a gift whose money went back: versioned template, frozen delivery evidence, one current-receipt decision (real stack, two organizations)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const k = kit(db);
     beforeAll(() => db.connect());
 
@@ -1365,7 +1365,7 @@ describe.skipIf(!ADMIN_URL)(
         await unchanged();
       });
 
-      const other = new pg.Client({ connectionString: ADMIN_URL });
+      const other = new Client({ connectionString: ADMIN_URL });
       await other.connect();
 
       try {
@@ -1890,7 +1890,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("on a replay: the migration seeds nothing beside a ready template-1 file of a later version, refuses an in-flight old claim at finish with its object untouched, never claims a void row, leaves the other organization and all mail unchanged; its rollback restores the previous catalog with template_version = 1 added to the claim pick, drops the check, leaves pending and stale rendering template-2 rows untouched while the previous claim makes a later template-1 receipt, parks an exhausted stale rendering template-2 row, and applying the migration again restores and validates the check so the two-argument claim takes both template-2 rows", async () => {
       const replay = await openReplay(String(ADMIN_URL), MIGRATION);
-      const c = new pg.Client({ connectionString: replay.url });
+      const c = new Client({ connectionString: replay.url });
 
       try {
         await c.connect();

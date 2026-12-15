@@ -8,7 +8,7 @@
  *
  * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL (see ./harness.ts).
  */
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -32,7 +32,7 @@ const SUITE_TITLE =
   "AL-2675 membership core (real stack) (D-18: AL-2676: human commands require x-asym-tenant)";
 
 describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const id = fixtureIds();
   const as = asRole(db, id);
 

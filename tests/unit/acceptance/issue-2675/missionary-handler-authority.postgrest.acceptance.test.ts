@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import { exerciseMovedDonorPatch } from "../../../fixtures/missionary-task-patch";
@@ -121,7 +121,7 @@ async function json(response: Response, status: number) {
 describe.skipIf(!configured)(
   "missionary handlers through PostgREST with image privileges (D-18, AL-2678: each fixture missionary names a Party, removed with its tenant)",
   () => {
-    let db: pg.Client;
+    let db: Client;
     let installed = false;
 
     const publicEnv = {
@@ -188,7 +188,7 @@ describe.skipIf(!configured)(
       const primary = await createAuthUser();
       person = primary.id;
       caller = person;
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
       client = createClient(url, key, {
         auth: { persistSession: false, autoRefreshToken: false },

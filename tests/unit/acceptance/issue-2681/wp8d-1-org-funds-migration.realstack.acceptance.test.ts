@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -72,7 +72,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8d PR 1: organization-level funds schema, classification, field policies, entity starter creator, backfill, and seed parity (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -799,7 +799,7 @@ describe.skipIf(!ADMIN_URL)(
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     const upgradeDbName = `wp8d_upg_${suffix}`;
     const seededDbName = `wp8d_seed_${suffix}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const migDir = path.resolve(process.cwd(), "supabase/migrations");
 
     const bootstrapFile = path.resolve(
@@ -924,7 +924,7 @@ describe.skipIf(!ADMIN_URL)(
         ...beforeWp8d.map((f) => path.join(migDir, f)),
       ]);
 
-      const upgClient = new pg.Client({ connectionString: upgUrl });
+      const upgClient = new Client({ connectionString: upgUrl });
       await upgClient.connect();
 
       try {
@@ -1231,7 +1231,7 @@ describe.skipIf(!ADMIN_URL)(
           SEED_PATH,
         ]);
 
-        const seedClient = new pg.Client({ connectionString: seedUrl });
+        const seedClient = new Client({ connectionString: seedUrl });
         await seedClient.connect();
 
         try {
@@ -1426,7 +1426,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     const downDbName = `wp8d_down_${suffix}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
 
     const bootstrapFile = path.resolve(
       process.cwd(),
@@ -1549,7 +1549,7 @@ describe.skipIf(!ADMIN_URL)(
         "tenant_guard.check_signed_in_repeat_gift(uuid,text,text,jsonb,bigint,uuid,jsonb)",
       ];
 
-      const client = new pg.Client({ connectionString: downUrl });
+      const client = new Client({ connectionString: downUrl });
       await client.connect();
 
       try {
@@ -2202,7 +2202,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     const d1DbName = `wp8d_d1_${suffix}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
 
     const bootstrapFile = path.resolve(
       process.cwd(),
@@ -2376,7 +2376,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const waitForContention = async (
-      observer: pg.Client,
+      observer: Client,
       dbName: string,
       appName: string,
       proc: ReturnType<typeof spawnPsqlFile>,
@@ -2485,7 +2485,7 @@ describe.skipIf(!ADMIN_URL)(
         M1_PATH,
       ]);
 
-      const live = new pg.Client({ connectionString: d1Url });
+      const live = new Client({ connectionString: d1Url });
       await live.connect();
       const activeProcs: ReturnType<typeof spawnPsqlFile>[] = [];
 

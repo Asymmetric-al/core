@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { sendLegacySnapshotReceiptFixture } from "./wp8b-3-legacy-receipt-fixture";
 import {
   freshState,
@@ -70,7 +70,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 2b: effective-amount view, reviewed readers, item 17 and never line 6 (real stack, single-session rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -1608,7 +1608,7 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 2b R2 & R5: two-session stale revision checks through contribution dependencies (real stack, both orders)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -1623,15 +1623,15 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function withTwoSessions<T>(
-      fn: (s1: pg.Client, s2: pg.Client, fx: Fixture) => Promise<T>,
+      fn: (s1: Client, s2: Client, fx: Fixture) => Promise<T>,
     ): Promise<T> {
       const fx = await seedTwoTenants(db);
       await db.query(
         "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
         [fx.A.entity],
       );
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([s1.connect(), s2.connect()]);
 
       try {
@@ -1642,7 +1642,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function prepareCallerTx(client: pg.Client, who: Staff) {
+    async function prepareCallerTx(client: Client, who: Staff) {
       await client.query("BEGIN");
 
       const sessionId = await fixtureSessionId(
@@ -1709,7 +1709,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    function sessionCommands(client: pg.Client) {
+    function sessionCommands(client: Client) {
       async function run(sql: string, params: unknown[], fallback: string) {
         try {
           const res = await client.query(sql, params);
@@ -2032,7 +2032,7 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 2b R6: two-session receipt claim concurrency under donations FOR UPDATE (real stack, both orders)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       await db.connect();
@@ -2044,8 +2044,8 @@ describe.skipIf(!ADMIN_URL)(
 
     async function withTwoSessions<T>(
       fn: (
-        s1: pg.Client,
-        s2: pg.Client,
+        s1: Client,
+        s2: Client,
         fx: Fixture,
         donationId: string,
       ) => Promise<T>,
@@ -2065,8 +2065,8 @@ describe.skipIf(!ADMIN_URL)(
          VALUES ($1, $2, $3, $4, 25000, 'usd', 'completed', DATE '2026-11-10', 'legacy_header')`,
         [donationId, fx.A.tenant, donorId, fx.A.fund],
       );
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([s1.connect(), s2.connect()]);
 
       try {
@@ -2104,13 +2104,13 @@ describe.skipIf(!ADMIN_URL)(
       is_superseded: boolean;
     };
 
-    async function beginServiceTx(client: pg.Client) {
+    async function beginServiceTx(client: Client) {
       await client.query("BEGIN");
       await client.query("SET LOCAL ROLE service_role");
     }
 
     async function claimInTx(
-      client: pg.Client,
+      client: Client,
       tenantId: string,
       donationId: string,
       adjustmentId: string,
@@ -2504,7 +2504,7 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 2b Addendum 1 (A1, A2, A3): line-based pre-posting guards, shared lock serialization, and atomic correction-request decisions (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       await db.connect();
@@ -2516,8 +2516,8 @@ describe.skipIf(!ADMIN_URL)(
 
     async function withTwoSessionsLineGift<T>(
       fn: (ctx: {
-        s1: pg.Client;
-        s2: pg.Client;
+        s1: Client;
+        s2: Client;
         fx: Fixture;
         finance: Staff;
         donationId: string;
@@ -2572,8 +2572,8 @@ describe.skipIf(!ADMIN_URL)(
         throw error;
       }
 
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([s1.connect(), s2.connect()]);
 
       try {
@@ -2615,7 +2615,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function beginStaffTx(client: pg.Client, caller: Staff) {
+    async function beginStaffTx(client: Client, caller: Staff) {
       await client.query("BEGIN");
 
       const sessionId = await fixtureSessionId(
@@ -2644,13 +2644,13 @@ describe.skipIf(!ADMIN_URL)(
       await client.query("SET LOCAL ROLE authenticated");
     }
 
-    async function beginServiceTx(client: pg.Client) {
+    async function beginServiceTx(client: Client) {
       await client.query("BEGIN");
       await client.query("SET LOCAL ROLE service_role");
     }
 
     async function runQueryCatching(
-      client: pg.Client,
+      client: Client,
       sql: string,
       params: unknown[],
     ): Promise<
@@ -3324,7 +3324,7 @@ describe.skipIf(!ADMIN_URL)(
               ? String(firstClaim.rows[0]!.updated_at)
               : "";
 
-            const finalize = (client: pg.Client, token: string | null) =>
+            const finalize = (client: Client, token: string | null) =>
               runQueryCatching(
                 client,
                 "SELECT applied, reason FROM public.finalize_contribution_refund_attempt_locked($1,$2,$3, $4::jsonb, 're_k1_pending')",
@@ -3340,7 +3340,7 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               );
 
-            const duplicate = (client: pg.Client) =>
+            const duplicate = (client: Client) =>
               runQueryCatching(
                 client,
                 "SELECT state, updated_at, reused FROM public.claim_contribution_refund_attempt_locked($1,$2,10000,$3)",
@@ -3399,7 +3399,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F2: competing decisions for one gift serialize before a second key is admitted", () =>
       withTwoSessionsLineGift(async ({ s1, s2, fx, donationId }) => {
-        const claim = (client: pg.Client, key: string) =>
+        const claim = (client: Client, key: string) =>
           runQueryCatching(
             client,
             "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3)",
@@ -3718,7 +3718,7 @@ describe.skipIf(!ADMIN_URL)(
             expand: ["charge"],
           };
 
-          const move = (client: pg.Client, recover: boolean) =>
+          const move = (client: Client, recover: boolean) =>
             runQueryCatching(
               client,
               "SELECT id, updated_at::text AS token FROM public.advance_contribution_refund_attempt($1,$2,$3,$4::jsonb)",
@@ -4356,7 +4356,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     };
 
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       await db.connect();
@@ -4420,7 +4420,7 @@ describe.skipIf(!ADMIN_URL)(
     ])(
       "K6: rollback refuses upfront contention on %s",
       async (lock) => {
-        const holder = new pg.Client({ connectionString: ADMIN_URL });
+        const holder = new Client({ connectionString: ADMIN_URL });
         await holder.connect();
 
         try {

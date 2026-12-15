@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -49,7 +49,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681: the notification worker end to end on the guarded lane (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
 
     const supabaseAdmin = () =>
@@ -345,7 +345,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("late item 5: a due record whose row another transaction holds does not delay the others in the same sweep: its claim answers busy at once, the others are claimed, and a later claim takes it", async () => {
       const w = await org("Held claim");
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -386,7 +386,7 @@ describe.skipIf(!ADMIN_URL)(
     it("late item 8: a direct expiry of a record that is absent or of another organization is refused with 42501 even when the mutex wait runs out, and a record of the entered organization still answers busy", async () => {
       const w = await org("Mutex held");
       const other = await org("Mutex other");
-      const mutex = new pg.Client({ connectionString: ADMIN_URL });
+      const mutex = new Client({ connectionString: ADMIN_URL });
       await mutex.connect();
 
       try {
@@ -557,7 +557,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("item 2: two expiry runs over one record: the second, which meets the record locked by the first, ends without an error, and the record leaves one lifecycle row (late item 12: the second run must attempt that record while the first transaction is open)", async () => {
       const w = await org("Two expiries");
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -612,7 +612,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("item 2: an expiry between a worker's list and its claim: the claim of the record being expired answers busy at once without an error, the record claimed before it is returned leased, and the expired record is gone after the expiry commits", async () => {
       const w = await org("Expired between");
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -742,7 +742,7 @@ describe.skipIf(!ADMIN_URL)(
       const admin = await laneAdmin(db, w, "Hold");
       const who = await laneOperatorCaller(db, w.tenant, admin.profile);
       const ctx = await humanContext(db, who);
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -795,7 +795,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("item 11: an expiry never waits on another transaction's row lock: a record another session holds is answered busy at once, left as it was, and listed again", async () => {
       const w = await org("Held row");
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {

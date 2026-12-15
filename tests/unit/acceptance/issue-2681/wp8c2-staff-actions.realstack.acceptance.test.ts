@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 
 import { tryReport } from "./wp8a-p2r1a-harness";
@@ -43,7 +43,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 );
 
 describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());
@@ -503,7 +503,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
   it("honors the supplied revision when a direct refund waits for a committed fund change", async () => {
     await requireRevisionAwareReservation();
-    const right = new pg.Client({ connectionString: ADMIN_URL });
+    const right = new Client({ connectionString: ADMIN_URL });
     await right.connect();
 
     try {
@@ -548,7 +548,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   });
 
   it("pins a pending proposal under the gift lock when staff supply a revision", async () => {
-    const right = new pg.Client({ connectionString: ADMIN_URL });
+    const right = new Client({ connectionString: ADMIN_URL });
     await right.connect();
 
     try {
@@ -4080,7 +4080,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     }));
 
   it("fences concurrent reads and a stale absence after another worker adopts", async () => {
-    const right = new pg.Client({ connectionString: ADMIN_URL });
+    const right = new Client({ connectionString: ADMIN_URL });
     await right.connect();
 
     try {
@@ -4477,7 +4477,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   it.each([5000, 7000])(
     "serializes independent sessions reserving 7000 and %i cents",
     async (competing) => {
-      const right = new pg.Client({ connectionString: ADMIN_URL });
+      const right = new Client({ connectionString: ADMIN_URL });
       await right.connect();
 
       try {

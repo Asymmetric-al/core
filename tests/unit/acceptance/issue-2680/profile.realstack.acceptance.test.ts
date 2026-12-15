@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import pg from "pg";
+import { Client } from "pg";
 import { receiptFileTemplate } from "../../../../packages/api/src/receipt-files/template";
 import {
   afterAll,
@@ -29,7 +29,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const id = fixtureIds();
   const author = who(id, "UM", "mM", "TA");
   const other = who(id, "UM2", "mM2", "TA");

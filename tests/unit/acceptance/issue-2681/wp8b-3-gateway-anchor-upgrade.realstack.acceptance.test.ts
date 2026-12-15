@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./wp8b-3-p3-harness";
@@ -8,7 +8,7 @@ import { openMailReplay } from "./wp8b-mail-migration-replay";
 
 const migration = "20261229010000_mail_gateway_anchors.sql";
 
-async function inventory(db: pg.Client) {
+async function inventory(db: Client) {
   const { rows } = await db.query(`WITH items(item) AS (
     SELECT 'relation '||c.oid::regclass||' '||c.relkind::text FROM pg_class c WHERE c.relnamespace IN ('authz'::regnamespace,'private'::regnamespace,'tenant_guard'::regnamespace,'public'::regnamespace)
     UNION ALL SELECT 'policy '||polrelid::regclass||' '||polname FROM pg_policy
@@ -43,7 +43,7 @@ it.runIf(ADMIN_URL)(
 
     expect(commands).toContain("REVOKE ");
     const replay = await openMailReplay(ADMIN_URL, migration);
-    const db = new pg.Client({ connectionString: replay.url });
+    const db = new Client({ connectionString: replay.url });
 
     try {
       await db.connect();

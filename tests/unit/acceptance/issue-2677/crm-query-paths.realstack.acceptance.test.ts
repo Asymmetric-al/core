@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client, escapeLiteral } from "pg";
 import { expect, test } from "vitest";
 import {
   ADMIN_URL,
@@ -15,7 +15,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
 test.skipIf(!ADMIN_URL)(
   "keeps long existing donor names and record types writable and sortable",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {
@@ -80,7 +80,7 @@ test.skipIf(!ADMIN_URL)(
 test.skipIf(!ADMIN_URL)(
   "keeps each CRM list ordering indexable including the specified NULL placement",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {
@@ -118,7 +118,7 @@ test.skipIf(!ADMIN_URL)(
 test.skipIf(!ADMIN_URL)(
   "D-18 (AL-2678 r3: the search returns the record's assignment key last, which the records list names its owner by): searches the four CRM fields under the staff token using the same substring patterns",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {
@@ -203,7 +203,7 @@ test.skipIf(!ADMIN_URL)(
         "_tr",
         "M%r",
       ]) {
-        const value = pg.escapeLiteral(term);
+        const value = escapeLiteral(term);
 
         const native = await read(
           "authenticated",

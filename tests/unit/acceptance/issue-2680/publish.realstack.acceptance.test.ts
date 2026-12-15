@@ -1,7 +1,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { normalizeWebAddressSegment } from "../../../../apps/admin/src/cms/web-address";
@@ -163,7 +163,7 @@ function fulfilPublishSql(params: {
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 pull request 3: publish, reach defaults, safety withdrawal, live-use media delete, containment and starter projections (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const siteA = randomUUID();
     const siteAInactive = randomUUID();
@@ -4194,7 +4194,7 @@ describe.skipIf(!ADMIN_URL)(
         body: { title: "Newsletter featuring Nadia Brooks", blocks: [] },
       });
 
-      const tx = new pg.Client({ connectionString: ADMIN_URL });
+      const tx = new Client({ connectionString: ADMIN_URL });
       await tx.connect();
 
       try {

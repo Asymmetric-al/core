@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path, { resolve } from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { requireDisposableDatabase } from "../../../../scripts/lib/environment-marker.mjs";
@@ -161,7 +161,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
     }
   };
 
-  const admin = new pg.Client({ connectionString: adminUrl });
+  const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
   let created = false;
 
@@ -208,7 +208,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
   }
 }
 
-async function catalogOf(client: pg.Client) {
+async function catalogOf(client: Client) {
   const functions = (
     await client.query(
       `select p.oid::regprocedure::text sig, pg_get_userbyid(p.proowner) owner,
@@ -252,12 +252,12 @@ async function catalogOf(client: pg.Client) {
 describe.skipIf(!ADMIN_URL)(
   "a label reissue takes over the receipt owed for its predecessor, and money writes stop filling the old corrections table (real stack, two organizations)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
-    async function rpcOn(client: pg.Client, sql: string, args: unknown[]) {
+    async function rpcOn(client: Client, sql: string, args: unknown[]) {
       await role(client, null);
       await client.query(
         "select pg_catalog.set_config('app.current_tenant_id','',true)",
@@ -277,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function missionaryPartyOn(client: pg.Client, side: Side) {
+    async function missionaryPartyOn(client: Client, side: Side) {
       const missionary = await worker(client, side, "standard");
 
       const party = (
@@ -291,7 +291,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function stageOn(
-      client: pg.Client,
+      client: Client,
       side: Side,
       surname: string,
       missionary?: string,
@@ -364,11 +364,7 @@ describe.skipIf(!ADMIN_URL)(
 
     type Stage = Awaited<ReturnType<typeof stageOn>>;
 
-    async function providerRefundOn(
-      client: pg.Client,
-      s: Stage,
-      amount: number,
-    ) {
+    async function providerRefundOn(client: Client, s: Stage, amount: number) {
       const id = `re_${randomUUID().replaceAll("-", "")}`;
 
       const event = await storeEvent(client, s.side, {
@@ -410,14 +406,14 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     }
 
-    async function restrictOn(client: pg.Client, party: string) {
+    async function restrictOn(client: Client, party: string) {
       await client.query(
         "update public.parties set do_not_publish=true where id=$1",
         [party],
       );
     }
 
-    async function queueOfOn(client: pg.Client, s: Stage): Promise<QueueRow[]> {
+    async function queueOfOn(client: Client, s: Stage): Promise<QueueRow[]> {
       return (
         await client.query(
           `select q.previous_facts_id is not null label_row, p.facts_version prev,
@@ -484,7 +480,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function receiptLog(client: pg.Client, s: Stage, factsId: string) {
+    async function receiptLog(client: Client, s: Stage, factsId: string) {
       return (
         await client.query(
           `insert into public.email_send_logs (
@@ -774,8 +770,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("leaves the label task for the next pass, without waiting, while another session holds the predecessor's receipt row", async () => {
       const fx = await seedTwoTenants(db);
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
 
       try {
         await Promise.all([s1.connect(), s2.connect()]);
@@ -850,7 +846,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function startMoneyWrite(
-      client: pg.Client,
+      client: Client,
       s: Stage,
       amount = 2000,
       waits: { lock: string; statement?: string } = { lock: "10s" },
@@ -882,7 +878,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     }
 
-    async function otherGiftNotBlocked(s3: pg.Client, other: Stage) {
+    async function otherGiftNotBlocked(s3: Client, other: Stage) {
       const write = await startMoneyWrite(s3, other, 1000);
       expect(write.ok, write.message).toBe(true);
       await s3.query("COMMIT");
@@ -892,9 +888,9 @@ describe.skipIf(!ADMIN_URL)(
       "serialises the label pass and a money write on one gift without a deadlock or a wait past the timeout (%s), and never blocks another gift",
       async (order) => {
         let fx: Awaited<ReturnType<typeof seedTwoTenants>> | undefined;
-        const s1 = new pg.Client({ connectionString: ADMIN_URL });
-        const s2 = new pg.Client({ connectionString: ADMIN_URL });
-        const s3 = new pg.Client({ connectionString: ADMIN_URL });
+        const s1 = new Client({ connectionString: ADMIN_URL });
+        const s2 = new Client({ connectionString: ADMIN_URL });
+        const s3 = new Client({ connectionString: ADMIN_URL });
 
         try {
           await Promise.all([s1.connect(), s2.connect(), s3.connect()]);
@@ -973,9 +969,9 @@ describe.skipIf(!ADMIN_URL)(
       "keeps the lock on the gift's receipt logs: a money write fails with 55P03 while another session holds them, waits for nobody, and records no old correction row (%s)",
       async (order) => {
         let fx: Awaited<ReturnType<typeof seedTwoTenants>> | undefined;
-        const s1 = new pg.Client({ connectionString: ADMIN_URL });
-        const s2 = new pg.Client({ connectionString: ADMIN_URL });
-        const s3 = new pg.Client({ connectionString: ADMIN_URL });
+        const s1 = new Client({ connectionString: ADMIN_URL });
+        const s2 = new Client({ connectionString: ADMIN_URL });
+        const s3 = new Client({ connectionString: ADMIN_URL });
 
         try {
           await Promise.all([s1.connect(), s2.connect(), s3.connect()]);
@@ -991,7 +987,7 @@ describe.skipIf(!ADMIN_URL)(
             [log],
           );
 
-          const settle = (client: pg.Client) =>
+          const settle = (client: Client) =>
             launch(
               client,
               "update public.email_send_logs set status='sent' where id=$1",
@@ -1062,14 +1058,14 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("migration Downs restore the earlier catalog and clean up rows as their SQL states", () => {
       let replay: Awaited<ReturnType<typeof openReplay>> | undefined;
-      let client: pg.Client | undefined;
+      let client: Client | undefined;
       let base: Awaited<ReturnType<typeof catalogOf>>;
       let writers: Awaited<ReturnType<typeof catalogOf>>;
       let inheritance: Awaited<ReturnType<typeof catalogOf>>;
 
       beforeAll(async () => {
         replay = await openReplay(ADMIN_URL!, WRITERS);
-        client = new pg.Client({ connectionString: replay.url });
+        client = new Client({ connectionString: replay.url });
         await client.connect();
         base = await catalogOf(client);
         replay.apply(WRITERS);

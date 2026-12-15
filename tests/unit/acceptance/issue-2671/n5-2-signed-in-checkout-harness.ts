@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 
 import {
   attempt,
@@ -64,7 +64,7 @@ const PROOFS =
   "control_proved_at, attached_at, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at";
 
 export async function website(
-  db: pg.Client,
+  db: Client,
   side: Side,
   isDefault: boolean,
 ): Promise<Website> {
@@ -89,7 +89,7 @@ export async function website(
 }
 
 export async function siteName(
-  db: pg.Client,
+  db: Client,
   side: Side,
   siteId: string,
   active: boolean,
@@ -112,7 +112,7 @@ export async function siteName(
   return host;
 }
 
-export async function world(db: pg.Client): Promise<World> {
+export async function world(db: Client): Promise<World> {
   const fx = await seedTwoTenants(db);
   const siteA = await website(db, fx.A, true);
   const siteB = await website(db, fx.B, true);
@@ -125,7 +125,7 @@ export async function world(db: pg.Client): Promise<World> {
 }
 
 export async function donorAssignment(
-  db: pg.Client,
+  db: Client,
   tenant: string,
   user: string,
 ) {
@@ -141,7 +141,7 @@ export async function donorAssignment(
 }
 
 export async function giver(
-  db: pg.Client,
+  db: Client,
   donorOf: Side[],
   staffOf: Side[] = [],
   options: { confirmed?: boolean; email?: string } = {},
@@ -178,7 +178,7 @@ export const actorOf = (g: Pick<Giver, "user" | "email" | "confirmed">) => ({
 });
 
 export async function settledDonor(
-  db: pg.Client,
+  db: Client,
   side: Side,
   gift: Record<string, unknown>,
 ) {
@@ -286,7 +286,7 @@ export function stepArgs(anchor: Anchor, step: string, r: StepRequest) {
 }
 
 export async function step(
-  db: pg.Client,
+  db: Client,
   anchor: Anchor,
   name: string,
   r: StepRequest,
@@ -315,7 +315,7 @@ export function answer(a: Attempt) {
   return a.rows[0]!.r as Record<string, unknown>;
 }
 
-export async function writes(db: pg.Client, tenants: string[]) {
+export async function writes(db: Client, tenants: string[]) {
   await role(db, null);
 
   return (
@@ -335,7 +335,7 @@ export async function writes(db: pg.Client, tenants: string[]) {
   ).rows[0] as Record<string, number>;
 }
 
-export async function giftRow(db: pg.Client, donationId: string) {
+export async function giftRow(db: Client, donationId: string) {
   await role(db, null);
 
   return (
@@ -351,21 +351,21 @@ export async function giftRow(db: pg.Client, donationId: string) {
   ).rows[0] as Record<string, unknown>;
 }
 
-export async function revoke(db: pg.Client, assignment: string) {
+export async function revoke(db: Client, assignment: string) {
   await db.query(
     "UPDATE authz.memberships SET revoked_at = now() WHERE id = $1",
     [assignment],
   );
 }
 
-export async function suspend(db: pg.Client, tenant: string) {
+export async function suspend(db: Client, tenant: string) {
   await db.query(
     "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
     [tenant],
   );
 }
 
-export async function committedWorld(db: pg.Client) {
+export async function committedWorld(db: Client) {
   await db.query("BEGIN");
 
   try {
@@ -380,7 +380,7 @@ export async function committedWorld(db: pg.Client) {
 }
 
 export async function committedGiver(
-  db: pg.Client,
+  db: Client,
   donorOf: Side[],
   staffOf: Side[] = [],
 ) {
@@ -398,13 +398,13 @@ export async function committedGiver(
 }
 
 export async function twoSessions<T>(
-  db: pg.Client,
+  db: Client,
   url: string,
-  fn: (s1: pg.Client, s2: pg.Client, w: World) => Promise<T>,
+  fn: (s1: Client, s2: Client, w: World) => Promise<T>,
 ): Promise<T> {
-  const s1 = new pg.Client({ connectionString: url });
-  const s2 = new pg.Client({ connectionString: url });
-  const opened: pg.Client[] = [];
+  const s1 = new Client({ connectionString: url });
+  const s2 = new Client({ connectionString: url });
+  const opened: Client[] = [];
   let w: World | undefined;
 
   try {
@@ -438,7 +438,7 @@ export async function twoSessions<T>(
 }
 
 export async function stepIn(
-  client: pg.Client,
+  client: Client,
   anchor: Anchor,
   name: string,
   r: StepRequest,

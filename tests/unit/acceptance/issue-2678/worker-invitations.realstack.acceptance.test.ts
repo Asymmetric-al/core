@@ -1,7 +1,8 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
@@ -16,7 +17,7 @@ const BLOCKED =
 const LEGAL = "Legal Name Of The Invited Worker";
 
 async function blockedOrSettled(
-  observer: pg.Client,
+  observer: Client,
   call: Promise<unknown>,
   waiter: number,
   holder: number,
@@ -52,7 +53,7 @@ type Outcome =
   | { ok: true; r: Record<string, unknown> }
   | { ok: false; code?: string; message?: string };
 
-const outcome = (call: Promise<pg.QueryResult>): Promise<Outcome> =>
+const outcome = (call: Promise<QueryResult>): Promise<Outcome> =>
   call.then(
     (r) => ({ ok: true as const, r: r.rows[0].r as Record<string, unknown> }),
     (error: { code?: string; message?: string }) => ({
@@ -65,10 +66,10 @@ const outcome = (call: Promise<pg.QueryResult>): Promise<Outcome> =>
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest 2b (brief stage5/wp5-rest.md, pull request 2, invariant 11): staff holding people.manage_members and safety.restrict_publication invite a worker, new or existing; the invited person's acceptance writes the membership, an account link ('invitation') and the worker's login in one transaction under the donor writer's lock, and refuses, writing nothing, another address, a worker that has a login, a person tied to another Party there, and the second of two at once",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const tenant = randomUUID();
     const users: string[] = [];
-    const opened = new Set<pg.Client & { pid: number }>();
+    const opened = new Set<Client & { pid: number }>();
 
     async function login(confirmed = true) {
       const user = randomUUID();
@@ -132,7 +133,7 @@ describe.skipIf(!ADMIN_URL)(
       user: string,
       isolation: "read committed" | "repeatable read" = "read committed",
     ) {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
 
       try {
@@ -162,7 +163,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function finish(c: pg.Client & { pid: number }) {
+    async function finish(c: Client & { pid: number }) {
       await c.query("rollback").catch(() => undefined);
       await c.end().catch(() => undefined);
       opened.delete(c);
@@ -170,7 +171,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function committed(
       user: string,
-      run: (c: pg.Client) => Promise<Outcome>,
+      run: (c: Client) => Promise<Outcome>,
     ) {
       const c = await session(user);
 
@@ -188,7 +189,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const inviteNew = (
-      c: pg.Client,
+      c: Client,
       email: string,
       names: { display?: string; legal?: string; reason?: string } = {},
     ) =>
@@ -206,7 +207,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const inviteExisting = (
-      c: pg.Client,
+      c: Client,
       email: string,
       partyId: string,
       legal: string | null = null,
@@ -218,7 +219,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-    const accept = (c: pg.Client, link: Record<string, unknown>) =>
+    const accept = (c: Client, link: Record<string, unknown>) =>
       outcome(
         c.query("select public.accept_membership_invitation($1, $2) as r", [
           link.selector,
@@ -416,7 +417,7 @@ describe.skipIf(!ADMIN_URL)(
       const plainWorker = await worker();
       const before = await counts();
 
-      const cases: [string, string, (c: pg.Client) => Promise<Outcome>][] = [
+      const cases: [string, string, (c: Client) => Promise<Outcome>][] = [
         ["no capability", "42501", (c) => inviteNew(c, mail)],
         ["blank display", "22023", (c) => inviteNew(c, mail, { display: " " })],
         ["blank legal", "22023", (c) => inviteNew(c, mail, { legal: " " })],
@@ -632,7 +633,7 @@ describe.skipIf(!ADMIN_URL)(
       const w = await worker();
       const link = await issued(mail, w.party);
       const accepting = await session(user);
-      const giver = new pg.Client({ connectionString: ADMIN_URL });
+      const giver = new Client({ connectionString: ADMIN_URL });
       await giver.connect();
       const giverPid = await backendPid(giver);
       const parties = (await counts()).parties;
@@ -768,7 +769,7 @@ describe.skipIf(!ADMIN_URL)(
       const { mail } = await login();
       const w = await worker();
       const before = await counts();
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
       let answer: Outcome;
       let where = "";

@@ -1,7 +1,7 @@
 import { proveOnlyProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
@@ -22,7 +22,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const staffMembershipId = randomUUID();
     const missionaryMembershipId = randomUUID();
 
-    let db: pg.Client | undefined;
+    let db: Client | undefined;
     const createdUserIds: string[] = [];
 
     let adminToken = "";
@@ -126,7 +126,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       softDeletedEmail = softDeleted.email;
       softDeletedId = softDeleted.id;
 
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
 
       await db.query("begin");

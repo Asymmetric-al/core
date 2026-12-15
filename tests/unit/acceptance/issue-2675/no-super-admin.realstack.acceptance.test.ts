@@ -1,7 +1,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
@@ -87,8 +87,8 @@ const READ_KEYS: Record<string, { column: string; keys: string[] }> = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c rest B: no super-admin branch, and no read gained or lost (real stack, two sessions)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const reader = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
+    const reader = new Client({ connectionString: ADMIN_URL });
     const id: Record<string, string> = {};
 
     for (const k of [

@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { inTx, role } from "./wp8a-p2r1a-harness";
@@ -103,7 +103,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b pull request 1: the line-based intake is the contract (real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -257,8 +257,8 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function liveFirst(
-      s1: pg.Client,
-      s2: pg.Client,
+      s1: Client,
+      s2: Client,
       first: [string, unknown[]],
       second: [string, unknown[]],
     ) {
@@ -1095,7 +1095,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("addendum C2: run as written with plain psql, a Down that cannot go on ends psql with a non-zero status, and nothing after the error runs", async () => {
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -1130,7 +1130,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe(1);
     }, 180_000);
 
-    const checkContractRollback = (db: pg.Client, schema: "live" | "cutoff") =>
+    const checkContractRollback = (db: Client, schema: "live" | "cutoff") =>
       inTx(db, async () => {
         await role(db, null);
 

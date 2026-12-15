@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { runMoneySchedule } from "../../../../packages/api/src/donate/money-schedule";
@@ -105,7 +105,7 @@ const migration = (name: string) =>
 describe.skipIf(!ADMIN_URL)(
   "provider reconciliation follow-up: malformed listings fail closed, stuck events and settled reservations no longer hide a reversal, adopted gifts are not reported missing, dismissal evidence names the case, and a late cancel after a snapshot adoption opens a contradiction",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

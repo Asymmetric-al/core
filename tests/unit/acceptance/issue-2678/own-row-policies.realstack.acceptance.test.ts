@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -73,7 +73,7 @@ const FIXTURE_ROWS: Record<string, (keyof Ids)[]> = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 own-row policies through account links (plan WP5, brief section B)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const queryAs = asRole(db, id);
 

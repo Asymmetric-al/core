@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, MIG, downSql, migration } from "./harness";
@@ -28,8 +28,8 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 part 2-r3, the migration on a scratch database: twice, the committed check and the Down",
   () => {
     const name = `acc2678r3_${randomUUID().replaceAll("-", "")}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    let db: pg.Client;
+    const admin = new Client({ connectionString: ADMIN_URL });
+    let db: Client;
     let url = "";
     let created = false;
     let file = "";
@@ -104,7 +104,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(run.status, `replay stopped at ${step}: ${run.stderr}`).toBe(0);
       }
 
-      db = new pg.Client({ connectionString: url });
+      db = new Client({ connectionString: url });
       await db.connect();
     }, 900_000);
 

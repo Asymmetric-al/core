@@ -4,7 +4,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   beforeAll,
@@ -165,7 +165,7 @@ async function runPsqlFileWithDeadline(options: {
 describe.skipIf(!ADMIN_URL)(
   "N5 PR 1 domain onboarding claims and proofs",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
 
     for (const key of [

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { GET as getDashboard } from "../../../../packages/api/src/admin/member-care/dashboard";
@@ -57,7 +57,7 @@ function grantBlock() {
 describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
   "AL-2677 WP4b part 1b: the demonstration data keeps a person who can open Member Care (PostgREST, seeded stack)",
   () => {
-    let db: pg.Client;
+    let db: Client;
     let anonKey: string;
     let serviceRoleKey: string;
     let dualUserId: string | undefined;
@@ -149,7 +149,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anonKey);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", anonKey);
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
     });
 

@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -19,7 +19,7 @@ const KEYS = migration("_tenant_keys_on_activity_tables");
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 tenant keys on donor_activities, follower_requests and missionary_tasks (NR-12, record lines 593 and 594)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     beforeAll(async () => {
       await db.connect();

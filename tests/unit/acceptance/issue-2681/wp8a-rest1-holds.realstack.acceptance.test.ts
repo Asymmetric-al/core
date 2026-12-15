@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -38,7 +38,7 @@ const ADDRESS = { street: "1 Main St", city: "Springfield", zip: "11111" };
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 1: the holds on a paid line-based gift, the threshold, and the one command that clears a hold (plan :1156, :1170; W8-R13, W8-R19, W8-R23, F4, ruling 4; real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

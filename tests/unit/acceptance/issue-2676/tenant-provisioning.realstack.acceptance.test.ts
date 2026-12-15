@@ -1,7 +1,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { claimSql, resolveAsAnon, snapshot } from "./site-fixture";
@@ -105,7 +105,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2676 WP3a part 2a: provisioning, the default Site, home record and brand of every organization (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
 
     for (const key of ["UOP", "tbSite", "tbHome", "tbEntity", "tbFund"]) {
@@ -1319,19 +1319,19 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("test 4 (two connections): a call with another key and the same slug waits for the first and gets the slug refusal; two calls with one key and one request end as one organization, created once", async () => {
-      const a = new pg.Client({ connectionString: ADMIN_URL });
-      const b = new pg.Client({ connectionString: ADMIN_URL });
+      const a = new Client({ connectionString: ADMIN_URL });
+      const b = new Client({ connectionString: ADMIN_URL });
       const operator = randomUUID();
       const keys: string[] = [];
       const pending: Promise<unknown>[] = [];
       let failure: unknown = null;
       const cleanupErrors: unknown[] = [];
-      const connected = new Set<pg.Client>();
+      const connected = new Set<Client>();
 
-      const pidOf = async (c: pg.Client) =>
+      const pidOf = async (c: Client) =>
         (await c.query("select pg_backend_pid() as p")).rows[0].p as number;
 
-      const begin = async (c: pg.Client) => {
+      const begin = async (c: Client) => {
         await c.query("begin");
         await c.query("set local role authenticated");
         await c.query(
@@ -1348,7 +1348,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       };
 
-      const call = (c: pg.Client, r: Request) =>
+      const call = (c: Client, r: Request) =>
         c.query("select public.provision_tenant($1, $2, $3, $4, $5, $6) as r", [
           r.key,
           r.name,
@@ -1363,7 +1363,7 @@ describe.skipIf(!ADMIN_URL)(
         rows: Record<string, unknown>[];
       };
 
-      const start = (c: pg.Client, r: Request) => {
+      const start = (c: Client, r: Request) => {
         keys.push(r.key!);
         const state: { done: Settled | null } = { done: null };
 

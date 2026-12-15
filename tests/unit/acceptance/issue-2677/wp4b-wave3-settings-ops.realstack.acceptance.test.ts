@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { custodyImagePath } from "@asym/database/media-address";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -259,7 +259,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b Wave 3: settings and ops commands (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { runWorker } from "./wp8a-p2r2a-worker";
@@ -99,7 +99,7 @@ const paymentOf = (pi: string, over: Record<string, unknown> = {}) => ({
 describe.skipIf(!ADMIN_URL)(
   "provider reversal comparison, parked work for webhook-less cases, contradiction cases and recorded reconciliation runs",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());

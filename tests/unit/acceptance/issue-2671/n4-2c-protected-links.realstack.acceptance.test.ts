@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
 import {
   afterAll,
   afterEach,
@@ -54,7 +55,7 @@ describe.skipIf(!ADMIN_URL)(
       finishChange,
     } = f;
 
-    const opened: pg.Client[] = [];
+    const opened: Client[] = [];
 
     beforeAll(() => f.setup());
     afterEach(() =>
@@ -68,22 +69,22 @@ describe.skipIf(!ADMIN_URL)(
     const sleep = (ms: number) =>
       new Promise((resolve) => setTimeout(resolve, ms));
 
-    async function rawSession(): Promise<pg.Client> {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+    async function rawSession(): Promise<Client> {
+      const c = new Client({ connectionString: ADMIN_URL });
       opened.push(c);
       await c.connect();
 
       return c;
     }
 
-    async function session(): Promise<pg.Client> {
+    async function session(): Promise<Client> {
       const c = await rawSession();
       await c.query("set role service_role");
 
       return c;
     }
 
-    const pidOf = async (c: pg.Client) =>
+    const pidOf = async (c: Client) =>
       Number(
         (await c.query<{ pid: number }>("select pg_backend_pid() as pid"))
           .rows[0]!.pid,
@@ -106,18 +107,13 @@ describe.skipIf(!ADMIN_URL)(
       return false;
     }
 
-    const settled = (query: Promise<pg.QueryResult>) =>
+    const settled = (query: Promise<QueryResult>) =>
       query.then(
         (result) => ({ answer: result.rows[0].r as Answer }),
         (error: { code?: string }) => ({ failed: error.code ?? "unknown" }),
       );
 
-    const issueIn = async (
-      c: pg.Client,
-      who: Login,
-      to: string,
-      epoch: number,
-    ) =>
+    const issueIn = async (c: Client, who: Login, to: string, epoch: number) =>
       await c.query(
         "select public.issue_address_change($1, 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10, 3600, true, $11) as r",
         [
@@ -159,7 +155,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0];
 
     const recordIn = (
-      c: pg.Client,
+      c: Client,
       link: Link,
       mine: Buffer,
       kind: Side,
@@ -974,7 +970,7 @@ describe.skipIf(!ADMIN_URL)(
 
       async function issuedOnceEnded(
         who: Login,
-        complete: (c: pg.Client) => Promise<unknown>,
+        complete: (c: Client) => Promise<unknown>,
       ) {
         const epoch = await epochRead(who);
         const completing = await session();

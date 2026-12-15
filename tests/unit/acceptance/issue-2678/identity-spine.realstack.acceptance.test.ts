@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -22,7 +22,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 const SPINE = migration("_parties_account_links_and_own_rows");
 const PERSONS = migration("_drop_persons_scaffold");
 
-async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
+async function tx<T>(db: Client, fn: () => Promise<T>) {
   await db.query("begin");
 
   try {
@@ -32,7 +32,7 @@ async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
   }
 }
 
-async function failure(db: pg.Client, sql: string) {
+async function failure(db: Client, sql: string) {
   await db.query("savepoint failure");
 
   try {
@@ -49,7 +49,7 @@ async function failure(db: pg.Client, sql: string) {
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 identity spine (plan WP5, rulings W5-R2 and W5-R3)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const queryAs = asRole(db, id);
     beforeAll(() => db.connect());

@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -34,7 +34,7 @@ describe.skipIf(!required && !(url && anon && database))(
   () => {
     const id = admissionIds();
     const tenants = [id.TA, id.TS, id.TB];
-    let db: pg.Client | undefined;
+    let db: Client | undefined;
     let seeded: Seeded;
     let hostAGeneration: number;
     let hostA3Generation: number;
@@ -50,7 +50,7 @@ describe.skipIf(!required && !(url && anon && database))(
         throw new Error("A disposable local Supabase stack is required");
       }
 
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
 

@@ -23,7 +23,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -294,7 +294,7 @@ describe.skipIf(!required && !configured)(
     const mMissionaryA = randomUUID();
     const mStaffNoCapA = randomUUID();
 
-    let db: pg.Client | undefined;
+    let db: Client | undefined;
     let staffA!: CreatedUser;
     let staffB!: CreatedUser;
     let multiUser!: CreatedUser;
@@ -449,7 +449,7 @@ describe.skipIf(!required && !configured)(
         );
       }
 
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
 
       const envMarker = await db.query(`select kind from platform.environment`);

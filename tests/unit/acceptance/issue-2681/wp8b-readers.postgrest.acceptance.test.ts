@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -99,7 +99,7 @@ type Login = { id: string; email: string; token: string };
 describe.skipIf(!ready)(
   "AL-2681 WP8b PR 2b R8: all six surface readers against real Postgres and PostgREST with legacy, in-review, posted fee-covered and posted anonymous gifts plus cross-organization isolation",
   () => {
-    const db = new pg.Client({ connectionString: database });
+    const db = new Client({ connectionString: database });
 
     const admin = () =>
       createClient(url!, service!, {
@@ -678,7 +678,7 @@ describe.skipIf(!ready)(
         },
       };
 
-      const holder = new pg.Client({ connectionString: database });
+      const holder = new Client({ connectionString: database });
       await holder.connect();
 
       try {

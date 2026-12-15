@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -125,7 +125,7 @@ function operatorReset(fileId: string) {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b part 3, P4a: one stored receipt file per frozen facts row (real stack, single session, rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -1064,7 +1064,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("(a)(note 1) when the file row cannot be written, because another session holds a lock on the file table, the posting still succeeds: the trigger's wait is bounded, no file row is written, and the next claim seeds it", async () => {
-      const other = new pg.Client({ connectionString: ADMIN_URL });
+      const other = new Client({ connectionString: ADMIN_URL });
       await other.connect();
 
       try {
@@ -1344,7 +1344,7 @@ describe.skipIf(!ADMIN_URL)(
       async (variant) => {
         const file = "20270121010000_wp8b_3_p6_receipt_reissue.sql";
         const replay = await openMailReplay(ADMIN_URL!, file);
-        const catalog = new pg.Client({ connectionString: replay.url });
+        const catalog = new Client({ connectionString: replay.url });
 
         try {
           await catalog.connect();
@@ -1519,7 +1519,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("the rollback drains file and facts writers before deciding whether retained work permits any DDL", async () => {
-      const writer = new pg.Client({ connectionString: ADMIN_URL });
+      const writer = new Client({ connectionString: ADMIN_URL });
       await writer.connect();
 
       try {
@@ -2024,13 +2024,13 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("rollback on a disposable database at the receipt-file migration", () => {
       let replay: Awaited<ReturnType<typeof openMailReplay>>;
-      let rollbackDb: pg.Client;
+      let rollbackDb: Client;
       beforeAll(async () => {
         replay = await openMailReplay(
           ADMIN_URL,
           "20261229010000_mail_gateway_anchors.sql",
         );
-        rollbackDb = new pg.Client({ connectionString: replay.url });
+        rollbackDb = new Client({ connectionString: replay.url });
         await rollbackDb.connect();
       }, 120_000);
 

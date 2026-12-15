@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
@@ -140,13 +140,13 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "the dispatch outcome command counts every outcome once (real stack, #3013)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const opened: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const opened: Client[] = [];
     let fx: Fixture;
     let key = 0;
 
     async function session() {
-      const client = new pg.Client({ connectionString: ADMIN_URL });
+      const client = new Client({ connectionString: ADMIN_URL });
       await client.connect();
       opened.push(client);
 
@@ -166,7 +166,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function asRole<T>(
-      client: pg.Client,
+      client: Client,
       name: string,
       run: () => Promise<T>,
       isolation = "READ COMMITTED",
@@ -246,11 +246,11 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].at.toISOString(),
       );
 
-    const pidOf = async (client: pg.Client) =>
+    const pidOf = async (client: Client) =>
       (await client.query("SELECT pg_backend_pid() AS pid")).rows[0]
         .pid as number;
 
-    async function waitsOnALock(client: pg.Client) {
+    async function waitsOnALock(client: Client) {
       const pid = await pidOf(client);
 
       return async () => {

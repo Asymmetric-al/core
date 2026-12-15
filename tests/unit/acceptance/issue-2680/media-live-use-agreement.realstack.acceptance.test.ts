@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -143,7 +143,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 sections 6.6 and 6.7: the three live-use predicates and the two partners-only rules agree over one set of uses (real stack, each called as production calls it)",
   { timeout: 180_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const queryAs = asRole(db, id);
     const site = randomUUID();

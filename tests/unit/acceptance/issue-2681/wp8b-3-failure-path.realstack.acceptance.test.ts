@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createProviderSession } from "../shared/provider-session";
@@ -164,14 +164,14 @@ type World = {
   financeA: Staff;
   id: string;
   donation: string;
-  w: pg.Client;
-  s: pg.Client;
+  w: Client;
+  s: Client;
 };
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 3, P1 fixes F2 and F3: after a failed automatic post the worker takes approval's locks before it counts when the failure leads to a hold, respects an organization suspended meanwhile, bounds its own lock waits after a caught cancel, and never writes an auto_post_failed hold a second time (real stack, committed sessions)",
   () => {
-    const db = new pg.Client(SESSION);
+    const db = new Client(SESSION);
     let dbPid = 0;
 
     beforeAll(async () => {
@@ -313,7 +313,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function closeWorkers(workers: pg.Client[], pids: number[]) {
+    async function closeWorkers(workers: Client[], pids: number[]) {
       const closing = Promise.allSettled(workers.map((c) => c.end()));
 
       if (await settlesWithin(closing, 2000)) {
@@ -341,8 +341,8 @@ describe.skipIf(!ADMIN_URL)(
       fn: (world: World) => Promise<void>,
       onBeforeGiftLookup?: (donationId: string) => Promise<void>,
     ) {
-      const w = new pg.Client(SESSION);
-      const s = new pg.Client(SESSION);
+      const w = new Client(SESSION);
+      const s = new Client(SESSION);
       const pids: number[] = [];
       let fx: Fixture | undefined;
 
@@ -386,7 +386,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function prepare(
-      client: pg.Client,
+      client: Client,
       giftId: string,
       sqlstate: string,
       wait: boolean,
@@ -402,7 +402,7 @@ describe.skipIf(!ADMIN_URL)(
       await client.query("SET LOCAL ROLE service_role");
     }
 
-    async function finish(client: pg.Client, run: ReturnType<typeof launch>) {
+    async function finish(client: Client, run: ReturnType<typeof launch>) {
       const answer = await run;
       await client.query(answer.ok ? "COMMIT" : "ROLLBACK");
 
@@ -432,7 +432,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function cancelBlockedPost(
-      w: pg.Client,
+      w: Client,
       id: string,
       recoveryTimeoutMs = WAIT_MS,
     ) {
@@ -469,7 +469,7 @@ describe.skipIf(!ADMIN_URL)(
       return { run, pid, recoveredAt };
     }
 
-    async function pausedRun(w: pg.Client, giftId: string) {
+    async function pausedRun(w: Client, giftId: string) {
       const worker = await pidOf(w);
       await holdPause();
       await prepare(w, giftId, "P0001", true);
@@ -501,7 +501,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     async function takeWhilePaused(
-      s: pg.Client,
+      s: Client,
       paused: Awaited<ReturnType<typeof pausedRun>>,
       { table, sql, id }: Take,
       {
@@ -577,7 +577,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("keeps the staged gift private until its fixture lookup succeeds", async () => {
-      const observer = new pg.Client({ connectionString: ADMIN_URL });
+      const observer = new Client({ connectionString: ADMIN_URL });
       await observer.connect();
       let visible: number | null = null;
 

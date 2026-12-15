@@ -52,7 +52,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
@@ -67,7 +67,7 @@ const SUITE_TITLE =
   "WP0 role-change command (A01) (D-18: AL-2676: human commands require x-asym-tenant)";
 
 describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const tenantA = randomUUID();
   const tenantB = randomUUID();
 

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path, { resolve } from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -101,7 +101,7 @@ async function openChunkedReplay(adminUrl: string, stopBefore: string) {
 
   const includeLine = (filePath: string) => `\\i '${psqlPath(filePath)}'`;
 
-  const admin = new pg.Client({ connectionString: adminUrl });
+  const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
   let created = false;
 
@@ -161,7 +161,7 @@ function extractDownSql() {
   return match![1]!.replaceAll(/^-- ?/gm, "");
 }
 
-async function catalogSnapshot(client: pg.Client) {
+async function catalogSnapshot(client: Client) {
   const table = (
     await client.query(
       `SELECT pg_get_userbyid(c.relowner) AS owner,
@@ -251,7 +251,7 @@ async function catalogSnapshot(client: pg.Client) {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 receipt reissue targets expand (real stack, two organizations)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -265,7 +265,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function setupOrg(client: pg.Client, side: Side) {
+    async function setupOrg(client: Client, side: Side) {
       await role(client, null);
       await client.query(
         "UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1",
@@ -294,7 +294,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function approveGift(
-      client: pg.Client,
+      client: Client,
       finance: Staff,
       side: Side,
       options: GiftOptions,
@@ -346,7 +346,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function appendFact(
-      client: pg.Client,
+      client: Client,
       baseFactId: string,
       reason: "refund" | "correction" | "worker_restricted",
       amountCents: number,
@@ -388,7 +388,7 @@ describe.skipIf(!ADMIN_URL)(
       return row.id;
     }
 
-    async function markFileReady(client: pg.Client, factsId: string) {
+    async function markFileReady(client: Client, factsId: string) {
       await role(client, null);
       await client.query(
         `UPDATE public.gift_receipt_files
@@ -404,7 +404,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function insertReceiptLog(
-      client: pg.Client,
+      client: Client,
       params: {
         tenantId: string;
         stagedGiftId: string;
@@ -442,10 +442,7 @@ describe.skipIf(!ADMIN_URL)(
       return res;
     }
 
-    async function clearProducedTargets(
-      client: pg.Client,
-      tenantIds: string[],
-    ) {
+    async function clearProducedTargets(client: Client, tenantIds: string[]) {
       await role(client, null);
 
       const cleared = (
@@ -466,7 +463,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function tryInSavepoint(
-      client: pg.Client,
+      client: Client,
       name: string,
       sql: string,
       params: unknown[] = [],
@@ -1147,7 +1144,7 @@ describe.skipIf(!ADMIN_URL)(
     it("upgrades populated pre-migration rows preserving values, backfills identities, converges on reapply, rolls back to base catalog in a rolled-back transaction, and completes upgraded label rows", async () => {
       expect(existsSync(MIGRATION_PATH), MIGRATION_FILE).toBe(true);
       const replay = await openChunkedReplay(ADMIN_URL!, MIGRATION_FILE);
-      const client = new pg.Client({ connectionString: replay.url });
+      const client = new Client({ connectionString: replay.url });
 
       try {
         await client.connect();
@@ -1838,9 +1835,9 @@ describe.skipIf(!ADMIN_URL)(
       "serializes a label pass and a financial write on the same gift without deadlock (%s) while leaving another gift unblocked",
       async (order) => {
         const fx = await seedTwoTenants(db);
-        const s1 = new pg.Client({ connectionString: ADMIN_URL });
-        const s2 = new pg.Client({ connectionString: ADMIN_URL });
-        const s3 = new pg.Client({ connectionString: ADMIN_URL });
+        const s1 = new Client({ connectionString: ADMIN_URL });
+        const s2 = new Client({ connectionString: ADMIN_URL });
+        const s3 = new Client({ connectionString: ADMIN_URL });
 
         try {
           await Promise.all([s1.connect(), s2.connect(), s3.connect()]);
@@ -2048,9 +2045,9 @@ describe.skipIf(!ADMIN_URL)(
       "keeps a Party publication edit racing the label worker succeeding and completes the reopened row without overwriting its successor (%s)",
       async (scenario) => {
         const fx = await seedTwoTenants(db);
-        const s1 = new pg.Client({ connectionString: ADMIN_URL });
-        const s2 = new pg.Client({ connectionString: ADMIN_URL });
-        const s3 = new pg.Client({ connectionString: ADMIN_URL });
+        const s1 = new Client({ connectionString: ADMIN_URL });
+        const s2 = new Client({ connectionString: ADMIN_URL });
+        const s3 = new Client({ connectionString: ADMIN_URL });
 
         try {
           await Promise.all([s1.connect(), s2.connect(), s3.connect()]);

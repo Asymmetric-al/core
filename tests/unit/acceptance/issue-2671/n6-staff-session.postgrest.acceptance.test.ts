@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   beforeAll,
@@ -32,7 +32,7 @@ test.runIf(required && !ready)(
 describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
   const tenants = [randomUUID(), randomUUID()] as const;
   const [tenant, other] = tenants;
-  const db = new pg.Client({ connectionString: database });
+  const db = new Client({ connectionString: database });
   const people: string[] = [];
   const password = randomBytes(24).toString("base64url");
   const site = randomUUID();

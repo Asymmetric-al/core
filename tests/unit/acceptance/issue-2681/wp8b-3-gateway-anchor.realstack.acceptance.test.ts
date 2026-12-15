@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client, escapeIdentifier } from "pg";
 import {
   afterAll,
   afterEach,
@@ -35,7 +35,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "stored mail gateway anchors (20261229010000_mail_gateway_anchors.sql)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let a: MailSide;
     let b: MailSide;
     let sharedLogin: string;
@@ -97,7 +97,7 @@ describe.skipIf(!ADMIN_URL)(
           .map((key, i) =>
             Array.isArray(args)
               ? `$${i + 1}`
-              : `${pg.escapeIdentifier(key)} => $${i + 1}`,
+              : `${escapeIdentifier(key)} => $${i + 1}`,
           )
           .join(",");
 
@@ -1193,8 +1193,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("a correction notice waits for its donation before taking the gift or correction lock", async () => {
-      const posting = new pg.Client({ connectionString: ADMIN_URL });
-      const notice = new pg.Client({ connectionString: ADMIN_URL });
+      const posting = new Client({ connectionString: ADMIN_URL });
+      const notice = new Client({ connectionString: ADMIN_URL });
       await Promise.all([posting.connect(), notice.connect()]);
       let side: MailSide | undefined;
       let opened: Promise<unknown> | undefined;
@@ -1309,12 +1309,12 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("an original and its replacement can both record a refusal while a gift update is waiting", async () => {
-      const blocker = new pg.Client({ connectionString: ADMIN_URL });
+      const blocker = new Client({ connectionString: ADMIN_URL });
       const label = `w8t-receipt-${randomUUID()}`;
 
       const workers = [0, 1].map(
         () =>
-          new pg.Client({
+          new Client({
             connectionString: ADMIN_URL,
             application_name: label,
           }),

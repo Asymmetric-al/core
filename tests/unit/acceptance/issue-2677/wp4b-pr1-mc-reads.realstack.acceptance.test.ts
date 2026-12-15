@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
@@ -35,7 +35,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b PR 1: Mission Control reads, member care join, CRM notes (#2768) and #2864 item 1 (real stack)",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const tenantA = randomUUID();
     const tenantB = randomUUID();
     const users: string[] = [];
@@ -141,9 +141,9 @@ describe.skipIf(!ADMIN_URL)(
         tenantHeader?: string | null;
         assignmentHeader?: string | null;
       },
-      fn: (c: pg.Client) => Promise<T>,
+      fn: (c: Client) => Promise<T>,
     ): Promise<{ ok: true; value: T } | { ok: false; code: string }> {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
 
       try {
@@ -196,7 +196,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function runCatalogWithPlanted(sql: string) {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
 
       try {
@@ -1235,7 +1235,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(directInsert).toEqual({ ok: false, code: "42501" });
 
       const sharedKey = randomUUID();
-      const firstCommitClient = new pg.Client({ connectionString: ADMIN_URL });
+      const firstCommitClient = new Client({ connectionString: ADMIN_URL });
       await firstCommitClient.connect();
 
       try {
@@ -1359,8 +1359,8 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(afterRevoke).toEqual({ ok: false, code: "42501" });
 
-      const suspender = new pg.Client({ connectionString: ADMIN_URL });
-      const writer = new pg.Client({ connectionString: ADMIN_URL });
+      const suspender = new Client({ connectionString: ADMIN_URL });
+      const writer = new Client({ connectionString: ADMIN_URL });
       await suspender.connect();
       await writer.connect();
       const raceKey = randomUUID();

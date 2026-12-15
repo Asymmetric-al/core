@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -322,9 +323,9 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b Wave 2A real-stack SQL isolation, suspension, concurrency, and retired RPCs",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    const s1 = new pg.Client({ connectionString: ADMIN_URL });
-    const s2 = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
+    const s1 = new Client({ connectionString: ADMIN_URL });
+    const s2 = new Client({ connectionString: ADMIN_URL });
     let s1Pid = 0;
     let s2Pid = 0;
 
@@ -406,8 +407,8 @@ describe.skipIf(!ADMIN_URL)(
       ids.userAnonDonorA,
     ];
 
-    async function asCaller<T extends pg.QueryResultRow = pg.QueryResultRow>(
-      client: pg.Client,
+    async function asCaller<T extends QueryResultRow = QueryResultRow>(
+      client: Client,
       ctx: { userId: string; tenantId: string; assignmentId: string },
       sql: string,
       params: unknown[] = [],

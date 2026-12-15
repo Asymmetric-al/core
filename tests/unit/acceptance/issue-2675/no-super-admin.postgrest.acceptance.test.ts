@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { totp } from "../../../e2e/helpers/totp";
@@ -53,7 +53,7 @@ const READ_KEYS: Record<string, { column: string; keys: string[] }> = {
 describe.skipIf(!ready)(
   "AL-2675 WP2c rest B: no super-admin branch, and no read gained or lost, through PostgREST (local stack, real logins)",
   () => {
-    const db = new pg.Client({ connectionString: database });
+    const db = new Client({ connectionString: database });
     const id: Record<string, string> = {};
 
     for (const k of "TA TB dDON dOther dB misMIS misOther gDON gOther gOtherMis gB aA aB tkA tkB fA fAfee fB nStd nRes nB pDON".split(

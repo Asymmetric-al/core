@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const url = process.env.WP3_TENANT_IT_URL;
@@ -15,7 +15,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const membership = randomUUID();
     const fund = randomUUID();
 
-    let db: pg.Client | undefined;
+    let db: Client | undefined;
     let user: string | undefined;
     let token: string;
 
@@ -74,7 +74,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(login.ok, `Sign-in status: ${login.status}`).toBe(true);
       token = (await login.json()).access_token;
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
 

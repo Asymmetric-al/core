@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { fixtureSessionId } from "../shared/provider-session";
@@ -47,7 +47,7 @@ const APPROVE =
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b 2a-worker: the auto-posting worker against every other writer of the gift, in both orders, two sessions, one post whoever wins (real stack, fresh tenants, committed)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -62,15 +62,15 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function withTwoSessions<T>(
-      fn: (s1: pg.Client, s2: pg.Client, fx: Fixture) => Promise<T>,
+      fn: (s1: Client, s2: Client, fx: Fixture) => Promise<T>,
     ): Promise<T> {
       const fx = await seedTwoTenants(db);
       await db.query(
         "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
         [fx.A.entity],
       );
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
 
       try {
         await Promise.all([s1.connect(), s2.connect()]);
@@ -138,7 +138,7 @@ describe.skipIf(!ADMIN_URL)(
       return { ...gift, id: row.id as string, rev };
     }
 
-    async function prepareCallerTx(client: pg.Client, who: Staff) {
+    async function prepareCallerTx(client: Client, who: Staff) {
       await client.query("BEGIN");
 
       const sessionId = await fixtureSessionId(
@@ -168,7 +168,7 @@ describe.skipIf(!ADMIN_URL)(
       await client.query("SET LOCAL ROLE authenticated");
     }
 
-    async function prepareServiceTx(client: pg.Client) {
+    async function prepareServiceTx(client: Client) {
       await client.query("BEGIN");
       await client.query(
         "SELECT set_config('app.current_tenant_id', '', true)",
@@ -203,8 +203,8 @@ describe.skipIf(!ADMIN_URL)(
       a.ok ? (a.rows[0]!.r as Record<string, unknown>) : null;
 
     async function race(
-      leader: pg.Client,
-      follower: pg.Client,
+      leader: Client,
+      follower: Client,
       lead: () => Promise<unknown>,
       follow: () => Promise<Awaited<ReturnType<typeof launch>>>,
       between: () => Promise<unknown> = async () => undefined,
@@ -310,7 +310,7 @@ describe.skipIf(!ADMIN_URL)(
             lines: [{ amount: 4200 }],
           });
 
-          const relink = (client: pg.Client) =>
+          const relink = (client: Client) =>
             launch(
               client,
               "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
@@ -395,7 +395,7 @@ describe.skipIf(!ADMIN_URL)(
               lines: [{ amount: 6000 }],
             });
 
-            const split = async (c: pg.Client) => {
+            const split = async (c: Client) => {
               await prepareCallerTx(c, manager);
 
               return await launch(
@@ -411,7 +411,7 @@ describe.skipIf(!ADMIN_URL)(
               );
             };
 
-            const restrict = async (c: pg.Client) => {
+            const restrict = async (c: Client) => {
               await prepareCallerTx(c, admin);
 
               return await launch(
@@ -469,7 +469,7 @@ describe.skipIf(!ADMIN_URL)(
               lines: [{ ...line, amount: 4500 }],
             });
 
-            const approve = async (c: pg.Client) => {
+            const approve = async (c: Client) => {
               await prepareCallerTx(c, manager);
 
               return await launch(c, APPROVE, [
@@ -481,7 +481,7 @@ describe.skipIf(!ADMIN_URL)(
               ]);
             };
 
-            const restrict = async (c: pg.Client) => {
+            const restrict = async (c: Client) => {
               await prepareCallerTx(c, admin);
 
               return await launch(
@@ -546,7 +546,7 @@ describe.skipIf(!ADMIN_URL)(
             { missionary_id: workerA, amount: 2500 },
           ]);
 
-          const review = (client: pg.Client) =>
+          const review = (client: Client) =>
             launch(
               client,
               "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4, $5) AS r",
@@ -660,7 +660,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           });
 
-          const restrict = (client: pg.Client) =>
+          const restrict = (client: Client) =>
             launch(
               client,
               "SELECT public.restrict_worker_publication($1, $2, 'high_risk', NULL, NULL, 'Field risk raised') AS r",
@@ -764,7 +764,7 @@ describe.skipIf(!ADMIN_URL)(
             });
 
           const defer = (
-            client: pg.Client,
+            client: Client,
             claim: Awaited<ReturnType<typeof storeAndClaimRefund>>,
           ) =>
             launch(client, "SELECT public.defer_payment_event($1, $2) AS r", [
@@ -853,7 +853,7 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0]!;
 
-      const restrict = async (client: pg.Client) => {
+      const restrict = async (client: Client) => {
         await prepareCallerTx(client, admin);
 
         return await launch(
@@ -886,7 +886,7 @@ describe.skipIf(!ADMIN_URL)(
             [file.storage_key],
           );
 
-          const finish = async (client: pg.Client) => {
+          const finish = async (client: Client) => {
             await prepareServiceTx(client);
 
             return await launch(
@@ -949,7 +949,7 @@ describe.skipIf(!ADMIN_URL)(
           expect((await receipt.restrict(s1)).ok).toBe(true);
           await s1.query("COMMIT");
 
-          const financial = async (client: pg.Client) => {
+          const financial = async (client: Client) => {
             await client.query("BEGIN");
             await client.query(
               "SELECT pg_advisory_xact_lock(hashtextextended($1::text,2681))",
@@ -970,7 +970,7 @@ describe.skipIf(!ADMIN_URL)(
             );
           };
 
-          const process = async (client: pg.Client) => {
+          const process = async (client: Client) => {
             await client.query("BEGIN");
 
             return await launch(
@@ -1051,7 +1051,7 @@ describe.skipIf(!ADMIN_URL)(
             lines: [{ amount: 4700 }],
           });
 
-          const off = (client: pg.Client) =>
+          const off = (client: Client) =>
             launch(
               client,
               "SELECT public.set_auto_posting_enabled($1, false, $2) AS r",

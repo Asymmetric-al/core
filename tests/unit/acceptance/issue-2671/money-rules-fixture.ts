@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { z } from "zod";
 
 import { refusalOf } from "./money-rules-cases";
@@ -38,7 +38,7 @@ const LINES = `
     FROM public.%TABLE% WHERE %KEY% = $1 ORDER BY line_number`;
 
 export function moneyFixture() {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   let world: World;
 
   async function footprint() {

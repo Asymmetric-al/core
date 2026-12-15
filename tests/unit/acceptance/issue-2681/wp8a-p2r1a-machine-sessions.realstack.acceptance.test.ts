@@ -1,4 +1,4 @@
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -37,8 +37,8 @@ const succeeded = (object = paymentIntent()) => ({
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R1a: the provider-request machine, two committed sessions (real stack; the races commit and remove their own tenants)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sessions: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sessions: Client[] = [];
     beforeAll(() => db.connect());
 
     afterAll(async () => {
@@ -50,7 +50,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function openSession() {
-      const s = new pg.Client({ connectionString: ADMIN_URL });
+      const s = new Client({ connectionString: ADMIN_URL });
       s.on("error", () => {});
       await s.connect();
       sessions.push(s);
@@ -85,15 +85,15 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function asService(s: pg.Client, sql: string, params: unknown[]) {
+    async function asService(s: Client, sql: string, params: unknown[]) {
       await s.query("SET LOCAL ROLE service_role");
 
       return (await s.query(sql, params)).rows[0].r as Outcome;
     }
 
     async function race(
-      first: (s: pg.Client) => Promise<Outcome>,
-      second: (s: pg.Client) => Promise<Outcome>,
+      first: (s: Client) => Promise<Outcome>,
+      second: (s: Client) => Promise<Outcome>,
     ) {
       const [s1, s2, watcher] = [
         await openSession(),
@@ -162,14 +162,14 @@ describe.skipIf(!ADMIN_URL)(
 
     const claimIn =
       (operationId: string, lease = 300) =>
-      (s: pg.Client) =>
+      (s: Client) =>
         asService(s, "SELECT public.claim_provider_operation($1, $2) AS r", [
           operationId,
           lease,
         ]);
 
     const reportIn =
-      (operationId: string, n: number, result: object) => (s: pg.Client) =>
+      (operationId: string, n: number, result: object) => (s: Client) =>
         asService(
           s,
           "SELECT public.record_provider_operation_result($1, $2, $3::jsonb) AS r",
@@ -196,7 +196,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("T6 (bot round): race() stops at once when the second session finishes before it waits on the lock: an early rejection fails with its own SQL error, an early success fails explicitly", async () => {
-      const quick = async (s: pg.Client) =>
+      const quick = async (s: Client) =>
         (await s.query("SELECT 1 AS r")).rows[0].r as Outcome;
 
       const started = Date.now();
@@ -361,7 +361,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
       const fx = await seedTwoTenants(db);
       await db.query("COMMIT");
-      let holder: pg.Client | undefined;
+      let holder: Client | undefined;
 
       try {
         const intake = await committed(() => guardIntake(db, fx.A));
