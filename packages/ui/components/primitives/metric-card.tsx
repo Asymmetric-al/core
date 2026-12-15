@@ -57,6 +57,7 @@ export type MetricCardProps = {
    * "Couldn't load the inbox totals."
    */
   unavailableReason?: ReactNode;
+  alignRows?: boolean;
   className?: string;
 };
 
@@ -70,6 +71,7 @@ export function MetricCard({
   compactUntil,
   state = "ready",
   unavailableReason = "Couldn't load this figure.",
+  alignRows = false,
   className,
 }: MetricCardProps) {
   const tone = state === "ready" ? requestedTone : "default";
@@ -104,17 +106,18 @@ export function MetricCard({
       }
       className={cn(
         "min-w-0",
+        alignRows && "h-full",
         !compact && "gap-1 py-3 sm:gap-2 sm:py-4",
         compact === "sm" && "gap-0.5 py-2 sm:gap-2 sm:py-4",
         compact === "xl" && "gap-0.5 py-2 xl:gap-2 xl:py-4",
         className,
       )}
     >
-      <CardHeader className="min-w-0 grid-cols-1 gap-1 wrap-anywhere">
+      <CardHeader className="min-w-0 grid-cols-1 gap-1">
         {/* The icon shares the label's row. A CardAction would switch the
             header to two columns even while hidden on phones, squeezing the
             value beside the label. */}
-        <div className="flex min-w-0 items-start justify-between gap-2">
+        <div className="flex min-w-0 items-start justify-between gap-2 wrap-anywhere">
           <CardDescription>{label}</CardDescription>
           {Icon ? (
             <Icon
@@ -133,7 +136,7 @@ export function MetricCard({
         >
           <span
             className={cn(
-              "flex items-center gap-1.5",
+              "flex items-center gap-1.5 wrap-anywhere",
               tone === "critical" && "text-destructive",
             )}
           >
@@ -155,8 +158,15 @@ export function MetricCard({
         </CardTitle>
       </CardHeader>
       {isEmptyNode(shownDetail) ? null : (
-        <CardContent>
-          <p className="text-xs text-muted-foreground">{shownDetail}</p>
+        <CardContent className={cn(alignRows && "flex-1")}>
+          <p
+            className={cn(
+              "text-xs text-muted-foreground",
+              alignRows && "h-full",
+            )}
+          >
+            {shownDetail}
+          </p>
         </CardContent>
       )}
     </Card>
@@ -179,6 +189,15 @@ const GRID_LAYOUT = new Map([
 
 const DEFAULT_GRID_LAYOUT = "grid-cols-2 xl:grid-cols-4";
 
+const AUTO_FIT_LAYOUT = new Map([
+  [1, "grid-cols-1"],
+  [2, "grid-cols-1 @md/metric-grid:grid-cols-2"],
+  [3, "grid-cols-1 @md/metric-grid:grid-cols-2 @2xl/metric-grid:grid-cols-3"],
+]);
+
+const DEFAULT_AUTO_FIT_LAYOUT =
+  "grid-cols-1 @md/metric-grid:grid-cols-2 @2xl/metric-grid:grid-cols-3 @4xl/metric-grid:grid-cols-4";
+
 export function MetricGrid({
   children,
   className,
@@ -196,6 +215,27 @@ export function MetricGrid({
 }) {
   const count = Children.toArray(children).length;
 
+  if (layout === "auto-fit") {
+    return (
+      <section
+        aria-label={label}
+        aria-busy={busy || undefined}
+        data-count={count}
+        className="@container/metric-grid"
+      >
+        <div
+          className={cn(
+            "grid gap-2 sm:gap-4",
+            AUTO_FIT_LAYOUT.get(count) ?? DEFAULT_AUTO_FIT_LAYOUT,
+            className,
+          )}
+        >
+          {children}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section
       aria-label={label}
@@ -203,9 +243,7 @@ export function MetricGrid({
       data-count={count}
       className={cn(
         "grid gap-2 sm:gap-4",
-        layout === "auto-fit"
-          ? "grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))]"
-          : (GRID_LAYOUT.get(count) ?? DEFAULT_GRID_LAYOUT),
+        GRID_LAYOUT.get(count) ?? DEFAULT_GRID_LAYOUT,
         className,
       )}
     >

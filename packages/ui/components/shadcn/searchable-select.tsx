@@ -18,7 +18,6 @@ import {
   createComboboxItems,
 } from "./combobox";
 import { InputGroup, InputGroupAddon } from "./input-group";
-import { cn } from "@asym/ui/lib/utils";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
 import { isText } from "../../lib/guards";
 import { isEmptyNode } from "../../lib/react-node";
@@ -117,23 +116,23 @@ function SearchableSelect({
       </ComboboxTrigger>
       <ComboboxContent
         aria-label={controlName ? `${controlName} options` : "Choose an option"}
-        className={cn(
-          contentWidth === "wide" && "w-64 max-w-(--available-width)",
-          contentClassName,
-        )}
+        width={contentWidth}
+        className={contentClassName}
       >
-        <InputGroup className="m-2 mb-1 w-auto">
-          <InputGroupAddon>
-            <SearchIcon aria-hidden="true" />
-          </InputGroupAddon>
-          <ComboboxInput
-            aria-label={
-              searchLabel ??
-              (controlName ? `Search ${controlName}` : "Search options")
-            }
-            placeholder="Search..."
-          />
-        </InputGroup>
+        <div className="p-2 pb-1">
+          <InputGroup>
+            <InputGroupAddon>
+              <SearchIcon aria-hidden="true" />
+            </InputGroupAddon>
+            <ComboboxInput
+              aria-label={
+                searchLabel ??
+                (controlName ? `Search ${controlName}` : "Search options")
+              }
+              placeholder="Search..."
+            />
+          </InputGroup>
+        </div>
         <ComboboxEmpty>No options found.</ComboboxEmpty>
         <ComboboxList>
           {(option: SearchableSelectOption) => (

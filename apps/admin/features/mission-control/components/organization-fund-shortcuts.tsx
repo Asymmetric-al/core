@@ -155,7 +155,7 @@ export function OrganizationFundShortcutsView({
       <MetricGrid
         label="Pinned organization funds"
         layout="auto-fit"
-        className="gap-4 @min-[29rem]/funds:@max-[44rem]/funds:[&>:last-child:nth-child(odd)]:col-span-full"
+        className="gap-4 @md/metric-grid:@max-2xl/metric-grid:[&>:last-child:nth-child(odd)]:col-span-full"
       >
         {pinned.map((fund) => (
           <FundShortcutCard key={fund.id} fund={fund} />
