@@ -442,16 +442,18 @@ describe("Eve operator notifications by email go through the mail gateway", () =
 
     const query = (result: unknown) => {
       const chain: Record<string, unknown> = {};
-      chain.select = vi.fn(() => chain);
-      chain.eq = vi.fn(() => chain);
-      chain.ilike = vi.fn(() => chain);
-      chain.limit = vi.fn(() => {
-        const settled = Promise.resolve(result);
+      Object.assign(chain, {
+        select: vi.fn(() => chain),
+        eq: vi.fn(() => chain),
+        ilike: vi.fn(() => chain),
+        limit: vi.fn(() => {
+          const settled = Promise.resolve(result);
 
-        return {
-          maybeSingle: vi.fn(() => settled),
-          then: settled.then.bind(settled),
-        };
+          return {
+            maybeSingle: vi.fn(() => settled),
+            then: settled.then.bind(settled),
+          };
+        }),
       });
 
       return chain;

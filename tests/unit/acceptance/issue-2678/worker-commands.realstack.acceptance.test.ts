@@ -620,11 +620,12 @@ describe.skipIf(!ADMIN_URL)(
       return Object.assign(remover, { pid });
     }
 
-    for (const [label, level] of [
+    it.each([
       ["prepared at a level the worker no longer has", "standard"],
       ["prepared at the level it has", "sensitive"],
-    ] as const) {
-      it(`W2 (fix round of 2869), two sessions: while an administrator's removal of the confirmer's Restrict publication is held, a confirm ${label} waits for it and is then refused 42501, never told whether the level matched (red: 22023 for a stale level)`, async () => {
+    ] as const)(
+      "W2 (fix round of 2869), two sessions: while an administrator's removal of the confirmer's Restrict publication is held, a confirm %s waits for it and is then refused 42501, never told whether the level matched (red: 22023 for a stale level)",
+      async (_label, level) => {
         const user = await staffLogin();
         const party = await worker("sensitive", "unreviewed_default");
         const remover = await holdingRemoval(user);
@@ -662,8 +663,8 @@ describe.skipIf(!ADMIN_URL)(
           security_level: "sensitive",
           security_level_source: "unreviewed_default",
         });
-      });
-    }
+      },
+    );
 
     it("W2 (fix round of 2869), two sessions: while an administrator's removal of the creator's Restrict publication is held, a create naming another organization's legal entity waits for it and is refused 42501, not told about the entity, and writes nothing (red: P0002 at once)", async () => {
       const user = await staffLogin();

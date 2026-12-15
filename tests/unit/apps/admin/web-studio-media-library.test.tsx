@@ -163,7 +163,7 @@ describe("the media library's delete control (WP6 rest, pull request 2)", () => 
       screen.findByRole("alertdialog", { name: "Delete this image?" }),
     ).resolves.toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledWith());
     expect(adapter.remove).toHaveBeenCalledWith(ASSET);
   });
 

@@ -240,13 +240,14 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    for (const [table, cells] of Object.entries(expected)) {
-      it(`${table}: the owner reads their row (claimed with profile_id empty, and backfilled), another user of the tenant and the same user in another tenant read none of it, and the staff branch keeps its tenant`, async () => {
+    it.each(Object.entries(expected))(
+      "%s: the owner reads their row (claimed with profile_id empty, and backfilled), another user of the tenant and the same user in another tenant read none of it, and the staff branch keeps its tenant",
+      async (table, cells) => {
         for (const [person, rows] of Object.entries(cells)) {
           await expect(visible(person as Who, table)).resolves.toEqual(rows);
         }
-      });
-    }
+      },
+    );
 
     it("the claimed donor's row names no profile; every own-row policy names account_links and party_id, never profile_id", async () => {
       const donor = await db.query(

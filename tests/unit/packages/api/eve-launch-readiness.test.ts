@@ -101,21 +101,21 @@ function launchAdminSupabase(input: {
       const query: Record<string, unknown> = {};
       const chain = () => query;
 
-      query.eq = vi.fn(chain);
-      query.limit = vi.fn(chain);
-      query.order = vi.fn(chain);
-      query.select = vi.fn(chain);
-      query.maybeSingle = vi.fn(() =>
-        Promise.resolve({ data: null, error: null }),
-      );
-      query.then = (
-        resolve: (value: { data: unknown[]; error: null }) => unknown,
-        reject: (reason: unknown) => unknown,
-      ) =>
-        Promise.resolve({ data: listsByTable[table] ?? [], error: null }).then(
-          resolve,
-          reject,
-        );
+      Object.assign(query, {
+        eq: vi.fn(chain),
+        limit: vi.fn(chain),
+        order: vi.fn(chain),
+        select: vi.fn(chain),
+        maybeSingle: vi.fn(() => Promise.resolve({ data: null, error: null })),
+        then: (
+          resolve: (value: { data: unknown[]; error: null }) => unknown,
+          reject: (reason: unknown) => unknown,
+        ) =>
+          Promise.resolve({
+            data: listsByTable[table] ?? [],
+            error: null,
+          }).then(resolve, reject),
+      });
 
       return query;
     },
@@ -243,13 +243,12 @@ describe("Eve final launch readiness", () => {
       sessionClient: { rpc } as unknown as RequestSessionClient,
     });
 
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc.mock.calls[0]![1]).not.toHaveProperty("p_evaluation");
-    expect(rpc).toHaveBeenCalledWith("create_eve_launch_manifest", {
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("create_eve_launch_manifest", {
       p_content_hash: "c".repeat(64),
       p_document: document,
       p_manifest_id: expect.any(String),
     });
+    expect(rpc.mock.calls[0]![1]).not.toHaveProperty("p_evaluation");
   });
 
   it("expires each due canary through the worker command of its own launch, and counts only what the database expired in the listed organization", async () => {

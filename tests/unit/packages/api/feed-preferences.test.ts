@@ -45,17 +45,21 @@ function createQuery<T>(
   terminal?: "eq" | "limit",
 ): SupabaseQueryMock {
   const query = {} as SupabaseQueryMock;
-  query.eq = vi.fn(() => query);
-  query.in = vi.fn(() => query);
-  query.limit = vi.fn(() => query);
-  query.maybeSingle = vi.fn().mockResolvedValue(result);
-  query.select = vi.fn(() => query);
-  query.single = vi.fn().mockResolvedValue(result);
-  query.upsert = vi.fn(() => query);
-
-  if (terminal) {
-    query[terminal] = vi.fn().mockResolvedValue(result);
-  }
+  Object.assign(query, {
+    eq:
+      terminal === "eq"
+        ? vi.fn().mockResolvedValue(result)
+        : vi.fn(() => query),
+    in: vi.fn(() => query),
+    limit:
+      terminal === "limit"
+        ? vi.fn().mockResolvedValue(result)
+        : vi.fn(() => query),
+    maybeSingle: vi.fn().mockResolvedValue(result),
+    select: vi.fn(() => query),
+    single: vi.fn().mockResolvedValue(result),
+    upsert: vi.fn(() => query),
+  });
 
   return query;
 }

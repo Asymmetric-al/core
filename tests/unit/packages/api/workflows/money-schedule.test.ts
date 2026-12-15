@@ -4890,7 +4890,6 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
       expect(part?.error).not.toMatch(/^comparison_/);
     } finally {
       createStripeClientMock.mockReset();
-      createStripeClientMock.mockImplementation(() => ({}));
     }
   });
 
@@ -5838,7 +5837,6 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       );
     } finally {
       createStripeClientMock.mockReset();
-      createStripeClientMock.mockImplementation(() => ({}));
     }
   });
 });

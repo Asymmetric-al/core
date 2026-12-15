@@ -217,8 +217,13 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     );
   });
 
+  const delayed =
+    <T>(ms: number, value: T) =>
+    () =>
+      after(ms, value);
+
   it("a start that is not answered by the deadline answers 503 CHECK_START_UNAVAILABLE and sends no request", async () => {
-    h.issueStart.mockImplementation(() => never());
+    h.issueStart.mockImplementation(never);
     const outcome = await atTheDeadline(check());
     expect(outcome).toMatchObject({
       ok: false,
@@ -231,10 +236,10 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("the deadline counts from before the start is asked: a start answered after 30 seconds leaves 30 for the rest, and an address lookup still open then answers 503 CHECK_DEADLINE_PASSED and records nothing", async () => {
-    h.issueStart.mockImplementation(() =>
-      after(30_000, "2026-12-05T10:00:00.123456+00:00"),
+    h.issueStart.mockImplementation(
+      delayed(30_000, "2026-12-05T10:00:00.123456+00:00"),
     );
-    vi.mocked(ports.dns.resolveAddress).mockImplementation(() => never());
+    vi.mocked(ports.dns.resolveAddress).mockImplementation(never);
     const outcome = await atTheDeadline(check());
     expect(outcome).toMatchObject({
       ok: false,
@@ -246,9 +251,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("an attachment read still open at the deadline answers 503 CHECK_DEADLINE_PASSED and records nothing", async () => {
-    vi.mocked(ports.projectReadback.readAttachment).mockImplementation(() =>
-      never(),
-    );
+    vi.mocked(ports.projectReadback.readAttachment).mockImplementation(never);
     await expect(atTheDeadline(check())).resolves.toMatchObject({
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
@@ -259,7 +262,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("activation's control TXT lookup still open at the deadline answers 503 CHECK_DEADLINE_PASSED and records nothing", async () => {
-    vi.mocked(ports.dns.resolveTxt).mockImplementation(() => never());
+    vi.mocked(ports.dns.resolveTxt).mockImplementation(never);
     await expect(atTheDeadline(check(true))).resolves.toMatchObject({
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
@@ -270,9 +273,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("a signed probe still open at the deadline answers 503 CHECK_DEADLINE_PASSED and records nothing, though routing had passed", async () => {
-    vi.mocked(ports.probeTransport.fetchSignedProbe).mockImplementation(() =>
-      never(),
-    );
+    vi.mocked(ports.probeTransport.fetchSignedProbe).mockImplementation(never);
     await expect(atTheDeadline(check())).resolves.toMatchObject({
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
@@ -321,7 +322,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("a signing of the probe that never answers ends as the deadline: 503 CHECK_DEADLINE_PASSED, no probe sent, nothing recorded", async () => {
-    h.sign.mockImplementation(() => never());
+    h.sign.mockImplementation(never);
     await expect(atTheDeadline(check())).resolves.toMatchObject({
       ok: false,
       status: 503,
@@ -345,7 +346,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       now: Date.now(),
     });
 
-    h.sign.mockImplementation(() => after(CHECK_DEADLINE_MS - 1000, signed));
+    h.sign.mockImplementation(delayed(CHECK_DEADLINE_MS - 1000, signed));
     const run = check();
     await calledOnce(h.sign);
     await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1000);
@@ -364,7 +365,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     vi.mocked(ports.probeTransport.probeRefusal)
       .mockResolvedValueOnce(REFUSED)
       .mockResolvedValueOnce(REFUSED)
-      .mockImplementationOnce(() => never())
+      .mockImplementationOnce(never)
       .mockResolvedValueOnce(REFUSED);
     const run = check();
     await refusalsSent();
@@ -379,7 +380,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   it("a certain refusal failure is recorded at the deadline though another refusal request is still open, and the check answers the failure, not an outage", async () => {
     vi.mocked(ports.probeTransport.probeRefusal)
       .mockResolvedValueOnce({ ...REFUSED, status: 200 })
-      .mockImplementationOnce(() => never())
+      .mockImplementationOnce(never)
       .mockResolvedValueOnce(REFUSED)
       .mockResolvedValueOnce(REFUSED);
     const run = check();
@@ -499,8 +500,8 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   async function recordAskedAt(ms: number) {
-    vi.mocked(ports.probeTransport.probeRefusal).mockImplementation(() =>
-      after(ms, REFUSED),
+    vi.mocked(ports.probeTransport.probeRefusal).mockImplementation(
+      delayed(ms, REFUSED),
     );
     const run = check();
     await refusalsSent();
@@ -511,7 +512,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   }
 
   it("a record that never answers ends at its own bound, a minute after it was asked even past the check's deadline, with 503 CHECK_RECORD_UNCONFIRMED, never saying that nothing was recorded", async () => {
-    h.record.mockImplementation(() => never());
+    h.record.mockImplementation(never);
     const run = await recordAskedAt(30_000);
     await vi.advanceTimersByTimeAsync(RECORD_DEADLINE_MS - 1);
     expect(run.settled(), "still waiting just before the record's bound").toBe(
@@ -534,8 +535,8 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("a record that answers just inside its bound is kept, and the check is ready", async () => {
-    h.record.mockImplementation(() =>
-      after(RECORD_DEADLINE_MS - 1, {
+    h.record.mockImplementation(
+      delayed(RECORD_DEADLINE_MS - 1, {
         recorded: true,
         tenant_id: TENANT_A,
         domain: { host: HOST, state: "ready" },

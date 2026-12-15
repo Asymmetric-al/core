@@ -31,26 +31,28 @@ function buildClient(handlers: Record<string, () => TableResult>) {
       calls[table] ??= { eq: [], ilike: [] };
 
       const chain: Record<string, unknown> = {};
-      chain.select = vi.fn(() => chain);
-      chain.eq = vi.fn((...args: unknown[]) => {
-        calls[table].eq.push(args);
+      Object.assign(chain, {
+        select: vi.fn(() => chain),
+        eq: vi.fn((...args: unknown[]) => {
+          calls[table].eq.push(args);
 
-        return chain;
-      });
-      chain.ilike = vi.fn((...args: unknown[]) => {
-        calls[table].ilike.push(args);
+          return chain;
+        }),
+        ilike: vi.fn((...args: unknown[]) => {
+          calls[table].ilike.push(args);
 
-        return chain;
-      });
-      chain.limit = vi.fn(() => {
-        const settled = Promise.resolve(handlers[table]());
+          return chain;
+        }),
+        limit: vi.fn(() => {
+          const settled = Promise.resolve(handlers[table]());
 
-        return {
-          maybeSingle: vi.fn(() => settled),
-          then: settled.then.bind(settled),
-          catch: settled.catch.bind(settled),
-          finally: settled.finally.bind(settled),
-        };
+          return {
+            maybeSingle: vi.fn(() => settled),
+            then: settled.then.bind(settled),
+            catch: settled.catch.bind(settled),
+            finally: settled.finally.bind(settled),
+          };
+        }),
       });
 
       return chain;

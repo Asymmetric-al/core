@@ -614,7 +614,10 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
         title: "Send thank-you card",
         donor: null,
       });
-      expect(errorSpy).toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.anything(),
+      );
     } finally {
       errorSpy.mockRestore();
     }

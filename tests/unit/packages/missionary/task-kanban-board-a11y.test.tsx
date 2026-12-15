@@ -376,7 +376,9 @@ it.each([
     render(<Board controls={controls} onMoveTask={onMoveTask} />);
     await dropCallAnnaInWaiting(pressOutsideAct);
 
-    await waitFor(() => expect(onMoveTask).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(onMoveTask).toHaveBeenCalledWith("task-anna", "waiting", 0),
+    );
 
     const column = screen.getByRole("region", {
       name: saves ? "Waiting" : "To do",

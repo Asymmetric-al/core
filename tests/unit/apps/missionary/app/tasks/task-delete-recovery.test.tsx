@@ -113,8 +113,7 @@ it("keeps the same task confirmation open with an error when deletion returns fa
     "Could not delete this task",
   );
   expect(screen.getByRole("alertdialog", { name: "Delete task" })).toBe(dialog);
-  expect(tasks.deleteTask).toHaveBeenCalledOnce();
-  expect(tasks.deleteTask).toHaveBeenCalledWith(task.id);
+  expect(tasks.deleteTask).toHaveBeenCalledExactlyOnceWith(task.id);
 });
 
 it.each(["false", "rejection", "throw"])(

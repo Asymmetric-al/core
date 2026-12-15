@@ -1348,8 +1348,9 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    for (const writer of ["settlement", "provider result", "sweep"] as const) {
-      it(`addendum B1, two sessions, ${writer}: each side holds its first lock before the other takes its first; nothing is aborted as a deadlock and each side answers its rule`, () =>
+    it.each(["settlement", "provider result", "sweep"] as const)(
+      "addendum B1, two sessions, %s: each side holds its first lock before the other takes its first; nothing is aborted as a deadlock and each side answers its rule",
+      (writer) =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const login = await donorLogin(db, fx.A);
@@ -1432,8 +1433,8 @@ describe.skipIf(!ADMIN_URL)(
             expect(waited).toBe(false);
             expect(code(second)).toBe("ok");
           }
-        }));
-    }
+        }),
+    );
 
     it("addendum B5: a paid_while_parked case counts the gift as paid from its payment, in the check and in clear's stale guard", () =>
       inTx(db, async () => {
@@ -1471,11 +1472,9 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe("22023 repeat_check_stale");
       }));
 
-    for (const other of [
-      "a claim of another key's request",
-      "a settlement",
-    ] as const) {
-      it(`addendum B5, two sessions, clear first: clear holds the login's gifts and their requests, ${other} waits, and both then commit`, () =>
+    it.each(["a claim of another key's request", "a settlement"] as const)(
+      "addendum B5, two sessions, clear first: clear holds the login's gifts and their requests, %s waits, and both then commit",
+      (other) =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const login = await donorLogin(db, fx.A);
@@ -1528,8 +1527,8 @@ describe.skipIf(!ADMIN_URL)(
             first: said(first),
             second: said(answer),
           }).toEqual({ waited: true, first: "committed", second: "committed" });
-        }));
-    }
+        }),
+    );
 
     it("after a second donor is refused, an inactive fund, excessive fee cover and an inactive organization still fail before any pause", () =>
       inTx(db, async () => {

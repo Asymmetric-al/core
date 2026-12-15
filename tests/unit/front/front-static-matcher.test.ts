@@ -725,7 +725,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
       },
     );
 
-    if (app !== "donor") {
+    describe.runIf(app !== "donor")(`under /${app} basePath`, () => {
       it.each(SAFE_OWN_NEXT_ASSETS)(
         `still skips /${app}%s under basePath`,
         (pathname) => {
@@ -743,7 +743,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
           ).toBe(true);
         },
       );
-    }
+    });
 
     it("refuses real NextRequest encoded /_next/ segments and raw initURL dot segments with 404, empty body, no-store, and nosniff", async () => {
       const mod =

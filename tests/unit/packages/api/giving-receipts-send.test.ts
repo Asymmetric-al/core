@@ -131,35 +131,39 @@ function buildAdmin(options?: {
   const from = vi.fn((table: string) => {
     if (table === "donors") {
       const chain: Record<string, unknown> = {};
-      chain.select = vi.fn(() => chain);
       const filters = new Map<string, string>();
-      chain.eq = vi.fn((column: string, value: string) => {
-        filters.set(column, value);
+      Object.assign(chain, {
+        select: vi.fn(() => chain),
+        eq: vi.fn((column: string, value: string) => {
+          filters.set(column, value);
 
-        return chain;
-      });
-      chain.single = vi.fn(() =>
-        Promise.resolve({
-          data:
-            donor &&
-            filters.has("tenant_id") &&
-            filters.get("tenant_id") !== donor.tenant_id
-              ? null
-              : donor,
-          error: null,
+          return chain;
         }),
-      );
-      chain.limit = vi.fn(() => settle({ data: donor, error: null }));
+        single: vi.fn(() =>
+          Promise.resolve({
+            data:
+              donor &&
+              filters.has("tenant_id") &&
+              filters.get("tenant_id") !== donor.tenant_id
+                ? null
+                : donor,
+            error: null,
+          }),
+        ),
+        limit: vi.fn(() => settle({ data: donor, error: null })),
+      });
 
       return chain;
     }
 
     if (table === "email_suppressions") {
       const chain: Record<string, unknown> = {};
-      chain.select = vi.fn(() => chain);
-      chain.eq = vi.fn(() => chain);
-      chain.ilike = vi.fn(() => chain);
-      chain.limit = vi.fn(() => settle({ data: suppressions, error: null }));
+      Object.assign(chain, {
+        select: vi.fn(() => chain),
+        eq: vi.fn(() => chain),
+        ilike: vi.fn(() => chain),
+        limit: vi.fn(() => settle({ data: suppressions, error: null })),
+      });
 
       return chain;
     }
@@ -172,11 +176,13 @@ function buildAdmin(options?: {
       }
 
       const chain: Record<string, unknown> = {};
-      chain.select = vi.fn(() => chain);
-      chain.eq = vi.fn(() => chain);
-      chain.order = vi.fn(() =>
-        settle({ data: options?.adjustments ?? [], error: null }),
-      );
+      Object.assign(chain, {
+        select: vi.fn(() => chain),
+        eq: vi.fn(() => chain),
+        order: vi.fn(() =>
+          settle({ data: options?.adjustments ?? [], error: null }),
+        ),
+      });
 
       return chain;
     }

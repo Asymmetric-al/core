@@ -270,8 +270,7 @@ describe("pre-push profile selection", () => {
   ])("runs the selected profile for a feature push with %s", (_, env, args) => {
     const runCommand = vi.fn(() => ({ status: 0 }));
     expect(runPrePush({ input: FEATURE_PUSH, env, runCommand })).toBe(0);
-    expect(runCommand).toHaveBeenCalledOnce();
-    expect(runCommand).toHaveBeenCalledWith(
+    expect(runCommand).toHaveBeenCalledExactlyOnceWith(
       "bun",
       args,
       expect.objectContaining({ env }),

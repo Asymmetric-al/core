@@ -83,11 +83,14 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
   vi.stubEnv("E2E_AUTH_BYPASS", "false");
-  global.fetch = vi.fn(async () => new Response("", { status: 204 }));
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    async () => new Response("", { status: 204 }),
+  );
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   global.fetch = ORIGINAL_FETCH;
 });
 

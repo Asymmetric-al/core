@@ -161,16 +161,18 @@ it.each<{
       status,
       sort_key: sortKey,
     });
-    expect(fetchMock).toHaveBeenCalledOnce();
-    expect(fetchMock).toHaveBeenCalledWith("/api/missionary/tasks/a", {
-      method: "PATCH",
-      credentials: "same-origin",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "/api/missionary/tasks/a",
+      {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ status, sort_key: sortKey }),
       },
-      body: JSON.stringify({ status, sort_key: sortKey }),
-    });
+    );
     await act(async () => {
       response.resolve(
         json({ task: { ...tasks[0], status, sort_key: sortKey } }),
@@ -458,19 +460,21 @@ it.each(
         result.current.moveTask("a", scenario.status, index),
       ).resolves.toBe(true);
     });
-    expect(fetchMock).toHaveBeenCalledOnce();
-    expect(fetchMock).toHaveBeenCalledWith("/api/missionary/tasks/a", {
-      method: "PATCH",
-      credentials: "same-origin",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "/api/missionary/tasks/a",
+      {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          status: scenario.status,
+          sort_key: scenario.rank,
+        }),
       },
-      body: JSON.stringify({
-        status: scenario.status,
-        sort_key: scenario.rank,
-      }),
-    });
+    );
     expect(
       result.current.tasks
         .filter((task) => task.status === scenario.status)

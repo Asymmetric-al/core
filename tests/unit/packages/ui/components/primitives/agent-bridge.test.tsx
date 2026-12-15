@@ -400,8 +400,7 @@ describe("AgentBridge acts under Core's allowlist", () => {
 
     expect(result.ok, result.error?.message).toBe(true);
     expect(score("Call quality")).toBe("5 stars");
-    expect(onValueChange).toHaveBeenCalledOnce();
-    expect(onValueChange).toHaveBeenCalledWith(
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(
       5,
       expect.objectContaining({ source: "agent" }),
     );
@@ -678,8 +677,7 @@ describe("AgentBridge and the sortable list", () => {
 
     expect(result.ok, result.error?.message).toBe(true);
     expect(rows()).toEqual(["Plum", "Apple", "Pear"]);
-    expect(onValueChange).toHaveBeenCalledOnce();
-    expect(onValueChange).toHaveBeenCalledWith(
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(
       ["plum", "apple", "pear"],
       expect.objectContaining({ source: "agent" }),
     );
@@ -768,18 +766,20 @@ describe("AgentBridge and the sortable list", () => {
 
     expect(result.ok, result.error?.message).toBe(true);
     expect(rows()).toEqual(["Apple", "Plum", "Pear"]);
-    expect(confirm).toHaveBeenCalledOnce();
-    expect(confirm).toHaveBeenCalledWith("Changes the order donors see", {
-      request: {
-        ref: expect.stringMatching(/^c\d+$/),
-        component: "sortable-list",
-        label: "Donor steps",
-        action: "move",
-        args: ["pear", 2],
-        confirm: "Changes the order donors see",
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      "Changes the order donors see",
+      {
+        request: {
+          ref: expect.stringMatching(/^c\d+$/),
+          component: "sortable-list",
+          label: "Donor steps",
+          action: "move",
+          args: ["pear", 2],
+          confirm: "Changes the order donors see",
+        },
+        signal: expect.any(AbortSignal),
       },
-      signal: expect.any(AbortSignal),
-    });
+    );
   });
 
   // Mission Control's macro editor: each row shows its type and value as

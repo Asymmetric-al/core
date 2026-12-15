@@ -101,7 +101,14 @@ async function startSave() {
 
   save.focus();
   fireEvent.click(save);
-  await waitFor(() => expect(upsert).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lat: LOCATION.lat,
+        lng: LOCATION.lng,
+      }),
+    ),
+  );
   await waitFor(() => expect(save.hasAttribute("disabled")).toBe(true));
 
   return { form, request, save, trigger };

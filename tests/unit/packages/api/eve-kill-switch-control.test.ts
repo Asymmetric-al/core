@@ -137,7 +137,14 @@ describe("Eve kill-switch control", () => {
         expectedStateVersion: 1,
       }),
     ).rejects.toMatchObject({ status: 403 });
-    expect(insert).toHaveBeenCalled();
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "kill_switch.actuation_rejected",
+        target: "kill_switch:all_automation",
+        result: "blocked",
+        identity_mode: "service",
+      }),
+    );
     expect(rpc).not.toHaveBeenCalled();
   });
 

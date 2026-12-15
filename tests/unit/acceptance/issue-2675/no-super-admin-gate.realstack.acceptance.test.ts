@@ -8,14 +8,14 @@ import { afterAll, describe, expect, it } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import { CATALOG, removeTempDirs, tempDir } from "../issue-2253/harness";
 
+const dir = tempDir("psql-wp2cb-");
+
+afterAll(removeTempDirs);
+
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
-
-const dir = tempDir("psql-wp2cb-");
-
-afterAll(removeTempDirs);
 
 let shims = 0;
 

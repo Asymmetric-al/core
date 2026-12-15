@@ -809,8 +809,8 @@ describe.skipIf(!ADMIN_URL)(
         ["an autosave", { draft: true, autosave: true }],
       ] as const;
 
-      for (const [placement, build] of placements) {
-        for (const [saveLabel, saveArgs] of saves) {
+      describe.each(placements)("%s", (placement, build) => {
+        describe.each(saves)("%s", (saveLabel, saveArgs) => {
           it.each(cases().map(([label], index) => [label, index]))(
             `${placement}, ${saveLabel}: %s`,
             async (_label, index) => {
@@ -841,8 +841,8 @@ describe.skipIf(!ADMIN_URL)(
               await expect(versionsOf(pageA.id)).resolves.toBe(before);
             },
           );
-        }
-      }
+        });
+      });
 
       it("a relationship node to own media is kept as written in a draft", async () => {
         const saved = await s.payload.update(
@@ -1149,8 +1149,8 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0].n,
         );
 
-      for (const [placement, build] of placements) {
-        for (const [nodeLabel, node] of nodes) {
+      describe.each(placements)("%s", (placement, build) => {
+        describe.each(nodes)("%s", (nodeLabel, node) => {
           it.each(operations.map((operation) => [...operation]))(
             `${placement}, ${nodeLabel}: %s is refused and nothing is stored`,
             async (_label, operation, draft) => {
@@ -1212,8 +1212,8 @@ describe.skipIf(!ADMIN_URL)(
               await expect(stored(target.id)).resolves.toEqual(rowBefore);
             },
           );
-        }
-      }
+        });
+      });
 
       it("over REST too: a draft POST with a top-level root and another organization's media is refused and nothing is stored", async () => {
         const slug = `f1-rest-${randomUUID().slice(0, 8)}`;

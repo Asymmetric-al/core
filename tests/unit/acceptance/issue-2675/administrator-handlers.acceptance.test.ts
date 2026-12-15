@@ -225,10 +225,10 @@ beforeEach(() => {
   h.loadAutomations.mockResolvedValue({ rules: [] });
   h.touched.length = 0;
   h.operator = null;
-  h.getAdminClient.mockImplementation(() => ({
+  h.getAdminClient.mockReturnValue({
     client: recordingClient("admin"),
     error: null,
-  }));
+  });
 });
 
 describe("AL-2675 WP2 acceptance: administrator handlers read the flag", () => {

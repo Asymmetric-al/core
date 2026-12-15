@@ -274,14 +274,12 @@ const BYPASSES: [string, Record<string, string>][] = [
 ];
 
 describe("AL-2671 N4 2c fix round R5: the rule-5 gate refuses each spelling the review tried", () => {
-  for (const [spelling, overlay] of BYPASSES) {
-    it(`refuses ${spelling}`, () => {
-      const violations = violationsWith(overlay);
-      const [file] = Object.keys(overlay);
-      expect(
-        violations.some((violation) => violation.includes(file!)),
-        `${spelling}: ${JSON.stringify(violations)}`,
-      ).toBe(true);
-    });
-  }
+  it.each(BYPASSES)("refuses %s", (spelling, overlay) => {
+    const violations = violationsWith(overlay);
+    const [file] = Object.keys(overlay);
+    expect(
+      violations.some((violation) => violation.includes(file!)),
+      `${spelling}: ${JSON.stringify(violations)}`,
+    ).toBe(true);
+  });
 });
