@@ -87,7 +87,10 @@ const ACCOUNT_KEY = "encode(sha256(convert_to($1, 'UTF8')), 'hex')";
 
 const windowReadySchema = z.object({ ready: z.boolean() });
 const heldWindowSchema = z.object({ window_start: z.string() });
-const refusedCountsSchema = z.array(z.object({ hits: z.number() }));
+
+const refusedCountsSchema = z.array(
+  z.object({ active: z.boolean(), hits: z.number() }),
+);
 
 const signInRefusalSchema = z.object({
   code: z.literal("SIGN_IN_REFUSED"),
@@ -115,11 +118,15 @@ async function holdAtSignInLimit(activeEnv: AuthMailEnv, email: string) {
       .toBe(true);
 
     const { rows } = await db.query(
-      `INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits)
-        VALUES ('account', ${ACCOUNT_KEY},
-          date_bin(interval '15 minutes', now(), timestamptz '2000-01-01 00:00:00+00'), 10)
-        ON CONFLICT (kind, key_digest, window_start) DO UPDATE SET hits = 10
-        RETURNING window_start::text AS window_start`,
+      `WITH held AS (
+         INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits)
+         SELECT 'account', ${ACCOUNT_KEY},
+           date_bin(interval '15 minutes', now(), timestamptz '2000-01-01 00:00:00+00') + gap, hits
+         FROM (VALUES (interval '0 minutes', 10), (interval '15 minutes', 4)) AS windows(gap, hits)
+         ON CONFLICT (kind, key_digest, window_start) DO UPDATE SET hits = excluded.hits
+         RETURNING window_start
+       )
+       SELECT min(window_start)::text AS window_start FROM held`,
       [email],
     );
 
@@ -136,7 +143,11 @@ async function refusedCounts(
     refusedCountsSchema.parse(
       (
         await db.query(
-          `SELECT hits FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = ${ACCOUNT_KEY} AND window_start = $2::timestamptz`,
+          `SELECT window_start = $2::timestamptz AS active, hits
+             FROM private.sign_in_windows
+            WHERE kind = 'account' AND key_digest = ${ACCOUNT_KEY}
+              AND window_start IN ($2::timestamptz, $2::timestamptz + interval '15 minutes')
+            ORDER BY window_start`,
           [email, windowStart],
         )
       ).rows,
@@ -246,8 +257,11 @@ test("a recovery link mailed by the organization ends signed in with the new pas
       );
       expect(
         await refusedCounts(activeEnv, email, savedIn),
-        "recovery clears the account limit in the window seeded just before save",
-      ).toEqual([{ hits: 0 }]);
+        "recovery clears only the window active at save",
+      ).toEqual([
+        { active: true, hits: 0 },
+        { active: false, hits: 4 },
+      ]);
     } finally {
       await pressing.close();
     }

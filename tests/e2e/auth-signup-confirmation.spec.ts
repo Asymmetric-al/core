@@ -216,28 +216,26 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
     });
 
     contexts.push(context);
-    await context.route("**/*", async (route) => {
-      const request = route.request();
+    context.on("request", (request) => {
       const url = new URL(request.url());
 
-      if (url.origin === origin) {
-        if (
-          request.method() === "POST" &&
-          url.pathname === "/api/auth/email-change"
-        ) {
-          issued += 1;
-        }
-
-        await route.continue();
-
-        return;
+      if (url.origin !== origin) {
+        unexpected.push(
+          `${url.origin} ${request.method()} ${request.resourceType()}`,
+        );
+      } else if (
+        request.method() === "POST" &&
+        url.pathname === "/api/auth/email-change"
+      ) {
+        issued += 1;
       }
-
-      unexpected.push(
-        `${url.origin} ${request.method()} ${request.resourceType()}`,
-      );
-      await route.abort("blockedbyclient");
     });
+    await context.route(
+      (url) => url.origin !== origin,
+      async (route) => {
+        await route.abort("blockedbyclient");
+      },
+    );
 
     return await context.newPage();
   };
