@@ -102,7 +102,8 @@ CREATE TABLE public.recurring_groups (
   FOREIGN KEY (tenant_id, party_id) REFERENCES public.parties(tenant_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, donor_id) REFERENCES public.donors(tenant_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, legal_entity_id) REFERENCES public.legal_entities(tenant_id, id) ON DELETE RESTRICT,
-  FOREIGN KEY (tenant_id, binding_id, legal_entity_id, provider_account_id) REFERENCES public.payment_account_bindings(tenant_id, id, legal_entity_id, provider_account_ref) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id, binding_id, legal_entity_id, provider_account_id, livemode)
+    REFERENCES public.payment_account_bindings(tenant_id, id, legal_entity_id, provider_account_ref, livemode) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, provider_account_id, livemode)
     REFERENCES public.payment_provider_accounts(tenant_id, provider_account_id, livemode) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, site_id) REFERENCES public.sites(tenant_id, id) ON DELETE RESTRICT,
@@ -141,6 +142,7 @@ CREATE TABLE public.recurring_lines (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, id),
+  UNIQUE (tenant_id, id, group_id),
   UNIQUE (tenant_id, group_id, line_num),
   FOREIGN KEY (tenant_id, group_id) REFERENCES public.recurring_groups(tenant_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, legal_entity_id) REFERENCES public.legal_entities(tenant_id, id) ON DELETE RESTRICT,
@@ -172,7 +174,7 @@ CREATE TABLE public.recurring_line_terms (
   UNIQUE (tenant_id, group_id, term_rev, line_id),
   UNIQUE (tenant_id, line_id, version_num),
   FOREIGN KEY (tenant_id, group_id) REFERENCES public.recurring_groups(tenant_id, id) ON DELETE RESTRICT,
-  FOREIGN KEY (tenant_id, line_id) REFERENCES public.recurring_lines(tenant_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id, line_id, group_id) REFERENCES public.recurring_lines(tenant_id, id, group_id) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, fund_id) REFERENCES public.funds(tenant_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, missionary_id) REFERENCES public.missionaries(tenant_id, id) ON DELETE RESTRICT
 );
@@ -489,6 +491,7 @@ $policies$;
 GRANT SELECT (id, tenant_id, status, next_at, lease_at, send_deadline, request_kind, unknown_out)
   ON public.recurring_provider_ops TO service_role;
 GRANT SELECT (id, tenant_id, status, created_at) ON public.recurring_groups TO service_role;
+GRANT SELECT (tenant_id, resolved_at) ON public.recurring_invoice_cases TO service_role;
 
 -- platform.set_tenant_status already holds this tenant FOR UPDATE and runs
 -- as postgres. Check the new obligations before the status change commits.
@@ -500,7 +503,11 @@ BEGIN
               WHERE g.tenant_id = NEW.id AND g.status IN ('pending','active','past_due','stop_pending'))
      OR EXISTS (SELECT FROM public.recurring_provider_ops o
                  WHERE o.tenant_id = NEW.id AND
-                   (o.unknown_out OR o.status IN ('queued','sending','retry_wait','parked','dead_letter'))) THEN
+                   (o.unknown_out OR o.status IN ('queued','sending','retry_wait','parked','dead_letter')))
+     OR EXISTS (SELECT FROM public.recurring_invoice_cases c
+                 WHERE c.tenant_id = NEW.id AND c.resolved_at IS NULL)
+     OR EXISTS (SELECT FROM public.recurring_invoices i
+                 WHERE i.tenant_id = NEW.id AND i.status = 'reconciliation_needed') THEN
     RAISE EXCEPTION 'tenant_has_active_obligations' USING ERRCODE = '40001';
   END IF;
   RETURN NEW;
@@ -519,49 +526,49 @@ FROM (VALUES
   ('donor_provider_customers', 'internal', '', 'id tenant_id donor_id binding_id livemode created_at updated_at'),
   ('donor_provider_customers', 'financial', '', 'provider_account_id customer_id'),
   ('recurring_groups', 'internal', 'mission_control', 'id tenant_id party_id donor_id binding_id livemode surface source_code_id cancel_kind pred_group_id created_at updated_at'),
-  ('recurring_groups', 'financial', 'mission_control', 'legal_entity_id cancel_reason'),
+  ('recurring_groups', 'financial', 'mission_control', 'legal_entity_id cancel_reason ended_reason'),
   ('recurring_groups', 'financial', '', 'provider_account_id pm_class'),
   ('recurring_groups', 'financial', 'mission_control donor missionary', 'currency cadence'),
-  ('recurring_groups', 'financial', 'mission_control donor', 'cover_fees is_anonymous ended_reason'),
+  ('recurring_groups', 'financial', 'mission_control donor', 'cover_fees is_anonymous cancel_at'),
   ('recurring_groups', 'public', 'mission_control', 'site_id'),
   ('recurring_groups', 'internal', '', 'unlisted_code'),
   ('recurring_groups', 'security', '', 'key_digest req_digest cancel_user_id'),
   ('recurring_groups', 'security', 'mission_control', 'needs_proof'),
-  ('recurring_groups', 'care', 'mission_control donor missionary', 'status'),
-  ('recurring_groups', 'internal', 'mission_control donor', 'cancel_at ended_at revision'),
+  ('recurring_groups', 'care', 'mission_control', 'status'),
+  ('recurring_groups', 'internal', 'mission_control', 'ended_at revision'),
   ('recurring_intake_contacts', 'internal', '', 'group_id tenant_id actor_user_id created_at'),
   ('recurring_intake_contacts', 'contact', '', 'email first_name last_name actor_email'),
   ('recurring_intake_contacts', 'security', '', 'address email_confirmed'),
   ('recurring_lines', 'internal', 'mission_control', 'id tenant_id group_id line_num fund_id missionary_id created_at updated_at'),
   ('recurring_lines', 'financial', 'mission_control', 'legal_entity_id'),
   ('recurring_lines', 'financial', 'mission_control donor', 'is_fee_cover'),
-  ('recurring_lines', 'care', 'mission_control donor missionary', 'status'),
+  ('recurring_lines', 'care', 'mission_control', 'status'),
   ('recurring_line_terms', 'internal', 'mission_control', 'id tenant_id group_id line_id term_rev version_num fund_id missionary_id by_kind created_at'),
   ('recurring_line_terms', 'financial', 'mission_control donor', 'is_fee_cover'),
   ('recurring_line_terms', 'financial', 'mission_control donor missionary', 'amount_cents'),
-  ('recurring_line_terms', 'internal', 'mission_control donor', 'effective_date'),
+  ('recurring_line_terms', 'financial', 'mission_control donor', 'effective_date'),
   ('recurring_line_terms', 'security', '', 'by_user_id'),
   ('recurring_cohorts', 'internal', 'mission_control', 'id tenant_id group_id binding_id livemode cohort_rev created_at updated_at'),
   ('recurring_cohorts', 'financial', '', 'provider_account_id customer_id default_pm_id'),
   ('recurring_cohorts', 'financial', 'donor', 'pm_brand pm_last4 pm_exp_month pm_exp_year'),
-  ('recurring_cohorts', 'internal', 'mission_control donor', 'ctrl_state'),
+  ('recurring_cohorts', 'financial', 'mission_control donor', 'ctrl_state'),
   ('recurring_schedule_epochs', 'internal', 'mission_control', 'id tenant_id cohort_id epoch_num final_date created_at'),
   ('recurring_schedule_epochs', 'financial', 'mission_control donor', 'cadence'),
-  ('recurring_schedule_epochs', 'internal', 'mission_control donor', 'giving_tz anchor_date anchor_day effective_date'),
+  ('recurring_schedule_epochs', 'financial', 'mission_control donor', 'giving_tz anchor_date anchor_day effective_date'),
   ('recurring_execution_legs', 'internal', 'mission_control', 'id tenant_id cohort_id leg_index binding_epoch livemode p_status last_event_at period_start period_end is_current created_at updated_at'),
   ('recurring_execution_legs', 'financial', '', 'provider_account_id sub_id'),
   ('recurring_item_bindings', 'internal', '', 'id tenant_id leg_id line_id item_id is_current created_at updated_at'),
   ('recurring_item_bindings', 'financial', '', 'price_id active_cents'),
   ('recurring_occurrences', 'internal', 'mission_control', 'id tenant_id cohort_id leg_id epoch_id term_rev occ_num period_start period_end created_at updated_at'),
-  ('recurring_occurrences', 'internal', 'mission_control donor missionary', 'scheduled_date'),
+  ('recurring_occurrences', 'financial', 'mission_control donor missionary', 'scheduled_date'),
   ('recurring_occurrences', 'financial', 'mission_control donor', 'expected_cents'),
-  ('recurring_occurrences', 'care', 'mission_control donor missionary', 'status'),
+  ('recurring_occurrences', 'care', 'mission_control', 'status'),
   ('recurring_invoices', 'internal', 'mission_control', 'id tenant_id group_id leg_id occurrence_id term_rev livemode period_start period_end donation_id created_at updated_at'),
   ('recurring_invoices', 'financial', '', 'provider_account_id invoice_id pi_id'),
   ('recurring_invoices', 'care', 'mission_control', 'reason'),
   ('recurring_invoices', 'financial', 'mission_control donor', 'due_cents paid_cents'),
   ('recurring_invoices', 'financial', 'mission_control donor missionary', 'currency'),
-  ('recurring_invoices', 'care', 'mission_control donor missionary', 'status'),
+  ('recurring_invoices', 'care', 'mission_control', 'status'),
   ('recurring_invoice_effects', 'internal', '', 'id tenant_id inv_row_id event_id livemode effect_kind provider_at created_at'),
   ('recurring_invoice_effects', 'financial', '', 'provider_account_id invoice_id amount_cents'),
   ('recurring_invoice_cases', 'internal', 'mission_control', 'id tenant_id inv_row_id event_id kind res_outcome adopted_id created_at updated_at'),

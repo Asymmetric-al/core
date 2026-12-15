@@ -88,6 +88,8 @@ export const OTHER_COMPOSITE = [
   "donor_avatar_clears_donor_fkey",
   "contribution_operation_audit_events_donor_id_fkey",
   "follower_requests_donor_id_fkey",
+  "donor_provider_customers_tenant_id_donor_id_fkey",
+  "recurring_groups_tenant_id_donor_id_fkey",
 ];
 
 /** Spec §2 In 3, verbatim: the read-only operator preflight query. */
