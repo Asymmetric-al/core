@@ -1,4 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CORE_LINK_GENERATION } from "../../../packages/api/src/auth/link-seal";
+import {
+  POST as recovery,
+  RECOVERY_SENT,
+} from "../../../packages/api/src/auth/recovery-request";
+import {
+  POST as registration,
+  REGISTRATION_SENT,
+} from "../../../packages/api/src/auth/registration-request";
 
 const h = vi.hoisted(() => ({
   after: [] as (() => Promise<void> | void)[],
@@ -50,16 +59,6 @@ vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   authMailConsent: h.consent,
   deliverAuthMail: h.deliver,
 }));
-
-import { CORE_LINK_GENERATION } from "../../../packages/api/src/auth/link-seal";
-import {
-  POST as recovery,
-  RECOVERY_SENT,
-} from "../../../packages/api/src/auth/recovery-request";
-import {
-  POST as registration,
-  REGISTRATION_SENT,
-} from "../../../packages/api/src/auth/registration-request";
 
 const SITE_A = "a1a1a1a1-0000-4000-8000-000000000001";
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";

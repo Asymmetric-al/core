@@ -12,6 +12,24 @@ import path from "node:path";
 import { createServerClient } from "@supabase/ssr";
 import { execFileSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { requestCarriesSupabaseSession } from "../../../../packages/api/src/shared/request-session-client";
+import {
+  SESSION_CACHE_CONTROL,
+  isSessionCookieName,
+  sessionCookieClears,
+  sessionCookieClient,
+  sessionCookiePolicy,
+  sessionCookiePolicyForRequest,
+} from "../../../../packages/database/session-cookie";
+import type { SessionCookieWrite } from "../../../../packages/database/session-cookie";
+import {
+  createClient as createRequestClient,
+  readSessionSignal,
+} from "../../../../packages/database/supabase/server";
+import {
+  collectBrowserClientViolationsFromSource,
+  collectTypeScriptFiles,
+} from "../../../../scripts/verify/data-boundary-check.mjs";
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
@@ -43,25 +61,6 @@ vi.mock("next/headers", () => ({
       ...(h.proto ? { "x-forwarded-proto": h.proto } : {}),
     }),
 }));
-
-import { requestCarriesSupabaseSession } from "../../../../packages/api/src/shared/request-session-client";
-import {
-  SESSION_CACHE_CONTROL,
-  isSessionCookieName,
-  sessionCookieClears,
-  sessionCookieClient,
-  sessionCookiePolicy,
-  sessionCookiePolicyForRequest,
-} from "../../../../packages/database/session-cookie";
-import type { SessionCookieWrite } from "../../../../packages/database/session-cookie";
-import {
-  createClient as createRequestClient,
-  readSessionSignal,
-} from "../../../../packages/database/supabase/server";
-import {
-  collectBrowserClientViolationsFromSource,
-  collectTypeScriptFiles,
-} from "../../../../scripts/verify/data-boundary-check.mjs";
 
 const ROOT = path.resolve(__dirname, "../../../..");
 const PROJECT = "https://abcdefghijklmnopqrst.supabase.co";

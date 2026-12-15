@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  authorizeEveAdminRouteRequest,
+  EveRouteAuthError,
+} from "../../../../packages/api/src/eve/session-ownership/route-auth";
 
 const h = vi.hoisted(() => ({
   bearer: vi.fn(),
@@ -17,11 +21,6 @@ vi.mock("@asym/database/supabase/config", () => ({
     key: "public-key",
   }),
 }));
-
-import {
-  authorizeEveAdminRouteRequest,
-  EveRouteAuthError,
-} from "../../../../packages/api/src/eve/session-ownership/route-auth";
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const TENANT_B = "00000000-0000-4000-8000-0000000000b1";

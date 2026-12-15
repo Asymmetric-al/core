@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DONOR_ACCOUNT_ROOTS } from "../../../apps/donor/lib/route-policy";
+import { scrubInviteFragmentFromUrl } from "../../../packages/lib/monitoring/sentry-policy";
 
 const state = vi.hoisted(() => ({ getUserCalls: 0, rpcCalls: 0 }));
 
@@ -31,9 +33,6 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("../../../scripts/load-workspace-env.mjs", () => ({
   loadWorkspaceEnvironment: () => ({}),
 }));
-
-import { DONOR_ACCOUNT_ROOTS } from "../../../apps/donor/lib/route-policy";
-import { scrubInviteFragmentFromUrl } from "../../../packages/lib/monitoring/sentry-policy";
 
 const APPS = {
   admin: {

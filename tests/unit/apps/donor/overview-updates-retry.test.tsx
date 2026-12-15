@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
 const feed = vi.hoisted(() => ({
   isLoading: false,
@@ -75,8 +76,6 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-
-import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

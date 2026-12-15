@@ -7,6 +7,22 @@ import {
   WORKER_RECORD_NOT_SET_UP_MESSAGE,
 } from "../../../../../packages/database/worker-record-state";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import * as portal from "../../../../../packages/api/src/missionary-portal";
+import { POST as addPartner } from "../../../../../packages/api/src/missionary-portal/add-partner";
+import {
+  PATCH as patchDonor,
+  POST_ACTIVITY,
+} from "../../../../../packages/api/src/missionary-portal/donor";
+import * as donors from "../../../../../packages/api/src/missionary-portal/donors";
+import * as task from "../../../../../packages/api/src/missionary-portal/task";
+import * as tasks from "../../../../../packages/api/src/missionary-portal/tasks";
+import * as followers from "../../../../../packages/api/src/follower-requests";
+import * as follower from "../../../../../packages/api/src/follower-requests/request";
+import { GET as metrics } from "../../../../../packages/api/src/missionaries/metrics";
+import * as posts from "../../../../../packages/api/src/posts";
+import * as post from "../../../../../packages/api/src/posts/post";
+import { POST as withdraw } from "../../../../../packages/api/src/posts/withdraw";
+import * as profile from "../../../../../packages/api/src/profile";
 
 const fake = vi.hoisted(() => ({
   placed: true,
@@ -74,23 +90,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
     assignmentDenial: null,
   }),
 }));
-
-import * as portal from "../../../../../packages/api/src/missionary-portal";
-import { POST as addPartner } from "../../../../../packages/api/src/missionary-portal/add-partner";
-import {
-  PATCH as patchDonor,
-  POST_ACTIVITY,
-} from "../../../../../packages/api/src/missionary-portal/donor";
-import * as donors from "../../../../../packages/api/src/missionary-portal/donors";
-import * as task from "../../../../../packages/api/src/missionary-portal/task";
-import * as tasks from "../../../../../packages/api/src/missionary-portal/tasks";
-import * as followers from "../../../../../packages/api/src/follower-requests";
-import * as follower from "../../../../../packages/api/src/follower-requests/request";
-import { GET as metrics } from "../../../../../packages/api/src/missionaries/metrics";
-import * as posts from "../../../../../packages/api/src/posts";
-import * as post from "../../../../../packages/api/src/posts/post";
-import { POST as withdraw } from "../../../../../packages/api/src/posts/withdraw";
-import * as profile from "../../../../../packages/api/src/profile";
 
 const NOT_SET_UP_ERROR = {
   code: "55000",

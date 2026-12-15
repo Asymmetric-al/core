@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { generateCloudinarySignature } from "../../../../packages/lib/cloudinary-server";
 
 vi.mock("@asym/env", () => ({
   clientEnv: {
@@ -12,8 +13,6 @@ vi.mock("@asym/env", () => ({
     CLOUDINARY_API_SECRET: "abcd",
   },
 }));
-
-import { generateCloudinarySignature } from "../../../../packages/lib/cloudinary-server";
 
 beforeEach(() => {
   vi.useFakeTimers();

@@ -3,6 +3,21 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import SupportContactsPage from "../../../../../../apps/admin/app/(app)/support/contacts/page";
+import SupportTicketDetailPage from "../../../../../../apps/admin/app/(app)/support/tickets/[id]/page";
+import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
+import {
+  isSupportQueryValidationError,
+  shouldRethrowSupportLoadError,
+} from "../../../../../../apps/admin/features/support-hub/components/workspace/support-load-error";
+import { GET as getSupportSummaryRoute } from "../../../../../../packages/api/src/admin/support/index";
+import { GET as getSupportTicketRoute } from "../../../../../../packages/api/src/admin/support/ticket";
+import { GET as getSupportTicketsRoute } from "../../../../../../packages/api/src/admin/support/tickets";
+import { ApiHttpError } from "../../../../../../packages/api/src/shared/http-errors";
+import { SessionUnavailableError } from "../../../../../../packages/auth/provider-answer";
+import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
+import { resolveAsyncElement } from "../../../../helpers/resolve-async-element";
+import type { ReactNode } from "react";
 
 const mocks = vi.hoisted(() => ({
   loadSupportTicketList: vi.fn(),
@@ -58,23 +73,6 @@ vi.mock("@asym/lib/audit/logger", () => ({
 vi.mock("@asym/lib/monitoring/sentry", () => ({
   captureError: vi.fn(),
 }));
-
-import SupportContactsPage from "../../../../../../apps/admin/app/(app)/support/contacts/page";
-import SupportTicketDetailPage from "../../../../../../apps/admin/app/(app)/support/tickets/[id]/page";
-import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
-import {
-  isSupportQueryValidationError,
-  shouldRethrowSupportLoadError,
-} from "../../../../../../apps/admin/features/support-hub/components/workspace/support-load-error";
-import { GET as getSupportSummaryRoute } from "../../../../../../packages/api/src/admin/support/index";
-import { GET as getSupportTicketRoute } from "../../../../../../packages/api/src/admin/support/ticket";
-import { GET as getSupportTicketsRoute } from "../../../../../../packages/api/src/admin/support/tickets";
-import { ApiHttpError } from "../../../../../../packages/api/src/shared/http-errors";
-import { SessionUnavailableError } from "../../../../../../packages/auth/provider-answer";
-import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
-import { resolveAsyncElement } from "../../../../helpers/resolve-async-element";
-
-import type { ReactNode } from "react";
 
 function makeQuery(result: unknown) {
   const query: Record<string, ReturnType<typeof vi.fn>> & {

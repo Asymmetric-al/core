@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GET } from "../../../../../packages/api/src/posts/comments";
 
 const state = vi.hoisted(() => ({
   selected: [] as string[],
@@ -50,8 +51,6 @@ vi.mock("@asym/database/supabase/server", () => ({
     },
   }),
 }));
-
-import { GET } from "../../../../../packages/api/src/posts/comments";
 
 const POST = "50000000-0000-0000-0000-000000000001";
 

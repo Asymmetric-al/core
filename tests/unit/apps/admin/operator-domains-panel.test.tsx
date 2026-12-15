@@ -7,6 +7,12 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OperatorDomainsPanel } from "../../../../apps/admin/app/(operator)/operator/operator-domains-panel";
+import {
+  NOT_CONFIRMED,
+  READ_FAILED_TOO,
+} from "../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
+import { forgetUnconfirmedWrites } from "../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const h = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -15,13 +21,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@asym/database/own-api", () => ({
   ownApiFetch: h.fetch,
 }));
-
-import { OperatorDomainsPanel } from "../../../../apps/admin/app/(operator)/operator/operator-domains-panel";
-import {
-  NOT_CONFIRMED,
-  READ_FAILED_TOO,
-} from "../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
-import { forgetUnconfirmedWrites } from "../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const SITE_A = "00000000-0000-4000-8000-00000000c0c1";

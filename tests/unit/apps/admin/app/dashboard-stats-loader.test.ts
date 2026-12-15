@@ -1,17 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import type { AuthContext } from "@asym/auth/context";
+import {
+  DashboardAuthorizationError,
+  loadDashboardStats,
+} from "../../../../../apps/admin/app/(app)/dashboard-stats-loader";
 
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
 });
-
-import type { AuthContext } from "@asym/auth/context";
-
-import {
-  DashboardAuthorizationError,
-  loadDashboardStats,
-} from "../../../../../apps/admin/app/(app)/dashboard-stats-loader";
 
 function staffAuth(overrides: Partial<AuthContext> = {}): AuthContext {
   return {

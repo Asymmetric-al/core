@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthModule from "../../../../../packages/auth/context";
 import type { AuthContext } from "../../../../../packages/auth/context";
+import { GET } from "../../../../../packages/api/src/admin/users";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const ROW = "00000000-0000-4000-8000-00000000a0a1";
@@ -53,8 +54,6 @@ vi.mock(
     createRequestSessionClient: h.session,
   }),
 );
-
-import { GET } from "../../../../../packages/api/src/admin/users";
 
 type Call = [string, ...unknown[]];
 

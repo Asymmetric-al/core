@@ -15,10 +15,9 @@ import { PassThrough } from "node:stream";
 import { afterEach, expect, test, vi } from "vitest";
 
 import * as executorModule from "../../../scripts/archon-factory/pack/.shared/executor.mjs";
+import type { spawn as nodeSpawn } from "node:child_process";
 
 const { executeCandidateCheck, removeLabeledContainers } = executorModule;
-
-import type { spawn as nodeSpawn } from "node:child_process";
 
 const roots: string[] = [];
 const containerId = "a".repeat(64);

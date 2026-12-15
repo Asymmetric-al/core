@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { GET, POST } from "../../../../../packages/api/src/posts/index";
+import { FEED_POST_SELECT } from "../../../../../packages/api/src/posts/select";
 
 const s = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -102,9 +104,6 @@ vi.mock("@asym/database/supabase/post-interactions", () => ({
     firedPostIds: new Set(),
   }),
 }));
-
-import { GET, POST } from "../../../../../packages/api/src/posts/index";
-import { FEED_POST_SELECT } from "../../../../../packages/api/src/posts/select";
 
 function request(search: string) {
   return new NextRequest(`https://donor.example.test/api/posts${search}`);

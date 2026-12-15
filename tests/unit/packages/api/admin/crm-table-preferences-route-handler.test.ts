@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PUT } from "../../../../../packages/api/src/admin/crm/table-preferences/route";
 
 /**
  * Behavioral handler tests for the CRM table-preferences PUT route (#271).
@@ -128,8 +129,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => {
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => ({}),
 }));
-
-import { PUT } from "../../../../../packages/api/src/admin/crm/table-preferences/route";
 
 function putRequest(
   body: Record<string, unknown>,

@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mailRpc } from "./mail-gateway-emulation";
+import { POST } from "../../../../../packages/api/src/email/test-send";
 
 const {
   getAuthContextMock,
@@ -137,9 +139,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
 vi.mock("../../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
 }));
-
-import { mailRpc } from "./mail-gateway-emulation";
-import { POST } from "../../../../../packages/api/src/email/test-send";
 
 function createPostRequest(body: unknown): NextRequest {
   return new NextRequest("https://example.com/api/email/test-send", {

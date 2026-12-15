@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 const navigation = vi.hoisted(() => ({
   pathname: "/donor-dashboard/settings",
@@ -39,8 +40,6 @@ vi.mock("@asym/lib/hooks", () => ({
     },
   }),
 }));
-
-import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 afterEach(() => {
   cleanup();

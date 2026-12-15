@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET } from "../../../packages/api/src/auth/callback";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
@@ -27,8 +28,6 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
-
-import { GET } from "../../../packages/api/src/auth/callback";
 
 const USER = {
   id: "8bc2cdfd-1607-4a44-8ab8-4a972ce9b7af",

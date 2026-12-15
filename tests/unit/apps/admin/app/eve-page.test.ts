@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthContextModule from "@asym/auth/context";
 import type * as OperatorMfaModule from "@asym/auth/operator-mfa";
+import EvePage from "../../../../../apps/admin/app/(app)/settings/eve/page";
 
 class RedirectSignal extends Error {
   constructor(readonly target: string) {
@@ -42,8 +43,6 @@ vi.mock("@asym/database/supabase/server", () => ({
 vi.mock("../../../../../apps/admin/app/(app)/settings/eve/page-client", () => ({
   default: () => null,
 }));
-
-import EvePage from "../../../../../apps/admin/app/(app)/settings/eve/page";
 
 const TENANT_PREFIX = "/00000000-0000-0000-0000-000000000001";
 

@@ -10,6 +10,7 @@ import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
+import { HistoryTransactionsCard } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 
 vi.mock("next/link", () => ({
   default: ({
@@ -26,8 +27,6 @@ vi.mock("next/link", () => ({
 vi.mock("@asym/database/hooks", () => ({
   useDonorHistoryTransactions: () => ({ data: [], isLoading: false }),
 }));
-
-import { HistoryTransactionsCard } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 
 const transactions: Transaction[] = [
   {

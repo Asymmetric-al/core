@@ -2,6 +2,7 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { DonorsPageDetailRecurring } from "../../../../apps/missionary/app/donors/donors-page-detail-recurring";
 
 function gift(id: string, amount: number, frequency: string) {
   return {
@@ -30,8 +31,6 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
     },
   }),
 }));
-
-import { DonorsPageDetailRecurring } from "../../../../apps/missionary/app/donors/donors-page-detail-recurring";
 
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", {

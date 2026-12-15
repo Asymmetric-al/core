@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "../../../packages/api/node_modules/zod/index.js";
+import * as links from "../../../packages/api/src/auth/auth-links";
 
 const URL_BASE = "https://links-fixture.supabase.co";
 const SECRET = "sb_secret_links-fixture-secret";
@@ -18,8 +19,6 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "publishable",
   }),
 }));
-
-import * as links from "../../../packages/api/src/auth/auth-links";
 
 const generateBody = z.object({
   type: z.enum(["recovery", "signup"]),

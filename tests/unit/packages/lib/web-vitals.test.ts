@@ -3,6 +3,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Metric } from "web-vitals";
+import { initWebVitals } from "../../../../packages/lib/monitoring/web-vitals";
 
 const observers = vi.hoisted(() => ({
   onCLS: vi.fn(),
@@ -13,8 +14,6 @@ const observers = vi.hoisted(() => ({
 }));
 
 vi.mock("web-vitals", () => observers);
-
-import { initWebVitals } from "../../../../packages/lib/monitoring/web-vitals";
 
 beforeEach(() => {
   Object.values(observers).forEach((observer) => observer.mockReset());

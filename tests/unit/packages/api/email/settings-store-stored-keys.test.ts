@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { storedTenantEmailKeys } from "../../../../../packages/api/src/email/sender-secrets";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
   getAdminClientMock: vi.fn(),
@@ -7,8 +8,6 @@ const { getAdminClientMock } = vi.hoisted(() => ({
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
-
-import { storedTenantEmailKeys } from "../../../../../packages/api/src/email/sender-secrets";
 
 type Call = [string, ...unknown[]];
 

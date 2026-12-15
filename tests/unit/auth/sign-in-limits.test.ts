@@ -1,4 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { signInAccountKey } from "../../../packages/api/src/auth/sign-in-answers";
+import {
+  clearSignInAccount,
+  settleSignInAttempt,
+  SignInLimitsUnavailableError,
+  takeSignInAttempt,
+} from "../../../packages/api/src/identity/sign-in-limits";
 
 const admin = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -11,14 +18,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
       ? { client: { rpc: admin.rpc }, error: null }
       : { client: null, error: "Admin client unavailable." },
 }));
-
-import { signInAccountKey } from "../../../packages/api/src/auth/sign-in-answers";
-import {
-  clearSignInAccount,
-  settleSignInAttempt,
-  SignInLimitsUnavailableError,
-  takeSignInAttempt,
-} from "../../../packages/api/src/identity/sign-in-limits";
 
 const WINDOW = "2026-11-28T12:00:00+00:00";
 

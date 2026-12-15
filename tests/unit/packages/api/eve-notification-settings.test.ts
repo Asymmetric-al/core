@@ -9,6 +9,10 @@ import {
 import { fakeServiceClient } from "../../../fixtures/fake-service-client";
 
 import type { AuthContext } from "@asym/auth/context";
+import {
+  GET,
+  PATCH,
+} from "../../../../packages/api/src/eve/notifications/route";
 
 const { state } = vi.hoisted(() => ({
   state: {
@@ -108,11 +112,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => ({}),
 }));
-
-import {
-  GET,
-  PATCH,
-} from "../../../../packages/api/src/eve/notifications/route";
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const ASSIGNMENT = "33333333-3333-4333-8333-333333333333";

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { GET } from "../../../../packages/api/src/admin/crm/reports";
 
 const { buildReport } = vi.hoisted(() => ({
   buildReport: vi.fn(),
@@ -15,8 +16,6 @@ vi.mock("../../../../packages/api/src/crm/auth/access", () => ({
 vi.mock("../../../../packages/api/src/admin/crm/reports/service", () => ({
   buildAdminCrmReport: buildReport,
 }));
-
-import { GET } from "../../../../packages/api/src/admin/crm/reports";
 
 describe("GET /api/admin/crm/reports audience threading", () => {
   it.each([

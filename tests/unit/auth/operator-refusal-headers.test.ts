@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { admitOperatorArea } from "../../../packages/auth/operator-area";
+import { isLoopbackHost } from "../../../packages/database/session-cookie";
 
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
@@ -15,9 +17,6 @@ vi.mock("@supabase/ssr", () => ({
     rpc: async () => ({ data: null, error: null }),
   }),
 }));
-
-import { admitOperatorArea } from "../../../packages/auth/operator-area";
-import { isLoopbackHost } from "../../../packages/database/session-cookie";
 
 beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");

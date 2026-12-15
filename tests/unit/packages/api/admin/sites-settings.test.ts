@@ -1,5 +1,15 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as brandPOST } from "../../../../../packages/api/src/admin/sites/brand";
+import {
+  createSitePost,
+  GET as settingsGET,
+  POST as createPOST,
+} from "../../../../../packages/api/src/admin/sites/settings";
+import { POST as statusPOST } from "../../../../../packages/api/src/admin/sites/status";
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
@@ -63,18 +73,6 @@ vi.mock(
     createRequestSessionClient: h.session,
   }),
 );
-
-import { POST as brandPOST } from "../../../../../packages/api/src/admin/sites/brand";
-import {
-  createSitePost,
-  GET as settingsGET,
-  POST as createPOST,
-} from "../../../../../packages/api/src/admin/sites/settings";
-import { POST as statusPOST } from "../../../../../packages/api/src/admin/sites/status";
-
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 type Handler = (request: NextRequest) => Promise<Response>;
 

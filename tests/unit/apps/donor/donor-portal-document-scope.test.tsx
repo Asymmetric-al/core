@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthContextModule from "../../../../packages/auth/context";
 import type { AuthContext } from "../../../../packages/auth/context";
+import { PortalDocument } from "@asym/auth/portal-document";
+import DonorDashboardLayout from "../../../../apps/donor/app/(dashboard)/donor-dashboard/layout";
+import { DonorPortalFrameSkeleton } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/donor-portal-frame-skeleton";
+import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 /**
  * The donor portal renders inside a document scope taken from the person's
@@ -49,12 +53,6 @@ vi.mock(
   "../../../../apps/donor/features/donor/components/donor-portal-header",
   () => ({ DonorPortalHeader: () => null }),
 );
-
-import { PortalDocument } from "@asym/auth/portal-document";
-
-import DonorDashboardLayout from "../../../../apps/donor/app/(dashboard)/donor-dashboard/layout";
-import { DonorPortalFrameSkeleton } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/donor-portal-frame-skeleton";
-import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 const USER = "00000000-0000-4000-9000-0000000000d1";
 const TENANT = "00000000-0000-0000-0000-000000000001";

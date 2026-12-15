@@ -2,18 +2,17 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import AdminForgotPasswordPage from "../../../apps/admin/app/(auth)/forgot-password/page";
+import DonorForgotPasswordPage from "../../../apps/donor/app/(auth)/forgot-password/page";
+import MissionaryLoginPage from "../../../apps/missionary/app/(auth)/login/page";
+import MissionaryForgotPasswordPage from "../../../apps/missionary/app/forgot-password/page";
+import { FullLoginCard } from "../../../packages/ui/components/auth/FullLoginCard";
 
 vi.mock("@asym/auth/auth-screen", () => ({
   requireAnonymousVisitor: async () => ({ nextPath: null }),
 }));
 
 vi.mock("@asym/env", () => ({ serverEnv: { DEMO_ONLY_LOGIN: false } }));
-
-import AdminForgotPasswordPage from "../../../apps/admin/app/(auth)/forgot-password/page";
-import DonorForgotPasswordPage from "../../../apps/donor/app/(auth)/forgot-password/page";
-import MissionaryLoginPage from "../../../apps/missionary/app/(auth)/login/page";
-import MissionaryForgotPasswordPage from "../../../apps/missionary/app/forgot-password/page";
-import { FullLoginCard } from "../../../packages/ui/components/auth/FullLoginCard";
 
 afterEach(cleanup);
 

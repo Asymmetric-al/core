@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { processPersistedContributionBatch } from "../../../../../packages/api/src/admin/contribution-batches/process-batch";
 
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
   withPlatformOperation: (handler: unknown) => handler,
 }));
-
-import { processPersistedContributionBatch } from "../../../../../packages/api/src/admin/contribution-batches/process-batch";
 
 const RECORD = "00000000-0000-4000-8000-000000000001";
 

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createAppHealthHandler } from "../../../../../packages/api/src/health/app";
 
 const { createClientMock } = vi.hoisted(() => ({
   createClientMock: vi.fn(),
@@ -7,8 +8,6 @@ const { createClientMock } = vi.hoisted(() => ({
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: createClientMock,
 }));
-
-import { createAppHealthHandler } from "../../../../../packages/api/src/health/app";
 
 type QueryResult = {
   data: { id: string }[] | null;

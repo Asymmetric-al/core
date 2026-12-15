@@ -1,4 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  ADDRESS_CHANGE_CREDENTIAL,
+  POST,
+} from "../../../packages/api/src/auth/email-change-request";
+import {
+  openWithVerifier,
+  verifierDigest,
+} from "../../../packages/api/src/auth/link-seal";
 
 const h = vi.hoisted(() => ({
   after: [] as (() => Promise<void> | void)[],
@@ -70,15 +78,6 @@ vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   refuseAuthMail: h.refuse,
   deliverAuthMail: h.deliver,
 }));
-
-import {
-  ADDRESS_CHANGE_CREDENTIAL,
-  POST,
-} from "../../../packages/api/src/auth/email-change-request";
-import {
-  openWithVerifier,
-  verifierDigest,
-} from "../../../packages/api/src/auth/link-seal";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";

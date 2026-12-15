@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "../../../packages/api/src/auth/sign-in";
 
 const fixture = vi.hoisted(() => ({
   take: vi.fn(),
@@ -21,8 +22,6 @@ vi.mock("../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: fixture.take,
   settleSignInAttempt: fixture.settle,
 }));
-
-import { POST } from "../../../packages/api/src/auth/sign-in";
 
 const fetchMock = vi.fn(async () =>
   Response.json(

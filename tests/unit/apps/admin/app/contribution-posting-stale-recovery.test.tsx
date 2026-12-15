@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
+import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
+import { OPERATION_DEFINITIONS } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
+import { fullContributionDetail } from "./contribution-detail-fixture";
 
 const toastMocks = vi.hoisted(() => ({
   error: vi.fn(),
@@ -10,13 +15,6 @@ const toastMocks = vi.hoisted(() => ({
 vi.mock("sonner", () => ({
   toast: toastMocks,
 }));
-
-import { getQueryClient, QueryProvider } from "@asym/database/providers";
-
-import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
-import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
-import { OPERATION_DEFINITIONS } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
-import { fullContributionDetail } from "./contribution-detail-fixture";
 
 const DONATION_ID = "00000000-0000-4000-8000-000000000901";
 const STAGED_GIFT_ID = "00000000-0000-4000-8000-000000000902";

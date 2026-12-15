@@ -1,5 +1,9 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  GET,
+  createMigrationHealthRoute,
+} from "../../../../../packages/api/src/health/db";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
   getAdminClientMock: vi.fn(),
@@ -8,11 +12,6 @@ const { getAdminClientMock } = vi.hoisted(() => ({
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
-
-import {
-  GET,
-  createMigrationHealthRoute,
-} from "../../../../../packages/api/src/health/db";
 
 type QueryResult = {
   data: { id: string }[] | null;

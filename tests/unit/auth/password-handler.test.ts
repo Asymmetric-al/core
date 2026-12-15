@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "../../../packages/api/src/auth/password";
+import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
@@ -46,9 +48,6 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   loginRecoveryUnused: fixture.recoveryUnused,
   advanceLoginLinkEpoch: fixture.advanceEpoch,
 }));
-
-import { POST } from "../../../packages/api/src/auth/password";
-import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
 
 const CURRENT = "current account phrase";
 const NEXT = "next account phrase";

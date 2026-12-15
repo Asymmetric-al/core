@@ -10,6 +10,17 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  parseStatusDatabaseUrl,
+  resolveTarget,
+} from "../../../scripts/db/require-disposable-database.mjs";
+import {
+  assessEnvironmentMarker,
+  describeDatabase,
+  readEnvironmentMarker,
+  requireDisposableDatabase,
+  requireDisposableTarget,
+} from "../../../scripts/lib/environment-marker.mjs";
 
 const fakePsqlScripts = vi.hoisted(() => new Set<string>());
 
@@ -31,18 +42,6 @@ vi.mock("node:child_process", async (importOriginal) => {
 
   return { ...actual, spawnSync };
 });
-
-import {
-  parseStatusDatabaseUrl,
-  resolveTarget,
-} from "../../../scripts/db/require-disposable-database.mjs";
-import {
-  assessEnvironmentMarker,
-  describeDatabase,
-  readEnvironmentMarker,
-  requireDisposableDatabase,
-  requireDisposableTarget,
-} from "../../../scripts/lib/environment-marker.mjs";
 
 const read = (file: string) => readFileSync(file, "utf-8");
 const roots: string[] = [];

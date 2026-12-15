@@ -3,19 +3,17 @@ import path from "node:path";
 
 import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("../../packages/eve-runtime/src/github/credentials", () => ({
-  resolveEveGithubInstallationToken: vi.fn(async () => "test-token"),
-}));
-
 import {
   escalateEveStrictAutoMerge,
   inspectEveStrictAutoMerge,
   mergeEveStrictAutoMerge,
 } from "../../packages/eve-runtime/src/github/strict-auto-merge";
 import { eveStrictAutoMergeRunId } from "../../packages/eve-runtime/src/github/strict-auto-merge-tool-runtime";
-
 import type { EveStrictAutoMergeEvidence } from "@asym/api/eve/strict-auto-merge";
+
+vi.mock("../../packages/eve-runtime/src/github/credentials", () => ({
+  resolveEveGithubInstallationToken: vi.fn(async () => "test-token"),
+}));
 
 const toolPath = path.resolve(
   import.meta.dirname,

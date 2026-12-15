@@ -5,6 +5,8 @@ import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type * as AuthContext from "@asym/auth/context";
 import type { ProfileRevision } from "../../../../../packages/api/src/profile/revisions";
+import { GET, PATCH } from "../../../../../packages/api/src/profile";
+import { submitProfileChanges } from "../../../../../packages/api/src/profile/revisions";
 
 const TENANT_ID = "aaaaaaaa-0000-4000-8000-00000000000a";
 const USER_ID = "cccccccc-0000-4000-8000-00000000000c";
@@ -188,9 +190,6 @@ vi.mock(
     }),
   }),
 );
-
-import { GET, PATCH } from "../../../../../packages/api/src/profile";
-import { submitProfileChanges } from "../../../../../packages/api/src/profile/revisions";
 
 function missionaryAuth() {
   const memberships = membershipsForRole("missionary", TENANT_ID);

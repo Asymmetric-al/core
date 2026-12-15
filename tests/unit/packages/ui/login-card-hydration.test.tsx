@@ -1,6 +1,8 @@
 import React from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DemoOnlyLoginCard } from "../../../../packages/ui/components/auth/DemoOnlyLoginCard";
+import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 
 const motionPreference = vi.hoisted(() => ({ reduce: false }));
 
@@ -9,9 +11,6 @@ vi.mock("@asym/lib/motion", async (importOriginal) => {
 
   return { ...actual, useReducedMotion: () => motionPreference.reduce };
 });
-
-import { DemoOnlyLoginCard } from "../../../../packages/ui/components/auth/DemoOnlyLoginCard";
-import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 
 afterEach(() => {
   motionPreference.reduce = false;

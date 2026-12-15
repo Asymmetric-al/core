@@ -4,6 +4,24 @@ import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  MAIL_PART_WAIT_MS,
+  accepted,
+  giftReceipt,
+  mailDeps,
+  noAnswer,
+  provider,
+  recordsOf,
+  receiptClockClient,
+  serviceClient,
+  setReceipt,
+} from "./wp8b-3-p3-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
+import { runMailPart } from "../../../../packages/api/src/email/mail-part";
+import { POST } from "../../../../packages/api/src/email/webhooks/resend";
+import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 
 const { verifyMock, admin } = vi.hoisted(() => ({
   verifyMock: vi.fn(),
@@ -24,25 +42,6 @@ vi.mock("@asym/env", () => ({
     RESEND_WEBHOOK_SECRET: "fixture-not-a-secret",
   },
 }));
-
-import {
-  ADMIN_URL,
-  IN_MIGRATE_JOB,
-  MAIL_PART_WAIT_MS,
-  accepted,
-  giftReceipt,
-  mailDeps,
-  noAnswer,
-  provider,
-  recordsOf,
-  receiptClockClient,
-  serviceClient,
-  setReceipt,
-} from "./wp8b-3-p3-harness";
-import type { MailSide } from "./wp8b-3-p3-harness";
-import { runMailPart } from "../../../../packages/api/src/email/mail-part";
-import { POST } from "../../../../packages/api/src/email/webhooks/resend";
-import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 
 type Row = Record<string, unknown>;
 

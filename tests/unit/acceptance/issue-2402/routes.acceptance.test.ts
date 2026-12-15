@@ -8,6 +8,7 @@
  */
 import { NextRequest } from "next/server";
 import { beforeEach, expect, test, vi } from "vitest";
+import * as R from "../../../../packages/api/src/admin/crm/table-preferences/route";
 
 const m = vi.hoisted(() => ({
   admin: { rpc: vi.fn(), from: vi.fn() },
@@ -68,8 +69,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 }));
 
 vi.mock("@asym/lib/audit/logger", () => ({ createAuditLogger: () => ({}) }));
-
-import * as R from "../../../../packages/api/src/admin/crm/table-preferences/route";
 
 const viewId = "33333333-3333-4333-8333-333333333333";
 

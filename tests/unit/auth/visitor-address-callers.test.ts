@@ -1,6 +1,10 @@
 import { existsSync } from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DELETE as deleteComment } from "../../../packages/api/src/admin/comments/comment";
+import { createGuestIntakeHandler } from "../../../packages/api/src/donate/guest/intake-handler";
+import { DELETE as deletePost } from "../../../packages/api/src/posts/post";
+import { createAuditLogger } from "../../../packages/lib/audit/logger";
 
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -56,11 +60,6 @@ vi.mock(
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
 }));
-
-import { DELETE as deleteComment } from "../../../packages/api/src/admin/comments/comment";
-import { createGuestIntakeHandler } from "../../../packages/api/src/donate/guest/intake-handler";
-import { DELETE as deletePost } from "../../../packages/api/src/posts/post";
-import { createAuditLogger } from "../../../packages/lib/audit/logger";
 
 const STAFF_AUTH = {
   isAuthenticated: true,

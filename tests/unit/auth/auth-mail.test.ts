@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  readAuthSender,
+  recoveryMail,
+} from "../../../packages/api/src/auth/auth-mail";
 
 const h = vi.hoisted(() => ({ settings: vi.fn() }));
 
@@ -9,11 +13,6 @@ vi.mock("../../../packages/api/src/email/sender-secrets", () => ({
 vi.mock("../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: (value: string) => `plain:${value}`,
 }));
-
-import {
-  readAuthSender,
-  recoveryMail,
-} from "../../../packages/api/src/auth/auth-mail";
 
 const READY = {
   is_connected: true,

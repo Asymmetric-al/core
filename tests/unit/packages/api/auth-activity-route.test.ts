@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GET, POST } from "../../../../packages/api/src/auth/activity";
 
 const h = vi.hoisted(() => ({ rpc: vi.fn(), bearer: vi.fn() }));
 
@@ -9,8 +10,6 @@ vi.mock("@asym/database/supabase/server", () => ({
 vi.mock("../../../../packages/auth/staff-bearer-session", () => ({
   readBearerStaffSession: h.bearer,
 }));
-
-import { GET, POST } from "../../../../packages/api/src/auth/activity";
 
 const idleEndsAt = "2026-12-05T11:00:00+00:00";
 const endsAt = "2026-12-05T20:00:00+00:00";

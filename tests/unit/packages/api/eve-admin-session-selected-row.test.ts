@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  authorizeEveAdminRouteRequest,
+  EveRouteAuthError,
+} from "../../../../packages/api/src/eve/session-ownership/route-auth";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-4000-8000-00000000000a";
@@ -102,11 +106,6 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: vi.fn(supabaseClient),
 }));
-
-import {
-  authorizeEveAdminRouteRequest,
-  EveRouteAuthError,
-} from "../../../../packages/api/src/eve/session-ownership/route-auth";
 
 function sessionRequest(scope: Record<string, string> = {}): Request {
   return new Request("https://admin.example.test/eve/v1/session", {

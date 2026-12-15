@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET } from "../../../../../packages/api/src/donor-portal";
 
 const { getAdminClientMock, getAuthContextMock, buildSpy } = vi.hoisted(() => ({
   getAdminClientMock: vi.fn(),
@@ -25,8 +26,6 @@ vi.mock(
     return { ...actual, buildDonorPortalSnapshot: buildSpy };
   },
 );
-
-import { GET } from "../../../../../packages/api/src/donor-portal";
 
 const T = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const PROFILE = "11111111-1111-1111-1111-111111111111";

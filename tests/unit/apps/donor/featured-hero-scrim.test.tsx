@@ -3,6 +3,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { FeaturedUpdateHero } from "../../../../apps/donor/features/donor/components/featured-update-hero";
+import type { DonorFeedPost } from "../../../../packages/database/hooks/donor-feed-posts";
 
 vi.mock("next/image", () => ({
   default: ({
@@ -18,10 +20,6 @@ vi.mock("next/image", () => ({
     unoptimized?: boolean;
   }) => <img src={src} alt={alt} {...props} />,
 }));
-
-import { FeaturedUpdateHero } from "../../../../apps/donor/features/donor/components/featured-update-hero";
-
-import type { DonorFeedPost } from "../../../../packages/database/hooks/donor-feed-posts";
 
 afterEach(cleanup);
 

@@ -2,6 +2,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DonorsPageHeader } from "../../../../apps/missionary/app/donors/donors-page-header";
 
 const mocks = vi.hoisted(() => ({
   search: "",
@@ -37,8 +38,6 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
     },
   }),
 }));
-
-import { DonorsPageHeader } from "../../../../apps/missionary/app/donors/donors-page-header";
 
 afterEach(() => {
   cleanup();

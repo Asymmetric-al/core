@@ -1,5 +1,7 @@
 import { InngestTestEngine } from "@inngest/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sweepAgedPendingContributionRefunds } from "../../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep";
+import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 
 const state = vi.hoisted(() => ({
   client: { name: "workflow-client" } as Record<string, unknown>,
@@ -40,9 +42,6 @@ vi.mock("../../../../../packages/api/src/stripe/refunds", () => ({
   reconcileStripeRefundByProviderId: state.reconcile,
   reconcileAgedClaimedContributionRefundAttempt: state.reconcileClaimed,
 }));
-
-import { sweepAgedPendingContributionRefunds } from "../../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep";
-import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 
 async function oneTick() {
   return await new InngestTestEngine({ function: dispatchRecoveryScan })

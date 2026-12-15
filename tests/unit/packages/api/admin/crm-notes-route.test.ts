@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "../../../../../packages/api/src/admin/crm/notes";
 
 const { getAuthContextMock, createRequestSessionClientMock, rpcMock } =
   vi.hoisted(() => ({
@@ -36,8 +37,6 @@ vi.mock(
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
 }));
-
-import { POST } from "../../../../../packages/api/src/admin/crm/notes";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";

@@ -1,5 +1,9 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as identityPOST } from "../../../../../packages/api/src/admin/sites/identity";
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
@@ -54,12 +58,6 @@ vi.mock(
     createRequestSessionClient: h.session,
   }),
 );
-
-import { POST as identityPOST } from "../../../../../packages/api/src/admin/sites/identity";
-
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 function makeAuth(
   membershipRole: "staff" | "missionary" | "donor",

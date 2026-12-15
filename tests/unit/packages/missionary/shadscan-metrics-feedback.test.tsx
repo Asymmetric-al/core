@@ -2,6 +2,7 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { MetricTiles } from "../../../../packages/missionary/components/metric-tiles";
 
 const state = vi.hoisted(() => ({
   loading: true,
@@ -36,8 +37,6 @@ vi.mock("@asym/lib/hooks", () => ({
     },
   }),
 }));
-
-import { MetricTiles } from "../../../../packages/missionary/components/metric-tiles";
 
 afterEach(() => {
   cleanup();

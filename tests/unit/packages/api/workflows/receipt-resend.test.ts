@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../../../../packages/api/src/workflows/events";
+import {
+  processReceiptResend,
+  receiptResendDispatch,
+} from "../../../../../packages/api/src/workflows/functions/mail-schedule";
+import type { MailDependencies } from "../../../../../packages/api/src/email/gateway";
 
 const sendEmailMock = vi.hoisted(() => vi.fn());
 
@@ -14,14 +20,6 @@ vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
     throw new Error("each test passes its own client");
   },
 }));
-
-import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../../../../packages/api/src/workflows/events";
-import {
-  processReceiptResend,
-  receiptResendDispatch,
-} from "../../../../../packages/api/src/workflows/functions/mail-schedule";
-
-import type { MailDependencies } from "../../../../../packages/api/src/email/gateway";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const OTHER_TENANT = "12121212-1212-4212-8212-121212121212";

@@ -1,5 +1,15 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  approvePOST,
+  autoPostingPATCH,
+  relinkPOST,
+  reviewPOST,
+} from "../../../../../packages/api/src/admin/contributions/posting-commands";
+import { PATCH as taxIdPATCH } from "../../../../../packages/api/src/admin/payment-accounts/tax-id";
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
@@ -61,18 +71,6 @@ vi.mock(
     createRequestSessionClient: h.session,
   }),
 );
-
-import {
-  approvePOST,
-  autoPostingPATCH,
-  relinkPOST,
-  reviewPOST,
-} from "../../../../../packages/api/src/admin/contributions/posting-commands";
-import { PATCH as taxIdPATCH } from "../../../../../packages/api/src/admin/payment-accounts/tax-id";
-
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 function makeAuth(
   staffRole: "finance" | "development",

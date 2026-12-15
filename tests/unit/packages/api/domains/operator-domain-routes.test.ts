@@ -2,6 +2,20 @@ import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
+import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
+import {
+  domainCheckAnswerSchema,
+  operatorAttachmentAnswerSchema,
+  operatorDomainsAnswerSchema,
+  operatorFirstChallengeAnswerSchema,
+} from "../../../../../packages/api/src/domains/operator-answers";
+import {
+  DOMAIN_PROBE_PATH,
+  verifyDomainProbe,
+} from "../../../../../packages/auth/domain-probe";
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const SITE_A = "00000000-0000-4000-8000-00000000c0c1";
@@ -33,22 +47,6 @@ vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   recordDomainCheck: h.workerRecordCheck,
   issueDomainCheckStart: h.workerIssueStart,
 }));
-
-import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
-import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
-import {
-  domainCheckAnswerSchema,
-  operatorAttachmentAnswerSchema,
-  operatorDomainsAnswerSchema,
-  operatorFirstChallengeAnswerSchema,
-} from "../../../../../packages/api/src/domains/operator-answers";
-import {
-  DOMAIN_PROBE_PATH,
-  verifyDomainProbe,
-} from "../../../../../packages/auth/domain-probe";
-
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
 
 const OPS_HOST = "ops.asymmetric.al";
 

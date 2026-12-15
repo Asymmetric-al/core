@@ -1,6 +1,7 @@
 import React from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
+import { PageShell } from "../../../../packages/ui/components/primitives/page-shell";
 
 const motionPreference = vi.hoisted(() => ({ reduce: false }));
 
@@ -9,8 +10,6 @@ vi.mock("@asym/lib/motion", async (importOriginal) => {
 
   return { ...actual, useReducedMotion: () => motionPreference.reduce };
 });
-
-import { PageShell } from "../../../../packages/ui/components/primitives/page-shell";
 
 afterEach(() => {
   motionPreference.reduce = false;

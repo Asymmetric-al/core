@@ -3,6 +3,10 @@
 import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DropdownMenuItem } from "../../../../../../packages/ui/components/shadcn/dropdown-menu";
+import ProfileDropdown, {
+  initialsOf,
+} from "../../../../../../packages/ui/components/shadcn-studio/blocks/dropdown-profile";
 
 vi.mock("next/link", async () => {
   const React = await import("react");
@@ -18,11 +22,6 @@ vi.mock("next/link", async () => {
     }) => React.createElement("a", { href, ...props }, children),
   };
 });
-
-import { DropdownMenuItem } from "../../../../../../packages/ui/components/shadcn/dropdown-menu";
-import ProfileDropdown, {
-  initialsOf,
-} from "../../../../../../packages/ui/components/shadcn-studio/blocks/dropdown-profile";
 
 afterEach(() => {
   cleanup();

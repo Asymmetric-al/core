@@ -1,5 +1,9 @@
 import { NextRequest } from "next/server";
 import { beforeEach, expect, test, vi } from "vitest";
+import {
+  postedChangesGET,
+  postedChangesPOST,
+} from "../../../../../../packages/api/src/admin/contribution-operations/posted-change-routes";
 
 const { rpc, auth } = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -46,11 +50,6 @@ beforeEach(() => {
     "contributions.request_corrections",
   ]);
 });
-
-import {
-  postedChangesGET,
-  postedChangesPOST,
-} from "../../../../../../packages/api/src/admin/contribution-operations/posted-change-routes";
 
 test.each([
   {

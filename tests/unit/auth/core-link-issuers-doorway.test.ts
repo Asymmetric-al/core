@@ -1,4 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CSRF_COOKIE } from "../../../packages/api/src/auth/doorway-page";
+import * as doorway from "../../../packages/api/src/auth/doorway";
+import { POST as changeEmail } from "../../../packages/api/src/auth/email-change-request";
+import {
+  mailInvitationLink,
+  readyToInvite,
+} from "../../../packages/api/src/auth/invitation-link";
 
 const h = vi.hoisted(() => ({
   after: [] as (() => Promise<void> | void)[],
@@ -68,14 +75,6 @@ vi.mock("@asym/auth/context", () => ({ getAuthContext: h.context }));
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: h.user } }),
 }));
-
-import { CSRF_COOKIE } from "../../../packages/api/src/auth/doorway-page";
-import * as doorway from "../../../packages/api/src/auth/doorway";
-import { POST as changeEmail } from "../../../packages/api/src/auth/email-change-request";
-import {
-  mailInvitationLink,
-  readyToInvite,
-} from "../../../packages/api/src/auth/invitation-link";
 
 const TENANT = "00000000-0000-4000-8000-00000000000a";
 const ASSIGNMENT = "a5a5a5a5-0000-4000-8000-0000000000a5";

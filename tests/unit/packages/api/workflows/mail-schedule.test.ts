@@ -2,6 +2,12 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
+import { runMailPart } from "../../../../../packages/api/src/email/mail-part";
+import {
+  mailSchedule,
+  mailScheduleHandler,
+} from "../../../../../packages/api/src/workflows/functions/mail-schedule";
+import type { MailDependencies } from "../../../../../packages/api/src/email/gateway";
 
 const adminClient = vi.hoisted(() => ({
   rpc: vi.fn(async (fn: string) =>
@@ -43,14 +49,6 @@ vi.mock(
     decryptResendApiKey: () => "fixture-not-a-key",
   }),
 );
-
-import { runMailPart } from "../../../../../packages/api/src/email/mail-part";
-import {
-  mailSchedule,
-  mailScheduleHandler,
-} from "../../../../../packages/api/src/workflows/functions/mail-schedule";
-
-import type { MailDependencies } from "../../../../../packages/api/src/email/gateway";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const GIFT = "22222222-2222-4222-8222-222222222222";

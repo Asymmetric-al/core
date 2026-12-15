@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { GET } from "../../../../../packages/api/src/admin/fund-directory";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
   getAdminClientMock: vi.fn(() => {
@@ -18,8 +19,6 @@ vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
     );
   },
 }));
-
-import { GET } from "../../../../../packages/api/src/admin/fund-directory";
 
 type Call = [method: string, ...args: unknown[]];
 

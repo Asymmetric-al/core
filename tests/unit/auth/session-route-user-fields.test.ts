@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { GET } from "../../../packages/api/src/auth/session";
 
 const OTHER_ORGANIZATION = "00000000-0000-0000-0000-00000000000a";
 
@@ -36,8 +37,6 @@ vi.mock("@asym/database/supabase/server", () => ({
     }),
   }),
 }));
-
-import { GET } from "../../../packages/api/src/auth/session";
 
 describe("AL-2671 N6 PR 1 addendum 1, A3: the session route names the user's fields too", () => {
   it.each(["/api/auth/session", "/api/auth/session?profile=1"])(

@@ -4,6 +4,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type * as AuthModule from "@asym/auth/context";
+import {
+  DELETE,
+  GET,
+  POST,
+} from "../../../../../packages/api/src/admin/locations";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
@@ -37,12 +42,6 @@ vi.mock(
     createRequestSessionClient: mocks.createRequestSessionClient,
   }),
 );
-
-import {
-  DELETE,
-  GET,
-  POST,
-} from "../../../../../packages/api/src/admin/locations";
 
 const LOCATION_ROWS = [
   { id: "location-own", tenant_id: TENANT_ID, title: "Ours" },

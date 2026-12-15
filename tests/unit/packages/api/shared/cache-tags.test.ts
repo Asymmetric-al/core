@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-}));
-
 import { revalidateTag } from "next/cache";
-
 import * as cacheTags from "../../../../../packages/api/src/shared/cache-tags";
 import {
   ADMIN_CACHE_TAGS,
@@ -14,6 +8,10 @@ import {
   revalidateAdminContributionsCache,
   revalidateAdminCrmCache,
 } from "../../../../../packages/api/src/shared/cache-tags";
+
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+}));
 
 const revalidateTagMock = vi.mocked(revalidateTag);
 let consoleErrorSpy: ReturnType<typeof vi.spyOn> | null = null;

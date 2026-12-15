@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
+import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
 
 const queryRows = vi.hoisted((): Record<string, unknown>[] => []);
 
@@ -44,9 +46,6 @@ const { fromMock, eqMock, upsertMock } = vi.hoisted(() => {
     upsertMock: upsert,
   };
 });
-
-import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
-import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
 
 const sessionClient = { from: fromMock } as never;
 

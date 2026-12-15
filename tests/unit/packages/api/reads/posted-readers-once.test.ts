@@ -1,18 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
-vi.mock("next/cache", () => ({
-  cacheTag: vi.fn(),
-  cacheLife: vi.fn(),
-}));
-
 import { getAdminCrmDonorDetail } from "../../../../../packages/api/src/admin/crm/detail/service";
 import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
@@ -26,6 +12,19 @@ import {
   loadManifest,
 } from "../../../../../scripts/verify/field-policy-census.mjs";
 import { fixtureGiftPage } from "../donor-portal/portal-admin-fake";
+
+const { getAdminClientMock } = vi.hoisted(() => ({
+  getAdminClientMock: vi.fn(),
+}));
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: getAdminClientMock,
+}));
+
+vi.mock("next/cache", () => ({
+  cacheTag: vi.fn(),
+  cacheLife: vi.fn(),
+}));
 
 const MANIFEST_FIELD_POLICIES = expectedFieldPolicyRows(
   loadManifest(),

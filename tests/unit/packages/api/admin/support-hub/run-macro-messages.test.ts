@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
+import { runSupportMacroOnServer } from "../../../../../../packages/api/src/admin/support-hub/mutations/run-macro";
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -21,8 +22,6 @@ vi.mock("../../../../../../packages/api/src/admin/support-hub/adapter", () => ({
     labels: { list: mocks.labels },
   },
 }));
-
-import { runSupportMacroOnServer } from "../../../../../../packages/api/src/admin/support-hub/mutations/run-macro";
 
 beforeEach(() => {
   vi.clearAllMocks();

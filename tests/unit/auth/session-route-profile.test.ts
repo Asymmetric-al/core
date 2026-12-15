@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GET } from "../../../packages/api/src/auth/session";
 
 const USER = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -46,8 +47,6 @@ vi.mock("@asym/auth/context", () => ({
 vi.mock("../../../packages/api/src/shared/request-session-client", () => ({
   createRequestSessionClient: h.sessionClient,
 }));
-
-import { GET } from "../../../packages/api/src/auth/session";
 
 beforeEach(() => {
   h.user = USER;

@@ -2,11 +2,6 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({ role: "staff", capabilities: ["care.access"] }),
-}));
-
 import CareSettingsPage from "../../../../../../apps/admin/app/(app)/care/settings/page-client";
 import { CHECK_IN_INTERVAL_DAYS } from "../../../../../../apps/admin/features/mission-control/care/components/care-display";
 import {
@@ -14,6 +9,10 @@ import {
   UPCOMING_BIRTHDAY_WINDOW_DAYS,
 } from "../../../../../../apps/admin/features/mission-control/care/member-care.derived";
 import { findNavDestination } from "../../../../../../packages/config/navigation";
+
+vi.mock("@asym/lib/mission-control/context", () => ({
+  useMC: () => ({ role: "staff", capabilities: ["care.access"] }),
+}));
 
 afterEach(cleanup);
 

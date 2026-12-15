@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { GET } from "../../../../../packages/api/src/admin/workflows/summaries";
 
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
   withOperation: (handler: unknown) => handler,
 }));
-
-import { GET } from "../../../../../packages/api/src/admin/workflows/summaries";
 
 describe("workflow summary notification overrides", () => {
   it("rejects failed policy reads without disclosing database details (D-18: AL-2677 WP4b Wave 3: summaries are read on the caller's session)", async () => {

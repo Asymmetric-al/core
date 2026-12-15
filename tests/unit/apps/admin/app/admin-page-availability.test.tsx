@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import type { ComponentType } from "react";
 
 const workspace = vi.hoisted(() => ({
   role: "admin" as string,
@@ -14,8 +15,6 @@ const workspace = vi.hoisted(() => ({
 vi.mock("@asym/lib/mission-control/context", () => ({
   useMC: () => ({ role: workspace.role, capabilities: workspace.capabilities }),
 }));
-
-import type { ComponentType } from "react";
 
 let AdminPage: ComponentType;
 

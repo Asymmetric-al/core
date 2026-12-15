@@ -9,6 +9,16 @@ import {
   it,
   vi,
 } from "vitest";
+import {
+  FRONT_ORIGIN_HEADER,
+  FRONT_STAMP_HEADER,
+  signFrontStamp,
+} from "../../packages/auth/front";
+import {
+  requestOrigin,
+  trustedMutationSource,
+} from "../../packages/auth/request-headers";
+import { adminEveRouteAuth } from "../../packages/eve-runtime/src/admin-session-auth";
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
@@ -50,17 +60,6 @@ const sessionOwnership = vi.hoisted(() => {
 });
 
 vi.mock("@asym/api/eve/session-ownership", () => sessionOwnership);
-
-import {
-  FRONT_ORIGIN_HEADER,
-  FRONT_STAMP_HEADER,
-  signFrontStamp,
-} from "../../packages/auth/front";
-import {
-  requestOrigin,
-  trustedMutationSource,
-} from "../../packages/auth/request-headers";
-import { adminEveRouteAuth } from "../../packages/eve-runtime/src/admin-session-auth";
 
 const FRONT = "https://front.test";
 const STAFF_SESSION_URL = "https://staff.example.test/eve/v1/session";

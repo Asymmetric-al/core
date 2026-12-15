@@ -1,6 +1,10 @@
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  GET as paymentMethodsGET,
+  POST as billingPortalPOST,
+} from "../../../../../packages/api/src/donor-portal/billing";
 
 const state = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -33,11 +37,6 @@ vi.mock(
 vi.mock("@asym/lib/monitoring/sentry", () => ({
   captureError: vi.fn(),
 }));
-
-import {
-  GET as paymentMethodsGET,
-  POST as billingPortalPOST,
-} from "../../../../../packages/api/src/donor-portal/billing";
 
 const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const PROFILE = "00000000-0000-4000-8000-0000000000aa";

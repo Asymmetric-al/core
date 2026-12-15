@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { cacheLife, cacheTag } from "next/cache";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getDashboardStats } from "../../../../../packages/api/src/reads/dashboard-stats";
+import type { DashboardStatsClient } from "../../../../../packages/api/src/reads/dashboard-stats";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
   getAdminClientMock: vi.fn(() => {
@@ -16,9 +18,6 @@ vi.mock("next/cache", () => ({
   cacheTag: vi.fn(),
   cacheLife: vi.fn(),
 }));
-
-import { getDashboardStats } from "../../../../../packages/api/src/reads/dashboard-stats";
-import type { DashboardStatsClient } from "../../../../../packages/api/src/reads/dashboard-stats";
 
 type QueryResult<T> = {
   data: T;

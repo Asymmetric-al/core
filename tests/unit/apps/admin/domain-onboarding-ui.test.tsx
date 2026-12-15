@@ -1,6 +1,11 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DomainOnboardingSection } from "../../../../apps/admin/app/(app)/settings/sites/domain-onboarding-section";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const h = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -16,12 +21,6 @@ vi.mock("@asym/database/own-api", () => ({
 vi.mock("sonner", () => ({
   toast: { success: h.toastSuccess, error: h.toastError },
 }));
-
-import { DomainOnboardingSection } from "../../../../apps/admin/app/(app)/settings/sites/domain-onboarding-section";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const SITE_ID = "00000000-0000-4000-8000-00000000c0c1";
 const ATTEMPT_ID = "00000000-0000-4000-8000-00000000d0d1";

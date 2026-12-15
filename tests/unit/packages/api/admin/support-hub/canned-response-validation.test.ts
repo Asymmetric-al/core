@@ -1,12 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { saveSupportCannedResponse } from "../../../../../../packages/api/src/admin/support-hub/mutations/registry";
 
 const fixtures = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn() }));
 
 vi.mock("../../../../../../packages/api/src/admin/support-hub/adapter", () => ({
   supportHubAdapter: { cannedResponses: fixtures },
 }));
-
-import { saveSupportCannedResponse } from "../../../../../../packages/api/src/admin/support-hub/mutations/registry";
 
 const input = {
   shortCode: "receipt",

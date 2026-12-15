@@ -2,6 +2,7 @@
 
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useRelationshipFilterOptions } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/relationship-filter-options";
 
 type EntityLookup = (args: {
   collectionSlug: string;
@@ -28,8 +29,6 @@ vi.mock(
     }),
   }),
 );
-
-import { useRelationshipFilterOptions } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/relationship-filter-options";
 
 /**
  * Web Studio list filters load the documents each relationship can point at

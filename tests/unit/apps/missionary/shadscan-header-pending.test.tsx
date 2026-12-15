@@ -10,6 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { SidebarAccountMenu } from "../../../../apps/missionary/components/sidebar-account-menu";
 
 const session = vi.hoisted(() => ({ signOut: vi.fn() }));
 
@@ -50,8 +51,6 @@ vi.mock("@asym/ui/components/shadcn/sidebar", async () => {
     useSidebar: () => ({ isMobile: false, setOpenMobile: vi.fn() }),
   };
 });
-
-import { SidebarAccountMenu } from "../../../../apps/missionary/components/sidebar-account-menu";
 
 afterEach(() => {
   cleanup();

@@ -1,6 +1,12 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DomainOnboardingSection } from "../../../../apps/admin/app/(app)/settings/sites/domain-onboarding-section";
+import { OperatorDomainsPanel } from "../../../../apps/admin/app/(operator)/operator/operator-domains-panel";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const h = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -13,13 +19,6 @@ vi.mock("@asym/database/own-api", () => ({
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
-
-import { DomainOnboardingSection } from "../../../../apps/admin/app/(app)/settings/sites/domain-onboarding-section";
-import { OperatorDomainsPanel } from "../../../../apps/admin/app/(operator)/operator/operator-domains-panel";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const SITE_ID = "00000000-0000-4000-8000-00000000c0c1";

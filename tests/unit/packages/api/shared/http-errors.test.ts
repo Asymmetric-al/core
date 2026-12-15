@@ -8,15 +8,6 @@ import {
 } from "@asym/database/worker-record-state";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-
-const mocks = vi.hoisted(() => ({
-  captureError: vi.fn(),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: mocks.captureError,
-}));
-
 import {
   ApiHttpError,
   ApiOperatorRefusal,
@@ -28,6 +19,14 @@ import {
   WORKER_RECORD_CHANGED_HINT,
   WORKER_RECORD_NOT_SET_UP_HINT,
 } from "../../../../../packages/api/src/shared/http-errors";
+
+const mocks = vi.hoisted(() => ({
+  captureError: vi.fn(),
+}));
+
+vi.mock("@asym/lib/monitoring/sentry", () => ({
+  captureError: mocks.captureError,
+}));
 
 describe("toErrorResponse and toApiHttpError database error sanitization (AL-2671)", () => {
   beforeEach(() => {

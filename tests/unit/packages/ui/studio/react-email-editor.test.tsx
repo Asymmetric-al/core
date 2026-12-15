@@ -11,6 +11,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EmailStudioEditorHandle } from "../../../../../packages/email/email-builder-types";
+import { ReactEmailEditor } from "../../../../../packages/ui/components/studio/ReactEmailEditor";
+import { EmailStudioEditor } from "../../../../../packages/ui/components/studio/EmailStudioEditor";
 
 const { editorState } = vi.hoisted(() => ({
   editorState: {
@@ -154,9 +156,6 @@ vi.mock("next/dynamic", async () => {
     default: () => MockEmailEditor,
   };
 });
-
-import { ReactEmailEditor } from "../../../../../packages/ui/components/studio/ReactEmailEditor";
-import { EmailStudioEditor } from "../../../../../packages/ui/components/studio/EmailStudioEditor";
 
 function EditorHarness({
   onReady,

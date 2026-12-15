@@ -2,6 +2,16 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
+import {
+  RECEIPT_FILE_JOB_BUDGET_MS,
+  receiptFileRenderingOn,
+  resolveProductionReceiptRenderer,
+  runReceiptFileJob,
+} from "../../../../../packages/api/src/receipt-files/render-job";
+import type {
+  ReceiptFileJobClient,
+  ReceiptRenderer,
+} from "../../../../../packages/api/src/receipt-files/render-job";
 
 const sendEmailMock = vi.hoisted(() =>
   vi.fn(() => {
@@ -13,17 +23,6 @@ vi.mock("@asym/email", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   sendEmail: sendEmailMock,
 }));
-
-import {
-  RECEIPT_FILE_JOB_BUDGET_MS,
-  receiptFileRenderingOn,
-  resolveProductionReceiptRenderer,
-  runReceiptFileJob,
-} from "../../../../../packages/api/src/receipt-files/render-job";
-import type {
-  ReceiptFileJobClient,
-  ReceiptRenderer,
-} from "../../../../../packages/api/src/receipt-files/render-job";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const FILE = "22222222-2222-4222-8222-222222222222";

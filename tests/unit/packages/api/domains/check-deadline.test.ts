@@ -1,6 +1,21 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { domainRecordSchema } from "../../../../../packages/api/src/domains/contract";
+import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
+import {
+  CHECK_DEADLINE_MS,
+  DATABASE_RECORD_FLOOR_MS,
+  RECORD_DEADLINE_MS,
+  verifyAndRecordLiveProofs,
+} from "../../../../../packages/api/src/domains/onboarding-service";
+import { PROBE_TIMEOUT_MS } from "../../../../../packages/api/src/domains/ports";
+import { verifyDomainProbe } from "../../../../../packages/auth/domain-probe";
+import type {
+  DomainOnboardingPorts,
+  RefusalProbeAnswer,
+} from "../../../../../packages/api/src/domains/ports";
+import type * as DomainProbe from "../../../../../packages/auth/domain-probe";
 
 const h = vi.hoisted(() => ({
   claim: vi.fn(),
@@ -22,23 +37,6 @@ vi.mock(
     signDomainProbe: h.sign,
   }),
 );
-
-import { domainRecordSchema } from "../../../../../packages/api/src/domains/contract";
-import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
-import {
-  CHECK_DEADLINE_MS,
-  DATABASE_RECORD_FLOOR_MS,
-  RECORD_DEADLINE_MS,
-  verifyAndRecordLiveProofs,
-} from "../../../../../packages/api/src/domains/onboarding-service";
-import { PROBE_TIMEOUT_MS } from "../../../../../packages/api/src/domains/ports";
-import { verifyDomainProbe } from "../../../../../packages/auth/domain-probe";
-
-import type {
-  DomainOnboardingPorts,
-  RefusalProbeAnswer,
-} from "../../../../../packages/api/src/domains/ports";
-import type * as DomainProbe from "../../../../../packages/auth/domain-probe";
 
 const HOST = "hope-missions.org";
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";

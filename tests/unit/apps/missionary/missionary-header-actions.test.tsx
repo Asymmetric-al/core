@@ -2,12 +2,11 @@
 
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { AppHeader } from "../../../../apps/missionary/components/app-header";
 
 vi.mock("@asym/ui/components/shadcn/sidebar", () => ({
   SidebarTrigger: () => <button type="button">Toggle sidebar</button>,
 }));
-
-import { AppHeader } from "../../../../apps/missionary/components/app-header";
 
 afterEach(cleanup);
 

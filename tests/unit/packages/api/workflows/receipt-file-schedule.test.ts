@@ -2,6 +2,7 @@ import { InngestTestEngine } from "@inngest/test";
 
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { receiptFileSchedule } from "../../../../../packages/api/src/workflows/functions/receipt-file-schedule";
 
 const adminClient = vi.hoisted(() => ({
   rpc: vi.fn(async (fn: string) =>
@@ -37,8 +38,6 @@ vi.mock(
     },
   }),
 );
-
-import { receiptFileSchedule } from "../../../../../packages/api/src/workflows/functions/receipt-file-schedule";
 
 describe("AL-2681 WP8b P4a: the receipt-file schedule", () => {
   it("runs every 30 minutes, one at a time, without retries", () => {

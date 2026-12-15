@@ -4,14 +4,13 @@ import { pathToFileURL } from "node:url";
 
 import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { querySupabaseCollectionOnce } from "../../../../packages/database/collections/query-once";
 
 const supabaseQueryOnceMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@supabase-labs/tanstack-db", () => ({
   queryOnce: supabaseQueryOnceMock,
 }));
-
-import { querySupabaseCollectionOnce } from "../../../../packages/database/collections/query-once";
 
 type QueryOnceCallback = Parameters<typeof querySupabaseCollectionOnce>[0];
 

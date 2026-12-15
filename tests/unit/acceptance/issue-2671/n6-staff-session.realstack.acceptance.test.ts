@@ -5,6 +5,11 @@ import { describe, expect, it, test, vi } from "vitest";
 
 import { POST as changeRole } from "../../../../packages/api/src/admin/members/role";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import {
+  isLoopbackDatabaseUrl,
+  spawnPsql,
+} from "../../../../scripts/lib/psql.mjs";
+import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 const transport = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn() }));
 
@@ -20,12 +25,6 @@ vi.mock(
     createRequestSessionClient: transport.client,
   }),
 );
-
-import {
-  isLoopbackDatabaseUrl,
-  spawnPsql,
-} from "../../../../scripts/lib/psql.mjs";
-import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migrate job database",

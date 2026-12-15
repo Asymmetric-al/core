@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
 
 const currencyState = vi.hoisted(() => ({
   support: {
@@ -35,8 +36,6 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
     },
   }),
 }));
-
-import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
 
 afterEach(cleanup);
 

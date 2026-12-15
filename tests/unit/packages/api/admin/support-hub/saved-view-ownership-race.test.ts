@@ -1,4 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
+import {
+  SupportHubForbiddenError,
+  createSupportOwnershipService,
+} from "../../../../../../packages/api/src/admin/support-hub/ownership";
+import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
+import type { SupportHubContext } from "../../../../../../packages/api/src/admin/support-hub/route-helpers";
 
 type Row = Record<string, unknown>;
 
@@ -94,19 +101,10 @@ function table(name: string) {
   return query;
 }
 
-import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
-import {
-  SupportHubForbiddenError,
-  createSupportOwnershipService,
-} from "../../../../../../packages/api/src/admin/support-hub/ownership";
-import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
-
 const sessionClient = { from: (name: string) => table(name) } as never;
 
 const runWithSupportHubTenant = <T>(tenantId: string, fn: () => Promise<T>) =>
   runWithSupportHubRequestContext({ tenantId, sessionClient }, fn);
-
-import type { SupportHubContext } from "../../../../../../packages/api/src/admin/support-hub/route-helpers";
 
 const TENANT = "tenant-a";
 

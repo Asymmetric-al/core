@@ -1,4 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  claimEveSessionFromAuthSnapshot,
+  EveRouteAuthError,
+} from "../../packages/api/src/eve/session-ownership";
+import type { EveSessionAuthSnapshot } from "../../packages/api/src/eve/session-ownership";
+import { ApiHttpError } from "../../packages/api/src/shared/api-http-error";
+import eveChannelDefault from "../../packages/eve-runtime/agent/channels/eve";
+import {
+  adminEveSessionEvents,
+  withAdminSessionCreationClaim,
+} from "../../packages/eve-runtime/src/admin-session-auth";
+import {
+  bindAdminSnapshotClient,
+  clearAdminSnapshotClientForTest,
+  clearBoundAdminSessionClientsForTest,
+} from "../../packages/eve-runtime/src/session-client-registry";
+import type { RequestSessionClient } from "../../packages/api/src/shared/request-session-client";
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
@@ -402,25 +419,6 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: vi.fn(createFakeSupabaseClient),
 }));
-
-import {
-  claimEveSessionFromAuthSnapshot,
-  EveRouteAuthError,
-} from "../../packages/api/src/eve/session-ownership";
-import type { EveSessionAuthSnapshot } from "../../packages/api/src/eve/session-ownership";
-import { ApiHttpError } from "../../packages/api/src/shared/api-http-error";
-import eveChannelDefault from "../../packages/eve-runtime/agent/channels/eve";
-import {
-  adminEveSessionEvents,
-  withAdminSessionCreationClaim,
-} from "../../packages/eve-runtime/src/admin-session-auth";
-import {
-  bindAdminSnapshotClient,
-  clearAdminSnapshotClientForTest,
-  clearBoundAdminSessionClientsForTest,
-} from "../../packages/eve-runtime/src/session-client-registry";
-
-import type { RequestSessionClient } from "../../packages/api/src/shared/request-session-client";
 
 function sessionClientFor(user: "P" | "Q" | "R"): RequestSessionClient {
   const token = user === "P" ? TOKEN_P : user === "Q" ? TOKEN_Q : TOKEN_R;

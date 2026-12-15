@@ -3,6 +3,7 @@
 import { act, cleanup, waitFor } from "@testing-library/react";
 import { renderDraftHook as renderHook } from "../../../../fixtures/retained-drafts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useWorkerFeedPageView } from "../../../../../../apps/missionary/app/feed/use-worker-feed-page-view";
 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn() }));
 
@@ -13,8 +14,6 @@ vi.mock("@asym/database/hooks", () => ({
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }));
-
-import { useWorkerFeedPageView } from "../../../../../../apps/missionary/app/feed/use-worker-feed-page-view";
 
 const published = {
   id: "post-1",

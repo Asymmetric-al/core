@@ -1,5 +1,11 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as revokeMembershipPOST } from "../../../../../packages/api/src/admin/members/revoke";
+import { POST as changeRolePOST } from "../../../../../packages/api/src/admin/members/role";
+import { POST as cleanupDemoUsersPOST } from "../../../../../packages/api/src/auth/cleanup-demo-users";
+import { GET as postCommentsGET } from "../../../../../packages/api/src/posts/comments";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
@@ -61,14 +67,6 @@ vi.mock(
     createRequestSessionClient: state.sessionClient,
   }),
 );
-
-import { POST as revokeMembershipPOST } from "../../../../../packages/api/src/admin/members/revoke";
-import { POST as changeRolePOST } from "../../../../../packages/api/src/admin/members/role";
-import { POST as cleanupDemoUsersPOST } from "../../../../../packages/api/src/auth/cleanup-demo-users";
-import { GET as postCommentsGET } from "../../../../../packages/api/src/posts/comments";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
-
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 function makeAdminAuth(): AuthContext {
   return {

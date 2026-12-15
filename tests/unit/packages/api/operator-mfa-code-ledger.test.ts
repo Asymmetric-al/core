@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { verifyPOST } from "../../../../packages/api/src/operator/mfa";
 
 const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -130,8 +131,6 @@ vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   visitorForwardingFetch: () => undefined,
 }));
-
-import { verifyPOST } from "../../../../packages/api/src/operator/mfa";
 
 const verify = (code = CODE) =>
   verifyPOST(

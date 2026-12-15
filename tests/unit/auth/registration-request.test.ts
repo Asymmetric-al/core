@@ -1,4 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  openWithVerifier,
+  verifierDigest,
+} from "../../../packages/api/src/auth/link-seal";
+import {
+  POST,
+  REGISTRATION_SENT,
+} from "../../../packages/api/src/auth/registration-request";
 
 const h = vi.hoisted(() => ({
   after: [] as (() => Promise<void> | void)[],
@@ -52,15 +60,6 @@ vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   authMailConsent: h.consent,
   deliverAuthMail: h.deliver,
 }));
-
-import {
-  openWithVerifier,
-  verifierDigest,
-} from "../../../packages/api/src/auth/link-seal";
-import {
-  POST,
-  REGISTRATION_SENT,
-} from "../../../packages/api/src/auth/registration-request";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";

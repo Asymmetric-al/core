@@ -3,6 +3,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DonorPortalSnapshot } from "../../../../packages/database/hooks/donor-portal";
 
 const answers = vi.hoisted(() => ({
   body: {} as unknown,
@@ -34,8 +35,6 @@ vi.mock("@asym/database/own-api", () => ({
 
 const { useDonorPortalSnapshot, useUpdateDonorPortal } =
   await import("../../../../packages/database/hooks/donor-portal");
-
-import type { DonorPortalSnapshot } from "../../../../packages/database/hooks/donor-portal";
 
 const { getQueryClient } =
   await import("../../../../packages/database/providers/query-client");

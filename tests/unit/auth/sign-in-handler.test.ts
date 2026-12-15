@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "../../../packages/api/src/auth/sign-in";
+import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
@@ -38,9 +40,6 @@ vi.mock(
     };
   },
 );
-
-import { POST } from "../../../packages/api/src/auth/sign-in";
-import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
 
 const RIGHT = "right sign-in phrase";
 const WRONG = "wrong sign-in phrase";

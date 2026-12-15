@@ -1,5 +1,13 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GET as contributionsGET } from "../../../../../packages/api/src/admin/contributions";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import {
+  decodeContributionCursor,
+  encodeContributionCursor,
+  parseAdminContributionsParams,
+} from "../../../../../packages/api/src/admin/contributions/query";
+import type { ContributionSortField } from "../../../../../packages/api/src/admin/contributions/query";
 
 const routeMocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -35,15 +43,6 @@ vi.mock(
     requestCarriesSupabaseSession: routeMocks.requestCarriesSupabaseSession,
   }),
 );
-
-import { GET as contributionsGET } from "../../../../../packages/api/src/admin/contributions";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
-import {
-  decodeContributionCursor,
-  encodeContributionCursor,
-  parseAdminContributionsParams,
-} from "../../../../../packages/api/src/admin/contributions/query";
-import type { ContributionSortField } from "../../../../../packages/api/src/admin/contributions/query";
 
 describe("api/admin/contributions/query", () => {
   it("uses stable defaults for the initial admin grid request", () => {

@@ -1,6 +1,7 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "../../../packages/api/src/auth/password";
 
 const fixture = vi.hoisted(() => ({
   jar: new Map<string, string>(),
@@ -30,8 +31,6 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   loginRecoveryUnused: fixture.recoveryUnused,
   advanceLoginLinkEpoch: fixture.advanceEpoch,
 }));
-
-import { POST } from "../../../packages/api/src/auth/password";
 
 const USER_ID = "3a6c9e1f-2b4d-4f6a-8c0e-1f3a5c7e9b2d";
 const EMAIL = "recover@example.test";

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createEveSharedContextTool } from "../../packages/eve-runtime/src/specialists/shared-context-tool";
 
 const mocks = vi.hoisted(() => ({
   sessionClient: { from: vi.fn(), rpc: vi.fn() },
@@ -50,8 +51,6 @@ vi.mock("../../packages/eve-runtime/src/specialists/identity", () => ({
     tenantId: "tenant-1",
   }),
 }));
-
-import { createEveSharedContextTool } from "../../packages/eve-runtime/src/specialists/shared-context-tool";
 
 describe("Eve specialist shared-context tool", () => {
   beforeEach(() => {

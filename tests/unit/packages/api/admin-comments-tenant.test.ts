@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PATCH } from "../../../../packages/api/src/admin/comments/comment";
+import { GET } from "../../../../packages/api/src/admin/comments/index";
 
 const { getAuthContextMock, session } = vi.hoisted(() => ({
   getAuthContextMock: vi.fn(),
@@ -26,9 +28,6 @@ vi.mock(
     createRequestSessionClient: async () => session.client,
   }),
 );
-
-import { PATCH } from "../../../../packages/api/src/admin/comments/comment";
-import { GET } from "../../../../packages/api/src/admin/comments/index";
 
 const TENANT_A = "00000000-0000-0000-0000-0000000000aa";
 

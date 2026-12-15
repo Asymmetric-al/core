@@ -1,5 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
+import { SUPPORT_HUB_DEMO_TENANT_ID } from "../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
+import {
+  __resetInMemorySupportHubStore,
+  inMemorySupportHubAdapter,
+} from "../../../../../../packages/api/src/admin/support-hub/adapter";
+import {
+  GET as getPreferences,
+  PATCH as patchPreferences,
+} from "../../../../../../apps/admin/app/api/admin/support/notification-preferences/route";
+import {
+  DELETE as deleteView,
+  PATCH as patchView,
+} from "../../../../../../apps/admin/app/api/admin/support/saved-views/[id]/route";
+import {
+  GET as getViews,
+  POST as postView,
+} from "../../../../../../apps/admin/app/api/admin/support/saved-views/route";
 
 const getAuthContextMock = vi.hoisted(() => vi.fn());
 
@@ -31,24 +48,6 @@ vi.mock(
     };
   },
 );
-
-import { SUPPORT_HUB_DEMO_TENANT_ID } from "../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
-import {
-  __resetInMemorySupportHubStore,
-  inMemorySupportHubAdapter,
-} from "../../../../../../packages/api/src/admin/support-hub/adapter";
-import {
-  GET as getPreferences,
-  PATCH as patchPreferences,
-} from "../../../../../../apps/admin/app/api/admin/support/notification-preferences/route";
-import {
-  DELETE as deleteView,
-  PATCH as patchView,
-} from "../../../../../../apps/admin/app/api/admin/support/saved-views/[id]/route";
-import {
-  GET as getViews,
-  POST as postView,
-} from "../../../../../../apps/admin/app/api/admin/support/saved-views/route";
 
 // Fixture agents: Emily (admin@givehope.org) and David (care@givehope.org).
 const EMILY = "agent-emily-thompson";

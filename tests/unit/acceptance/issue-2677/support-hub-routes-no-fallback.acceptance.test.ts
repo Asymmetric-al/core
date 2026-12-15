@@ -5,6 +5,41 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import { GET as getSupportSummary } from "../../../../packages/api/src/admin/support/index";
+import {
+  loadSupportContacts,
+  loadSupportHubReadModel,
+  loadSupportTicketDetail,
+  loadSupportTicketIntake,
+  loadSupportTicketList,
+} from "../../../../packages/api/src/admin/support/loaders";
+import { GET as getSupportTicket } from "../../../../packages/api/src/admin/support/ticket";
+import {
+  GET as getSupportTickets,
+  POST as postSupportTicket,
+} from "../../../../packages/api/src/admin/support/tickets";
+import { POST as retryInbound } from "../../../../packages/api/src/admin/support-hub/inbound-retry";
+import {
+  DELETE as deleteInboundRoute,
+  PATCH as patchInboundRoute,
+} from "../../../../packages/api/src/admin/support-hub/inbound-route";
+import {
+  GET as listInboundRoutesRoute,
+  POST as saveInboundRoute,
+} from "../../../../packages/api/src/admin/support-hub/inbound-routes";
+import {
+  bulkMovePOST,
+  POST as movePOST,
+  retryPOST,
+} from "../../../../packages/api/src/admin/support-hub/move";
+import { sendSupportReply } from "../../../../packages/api/src/admin/support-hub/mutations/conversations";
+import { withSupportHubAccess } from "../../../../packages/api/src/admin/support-hub/route-helpers";
+import { listSupportConversations } from "../../../../packages/api/src/admin/support-hub/reads/conversations";
+import {
+  listInboundAttachments,
+  recordInboundProcessingFailure,
+  retrieveInboundBody,
+} from "../../../../packages/api/src/workflows/adapters/inbound-email";
 
 const {
   getAdminClientMock,
@@ -62,42 +97,6 @@ vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
 vi.mock("../../../../packages/api/src/workflows/dispatch", () => ({
   dispatchWorkflowEvent: dispatchWorkflowEventMock,
 }));
-
-import { GET as getSupportSummary } from "../../../../packages/api/src/admin/support/index";
-import {
-  loadSupportContacts,
-  loadSupportHubReadModel,
-  loadSupportTicketDetail,
-  loadSupportTicketIntake,
-  loadSupportTicketList,
-} from "../../../../packages/api/src/admin/support/loaders";
-import { GET as getSupportTicket } from "../../../../packages/api/src/admin/support/ticket";
-import {
-  GET as getSupportTickets,
-  POST as postSupportTicket,
-} from "../../../../packages/api/src/admin/support/tickets";
-import { POST as retryInbound } from "../../../../packages/api/src/admin/support-hub/inbound-retry";
-import {
-  DELETE as deleteInboundRoute,
-  PATCH as patchInboundRoute,
-} from "../../../../packages/api/src/admin/support-hub/inbound-route";
-import {
-  GET as listInboundRoutesRoute,
-  POST as saveInboundRoute,
-} from "../../../../packages/api/src/admin/support-hub/inbound-routes";
-import {
-  bulkMovePOST,
-  POST as movePOST,
-  retryPOST,
-} from "../../../../packages/api/src/admin/support-hub/move";
-import { sendSupportReply } from "../../../../packages/api/src/admin/support-hub/mutations/conversations";
-import { withSupportHubAccess } from "../../../../packages/api/src/admin/support-hub/route-helpers";
-import { listSupportConversations } from "../../../../packages/api/src/admin/support-hub/reads/conversations";
-import {
-  listInboundAttachments,
-  recordInboundProcessingFailure,
-  retrieveInboundBody,
-} from "../../../../packages/api/src/workflows/adapters/inbound-email";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const USER_A = "22222222-2222-4222-8222-222222222222";

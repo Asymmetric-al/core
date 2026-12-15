@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  GET as getDonorPortal,
+  PATCH as patchDonorPortal,
+} from "../../../../../packages/api/src/donor-portal";
 
 const { createRequestSessionClientMock, getAuthContextMock, requireRoleMock } =
   vi.hoisted(() => ({
@@ -33,11 +37,6 @@ vi.mock("@asym/auth/context", () => ({
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
 }));
-
-import {
-  GET as getDonorPortal,
-  PATCH as patchDonorPortal,
-} from "../../../../../packages/api/src/donor-portal";
 
 type QueryResult<T> = {
   data: T | null;

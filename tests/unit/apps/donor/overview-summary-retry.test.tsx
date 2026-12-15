@@ -11,6 +11,7 @@ import React from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
+import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
 const portal = vi.hoisted(() => ({
   isLoading: false,
@@ -64,8 +65,6 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-
-import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

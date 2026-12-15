@@ -1,12 +1,11 @@
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runPsql, runPsqlFile } from "../../../scripts/cms/lib/postgres.mjs";
 
 const spawnSync = vi.hoisted(() => vi.fn());
 
 vi.mock("node:child_process", () => ({ spawnSync }));
-
-import { runPsql, runPsqlFile } from "../../../scripts/cms/lib/postgres.mjs";
 
 /**
  * The release job's certificate fixtures (review M3). A CA file the builder

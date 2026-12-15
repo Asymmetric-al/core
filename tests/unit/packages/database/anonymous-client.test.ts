@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createAnonymousClient } from "../../../../packages/database/supabase/server";
 
 const doubles = vi.hoisted(() => ({
   createClient: vi.fn(() => ({ rpc: vi.fn() })),
@@ -12,8 +13,6 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 vi.mock("next/headers", () => ({ cookies: doubles.cookies }));
-
-import { createAnonymousClient } from "../../../../packages/database/supabase/server";
 
 afterEach(() => {
   vi.unstubAllEnvs();

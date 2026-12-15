@@ -1,5 +1,12 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DELETE_TEMPLATE,
+  GET,
+  GET_TEMPLATE,
+  POST,
+  PUT_TEMPLATE,
+} from "../../../../packages/api/src/pdf-templates/index";
 
 const {
   getAuthContextMock,
@@ -58,14 +65,6 @@ vi.mock("../../../../packages/api/src/pdf-templates/store.ts", () => ({
   readPdfTemplate: readPdfTemplateMock,
   updatePdfTemplate: updatePdfTemplateMock,
 }));
-
-import {
-  DELETE_TEMPLATE,
-  GET,
-  GET_TEMPLATE,
-  POST,
-  PUT_TEMPLATE,
-} from "../../../../packages/api/src/pdf-templates/index";
 
 const TEMPLATE_ID = "6ff7cd0e-ad92-455f-9bfc-6da56ce7ff6d";
 

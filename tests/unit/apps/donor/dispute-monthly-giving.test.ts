@@ -1,10 +1,9 @@
 import { expect, test, vi } from "vitest";
+import { monthlyGivingSeries } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 
 vi.mock("@asym/database/hooks", () => ({
   useDonorHistoryTransactions: () => ({ data: [], isLoading: false }),
 }));
-
-import { monthlyGivingSeries } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 
 test("deducts a dispute reversal from the gift's month", () => {
   const months = monthlyGivingSeries(

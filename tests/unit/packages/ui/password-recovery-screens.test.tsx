@@ -10,14 +10,13 @@ import {
 } from "@testing-library/react";
 import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ForgotPasswordScreen } from "../../../../packages/ui/components/auth/ForgotPasswordScreen";
+import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
+import { ResetPasswordScreen } from "../../../../packages/ui/components/auth/ResetPasswordScreen";
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
-
-import { ForgotPasswordScreen } from "../../../../packages/ui/components/auth/ForgotPasswordScreen";
-import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
-import { ResetPasswordScreen } from "../../../../packages/ui/components/auth/ResetPasswordScreen";
 
 const passwordRoute = vi.fn<(body: unknown) => Promise<Response>>();
 const recoveryRoute = vi.fn<(body: unknown) => Promise<Response>>();

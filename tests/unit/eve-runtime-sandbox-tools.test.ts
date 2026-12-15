@@ -4,6 +4,13 @@ import type {
   EveSandboxNetworkDecision,
   EveSandboxWriteDecision,
 } from "@asym/api/eve/sandbox";
+import sandboxDefinition from "../../packages/eve-runtime/agent/sandbox";
+import bashTool, {
+  createEveBashTool,
+} from "../../packages/eve-runtime/agent/tools/bash";
+import writeFileTool, {
+  createEveWriteFileTool,
+} from "../../packages/eve-runtime/agent/tools/write_file";
 
 const mocks = vi.hoisted(() => ({
   bashExecute: vi.fn(async () => ({
@@ -35,14 +42,6 @@ vi.mock("@asym/api/eve/sandbox", async (importOriginal) => ({
   resolveEveSandboxNetworkDecision: async () => mocks.decision,
   resolveEveSandboxWriteDecision: async () => mocks.writeDecision,
 }));
-
-import sandboxDefinition from "../../packages/eve-runtime/agent/sandbox";
-import bashTool, {
-  createEveBashTool,
-} from "../../packages/eve-runtime/agent/tools/bash";
-import writeFileTool, {
-  createEveWriteFileTool,
-} from "../../packages/eve-runtime/agent/tools/write_file";
 
 afterEach(() => {
   mocks.writeDecision = {

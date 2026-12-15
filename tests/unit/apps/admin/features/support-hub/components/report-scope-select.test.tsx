@@ -2,6 +2,7 @@
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ReportScopeSelect } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportScopeSelect";
 
 const { agentsMock, inboxesMock, labelsMock, routeStateMock, setStateMock } =
   vi.hoisted(() => ({
@@ -82,8 +83,6 @@ vi.mock(
     }),
   }),
 );
-
-import { ReportScopeSelect } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportScopeSelect";
 
 describe("ReportScopeSelect", () => {
   beforeEach(() => {

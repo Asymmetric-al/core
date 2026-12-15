@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthModule from "../../../../packages/auth/context";
 import type { AuthContext } from "../../../../packages/auth/context";
+import { GET } from "../../../../packages/api/src/missionaries/metrics";
 
 /**
  * WP2b, AL-2675 (council round 1 on slice B, SB14): the missionary metrics
@@ -61,8 +62,6 @@ vi.mock("@supabase/ssr", () => ({
     return { from: () => chain, rpc: () => chain };
   },
 }));
-
-import { GET } from "../../../../packages/api/src/missionaries/metrics";
 
 beforeEach(() => {
   h.clientOptions.length = 0;

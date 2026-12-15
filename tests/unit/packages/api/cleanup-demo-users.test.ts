@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "../../../../packages/api/src/auth/cleanup-demo-users";
 
 const h = vi.hoisted(() => ({
   users: [] as { id: string; email: string; created_at: string }[],
@@ -53,8 +54,6 @@ vi.mock("@asym/database/supabase/admin", () => {
     }),
   };
 });
-
-import { POST } from "../../../../packages/api/src/auth/cleanup-demo-users";
 
 const LINKED = "00000000-0000-4000-8000-0000000000c1";
 const UNLINKED = "00000000-0000-4000-8000-0000000000c2";

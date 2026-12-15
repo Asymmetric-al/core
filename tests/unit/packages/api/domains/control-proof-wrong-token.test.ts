@@ -2,6 +2,14 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
+import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
+import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
+import { verifyDomainProbe } from "../../../../../packages/auth/domain-probe";
+import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
@@ -68,16 +76,6 @@ vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   recordDomainCheck: h.workerRecordCheck,
   issueDomainCheckStart: h.workerIssueStart,
 }));
-
-import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
-import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
-import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
-import { verifyDomainProbe } from "../../../../../packages/auth/domain-probe";
-
-import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 function futureIso(daysFromNow: number): string {
   return new Date(Date.now() + daysFromNow * 86_400_000).toISOString();

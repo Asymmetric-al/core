@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "../../../../../packages/api/src/invitations/accept";
 
 const h = vi.hoisted(() => ({
   hasSession: vi.fn(),
@@ -29,8 +30,6 @@ vi.mock(
     createRequestSessionClient: h.createSessionClient,
   }),
 );
-
-import { POST } from "../../../../../packages/api/src/invitations/accept";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const USER = "00000000-0000-4000-8000-0000000000b1";

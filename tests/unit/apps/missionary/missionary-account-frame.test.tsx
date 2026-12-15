@@ -4,6 +4,20 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import LoginLoading from "../../../../apps/missionary/app/(auth)/login/loading";
+import ForgotPasswordPage from "../../../../apps/missionary/app/forgot-password/page";
+import ResetPasswordLoading from "../../../../apps/missionary/app/forgot-password/reset/loading";
+import NoAccessPage from "../../../../apps/missionary/app/no-access/page";
+import RegisterLoading from "../../../../apps/missionary/app/register/loading";
+import { LoginScreen } from "../../../../packages/ui/components/auth/LoginScreen";
+import { RegisterScreen } from "../../../../packages/ui/components/auth/RegisterScreen";
+import { ResetPasswordScreen } from "../../../../packages/ui/components/auth/ResetPasswordScreen";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
+import { LAYOUT_PREFIX, shellFromLayout } from "./layout-shell";
+import type { ReactElement, ReactNode } from "react";
 
 const navigation = vi.hoisted(() => ({
   pathname: "/login",
@@ -64,23 +78,6 @@ vi.mock("@asym/database/hooks", () => ({
   useMissionaryPortalSnapshot: () => ({ data: undefined }),
   usePendingFollowRequestCount: () => ({ data: undefined }),
 }));
-
-import LoginLoading from "../../../../apps/missionary/app/(auth)/login/loading";
-import ForgotPasswordPage from "../../../../apps/missionary/app/forgot-password/page";
-import ResetPasswordLoading from "../../../../apps/missionary/app/forgot-password/reset/loading";
-import NoAccessPage from "../../../../apps/missionary/app/no-access/page";
-import RegisterLoading from "../../../../apps/missionary/app/register/loading";
-import { LoginScreen } from "../../../../packages/ui/components/auth/LoginScreen";
-import { RegisterScreen } from "../../../../packages/ui/components/auth/RegisterScreen";
-import { ResetPasswordScreen } from "../../../../packages/ui/components/auth/ResetPasswordScreen";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
-
-import { LAYOUT_PREFIX, shellFromLayout } from "./layout-shell";
-
-import type { ReactElement, ReactNode } from "react";
 
 let layoutShell: (children: ReactNode) => ReactElement;
 

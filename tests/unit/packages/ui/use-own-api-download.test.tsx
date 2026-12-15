@@ -8,6 +8,9 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { OwnApiDownloadError } from "../../../../packages/database/own-api";
+import { Button } from "../../../../packages/ui/components/shadcn/button";
+import { useOwnApiDownload } from "../../../../packages/ui/hooks/use-own-api-download";
 
 /**
  * `useOwnApiDownload` (WP2b, AL-2675; council round 1 on slice B, SB3 and the
@@ -26,10 +29,6 @@ vi.mock("@asym/database/own-api", async (importOriginal) => ({
 }));
 
 vi.mock("sonner", () => ({ toast: { error: h.toastError } }));
-
-import { OwnApiDownloadError } from "../../../../packages/database/own-api";
-import { Button } from "../../../../packages/ui/components/shadcn/button";
-import { useOwnApiDownload } from "../../../../packages/ui/hooks/use-own-api-download";
 
 function StatementButton() {
   const { download, buttonProps } = useOwnApiDownload();

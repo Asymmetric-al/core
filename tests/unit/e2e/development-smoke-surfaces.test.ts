@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getNavItemsByRole } from "../../../packages/config/navigation";
 
 import type { Page } from "@playwright/test";
+import "../../e2e/development-smoke/donor.smoke.spec";
+import "../../e2e/development-smoke/missionary.smoke.spec";
+import "../../e2e/development-smoke/admin.profile-dropdown.spec";
 
 const smoke = vi.hoisted(() => ({
   flows: new Map<string, (fixture: { page: Page }) => Promise<void>>(),
@@ -93,10 +96,6 @@ vi.mock("../../e2e/development-smoke/helpers", () => ({
   },
   collectFailureEvidence: async () => {},
 }));
-
-import "../../e2e/development-smoke/donor.smoke.spec";
-import "../../e2e/development-smoke/missionary.smoke.spec";
-import "../../e2e/development-smoke/admin.profile-dropdown.spec";
 
 /**
  * The demo organization's address, where the missionary workspace and Mission

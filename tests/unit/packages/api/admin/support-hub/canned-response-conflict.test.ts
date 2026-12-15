@@ -1,4 +1,8 @@
 import { beforeEach, expect, test, vi } from "vitest";
+import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
+import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
+import { toApiErrorResponse } from "../../../../../../packages/api/src/admin/support-hub/route-helpers";
+import { SupportCannedResponseError } from "../../../../../../packages/api/src/admin/support-hub/canned-response-error";
 
 const mocks = vi.hoisted(() => ({ single: vi.fn(), upsert: vi.fn() }));
 
@@ -16,11 +20,6 @@ vi.mock("@asym/auth/context", () => ({
   getAuthContext: vi.fn(),
   hasAnyContextRole: vi.fn(),
 }));
-
-import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
-import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
-import { toApiErrorResponse } from "../../../../../../packages/api/src/admin/support-hub/route-helpers";
-import { SupportCannedResponseError } from "../../../../../../packages/api/src/admin/support-hub/canned-response-error";
 
 beforeEach(() => {
   vi.clearAllMocks();

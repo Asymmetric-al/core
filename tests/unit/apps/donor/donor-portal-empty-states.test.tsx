@@ -2,6 +2,11 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import RecurringGiftsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client";
+import WalletPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client";
+import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
+import { readOrganizationGivingHost } from "../../../../packages/api/src/cms/public/site";
+import type { AuthenticatedContext } from "@asym/auth/context";
 
 const state = vi.hoisted(() => ({
   organizationWebsiteHost: null as string | null,
@@ -67,13 +72,6 @@ vi.mock("@asym/database/hooks", () => ({
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => true,
 }));
-
-import RecurringGiftsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client";
-import WalletPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client";
-import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
-import { readOrganizationGivingHost } from "../../../../packages/api/src/cms/public/site";
-
-import type { AuthenticatedContext } from "@asym/auth/context";
 
 afterEach(() => {
   cleanup();

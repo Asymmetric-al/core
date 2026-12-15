@@ -1,5 +1,13 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
+import { decorateDomainView } from "../../../../../packages/api/src/domains/contract";
+import type { DomainRecord } from "../../../../../packages/api/src/domains/contract";
+import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
+import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
@@ -50,16 +58,6 @@ vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   recordDomainCheck: vi.fn(),
   issueDomainCheckStart: vi.fn(async () => "2026-12-02T00:00:00.654321+00:00"),
 }));
-
-import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
-import { decorateDomainView } from "../../../../../packages/api/src/domains/contract";
-import type { DomainRecord } from "../../../../../packages/api/src/domains/contract";
-import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
-
-import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 const ports = {
   dns: { resolveTxt: vi.fn(), resolveAddress: vi.fn() },

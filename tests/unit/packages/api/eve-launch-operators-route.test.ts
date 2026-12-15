@@ -2,6 +2,10 @@ import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GET } from "../../../../packages/api/src/eve/launch-readiness/operators";
+import type * as RequestSessionClientModule from "../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../packages/auth/context";
+import type { AuthContext } from "../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const ROW = "00000000-0000-4000-8000-00000000a0a1";
@@ -46,12 +50,6 @@ vi.mock(
     },
   }),
 );
-
-import { GET } from "../../../../packages/api/src/eve/launch-readiness/operators";
-
-import type * as RequestSessionClientModule from "../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../packages/auth/context";
-import type { AuthContext } from "../../../../packages/auth/context";
 
 function makeAuth(isTenantAdmin: boolean): AuthContext {
   return {

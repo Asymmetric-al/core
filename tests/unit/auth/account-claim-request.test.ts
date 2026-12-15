@@ -1,6 +1,15 @@
 import { createHash } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CLAIM_RECEIVED,
+  POST,
+  readClaimPageState,
+} from "../../../packages/api/src/auth/account-claim-request";
+import {
+  openWithVerifier,
+  verifierDigest,
+} from "../../../packages/api/src/auth/link-seal";
 
 const h = vi.hoisted(() => {
   const state = {
@@ -89,16 +98,6 @@ vi.mock("../../../packages/api/src/shared/request-session-client", () => ({
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => h.client(),
 }));
-
-import {
-  CLAIM_RECEIVED,
-  POST,
-  readClaimPageState,
-} from "../../../packages/api/src/auth/account-claim-request";
-import {
-  openWithVerifier,
-  verifierDigest,
-} from "../../../packages/api/src/auth/link-seal";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const OTHER_TENANT = "2e2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b";

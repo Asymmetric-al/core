@@ -2,6 +2,7 @@
 import { cleanup, render, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { OpenPartnerFromLink } from "../../../../apps/missionary/app/donors/open-partner-from-link";
 
 const mocks = vi.hoisted(() => ({
   search: "",
@@ -37,8 +38,6 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
     },
   }),
 }));
-
-import { OpenPartnerFromLink } from "../../../../apps/missionary/app/donors/open-partner-from-link";
 
 afterEach(() => {
   cleanup();

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createAuditLogger } from "../../../../packages/lib/audit/logger";
 
 const { rpcMock, createAdminClientMock } = vi.hoisted(() => {
   const rpc = vi.fn().mockResolvedValue({ data: "audit-1", error: null });
@@ -12,8 +13,6 @@ const { rpcMock, createAdminClientMock } = vi.hoisted(() => {
 vi.mock("@asym/database/supabase/admin", () => ({
   createAdminClient: createAdminClientMock,
 }));
-
-import { createAuditLogger } from "../../../../packages/lib/audit/logger";
 
 const CONTEXT = {
   tenantId: "tenant-1",

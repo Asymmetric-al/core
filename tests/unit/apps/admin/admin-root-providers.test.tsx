@@ -1,10 +1,9 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import GlobalNotFound from "../../../../apps/admin/app/global-not-found";
 
 vi.mock("@asym/ui/fonts", () => ({ fontVariables: "admin-font-variables" }));
-
-import GlobalNotFound from "../../../../apps/admin/app/global-not-found";
 
 const root = new URL("../../../../", import.meta.url);
 

@@ -6,6 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as AuthModule from "@asym/auth/context";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import {
+  MAX_PROFILE_IMAGE_BYTES,
+  MAX_UPLOAD_BODY_BYTES,
+  POST,
+} from "../../../../../packages/api/src/upload/image";
 
 const ASSET_ID = "88888888-8888-4888-8888-888888888888";
 
@@ -35,12 +40,6 @@ vi.mock("../../../../../packages/api/src/storage/media-store", () => ({
   issueSignedUpload: h.issueSignedUpload,
   finalizeMediaUpload: h.finalizeMediaUpload,
 }));
-
-import {
-  MAX_PROFILE_IMAGE_BYTES,
-  MAX_UPLOAD_BODY_BYTES,
-  POST,
-} from "../../../../../packages/api/src/upload/image";
 
 const URL = "http://localhost/api/upload/image";
 const MULTIPART = "multipart/form-data; boundary=cap-test-boundary";

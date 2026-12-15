@@ -10,6 +10,8 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import ResendSettingsPage from "../../../../../../apps/admin/app/(app)/settings/integrations/resend/page-client";
+import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const mocks = vi.hoisted(() => ({
   ownApiFetch: vi.fn(),
@@ -21,9 +23,6 @@ vi.mock("@asym/database/own-api", () => ({
 }));
 
 vi.mock("sonner", () => ({ toast: mocks.toast }));
-
-import ResendSettingsPage from "../../../../../../apps/admin/app/(app)/settings/integrations/resend/page-client";
-import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const UNREAD =
   "Email delivery settings couldn’t be read. Reload the page to try again.";

@@ -30,6 +30,8 @@ import type * as AuthModule from "@asym/auth/context";
 import type { AuthContext, Capability } from "@asym/auth/context";
 import type { AuthMembership } from "@asym/auth/permissions";
 import type { CrmReportRow } from "@asym/database/types";
+import { parseAdminCrmReportParams } from "../../../../../packages/api/src/admin/crm/reports/query";
+import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -71,9 +73,6 @@ vi.mock(
     createRequestSessionClient: mocks.createRequestSessionClient,
   }),
 );
-
-import { parseAdminCrmReportParams } from "../../../../../packages/api/src/admin/crm/reports/query";
-import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
 
 async function getSummary(request: NextRequest): Promise<Response> {
   const { GET } =

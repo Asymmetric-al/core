@@ -1,4 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  GET as readState,
+  enrolPOST,
+  removePOST,
+  verifyPOST,
+} from "../../../../packages/api/src/operator/mfa";
 
 const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -167,13 +173,6 @@ vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   visitorForwardingFetch: () => undefined,
 }));
-
-import {
-  GET as readState,
-  enrolPOST,
-  removePOST,
-  verifyPOST,
-} from "../../../../packages/api/src/operator/mfa";
 
 function call(path: string, body?: unknown) {
   return new Request(`https://ops.example.test${path}`, {

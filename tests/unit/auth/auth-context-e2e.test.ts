@@ -8,6 +8,19 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as SupabaseSsr from "@supabase/ssr";
+import {
+  E2E_AUTH_COOKIE_NAMES,
+  createE2EAuthCookieValue,
+} from "../../../packages/auth/e2e-auth";
+import {
+  DEMO_PROFILE_ID,
+  DEMO_TENANT_ID,
+} from "../../../packages/auth/constants";
+import {
+  getAuthContext,
+  getSignedInAssignments,
+  requireAuth,
+} from "../../../packages/auth/context";
 
 const mockCreateServerClient = vi.hoisted(() => vi.fn());
 const mockGetUser = vi.fn();
@@ -46,20 +59,6 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: null }),
 }));
-
-import {
-  E2E_AUTH_COOKIE_NAMES,
-  createE2EAuthCookieValue,
-} from "../../../packages/auth/e2e-auth";
-import {
-  DEMO_PROFILE_ID,
-  DEMO_TENANT_ID,
-} from "../../../packages/auth/constants";
-import {
-  getAuthContext,
-  getSignedInAssignments,
-  requireAuth,
-} from "../../../packages/auth/context";
 
 describe("getAuthContext E2E cookie", () => {
   const originalBypass = process.env.E2E_AUTH_BYPASS;

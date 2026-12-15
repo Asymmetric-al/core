@@ -8,13 +8,6 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const { toastMock } = vi.hoisted(() => ({
-  toastMock: { success: vi.fn(), error: vi.fn() },
-}));
-
-vi.mock("sonner", () => ({ toast: toastMock }));
-
 import {
   parseWorkflowStatusFilter,
   shortWorkflowRecordId,
@@ -24,6 +17,12 @@ import {
   WorkflowSummariesTable,
 } from "../../../../../../apps/admin/features/mission-control/components/WorkflowSummariesTable";
 import type { WorkflowSummaryRow } from "../../../../../../apps/admin/features/mission-control/components/WorkflowSummariesTable";
+
+const { toastMock } = vi.hoisted(() => ({
+  toastMock: { success: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock("sonner", () => ({ toast: toastMock }));
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", (media: string) => ({

@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type * as SupportWorkspace from "@asym/database/collections/support-workspace";
 import type { ReactNode } from "react";
+import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
+import { ApiHttpError } from "../../../../../../packages/api/src/shared/http-errors";
 
 const mocks = vi.hoisted(() => ({
   loadSupportTicketList: vi.fn(),
@@ -54,9 +56,6 @@ vi.mock("@asym/auth/tenant-navigation", () => ({
   useRoutePathname: () => "/support/tickets",
   useTenantRouter: () => ({ refresh: vi.fn() }),
 }));
-
-import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
-import { ApiHttpError } from "../../../../../../packages/api/src/shared/http-errors";
 
 afterEach(cleanup);
 

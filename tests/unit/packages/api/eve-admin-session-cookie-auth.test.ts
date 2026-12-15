@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, test, vi } from "vitest";
+import { resolveAdminEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
+import type { AuthContext } from "@asym/auth/context";
 
 const { getAuthContextMock, getSupabasePublicConfigMock, checkBearer } =
   vi.hoisted(() => ({
@@ -18,10 +20,6 @@ vi.mock("@asym/auth/context", () => ({
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: getSupabasePublicConfigMock,
 }));
-
-import { resolveAdminEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
-
-import type { AuthContext } from "@asym/auth/context";
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000001";
 const PROFILE_ID = "00000000-0000-4000-8000-000000000002";

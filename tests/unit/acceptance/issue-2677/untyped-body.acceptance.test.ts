@@ -1,4 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PATCH as commentPATCH } from "../../../../packages/api/src/admin/comments/comment";
+import { POST as emailAssetPOST } from "../../../../packages/api/src/email/assets";
+import { readForm } from "../../../../packages/api/src/upload/image";
+import {
+  ensureJsonBody,
+  readJsonBodyOrNull,
+} from "../../../../packages/api/src/shared/http-errors";
 
 /*
  * Fix check G1, the second half of F13. The proxy judges a write by its
@@ -50,14 +57,6 @@ vi.mock(
     createRequestSessionClient: async () => h.session,
   }),
 );
-
-import { PATCH as commentPATCH } from "../../../../packages/api/src/admin/comments/comment";
-import { POST as emailAssetPOST } from "../../../../packages/api/src/email/assets";
-import { readForm } from "../../../../packages/api/src/upload/image";
-import {
-  ensureJsonBody,
-  readJsonBodyOrNull,
-} from "../../../../packages/api/src/shared/http-errors";
 
 const url = "https://admin.example.test/api/admin/comments/c-1";
 const json = JSON.stringify({ content: "Edited" });

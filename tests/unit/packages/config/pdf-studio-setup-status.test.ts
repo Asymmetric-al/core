@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getPDFStudioSetupStatus } from "../../../../packages/config/pdf-studio";
 
 const { env } = vi.hoisted(() => ({
   env: {
@@ -8,8 +9,6 @@ const { env } = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/env", () => ({ clientEnv: env }));
-
-import { getPDFStudioSetupStatus } from "../../../../packages/config/pdf-studio";
 
 describe("PDF Studio setup status", () => {
   beforeEach(() => {

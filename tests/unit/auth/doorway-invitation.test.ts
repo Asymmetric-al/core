@@ -9,6 +9,11 @@ import {
 } from "vitest";
 
 import type * as Accept from "../../../packages/api/src/invitations/accept";
+import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
+import {
+  newLandingId,
+  sealWithLanding,
+} from "../../../packages/api/src/auth/link-seal";
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
@@ -74,12 +79,6 @@ vi.mock("../../../packages/api/src/invitations/accept", () => ({
 vi.mock("../../../packages/api/src/identity/sign-in-limits", () => ({
   clearSignInAccount: h.clear,
 }));
-
-import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
-import {
-  newLandingId,
-  sealWithLanding,
-} from "../../../packages/api/src/auth/link-seal";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 

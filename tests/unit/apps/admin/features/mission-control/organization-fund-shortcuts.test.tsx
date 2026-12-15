@@ -5,6 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { OrganizationFundSummary } from "@asym/database/types";
 import type { ReactNode } from "react";
+import {
+  OrganizationFundShortcutsView,
+  pinnedOrganizationFunds,
+} from "../../../../../../apps/admin/features/mission-control/components/organization-fund-shortcuts";
 
 vi.mock("@asym/auth/tenant-navigation", () => ({
   TenantLink: ({
@@ -20,11 +24,6 @@ vi.mock("@asym/auth/tenant-navigation", () => ({
     </a>
   ),
 }));
-
-import {
-  OrganizationFundShortcutsView,
-  pinnedOrganizationFunds,
-} from "../../../../../../apps/admin/features/mission-control/components/organization-fund-shortcuts";
 
 function fund(
   id: string,

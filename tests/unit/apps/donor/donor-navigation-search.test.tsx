@@ -11,6 +11,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 const scrollDescriptor = Object.getOwnPropertyDescriptor(
   HTMLElement.prototype,
@@ -48,8 +49,6 @@ vi.mock("@asym/lib/hooks", () => ({
     },
   }),
 }));
-
-import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 beforeEach(() => {
   setPlatform("other");

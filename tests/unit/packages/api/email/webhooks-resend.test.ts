@@ -1,5 +1,8 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "../../../../../packages/api/src/email/webhooks/resend";
+import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";
+import type * as LedgerModule from "../../../../../packages/api/src/workflows/ledger";
 
 const {
   verifyResendWebhookSignatureMock,
@@ -194,11 +197,6 @@ vi.mock("../../../../../packages/api/src/workflows/ledger", async () => {
     requestWorkflowDispatch: requestWorkflowDispatchMock,
   };
 });
-
-import { POST } from "../../../../../packages/api/src/email/webhooks/resend";
-import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";
-
-import type * as LedgerModule from "../../../../../packages/api/src/workflows/ledger";
 
 function createWebhookRequest(payload: unknown): NextRequest {
   return new NextRequest("https://example.com/api/email/webhooks/resend", {

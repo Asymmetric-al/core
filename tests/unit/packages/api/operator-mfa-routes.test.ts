@@ -1,5 +1,12 @@
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET as readHistory } from "../../../../packages/api/src/operator/history";
+import {
+  GET as readState,
+  enrolPOST,
+  removePOST,
+  verifyPOST,
+} from "../../../../packages/api/src/operator/mfa";
 
 const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 const URI = `otpauth://totp/Asym%20operations:owner?secret=${SECRET}`;
@@ -90,14 +97,6 @@ vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
       { visitor },
     ),
 }));
-
-import { GET as readHistory } from "../../../../packages/api/src/operator/history";
-import {
-  GET as readState,
-  enrolPOST,
-  removePOST,
-  verifyPOST,
-} from "../../../../packages/api/src/operator/mfa";
 
 const VISITOR = "198.51.100.7";
 const OPS = "ops.example.test";

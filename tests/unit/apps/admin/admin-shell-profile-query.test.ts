@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getTenantShell } from "../../../../apps/admin/lib/admin-access";
 
 /**
  * AL-2675 (WP2a; NR-20): the shell's tenant is the tenant of the caller's
@@ -78,8 +79,6 @@ vi.mock("@asym/auth/tenant-server", () => ({
   }),
   redirectInTenant: redirectInTenantMock,
 }));
-
-import { getTenantShell } from "../../../../apps/admin/lib/admin-access";
 
 describe("admin shell identity", () => {
   beforeEach(() => {

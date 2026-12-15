@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "../../../../../packages/api/src/donate/guest/config-route";
 
 const doubles = vi.hoisted(() => ({
   cookieBound: vi.fn(async () => ({
@@ -22,8 +23,6 @@ vi.mock("@asym/database/supabase/server", () => ({
   createClient: doubles.cookieBound,
   createAnonymousClient: () => ({ rpc: doubles.anonymousRpc }),
 }));
-
-import { POST } from "../../../../../packages/api/src/donate/guest/config-route";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 

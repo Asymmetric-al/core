@@ -3,6 +3,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import type { Post } from "../../../../../../apps/missionary/app/feed/feed-model";
 
 // The reaction bar talks to the engagement service; the order of the
 // update's own content is what this test is about.
@@ -20,8 +21,6 @@ vi.mock("@asym/ui/components/shadcn/rich-text-editor", async () => ({
 
 const { PublishedPostCard } =
   await import("../../../../../../apps/missionary/app/feed/feed-post-card");
-
-import type { Post } from "../../../../../../apps/missionary/app/feed/feed-model";
 
 afterEach(cleanup);
 

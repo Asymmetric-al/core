@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { GET } from "../../../../../packages/api/src/donor-portal/statements";
 
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -21,8 +22,6 @@ vi.mock(
 );
 
 vi.mock("@asym/email", () => ({ sendEmail: h.send }));
-
-import { GET } from "../../../../../packages/api/src/donor-portal/statements";
 
 const tenant = "11111111-1111-4111-8111-111111111111";
 const assignment = "22222222-2222-4222-8222-222222222222";

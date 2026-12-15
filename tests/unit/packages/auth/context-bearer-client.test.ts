@@ -2,6 +2,7 @@
  * #2308 spec r1 §4 C15: the bearer-scoped Supabase client factory.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createBearerSupabaseClient } from "../../../../packages/auth/context";
 
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
@@ -15,8 +16,6 @@ vi.mock("@supabase/supabase-js", () => ({
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: mocks.admin,
 }));
-
-import { createBearerSupabaseClient } from "../../../../packages/auth/context";
 
 describe("#2308 C15 createBearerSupabaseClient (B)", () => {
   beforeEach(() => {

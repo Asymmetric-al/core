@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import {
+  loadSupportHubReadModel,
+  loadSupportContacts,
+  loadSupportTicketIntake,
+  loadSupportTicketDetail,
+  loadSupportTicketList,
+} from "../../../../packages/api/src/admin/support/loaders";
 
 const {
   createClientMock,
@@ -44,14 +51,6 @@ vi.mock("../../../../packages/api/src/admin/support/service", () => ({
   listSupportTickets: listSupportTicketsMock,
   listSupportContacts: listSupportContactsMock,
 }));
-
-import {
-  loadSupportHubReadModel,
-  loadSupportContacts,
-  loadSupportTicketIntake,
-  loadSupportTicketDetail,
-  loadSupportTicketList,
-} from "../../../../packages/api/src/admin/support/loaders";
 
 const authContext = {
   assignment: {

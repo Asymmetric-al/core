@@ -1,4 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createSupportTicket,
+  getSupportSummary,
+  getSupportTicket,
+  listSupportContacts,
+  listSupportTickets,
+} from "../../../../packages/api/src/admin/support/service";
 
 const { randomUUIDMock } = vi.hoisted(() => ({
   randomUUIDMock: vi.fn(),
@@ -7,14 +14,6 @@ const { randomUUIDMock } = vi.hoisted(() => ({
 vi.mock("node:crypto", () => ({
   randomUUID: randomUUIDMock,
 }));
-
-import {
-  createSupportTicket,
-  getSupportSummary,
-  getSupportTicket,
-  listSupportContacts,
-  listSupportTickets,
-} from "../../../../packages/api/src/admin/support/service";
 
 const TENANT_A = "00000000-0000-0000-0000-0000000000aa";
 

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET } from "../../../packages/api/src/auth/password-recovery";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
@@ -27,8 +28,6 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
-
-import { GET } from "../../../packages/api/src/auth/password-recovery";
 
 const USER = {
   id: "0f8fa7b5-2d8a-4c9e-9a51-2a4b7d0e8c11",

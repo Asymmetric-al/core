@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { processMemberInvitation } from "../../../../../packages/api/src/workflows/functions/member-invitation";
 
 const h = vi.hoisted(() => ({
   prepare: vi.fn(),
@@ -23,8 +24,6 @@ vi.mock("../../../../../packages/api/src/auth/invitation-link", () => ({
   readInvitationSender: h.sender,
   mailInvitationLink: h.mail,
 }));
-
-import { processMemberInvitation } from "../../../../../packages/api/src/workflows/functions/member-invitation";
 
 const event = {
   tenantId: randomUUID(),

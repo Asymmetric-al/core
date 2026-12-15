@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "../../../../apps/missionary/app/api/invitations/accept/route";
 
 const h = vi.hoisted(() => ({
   hasSession: vi.fn(),
@@ -16,8 +17,6 @@ vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
   requestCarriesSupabaseSession: h.hasSession,
   createRequestSessionClient: h.createSessionClient,
 }));
-
-import { POST } from "../../../../apps/missionary/app/api/invitations/accept/route";
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000000b3";

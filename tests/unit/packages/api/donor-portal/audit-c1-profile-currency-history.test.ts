@@ -10,6 +10,7 @@ import {
 } from "../../../../../packages/api/src/donor-portal/settings-patch";
 
 import type * as ServiceModule from "../../../../../packages/api/src/donor-portal/service";
+import { PATCH } from "../../../../../packages/api/src/donor-portal";
 
 const seams = vi.hoisted(() => ({
   ctx: {} as Record<string, unknown>,
@@ -77,8 +78,6 @@ vi.mock(
 vi.mock("../../../../../packages/api/src/cms/public/site", () => ({
   readOrganizationGivingHost: async () => null,
 }));
-
-import { PATCH } from "../../../../../packages/api/src/donor-portal";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const ASSET = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

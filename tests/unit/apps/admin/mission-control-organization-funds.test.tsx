@@ -8,6 +8,8 @@ import type {
   OrganizationFundSummary,
   OrganizationFundsSummaryResponse,
 } from "@asym/database/types";
+import { MissionControlNavigationSearch } from "../../../../apps/admin/features/mission-control/components/navigation-search";
+import { MissionControlHome } from "../../../../apps/admin/features/mission-control/components/tiles/mission-control-home";
 
 const state = vi.hoisted(() => ({
   workspace: { role: "admin", capabilities: [] as string[] },
@@ -35,9 +37,6 @@ vi.mock("@asym/database/hooks", () => ({
 vi.mock("@asym/lib/mission-control/context", () => ({
   useMC: () => state.workspace,
 }));
-
-import { MissionControlNavigationSearch } from "../../../../apps/admin/features/mission-control/components/navigation-search";
-import { MissionControlHome } from "../../../../apps/admin/features/mission-control/components/tiles/mission-control-home";
 
 function fund(
   id: string,

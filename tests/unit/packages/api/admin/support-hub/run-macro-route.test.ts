@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
+import { SUPPORT_HUB_DEMO_TENANT_ID } from "../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
+import {
+  __resetInMemorySupportHubStore,
+  inMemorySupportHubAdapter,
+} from "../../../../../../packages/api/src/admin/support-hub/adapter";
+import { POST } from "../../../../../../apps/admin/app/api/admin/support/conversations/[id]/run-macro/route";
 
 const getAuthContextMock = vi.hoisted(() => vi.fn());
 
@@ -31,13 +37,6 @@ vi.mock(
     };
   },
 );
-
-import { SUPPORT_HUB_DEMO_TENANT_ID } from "../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
-import {
-  __resetInMemorySupportHubStore,
-  inMemorySupportHubAdapter,
-} from "../../../../../../packages/api/src/admin/support-hub/adapter";
-import { POST } from "../../../../../../apps/admin/app/api/admin/support/conversations/[id]/run-macro/route";
 
 beforeEach(() => {
   __resetInMemorySupportHubStore();

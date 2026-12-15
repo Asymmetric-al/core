@@ -3,6 +3,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
 const jordan = { id: "m-jordan", name: "Jordan Hale", avatarUrl: null };
 const wells = { id: "m-wells", name: "Nairobi Water Wells", avatarUrl: null };
@@ -65,8 +66,6 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-
-import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
 afterEach(cleanup);
 

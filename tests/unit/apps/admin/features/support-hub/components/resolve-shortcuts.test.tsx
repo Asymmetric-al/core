@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useResolveSupportConversation } from "../../../../../../../apps/admin/features/support-hub/hooks/use-resolve-support-conversation";
+import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 
 const mocks = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
@@ -21,9 +23,6 @@ vi.mock(
 vi.mock("sonner", () => ({
   toast: { success: mocks.success, error: mocks.error },
 }));
-
-import { useResolveSupportConversation } from "../../../../../../../apps/admin/features/support-hub/hooks/use-resolve-support-conversation";
-import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 
 afterEach(cleanup);
 

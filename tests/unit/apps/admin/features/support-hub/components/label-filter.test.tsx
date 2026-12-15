@@ -18,6 +18,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { LabelFilter } from "../../../../../../../apps/admin/features/support-hub/components/toolbar/LabelFilter";
 
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
@@ -38,8 +39,6 @@ vi.mock(
       open ? <div role="dialog" aria-label="Manage labels" /> : null,
   }),
 );
-
-import { LabelFilter } from "../../../../../../../apps/admin/features/support-hub/components/toolbar/LabelFilter";
 
 function Harness() {
   const [value, onValueChange] = useState(["urgent"]);

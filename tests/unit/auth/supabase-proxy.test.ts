@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { updateSession } from "@asym/database/supabase/proxy";
 
 const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
 
@@ -24,8 +25,6 @@ vi.mock("@supabase/ssr", () => ({
     },
   ) => ({ auth: { getSession: () => refresh(options.cookies.setAll) } }),
 }));
-
-import { updateSession } from "@asym/database/supabase/proxy";
 
 beforeEach(() => {
   refresh.mockReset();

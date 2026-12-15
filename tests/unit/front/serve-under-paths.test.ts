@@ -13,6 +13,22 @@ import {
   it,
   vi,
 } from "vitest";
+import { APP_BASE_PATHS as PACKAGE_APP_BASE_PATHS } from "../../../packages/database/app-base-path";
+import { APP_BASE_PATHS as REEXPORTED_APP_BASE_PATHS } from "../../../packages/database/document-reload";
+import { canonicalUpstreamOrigin } from "../../../packages/env/src/front-origin";
+import {
+  APP_BASE_PATHS as SCRIPT_APP_BASE_PATHS,
+  CORE_SERVE_UNDER_PATHS_ENV,
+  DASHBOARD_ASSET_SEGMENT,
+  frontUpstreamOrigin,
+  isProductionBuildTarget,
+  resolveServeUnderPaths,
+  serveUnderPathsBuildEnv,
+  serveUnderPathsDonorHeaders,
+  serveUnderPathsDonorRewrites,
+  serveUnderPathsNextConfig,
+} from "../../../scripts/release/serve-under-paths.mjs";
+import { securityHeaderRules } from "../../../scripts/security/headers.mjs";
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
@@ -30,23 +46,6 @@ const network = vi.hoisted(() => {
 vi.mock("../../../scripts/load-workspace-env.mjs", () => ({
   loadWorkspaceEnvironment: () => ({}),
 }));
-
-import { APP_BASE_PATHS as PACKAGE_APP_BASE_PATHS } from "../../../packages/database/app-base-path";
-import { APP_BASE_PATHS as REEXPORTED_APP_BASE_PATHS } from "../../../packages/database/document-reload";
-import { canonicalUpstreamOrigin } from "../../../packages/env/src/front-origin";
-import {
-  APP_BASE_PATHS as SCRIPT_APP_BASE_PATHS,
-  CORE_SERVE_UNDER_PATHS_ENV,
-  DASHBOARD_ASSET_SEGMENT,
-  frontUpstreamOrigin,
-  isProductionBuildTarget,
-  resolveServeUnderPaths,
-  serveUnderPathsBuildEnv,
-  serveUnderPathsDonorHeaders,
-  serveUnderPathsDonorRewrites,
-  serveUnderPathsNextConfig,
-} from "../../../scripts/release/serve-under-paths.mjs";
-import { securityHeaderRules } from "../../../scripts/security/headers.mjs";
 
 const ON = { [CORE_SERVE_UNDER_PATHS_ENV]: "1" };
 const ADMIN_UPSTREAM = "https://a.example.test";

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, expect, test, vi } from "vitest";
 import { openWithVerifier } from "../../../../packages/api/src/auth/link-seal";
+import { POST } from "../../../../packages/api/src/operator/core-handoff";
 
 const h = vi.hoisted(() => ({
   session: vi.fn(),
@@ -27,8 +28,6 @@ vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: h.lease,
   releaseLinkIssuanceLease: vi.fn(),
 }));
-
-import { POST } from "../../../../packages/api/src/operator/core-handoff";
 
 const tenantId = crypto.randomUUID();
 const targetId = crypto.randomUUID();

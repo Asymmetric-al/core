@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PATCH } from "../../../../../packages/api/src/donor-portal";
 
 type Row = Record<string, unknown>;
 
@@ -62,8 +63,6 @@ vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
   }),
   getDonorPortalSnapshot: m.refresh,
 }));
-
-import { PATCH } from "../../../../../packages/api/src/donor-portal";
 
 const T = "aaaaaaaa-0000-4000-8000-00000000000a";
 const U = "dddddddd-0000-4000-8000-00000000000d";

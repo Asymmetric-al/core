@@ -26,6 +26,12 @@ import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import type { FakeServiceData } from "../../../fixtures/fake-service-client";
 import type * as AuthModule from "../../../../packages/auth/context";
 import type { AuthContext } from "../../../../packages/auth/context";
+import { getSupportTicket } from "../../../../packages/api/src/admin/support/service";
+import { GET as usersGET } from "../../../../packages/api/src/admin/users";
+import { listEveNotificationRecipients } from "../../../../packages/api/src/eve/notifications/store";
+import { findFullProfileById } from "../../../../packages/api/src/profile/queries";
+import { findProfileByUserId } from "../../../../packages/api/src/shared/queries";
+import { tenantMemberProfileIds } from "../../../../packages/api/src/shared/tenant-members";
 
 const h = vi.hoisted(() => ({ auth: vi.fn(), client: null as unknown }));
 
@@ -51,13 +57,6 @@ vi.mock(
     createRequestSessionClient: async () => h.client,
   }),
 );
-
-import { getSupportTicket } from "../../../../packages/api/src/admin/support/service";
-import { GET as usersGET } from "../../../../packages/api/src/admin/users";
-import { listEveNotificationRecipients } from "../../../../packages/api/src/eve/notifications/store";
-import { findFullProfileById } from "../../../../packages/api/src/profile/queries";
-import { findProfileByUserId } from "../../../../packages/api/src/shared/queries";
-import { tenantMemberProfileIds } from "../../../../packages/api/src/shared/tenant-members";
 
 const TA = "00000000-0000-4000-8000-0000000000a1";
 const TB = "00000000-0000-4000-8000-0000000000b1";

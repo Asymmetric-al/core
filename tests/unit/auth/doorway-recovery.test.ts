@@ -1,4 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { recoveryProducer } from "../../../packages/api/src/auth/doorway-recovery";
+import {
+  landingDigest,
+  newLandingId,
+  sealWithLanding,
+} from "../../../packages/api/src/auth/link-seal";
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
@@ -63,13 +69,6 @@ vi.mock(
     clearSignInAccount: h.clear,
   }),
 );
-
-import { recoveryProducer } from "../../../packages/api/src/auth/doorway-recovery";
-import {
-  landingDigest,
-  newLandingId,
-  sealWithLanding,
-} from "../../../packages/api/src/auth/link-seal";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const SELECTOR = "s".repeat(43);

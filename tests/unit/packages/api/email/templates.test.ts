@@ -1,5 +1,16 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DELETE_TEMPLATE,
+  GET,
+  GET_TEMPLATE,
+  GET_VERSIONS,
+  PATCH_TEMPLATE,
+  POST,
+  POST_DUPLICATE,
+  POST_EXPORT,
+  POST_RESTORE,
+} from "../../../../../packages/api/src/email/templates";
 
 const {
   getAuthContextMock,
@@ -66,18 +77,6 @@ vi.mock("../../../../../packages/api/src/email/template-store", () => ({
   listEmailTemplateVersions: listEmailTemplateVersionsMock,
   restoreEmailTemplateVersion: restoreEmailTemplateVersionMock,
 }));
-
-import {
-  DELETE_TEMPLATE,
-  GET,
-  GET_TEMPLATE,
-  GET_VERSIONS,
-  PATCH_TEMPLATE,
-  POST,
-  POST_DUPLICATE,
-  POST_EXPORT,
-  POST_RESTORE,
-} from "../../../../../packages/api/src/email/templates";
 
 function createJsonRequest(body: unknown, method = "POST"): NextRequest {
   return new NextRequest("https://example.com/api/email/templates", {

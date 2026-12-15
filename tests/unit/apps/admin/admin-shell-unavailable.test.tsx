@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 
 import type { ReactNode } from "react";
+import AppLayout from "../../../../apps/admin/app/(app)/layout";
 
 const mocks = vi.hoisted(() => ({
   getTenantShell: vi.fn(),
@@ -42,8 +43,6 @@ vi.mock("../../../../apps/admin/app/staff-proof-prompt", () => ({
 vi.mock("../../../../apps/admin/lib/admin-access", () => ({
   getTenantShell: mocks.getTenantShell,
 }));
-
-import AppLayout from "../../../../apps/admin/app/(app)/layout";
 
 describe("Mission Control layout outage handling", () => {
   beforeEach(() => {

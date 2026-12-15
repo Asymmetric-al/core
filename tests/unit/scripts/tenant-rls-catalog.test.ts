@@ -16,27 +16,6 @@ import {
   reviewedPreMembership,
   preMembershipExceptions,
 } from "../../../scripts/verify/command-entry-boundaries.mjs";
-
-test("allows the reviewed CMS tenant-key debt to shrink, never to grow", () => {
-  const original = new Set([
-    "cms.cms_users",
-    "cms.media",
-    "cms.ministry_updates",
-    "cms.missionary_giving_pages",
-    "cms.missionary_profiles",
-    "cms.navigation",
-    "cms.page_templates",
-    "cms.pages",
-    "cms.project_pages",
-  ]);
-
-  expect(keyExceptions.reason.trim()).not.toBe("");
-  expect(new Set(keyExceptions.tables).size).toBe(keyExceptions.tables.length);
-  expect(keyExceptions.tables.filter((name) => !original.has(name))).toEqual(
-    [],
-  );
-});
-
 import * as entryBoundaries from "../../../scripts/verify/command-entry-boundaries.mjs";
 import * as tenantRlsCatalog from "../../../scripts/verify/tenant-rls-catalog.mjs";
 import {
@@ -58,6 +37,26 @@ import {
   ownMinistryHelperRows,
 } from "../../fixtures/own-ministry-commands";
 import { preMembershipCommandRows } from "../../fixtures/pre-membership-commands";
+
+test("allows the reviewed CMS tenant-key debt to shrink, never to grow", () => {
+  const original = new Set([
+    "cms.cms_users",
+    "cms.media",
+    "cms.ministry_updates",
+    "cms.missionary_giving_pages",
+    "cms.missionary_profiles",
+    "cms.navigation",
+    "cms.page_templates",
+    "cms.pages",
+    "cms.project_pages",
+  ]);
+
+  expect(keyExceptions.reason.trim()).not.toBe("");
+  expect(new Set(keyExceptions.tables).size).toBe(keyExceptions.tables.length);
+  expect(keyExceptions.tables.filter((name) => !original.has(name))).toEqual(
+    [],
+  );
+});
 
 const table = (name: string, over: Record<string, unknown> = {}) => ({
   ...{ table: name, tenant: true, rls: true, force: true, policies: 1 },

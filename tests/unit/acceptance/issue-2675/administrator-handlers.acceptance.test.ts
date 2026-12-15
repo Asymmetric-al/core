@@ -19,6 +19,30 @@
  */
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GET as commentsGET } from "../../../../packages/api/src/admin/comments";
+import { GET as contributionsGET } from "../../../../packages/api/src/admin/contributions";
+import {
+  postedPolicyPUT,
+  postedChangesPOST,
+  postedChangesPATCH,
+} from "../../../../packages/api/src/admin/contribution-operations/posted-change-routes";
+import { approvePOST as stagedGiftApprove } from "../../../../packages/api/src/admin/contributions/posting-commands";
+import { GET as crmGET } from "../../../../packages/api/src/admin/crm";
+import { GET as crmReportsGET } from "../../../../packages/api/src/admin/crm/reports";
+import { GET as automationsGET } from "../../../../packages/api/src/admin/mission-control-automations/route";
+import { GET as supportTicketsGET } from "../../../../packages/api/src/admin/support/tickets";
+import { GET as inboundRoutesGET } from "../../../../packages/api/src/admin/support-hub/inbound-routes";
+import { GET as usersGET } from "../../../../packages/api/src/admin/users";
+import { GET as notificationPolicyGET } from "../../../../packages/api/src/admin/workflows/notification-policy";
+import { GET as donationsGET } from "../../../../packages/api/src/donations";
+import { GET as donorPortalGET } from "../../../../packages/api/src/donor-portal";
+import { GET as emailTemplatesGET } from "../../../../packages/api/src/email/templates";
+import { GET as eveGovernanceGET } from "../../../../packages/api/src/eve/governance/route";
+import { GET as missionaryPortalGET } from "../../../../packages/api/src/missionary-portal";
+import { GET as pdfTemplatesGET } from "../../../../packages/api/src/pdf-templates";
+import { hasContextCapability } from "../../../../packages/auth/context";
+import type * as AuthModule from "../../../../packages/auth/context";
+import type { AuthContext } from "../../../../packages/auth/context";
 
 const h = vi.hoisted(() => ({
   touched: [] as string[],
@@ -122,32 +146,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({})),
 }));
-
-import { GET as commentsGET } from "../../../../packages/api/src/admin/comments";
-import { GET as contributionsGET } from "../../../../packages/api/src/admin/contributions";
-import {
-  postedPolicyPUT,
-  postedChangesPOST,
-  postedChangesPATCH,
-} from "../../../../packages/api/src/admin/contribution-operations/posted-change-routes";
-import { approvePOST as stagedGiftApprove } from "../../../../packages/api/src/admin/contributions/posting-commands";
-import { GET as crmGET } from "../../../../packages/api/src/admin/crm";
-import { GET as crmReportsGET } from "../../../../packages/api/src/admin/crm/reports";
-import { GET as automationsGET } from "../../../../packages/api/src/admin/mission-control-automations/route";
-import { GET as supportTicketsGET } from "../../../../packages/api/src/admin/support/tickets";
-import { GET as inboundRoutesGET } from "../../../../packages/api/src/admin/support-hub/inbound-routes";
-import { GET as usersGET } from "../../../../packages/api/src/admin/users";
-import { GET as notificationPolicyGET } from "../../../../packages/api/src/admin/workflows/notification-policy";
-import { GET as donationsGET } from "../../../../packages/api/src/donations";
-import { GET as donorPortalGET } from "../../../../packages/api/src/donor-portal";
-import { GET as emailTemplatesGET } from "../../../../packages/api/src/email/templates";
-import { GET as eveGovernanceGET } from "../../../../packages/api/src/eve/governance/route";
-import { GET as missionaryPortalGET } from "../../../../packages/api/src/missionary-portal";
-import { GET as pdfTemplatesGET } from "../../../../packages/api/src/pdf-templates";
-import { hasContextCapability } from "../../../../packages/auth/context";
-
-import type * as AuthModule from "../../../../packages/auth/context";
-import type { AuthContext } from "../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 

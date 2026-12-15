@@ -1,5 +1,6 @@
 import { InngestTestEngine } from "@inngest/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 
 const state = vi.hoisted(() => ({
   trim: vi.fn(),
@@ -28,8 +29,6 @@ vi.mock(
     }),
   }),
 );
-
-import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 
 beforeEach(() => {
   state.trim.mockReset().mockResolvedValue(4);

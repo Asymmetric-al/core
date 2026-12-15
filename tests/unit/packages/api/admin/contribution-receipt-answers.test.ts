@@ -1,5 +1,17 @@
 import { readyMailFile } from "../receipt-files/ready-mail-file-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { executeContributionActionFromBag as executeContributionAction } from "./contribution-operations-test-helpers";
+import {
+  DONATION_ID,
+  freshState,
+  stub,
+  TABLE_RULES,
+  TENANT_ID,
+} from "./contribution-receipt-stub";
+import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
+import { sendStagedGiftReceipt } from "../../../../../packages/api/src/giving/receipts";
+import type * as StubModule from "./contribution-receipt-stub";
+import type { Row, State } from "./contribution-receipt-stub";
 
 const { sendEmailMock, readTenantEmailSettingsMock, decryptResendApiKeyMock } =
   vi.hoisted(() => ({
@@ -49,20 +61,6 @@ vi.mock("./contribution-receipt-stub", async (orig) => {
     },
   };
 });
-
-import { executeContributionActionFromBag as executeContributionAction } from "./contribution-operations-test-helpers";
-import {
-  DONATION_ID,
-  freshState,
-  stub,
-  TABLE_RULES,
-  TENANT_ID,
-} from "./contribution-receipt-stub";
-import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
-import { sendStagedGiftReceipt } from "../../../../../packages/api/src/giving/receipts";
-
-import type * as StubModule from "./contribution-receipt-stub";
-import type { Row, State } from "./contribution-receipt-stub";
 
 const RECEIPT_KEY = `donation-receipt/${TENANT_ID}/${DONATION_ID}/staged-1`;
 

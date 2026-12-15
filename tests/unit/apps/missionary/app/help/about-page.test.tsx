@@ -2,6 +2,7 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import AboutPage from "../../../../../../apps/missionary/app/help/about/page";
 
 const build = vi.hoisted(() => ({
   info: {
@@ -19,8 +20,6 @@ vi.mock("@asym/lib/build-info", () => ({
   getGitHubLicenseUrl: (ref: string) =>
     `https://github.com/Asymmetric-al/core/blob/${ref}/LICENSE`,
 }));
-
-import AboutPage from "../../../../../../apps/missionary/app/help/about/page";
 
 afterEach(cleanup);
 

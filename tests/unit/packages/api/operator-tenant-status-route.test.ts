@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "../../../../packages/api/src/operator/tenant-status";
+import type * as RequestSessionClientModule from "../../../../packages/api/src/shared/request-session-client";
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const OP_USER = "00000000-0000-4000-9000-0000000000f1";
@@ -24,10 +26,6 @@ vi.mock(
     createRequestSessionClient: h.sessionClient,
   }),
 );
-
-import { POST } from "../../../../packages/api/src/operator/tenant-status";
-
-import type * as RequestSessionClientModule from "../../../../packages/api/src/shared/request-session-client";
 
 function opPost(
   tenantId: string,

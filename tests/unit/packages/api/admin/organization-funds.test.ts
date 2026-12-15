@@ -1,4 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
+import { POST as closeFund } from "../../../../../packages/api/src/admin/funds/close";
+import { PATCH as updateFund } from "../../../../../packages/api/src/admin/funds/fund";
+import {
+  GET as listFunds,
+  POST as createFund,
+} from "../../../../../packages/api/src/admin/funds/index";
+import {
+  POST as pinFund,
+  PUT as setShortcuts,
+} from "../../../../../packages/api/src/admin/funds/shortcuts";
+import { POST as setVisibility } from "../../../../../packages/api/src/admin/funds/visibility";
 
 const { capturedOptions } = vi.hoisted(() => ({
   capturedOptions: [] as Record<string, unknown>[],
@@ -11,18 +22,6 @@ vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
     return handler;
   },
 }));
-
-import { POST as closeFund } from "../../../../../packages/api/src/admin/funds/close";
-import { PATCH as updateFund } from "../../../../../packages/api/src/admin/funds/fund";
-import {
-  GET as listFunds,
-  POST as createFund,
-} from "../../../../../packages/api/src/admin/funds/index";
-import {
-  POST as pinFund,
-  PUT as setShortcuts,
-} from "../../../../../packages/api/src/admin/funds/shortcuts";
-import { POST as setVisibility } from "../../../../../packages/api/src/admin/funds/visibility";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const ENTITY_ID = "22222222-2222-4222-8222-222222222222";

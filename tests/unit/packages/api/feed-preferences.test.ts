@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GET, POST } from "../../../../packages/api/src/feed-preferences";
 
 /**
  * AL-2675 (WP2a sweep; plan 5.4 NX-03, WP2 exit "no route reads the token
@@ -21,8 +22,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: getAuthContextMock,
 }));
-
-import { GET, POST } from "../../../../packages/api/src/feed-preferences";
 
 interface QueryResult<T> {
   data: T | null;

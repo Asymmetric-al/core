@@ -1,5 +1,18 @@
 import { readyMailFile } from "./receipt-files/ready-mail-file-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  defaultMailDependencies,
+  deliverMail,
+  mailClient,
+  requestDigest,
+} from "../../../../packages/api/src/email/gateway";
+import { mailRpc } from "./email/mail-gateway-emulation";
+import {
+  prepareStagedGiftReceipt,
+  rebuildStagedGiftReceipt,
+  sendStagedGiftReceipt,
+} from "../../../../packages/api/src/giving/receipts";
+import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 const {
   sendEmailMock,
@@ -28,20 +41,6 @@ vi.mock("../../../../packages/api/src/email/sender-secrets", () => ({
 vi.mock("../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
 }));
-
-import {
-  defaultMailDependencies,
-  deliverMail,
-  mailClient,
-  requestDigest,
-} from "../../../../packages/api/src/email/gateway";
-import { mailRpc } from "./email/mail-gateway-emulation";
-import {
-  prepareStagedGiftReceipt,
-  rebuildStagedGiftReceipt,
-  sendStagedGiftReceipt,
-} from "../../../../packages/api/src/giving/receipts";
-import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 const gift = {
   id: "staged-gift-1",

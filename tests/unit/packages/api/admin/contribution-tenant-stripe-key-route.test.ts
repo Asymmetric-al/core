@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
 const state = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -81,8 +82,6 @@ vi.mock(
     loadCorrectionApprovalPolicy: vi.fn(async () => ({})),
   }),
 );
-
-import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
 const root = fileURLToPath(new URL("../../../../../", import.meta.url));
 const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";

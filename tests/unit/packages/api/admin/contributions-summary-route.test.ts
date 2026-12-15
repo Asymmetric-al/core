@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GET as summaryGET } from "../../../../../packages/api/src/admin/contributions/summary";
 
 const routeMocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -29,8 +30,6 @@ vi.mock(
     requestCarriesSupabaseSession: routeMocks.requestCarriesSupabaseSession,
   }),
 );
-
-import { GET as summaryGET } from "../../../../../packages/api/src/admin/contributions/summary";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const TENANT_B = "99999999-9999-4999-8999-999999999999";

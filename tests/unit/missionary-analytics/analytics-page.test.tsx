@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import AnalyticsPage from "../../../apps/missionary/app/analytics/page-client";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -23,8 +24,6 @@ vi.mock("@asym/env", () => ({
 }));
 
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
-
-import AnalyticsPage from "../../../apps/missionary/app/analytics/page-client";
 
 /** A month offset from now, mid-month so time zones can't move it. */
 function monthsAgo(months: number) {

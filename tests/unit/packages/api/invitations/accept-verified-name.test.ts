@@ -8,6 +8,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { POST } from "../../../../../packages/api/src/invitations/accept";
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
@@ -40,8 +41,6 @@ vi.mock(
     createRequestSessionClient: h.createSessionClient,
   }),
 );
-
-import { POST } from "../../../../../packages/api/src/invitations/accept";
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";

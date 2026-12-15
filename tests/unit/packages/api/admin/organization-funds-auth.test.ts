@@ -4,6 +4,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as AuthModule from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
 import type { AuthMembership } from "@asym/auth/permissions";
+import { POST as closeFund } from "../../../../../packages/api/src/admin/funds/close";
+import { PATCH as updateFund } from "../../../../../packages/api/src/admin/funds/fund";
+import {
+  GET as listFunds,
+  POST as createFund,
+} from "../../../../../packages/api/src/admin/funds/index";
+import {
+  POST as pinFund,
+  PUT as setShortcuts,
+} from "../../../../../packages/api/src/admin/funds/shortcuts";
+import { POST as setVisibility } from "../../../../../packages/api/src/admin/funds/visibility";
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -32,18 +43,6 @@ vi.mock(
     createRequestSessionClient: mocks.createRequestSessionClient,
   }),
 );
-
-import { POST as closeFund } from "../../../../../packages/api/src/admin/funds/close";
-import { PATCH as updateFund } from "../../../../../packages/api/src/admin/funds/fund";
-import {
-  GET as listFunds,
-  POST as createFund,
-} from "../../../../../packages/api/src/admin/funds/index";
-import {
-  POST as pinFund,
-  PUT as setShortcuts,
-} from "../../../../../packages/api/src/admin/funds/shortcuts";
-import { POST as setVisibility } from "../../../../../packages/api/src/admin/funds/visibility";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const ENTITY_OTHER = "22222222-2222-4222-8222-222222222222";

@@ -8,6 +8,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import PaymentAccountsPage from "../../../../../../../apps/admin/app/(app)/settings/payments/page-client";
+import { forgetUnconfirmedWrites } from "../../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const mocks = vi.hoisted(() => ({
   ownApiFetch: vi.fn(),
@@ -32,9 +34,6 @@ vi.mock("sonner", () => ({
     warning: vi.fn(),
   },
 }));
-
-import PaymentAccountsPage from "../../../../../../../apps/admin/app/(app)/settings/payments/page-client";
-import { forgetUnconfirmedWrites } from "../../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const entityA = {
   id: "00000000-0000-0000-0000-000000000010",

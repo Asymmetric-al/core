@@ -3,6 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import { starterPdfTemplateFixtureByCategory } from "@asym/pdf-template-schema";
+import {
+  nativePreviewAnswerSchema,
+  nativeRenderAnswerSchema,
+} from "../../../../packages/api/src/pdf-templates/answers";
+import {
+  POST_NATIVE_MIGRATION_REPORT,
+  POST_NATIVE_PREVIEW,
+  POST_NATIVE_RENDER,
+} from "../../../../packages/api/src/pdf-templates/native";
 
 const {
   getAuthContextMock,
@@ -50,16 +59,6 @@ vi.mock("../../../../packages/api/src/pdf-templates/store.ts", () => ({
   readPdfTemplate: readPdfTemplateMock,
   updatePdfTemplate: vi.fn(),
 }));
-
-import {
-  nativePreviewAnswerSchema,
-  nativeRenderAnswerSchema,
-} from "../../../../packages/api/src/pdf-templates/answers";
-import {
-  POST_NATIVE_MIGRATION_REPORT,
-  POST_NATIVE_PREVIEW,
-  POST_NATIVE_RENDER,
-} from "../../../../packages/api/src/pdf-templates/native";
 
 const TEMPLATE_ID = "6ff7cd0e-ad92-455f-9bfc-6da56ce7ff6d";
 

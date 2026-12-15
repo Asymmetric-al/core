@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET, POST } from "../../../packages/api/src/auth/doorway";
+import {
+  newLandingId,
+  newLinkSecrets,
+} from "../../../packages/api/src/auth/link-seal";
 
 const store = vi.hoisted(() => ({
   press: vi.fn(),
@@ -17,12 +22,6 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   consumeProtectedLanding: store.consume,
   readProtectedLinkOrigin: store.origin,
 }));
-
-import { GET, POST } from "../../../packages/api/src/auth/doorway";
-import {
-  newLandingId,
-  newLinkSecrets,
-} from "../../../packages/api/src/auth/link-seal";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const HOST = "app.asymmetric.al";

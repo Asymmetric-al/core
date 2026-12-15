@@ -2,6 +2,11 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SESSION_CACHE_CONTROL } from "../../../packages/database/session-cookie";
+import { POST as signOut } from "../../../packages/api/src/auth/signout";
+import {
+  admitOperationsSignIn,
+  admitOperatorArea,
+} from "../../../packages/auth/operator-area";
 
 const state = vi.hoisted(() => ({ mockClient: false }));
 
@@ -21,12 +26,6 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
         : real.createServerClient(...args),
   };
 });
-
-import { POST as signOut } from "../../../packages/api/src/auth/signout";
-import {
-  admitOperationsSignIn,
-  admitOperatorArea,
-} from "../../../packages/auth/operator-area";
 
 const REF = "example";
 const LEGACY = `sb-${REF}-auth-token`;

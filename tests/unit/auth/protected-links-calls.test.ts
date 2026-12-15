@@ -1,23 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const admin = vi.hoisted(() => ({
-  calls: [] as [string, Record<string, unknown>][],
-  answer: null as unknown,
-  error: null as unknown,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      rpc: async (name: string, args: Record<string, unknown>) => {
-        admin.calls.push([name, args]);
-
-        return { data: admin.answer, error: admin.error };
-      },
-    },
-  }),
-}));
-
 import {
   admitLinkRecipient,
   confirmProtectedLanding,
@@ -40,6 +21,24 @@ import {
   stashProtectedLandingSession,
   takeLinkIssuanceLease,
 } from "../../../packages/api/src/identity/protected-links";
+
+const admin = vi.hoisted(() => ({
+  calls: [] as [string, Record<string, unknown>][],
+  answer: null as unknown,
+  error: null as unknown,
+}));
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: () => ({
+    client: {
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        admin.calls.push([name, args]);
+
+        return { data: admin.answer, error: admin.error };
+      },
+    },
+  }),
+}));
 
 const SELECTOR = "s".repeat(43);
 const LANDING = Buffer.alloc(32, 7);

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GET } from "../../../../../packages/api/src/admin/missionary-directory";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
   getAdminClientMock: vi.fn(() => {
@@ -18,8 +19,6 @@ vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
     );
   },
 }));
-
-import { GET } from "../../../../../packages/api/src/admin/missionary-directory";
 
 const handler = GET as unknown as (context: unknown) => Promise<Response>;
 

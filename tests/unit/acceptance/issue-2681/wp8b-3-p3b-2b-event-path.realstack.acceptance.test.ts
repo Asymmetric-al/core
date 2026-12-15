@@ -5,6 +5,47 @@ import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { storedMailLink } from "./wp8b-3-auth-mail-sources";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  MAIL_PART_WAIT_MS,
+  accepted,
+  holdMailPart,
+  mailDeps,
+  mailSide,
+  provider,
+  recordsOf,
+  releaseMailPart,
+  removeMailSides,
+  serviceClient,
+  sessionClient,
+} from "./wp8b-3-p3-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
+import { caller, humanContext } from "./eve-human-commands-harness";
+import type { Caller } from "./eve-human-commands-harness";
+import { recoveryMail } from "../../../../packages/api/src/auth/auth-mail";
+import { openMailReplay } from "./wp8b-mail-migration-replay";
+import { inboundMailboxSpellings } from "../../../fixtures/email-mailboxes";
+import {
+  extractEmailAddress,
+  isBareMailbox,
+} from "../../../../packages/api/src/email/address";
+import {
+  evaluateEmailConsentRecord,
+  suppressionKey,
+} from "../../../../packages/api/src/email/consent";
+import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
+import { resumeDeferredInboundRecovery } from "../../../../packages/api/src/email/inbound-recovery";
+import {
+  GET as readConnection,
+  POST as connectProvider,
+} from "../../../../packages/api/src/email/connect";
+import { POST } from "../../../../packages/api/src/email/webhooks/resend";
+import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import {
+  authMailConsent,
+  deliverAuthMail,
+} from "../../../../packages/api/src/identity/auth-mail-store";
 
 const {
   authContextMock,
@@ -79,48 +120,6 @@ vi.mock("@asym/env", async (importActual) => {
     }),
   };
 });
-
-import {
-  ADMIN_URL,
-  IN_MIGRATE_JOB,
-  MAIL_PART_WAIT_MS,
-  accepted,
-  holdMailPart,
-  mailDeps,
-  mailSide,
-  provider,
-  recordsOf,
-  releaseMailPart,
-  removeMailSides,
-  serviceClient,
-  sessionClient,
-} from "./wp8b-3-p3-harness";
-import type { MailSide } from "./wp8b-3-p3-harness";
-import { caller, humanContext } from "./eve-human-commands-harness";
-import type { Caller } from "./eve-human-commands-harness";
-import { recoveryMail } from "../../../../packages/api/src/auth/auth-mail";
-import { openMailReplay } from "./wp8b-mail-migration-replay";
-import { inboundMailboxSpellings } from "../../../fixtures/email-mailboxes";
-import {
-  extractEmailAddress,
-  isBareMailbox,
-} from "../../../../packages/api/src/email/address";
-import {
-  evaluateEmailConsentRecord,
-  suppressionKey,
-} from "../../../../packages/api/src/email/consent";
-import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
-import { resumeDeferredInboundRecovery } from "../../../../packages/api/src/email/inbound-recovery";
-import {
-  GET as readConnection,
-  POST as connectProvider,
-} from "../../../../packages/api/src/email/connect";
-import { POST } from "../../../../packages/api/src/email/webhooks/resend";
-import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
-import {
-  authMailConsent,
-  deliverAuthMail,
-} from "../../../../packages/api/src/identity/auth-mail-store";
 
 type Row = Record<string, unknown>;
 

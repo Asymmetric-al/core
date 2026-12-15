@@ -3,6 +3,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { initialProfile } from "../../../../../../apps/missionary/app/profile/profile-model";
+import { ProfileFormColumn } from "../../../../../../apps/missionary/app/profile/profile-form-column";
 
 const uploads = vi.hoisted(() => ({ submitters: [] as unknown[] }));
 
@@ -20,9 +22,6 @@ vi.mock("@asym/ui/components/primitives/image-upload", () => ({
     return children;
   },
 }));
-
-import { initialProfile } from "../../../../../../apps/missionary/app/profile/profile-model";
-import { ProfileFormColumn } from "../../../../../../apps/missionary/app/profile/profile-form-column";
 
 afterEach(() => {
   cleanup();

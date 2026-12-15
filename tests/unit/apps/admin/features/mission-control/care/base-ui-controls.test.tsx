@@ -9,6 +9,8 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PersonnelProfile } from "../../../../../../../apps/admin/features/mission-control/care/components/PersonnelProfile";
+import type { CarePersonnel } from "../../../../../../../apps/admin/features/mission-control/care/types";
 
 const requirementMutation = vi.hoisted(() => ({
   mutateAsync: vi.fn().mockResolvedValue({}),
@@ -41,10 +43,6 @@ vi.mock(
     RichTextViewer: () => null,
   }),
 );
-
-import { PersonnelProfile } from "../../../../../../../apps/admin/features/mission-control/care/components/PersonnelProfile";
-
-import type { CarePersonnel } from "../../../../../../../apps/admin/features/mission-control/care/types";
 
 const personnel: CarePersonnel = {
   id: "person-1",

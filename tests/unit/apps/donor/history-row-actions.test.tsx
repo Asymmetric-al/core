@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { columns } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/columns";
+import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
 
 const { ownApiDownloadMock } = vi.hoisted(() => ({
   ownApiDownloadMock: vi.fn(async () => undefined),
@@ -23,10 +25,6 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-
-import { columns } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/columns";
-
-import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
 
 afterEach(cleanup);
 

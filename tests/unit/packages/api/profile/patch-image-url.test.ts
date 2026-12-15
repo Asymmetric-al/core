@@ -1,6 +1,9 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { PATCH } from "../../../../../packages/api/src/profile";
+import { checkProfileImageUrl } from "../../../../../packages/api/src/profile/image-url";
+import type * as ImageUrl from "../../../../../packages/api/src/profile/image-url";
 
 type Row = Record<string, unknown>;
 
@@ -149,11 +152,6 @@ vi.mock(
     };
   },
 );
-
-import { PATCH } from "../../../../../packages/api/src/profile";
-import { checkProfileImageUrl } from "../../../../../packages/api/src/profile/image-url";
-
-import type * as ImageUrl from "../../../../../packages/api/src/profile/image-url";
 
 const ORIGIN = "https://proj.supabase.co";
 const T = "aaaaaaaa-0000-4000-8000-00000000000a";

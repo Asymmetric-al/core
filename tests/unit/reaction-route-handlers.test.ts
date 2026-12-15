@@ -1,5 +1,17 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DELETE as unfirePost,
+  POST as firePost,
+} from "../../packages/api/src/posts/fire";
+import {
+  DELETE as unlikePost,
+  POST as likePost,
+} from "../../packages/api/src/posts/like";
+import {
+  DELETE as unprayForPost,
+  POST as prayForPost,
+} from "../../packages/api/src/posts/prayer";
 
 /**
  * Rewritten by the WP2a sweep (AL-2675; plan 7.1, NR-68): the routes took
@@ -37,19 +49,6 @@ vi.mock("@asym/database/supabase/admin", async (importOriginal) => ({
 vi.mock("next/cache", () => ({
   revalidateTag: revalidateTagMock,
 }));
-
-import {
-  DELETE as unfirePost,
-  POST as firePost,
-} from "../../packages/api/src/posts/fire";
-import {
-  DELETE as unlikePost,
-  POST as likePost,
-} from "../../packages/api/src/posts/like";
-import {
-  DELETE as unprayForPost,
-  POST as prayForPost,
-} from "../../packages/api/src/posts/prayer";
 
 const POST_ID = "00000000-0000-4000-8000-000000000001";
 const TENANT_ID = "tenant-1";

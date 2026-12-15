@@ -11,6 +11,12 @@ import {
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerSessionEndCleanup } from "../../../../packages/auth/client-session";
+import {
+  lastSentAt,
+  STAFF_ACTIVITY_SENT_KEY,
+  StaffIdleLimit,
+} from "../../../../packages/ui/components/staff-idle-limit";
 
 const h = vi.hoisted(() => ({
   ownApiFetch: vi.fn(),
@@ -32,13 +38,6 @@ vi.mock("@asym/database/document-reload-claim", () => ({
 vi.mock("@asym/auth/client-signout", () => ({
   signOutOnServer: h.signOutOnServer,
 }));
-
-import { registerSessionEndCleanup } from "../../../../packages/auth/client-session";
-import {
-  lastSentAt,
-  STAFF_ACTIVITY_SENT_KEY,
-  StaffIdleLimit,
-} from "../../../../packages/ui/components/staff-idle-limit";
 
 const START = Date.parse("2026-12-05T10:00:00Z");
 const MINUTE = 60_000;

@@ -1,5 +1,14 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DELETE,
+  GET,
+  POST,
+} from "../../../../../packages/api/src/email/connect";
+import {
+  FIXED_RESEND_VALIDATED_AT,
+  verifiedResendValidationResult,
+} from "./resend-validation-fixtures";
 
 const {
   getAuthContextMock,
@@ -80,16 +89,6 @@ vi.mock("../../../../../packages/api/src/email/settings-store", () => ({
 vi.mock("../../../../../packages/api/src/email/sender-secrets", () => ({
   recordVerifiedProviderFacts: recordVerifiedProviderFactsMock,
 }));
-
-import {
-  DELETE,
-  GET,
-  POST,
-} from "../../../../../packages/api/src/email/connect";
-import {
-  FIXED_RESEND_VALIDATED_AT,
-  verifiedResendValidationResult,
-} from "./resend-validation-fixtures";
 
 function createPostRequest(body: unknown): NextRequest {
   return new NextRequest("https://example.com/api/email/connect", {

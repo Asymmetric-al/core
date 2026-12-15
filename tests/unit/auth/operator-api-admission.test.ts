@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { admitOperatorArea } from "../../../packages/auth/operator-area";
 
 const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
@@ -25,8 +26,6 @@ vi.mock("@supabase/ssr", () => ({
         : { data: null, error: { code: "42883", message: "unknown" } },
   }),
 }));
-
-import { admitOperatorArea } from "../../../packages/auth/operator-area";
 
 const OPS = "ops.example.test";
 const ENV = { OPERATIONS_NAMES: OPS };

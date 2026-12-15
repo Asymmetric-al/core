@@ -1,6 +1,9 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../../../../fixtures/auth-memberships";
+import { GET as getSupportSummary } from "../../../../../../../../packages/api/src/admin/support/index";
+import { GET as getSupportTicket } from "../../../../../../../../packages/api/src/admin/support/ticket";
+import { GET as getSupportTickets } from "../../../../../../../../packages/api/src/admin/support/tickets";
 
 const { createRequestSessionClientMock, getAuthContextMock } = vi.hoisted(
   () => ({
@@ -58,10 +61,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
     }
   }),
 }));
-
-import { GET as getSupportSummary } from "../../../../../../../../packages/api/src/admin/support/index";
-import { GET as getSupportTicket } from "../../../../../../../../packages/api/src/admin/support/ticket";
-import { GET as getSupportTickets } from "../../../../../../../../packages/api/src/admin/support/tickets";
 
 const baseAuth = {
   userId: "user-1",

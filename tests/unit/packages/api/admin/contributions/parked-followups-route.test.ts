@@ -1,5 +1,9 @@
 import { NextRequest } from "next/server";
 import { expect, test, vi } from "vitest";
+import {
+  parkedGET,
+  parkedPOST,
+} from "../../../../../../packages/api/src/admin/contribution-operations/parked";
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 
@@ -8,11 +12,6 @@ vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
     (handler: (ctx: unknown) => Promise<Response>) => (request: Request) =>
       handler({ request, requestId: "parked", sessionClient: { rpc } }),
 }));
-
-import {
-  parkedGET,
-  parkedPOST,
-} from "../../../../../../packages/api/src/admin/contribution-operations/parked";
 
 const endpoint = "http://localhost/api/admin/contribution-operations/parked";
 

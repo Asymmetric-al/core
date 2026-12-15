@@ -13,6 +13,7 @@ import { flushSync } from "react-dom";
 
 import { EditorContext } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/editor-context";
 import { bubbleMenuShouldShowResults } from "../../../../../../../tests/mocks/tiptap-react-menus";
+import { LinkBubbleMenu } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/link-bubble-menu";
 
 const { toastError } = vi.hoisted(() => ({
   toastError: vi.fn(),
@@ -41,8 +42,6 @@ vi.mock("sonner", async (importOriginal) => {
 
   return actual;
 });
-
-import { LinkBubbleMenu } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/link-bubble-menu";
 
 function createEditor(overrides?: {
   href?: string;

@@ -15,6 +15,7 @@ import type {
   EveLaunchManifestDocument,
   EveLaunchTarget,
 } from "../../../../packages/api/src/eve/launch-readiness/types";
+import { POST } from "../../../../packages/api/src/eve/launch-readiness/route";
 
 const { confirmed, governance, loadManifest, rpc, sessionRpc } = vi.hoisted(
   () => ({
@@ -114,8 +115,6 @@ vi.mock(
     evaluateEveLaunchReadiness: () => READY,
   }),
 );
-
-import { POST } from "../../../../packages/api/src/eve/launch-readiness/route";
 
 const MANIFEST_ID = "43700000-0000-4000-8000-000000000006";
 const LAUNCH_ID = "43700000-0000-4000-8000-000000000007";

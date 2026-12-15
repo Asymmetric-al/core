@@ -2,6 +2,20 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
+import {
+  createDefaultProbeTransportPort,
+  createNodeProbeLookup,
+} from "../../../../../packages/api/src/domains/ports";
+import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
+import * as domainProbe from "../../../../../packages/auth/domain-probe";
+import type {
+  DomainOnboardingPorts,
+  RefusalProbeAnswer,
+} from "../../../../../packages/api/src/domains/ports";
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
@@ -55,22 +69,6 @@ vi.mock("../../../../../packages/api/src/identity/domains", () => ({
 }));
 
 const ISSUED_START = "2026-12-05T10:00:00.123456+00:00";
-
-import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
-import {
-  createDefaultProbeTransportPort,
-  createNodeProbeLookup,
-} from "../../../../../packages/api/src/domains/ports";
-import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
-import * as domainProbe from "../../../../../packages/auth/domain-probe";
-
-import type {
-  DomainOnboardingPorts,
-  RefusalProbeAnswer,
-} from "../../../../../packages/api/src/domains/ports";
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 const REFUSAL_PROBES = [
   { method: "GET", path: "/login" },

@@ -12,6 +12,12 @@ import { setPlatform } from "@ui-sdk/core/testing";
 import React from "react";
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  listShortcuts,
+  useShortcut,
+} from "../../../../../../../packages/ui/components/primitives/shortcut";
+import { EditorContext } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/editor-context";
+import { EditorToolbar } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/toolbar";
 
 const { toastError } = vi.hoisted(() => ({
   toastError: vi.fn(),
@@ -40,13 +46,6 @@ vi.mock("sonner", async (importOriginal) => {
 
   return actual;
 });
-
-import {
-  listShortcuts,
-  useShortcut,
-} from "../../../../../../../packages/ui/components/primitives/shortcut";
-import { EditorContext } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/editor-context";
-import { EditorToolbar } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/toolbar";
 
 type ChainMock = {
   focus: () => ChainMock;

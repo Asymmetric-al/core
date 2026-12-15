@@ -18,6 +18,9 @@ import type {
   OrganizationFundsSummaryResponse,
 } from "@asym/database/types";
 import type { ReactElement, ReactNode } from "react";
+import ReportsPage, {
+  ReportsPageView,
+} from "../../../../../apps/admin/app/(app)/reports/page-client";
 
 const mocks = vi.hoisted(() => ({
   useAdminCrmReport: vi.fn(),
@@ -52,10 +55,6 @@ vi.mock("@asym/auth/tenant-navigation", () => ({
     </a>
   ),
 }));
-
-import ReportsPage, {
-  ReportsPageView,
-} from "../../../../../apps/admin/app/(app)/reports/page-client";
 
 function renderWithUrl(
   ui: ReactElement,

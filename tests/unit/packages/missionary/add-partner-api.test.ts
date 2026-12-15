@@ -1,13 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const h = vi.hoisted(() => ({ fetch: vi.fn() }));
-
-vi.mock("@asym/database/own-api", () => ({ ownApiFetch: h.fetch }));
-
 import {
   addPartner,
   AddPartnerRefused,
 } from "../../../../packages/missionary/components/add-partner-api";
+
+const h = vi.hoisted(() => ({ fetch: vi.fn() }));
+
+vi.mock("@asym/database/own-api", () => ({ ownApiFetch: h.fetch }));
 
 const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ADDED = { donorId: "d-1", partyId: "p-1", duplicate: false };

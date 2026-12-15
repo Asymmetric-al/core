@@ -1,4 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createCarePrivateNote,
+  createCareThreadPost,
+  logCareActivity,
+  setManualAttentionFlag,
+  upsertCareGoal,
+  upsertCareRequirement,
+} from "../../../../../../packages/api/src/admin/member-care/mutations";
 
 const { rpcMock, revalidateTagMock } = vi.hoisted(() => ({
   rpcMock: vi.fn(),
@@ -8,15 +16,6 @@ const { rpcMock, revalidateTagMock } = vi.hoisted(() => ({
 vi.mock("next/cache", () => ({
   revalidateTag: revalidateTagMock,
 }));
-
-import {
-  createCarePrivateNote,
-  createCareThreadPost,
-  logCareActivity,
-  setManualAttentionFlag,
-  upsertCareGoal,
-  upsertCareRequirement,
-} from "../../../../../../packages/api/src/admin/member-care/mutations";
 
 const TENANT_ID = "00000000-0000-0000-0000-000000000001";
 const MISSIONARY_ID = "33333333-3333-4333-8333-333333333333";

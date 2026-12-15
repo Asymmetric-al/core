@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  readPasswordRecovery,
+  requireAnonymousVisitor,
+} from "../../../packages/auth/auth-screen";
 
 const auth = vi.hoisted(() => ({ getClaims: vi.fn(), getUser: vi.fn() }));
 const createClient = vi.hoisted(() => vi.fn(async () => ({ auth })));
@@ -28,11 +32,6 @@ vi.mock("next/navigation", () => ({
 vi.mock("../../../packages/auth/tenant-server", () => ({
   redirectInTenant,
 }));
-
-import {
-  readPasswordRecovery,
-  requireAnonymousVisitor,
-} from "../../../packages/auth/auth-screen";
 
 const NOW_MS = 1_800_000_000_000;
 const NOW = NOW_MS / 1000;

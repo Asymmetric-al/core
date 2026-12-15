@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SignOutOtherSessions } from "../../../../packages/ui/components/auth/sign-out-other-sessions";
 
 const api = vi.hoisted(() => ({ ownApiFetch: vi.fn() }));
 
@@ -19,8 +20,6 @@ const scope = vi.hoisted(() => ({ kind: "unscoped" as string }));
 vi.mock("@asym/database/document-scope", () => ({
   readDocumentScopeForSend: () => ({ kind: scope.kind }),
 }));
-
-import { SignOutOtherSessions } from "../../../../packages/ui/components/auth/sign-out-other-sessions";
 
 afterEach(() => {
   cleanup();
