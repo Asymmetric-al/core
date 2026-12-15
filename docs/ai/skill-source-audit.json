@@ -3,15 +3,15 @@
   "reviewedAt": "2026-12-01",
   "baselineCommit": "c4d36cb029121641b8882237632d0d6da434049e",
   "counts": {
-    "canonical": 202,
-    "runtimePerClient": 281,
+    "canonical": 203,
+    "runtimePerClient": 282,
     "lockEntries": 231,
     "outcomes": {
       "current": 74,
       "excluded": 1,
       "retained-snapshot": 5,
       "unresolved": 7,
-      "updated": 194
+      "updated": 195
     }
   },
   "treeHashAlgorithm": "SHA-256 of sorted POSIX relative path, NUL, file bytes, NUL; symlinks rejected.",
@@ -12062,6 +12062,65 @@
             "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
           ],
           "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
+      "name": "ultracite",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "Core adapter",
+      "source": "haydenbleasel/ultracite",
+      "importedRef": null,
+      "examinedRef": "c90eb9794b55e03ed3c37b17748bbf5abb203fdf",
+      "sourcePath": "skills/ultracite/SKILL.md",
+      "rawSkillHash": "0a89fadb555389710ee0a756591b93e9c657f8fa8aa12a6506a13a9e936516f3",
+      "lockHash": null,
+      "entrypointHash": "4a5d941026147829bdad1d55a6dce47744d289a8e8431025639031925381d65b",
+      "treeHash": "5760dfc856bddb4dcf1939247c6d51627a12ce477e1b343afca64c1ba5668604",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": [
+          {
+            "path": "references/UPSTREAM-LICENSE",
+            "sha256": "1489f7f3f3a315714a5499c0edd932102db31228dfc17eebf4c89a620988a813"
+          }
+        ]
+      },
+      "adaptations": [
+        "Use the pinned Ultracite presets with the Core launcher, formatter and bridges. Omit generic installation, upgrades and baseline advice."
+      ],
+      "evidence": "docs/ai/skills/ultracite/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "immutable-upstream-entrypoint",
+          "url": "https://github.com/haydenbleasel/ultracite/blob/c90eb9794b55e03ed3c37b17748bbf5abb203fdf/skills/ultracite/SKILL.md",
+          "rawSha256": "0a89fadb555389710ee0a756591b93e9c657f8fa8aa12a6506a13a9e936516f3",
+          "matchesAfterRepositoryMarkdownFormatting": false,
+          "acceptedDifferences": [
+            "Use the pinned Ultracite presets with the Core launcher, formatter and bridges. Omit generic installation, upgrades and baseline advice."
+          ]
+        },
+        {
+          "kind": "Core-installed-contract",
+          "source": "docs/ai/skills/ultracite/SKILL.md",
+          "authority": [
+            "package.json",
+            "bun.lock",
+            "oxlint.config.mts",
+            "oxfmt.config.mts",
+            "tooling/quality/lint.mts"
+          ],
+          "claim": "The adapter follows Core commands and records the reviewed Ultracite 8.3.2 release."
+        },
+        {
+          "kind": "exact-upstream-notice-import",
+          "source": "haydenbleasel/ultracite",
+          "ref": "c90eb9794b55e03ed3c37b17748bbf5abb203fdf",
+          "sourcePath": "license.md",
+          "installedPath": "references/UPSTREAM-LICENSE",
+          "sha256": "1489f7f3f3a315714a5499c0edd932102db31228dfc17eebf4c89a620988a813"
         }
       ]
     },

@@ -56,14 +56,28 @@ type ConnectedPaymentIntents = {
   };
 };
 
-function chargeTime(charge: unknown): number | null {
-  if (typeof charge !== "object" || charge === null) {
+function chargeTime(item: Record<string, unknown>): number | null {
+  const charge = item.latest_charge;
+
+  if (charge === undefined || charge === null || typeof charge === "string") {
     return null;
   }
 
-  const created = (charge as { created?: unknown }).created;
+  if (
+    typeof charge !== "object" ||
+    Array.isArray(charge) ||
+    !("created" in charge) ||
+    typeof charge.created !== "number" ||
+    !Number.isInteger(charge.created) ||
+    charge.created < 0 ||
+    charge.created > LAST_LISTED_SECOND
+  ) {
+    throw new Error(
+      `provider_listing_malformed ${String(item.object)} ${String(item.id)} has no payment time in whole seconds`,
+    );
+  }
 
-  return typeof created === "number" ? created : null;
+  return charge.created;
 }
 
 function asListed(value: unknown): number | null {
@@ -80,7 +94,7 @@ function providerPayment(intent: Record<string, unknown>): ProviderPayment {
     currency: String(intent.currency),
     livemode: intent.livemode as boolean,
     created: asListed(intent.created),
-    paid_at: chargeTime(intent.latest_charge),
+    paid_at: chargeTime(intent),
   };
 }
 
@@ -158,20 +172,20 @@ function listedObject<T extends string>(
 function listedPaidAt(item: Record<string, unknown>): number | null {
   const charge = item.latest_charge;
 
-  const paidAt =
-    typeof charge === "object" && charge !== null && "created" in charge
-      ? charge.created
-      : null;
-
-  if (typeof paidAt !== "number") {
+  if (charge === undefined || charge === null || typeof charge === "string") {
     return null;
   }
 
-  if (!wholeSecond(paidAt)) {
+  if (
+    typeof charge !== "object" ||
+    Array.isArray(charge) ||
+    !("created" in charge) ||
+    !wholeSecond(charge.created)
+  ) {
     throw malformed(item, "has no payment time in whole seconds");
   }
 
-  return paidAt;
+  return charge.created;
 }
 
 function listedPayment(intent: Record<string, unknown>): ProviderPayment {

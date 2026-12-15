@@ -30,7 +30,30 @@ For an existing database, run these read-only checks before the push to
 `production` or manual dispatch that will first apply the migrations.
 The push starts the release automatically.
 
-Before `20270205010000`, which gives no receipt file to a gift whose ledger disagrees with its receipt facts, count receipt heads by decision and organization with the read-only receipt-file census `SELECT g.tenant_id, s.decision, count(*) AS heads FROM public.posted_gifts g CROSS JOIN LATERAL private.current_receipt_source(g.tenant_id, g.id) s GROUP BY 1, 2 ORDER BY 1, 2;` and review every `inconsistent` row before the release.
+Before `20270205010000`, which gives no receipt file to a gift whose ledger disagrees with its receipt facts, run the two read-only receipt-file census queries below on the `postgres` connection the release job uses ([Connecting as the job does](#connecting-as-the-job-does)), because `private.current_receipt_source` can be called by its owner (`postgres`) only. First count receipt heads by organization and decision:
+
+```sql
+SELECT g.tenant_id, s.decision, count(*) AS heads
+FROM public.posted_gifts g
+CROSS JOIN LATERAL private.current_receipt_source(g.tenant_id, g.id) s
+GROUP BY 1, 2
+ORDER BY 1, 2;
+```
+
+If any organization has a non-zero `inconsistent` count, list the organization id and gift id of every `inconsistent` head (no donor, amount or other personal data) and review every listed gift before the release:
+
+```sql
+SELECT g.tenant_id, g.id
+FROM public.posted_gifts g
+CROSS JOIN LATERAL private.current_receipt_source(g.tenant_id, g.id) s
+WHERE s.decision = 'inconsistent'
+ORDER BY g.tenant_id, g.id
+LIMIT 100;
+```
+
+If 100 rows return, page through the rest by adding `AND (g.tenant_id, g.id) > ('<last tenant_id>'::uuid, '<last id>'::uuid)` to the `WHERE` clause with the last row's values and repeating until fewer than 100 rows return.
+
+On a database whose migration head is still before `20270172010000` (which creates `private.current_receipt_source`), these queries cannot run before the release: PostgreSQL rejects them with `ERROR: function private.current_receipt_source(uuid, uuid) does not exist` (`42883`), or with `ERROR: relation "public.posted_gifts" does not exist` (`42P01`) when the head is also before `20261130051000`. Applying `20270205010000` changes or removes no stored receipt-file row or object itself (it only changes what later claims, finishes and holds admit), and while receipt-file rendering is off (`RECEIPT_FILE_RENDERING_ENABLED` unset or `false`, or DocRaptor not configured with `PDF_STUDIO_DOCRAPTOR_MODE=production`), the half-hourly `receipt-file-schedule` job calls `public.gift_receipt_file_hold()` only and claims or renders nothing. On such a database, run both census queries right after the release, before receipt-file rendering is switched on, and review every listed `inconsistent` gift then.
 
 Before `20270152010000`–`20270152020000`, count cross-tenant mismatches across
 all ten batch-key child-to-parent foreign-key pairs. Expect `0` mismatches for
@@ -1158,7 +1181,7 @@ whole chain to a database with no recorded heads, and a guard in the
 migration would stop it (council R6).
 
 No dispatched operation repairs the ledger or rolls this migration back, so
-the three procedures below run by hand, in bash, from a checkout of the
+the procedures below run by hand, in bash, from a checkout of the
 released commit.
 
 #### Connecting as the job does
@@ -1569,8 +1592,8 @@ one transaction. Run it only when both hold:
   for s in queued in_progress requested waiting pending; do gh run list --workflow release.yml --status "$s"; done
   ```
 
-  From the rollback until step 3 of
-  [Applying it again after a rollback](#applying-it-again-after-a-rollback)
+  From the rollback until step 4 of
+  [Applying a migration again after a rollback](#applying-a-migration-again-after-a-rollback)
   dispatches the release, keep releases and preview rebuilds of that
   environment paused.
 
@@ -1606,7 +1629,8 @@ that its commit carries, and then stop at its gates, because the catalog gate
 fails on a helper that reads the token claim and the schema fingerprint
 differs from the replay's; no head would be recorded and nothing deployed.
 That is why releases stay paused. To release again, apply the migration again
-as the next section says.
+as [Applying a migration again after a rollback](#applying-a-migration-again-after-a-rollback)
+says.
 
 After the rollback, `authz.current_tenant_id()` reads the token's tenant
 claim again. A session whose token carries no tenant claim, as hosted
@@ -1632,62 +1656,177 @@ act in is then refused by Storage, and the route answers `502` ("Image
 upload failed.", `uploadOnce` in `packages/api/src/upload/image.ts`), exactly as
 before the migration with the first release's apps.
 
-#### Applying it again after a rollback
+### Applying a migration again after a rollback
 
-After a rollback the schema is the one before the migration, but the ledger
-still records 20261119135300. Releases and preview rebuilds of that
-environment stay paused from the rollback until the dispatch of step 3. Fix
-what made you roll back first; the order at the top of this section still
-holds. Then:
+After a migration's Down has run on a hosted database, the schema is back
+before that migration, but `supabase_migrations.schema_migrations` still
+records its version. Because the version stays recorded, the next release skips
+the forward migration file and can deploy application or worker code that calls
+objects the Down removed. For example, after
+`rollback_20270205010000_al2681_receipt_file_after_reversal.sql` runs on a
+hosted database, `20270205010000` stays in the ledger, so the next release
+skips `20270205010000_al2681_receipt_file_after_reversal.sql` and deploys a
+worker that calls `public.gift_receipt_file_claim(integer,integer)`, which the
+Down removed.
 
-1. Connect as above, and see that schema and ledger disagree and that
-   nothing came after: `recorded` reads `t`, `applied` reads `f` and `newest`
-   reads `t`. Both `recorded` and `applied` `t` means the migration is in
-   place; stop. `newest` `f` means a later migration was recorded after the
-   rollback, which a release that was not paused applies before its gates
-   stop it: stop, and remove nothing, because 20261119135300 would then sort
-   before the database's head, and the release job refuses a pending
-   migration dated at or before the head as out of order.
+This guarded procedure covers any single migration whose Down ran cleanly on a
+hosted database and whose forward file is ready to run again. Two worked
+examples:
+
+- **First worked example (`20261119135300`):**
+  `20261119135300_request_tenant_policies.sql`, after
+  `rollback_20261119135300_request_tenant_policies.sql`. Its probe is
+  `SELECT to_regprocedure('authz.request_assignment()') IS NOT NULL;` (`f`
+  after the Down, `t` once applied). The deploy-order rule at the top of
+  [The request-tenant policies: after the first release's apps, never below them](#the-request-tenant-policies-after-the-first-releases-apps-never-below-them)
+  still holds.
+- **Second worked example (`20270205010000`):**
+  `20270205010000_al2681_receipt_file_after_reversal.sql`, after
+  `rollback_20270205010000_al2681_receipt_file_after_reversal.sql`. Its probe
+  is `SELECT to_regprocedure('public.gift_receipt_file_claim(integer,integer)') IS NOT NULL;`
+  (`f` after the Down, `t` once applied). Where `20270207010000` (the
+  concurrent index on `public.posted_gifts`) or any later version is already
+  recorded in the same database, `20270205010000` is not the newest version in
+  the ledger, so `newest` reads `f` and the guard of step 2 stops this
+  procedure without removing anything.
+
+On `preview`, check one thing before step 1: every version the preview database
+records must have its file on the `production` branch, the rolled-back
+migration's forward file included. Compare the versions in
+`supabase_migrations.schema_migrations` with the files of
+`supabase/migrations/` on `production`. **Release** runs from `production`
+alone: the dispatch of step 4 cannot apply a file that only an unreleased commit
+carries, and its migration-order check (`scripts/release/migration-heads.mjs`)
+refuses a database that records a version, at or before the newest file of
+`production`, that `production` does not hold. The preview database records
+such versions after a rehearsal (see **Rehearsing an unreleased commit** above).
+If any recorded version is missing from `production`, remove nothing and rebuild
+preview with a rehearsal instead: the `preview-database` job resets and replays
+the preview database. A rehearsal by commit takes only the head of a branch, so
+when the commit rehearsed before is no longer one, rehearse the branch's current
+head.
+
+Fix what made you roll back first, then follow these steps in order:
+
+1. **Pause releases.** Keep releases and preview rebuilds of that environment
+   paused from the rollback until the fresh dispatch in step 4. Confirm no run
+   that can reach that environment's database is unfinished (for `preview`,
+   check `qa-smoke-preview-deploy.yml` too); this must print nothing:
 
    ```sh
-   psql "$DB" -X -c "select exists (select 1 from supabase_migrations.schema_migrations where version = '20261119135300') as recorded, to_regprocedure('authz.request_assignment()') is not null as applied, coalesce((select max(version) from supabase_migrations.schema_migrations) = '20261119135300', false) as newest"
+   for s in queued in_progress requested waiting pending; do gh run list --workflow release.yml --status "$s"; done
    ```
 
-2. Remove the version from the ledger. The block checks again that it is the
-   newest version and removes nothing otherwise. Go on only if the status
-   reads 0 and both `recorded` and `applied` read `f`:
+2. **Compare schema and ledger with the migration's own probe.** Connect as
+   [Connecting as the job does](#connecting-as-the-job-does), set `VERSION` to
+   the rolled-back migration's 14-digit version, and set `PROBE` to that
+   migration's read-only boolean probe expression (false after its Down, true
+   once applied); keep both set in the same shell for step 3. Run the ledger
+   check with that probe.
+
+   First worked example (`20261119135300`):
 
    ```sh
-   if [ "$(psql "$DB" -X -tA -c "select coalesce((select max(version) from supabase_migrations.schema_migrations) = '20261119135300', false)")" = t ]; then
-     SUPABASE_CLI_FORCE_PINNED=1 bun run supabase -- migration repair --status reverted 20261119135300 --db-url "$DB" --yes
+   VERSION='20261119135300'
+   PROBE="to_regprocedure('authz.request_assignment()') is not null"
+   psql "$DB" -X -c "select exists (select 1 from supabase_migrations.schema_migrations where version = '$VERSION') as recorded, ($PROBE) as applied, coalesce((select max(version) from supabase_migrations.schema_migrations) = '$VERSION', false) as newest"
+   ```
+
+   Second worked example (`20270205010000`):
+
+   ```sh
+   VERSION='20270205010000'
+   PROBE="to_regprocedure('public.gift_receipt_file_claim(integer,integer)') is not null"
+   psql "$DB" -X -c "select exists (select 1 from supabase_migrations.schema_migrations where version = '$VERSION') as recorded, ($PROBE) as applied, coalesce((select max(version) from supabase_migrations.schema_migrations) = '$VERSION', false) as newest"
+   ```
+
+   For another migration, replace `VERSION` with its 14-digit version and
+   replace `PROBE` with that migration's own read-only boolean probe expression
+   (false after its Down, true once applied).
+
+   Go on only when `recorded` reads `t`, `applied` reads `f` and `newest` reads
+   `t`:
+
+   - Both `recorded` `t` and `applied` `t` means the migration is in place;
+     stop.
+   - `newest` `f` means a newer version is recorded in the ledger (for example,
+     from a release that was not paused, which applies newer files before its
+     gates stop it). **Stop and remove nothing.** Removing an older version
+     would leave it sorting at or before the database's head, and the release
+     job refuses a pending migration dated at or before the head as out of
+     order. Reversing those newer versions first is a rollback of several
+     versions that this procedure does not cover (see **What this procedure does
+     not cover** below); follow [Rolling it back by hand](#rolling-it-back-by-hand)
+     and each newer migration's own rollback instructions or Down file when
+     available, or ship a forward fix when any newer version has no Down or
+     cannot be reversed cleanly.
+
+3. **Mark the version reverted with the pinned CLI, only while it is the newest
+   version in the ledger.** Keep `VERSION` and `PROBE` from step 2 set in the
+   same shell. The block checks again that `$VERSION` is the newest version and
+   removes nothing otherwise. Go on only if `repair exit status` reads `0`,
+   `recorded` reads `f`, and `applied` reads `f`:
+
+   ```sh
+   if [ "$(psql "$DB" -X -tA -c "select coalesce((select max(version) from supabase_migrations.schema_migrations) = '$VERSION', false)")" = t ]; then
+     SUPABASE_CLI_FORCE_PINNED=1 bun run supabase -- migration repair --status reverted "$VERSION" --db-url "$DB" --yes
      status=$?
    else
-     echo "20261119135300 is not the newest version in the ledger: stop, nothing removed"
+     echo "$VERSION is not the newest version in the ledger: stop, nothing removed"
      status=1
    fi
-   psql "$DB" -X -c "select exists (select 1 from supabase_migrations.schema_migrations where version = '20261119135300') as recorded, to_regprocedure('authz.request_assignment()') is not null as applied"
+   psql "$DB" -X -c "select exists (select 1 from supabase_migrations.schema_migrations where version = '$VERSION') as recorded, ($PROBE) as applied"
    unset PGPASSWORD PGREQUIREAUTH
    echo "repair exit status: $status"
    ```
 
-3. Dispatch **Release**, branch `production`, operation `release`, with
-   `environment` set to the environment whose database `$DB` is
-   (`production` or `preview`; the form's default is `production`). Its
-   migrate step applies 20261119135300 again, as a pending migration newer
-   than the database's head, and its gates compare the fingerprint with the
-   replay's before it records the heads. The recorded heads stay at
-   20261119135300 throughout (they only move forward), so the apps'
-   `/api/health/migrations` keeps answering `ok`.
+4. **Dispatch a fresh release and check the probe again.** Dispatch
+   **Release**, branch `production`, operation `release`, with `environment`
+   set to the environment whose database `$DB` is (`production` or `preview`;
+   the form's default is `production`). Its migrate step applies `$VERSION`
+   again as a pending migration newer than the database's head, and its gates
+   compare the schema fingerprint with the replay's before it records the heads
+   and deploys. The recorded heads only move forward, so the apps'
+   `/api/health/migrations` keeps answering `ok` throughout. Once the release
+   completes, connect as [Connecting as the job does](#connecting-as-the-job-does)
+   and run the migration's probe and ledger check again, then unset
+   `PGPASSWORD` and `PGREQUIREAUTH`; both `recorded` and `applied` must read
+   `t` (for `20270205010000`,
+   `SELECT to_regprocedure('public.gift_receipt_file_claim(integer,integer)') IS NOT NULL;`
+   must return `t`; for `20261119135300`,
+   `SELECT to_regprocedure('authz.request_assignment()') IS NOT NULL;` must
+   return `t`).
 
-This procedure was run on a disposable database built by replaying the chain
-with a full ledger, after the rollback, against a local Postgres without TLS,
-with the pinned CLI (2.121.0) first on the `PATH` and
-`SUPABASE_CLI_FORCE_PINNED=1`: step 1 read `t`, `f` and `t`, the repair
-exited 0 and the check read `f` twice, the job's own `db push` then applied
-20261119135300, and the schema fingerprint equalled the migrated chain's. On a
-second copy with 20991231000000 recorded after the rollback, step 1 read `t`,
-`f` and `f`, and step 2 removed nothing and ended with status 1, the row of
-20261119135300 still recorded.
+For the first worked example (`20261119135300`), this procedure was run on a
+disposable database built by replaying the chain with a full ledger, after the
+rollback, against a local Postgres without TLS, with the pinned CLI (2.121.0)
+first on the `PATH` and `SUPABASE_CLI_FORCE_PINNED=1`: step 2 read `t`, `f` and
+`t`, the repair exited 0 and the check read `f`, the job's own `db push` then
+applied `20261119135300`, and the schema fingerprint equalled the migrated
+chain's. On a second copy with `20991231000000` recorded after the rollback,
+step 2 read `t`, `f` and `f`, and step 3 removed nothing and ended with status
+1, the row of `20261119135300` still recorded.
+
+**What this procedure does not cover:**
+
+- Rolling back application or worker builds before running a migration's Down;
+  do that first whenever the running release depends on objects the Down
+  removes.
+- Running a migration's Down SQL itself, or recovering a migration that has no
+  Down file.
+- A Down that is destructive or leaves row state or constraints that block
+  re-applying the forward file without out-of-band data repair, or a
+  multi-migration rollback whose versions must all be reversed and marked
+  reverted newest-first together (for example, the seven-version rollback of
+  `20270152010000`).
+- A migration that committed while its ledger row was never written (use
+  [If the migration committed but its ledger row is missing](#if-the-migration-committed-but-its-ledger-row-is-missing))
+  or a failed concurrent index build (see **Migrate** above).
+- Removing a ledger row directly with SQL or reverting a version out of order
+  while newer versions remain recorded.
+- A `preview` database that records any version whose file is not on the
+  `production` branch (a rehearsal of an unreleased commit records such
+  versions): rebuild preview with a rehearsal of a branch head instead.
 
 ### Tenant records and giving targets (WP3a part 1a: 20261120130001 to 20261120130006)
 
@@ -3132,6 +3271,39 @@ migration that fails with `40P01` or `55P03` has left nothing behind; it is run
 again. If the zero-rows migration (`20270197010000`) is itself rolled back,
 donors created before it is applied again have no stored row; the backfill job
 is run again after it is applied again.
+
+Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
+`private.giving_month`, monthly giving per organization, currency, month and
+shard, kept from the release on by the same ledger triggers, with the
+owner-only rebuild `private.rebuild_giving_month` and the bucket law
+`private.check_giving_month_coverage`. The migration creates the table empty.
+`private.giving_month` is not to be trusted, and no reader may use it, until
+the months backfill has ended with coverage complete after the release. That
+operator step does not exist yet: the `--months` mode of this script, with
+`--after-bucket` to resume, is the next change of AL-2681 (the monthly giving
+backfill), and no reader of the month table ships before it. A ledger write
+after the release touches only its own bucket (one currency, one month, one of
+the 16 shards). A bucket that is missing or not ready is filled from the whole
+ledger at that write. A bucket that is ready moves by the amounts of the write
+from then on; the upkeep computes it again from the ledger only for a change
+it marks inexact. A write therefore does not repair a wrong figure in a ready
+bucket: the owner-only rebuild does. The other shards of that month stay
+missing until a write touches them or the months backfill runs, so the
+backfill can start at any time after the release. After
+any Down and a second apply of `20270211010000` or `20270187010000`, the month
+table starts empty again and the months backfill runs again; it never overlaps
+a Down or an apply. Roll `20270211010000` back before `20270187010000`, and
+apply them again in the order `20270187010000`, then `20270211010000`: the
+month upkeep takes the row type of `20270187010000`, so while the month
+objects exist the Down of `20270187010000` stops with `2BP01` ("cannot drop
+type private.donor_giving_change because other objects depend on it") and
+changes nothing, and the month Up applied first stops with `42704` (the type
+does not exist). Applying `20270187010000` again creates that row type with
+`USAGE` for `PUBLIC` until `20270196010000`, which takes it away, is applied
+again too. The month Up waits for ledger writes that are already open, at most
+2 seconds at each lock it takes (the four ledger tables, then
+`private.donor_giving`, before it replaces the maintainer) and, on a busy
+database, stops with `55P03` and changes nothing; it is run again.
 
 ### The database's certificate
 

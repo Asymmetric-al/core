@@ -1726,33 +1726,38 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A, unchanged } = await world();
 
-        const missionaries = [
-          await worker(db, A, "standard"),
-          await worker(db, A, "standard"),
-        ];
+        const waitingWorker = await worker(db, A, "standard");
+        const pool = [];
 
-        const waiting = [];
-
-        for (const [n, missionary] of missionaries.entries()) {
-          waiting.push(
-            await k.post(await k.stage(A, `Waiting${n}`, missionary)),
+        for (let n = 0; n < 12; n++) {
+          pool.push(
+            await k.post(await k.stage(A, `Waiting${n}`, waitingWorker)),
           );
         }
 
         await k.first(A.tenant);
         const firsts = await k.claim(25, 2);
-        expect(firsts).toHaveLength(2);
+        expect(firsts).toHaveLength(12);
 
         for (const row of firsts) {
           await k.ready(row);
         }
 
+        const ordered = [...pool].sort((a, b) =>
+          a.gift < b.gift ? -1 : a.gift > b.gift ? 1 : 0,
+        );
+
+        const fillers = ordered.slice(0, 10);
+        const waiting = ordered.slice(10);
+
         for (const g of waiting) {
           await k.change(g, "refund", 3000, "succeeded");
         }
 
-        for (const [n, missionary] of missionaries.entries()) {
-          await k.unpublish(missionary, `Waiting Worker ${n}`, null, true);
+        await k.unpublish(waitingWorker, "Waiting Worker", null, true);
+
+        for (const g of fillers) {
+          await k.change(g, "refund", 10_000, "succeeded");
         }
 
         for (const g of waiting) {
@@ -1781,6 +1786,32 @@ describe.skipIf(!ADMIN_URL)(
             r.attempts,
             r.next_at,
           ]);
+
+        expect(await k.hold()).toEqual({ held: 1 });
+        expect(at(await k.files(unsafe), 0)).toMatchObject({
+          status: "pending",
+          pending_reason: "renderer_not_configured",
+          attempts: 0,
+        });
+
+        for (const g of waiting) {
+          expect(await k.decision(g)).toBe("pending_reissue");
+          expect(await shape(g)).toEqual([
+            [1, 1, "ready", null, 1, null],
+            [2, 2, "pending", "awaiting_render", 0, null],
+          ]);
+        }
+
+        expect(
+          (await k.files(copied)).map((r) => [
+            r.status,
+            r.pending_reason,
+            r.attempts,
+          ]),
+        ).toEqual([
+          ["pending", "awaiting_render", 0],
+          ["pending", "awaiting_render", 0],
+        ]);
 
         await k.first(A.tenant);
         const rows = await k.claim(1, 2);
