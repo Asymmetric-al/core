@@ -26,6 +26,14 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Outcome, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -187,31 +195,35 @@ describe.skipIf(!ADMIN_URL)(
     async function accountRowOf(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false ORDER BY created_at LIMIT 1",
-          [tenant],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await db.query(
+            "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false ORDER BY created_at LIMIT 1",
+            [tenant],
+          )
+        ).rows[0],
+      );
     }
 
     async function casesOf(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT id, kind, provenance, payment_object_id, donation_id, provider_object, resolution, resolved_at
+      return readRows(
+        (
+          await db.query(
+            `SELECT id, kind, provenance, payment_object_id, donation_id, provider_object, resolution, resolved_at
              FROM public.payment_event_cases WHERE tenant_id = $1 ORDER BY created_at, id`,
-          [tenant],
-        )
-      ).rows as Record<string, unknown>[];
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     async function moneyOf(tenant: string, observations = true) {
       await role(db, null);
 
       const q = async (sql: string) =>
-        (await db.query(sql, [tenant])).rows as Record<string, unknown>[];
+        readRows((await db.query(sql, [tenant])).rows);
 
       return digest({
         donations: await q(
@@ -253,7 +265,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       const q = async (sql: string) =>
-        (await db.query(sql, [tenant])).rows as Record<string, unknown>[];
+        readRows((await db.query(sql, [tenant])).rows);
 
       return digest({
         money: await moneyOf(tenant),
@@ -369,7 +381,7 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         pi: listed.pi,
-        donationId: adopted.rows[0].r.donationId as string,
+        donationId: readText(readCommand(adopted.rows[0]).donationId),
       };
     }
 
@@ -706,7 +718,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const dismissed = await resolve(
           admin,
-          open!.id as string,
+          readRowId(open),
           "abandon",
           "Dispute reviewed at Stripe",
         );
@@ -769,7 +781,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const dismissed = await resolve(
           admin,
-          open!.id as string,
+          readRowId(open),
           "abandon",
           "Payment reviewed at Stripe",
         );
@@ -911,7 +923,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const dismissed = await resolve(
           admin,
-          open!.id as string,
+          readRowId(open),
           "abandon",
           "Underpaid payment reviewed at Stripe",
         );
@@ -1156,14 +1168,18 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(db, intake);
-      const stage = (await giftOf(db, intake.donationId))!;
+      const stage = readStagedGift(await giftOf(db, intake.donationId));
 
-      const rev = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [stage.id],
-        )
-      ).rows[0].rev;
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [stage.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const posted = await asCaller(
         db,
@@ -1174,7 +1190,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(posted.ok, posted.message).toBe(true);
 
-      return { pi, gift: posted.rows[0].r.posted_gift_id as string };
+      return { pi, gift: readText(readCommand(posted.rows[0]).posted_gift_id) };
     }
 
     async function reservation(
@@ -1195,7 +1211,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const updated = await db.query(
         "update private.posted_refund_reservations set refund_id=$2, state=$3 where operation_id=$1",
-        [asked.rows[0].r.id, refundId, state],
+        [readText(readCommand(asked.rows[0]).id), refundId, state],
       );
 
       expect(updated.rowCount).toBe(1);
@@ -1354,7 +1370,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(adopted.ok, adopted.message).toBe(true);
-        const donationId = adopted.rows[0].r.donationId as string;
+        const donationId = readText(readCommand(adopted.rows[0]).donationId);
 
         await s1.query("BEGIN");
 
@@ -1391,7 +1407,7 @@ describe.skipIf(!ADMIN_URL)(
             [A.tenant, donationId],
           );
 
-          expect(staged.rows[0].n).toBe(1);
+          expect(readRow(staged.rows[0]).n).toBe(1);
           await expect(donationRow(donationId)).resolves.toMatchObject({
             status: "completed",
           });
@@ -1433,7 +1449,7 @@ describe.skipIf(!ADMIN_URL)(
             [fn],
           );
 
-          expect(publicAcl.rows[0].granted, fn).toBe(false);
+          expect(readRow(publicAcl.rows[0]).granted, fn).toBe(false);
         }
 
         const admin = await staff(db, A, "admin");
@@ -1458,7 +1474,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const [open] = await casesOf(A.tenant);
         expect(open).toMatchObject({ kind: "refund_missing_in_core" });
-        const id = open!.id as string;
+        const id = readRowId(open);
 
         await expect(
           resolve(finance, id, "abandon", "Stripe holds none"),
@@ -1494,7 +1510,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "select indexname from pg_indexes where schemaname='public' and tablename='payment_event_cases' and indexname like 'payment_event_cases_one_open_comparison%' order by 1",
         )
-      ).rows.map((r) => r.indexname as string);
+      ).rows.map((r) => readText(readRow(r).indexname));
     }
 
     it("the rollback restores each previous body, the previous open-case key and every owner, grant and mark, keeps every case and pass row, and the forward migration then restores the same catalog (D-18, AL-2681 reconciliation worker guards: the later worker-guards migration replaces compare_bound_reversal again, so it is rolled back first and applied again last)", () =>

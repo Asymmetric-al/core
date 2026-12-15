@@ -19,6 +19,12 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import type { Line, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readInteger,
+  readRow,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 export type Giver = { id: string; email: string; last: string };
 
@@ -97,7 +103,7 @@ export function postingKit(db: pg.Client) {
     });
 
     const { pi } = await pay(db, intake);
-    const row = (await giftOf(db, intake.donationId))!;
+    const row = readStagedGift(await giftOf(db, intake.donationId));
     expect(row.donor_id).toBe(person.id);
 
     return {
@@ -106,17 +112,21 @@ export function postingKit(db: pg.Client) {
       giver: person,
       pi,
       donation: intake.donationId,
-      stageId: row.id as string,
+      stageId: row.id,
     };
   }
 
   async function revisionOfStage(s: Stage) {
-    return (
-      await db.query(
-        "select updated_at::text rev from public.staged_gifts where id=$1",
-        [s.stageId],
-      )
-    ).rows[0].rev as string;
+    return readText(
+      readRow(
+        (
+          await db.query(
+            "select updated_at::text rev from public.staged_gifts where id=$1",
+            [s.stageId],
+          )
+        ).rows[0],
+      ).rev,
+    );
   }
 
   async function approve(
@@ -211,12 +221,16 @@ export function postingKit(db: pg.Client) {
   }
 
   async function revision(tenant: string, gift: string) {
-    return (
-      await db.query(
-        "select revision from private.posted_gift_revision_state where tenant_id=$1 and posted_gift_id=$2",
-        [tenant, gift],
-      )
-    ).rows[0].revision as number;
+    return readInteger(
+      readRow(
+        (
+          await db.query(
+            "select revision from private.posted_gift_revision_state where tenant_id=$1 and posted_gift_id=$2",
+            [tenant, gift],
+          )
+        ).rows[0],
+      ).revision,
+    );
   }
 
   async function directCorrections(who: Staff) {

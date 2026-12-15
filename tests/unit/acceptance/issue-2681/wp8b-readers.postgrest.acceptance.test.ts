@@ -59,6 +59,14 @@ import {
 import { policies } from "../../packages/api/projection/fixtures";
 
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 const url = process.env.WP8A_REST_IT_URL;
 const database = process.env.WP8A_REST_IT_DATABASE_URL;
@@ -206,143 +214,171 @@ describe.skipIf(!ready)(
         const feeId = await feeFund(db, fx.A);
         ids.feeFund = feeId;
 
-        assignments.financeA = (
-          await db.query(
-            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
+        assignments.financeA = readRowId(
+          (
+            await db.query(
+              `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
              VALUES ($1, $2, 'staff', 'finance', true) RETURNING id`,
-            [logins.financeA!.id, fx.A.tenant],
-          )
-        ).rows[0].id as string;
+              [logins.financeA!.id, fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
-        assignments.financeB = (
-          await db.query(
-            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
+        assignments.financeB = readRowId(
+          (
+            await db.query(
+              `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
              VALUES ($1, $2, 'staff', 'finance', true) RETURNING id`,
-            [logins.financeB!.id, fx.B.tenant],
-          )
-        ).rows[0].id as string;
+              [logins.financeB!.id, fx.B.tenant],
+            )
+          ).rows[0],
+        );
 
-        assignments.workerA = (
-          await db.query(
-            `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+        assignments.workerA = readRowId(
+          (
+            await db.query(
+              `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
              VALUES ($1, $2, 'missionary', true) RETURNING id`,
-            [logins.workerA!.id, fx.A.tenant],
-          )
-        ).rows[0].id as string;
+              [logins.workerA!.id, fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
-        assignments.donorA = (
-          await db.query(
-            `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+        assignments.donorA = readRowId(
+          (
+            await db.query(
+              `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
              VALUES ($1, $2, 'donor', true) RETURNING id`,
-            [logins.donorA!.id, fx.A.tenant],
-          )
-        ).rows[0].id as string;
+              [logins.donorA!.id, fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
-        assignments.donorB = (
-          await db.query(
-            `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+        assignments.donorB = readRowId(
+          (
+            await db.query(
+              `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
              VALUES ($1, $2, 'donor', true) RETURNING id`,
-            [logins.donorB!.id, fx.B.tenant],
-          )
-        ).rows[0].id as string;
+              [logins.donorB!.id, fx.B.tenant],
+            )
+          ).rows[0],
+        );
 
-        const workerPartyA = (
-          await db.query(
-            "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Field Worker A') RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0].id as string;
+        const workerPartyA = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Field Worker A') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'invitation')",
           [fx.A.tenant, logins.workerA!.id, workerPartyA],
         );
-        ids.workerA = (
-          await db.query(
-            `INSERT INTO public.missionaries
+        ids.workerA = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.missionaries
                (tenant_id, legal_entity_id, profile_id, party_id)
              VALUES ($1, $2, $3, $4) RETURNING id`,
-            [fx.A.tenant, fx.A.entity, logins.workerA!.id, workerPartyA],
-          )
-        ).rows[0].id as string;
+              [fx.A.tenant, fx.A.entity, logins.workerA!.id, workerPartyA],
+            )
+          ).rows[0],
+        );
 
-        const donorPartyA = (
-          await db.query(
-            "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Named Donor') RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0].id as string;
+        const donorPartyA = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Named Donor') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
           [fx.A.tenant, logins.donorA!.id, donorPartyA],
         );
-        ids.namedDonor = (
-          await db.query(
-            `INSERT INTO public.donors
+        ids.namedDonor = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.donors
                (tenant_id, party_id, ministry_assignment_id, name, email, status,
                 total_given, gift_count, last_gift_date, giving_preferences)
              VALUES ($1, $2, $4, 'Named Donor', $3, 'active', 2500, 1, now(),
                      '{"defaultAnonymousToRecipient": false}'::jsonb)
              RETURNING id`,
-            [fx.A.tenant, donorPartyA, logins.donorA!.email, ids.workerA],
-          )
-        ).rows[0].id as string;
+              [fx.A.tenant, donorPartyA, logins.donorA!.email, ids.workerA],
+            )
+          ).rows[0],
+        );
 
         const anonEmail = uniqueEmail("r8-anon");
         ids.anonEmail = anonEmail;
 
-        const anonPartyA = (
-          await db.query(
-            "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Anonymous Donor') RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0].id as string;
+        const anonPartyA = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Anonymous Donor') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
-        ids.anonDonor = (
-          await db.query(
-            `INSERT INTO public.donors
+        ids.anonDonor = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.donors
                (tenant_id, party_id, ministry_assignment_id, name, email, status,
                 total_given, gift_count, giving_preferences)
              VALUES ($1, $2, $4, 'Anonymous Donor', $3, 'active', 0, 0,
                      '{"defaultAnonymousToRecipient": false}'::jsonb)
              RETURNING id`,
-            [fx.A.tenant, anonPartyA, anonEmail, ids.workerA],
-          )
-        ).rows[0].id as string;
+              [fx.A.tenant, anonPartyA, anonEmail, ids.workerA],
+            )
+          ).rows[0],
+        );
 
-        const donorPartyB = (
-          await db.query(
-            "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Org B Donor') RETURNING id",
-            [fx.B.tenant],
-          )
-        ).rows[0].id as string;
+        const donorPartyB = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Org B Donor') RETURNING id",
+              [fx.B.tenant],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
           [fx.B.tenant, logins.donorB!.id, donorPartyB],
         );
-        ids.donorB = (
-          await db.query(
-            `INSERT INTO public.donors
+        ids.donorB = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.donors
                (tenant_id, party_id, name, email, status, total_given, gift_count)
              VALUES ($1, $2, 'Org B Donor', $3, 'active', 0, 0)
              RETURNING id`,
-            [fx.B.tenant, donorPartyB, logins.donorB!.email],
-          )
-        ).rows[0].id as string;
+              [fx.B.tenant, donorPartyB, logins.donorB!.email],
+            )
+          ).rows[0],
+        );
 
         await role(db, "postgres");
-        ids.legacyGift = (
-          await db.query(
-            `INSERT INTO public.donations
+        ids.legacyGift = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.donations
                (tenant_id, donor_id, missionary_id, fund_id, amount, currency, status,
                 intake_format, gift_date, created_at)
              VALUES ($1, $2, $3, $4, 2500, 'usd', 'completed', 'legacy_header', CURRENT_DATE, now())
              RETURNING id`,
-            [fx.A.tenant, ids.namedDonor, ids.workerA, fx.A.fund],
-          )
-        ).rows[0].id as string;
+              [fx.A.tenant, ids.namedDonor, ids.workerA, fx.A.fund],
+            )
+          ).rows[0],
+        );
         await role(db, null);
 
         const inReview = await giftIntake(db, fx.A, {
@@ -408,14 +444,18 @@ describe.skipIf(!ready)(
           ["named", postedNamed.donationId],
           ["anon", postedAnon.donationId],
         ] as const) {
-          const sg = (await giftOf(db, donationId))!;
+          const sg = readStagedGift(await giftOf(db, donationId));
 
-          const rev = (
-            await db.query(
-              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-              [sg.id],
-            )
-          ).rows[0]!.updated_at as string;
+          const rev = readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+                  [sg.id],
+                )
+              ).rows[0],
+            ).updated_at,
+          );
 
           const approved = await asCaller(
             db,
@@ -425,9 +465,9 @@ describe.skipIf(!ready)(
           );
 
           expect(approved.ok).toBe(true);
-          ids[`posted_${label}_id`] = (
-            approved.rows[0]!.r as Record<string, unknown>
-          ).posted_gift_id as string;
+          ids[`posted_${label}_id`] = readText(
+            readCommand(approved.rows[0]).posted_gift_id,
+          );
         }
       });
     }, 60_000);
@@ -719,7 +759,10 @@ describe.skipIf(!ready)(
 
         const sweep = reconcileAgedClaimedContributionRefundAttempt({
           supabaseAdmin,
-          attempt: { ...attempt, updatedAt: aged.rows[0].token },
+          attempt: {
+            ...attempt,
+            updatedAt: readText(readRow(aged.rows[0]).token),
+          },
           stripe,
         });
 
@@ -730,7 +773,7 @@ describe.skipIf(!ready)(
           blocked = (
             await db.query(
               "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))) AS blocked",
-              [aged.rows[0].pid],
+              [readRow(aged.rows[0]).pid],
             )
           ).rows[0].blocked;
         }
@@ -742,12 +785,14 @@ describe.skipIf(!ready)(
         expect(blocked).toBe(true);
         expect(refunds.list).toHaveBeenCalledOnce();
         expect(
-          (
-            await db.query(
-              "SELECT status FROM public.contribution_correction_requests WHERE id=$1",
-              [requestId],
-            )
-          ).rows[0].status,
+          readRow(
+            (
+              await db.query(
+                "SELECT status FROM public.contribution_correction_requests WHERE id=$1",
+                [requestId],
+              )
+            ).rows[0],
+          ).status,
         ).toBe("pending");
       } finally {
         await holder.end();
@@ -888,28 +933,36 @@ describe.skipIf(!ready)(
               expect.any(String),
             );
             expect(
-              (
-                await db.query(
-                  "SELECT status FROM public.contribution_corrections WHERE id=$1",
-                  [correctionId],
-                )
-              ).rows[0].status,
+              readRow(
+                (
+                  await db.query(
+                    "SELECT status FROM public.contribution_corrections WHERE id=$1",
+                    [correctionId],
+                  )
+                ).rows[0],
+              ).status,
             ).toBe("failed");
             expect(
-              (
-                await db.query(
-                  "SELECT count(*)::int AS n FROM public.contribution_operation_audit_events WHERE correction_id=$1",
-                  [correctionId],
-                )
-              ).rows[0].n,
+              readInteger(
+                readRow(
+                  (
+                    await db.query(
+                      "SELECT count(*)::int AS n FROM public.contribution_operation_audit_events WHERE correction_id=$1",
+                      [correctionId],
+                    )
+                  ).rows[0],
+                ).n,
+              ),
             ).toBe(1);
             expect(
-              (
-                await db.query(
-                  "SELECT status FROM public.contribution_correction_requests WHERE id=$1",
-                  [requestId],
-                )
-              ).rows[0].status,
+              readRow(
+                (
+                  await db.query(
+                    "SELECT status FROM public.contribution_correction_requests WHERE id=$1",
+                    [requestId],
+                  )
+                ).rows[0],
+              ).status,
             ).toBe("approved");
             expect(create).toHaveBeenCalledOnce();
           }
@@ -1439,34 +1492,40 @@ describe.skipIf(!ready)(
       try {
         await commit(async () => {
           await role(db, null);
-          spouseAssignmentId = (
-            await db.query(
-              `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+          spouseAssignmentId = readRowId(
+            (
+              await db.query(
+                `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
                VALUES ($1, $2, 'donor', true) RETURNING id`,
-              [spouseLogin.id, fx.A.tenant],
-            )
-          ).rows[0].id as string;
+                [spouseLogin.id, fx.A.tenant],
+              )
+            ).rows[0],
+          );
 
-          const spouseParty = (
-            await db.query(
-              "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Pat Spouse') RETURNING id",
-              [fx.A.tenant],
-            )
-          ).rows[0].id as string;
+          const spouseParty = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Pat Spouse') RETURNING id",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          );
 
           await db.query(
             "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
             [fx.A.tenant, spouseLogin.id, spouseParty],
           );
-          spouseDonorId = (
-            await db.query(
-              `INSERT INTO public.donors
+          spouseDonorId = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.donors
                  (tenant_id, party_id, name, email, status, total_given, gift_count)
                VALUES ($1, $2, 'Pat Spouse', $3, 'active', 0, 0)
                RETURNING id`,
-              [fx.A.tenant, spouseParty, spouseLogin.email],
-            )
-          ).rows[0].id as string;
+                [fx.A.tenant, spouseParty, spouseLogin.email],
+              )
+            ).rows[0],
+          );
 
           const guestIntake = await giftIntake(db, fx.A, {
             contact: {
@@ -1479,7 +1538,7 @@ describe.skipIf(!ready)(
 
           await pay(db, guestIntake);
           heldDonationId = guestIntake.donationId;
-          const sg = (await giftOf(db, heldDonationId))!;
+          const sg = readStagedGift(await giftOf(db, heldDonationId));
           heldStagedGiftId = sg.id;
 
           await role(db, null);
@@ -1540,12 +1599,16 @@ describe.skipIf(!ready)(
 
           await role(db, null);
 
-          const rev = (
-            await db.query(
-              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-              [heldStagedGiftId],
-            )
-          ).rows[0]!.updated_at as string;
+          const rev = readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+                  [heldStagedGiftId],
+                )
+              ).rows[0],
+            ).updated_at,
+          );
 
           const relinked = await asCaller(
             db,
@@ -1663,13 +1726,15 @@ describe.skipIf(!ready)(
       const { donationId, pi, target, workerId } = await commit(async () => {
         const workerId = await worker(db, fx.A, "standard");
 
-        const target = (
-          await db.query(
-            `insert into public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
+        const target = readRowId(
+          (
+            await db.query(
+              `insert into public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
            values($1,$2,'Row parity worker fund',$3,'direct_link_only') returning id`,
-            [tenantId, fx.A.entity, workerId],
-          )
-        ).rows[0].id as string;
+              [tenantId, fx.A.entity, workerId],
+            )
+          ).rows[0],
+        );
 
         const gift = await giftIntake(db, fx.A, {
           actor: { user: owner.id, email: owner.email, confirmed: true },
@@ -1784,14 +1849,18 @@ describe.skipIf(!ready)(
       expect(before.row.stagedGiftStatus).not.toBe("posted");
 
       const post = async (id: string) => {
-        const stage = (await giftOf(db, id))!;
+        const stage = readStagedGift(await giftOf(db, id));
 
-        const revision = (
-          await db.query(
-            "select updated_at::text rev from public.staged_gifts where id=$1",
-            [stage.id],
-          )
-        ).rows[0].rev;
+        const revision = readText(
+          readRow(
+            (
+              await db.query(
+                "select updated_at::text rev from public.staged_gifts where id=$1",
+                [stage.id],
+              )
+            ).rows[0],
+          ).rev,
+        );
 
         const posted = await command(
           "select public.approve_and_post_staged_gift($1,$2,$3,$4,'Post measured gift') r",
@@ -1913,10 +1982,10 @@ describe.skipIf(!ready)(
 
           const reduced = await db.query(
             "select public.reduce_deferred_refund($1,$2) r",
-            [event.id, job.rows[0].r.attempt],
+            [event.id, readCommand(job.rows[0]).attempt],
           );
 
-          expect(reduced.rows[0].r.outcome).toBe("applied");
+          expect(readCommand(reduced.rows[0]).outcome).toBe("applied");
         });
 
       await refund("succeeded");

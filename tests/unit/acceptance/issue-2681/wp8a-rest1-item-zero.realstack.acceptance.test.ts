@@ -24,6 +24,7 @@ import {
   storeEvent,
   windowEndsIn,
 } from "./wp8a-rest1-harness";
+import { readInteger, readRow, readRowId, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -116,11 +117,15 @@ describe.skipIf(!ADMIN_URL)(
       async function mutantCore(filter: RegExp) {
         await role(db, null);
 
-        const text = (
-          await db.query(
-            "SELECT pg_get_functiondef('tenant_guard.money_apply_payment_event(uuid)'::regprocedure) AS d",
-          )
-        ).rows[0].d as string;
+        const text = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT pg_get_functiondef('tenant_guard.money_apply_payment_event(uuid)'::regprocedure) AS d",
+              )
+            ).rows[0],
+          ).d,
+        );
 
         expect(filter.test(text)).toBe(true);
         await db.query(text.replace(filter, ""));
@@ -146,8 +151,9 @@ describe.skipIf(!ADMIN_URL)(
             const fx = await seedTwoTenants(db);
             const intake = await giftIntake(db, fx.A);
 
-            const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
-              .id as string;
+            const op = readRowId(
+              (await enqueue(db, fx.A, intake.donationId)).rows[0],
+            );
 
             await replica(
               db,
@@ -183,8 +189,9 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const intake = await giftIntake(db, fx.A);
 
-        const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
-          .id as string;
+        const op = readRowId(
+          (await enqueue(db, fx.A, intake.donationId)).rows[0],
+        );
 
         await claim(db, op);
         await report(db, op, 1, {
@@ -260,12 +267,14 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           await role(db, null);
 
-          const donation = (
-            await db.query(
-              "INSERT INTO public.donations (tenant_id, amount, currency, status) VALUES ($1, 500, 'usd', 'completed') RETURNING id",
-              [fx.A.tenant],
-            )
-          ).rows[0].id as string;
+          const donation = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.donations (tenant_id, amount, currency, status) VALUES ($1, 500, 'usd', 'completed') RETURNING id",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          );
 
           await db.query(
             "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd')",
@@ -302,12 +311,16 @@ describe.skipIf(!ADMIN_URL)(
           expect(deleted.ok).toBe(true);
           await role(db, null);
           expect(
-            (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.staged_gifts WHERE donation_id = $1",
-                [donation],
-              )
-            ).rows[0].n,
+            readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.staged_gifts WHERE donation_id = $1",
+                    [donation],
+                  )
+                ).rows[0],
+              ).n,
+            ),
           ).toBe(0);
         }));
     });

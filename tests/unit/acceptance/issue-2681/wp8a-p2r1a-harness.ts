@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 import type pg from "pg";
+import {
+  readBoolean,
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+} from "./postgres-result";
 
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
@@ -112,31 +119,37 @@ export async function legacySagaGift(
 ) {
   await role(db, null);
 
-  const donorId = (
-    await db.query(
-      `INSERT INTO public.donors (tenant_id, party_id, giving_preferences, total_given)
+  const donorId = readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.donors (tenant_id, party_id, giving_preferences, total_given)
        VALUES ($1, public.donor_party_for_insert($1, NULL, NULL, NULL), '{}'::jsonb, 0)
        RETURNING id`,
-      [tenantId],
-    )
-  ).rows[0].id as string;
+        [tenantId],
+      )
+    ).rows[0],
+  );
 
-  const donationId = (
-    await db.query(
-      `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status)
+  const donationId = readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status)
        VALUES ($1, $2, $3, 'usd', 'processing') RETURNING id`,
-      [tenantId, donorId, amount],
-    )
-  ).rows[0].id as string;
+        [tenantId, donorId, amount],
+      )
+    ).rows[0],
+  );
 
-  const outboxId = (
-    await db.query(
-      `INSERT INTO public.donation_saga_outbox
+  const outboxId = readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.donation_saga_outbox
          (tenant_id, donation_id, donor_id, amount, currency, idempotency_key, status, next_attempt_at)
        VALUES ($1, $2, $3, $4, 'usd', $5, 'pending', now()) RETURNING id`,
-      [tenantId, donationId, donorId, amount, key],
-    )
-  ).rows[0].id as string;
+        [tenantId, donationId, donorId, amount, key],
+      )
+    ).rows[0],
+  );
 
   return { donation_id: donationId, outbox_id: outboxId, donor_id: donorId };
 }
@@ -245,11 +258,15 @@ export async function removeTwoTenants(db: pg.Client, fx: Fixture) {
       "public.gift_receipt_facts",
       "public.legal_entity_receipt_sequences",
     ]) {
-      const hasTable = (
-        await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [
-          immutable,
-        ])
-      ).rows[0].present as boolean;
+      const hasTable = readBoolean(
+        readRow(
+          (
+            await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [
+              immutable,
+            ])
+          ).rows[0],
+        ).present,
+      );
 
       if (!hasTable) {
         continue;
@@ -308,9 +325,15 @@ export async function removeTwoTenants(db: pg.Client, fx: Fixture) {
       "public.payment_onboarding_intents",
       "public.legal_entities",
     ]) {
-      const present = (
-        await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [table])
-      ).rows[0].present as boolean;
+      const present = readBoolean(
+        readRow(
+          (
+            await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [
+              table,
+            ])
+          ).rows[0],
+        ).present,
+      );
 
       if (present) {
         await db.query(
@@ -472,7 +495,7 @@ export async function claim(
 
   await role(db, null);
 
-  return r.rows[0].r as Outcome;
+  return readCommand(r.rows[0]);
 }
 
 export async function report(
@@ -494,7 +517,7 @@ export async function report(
 
   await role(db, null);
 
-  return r.rows[0].r as Outcome;
+  return readCommand(r.rows[0]);
 }
 
 export async function tryClaim(
@@ -591,41 +614,47 @@ export async function makeDue(db: pg.Client, operationId: string) {
 export async function tasksOf(db: pg.Client, tenantId: string) {
   await role(db, null);
 
-  return (
-    await db.query(
-      `SELECT t.issue_type, t.urgency, t.source_module, l.record_type, l.record_id, l.relationship
+  return readRows(
+    (
+      await db.query(
+        `SELECT t.issue_type, t.urgency, t.source_module, l.record_type, l.record_id, l.relationship
          FROM public.mission_control_tasks AS t
          JOIN public.mission_control_task_links AS l ON l.task_id = t.id AND l.tenant_id = t.tenant_id
         WHERE t.tenant_id = $1
         ORDER BY t.created_at, t.id`,
-      [tenantId],
-    )
-  ).rows as Row[];
+        [tenantId],
+      )
+    ).rows,
+  );
 }
 
 export async function casesOf(db: pg.Client, operationId: string) {
   await role(db, null);
 
-  return (
-    await db.query(
-      `SELECT id, kind, resolution, resolved_at FROM public.payment_repair_cases
+  return readRows(
+    (
+      await db.query(
+        `SELECT id, kind, resolution, resolved_at FROM public.payment_repair_cases
         WHERE operation_id = $1 ORDER BY created_at, id`,
-      [operationId],
-    )
-  ).rows as Row[];
+        [operationId],
+      )
+    ).rows,
+  );
 }
 
 export async function auditOf(db: pg.Client, operationId: string) {
   await role(db, null);
 
-  return (
-    await db.query(
-      `SELECT action, resource_type, details FROM public.audit_logs
+  return readRows(
+    (
+      await db.query(
+        `SELECT action, resource_type, details FROM public.audit_logs
         WHERE resource_type = 'donation_saga_outbox' AND resource_id = $1
         ORDER BY created_at`,
-      [operationId],
-    )
-  ).rows as Row[];
+        [operationId],
+      )
+    ).rows,
+  );
 }
 
 export async function resolveCase(

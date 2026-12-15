@@ -21,6 +21,13 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Line, Side } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -81,7 +88,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     });
 
     const { pi } = await pay(db, intake);
-    const row = (await giftOf(db, intake.donationId))!;
+    const row = readStagedGift(await giftOf(db, intake.donationId));
     expect(row.donor_id).toBe(donor);
 
     return {
@@ -90,19 +97,23 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       donor,
       pi,
       donation: intake.donationId,
-      stageId: row.id as string,
+      stageId: row.id,
     };
   }
 
   type Stage = Awaited<ReturnType<typeof stage>>;
 
   async function post(s: Stage) {
-    const rev = (
-      await db.query(
-        "select updated_at::text rev from public.staged_gifts where id=$1",
-        [s.stageId],
-      )
-    ).rows[0].rev;
+    const rev = readText(
+      readRow(
+        (
+          await db.query(
+            "select updated_at::text rev from public.staged_gifts where id=$1",
+            [s.stageId],
+          )
+        ).rows[0],
+      ).rev,
+    );
 
     const result = await asCaller(
       db,
@@ -112,7 +123,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     );
 
     expect(result.ok, result.message).toBe(true);
-    const gift = result.rows[0].r.posted_gift_id as string;
+    const gift = readText(readCommand(result.rows[0]).posted_gift_id);
     expect(gift).toBeTruthy();
 
     return { ...s, gift };
@@ -206,7 +217,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     const total = cents.reduce((n, c) => n + c, 0);
     expect(head).toMatchObject({
       fact_reason: reason,
-      receipt_number: rows[0].receipt_number,
+      receipt_number: readRow(rows[0]).receipt_number,
       donor_id: s.donor,
       total,
       deductible: total,
@@ -516,13 +527,15 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         [missionary],
       );
 
-      const fund = (
-        await db.query(
-          `insert into public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
+      const fund = readRowId(
+        (
+          await db.query(
+            `insert into public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
         values ($1,$2,'Restricted worker fund',$3,'direct_link_only') returning id`,
-          [A.tenant, A.entity, missionary],
-        )
-      ).rows[0].id;
+            [A.tenant, A.entity, missionary],
+          )
+        ).rows[0],
+      );
 
       const f = await post(
         await stage(A, "Restricted", [{ fund, amount: 2500 }]),

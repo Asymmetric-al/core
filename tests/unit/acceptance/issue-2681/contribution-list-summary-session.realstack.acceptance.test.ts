@@ -23,6 +23,13 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readBoolean,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 const LIST_AND_SUMMARY_READS: Record<string, string[]> = {
   donations: [
@@ -174,14 +181,18 @@ describe.skipIf(!ADMIN_URL)(
 
       const intake = await giftIntake(db, side, { lines });
       await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!;
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
 
-      const revision = (
-        await db.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [gift.id],
-        )
-      ).rows[0]!.updated_at as string;
+      const revision = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [gift.id],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
 
       const posted = outcomeOf(
         await asCaller(
@@ -194,7 +205,7 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         donationId: intake.donationId,
-        stagedGiftId: gift.id as string,
+        stagedGiftId: gift.id,
         postedGiftId: posted.posted_gift_id as string,
       };
     }
@@ -206,12 +217,16 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const [table, columns] of Object.entries(LIST_AND_SUMMARY_READS)) {
           for (const column of columns) {
-            const readable = (
-              await db.query(
-                "SELECT has_column_privilege('authenticated', $1::regclass, $2, 'SELECT') AS ok",
-                [`public.${table}`, column],
-              )
-            ).rows[0]!.ok as boolean;
+            const readable = readBoolean(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT has_column_privilege('authenticated', $1::regclass, $2, 'SELECT') AS ok",
+                    [`public.${table}`, column],
+                  )
+                ).rows[0],
+              ).ok,
+            );
 
             if (!readable) {
               missing.push(`${table}.${column}`);
@@ -223,12 +238,14 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const fn of SESSION_FUNCTIONS) {
           expect(
-            (
-              await db.query(
-                "SELECT has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') AS ok",
-                [fn],
-              )
-            ).rows[0]!.ok,
+            readRow(
+              (
+                await db.query(
+                  "SELECT has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') AS ok",
+                  [fn],
+                )
+              ).rows[0],
+            ).ok,
           ).toBe(true);
         }
       }));
@@ -245,13 +262,15 @@ describe.skipIf(!ADMIN_URL)(
         [user, uniqueEmail(membershipRole)],
       );
 
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
            VALUES ($1, $2, $3, true) RETURNING id`,
-          [user, side.tenant, membershipRole],
-        )
-      ).rows[0]!.id as string;
+            [user, side.tenant, membershipRole],
+          )
+        ).rows[0],
+      );
 
       return { user, assignment, tenant: side.tenant };
     }
@@ -300,12 +319,16 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const readable = async (column: string) =>
-          (
-            await db.query(
-              "SELECT has_column_privilege('authenticated', 'public.staged_gift_allocations'::regclass, $1, 'SELECT') AS ok",
-              [column],
-            )
-          ).rows[0]!.ok as boolean;
+          readBoolean(
+            readRow(
+              (
+                await db.query(
+                  "SELECT has_column_privilege('authenticated', 'public.staged_gift_allocations'::regclass, $1, 'SELECT') AS ok",
+                  [column],
+                )
+              ).rows[0],
+            ).ok,
+          );
 
         await expect(readable("is_fee_cover")).resolves.toBe(true);
 

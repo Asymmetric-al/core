@@ -31,6 +31,7 @@ import {
 import type { Side, Staff } from "./wp8a-rest2a-harness";
 import { deferredFixtures } from "./wp8c2-deferred-harness";
 import { listContributionNeedsAttention } from "../../../../packages/api/src/admin/mission-control-tasks/store";
+import { readRow, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -1092,7 +1093,7 @@ describe.skipIf(!ADMIN_URL)(
              select task_id from linked order by task_id`,
             [A.tenant, count],
           )
-        ).rows.map((row) => row.task_id as string);
+        ).rows.map((row) => readText(readRow(row).task_id));
 
         expect(seeded).toHaveLength(count);
         await db.query(

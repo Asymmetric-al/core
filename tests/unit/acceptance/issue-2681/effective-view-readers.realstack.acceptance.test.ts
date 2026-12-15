@@ -19,6 +19,12 @@ import {
   staff,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readPostedLines,
+  readRow,
+  readRowId,
+} from "./postgres-result";
 
 const MIGRATION =
   "supabase/migrations/20270178010000_al2681_effective_view_and_fee_readers.sql";
@@ -241,7 +247,7 @@ describe.skipIf(!ADMIN_URL)(
         [REPLAY],
       );
 
-      return rows[0].calls as number;
+      return readInteger(readRow(rows[0]).calls);
     }
 
     async function measure(run: () => Promise<unknown[]>) {
@@ -302,7 +308,7 @@ describe.skipIf(!ADMIN_URL)(
       return {
         ...actor,
         tenant: side.tenant,
-        assignment: rows[0].id as string,
+        assignment: readRowId(rows[0]),
       };
     }
 
@@ -387,9 +393,9 @@ describe.skipIf(!ADMIN_URL)(
       return {
         id,
         donation,
-        lines: rows
+        lines: readPostedLines(rows)
           .sort((a, b) => a.line_number - b.line_number)
-          .map((row) => row.id as string),
+          .map((row) => row.id),
       };
     }
 
@@ -411,7 +417,7 @@ describe.skipIf(!ADMIN_URL)(
         [side.tenant, gift, line, side.entity, kind, cents, clock],
       );
 
-      return rows[0].id as string;
+      return readRowId(rows[0]);
     }
 
     async function successor(
@@ -456,13 +462,15 @@ describe.skipIf(!ADMIN_URL)(
       const finance = await staff(db, side, "finance");
       const fee = await feeFund(db, side);
 
-      const second = (
-        await db.query(
-          `INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility)
+      const second = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility)
            VALUES($1,$2,'Second fund','direct_link_only') RETURNING id`,
-          [side.tenant, side.entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity],
+          )
+        ).rows[0],
+      );
 
       const donor = giver.donor!;
       const worker = field.worker!;

@@ -27,6 +27,14 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Staff } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -200,7 +208,7 @@ describe.skipIf(!ADMIN_URL)(
           await commitWork(async () => {
             const pi = paymentIntent();
             const cl = await claim(db, intake.operation_id);
-            await report(db, intake.operation_id, cl.attempt as number, {
+            await report(db, intake.operation_id, readInteger(cl.attempt), {
               result: "succeeded",
               provider_object_id: pi,
             });
@@ -218,12 +226,16 @@ describe.skipIf(!ADMIN_URL)(
             const staged = (await giftOf(db, intake.donation_id))!;
             await role(db, null);
 
-            const upd = (
-              await db.query(
-                "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
-                [staged.id],
-              )
-            ).rows[0].u as string;
+            const upd = readText(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+                    [staged.id],
+                  )
+                ).rows[0],
+              ).u,
+            );
 
             const posted = outcomeOf(
               await asCaller(
@@ -279,7 +291,7 @@ describe.skipIf(!ADMIN_URL)(
           await commitWork(async () => {
             const pi = paymentIntent();
             const cl = await claim(db, intake.operation_id);
-            await report(db, intake.operation_id, cl.attempt as number, {
+            await report(db, intake.operation_id, readInteger(cl.attempt), {
               result: "succeeded",
               provider_object_id: pi,
             });
@@ -295,18 +307,22 @@ describe.skipIf(!ADMIN_URL)(
 
             expect((await work(db, ev.id)).outcome).toBe("applied");
 
-            const staged = (await giftOf(db, intake.donation_id))!;
+            const staged = readStagedGift(await giftOf(db, intake.donation_id));
             stagedId = staged.id;
 
             const readUpd = async () => {
               await role(db, null);
 
-              return (
-                await db.query(
-                  "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
-                  [staged.id],
-                )
-              ).rows[0].u as string;
+              return readText(
+                readRow(
+                  (
+                    await db.query(
+                      "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+                      [staged.id],
+                    )
+                  ).rows[0],
+                ).u,
+              );
             };
 
             outcomeOf(
@@ -363,12 +379,16 @@ describe.skipIf(!ADMIN_URL)(
 
           await role(db, null);
 
-          const postedCount = (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
-              [stagedId],
-            )
-          ).rows[0].n as number;
+          const postedCount = readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+                  [stagedId],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(postedCount, `${label} posted_gifts count`).toBe(1);
 
@@ -508,7 +528,7 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, ids[5]],
         );
 
-        expect(r1.rows[0].r.shortcut_rank).toBe(6);
+        expect(readCommand(r1.rows[0]).shortcut_rank).toBe(6);
 
         await s2.query("BEGIN");
         await setCallerSession(s2, adminA);
@@ -541,12 +561,16 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(rank6Row).toEqual([{ id: ids[5] }]);
 
-        const count = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.funds WHERE tenant_id = $1 AND shortcut_rank IS NOT NULL",
-            [fx.A.tenant],
-          )
-        ).rows[0].n as number;
+        const count = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.funds WHERE tenant_id = $1 AND shortcut_rank IS NOT NULL",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         expect(count).toBe(6);
 
@@ -638,11 +662,15 @@ describe.skipIf(!ADMIN_URL)(
 
     it("B2/T7: create_organization_fund locks and reads tenant legal entities in one statement without STRICT and answers legal_entity_required unless exactly one exists", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
-        const fnDef = (
-          await db.query(
-            "SELECT pg_get_functiondef('tenant_guard.create_organization_fund(uuid,uuid,text,text,text,text)'::regprocedure) AS def",
-          )
-        ).rows[0].def as string;
+        const fnDef = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT pg_get_functiondef('tenant_guard.create_organization_fund(uuid,uuid,text,text,text,text)'::regprocedure) AS def",
+              )
+            ).rows[0],
+          ).def,
+        );
 
         expect(fnDef).not.toMatch(/INTO\s+STRICT/i);
         expect(fnDef).not.toMatch(/\bEXCEPTION\s+WHEN\b/i);
@@ -746,7 +774,7 @@ describe.skipIf(!ADMIN_URL)(
         await commitWork(async () => {
           const pi = paymentIntent();
           const cl = await claim(db, intake.operation_id);
-          await report(db, intake.operation_id, cl.attempt as number, {
+          await report(db, intake.operation_id, readInteger(cl.attempt), {
             result: "succeeded",
             provider_object_id: pi,
           });
@@ -761,18 +789,22 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           expect((await work(db, ev.id)).outcome).toBe("applied");
-          stagedId = (await giftOf(db, intake.donation_id))!.id;
+          stagedId = readStagedGift(await giftOf(db, intake.donation_id)).id;
         });
 
         const readUpd = async () => {
           await role(db, null);
 
-          return (
-            await db.query(
-              "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
-              [stagedId],
-            )
-          ).rows[0].u as string;
+          return readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+                  [stagedId],
+                )
+              ).rows[0],
+            ).u,
+          );
         };
 
         const pid2 = await pidOf(s2);
@@ -917,26 +949,34 @@ describe.skipIf(!ADMIN_URL)(
       await commitWork(async () => {
         await role(db, null);
 
-        const partyId = (
-          await db.query(
-            "SELECT public.donor_party_for_insert($1, NULL, 'T10 Donor', NULL) AS p",
-            [side.tenant],
-          )
-        ).rows[0].p as string;
+        const partyId = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT public.donor_party_for_insert($1, NULL, 'T10 Donor', NULL) AS p",
+                [side.tenant],
+              )
+            ).rows[0],
+          ).p,
+        );
 
-        const donorId = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'T10 Donor') RETURNING id",
-            [side.tenant, partyId],
-          )
-        ).rows[0].id as string;
+        const donorId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'T10 Donor') RETURNING id",
+              [side.tenant, partyId],
+            )
+          ).rows[0],
+        );
 
-        donationId = (
-          await db.query(
-            "INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status) VALUES ($1, $2, 1000, 'usd', 'completed') RETURNING id",
-            [side.tenant, donorId],
-          )
-        ).rows[0].id as string;
+        donationId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status) VALUES ($1, $2, 1000, 'usd', 'completed') RETURNING id",
+              [side.tenant, donorId],
+            )
+          ).rows[0],
+        );
       });
 
       return donationId;
@@ -964,17 +1004,21 @@ describe.skipIf(!ADMIN_URL)(
     async function adjustmentsNaming(tenant: string, fundId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT pg_catalog.count(*)::int AS n
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              `SELECT pg_catalog.count(*)::int AS n
              FROM public.contribution_adjustments AS ca
             WHERE ca.tenant_id = $1
               AND (pg_catalog.lower(ca.effective_values ->> 'fundId') = $2::TEXT
                    OR ca.effective_values -> 'designationLines' @> pg_catalog.jsonb_build_array(
                         pg_catalog.jsonb_build_object('fundId', pg_catalog.upper($2::TEXT))))`,
-          [tenant, fundId],
-        )
-      ).rows[0].n as number;
+              [tenant, fundId],
+            )
+          ).rows[0],
+        ).n,
+      );
     }
 
     it("T10 race (class, both orders): a class edit and a correction into the same fund serialize on the fund row, so the correction waits for the edit and lands after it, or the edit waits for the correction and is refused with the R1 text; a correction naming another organization's fund locks nothing of it", () =>

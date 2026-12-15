@@ -11,6 +11,7 @@ import {
   staff,
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
+import { readRow, readStagedGift, readText } from "./postgres-result";
 
 export const sha = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -94,12 +95,16 @@ export function receiptFiles(db: pg.Client) {
       const staged = (await giftOf(db, intake.donationId))!;
       await role(db, null);
 
-      const revision = (
-        await db.query(
-          "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
-          [staged.id],
-        )
-      ).rows[0].updated_at;
+      const revision = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
+              [staged.id],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
 
       const approved = await asCaller(
         db,
@@ -122,7 +127,7 @@ export function receiptFiles(db: pg.Client) {
       return {
         tenantId: side.tenant,
         donationId: intake.donationId,
-        stagedGiftId: staged.id as string,
+        stagedGiftId: readStagedGift(staged).id,
         donorId: file.donor_id as string,
         fileId: file.id as string,
         key: file.storage_key as string,

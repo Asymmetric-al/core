@@ -17,6 +17,12 @@ import {
   staff,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readPostedLines,
+  readRow,
+  readRowId,
+} from "./postgres-result";
 
 const MIGRATION =
   "supabase/migrations/20270183010000_al2681_donor_giving_summary.sql";
@@ -152,33 +158,39 @@ describe.skipIf(!ADMIN_URL)(
         [entity, side.tenant],
       );
 
-      const fund = (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility, currency)
+      const fund = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility, currency)
            VALUES ($1, $2, 'Canadian fund', 'direct_link_only', 'cad') RETURNING id`,
-          [side.tenant, entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, entity],
+          )
+        ).rows[0],
+      );
 
-      const fee = (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose, currency)
+      const fee = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose, currency)
            VALUES ($1, $2, 'Canadian fee cover', 'fee_cover', 'cad') RETURNING id`,
-          [side.tenant, entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, entity],
+          )
+        ).rows[0],
+      );
 
       return { entity, currency: "cad", fund, fee };
     }
 
     async function secondFund(side: Side) {
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
            VALUES ($1, $2, 'Second fund', 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity],
+          )
+        ).rows[0],
+      );
     }
 
     async function donor(side: Side, id: string = randomUUID()) {
@@ -262,9 +274,9 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         id,
-        lines: rows
+        lines: readPostedLines(rows)
           .sort((a, b) => a.line_number - b.line_number)
-          .map((row) => row.id as string),
+          .map((row) => row.id),
       };
     }
 
@@ -594,7 +606,7 @@ describe.skipIf(!ADMIN_URL)(
           [TABLE],
         );
 
-        expect(columns.rows.map((r) => r.col)).toEqual([
+        expect(columns.rows.map((r) => readRow(r).col)).toEqual([
           "tenant_id uuid not null",
           "donor_id uuid not null",
           "currency text not null",
@@ -649,7 +661,7 @@ describe.skipIf(!ADMIN_URL)(
           [TABLE],
         );
 
-        expect(indexes.rows.map((r) => r.def)).toEqual([
+        expect(indexes.rows.map((r) => readRow(r).def)).toEqual([
           "CREATE INDEX donor_giving_given_idx ON private.donor_giving USING btree (tenant_id, currency, ((designated_cents + fee_cover_cents)) NULLS FIRST, donor_id)",
           "CREATE INDEX donor_giving_last_gift_idx ON private.donor_giving USING btree (tenant_id, currency, COALESCE(last_gift_date, '-infinity'::date) NULLS FIRST, donor_id)",
           "CREATE INDEX donor_giving_named_given_idx ON private.donor_giving USING btree (tenant_id, currency, ((named_designated_cents + named_fee_cover_cents)) NULLS FIRST, donor_id)",
@@ -881,7 +893,7 @@ describe.skipIf(!ADMIN_URL)(
           [tenants],
         );
 
-        expect(covered.rows[0].keys).toBe(3);
+        expect(readRow(covered.rows[0]).keys).toBe(3);
       }));
 
     it("replaces stale and damaged rows from the current ledger, moving both last gifts back after a full refund", () =>
@@ -1324,8 +1336,10 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, key],
         );
 
-        const pid = (await db.query("SELECT pg_backend_pid() AS pid")).rows[0]
-          .pid as number;
+        const pid = readInteger(
+          readRow((await db.query("SELECT pg_backend_pid() AS pid")).rows[0])
+            .pid,
+        );
 
         await db.query("BEGIN");
         await db.query("SET LOCAL lock_timeout = '60s'");
@@ -1351,7 +1365,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(waiting).toBe(true);
           await other.query("COMMIT");
-          expect((await pending).rows[0].last).toBe(key);
+          expect(readRow((await pending).rows[0]).last).toBe(key);
           expect(await summary(tenant, key, "usd")).toEqual(zero(key, "usd"));
         } finally {
           await other.query("ROLLBACK").catch(() => undefined);

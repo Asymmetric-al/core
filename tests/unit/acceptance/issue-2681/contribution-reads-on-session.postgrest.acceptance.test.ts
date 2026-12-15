@@ -27,6 +27,7 @@ import { GET as summaryGET } from "../../../../packages/api/src/admin/contributi
 import type * as RequestSessionModule from "../../../../packages/api/src/shared/request-session-client";
 import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
+import { readRowId } from "./postgres-result";
 
 const url = process.env.WP8A_REST_IT_URL;
 const database = process.env.WP8A_REST_IT_DATABASE_URL;
@@ -158,13 +159,15 @@ describe.skipIf(!ready)(
       tenant: string,
       roleName: MembershipRole,
     ) {
-      return (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
            VALUES ($1, $2, $3, $4, true) RETURNING id`,
-          [user, tenant, roleName, roleName === "staff" ? "finance" : null],
-        )
-      ).rows[0].id as string;
+            [user, tenant, roleName, roleName === "staff" ? "finance" : null],
+          )
+        ).rows[0],
+      );
     }
 
     async function linkedDonor(
@@ -172,12 +175,14 @@ describe.skipIf(!ready)(
       record: { name: string; email: string },
       login: Login | null,
     ) {
-      const party = (
-        await db.query(
-          "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, $2) RETURNING id",
-          [side.tenant, record.name],
-        )
-      ).rows[0].id as string;
+      const party = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, $2) RETURNING id",
+            [side.tenant, record.name],
+          )
+        ).rows[0],
+      );
 
       if (login) {
         await db.query(
@@ -186,12 +191,14 @@ describe.skipIf(!ready)(
         );
       }
 
-      const donor = (
-        await db.query(
-          "INSERT INTO public.donors (tenant_id, party_id, name, email) VALUES ($1, $2, $3, $4) RETURNING id",
-          [side.tenant, party, record.name, record.email],
-        )
-      ).rows[0].id as string;
+      const donor = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.donors (tenant_id, party_id, name, email) VALUES ($1, $2, $3, $4) RETURNING id",
+            [side.tenant, party, record.name, record.email],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         `INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status, gift_date)
@@ -953,23 +960,25 @@ describe.skipIf(!ready)(
           }
 
           for (const [amount, method, status, source, age, pi] of PAGING_ROWS) {
-            const gift = (
-              await db.query(
-                `INSERT INTO public.donations (tenant_id, fund_id, amount, currency, status, payment_method, source, created_at, stripe_payment_intent_id, gift_date)
+            const gift = readRowId(
+              (
+                await db.query(
+                  `INSERT INTO public.donations (tenant_id, fund_id, amount, currency, status, payment_method, source, created_at, stripe_payment_intent_id, gift_date)
                  VALUES ($1, $2, $3, 'usd', $4, $5, $6, now() - $7::interval, $8, now() - interval '3 days')
                  RETURNING id`,
-                [
-                  fx.A.tenant,
-                  fx.A.fund,
-                  amount,
-                  status,
-                  method,
-                  source,
-                  age,
-                  pi === null ? null : `pi_${intent}${pi}`,
-                ],
-              )
-            ).rows[0].id as string;
+                  [
+                    fx.A.tenant,
+                    fx.A.fund,
+                    amount,
+                    status,
+                    method,
+                    source,
+                    age,
+                    pi === null ? null : `pi_${intent}${pi}`,
+                  ],
+                )
+              ).rows[0],
+            );
 
             pagingGifts.push(gift);
 

@@ -28,6 +28,7 @@ import {
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
 import type { Fixture, Intake } from "./wp8a-p2r1a-harness";
+import { readInteger, readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -385,12 +386,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(gift.ok ? "ok" : refusal(gift)).toBe("ok");
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.donation_saga_outbox WHERE id = $1",
-              [legacy.outbox_id],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.donation_saga_outbox WHERE id = $1",
+                  [legacy.outbox_id],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }));
 
@@ -698,16 +703,18 @@ describe.skipIf(!ADMIN_URL)(
             "23514 donations_legacy_header_check",
         });
 
-        const notNull = (
-          await db.query(
-            `SELECT string_agg(attrelid::regclass || '.' || attname, ',' ORDER BY attrelid::regclass::text, attname) AS cols
+        const notNull = readRow(
+          (
+            await db.query(
+              `SELECT string_agg(attrelid::regclass || '.' || attname, ',' ORDER BY attrelid::regclass::text, attname) AS cols
                FROM pg_attribute
               WHERE attnotnull AND NOT attisdropped
                 AND ((attrelid = 'public.donation_saga_outbox'::regclass
                       AND attname IN ('kind', 'status', 'outcome_unknown', 'max_attempts', 'attempt_count'))
                   OR (attrelid = 'public.donations'::regclass AND attname = 'intake_format'))`,
-          )
-        ).rows[0].cols;
+            )
+          ).rows[0],
+        ).cols;
 
         expect(notNull).toBe(
           "donation_saga_outbox.attempt_count,donation_saga_outbox.kind,donation_saga_outbox.max_attempts,donation_saga_outbox.outcome_unknown,donation_saga_outbox.status,donations.intake_format",

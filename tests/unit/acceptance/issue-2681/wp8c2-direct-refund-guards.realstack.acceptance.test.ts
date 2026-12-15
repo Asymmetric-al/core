@@ -28,6 +28,13 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { createProviderSession } from "../shared/provider-session";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the direct refund guard database",
@@ -69,14 +76,18 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(db, intake);
-      const stage = (await giftOf(db, intake.donationId))!;
+      const stage = readStagedGift(await giftOf(db, intake.donationId));
 
-      const revision = (
-        await db.query(
-          "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
-          [stage.id],
-        )
-      ).rows[0].rev as string;
+      const revision = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
+              [stage.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const approved = await asCaller(
         db,
@@ -87,8 +98,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(approved.ok, approved.message).toBe(true);
 
-      const gift = (approved.rows[0]!.r as { posted_gift_id: string })
-        .posted_gift_id;
+      const gift = readText(readCommand(approved.rows[0]).posted_gift_id);
 
       await db.query(
         "INSERT INTO private.staff_refund_activation(tenant_id) VALUES ($1)",
@@ -214,12 +224,16 @@ describe.skipIf(!ADMIN_URL)(
     async function openDisputes(f: Posted) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT count(*)::int AS n FROM public.gift_disputes WHERE tenant_id=$1 AND donation_id=$2 AND status='open'",
-          [f.A.tenant, f.intake.donationId],
-        )
-      ).rows[0].n as number;
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.gift_disputes WHERE tenant_id=$1 AND donation_id=$2 AND status='open'",
+              [f.A.tenant, f.intake.donationId],
+            )
+          ).rows[0],
+        ).n,
+      );
     }
 
     it("a finance member without contributions.run_refunds is refused by request_gift_refund and by the refund item, under no_approval_required, with nothing reserved or queued (plan:1146)", () =>
@@ -254,7 +268,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const allowed = await requestRefund(f.admin, f.gift, 1000);
         expect(allowed.ok, allowed.message).toBe(true);
-        expect(allowed.rows[0]!.r).toMatchObject({ status: "queued" });
+        expect(readRow(allowed.rows[0]).r).toMatchObject({ status: "queued" });
         await expect(refundWrites(f)).resolves.toEqual({
           reserved: 1,
           queued: 1,
@@ -280,17 +294,23 @@ describe.skipIf(!ADMIN_URL)(
 
           await role(db, null);
           expect(
-            (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.contribution_approval_policies WHERE tenant_id=$1",
-                [f.A.tenant],
-              )
-            ).rows[0].n,
+            readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.contribution_approval_policies WHERE tenant_id=$1",
+                    [f.A.tenant],
+                  )
+                ).rows[0],
+              ).n,
+            ),
           ).toBe(mode ? 1 : 0);
 
           const waiting = await requestRefund(f.admin, f.gift, 1000);
           expect(waiting.ok, waiting.message).toBe(true);
-          expect(waiting.rows[0]!.r).toEqual({ status: "approval_required" });
+          expect(readRow(waiting.rows[0]).r).toEqual({
+            status: "approval_required",
+          });
           await expect(refundWrites(f)).resolves.toEqual(nothingWritten);
 
           expect((await setPolicy(f.admin, "no_approval_required")).ok).toBe(
@@ -298,7 +318,9 @@ describe.skipIf(!ADMIN_URL)(
           );
           const allowed = await requestRefund(f.admin, f.gift, 1000);
           expect(allowed.ok, allowed.message).toBe(true);
-          expect(allowed.rows[0]!.r).toMatchObject({ status: "queued" });
+          expect(readRow(allowed.rows[0]).r).toMatchObject({
+            status: "queued",
+          });
           await expect(refundWrites(f)).resolves.toMatchObject({
             reserved: 1,
             queued: 1,
@@ -332,7 +354,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(openDisputes(f)).resolves.toBe(0);
         const allowed = await requestRefund(f.admin, f.gift, 500);
         expect(allowed.ok, allowed.message).toBe(true);
-        expect(allowed.rows[0]!.r).toMatchObject({ status: "queued" });
+        expect(readRow(allowed.rows[0]).r).toMatchObject({ status: "queued" });
       }));
   },
 );
@@ -484,14 +506,18 @@ describe.skipIf(!ADMIN_URL)(
         ids.staged = staged.donationId;
         const postedIntake = await giftIntake(db, A);
         await pay(db, postedIntake);
-        const stage = (await giftOf(db, postedIntake.donationId))!;
+        const stage = readStagedGift(await giftOf(db, postedIntake.donationId));
 
-        const revision = (
-          await db.query(
-            "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
-            [stage.id],
-          )
-        ).rows[0].rev as string;
+        const revision = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
+                [stage.id],
+              )
+            ).rows[0],
+          ).rev,
+        );
 
         const approved = await asCaller(
           db,
@@ -540,7 +566,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(page.ok, page.message).toBe(true);
         const unstaged = [ids.planted, ids.afterAbandon].sort();
         const checkedCounts = { intakes: 4, paid: 4, staged: 2, posted: 1 };
-        expect(page.rows[0]!.page).toMatchObject({
+        expect(readRow(page.rows[0]).page).toMatchObject({
           status: "failed",
           nextCursor: null,
           checkedCounts,

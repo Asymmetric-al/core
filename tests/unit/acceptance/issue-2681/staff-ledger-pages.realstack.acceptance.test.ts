@@ -24,6 +24,12 @@ import {
   worker,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readPostedLines,
+  readRow,
+  readRowId,
+} from "./postgres-result";
 
 const MIGRATION =
   "supabase/migrations/20270182010000_al2681_staff_ledger_pages.sql";
@@ -282,7 +288,7 @@ describe.skipIf(!ADMIN_URL)(
         [REPLAY],
       );
 
-      return rows[0].calls as number;
+      return readInteger(readRow(rows[0]).calls);
     }
 
     async function member(side: Side, kind: "donor" | "missionary") {
@@ -300,7 +306,7 @@ describe.skipIf(!ADMIN_URL)(
       return {
         ...actor,
         tenant: side.tenant,
-        assignment: rows[0].id as string,
+        assignment: readRowId(rows[0]),
       };
     }
 
@@ -312,13 +318,15 @@ describe.skipIf(!ADMIN_URL)(
         [user, uniqueEmail("devadmin")],
       );
 
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
            VALUES ($1, $2, 'staff', 'development', true, true) RETURNING id`,
-          [user, side.tenant],
-        )
-      ).rows[0].id as string;
+            [user, side.tenant],
+          )
+        ).rows[0],
+      );
 
       return { user, assignment, tenant: side.tenant };
     }
@@ -330,13 +338,15 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds(tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds(tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES($1, $2, $3, $4, 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, name, workerId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, name, workerId],
+          )
+        ).rows[0],
+      );
     }
 
     async function post(
@@ -425,9 +435,9 @@ describe.skipIf(!ADMIN_URL)(
       return {
         id,
         donation,
-        lines: rows
+        lines: readPostedLines(rows)
           .sort((a, b) => a.line_number - b.line_number)
-          .map((row) => row.id as string),
+          .map((row) => row.id),
       };
     }
 
@@ -449,7 +459,7 @@ describe.skipIf(!ADMIN_URL)(
         [side.tenant, gift, line, side.entity, kind, cents, clock],
       );
 
-      return rows[0].id as string;
+      return readRowId(rows[0]);
     }
 
     async function successor(

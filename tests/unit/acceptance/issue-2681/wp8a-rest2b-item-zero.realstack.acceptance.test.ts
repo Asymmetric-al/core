@@ -28,12 +28,13 @@ import {
   seedTwoTenants,
   twoSessions,
 } from "./wp8a-rest2a-harness";
+import { readCommand, readRowId } from "./postgres-result";
 
 const CLAIM_SQL = "SELECT public.claim_provider_operation($1::uuid, 300) AS r";
 const APPLY_SQL = "SELECT public.apply_account_event($1, 1, NULL) AS r";
 
 const outcomeOf = (a: Awaited<ReturnType<typeof launch>>) =>
-  a.ok ? (a.rows[0]!.r as { outcome: string }).outcome : said(a);
+  a.ok ? readCommand(a.rows[0]).outcome : said(a);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -370,7 +371,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(
               "SELECT d.id FROM public.money_due_work(25) AS d WHERE d.kind = 'operation'",
             )
-          ).rows.map((row) => row.id as string);
+          ).rows.map((row) => readRowId(row));
 
           await role(db, null);
           expect(due).toContain(other);
@@ -430,12 +431,14 @@ describe.skipIf(!ADMIN_URL)(
             [partyId, fx.A.tenant],
           );
 
-          const donorId = (
-            await db.query(
-              "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Many Gifts Donor') RETURNING id",
-              [fx.A.tenant, partyId],
-            )
-          ).rows[0]!.id as string;
+          const donorId = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Many Gifts Donor') RETURNING id",
+                [fx.A.tenant, partyId],
+              )
+            ).rows[0],
+          );
 
           for (let i = 0; i < 252; i += 1) {
             await giftIntake(db, fx.A, {

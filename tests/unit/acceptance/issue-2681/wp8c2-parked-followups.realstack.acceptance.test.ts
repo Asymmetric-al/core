@@ -25,6 +25,7 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
+import { readRow, readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the parked follow-up database",
@@ -43,7 +44,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
     const { donationId } = await giftIntake(db, A);
     const queued = await enqueue(db, A, donationId);
     expect(queued.ok, queued.message).toBe(true);
-    const id = queued.rows[0].id as string;
+    const id = readRowId(queued.rows[0]);
     await replica(
       db,
       "UPDATE public.donation_saga_outbox SET max_attempts=1 WHERE id=$1",
@@ -132,7 +133,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
     await role(db, null);
     expect(result.ok, result.message).toBe(true);
 
-    return result.rows[0].r;
+    return readRow(result.rows[0]).r;
   }
 
   it("refuses a transfer that would underfund an open dispute and keeps every source protection", () =>
@@ -293,22 +294,26 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
 
       await enterAs(db, "tenant_guard", f.A.tenant);
 
-      const linked = (
-        await db.query(
-          `insert into public.payment_event_cases(tenant_id,kind,provenance,donation_id,legal_entity_id,provider_account_ref,livemode,payment_object_id,provider_object)
+      const linked = readRowId(
+        (
+          await db.query(
+            `insert into public.payment_event_cases(tenant_id,kind,provenance,donation_id,legal_entity_id,provider_account_ref,livemode,payment_object_id,provider_object)
         values($1,'amount_mismatch','reconciliation',$2,$3,$4,false,$5,jsonb_build_object('id',$5::text,'status','succeeded','amount_received',7800,'currency','usd')) returning id`,
-          [f.A.tenant, f.donationId, f.A.entity, f.A.account, pi],
-        )
-      ).rows[0].id;
+            [f.A.tenant, f.donationId, f.A.entity, f.A.account, pi],
+          )
+        ).rows[0],
+      );
 
-      const separate = (
-        await db.query(
-          `insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id)
+      const separate = readRowId(
+        (
+          await db.query(
+            `insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id)
         select e.tenant_id,'unmatched_payment',e.id,e.raw_payload#>>'{data,object,id}' from public.stripe_connect_events e
         where e.tenant_id=$1 and e.id=$2 returning id`,
-          [f.A.tenant, independent.id],
-        )
-      ).rows[0].id;
+            [f.A.tenant, independent.id],
+          )
+        ).rows[0],
+      );
 
       await role(db, null);
       const rows = await items(f.admin);
@@ -362,7 +367,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
 
           expect(r.ok, r.message).toBe(true);
 
-          return r.rows[0].r;
+          return readRow(r.rows[0]).r;
         };
 
         const pi = paymentIntent();
@@ -433,7 +438,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
 
       const funds = await eligible(f.admin, "fund", candidates);
       expect(funds.ok, funds.message).toBe(true);
-      expect(funds.rows[0].ids).toEqual([f.A.fund]);
+      expect(readRow(funds.rows[0]).ids).toEqual([f.A.fund]);
 
       const ownWorker = await worker(db, f.A, "standard");
 
@@ -444,13 +449,15 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
       );
 
       expect(
-        (
-          await eligible(f.admin, "missionary", [
-            ownWorker,
-            otherWorker,
-            await worker(db, f.B, "standard"),
-          ])
-        ).rows[0].ids,
+        readRow(
+          (
+            await eligible(f.admin, "missionary", [
+              ownWorker,
+              otherWorker,
+              await worker(db, f.B, "standard"),
+            ])
+          ).rows[0],
+        ).ids,
       ).toEqual([ownWorker]);
       expect(
         (await eligible(await staff(db, f.B, "admin"), "fund", candidates))
@@ -467,9 +474,9 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
           )
         ).rowCount,
       ).toBe(1);
-      expect((await eligible(f.admin, "fund", candidates)).rows[0].ids).toEqual(
-        [],
-      );
+      expect(
+        readRow((await eligible(f.admin, "fund", candidates)).rows[0]).ids,
+      ).toEqual([]);
       await expect(decide(f, "adopt", e.id, 7800)).resolves.toMatchObject({
         ok: false,
         code: "22023",
@@ -493,7 +500,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
 
         expect(r.ok, r.message).toBe(true);
 
-        return r.rows[0].reason;
+        return readRow(r.rows[0]).reason;
       };
 
       await expect(hint(0, "retry")).resolves.toBe("PARKED_GENERATION_CHANGED");

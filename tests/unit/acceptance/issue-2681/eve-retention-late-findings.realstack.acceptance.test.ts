@@ -24,6 +24,7 @@ import { asCaller, inTx, verifiedOperator } from "./eve-human-commands-harness";
 import { expireEveReplayArtifacts } from "../../../../packages/api/src/eve/retention/expiry";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { readBoolean, readInteger, readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -225,12 +226,16 @@ describe.skipIf(!ADMIN_URL)(
       });
 
     const activeHolds = async (tenant: string) =>
-      (
-        await db.query(
-          "SELECT count(*)::int AS n FROM public.eve_retention_holds WHERE tenant_id = $1 AND status = 'active'",
-          [tenant],
-        )
-      ).rows[0].n as number;
+      readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.eve_retention_holds WHERE tenant_id = $1 AND status = 'active'",
+              [tenant],
+            )
+          ).rows[0],
+        ).n,
+      );
 
     const objectOf = async (artifact: string) => {
       const row = await rowOf(db, "eve_replay_artifacts", artifact);
@@ -442,12 +447,16 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const startIs = async (start: string | null) =>
-        (
-          await db.query(
-            "SELECT deletion_started_at IS NOT DISTINCT FROM $2::timestamptz AS same FROM public.eve_replay_artifacts WHERE id = $1",
-            [artifact, start],
-          )
-        ).rows[0].same as boolean;
+        readBoolean(
+          readRow(
+            (
+              await db.query(
+                "SELECT deletion_started_at IS NOT DISTINCT FROM $2::timestamptz AS same FROM public.eve_replay_artifacts WHERE id = $1",
+                [artifact, start],
+              )
+            ).rows[0],
+          ).same,
+        );
 
       const first = await claim(artifact);
       expect(first).toMatchObject({
@@ -575,12 +584,16 @@ describe.skipIf(!ADMIN_URL)(
         code: "42501",
       });
       expect(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
-            [a.tenant],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
+                [a.tenant],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
     });
 
@@ -610,12 +623,16 @@ describe.skipIf(!ADMIN_URL)(
         code: "42501",
       });
       expect(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.eve_notification_records WHERE tenant_id = $1 AND dedupe_key = $2",
-            [a.tenant, dedupeFor(seed)],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.eve_notification_records WHERE tenant_id = $1 AND dedupe_key = $2",
+                [a.tenant, dedupeFor(seed)],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
     });
 

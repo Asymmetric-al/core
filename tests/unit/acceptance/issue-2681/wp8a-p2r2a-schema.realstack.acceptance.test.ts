@@ -24,6 +24,7 @@ import {
   seedTwoTenants,
 } from "./wp8a-p2r2a-harness";
 import type { Side } from "./wp8a-p2r2a-harness";
+import { readInteger, readRow, readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -113,7 +114,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(file.text).toMatch(
           /\nCOMMIT;\n\nSELECT pg_notify\('pgrst', 'reload schema'\);\n$/,
         );
-        expect((await db.query(`${check} AS v`)).rows[0].v).toBe(true);
+        expect(readRow((await db.query(`${check} AS v`)).rows[0]).v).toBe(true);
       }
     });
 
@@ -164,13 +165,17 @@ describe.skipIf(!ADMIN_URL)(
         const first = await db.query(backfill);
 
         const without = async () =>
-          (
-            await db.query(
-              `SELECT count(*)::int AS n FROM public.legal_entities AS e
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  `SELECT count(*)::int AS n FROM public.legal_entities AS e
                 WHERE (SELECT count(*) FROM public.funds AS f
                         WHERE f.legal_entity_id = e.id AND f.is_reserved_fee_cover) <> 1`,
-            )
-          ).rows[0].n as number;
+                )
+              ).rows[0],
+            ).n,
+          );
 
         expect(first.rowCount).toBeGreaterThanOrEqual(3);
         await expect(without()).resolves.toBe(0);
@@ -462,12 +467,14 @@ describe.skipIf(!ADMIN_URL)(
         const user = randomUUID();
         await db.query("INSERT INTO auth.users (id) VALUES ($1)", [user]);
 
-        const donor = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, email) VALUES ($1, public.donor_party_for_insert($1, null, null, $2), $2) RETURNING id",
-            [fx.A.tenant, `${user}@example.org`],
-          )
-        ).rows[0].id as string;
+        const donor = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donors (tenant_id, party_id, email) VALUES ($1, public.donor_party_for_insert($1, null, null, $2), $2) RETURNING id",
+              [fx.A.tenant, `${user}@example.org`],
+            )
+          ).rows[0],
+        );
 
         await role(db, "service_role");
         await expect(
@@ -541,19 +548,23 @@ describe.skipIf(!ADMIN_URL)(
         await grant(db, HOSTED_SERVICE_GRANTS);
         await role(db, null);
 
-        const legacy = (
-          await db.query(
-            "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0].id as string;
+        const legacy = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
-        const donor = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, email) VALUES ($1, public.donor_party_for_insert($1, null, null, $2), $2) RETURNING id",
-            [fx.A.tenant, `${randomUUID()}@example.org`],
-          )
-        ).rows[0].id as string;
+        const donor = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donors (tenant_id, party_id, email) VALUES ($1, public.donor_party_for_insert($1, null, null, $2), $2) RETURNING id",
+              [fx.A.tenant, `${randomUUID()}@example.org`],
+            )
+          ).rows[0],
+        );
 
         const legacyOutbox = `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, donor_id, amount, currency, idempotency_key)
                VALUES ($1, $2, $3, 999, 'eur', $4)`;

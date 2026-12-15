@@ -39,6 +39,7 @@ import {
 import { executeContributionAction } from "../../../../packages/api/src/admin/contribution-operations/actions";
 import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
+import { readInteger, readRow, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -232,12 +233,14 @@ describe.skipIf(!ADMIN_URL)(
 
     const correctedAmount = async (adjustmentId: string) =>
       Number(
-        (
-          await db.query(
-            "SELECT effective_values->>'amountCents' AS cents FROM public.contribution_adjustments WHERE id = $1",
-            [adjustmentId],
-          )
-        ).rows[0].cents,
+        readRow(
+          (
+            await db.query(
+              "SELECT effective_values->>'amountCents' AS cents FROM public.contribution_adjustments WHERE id = $1",
+              [adjustmentId],
+            )
+          ).rows[0],
+        ).cents,
       );
 
     const contentOf = (
@@ -354,16 +357,21 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const waitersOn = async (c: Client) => {
-      const pid = (await c.query("SELECT pg_backend_pid() AS p")).rows[0]
-        .p as number;
+      const pid = readInteger(
+        readRow((await c.query("SELECT pg_backend_pid() AS p")).rows[0]).p,
+      );
 
       for (let i = 0; i < 100; i += 1) {
-        const n = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
-            [pid],
-          )
-        ).rows[0].n as number;
+        const n = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+                [pid],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         if (n > 0) {
           return n;
@@ -423,7 +431,7 @@ describe.skipIf(!ADMIN_URL)(
           [s.tenant, s.donation, JSON.stringify({ amountCents: 2000 }), key],
         );
 
-        const adjustment = rows[0].adjustment_id;
+        const adjustment = readText(readRow(rows[0]).adjustment_id);
         const claimed = await snapshot(s, adjustment, "email");
         expect(claimed.outcome).toBe("proceed");
         const snapshotId = claimed.snapshot_id!;
@@ -1027,12 +1035,14 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ id: s.donation }]);
         expect(
-          (
-            await db.query(
-              "SELECT status FROM public.staged_gifts WHERE tenant_id=$1 AND id=$2",
-              [s.tenant, s.gift],
-            )
-          ).rows[0]!.status,
+          readRow(
+            (
+              await db.query(
+                "SELECT status FROM public.staged_gifts WHERE tenant_id=$1 AND id=$2",
+                [s.tenant, s.gift],
+              )
+            ).rows[0],
+          ).status,
         ).not.toBe("refunded");
         const recorder = provider();
         expect(
@@ -1428,7 +1438,7 @@ describe.skipIf(!ADMIN_URL)(
         await contender.query("COMMIT");
         expect(retried.rows).toEqual([
           expect.objectContaining({
-            adjustment_id: saved.rows[0].adjustment_id,
+            adjustment_id: readRow(saved.rows[0]).adjustment_id,
             reused: true,
             stored_receipt_decision: "not_due",
           }),
@@ -1440,7 +1450,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe("sent");
         expect((await db.query(command, [...key, "follow_up"])).rows).toEqual([
           expect.objectContaining({
-            adjustment_id: saved.rows[0].adjustment_id,
+            adjustment_id: readRow(saved.rows[0]).adjustment_id,
             reused: true,
             stored_receipt_decision: "not_due",
           }),
@@ -1939,15 +1949,18 @@ describe.skipIf(!ADMIN_URL)(
           [first.id],
         );
 
-        const ids = [first.id, copy.rows[0].id];
+        const ids = [first.id, readRow(copy.rows[0]).id];
         const clients = await Promise.all([serviceSession(), serviceSession()]);
         const claims: Promise<unknown>[] = [];
 
         try {
           const pids = await Promise.all(
-            clients.map(
-              async (c) =>
-                (await c.query("SELECT pg_backend_pid() AS pid")).rows[0].pid,
+            clients.map(async (c) =>
+              readInteger(
+                readRow(
+                  (await c.query("SELECT pg_backend_pid() AS pid")).rows[0],
+                ).pid,
+              ),
             ),
           );
 
@@ -1971,7 +1984,7 @@ describe.skipIf(!ADMIN_URL)(
                       p_take_up: false,
                       p_refusal_message: null,
                       p_id: ids[i],
-                      p_request_digest: copy.rows[0].request_digest,
+                      p_request_digest: readRow(copy.rows[0]).request_digest,
                       p_consent: { allowed: false, reason: "suppressed" },
                     },
                   );
@@ -1995,7 +2008,7 @@ describe.skipIf(!ADMIN_URL)(
                 [pids],
               );
 
-              expect(waiting.rows[0].n).toBe(2);
+              expect(readRow(waiting.rows[0]).n).toBe(2);
             },
             { interval: 10 },
           );
@@ -2210,7 +2223,7 @@ describe.skipIf(!ADMIN_URL)(
             async () => {
               entered.resolve();
 
-              return release.promise;
+              return await release.promise;
             },
           ]);
 

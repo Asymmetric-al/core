@@ -15,6 +15,12 @@ import {
   pidOf,
 } from "./wp8a-rest2a-harness";
 import type { Staff } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readRow,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -32,14 +38,18 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
     const other = await staff(db, A, "admin");
     const intake = await giftIntake(db, A);
     await pay(db, intake);
-    const stage = (await giftOf(db, intake.donationId))!;
+    const stage = readStagedGift(await giftOf(db, intake.donationId));
 
-    const rev = (
-      await db.query(
-        "select updated_at::text rev from public.staged_gifts where id=$1",
-        [stage.id],
-      )
-    ).rows[0].rev;
+    const rev = readText(
+      readRow(
+        (
+          await db.query(
+            "select updated_at::text rev from public.staged_gifts where id=$1",
+            [stage.id],
+          )
+        ).rows[0],
+      ).rev,
+    );
 
     const posted = await asCaller(
       db,
@@ -49,7 +59,7 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
     );
 
     expect(posted.ok, posted.message).toBe(true);
-    const gift = posted.rows[0].r.posted_gift_id;
+    const gift = readText(readCommand(posted.rows[0]).posted_gift_id);
 
     return { A, admin, other, gift };
   }
@@ -154,7 +164,7 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
           db,
           f.other,
           "select public.decide_contribution_change_request($1,'approve','Reviewed anonymity',true) r",
-          [prepared.rows[0].r.id],
+          [readText(readCommand(prepared.rows[0]).id)],
         );
 
         expect(approval.ok, approval.message).toBe(true);

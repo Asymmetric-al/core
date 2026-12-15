@@ -33,6 +33,13 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { GiftRequest, Outcome } from "./wp8a-rest2a-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
+import {
+  readBoolean,
+  readCommand,
+  readRow,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -181,12 +188,14 @@ describe.skipIf(!ADMIN_URL)(
     async function pauseRow(client: Client, tenant: string) {
       await role(client, null);
 
-      return (
-        await client.query(
-          "SELECT outcome, prior_donation_id, actor_user_id FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
-          [tenant],
-        )
-      ).rows as Record<string, unknown>[];
+      return readRows(
+        (
+          await client.query(
+            "SELECT outcome, prior_donation_id, actor_user_id FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     async function repeatAudits(client: Client, tenant: string) {
@@ -408,12 +417,14 @@ describe.skipIf(!ADMIN_URL)(
         const paid = await prior(db, w.A, r, "succeeded", 120);
         await role(db, null);
 
-        const settled = (
-          await db.query(
-            "SELECT donor_id FROM public.donations WHERE id = $1",
-            [paid.donation_id],
-          )
-        ).rows[0].donor_id;
+        const settled = readRow(
+          (
+            await db.query(
+              "SELECT donor_id FROM public.donations WHERE id = $1",
+              [paid.donation_id],
+            )
+          ).rows[0],
+        ).donor_id;
 
         expect(settled).not.toBeNull();
         await expect(check(db, r)).resolves.toMatchObject({
@@ -747,7 +758,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const outcomes = [first, answer2].map((a) =>
-          a.ok ? (a.rows[0]!.r as Outcome).outcome : "refused",
+          a.ok ? readCommand(a.rows[0]).outcome : "refused",
         );
 
         expect(outcomes.sort()).toEqual(["created", "replayed"]);
@@ -832,9 +843,7 @@ describe.skipIf(!ADMIN_URL)(
         await s2.query("COMMIT");
         const again = await continueIn(s2, r, "confirmed_repeat");
         await s2.query("COMMIT");
-        expect(again.ok && (again.rows[0]!.r as Outcome).outcome).toBe(
-          "created",
-        );
+        expect(again.ok && readCommand(again.rows[0]).outcome).toBe("created");
         await expect(repeatAudits(db, fx.A.tenant)).resolves.toHaveLength(1);
       }));
 
@@ -874,7 +883,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT kind FROM public.payment_event_cases WHERE donation_id = $1 ORDER BY kind",
           [donationId],
         )
-      ).rows.map((r) => r.kind as string);
+      ).rows.map((r) => readText(readRow(r).kind));
     }
 
     it("fix round R2: a gift paid after staff abandoned it counts as paid from its payment, though it began 22 minutes ago", () =>
@@ -1291,24 +1300,32 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant],
         );
 
-        const liveAtStart = (
-          await db.query(
-            "SELECT clock_timestamp() < expires_at AS live FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
-            [fx.A.tenant],
-          )
-        ).rows[0].live as boolean;
+        const liveAtStart = readBoolean(
+          readRow(
+            (
+              await db.query(
+                "SELECT clock_timestamp() < expires_at AS live FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).live,
+        );
 
         const pid2 = await pidOf(s2);
         const racing = continueIn(s2, r, "confirmed_repeat");
         const waited = await blockedBy(db, pid2);
 
         for (let i = 0; i < 200; i += 1) {
-          const past = (
-            await db.query(
-              "SELECT clock_timestamp() > expires_at AS past FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
-              [fx.A.tenant],
-            )
-          ).rows[0].past as boolean;
+          const past = readBoolean(
+            readRow(
+              (
+                await db.query(
+                  "SELECT clock_timestamp() > expires_at AS past FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
+                  [fx.A.tenant],
+                )
+              ).rows[0],
+            ).past,
+          );
 
           if (past) {
             break;

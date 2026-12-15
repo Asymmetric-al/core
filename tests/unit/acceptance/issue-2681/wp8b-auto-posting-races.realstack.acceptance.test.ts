@@ -26,13 +26,15 @@ import {
   uniqueEmail,
   worker,
 } from "./wp8a-rest2a-harness";
-import type {
-  Fixture,
-  GiftOptions,
-  Row,
-  Side,
-  Staff,
-} from "./wp8a-rest2a-harness";
+import type { Fixture, GiftOptions, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -126,16 +128,20 @@ describe.skipIf(!ADMIN_URL)(
         return { intake, paid };
       });
 
-      const row = (await giftOf(db, gift.intake.donationId))!;
+      const row = readStagedGift(await giftOf(db, gift.intake.donationId));
 
-      const rev = (
-        await db.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [row.id],
-        )
-      ).rows[0]!.updated_at as string;
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [row.id],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
 
-      return { ...gift, id: row.id as string, rev };
+      return { ...gift, id: row.id, rev };
     }
 
     async function prepareCallerTx(client: Client, who: Staff) {
@@ -179,13 +185,15 @@ describe.skipIf(!ADMIN_URL)(
     async function postedOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT posted_by_mode, donor_id, auto_posting_policy_version
+      return readRows(
+        (
+          await db.query(
+            `SELECT posted_by_mode, donor_id, auto_posting_policy_version
              FROM public.posted_gifts WHERE staged_gift_id = $1`,
-          [giftId],
-        )
-      ).rows as Row[];
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function holdReasons(giftId: string) {
@@ -196,7 +204,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT reason FROM public.staged_gift_holds WHERE staged_gift_id = $1 ORDER BY reason",
           [giftId],
         )
-      ).rows.map((r) => r.reason as string);
+      ).rows.map((r) => readText(readRow(r).reason));
     }
 
     const answerOf = (a: Awaited<ReturnType<typeof launch>>) =>
@@ -240,7 +248,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s1);
                 expect(
-                  (await s1.query(AUTO_POST, [gift.id])).rows[0]!.r,
+                  readRow((await s1.query(AUTO_POST, [gift.id])).rows[0]).r,
                 ).toMatchObject({ outcome: "posted" });
               },
               async () => {
@@ -379,12 +387,14 @@ describe.skipIf(!ADMIN_URL)(
             const manager = await staff(db, fx.A, "finance");
             const w = await worker(db, fx.A, "standard");
 
-            const party = (
-              await db.query(
-                "SELECT party_id FROM public.missionaries WHERE id=$1",
-                [w],
-              )
-            ).rows[0].party_id;
+            const party = readRow(
+              (
+                await db.query(
+                  "SELECT party_id FROM public.missionaries WHERE id=$1",
+                  [w],
+                )
+              ).rows[0],
+            ).party_id;
 
             const target =
               form === "fund_line"
@@ -453,12 +463,14 @@ describe.skipIf(!ADMIN_URL)(
 
             const w = await worker(db, fx.A, "standard");
 
-            const party = (
-              await db.query(
-                "SELECT party_id FROM public.missionaries WHERE tenant_id=$1 AND id=$2",
-                [fx.A.tenant, w],
-              )
-            ).rows[0].party_id;
+            const party = readRow(
+              (
+                await db.query(
+                  "SELECT party_id FROM public.missionaries WHERE tenant_id=$1 AND id=$2",
+                  [fx.A.tenant, w],
+                )
+              ).rows[0],
+            ).party_id;
 
             const line =
               form === "fund"
@@ -624,13 +636,15 @@ describe.skipIf(!ADMIN_URL)(
     async function workerFund(side: Side, missionaryId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES ($1, $2, 'Field partner fund', $3, 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, missionaryId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, missionaryId],
+          )
+        ).rows[0],
+      );
     }
 
     describe.each([
@@ -707,7 +721,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s1);
                 expect(
-                  (await s1.query(AUTO_POST, [gift.id])).rows[0]!.r,
+                  readRow((await s1.query(AUTO_POST, [gift.id])).rows[0]).r,
                 ).toMatchObject({ outcome: "posted" });
               },
               async () => {
@@ -805,7 +819,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s1);
                 expect(
-                  (await s1.query(AUTO_POST, [gift.id])).rows[0]!.r,
+                  readRow((await s1.query(AUTO_POST, [gift.id])).rows[0]).r,
                 ).toMatchObject({ outcome: "posted" });
               },
               async () => {
@@ -838,9 +852,9 @@ describe.skipIf(!ADMIN_URL)(
 
       await committed(async () => {
         await db.query("SET LOCAL ROLE service_role");
-        expect((await db.query(AUTO_POST, [gift.id])).rows[0].r.outcome).toBe(
-          "posted",
-        );
+        expect(
+          readCommand((await db.query(AUTO_POST, [gift.id])).rows[0]).outcome,
+        ).toBe("posted");
       });
 
       const receipt = (
@@ -1085,7 +1099,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s1);
                 expect(
-                  (await s1.query(AUTO_POST, [gift.id])).rows[0]!.r,
+                  readRow((await s1.query(AUTO_POST, [gift.id])).rows[0]).r,
                 ).toMatchObject({
                   outcome: "posted",
                   auto_posting_policy_version: 2,

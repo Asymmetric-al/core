@@ -21,6 +21,7 @@ import {
   seedTwoTenants,
 } from "./wp8a-p2r1a-harness";
 import type { Fixture, Side } from "./wp8a-p2r1a-harness";
+import { readInteger, readRow, readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -40,12 +41,14 @@ describe.skipIf(!ADMIN_URL)(
       const user = randomUUID();
       await db.query("INSERT INTO auth.users (id) VALUES ($1)", [user]);
 
-      return (
-        await db.query(
-          "INSERT INTO public.donors (tenant_id, party_id, profile_id) VALUES ($1, public.donor_party_for_insert($1, $2, null, null), $2) RETURNING id",
-          [side.tenant, user],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.donors (tenant_id, party_id, profile_id) VALUES ($1, public.donor_party_for_insert($1, $2, null, null), $2) RETURNING id",
+            [side.tenant, user],
+          )
+        ).rows[0],
+      );
     }
 
     async function legacyDonation(side: Side, as: string, extra = "") {
@@ -153,7 +156,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const owned = await legacyDonation(fx.A, "postgres");
         expect(owned.ok, refusal(owned)).toBe(true);
-        const ownedId = owned.rows[0]!.id as string;
+        const ownedId = readRowId(owned.rows[0]);
         expect([
           refusal(await legacyDonation(fx.A, "service_role")),
           refusal(await legacyOutbox(fx.A, "service_role", ownedId, donor)),
@@ -164,7 +167,7 @@ describe.skipIf(!ADMIN_URL)(
         const stamped: string[] = [`postgres:${await formatOf(ownedId)}`];
         const o = await legacyOutbox(fx.A, "postgres", ownedId, donor);
         expect(o.ok, refusal(o)).toBe(true);
-        stamped.push(`postgres:${await kindOf(o.rows[0]!.id as string)}`);
+        stamped.push(`postgres:${await kindOf(readRowId(o.rows[0]))}`);
         const intake = await guardIntake(db, fx.A);
         stamped.push(
           `tenant_guard:${await formatOf(intake.donationId)}`,
@@ -215,9 +218,9 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const legacy = await legacyDonation(fx.A, "postgres");
-        const legacyId = legacy.rows[0]!.id as string;
+        const legacyId = readRowId(legacy.rows[0]);
         const legacyRow = await legacyOutbox(fx.A, "postgres", legacyId, donor);
-        const legacyOutboxId = legacyRow.rows[0]!.id as string;
+        const legacyOutboxId = readRowId(legacyRow.rows[0]);
         const changed: string[] = [];
 
         for (const as of ["service_role", "postgres"]) {
@@ -316,11 +319,15 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(direct).toEqual({ inherit_option: false, set_option: true });
       expect(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM pg_auth_members WHERE member = 'tenant_guard'::regrole",
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM pg_auth_members WHERE member = 'tenant_guard'::regrole",
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
     });
 
@@ -458,12 +465,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(replayRead).toEqual([{ id: third.outbox_id }]);
         await role(db, null);
 
-        const seedId = (
-          await db.query(
-            "INSERT INTO public.donations (tenant_id, amount, currency, status) VALUES ($1, 100, 'usd', 'completed') RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0].id;
+        const seedId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donations (tenant_id, amount, currency, status) VALUES ($1, 100, 'usd', 'completed') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         expect(
           (

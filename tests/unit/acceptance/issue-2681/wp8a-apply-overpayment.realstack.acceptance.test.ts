@@ -18,6 +18,7 @@ import {
   windowEndsIn,
   work,
 } from "./wp8a-p2r2a-harness";
+import { readRowId } from "./postgres-result";
 
 const paths = [
   { name: "linked intent", match: "linked", effect: "succeeded" },
@@ -117,7 +118,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        const operationId = request.rows[0]!.id as string;
+        const operationId = readRowId(request.rows[0]);
         metadata = {
           asym_operation: operationId,
           asym_intake: intake.donationId,

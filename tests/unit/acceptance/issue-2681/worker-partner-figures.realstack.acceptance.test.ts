@@ -18,6 +18,14 @@ import {
   uniqueEmail,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readBoolean,
+  readInteger,
+  readPostedLines,
+  readRow,
+  readRowId,
+  readText,
+} from "./postgres-result";
 
 const MIGRATION =
   "supabase/migrations/20270194010000_al2681_worker_partner_figures.sql";
@@ -159,7 +167,7 @@ describe.skipIf(!ADMIN_URL)(
       return {
         ...actor,
         tenant: side.tenant,
-        assignment: rows[0].id as string,
+        assignment: readRowId(rows[0]),
       };
     }
 
@@ -224,21 +232,25 @@ describe.skipIf(!ADMIN_URL)(
         [side.tenant, userId, partyId],
       );
 
-      const workerId = (
-        await db.query(
-          `INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id, profile_id)
+      const workerId = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id, profile_id)
            VALUES ($1, $2, $3, NULL) RETURNING id`,
-          [side.tenant, partyId, side.entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, partyId, side.entity],
+          )
+        ).rows[0],
+      );
 
-      const assignmentId = (
-        await db.query(
-          `INSERT INTO authz.memberships (tenant_id, user_id, role, is_active)
+      const assignmentId = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (tenant_id, user_id, role, is_active)
            VALUES ($1, $2, 'missionary', true) RETURNING id`,
-          [side.tenant, userId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, userId],
+          )
+        ).rows[0],
+      );
 
       return {
         user: userId,
@@ -251,13 +263,15 @@ describe.skipIf(!ADMIN_URL)(
     async function createFund(side: Side, name: string, worker: string | null) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds(tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds(tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES($1, $2, $3, $4, 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, name, worker],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, name, worker],
+          )
+        ).rows[0],
+      );
     }
 
     async function post(
@@ -319,9 +333,9 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         id,
-        lines: rows
+        lines: readPostedLines(rows)
           .sort((a, b) => a.line_number - b.line_number)
-          .map((row) => row.id as string),
+          .map((row) => row.id),
       };
     }
 
@@ -371,8 +385,12 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function day(n: number) {
-      return (await db.query("SELECT (current_date - $1::int)::text AS d", [n]))
-        .rows[0].d as string;
+      return readText(
+        readRow(
+          (await db.query("SELECT (current_date - $1::int)::text AS d", [n]))
+            .rows[0],
+        ).d,
+      );
     }
 
     async function figures(who: Staff, donorIds: string[] | null = null) {
@@ -539,12 +557,16 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           await role(db, null);
 
-          const overloads = (
-            await db.query(
-              `SELECT count(*)::int AS n FROM pg_proc WHERE pronamespace = 'private'::regnamespace AND proname = $1`,
-              [name],
-            )
-          ).rows[0].n as number;
+          const overloads = readInteger(
+            readRow(
+              (
+                await db.query(
+                  `SELECT count(*)::int AS n FROM pg_proc WHERE pronamespace = 'private'::regnamespace AND proname = $1`,
+                  [name],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(overloads, `private.${name} has one overload`).toBe(1);
         }
@@ -556,12 +578,16 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           await role(db, null);
 
-          const names = (
-            await db.query(
-              `SELECT count(*)::int AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = $1`,
-              [fn],
-            )
-          ).rows[0].n as number;
+          const names = readInteger(
+            readRow(
+              (
+                await db.query(
+                  `SELECT count(*)::int AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = $1`,
+                  [fn],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(names, `${fn} has one overload`).toBe(1);
           expect(result).toMatch(/^TABLE\(/);
@@ -617,12 +643,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(visible()).resolves.toEqual([shown]);
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM private.worker_visible_donor_ids(NULL::uuid, $1::uuid[])",
-              [[shown]],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM private.worker_visible_donor_ids(NULL::uuid, $1::uuid[])",
+                  [[shown]],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }));
 
@@ -1240,12 +1270,16 @@ describe.skipIf(!ADMIN_URL)(
             [PARTNERS, READER, PAGE],
           );
 
-          const helper = (
-            await db.query(
-              "SELECT to_regprocedure($1) IS NOT NULL AS present",
-              [HELPER],
-            )
-          ).rows[0].present as boolean;
+          const helper = readBoolean(
+            readRow(
+              (
+                await db.query(
+                  "SELECT to_regprocedure($1) IS NOT NULL AS present",
+                  [HELPER],
+                )
+              ).rows[0],
+            ).present,
+          );
 
           return { functions: rows, helper };
         };

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { evaluateEmailConsentRecord } from "../../../../packages/api/src/email/consent";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { ADMIN_URL, IN_MIGRATE_JOB, serviceClient } from "./wp8b-3-p3-harness";
+import { readRow } from "./postgres-result";
 
 const expand = "20261218010000_wp8b_3_p3b_2b_event_path.sql";
 let replay: Awaited<ReturnType<typeof openMailReplay>>;
@@ -162,7 +163,7 @@ test.runIf(ADMIN_URL)(
         "SELECT private.mail_suppressions_normalize() AS counts",
       );
 
-      expect(result.rows[0].counts).toEqual({
+      expect(readRow(result.rows[0]).counts).toEqual({
         rewritten: 0,
         merged: 0,
         unreadable: 1,

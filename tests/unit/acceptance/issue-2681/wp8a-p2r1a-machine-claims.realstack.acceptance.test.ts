@@ -25,6 +25,7 @@ import {
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
 import type { Intake, ProviderStatus } from "./wp8a-p2r1a-harness";
+import { readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -379,12 +380,14 @@ describe.skipIf(!ADMIN_URL)(
         const r11 = await report(db, r1.operationId, 1, succeeded(object));
         await role(db, null);
 
-        const intakeRef = (
-          await db.query(
-            "SELECT stripe_payment_intent_id FROM public.donations WHERE id = $1",
-            [r1.donationId],
-          )
-        ).rows[0].stripe_payment_intent_id;
+        const intakeRef = readRow(
+          (
+            await db.query(
+              "SELECT stripe_payment_intent_id FROM public.donations WHERE id = $1",
+              [r1.donationId],
+            )
+          ).rows[0],
+        ).stripe_payment_intent_id;
 
         const stored11 = await rowOf(db, r1.operationId);
         rows[11] = [

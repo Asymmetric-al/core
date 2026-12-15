@@ -30,6 +30,7 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Outcome } from "./wp8a-rest2a-harness";
+import { readInteger, readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -63,7 +64,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const pi = paymentIntent();
       const claimed = await claim(db, r.operation_id);
-      await report(db, r.operation_id, claimed.attempt as number, {
+      await report(db, r.operation_id, readInteger(claimed.attempt), {
         result: "succeeded",
         provider_object_id: pi,
       });
@@ -146,12 +147,14 @@ describe.skipIf(!ADMIN_URL)(
           const aWorker = await missionary(db, w.A);
           await role(db, null);
 
-          const closed = (
-            await db.query(
-              "INSERT INTO public.funds (tenant_id, legal_entity_id, name, is_active) VALUES ($1, $2, 'Closed fund', false) RETURNING id",
-              [w.A.tenant, w.A.entity],
-            )
-          ).rows[0].id as string;
+          const closed = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.funds (tenant_id, legal_entity_id, name, is_active) VALUES ($1, $2, 'Closed fund', false) RETURNING id",
+                [w.A.tenant, w.A.entity],
+              )
+            ).rows[0],
+          );
 
           await expect(
             configFor(db, w.hostsA.site, [{ missionary: aWorker }]),
@@ -180,12 +183,14 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world();
           await role(db, null);
 
-          const otherFund = (
-            await db.query(
-              "INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility) VALUES ($1, $2, 'Second entity fund', 'direct_link_only') RETURNING id",
-              [w.A.tenant, w.A.otherEntity],
-            )
-          ).rows[0].id as string;
+          const otherFund = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility) VALUES ($1, $2, 'Second entity fund', 'direct_link_only') RETURNING id",
+                [w.A.tenant, w.A.otherEntity],
+              )
+            ).rows[0],
+          );
 
           await expect(
             configFor(db, "nowhere.give.example.test", [{ fund: w.A.fund }]),
@@ -285,7 +290,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const pi = paymentIntent();
         const claimed = await claim(db, r.operation_id);
-        await report(db, r.operation_id, claimed.attempt as number, {
+        await report(db, r.operation_id, readInteger(claimed.attempt), {
           result: "succeeded",
           provider_object_id: pi,
         });
@@ -402,7 +407,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const pi = paymentIntent();
           const claimed = await claim(db, r.operation_id);
-          await report(db, r.operation_id, claimed.attempt as number, {
+          await report(db, r.operation_id, readInteger(claimed.attempt), {
             result: "succeeded",
             provider_object_id: pi,
           });
@@ -492,7 +497,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const pi = paymentIntent();
         const claimed = await claim(db, r.operation_id);
-        await report(db, r.operation_id, claimed.attempt as number, {
+        await report(db, r.operation_id, readInteger(claimed.attempt), {
           result: "succeeded",
           provider_object_id: pi,
         });

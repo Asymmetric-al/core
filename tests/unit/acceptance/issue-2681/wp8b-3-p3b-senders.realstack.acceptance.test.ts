@@ -35,6 +35,7 @@ import {
 import { prepareEveNotificationEnvelope } from "../../../../packages/api/src/eve/notifications/envelope";
 import { finding } from "../../packages/api/eve-notification-test-fixture";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
+import { readInteger, readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -83,7 +84,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(
         serviceClient(ADMIN_URL).rpc("mail_prepare_test_request", {
           p_expected_tenant_id: s.tenant,
-          p_membership_id: membership.rows[0].id,
+          p_membership_id: readRow(membership.rows[0]).id,
           p_settings_id: null,
           p_request_id: request,
         }),
@@ -571,12 +572,16 @@ describe.skipIf(!ADMIN_URL)(
           expect(dueAt).toBeGreaterThanOrEqual(before + delay * 1000);
           expect(dueAt).toBeLessThanOrEqual(after + delay * 1000);
           expect(
-            (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.eve_notification_attempts WHERE notification_id = $1",
-                [id],
-              )
-            ).rows[0].n,
+            readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.eve_notification_attempts WHERE notification_id = $1",
+                    [id],
+                  )
+                ).rows[0],
+              ).n,
+            ),
           ).toBe(0);
         } finally {
           await db.query(

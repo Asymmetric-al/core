@@ -16,6 +16,7 @@ import {
   staff,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import { readRowId } from "./postgres-result";
 
 const fee = "private.refund_fee_balance(uuid,uuid)";
 const search = "public.search_crm_donors(uuid,text)";
@@ -159,7 +160,7 @@ describe.skipIf(!ADMIN_URL)(
         [side.tenant, actor.user, role],
       );
 
-      return { ...actor, tenant: side.tenant, assignment: rows[0].id };
+      return { ...actor, tenant: side.tenant, assignment: readRowId(rows[0]) };
     }
 
     async function gift(
@@ -171,13 +172,15 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       const id = randomUUID();
 
-      const fund = (
-        await db.query(
-          `INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
+      const fund = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
       VALUES($1,$2,'Worker fund',$3,'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, worker],
-        )
-      ).rows[0].id;
+            [side.tenant, side.entity, worker],
+          )
+        ).rows[0],
+      );
 
       await db.query("SET CONSTRAINTS ALL DEFERRED");
       await db.query(

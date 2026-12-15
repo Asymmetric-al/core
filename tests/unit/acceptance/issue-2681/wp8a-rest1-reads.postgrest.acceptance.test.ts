@@ -36,6 +36,7 @@ import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import type * as RequestSessionModule from "../../../../packages/api/src/shared/request-session-client";
 import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
+import { readRowId, readStagedGift } from "./postgres-result";
 
 const url = process.env.WP8A_REST_IT_URL;
 const database = process.env.WP8A_REST_IT_DATABASE_URL;
@@ -174,22 +175,26 @@ describe.skipIf(!ready)(
       staff?: string,
       tenant = fx.A.tenant,
     ) {
-      return (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
            VALUES ($1, $2, $3, $4, true) RETURNING id`,
-          [user, tenant, roleName, staff ?? null],
-        )
-      ).rows[0].id as string;
+            [user, tenant, roleName, staff ?? null],
+          )
+        ).rows[0],
+      );
     }
 
     async function linkedParty(user: string, name: string) {
-      const party = (
-        await db.query(
-          "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, $2) RETURNING id",
-          [fx.A.tenant, name],
-        )
-      ).rows[0].id as string;
+      const party = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, $2) RETURNING id",
+            [fx.A.tenant, name],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
@@ -236,18 +241,22 @@ describe.skipIf(!ready)(
         ids.aliceEmail = `rest1-reads-donor-${randomUUID().slice(0, 8)}@example.test`;
         ids.party = await linkedParty(ids.login, "Pat Linked");
         assignments.alice = await membership(ids.login, "donor");
-        ids.donor = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, name, email) VALUES ($1, $2, 'Pat Linked', $3) RETURNING id",
-            [fx.A.tenant, ids.party, ids.aliceEmail],
-          )
-        ).rows[0].id;
-        ids.legacy = (
-          await db.query(
-            "INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status, gift_date) VALUES ($1, $2, $3, 2500, 'usd', 'completed', now()) RETURNING id",
-            [fx.A.tenant, ids.donor, fx.A.fund],
-          )
-        ).rows[0].id;
+        ids.donor = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donors (tenant_id, party_id, name, email) VALUES ($1, $2, 'Pat Linked', $3) RETURNING id",
+              [fx.A.tenant, ids.party, ids.aliceEmail],
+            )
+          ).rows[0],
+        );
+        ids.legacy = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status, gift_date) VALUES ($1, $2, $3, 2500, 'usd', 'completed', now()) RETURNING id",
+              [fx.A.tenant, ids.donor, fx.A.fund],
+            )
+          ).rows[0],
+        );
         ids.worker = await worker(db, fx.A, "standard");
 
         const actor = {
@@ -328,12 +337,14 @@ describe.skipIf(!ready)(
         const beeEmail = logins.bee!.email;
         const beeParty = await linkedParty(ids.bee, "Bee Giver");
         assignments.bee = await membership(ids.bee, "donor");
-        ids.beeDonor = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Bee Giver') RETURNING id",
-            [fx.A.tenant, beeParty],
-          )
-        ).rows[0].id;
+        ids.beeDonor = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Bee Giver') RETURNING id",
+              [fx.A.tenant, beeParty],
+            )
+          ).rows[0],
+        );
         const beeActor = { user: ids.bee, email: beeEmail, confirmed: true };
         const relinked = await giftIntake(db, fx.A, { actor: beeActor });
         ids.relinked = relinked.donationId;
@@ -377,22 +388,31 @@ describe.skipIf(!ready)(
           "Missionary Login",
         );
 
-        ids.missionaryRow = (
-          await db.query(
-            "INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id, profile_id) VALUES ($1, $2, $3, $4) RETURNING id",
-            [fx.A.tenant, fx.A.entity, missionaryParty, logins.missionary!.id],
-          )
-        ).rows[0].id;
+        ids.missionaryRow = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id, profile_id) VALUES ($1, $2, $3, $4) RETURNING id",
+              [
+                fx.A.tenant,
+                fx.A.entity,
+                missionaryParty,
+                logins.missionary!.id,
+              ],
+            )
+          ).rows[0],
+        );
         assignments.missionary = await membership(
           logins.missionary!.id,
           "missionary",
         );
-        ids.received = (
-          await db.query(
-            "INSERT INTO public.donations (tenant_id, donor_id, missionary_id, amount, currency, status, gift_date) VALUES ($1, $2, $3, 1500, 'usd', 'completed', now()) RETURNING id",
-            [fx.A.tenant, ids.donor, ids.missionaryRow],
-          )
-        ).rows[0].id;
+        ids.received = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donations (tenant_id, donor_id, missionary_id, amount, currency, status, gift_date) VALUES ($1, $2, $3, 1500, 'usd', 'completed', now()) RETURNING id",
+              [fx.A.tenant, ids.donor, ids.missionaryRow],
+            )
+          ).rows[0],
+        );
         assignments.staffer = await membership(
           logins.staffer!.id,
           "staff",
@@ -413,12 +433,14 @@ describe.skipIf(!ready)(
         ids.carol = logins.carol!.id;
         const carolParty = await linkedParty(ids.carol, "Carol Many");
         assignments.carol = await membership(ids.carol, "donor");
-        ids.carolDonor = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Carol Many') RETURNING id",
-            [fx.A.tenant, carolParty],
-          )
-        ).rows[0].id;
+        ids.carolDonor = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Carol Many') RETURNING id",
+              [fx.A.tenant, carolParty],
+            )
+          ).rows[0],
+        );
         await db.query(
           `INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status, gift_date, created_at)
            SELECT $1, $2, $3, 1000, 'usd', 'completed',
@@ -448,7 +470,9 @@ describe.skipIf(!ready)(
 
         await pay(db, feeCovered);
         ids.feeCovered = feeCovered.donationId;
-        ids.feeGift = (await giftOf(db, feeCovered.donationId))!.id as string;
+        ids.feeGift = readStagedGift(
+          await giftOf(db, feeCovered.donationId),
+        ).id;
       });
       await commit(async () => {
         for (let n = 0; n < 250; n += 1) {

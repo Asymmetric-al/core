@@ -23,6 +23,14 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Line, Side } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -191,7 +199,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(db, intake);
-      const row = (await giftOf(db, intake.donationId))!;
+      const row = readStagedGift(await giftOf(db, intake.donationId));
       expect(row.donor_id).toBe(donor);
 
       if (options && "donorName" in options) {
@@ -208,7 +216,7 @@ describe.skipIf(!ADMIN_URL)(
         donor,
         pi,
         donation: intake.donationId,
-        stageId: row.id as string,
+        stageId: row.id,
       };
     }
 
@@ -275,12 +283,16 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function revisionOf(stageId: string) {
-      return (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [stageId],
-        )
-      ).rows[0].rev as string;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [stageId],
+            )
+          ).rows[0],
+        ).rev,
+      );
     }
 
     async function approvePost(
@@ -419,8 +431,9 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const fn of LEGACY_TRIGGER_FNS) {
           expect(
-            (await db.query("select to_regprocedure($1) oid", [fn])).rows[0]
-              .oid,
+            readRow(
+              (await db.query("select to_regprocedure($1) oid", [fn])).rows[0],
+            ).oid,
             `${fn} remains intact for expand-only contract safety`,
           ).not.toBeNull();
         }
@@ -443,8 +456,9 @@ describe.skipIf(!ADMIN_URL)(
           const controlPost = await approvePost(controlStage);
           expect(controlPost.result.ok, controlPost.result.message).toBe(true);
 
-          const controlGift = controlPost.result.rows[0].r
-            .posted_gift_id as string;
+          const controlGift = readText(
+            readCommand(controlPost.result.rows[0]).posted_gift_id,
+          );
 
           const s = await stage(
             A,
@@ -495,7 +509,7 @@ describe.skipIf(!ADMIN_URL)(
           } else {
             const approved = await approvePost(s);
             expect(approved.result.ok, approved.result.message).toBe(true);
-            const body = approved.result.rows[0].r;
+            const body = readRow(approved.result.rows[0]).r;
             expect(body).toMatchObject({
               tenant_id: A.tenant,
               staged_gift_id: s.stageId,
@@ -702,12 +716,14 @@ describe.skipIf(!ADMIN_URL)(
 
           await change(s2, "refund", 3000, "succeeded", undefined, "applied");
 
-          const s2Gift = (
-            await db.query(
-              "select id from public.posted_gifts where tenant_id=$1 and donation_id=$2",
-              [A.tenant, s2.donation],
-            )
-          ).rows[0].id as string;
+          const s2Gift = readRowId(
+            (
+              await db.query(
+                "select id from public.posted_gifts where tenant_id=$1 and donation_id=$2",
+                [A.tenant, s2.donation],
+              )
+            ).rows[0],
+          );
 
           const s2Before = await factsOf(A.tenant, s2Gift);
           expect(s2Before).toHaveLength(1);
@@ -776,12 +792,16 @@ describe.skipIf(!ADMIN_URL)(
         await change(sFull, "refund", 10_000, "failed", fullRef.id, "applied");
         expect((await giftOf(db, sFull.donation))?.status).toBe("needs_review");
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.posted_gifts where tenant_id=$1 and donation_id=$2",
-              [A.tenant, sFull.donation],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.posted_gifts where tenant_id=$1 and donation_id=$2",
+                  [A.tenant, sFull.donation],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
 
         const sZeroHuman = await stage(A, "ZeroHuman", await split(A), {
@@ -843,20 +863,28 @@ describe.skipIf(!ADMIN_URL)(
           message: "Pre-posted reversals exhaust gift balance.",
         });
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.posted_gifts where tenant_id=$1 and donation_id=$2",
-              [A.tenant, sZeroHuman.donation],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.posted_gifts where tenant_id=$1 and donation_id=$2",
+                  [A.tenant, sZeroHuman.donation],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.gift_receipt_facts where tenant_id=$1",
-              [A.tenant],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.gift_receipt_facts where tenant_id=$1",
+                  [A.tenant],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
         await expect(nextReceiptNumber(A.tenant, A.entity)).resolves.toBeNull();
         expect(
@@ -876,12 +904,16 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ posted: false }]);
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.crm_command_logs where tenant_id=$1 and resource_id=$2",
-              [A.tenant, sZeroHuman.stageId],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.crm_command_logs where tenant_id=$1 and resource_id=$2",
+                  [A.tenant, sZeroHuman.stageId],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
 
         const sZeroAuto = await stage(B, "ZeroAuto", await split(B), {
@@ -928,20 +960,28 @@ describe.skipIf(!ADMIN_URL)(
           refusal: "staged_gift_refunded_or_closed",
         });
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.posted_gifts where tenant_id=$1 and donation_id=$2",
-              [B.tenant, sZeroAuto.donation],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.posted_gifts where tenant_id=$1 and donation_id=$2",
+                  [B.tenant, sZeroAuto.donation],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.staged_gift_holds where tenant_id=$1 and staged_gift_id=$2",
-              [B.tenant, sZeroAuto.stageId],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.staged_gift_holds where tenant_id=$1 and staged_gift_id=$2",
+                  [B.tenant, sZeroAuto.stageId],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
         await expect(nextReceiptNumber(B.tenant, B.entity)).resolves.toBeNull();
 
@@ -988,8 +1028,9 @@ describe.skipIf(!ADMIN_URL)(
           zeroRefundColApprove.result.message,
         ).toBe(true);
 
-        const reconciledGift = zeroRefundColApprove.result.rows[0].r
-          .posted_gift_id as string;
+        const reconciledGift = readText(
+          readCommand(zeroRefundColApprove.result.rows[0]).posted_gift_id,
+        );
 
         expect(
           (
@@ -1046,7 +1087,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const postedTie = await approvePost(sTie);
         expect(postedTie.result.ok, postedTie.result.message).toBe(true);
-        const tieGift = postedTie.result.rows[0].r.posted_gift_id as string;
+
+        const tieGift = readText(
+          readCommand(postedTie.result.rows[0]).posted_gift_id,
+        );
+
         const tieFacts = await factsOf(A.tenant, tieGift);
         expect(tieFacts).toHaveLength(1);
         expect(tieFacts[0]).toMatchObject({
@@ -1116,8 +1161,9 @@ describe.skipIf(!ADMIN_URL)(
           postedRestricted.result.message,
         ).toBe(true);
 
-        const restrictedGift = postedRestricted.result.rows[0].r
-          .posted_gift_id as string;
+        const restrictedGift = readText(
+          readCommand(postedRestricted.result.rows[0]).posted_gift_id,
+        );
 
         const restrictedFacts = await factsOf(A.tenant, restrictedGift);
         expect(restrictedFacts).toHaveLength(1);
@@ -1191,12 +1237,16 @@ describe.skipIf(!ADMIN_URL)(
           waiting_on: "refund_reserved",
         });
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.staged_gift_holds where tenant_id=$1 and staged_gift_id=$2",
-              [B.tenant, sGate.stageId],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.staged_gift_holds where tenant_id=$1 and staged_gift_id=$2",
+                  [B.tenant, sGate.stageId],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
         expect((await approvePost(sGate)).result).toMatchObject({
           ok: false,
@@ -1286,7 +1336,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const posted = await approvePost(s);
           expect(posted.result.ok, posted.result.message).toBe(true);
-          const body = posted.result.rows[0].r;
+          const body = readRow(posted.result.rows[0]).r;
           expect(body).toMatchObject({
             receipt_eligibility: reason,
             receipt_fact_id: null,
@@ -1327,12 +1377,16 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toBeNull();
           await expect(factsOf(A.tenant, gift)).resolves.toEqual([]);
           expect(
-            (
-              await db.query(
-                "select count(*)::int n from public.gift_receipt_files where tenant_id=$1",
-                [A.tenant],
-              )
-            ).rows[0].n,
+            readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "select count(*)::int n from public.gift_receipt_files where tenant_id=$1",
+                    [A.tenant],
+                  )
+                ).rows[0],
+              ).n,
+            ),
           ).toBe(0);
           await expect(source(A.tenant, gift)).resolves.toEqual(
             withheld(reason),
@@ -1398,12 +1452,16 @@ describe.skipIf(!ADMIN_URL)(
             ).resolves.toBeNull();
             await expect(factsOf(A.tenant, autoGift)).resolves.toEqual([]);
             expect(
-              (
-                await db.query(
-                  "select count(*)::int n from public.gift_receipt_files where tenant_id=$1",
-                  [A.tenant],
-                )
-              ).rows[0].n,
+              readInteger(
+                readRow(
+                  (
+                    await db.query(
+                      "select count(*)::int n from public.gift_receipt_files where tenant_id=$1",
+                      [A.tenant],
+                    )
+                  ).rows[0],
+                ).n,
+              ),
             ).toBe(0);
           }
         }),
@@ -1428,7 +1486,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const first = await approvePost(s);
         expect(first.result.ok, first.result.message).toBe(true);
-        const firstBody = first.result.rows[0].r;
+        const firstBody = readRow(first.result.rows[0]).r;
         const gift = firstBody.posted_gift_id as string;
         const v1FactId = firstBody.receipt_fact_id as string;
         const receiptNumber = Number(firstBody.receipt_number);
@@ -1450,7 +1508,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const replay = await approvePost(s, first.key, first.reason, first.rev);
         expect(replay.result.ok, replay.result.message).toBe(true);
-        expect(replay.result.rows[0].r).toEqual({
+        expect(readRow(replay.result.rows[0]).r).toEqual({
           tenant_id: A.tenant,
           staged_gift_id: s.stageId,
           posted_gift_id: gift,
@@ -1461,20 +1519,28 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(nextReceiptNumber(A.tenant, A.entity)).resolves.toBe(2);
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.crm_command_logs where tenant_id=$1 and idempotency_key=$2",
-              [A.tenant, first.key],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.crm_command_logs where tenant_id=$1 and idempotency_key=$2",
+                  [A.tenant, first.key],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(1);
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.audit_logs where tenant_id=$1 and action='staged_gift_posted' and resource_id=$2",
-              [A.tenant, gift],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.audit_logs where tenant_id=$1 and action='staged_gift_posted' and resource_id=$2",
+                  [A.tenant, gift],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(1);
 
         outcomeOf(
@@ -1554,7 +1620,7 @@ describe.skipIf(!ADMIN_URL)(
             [B.tenant, sMissing.stageId],
           );
 
-          return rows[0].id as string;
+          return readRowId(rows[0]);
         });
 
         await expect(
@@ -1620,17 +1686,27 @@ describe.skipIf(!ADMIN_URL)(
           grantees: ["authenticated", "tenant_guard"],
         });
 
-        const autoDef = (
-          await db.query("select pg_get_functiondef($1::regprocedure) def", [
-            AUTO_POST_SIG,
-          ])
-        ).rows[0].def as string;
+        const autoDef = readText(
+          readRow(
+            (
+              await db.query(
+                "select pg_get_functiondef($1::regprocedure) def",
+                [AUTO_POST_SIG],
+              )
+            ).rows[0],
+          ).def,
+        );
 
-        const approveDef = (
-          await db.query("select pg_get_functiondef($1::regprocedure) def", [
-            APPROVE_POST_SIG,
-          ])
-        ).rows[0].def as string;
+        const approveDef = readText(
+          readRow(
+            (
+              await db.query(
+                "select pg_get_functiondef($1::regprocedure) def",
+                [APPROVE_POST_SIG],
+              )
+            ).rows[0],
+          ).def,
+        );
 
         expect(autoDef).not.toContain("finalize_preposted_gift_effects");
         expect(approveDef).not.toContain("finalize_preposted_gift_effects");
@@ -1649,7 +1725,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const postedDown = await approvePost(s);
         expect(postedDown.result.ok, postedDown.result.message).toBe(true);
-        const downGift = postedDown.result.rows[0].r.posted_gift_id as string;
+
+        const downGift = readText(
+          readCommand(postedDown.result.rows[0]).posted_gift_id,
+        );
+
         expect(
           (await factsOf(A.tenant, downGift)).map((f) => [
             f.facts_version,

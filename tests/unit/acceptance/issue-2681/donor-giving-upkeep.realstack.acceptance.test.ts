@@ -18,6 +18,14 @@ import {
 import type { Fixture, Line, Side } from "./wp8a-rest2a-harness";
 
 import { postingKit } from "./donor-giving-posting-harness";
+import {
+  readBlockingPids,
+  readInteger,
+  readPostedLines,
+  readRow,
+  readRowId,
+  readText,
+} from "./postgres-result";
 
 const UPKEEP =
   "supabase/migrations/20270187010000_al2681_donor_giving_upkeep.sql";
@@ -225,7 +233,7 @@ describe.skipIf(!ADMIN_URL)(
           "select id from public.posted_gift_lines where posted_gift_id=$1 order by line_number",
           [gift],
         )
-      ).rows.map((r) => r.id as string);
+      ).rows.map((r) => readRowId(r));
     }
 
     async function usd(side: Side): Promise<Books> {
@@ -253,21 +261,25 @@ describe.skipIf(!ADMIN_URL)(
         [entity, side.tenant],
       );
 
-      const fund = (
-        await q.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility, currency)
+      const fund = readRowId(
+        (
+          await q.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility, currency)
            VALUES ($1, $2, 'Canadian fund', 'direct_link_only', 'cad') RETURNING id`,
-          [side.tenant, entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, entity],
+          )
+        ).rows[0],
+      );
 
-      const fee = (
-        await q.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose, currency)
+      const fee = readRowId(
+        (
+          await q.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose, currency)
            VALUES ($1, $2, 'Canadian fee cover', 'fee_cover', 'cad') RETURNING id`,
-          [side.tenant, entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, entity],
+          )
+        ).rows[0],
+      );
 
       return { entity, currency: "cad", fund, fee };
     }
@@ -361,9 +373,9 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      return rows
+      return readPostedLines(rows)
         .sort((a, b) => a.line_number - b.line_number)
-        .map((row) => row.id as string);
+        .map((row) => row.id);
     }
 
     async function post(
@@ -429,7 +441,7 @@ describe.skipIf(!ADMIN_URL)(
              FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
             WHERE c.condeferred ORDER BY 1`,
         )
-      ).rows.map((r) => r.name as string);
+      ).rows.map((r) => readText(readRow(r).name));
 
       await db.query("SET CONSTRAINTS ALL IMMEDIATE");
 
@@ -791,12 +803,14 @@ describe.skipIf(!ADMIN_URL)(
 
         const [line] = await linesOf(gift);
 
-        const fund = (
-          await db.query(
-            "insert into public.funds(tenant_id,legal_entity_id,name,public_visibility) values($1,$2,'Replacement designation','direct_link_only') returning id",
-            [w.A.tenant, w.A.entity],
-          )
-        ).rows[0].id as string;
+        const fund = readRowId(
+          (
+            await db.query(
+              "insert into public.funds(tenant_id,legal_entity_id,name,public_visibility) values($1,$2,'Replacement designation','direct_link_only') returning id",
+              [w.A.tenant, w.A.entity],
+            )
+          ).rows[0],
+        );
 
         const unchanged = await rowOf(w.A.tenant, s.giver.id);
         await correct(w.admin, gift, "fund_correction", {
@@ -1077,12 +1091,14 @@ describe.skipIf(!ADMIN_URL)(
         await correct(w.admin, newest, "imported_void", {});
         await holds([w.A.tenant, w.B.tenant]);
 
-        const latestHidden = (
-          await db.query(
-            "select id::text from public.posted_gifts where id = any($1::uuid[]) order by gift_date desc, id desc limit 1",
-            [hidden],
-          )
-        ).rows[0].id as string;
+        const latestHidden = readRowId(
+          (
+            await db.query(
+              "select id::text from public.posted_gifts where id = any($1::uuid[]) order by gift_date desc, id desc limit 1",
+              [hidden],
+            )
+          ).rows[0],
+        );
 
         expect(await rowOf(w.A.tenant, d)).toMatchObject({
           gift_count: "102",
@@ -1138,11 +1154,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const shipped = (
-          await db.query("SELECT pg_get_functiondef($1::regprocedure) AS def", [
-            PARTS,
-          ])
-        ).rows[0].def as string;
+        const shipped = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT pg_get_functiondef($1::regprocedure) AS def",
+                [PARTS],
+              )
+            ).rows[0],
+          ).def,
+        );
 
         const blind = shipped.replace(
           "private.historic_designated_balances(g.tenant_id, g.id, p_excluded_entries)",
@@ -1165,12 +1186,14 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK TO SAVEPOINT blind_replay");
 
         expect(
-          (
-            await db.query(
-              "SELECT md5(pg_get_functiondef($1::regprocedure)) = md5($2) AS shipped",
-              [PARTS, shipped],
-            )
-          ).rows[0].shipped,
+          readRow(
+            (
+              await db.query(
+                "SELECT md5(pg_get_functiondef($1::regprocedure)) = md5($2) AS shipped",
+                [PARTS, shipped],
+              )
+            ).rows[0],
+          ).shipped,
         ).toBe(true);
 
         await replayProbe();
@@ -1323,12 +1346,16 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(refused).toMatchObject({ ok: false, code: "23514" });
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.posted_gift_entries WHERE posted_gift_id = $1",
-              [added.id],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.posted_gift_entries WHERE posted_gift_id = $1",
+                  [added.id],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }));
 
@@ -1353,7 +1380,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        expect(restored.rows[0].n).toBe(2);
+        expect(readRow(restored.rows[0]).n).toBe(2);
 
         const gift = (await approve(s)).posted_gift_id;
         await holds([w.A.tenant, w.B.tenant]);
@@ -1653,17 +1680,22 @@ describe.skipIf(!ADMIN_URL)(
         return await Promise.all(
           list.map(async (c) => ({
             c,
-            pid: (await c.query("SELECT pg_backend_pid() AS pid")).rows[0]
-              .pid as number,
+            pid: readInteger(
+              readRow((await c.query("SELECT pg_backend_pid() AS pid")).rows[0])
+                .pid,
+            ),
           })),
         );
       }
 
       async function waitsOn(watcher: Client, pid: number, on: number) {
         for (let i = 0; i < 400; i += 1) {
-          const blockers = (
-            await watcher.query("SELECT pg_blocking_pids($1) AS b", [pid])
-          ).rows[0].b as number[];
+          const blockers = readBlockingPids(
+            readRow(
+              (await watcher.query("SELECT pg_blocking_pids($1) AS b", [pid]))
+                .rows[0],
+            ).b,
+          );
 
           if (blockers.includes(on)) {
             return true;
@@ -2127,7 +2159,7 @@ describe.skipIf(!ADMIN_URL)(
           await holder.query("COMMIT");
           expect(await waitsOn(watcher, build!.pid, write!.pid)).toBe(true);
           await writer.query("COMMIT");
-          expect((await rebuilding).rows[0].last).toBe(d2);
+          expect(readRow((await rebuilding).rows[0]).last).toBe(d2);
           await rebuilder.query("COMMIT");
 
           await holds([fx.A.tenant, fx.B.tenant], true);
@@ -2149,11 +2181,15 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const restoreCheck = async (valid: boolean) => {
-            const present = (
-              await db.query(
-                "SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid = 'public.legal_entities'::regclass AND conname = 'legal_entities_currency_check'",
-              )
-            ).rows[0].n as number;
+            const present = readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid = 'public.legal_entities'::regclass AND conname = 'legal_entities_currency_check'",
+                  )
+                ).rows[0],
+              ).n,
+            );
 
             if (present === 0 && check) {
               await db.query(
@@ -2357,11 +2393,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const shipped = (
-          await db.query("SELECT pg_get_functiondef($1::regprocedure) AS def", [
-            MAINTAIN,
-          ])
-        ).rows[0].def as string;
+        const shipped = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT pg_get_functiondef($1::regprocedure) AS def",
+                [MAINTAIN],
+              )
+            ).rows[0],
+          ).def,
+        );
 
         const exact = shipped.replace(
           "pg_catalog.cardinality(p_new_lines) > 0 AND COALESCE(b.replayed, false) AS inexact",

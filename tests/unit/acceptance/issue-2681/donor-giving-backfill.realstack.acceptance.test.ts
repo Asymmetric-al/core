@@ -25,6 +25,7 @@ import type { Fixture, Side } from "./wp8a-rest1-harness";
 import { removeRest2aTenants } from "./wp8a-rest2a-harness";
 
 import { postingKit } from "./donor-giving-posting-harness";
+import { readPostedLines, readRow, readText } from "./postgres-result";
 
 const SCRIPT = "scripts/db/backfill-donor-giving.mjs";
 
@@ -246,9 +247,9 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         id,
-        lines: rows
+        lines: readPostedLines(rows)
           .sort((a, b) => a.line_number - b.line_number)
-          .map((r) => r.id as string),
+          .map((r) => r.id),
       };
     }
 
@@ -1090,11 +1091,16 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("ROLLBACK TO SAVEPOINT calibrate");
         }
 
-        const shipped = (
-          await db.query("SELECT pg_get_functiondef($1::regprocedure) AS def", [
-            PARTS,
-          ])
-        ).rows[0].def as string;
+        const shipped = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT pg_get_functiondef($1::regprocedure) AS def",
+                [PARTS],
+              )
+            ).rows[0],
+          ).def,
+        );
 
         const blind = shipped.replace(
           "private.historic_designated_balances(g.tenant_id, g.id, p_excluded_entries)",

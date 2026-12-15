@@ -20,6 +20,7 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Row, Side, Staff } from "./wp8a-rest2a-harness";
+import { readRowId, readRows, readStagedGift } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -63,13 +64,15 @@ describe.skipIf(!ADMIN_URL)(
     async function workerFund(side: Side, missionaryId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES ($1, $2, 'Free text fund name', $3, 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, missionaryId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, missionaryId],
+          )
+        ).rows[0],
+      );
     }
 
     async function orgFund(admin: Staff, side: Side, name: string) {
@@ -117,12 +120,14 @@ describe.skipIf(!ADMIN_URL)(
     async function postedOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT posted_by_mode FROM public.posted_gifts WHERE staged_gift_id = $1",
-          [giftId],
-        )
-      ).rows as Row[];
+      return readRows(
+        (
+          await db.query(
+            "SELECT posted_by_mode FROM public.posted_gifts WHERE staged_gift_id = $1",
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function approve(finance: Staff, giftId: string) {
@@ -138,9 +143,9 @@ describe.skipIf(!ADMIN_URL)(
 
     async function staged(intake: Awaited<ReturnType<typeof giftIntake>>) {
       const paid = await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!;
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
 
-      return { paid, id: gift.id as string };
+      return { paid, id: gift.id };
     }
 
     it("a gift to the own fund of a worker restricted after checkout but before payment is held restricted_worker at staging, naming that worker once, and approval by hand is refused staged_gift_held and posts nothing", () =>

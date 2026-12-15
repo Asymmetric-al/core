@@ -19,6 +19,7 @@ import {
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 
 import type { EmailSendResult } from "@asym/email/types";
+import { readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -202,13 +203,15 @@ describe.skipIf(!ADMIN_URL)(
 
       const bounced = await side("Bounced");
 
-      const suppression = (
-        await db.query(
-          `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source)
+      const suppression = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source)
            VALUES ($1, $2, 'bounce', 'resend') RETURNING id`,
-          [bounced.tenant, bounced.email],
-        )
-      ).rows[0].id as string;
+            [bounced.tenant, bounced.email],
+          )
+        ).rows[0],
+      );
 
       expect((await send(bounced, mailDeps(replay.url, p.send))).status).toBe(
         "suppressed",

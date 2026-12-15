@@ -31,6 +31,7 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { GiftRequest, Outcome, Side } from "./wp8a-rest2a-harness";
+import { readCommand, readRow, readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the recording states database",
@@ -242,15 +243,17 @@ describe.skipIf(!ADMIN_URL)(
         );
         await role(db, "service_role");
 
-        const id = (
-          await db.query(
-            `INSERT INTO public.workflow_dispatch_requests (
+        const id = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.workflow_dispatch_requests (
                tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, max_attempts
              ) VALUES ($1, 'giving', 'recording-states', 'stripe_raw_event', $2, $3, 3)
              RETURNING id`,
-            [w.A.tenant, randomUUID(), randomUUID()],
-          )
-        ).rows[0].id as string;
+              [w.A.tenant, randomUUID(), randomUUID()],
+            )
+          ).rows[0],
+        );
 
         const call = async (sql: string, params: unknown[]) => {
           await role(db, null);
@@ -331,11 +334,13 @@ async function dbSeconds(db: Client) {
   await role(db, null);
 
   return Number(
-    (
-      await db.query(
-        "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS s",
-      )
-    ).rows[0].s,
+    readRow(
+      (
+        await db.query(
+          "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS s",
+        )
+      ).rows[0],
+    ).s,
   );
 }
 
@@ -448,7 +453,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const outcome = (a: Awaited<ReturnType<typeof launch>>) =>
-      a.ok ? (a.rows[0]!.r as Outcome).outcome : `${a.code} ${a.message}`;
+      a.ok ? readCommand(a.rows[0]).outcome : `${a.code} ${a.message}`;
 
     it("the sweep abandons this login's unpaid gift begun seven days and an hour ago and holds its locks; the same login's Continue on the same lines meanwhile begins a gift without waiting", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
@@ -645,7 +650,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           return a.ok
-            ? (a.rows[0]!.r as Outcome).outcome
+            ? readCommand(a.rows[0]).outcome
             : `${a.code} ${a.message}`;
         };
 

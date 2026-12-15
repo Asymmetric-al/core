@@ -30,6 +30,7 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import type { Fixture, Side } from "./wp8a-rest2a-harness";
+import { readRowId, readStagedGift } from "./postgres-result";
 
 const MIGRATION =
   "supabase/migrations/20270197010000_al2681_donor_giving_zero_rows.sql";
@@ -191,14 +192,16 @@ describe.skipIf(!ADMIN_URL)(
         [id, side.tenant, donorId, books.entity, amount, books.currency, date],
       );
 
-      const line = (
-        await db.query(
-          `INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,
+      const line = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,
              fund_id,amount,is_fee_cover)
            VALUES($1,$2,$3,$4,1,$5,$6,false) RETURNING id`,
-          [side.tenant, id, books.entity, books.currency, books.fund, amount],
-        )
-      ).rows[0].id as string;
+            [side.tenant, id, books.entity, books.currency, books.fund, amount],
+          )
+        ).rows[0],
+      );
 
       await db.query(`SET CONSTRAINTS ${BALANCE} IMMEDIATE`);
       await db.query(`SET CONSTRAINTS ${BALANCE} DEFERRED`);
@@ -277,7 +280,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const queued = await enqueue(db, side, gift.donationId);
       expect(queued.ok, queued.message).toBe(true);
-      const op = queued.rows[0]!.id as string;
+      const op = readRowId(queued.rows[0]);
       await replica(
         db,
         "UPDATE public.donation_saga_outbox SET max_attempts = 1 WHERE id = $1",
@@ -321,7 +324,8 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(adopted.ok, adopted.message).toBe(true);
 
-      return (await giftOf(db, gift.donationId))!.donor_id as string;
+      return readStagedGift(await giftOf(db, gift.donationId))
+        .donor_id as string;
     }
 
     it("writes one ready row at zero in the organization's currency for a donor created by settlement as a guest or a linked giver, by parked-work adoption and by the owner, and none in the other organization", () =>
@@ -341,7 +345,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "applied",
         });
 
-        const guest = (await giftOf(db, guestIntake.donationId))!
+        const guest = readStagedGift(await giftOf(db, guestIntake.donationId))
           .donor_id as string;
 
         const login = await person(db, fx.A, { link: true });
@@ -353,7 +357,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await pay(db, linkedIntake);
 
-        const linked = (await giftOf(db, linkedIntake.donationId))!
+        const linked = readStagedGift(await giftOf(db, linkedIntake.donationId))
           .donor_id as string;
 
         const adopted = await parkedAdoption(fx.A);

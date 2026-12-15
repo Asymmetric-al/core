@@ -22,6 +22,7 @@ import type { MailSide } from "./wp8b-3-p3-harness";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import { readInteger, readRow, readRowId } from "./postgres-result";
 
 const { verifyMock, admin } = vi.hoisted(() => ({
   verifyMock: vi.fn(),
@@ -137,12 +138,16 @@ describe.skipIf(!ADMIN_URL)(
       ).rows;
 
     const eventsOf = async (tenant: string) =>
-      (
-        await db.query(
-          "SELECT count(*)::int AS n FROM public.email_events WHERE tenant_id = $1",
-          [tenant],
-        )
-      ).rows[0].n as number;
+      readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.email_events WHERE tenant_id = $1",
+              [tenant],
+            )
+          ).rows[0],
+        ).n,
+      );
 
     const recordStatus = async (id: unknown, status: string) =>
       await db.query(
@@ -458,7 +463,7 @@ describe.skipIf(!ADMIN_URL)(
           [unmarkedMessage],
         );
 
-        expect(held.rows[0].n).toBe(1);
+        expect(readRow(held.rows[0]).n).toBe(1);
         noAddress([early.body, unmarked.body, warn.mock.calls]);
       } finally {
         warn.mockRestore();
@@ -517,19 +522,21 @@ describe.skipIf(!ADMIN_URL)(
       const giftBefore = await giftReceipt(db, legacy.gift);
       const legacyMessage = `msg_${randomUUID()}`;
 
-      const legacyRow = (
-        await db.query(
-          `INSERT INTO public.email_send_logs
+      const legacyRow = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.email_send_logs
              (tenant_id, idempotency_key, correlation_id, status, resend_message_id)
            VALUES ($1, $2, $3, 'sent', $4) RETURNING id`,
-          [
-            legacy.tenant,
-            `legacy/${randomUUID()}`,
-            randomUUID(),
-            legacyMessage,
-          ],
-        )
-      ).rows[0].id as string;
+            [
+              legacy.tenant,
+              `legacy/${randomUUID()}`,
+              randomUUID(),
+              legacyMessage,
+            ],
+          )
+        ).rows[0],
+      );
 
       const old = await deliver(
         outbound("email.bounced", legacyMessage, { to: [legacy.email] }),

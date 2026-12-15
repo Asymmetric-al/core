@@ -27,6 +27,14 @@ import {
   uniqueEmail,
 } from "./wp8a-rest2a-harness";
 import type { Fixture, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readBoolean,
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -53,12 +61,16 @@ describe.skipIf(!ADMIN_URL)(
     async function stagedUpdatedAt(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0]!.updated_at as string;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [giftId],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
     }
 
     async function donorMember(side: Pick<Side, "tenant">) {
@@ -69,13 +81,15 @@ describe.skipIf(!ADMIN_URL)(
         [user, uniqueEmail("donor-member")],
       );
 
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
            VALUES ($1, $2, 'donor', NULL, true, false) RETURNING id`,
-          [user, side.tenant],
-        )
-      ).rows[0]!.id as string;
+            [user, side.tenant],
+          )
+        ).rows[0],
+      );
 
       return { user, assignment, tenant: side.tenant };
     }
@@ -88,13 +102,15 @@ describe.skipIf(!ADMIN_URL)(
         [user, uniqueEmail("mobilizer")],
       );
 
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
            VALUES ($1, $2, 'staff', 'mobilizer', true, false) RETURNING id`,
-          [user, side.tenant],
-        )
-      ).rows[0]!.id as string;
+            [user, side.tenant],
+          )
+        ).rows[0],
+      );
 
       return { user, assignment, tenant: side.tenant };
     }
@@ -117,8 +133,8 @@ describe.skipIf(!ADMIN_URL)(
 
       const intake = await giftIntake(db, side, { lines });
       await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!;
-      const rev = await stagedUpdatedAt(gift.id as string);
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
+      const rev = await stagedUpdatedAt(gift.id);
 
       const posted = outcomeOf(
         await asCaller(
@@ -287,8 +303,8 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await db.query("COMMIT");
-        const gift = (await giftOf(db, intake.donationId))!;
-        const rev = await stagedUpdatedAt(gift.id as string);
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
+        const rev = await stagedUpdatedAt(gift.id);
 
         return { intake, gift, rev };
       } catch (error) {
@@ -342,21 +358,25 @@ describe.skipIf(!ADMIN_URL)(
           email: uniqueEmail("legacy"),
         });
 
-        const legacyDonationId = (
-          await db.query(
-            `INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status, intake_format)
+        const legacyDonationId = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status, intake_format)
              VALUES ($1, $2, $3, 2500, 'usd', 'completed', 'legacy_header') RETURNING id`,
-            [fx.A.tenant, legacyDonorA, fx.A.fund],
-          )
-        ).rows[0]!.id as string;
+              [fx.A.tenant, legacyDonorA, fx.A.fund],
+            )
+          ).rows[0],
+        );
 
-        const legacyStagedId = (
-          await db.query(
-            `INSERT INTO public.staged_gifts (tenant_id, donation_id, donor_id, fund_id, amount, currency, status, intake_format)
+        const legacyStagedId = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.staged_gifts (tenant_id, donation_id, donor_id, fund_id, amount, currency, status, intake_format)
              VALUES ($1, $2, $3, $4, 2500, 'usd', 'posted', 'legacy_header') RETURNING id`,
-            [fx.A.tenant, legacyDonationId, legacyDonorA, fx.A.fund],
-          )
-        ).rows[0]!.id as string;
+              [fx.A.tenant, legacyDonationId, legacyDonorA, fx.A.fund],
+            )
+          ).rows[0],
+        );
 
         const crossTenantTarget = await asCaller(
           db,
@@ -909,12 +929,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(revResult.ok).toBe(false);
         expect(revResult.ok ? null : revResult.code).toBe("42501");
 
-        const afterRevCount = (
-          await db.query(
-            "SELECT count(*)::int AS c FROM public.workflow_dispatch_requests WHERE tenant_id = $1",
-            [fx.A.tenant],
-          )
-        ).rows[0]!.c as number;
+        const afterRevCount = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS c FROM public.workflow_dispatch_requests WHERE tenant_id = $1",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).c,
+        );
 
         expect(afterRevCount).toBe(0);
 
@@ -1022,12 +1046,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(suspResult.ok).toBe(false);
         expect(suspResult.ok ? null : suspResult.code).toBe("42501");
 
-        const finalCount = (
-          await db.query(
-            "SELECT count(*)::int AS c FROM public.workflow_dispatch_requests WHERE tenant_id = $1",
-            [fx.A.tenant],
-          )
-        ).rows[0]!.c as number;
+        const finalCount = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS c FROM public.workflow_dispatch_requests WHERE tenant_id = $1",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).c,
+        );
 
         expect(finalCount).toBe(1);
       }));
@@ -1177,12 +1205,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const orgBLedgerCount = (
-          await db.query(
-            "SELECT count(*)::int AS c FROM public.workflow_dispatch_requests WHERE tenant_id = $1",
-            [fx.B.tenant],
-          )
-        ).rows[0]!.c as number;
+        const orgBLedgerCount = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS c FROM public.workflow_dispatch_requests WHERE tenant_id = $1",
+                [fx.B.tenant],
+              )
+            ).rows[0],
+          ).c,
+        );
 
         expect(orgBLedgerCount).toBe(0);
 
@@ -1336,12 +1368,14 @@ describe.skipIf(!ADMIN_URL)(
         const postedA3 = await createPostedGift(fx.A, financeA);
         const postedA4 = await createPostedGift(fx.A, financeA);
 
-        const creatorProfileId = (
-          await db.query(
-            "SELECT id FROM public.profiles WHERE user_id = $1 OR id = $1 LIMIT 1",
-            [financeA.user],
-          )
-        ).rows[0]!.id as string;
+        const creatorProfileId = readRowId(
+          (
+            await db.query(
+              "SELECT id FROM public.profiles WHERE user_id = $1 OR id = $1 LIMIT 1",
+              [financeA.user],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           `INSERT INTO public.contribution_operation_batches (
@@ -1549,12 +1583,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(bulkWaitRes.ok).toBe(false);
         expect(bulkWaitRes.ok ? null : bulkWaitRes.code).toBe("42501");
 
-        const batchCount = (
-          await db.query(
-            "SELECT count(*)::int AS c FROM public.contribution_operation_batches WHERE tenant_id = $1",
-            [fx.A.tenant],
-          )
-        ).rows[0]!.c as number;
+        const batchCount = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS c FROM public.contribution_operation_batches WHERE tenant_id = $1",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).c,
+        );
 
         expect(batchCount).toBe(0);
       }));
@@ -1575,16 +1613,16 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intakeA);
-        const giftA = (await giftOf(db, intakeA.donationId))!;
-        const revA = await stagedUpdatedAt(giftA.id as string);
+        const giftA = readStagedGift(await giftOf(db, intakeA.donationId));
+        const revA = await stagedUpdatedAt(giftA.id);
 
         const intakeB = await giftIntake(db, fx.B, {
           lines: [{ amount: 5500 }],
         });
 
         await pay(db, intakeB);
-        const giftB = (await giftOf(db, intakeB.donationId))!;
-        const revB = await stagedUpdatedAt(giftB.id as string);
+        const giftB = readStagedGift(await giftOf(db, intakeB.donationId));
+        const revB = await stagedUpdatedAt(giftB.id);
 
         const crossOrg = await asCaller(
           db,
@@ -1656,12 +1694,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const zeroCorrections = (
-          await db.query(
-            "SELECT count(*)::int AS c FROM public.contribution_corrections WHERE tenant_id = $1 AND staged_gift_id = $2",
-            [fx.A.tenant, giftA.id],
-          )
-        ).rows[0]!.c as number;
+        const zeroCorrections = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS c FROM public.contribution_corrections WHERE tenant_id = $1 AND staged_gift_id = $2",
+                [fx.A.tenant, giftA.id],
+              )
+            ).rows[0],
+          ).c,
+        );
 
         expect(zeroCorrections).toBe(0);
 
@@ -1717,11 +1759,15 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(correctionRow.applied_at).not.toBeNull();
 
-        const fiveArgExists = (
-          await db.query(
-            "SELECT to_regprocedure('public.relink_staged_gift_donor(uuid,uuid,uuid,timestamptz,text)') IS NOT NULL AS present",
-          )
-        ).rows[0]!.present as boolean;
+        const fiveArgExists = readBoolean(
+          readRow(
+            (
+              await db.query(
+                "SELECT to_regprocedure('public.relink_staged_gift_donor(uuid,uuid,uuid,timestamptz,text)') IS NOT NULL AS present",
+              )
+            ).rows[0],
+          ).present,
+        );
 
         expect(fiveArgExists).toBe(true);
       }));
@@ -1767,12 +1813,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(relinkWaitRes.ok).toBe(false);
         expect(relinkWaitRes.ok ? null : relinkWaitRes.code).toBe("42501");
 
-        const correctionCount = (
-          await db.query(
-            "SELECT count(*)::int AS c FROM public.contribution_corrections WHERE tenant_id = $1",
-            [fx.A.tenant],
-          )
-        ).rows[0]!.c as number;
+        const correctionCount = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS c FROM public.contribution_corrections WHERE tenant_id = $1",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).c,
+        );
 
         expect(correctionCount).toBe(0);
       }));
@@ -1888,11 +1938,15 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const legacySummaryExists = (
-          await db.query(
-            "SELECT to_regprocedure('public.admin_contributions_summary(uuid)') IS NOT NULL AS present",
-          )
-        ).rows[0]!.present as boolean;
+        const legacySummaryExists = readBoolean(
+          readRow(
+            (
+              await db.query(
+                "SELECT to_regprocedure('public.admin_contributions_summary(uuid)') IS NOT NULL AS present",
+              )
+            ).rows[0],
+          ).present,
+        );
 
         expect(legacySummaryExists).toBe(true);
         expect(postedA.postedGiftId).toBeTruthy();
@@ -1967,7 +2021,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(staffAudit.ok).toBe(true);
         expect(staffAudit.rows).toHaveLength(1);
-        expect(staffAudit.rows[0]!.tenant_id).toBe(fx.A.tenant);
+        expect(readRow(staffAudit.rows[0]).tenant_id).toBe(fx.A.tenant);
 
         const staffPolicy = await asCaller(
           db,
@@ -1977,7 +2031,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(staffPolicy.ok).toBe(true);
         expect(staffPolicy.rows).toHaveLength(1);
-        expect(staffPolicy.rows[0]!.tenant_id).toBe(fx.A.tenant);
+        expect(readRow(staffPolicy.rows[0]).tenant_id).toBe(fx.A.tenant);
 
         const staffLogs = await asCaller(
           db,
@@ -1987,8 +2041,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(staffLogs.ok).toBe(true);
         expect(staffLogs.rows).toHaveLength(1);
-        expect(staffLogs.rows[0]!.id).toBe(receiptLogA.id);
-        expect(staffLogs.rows[0]!.purpose).toBe("receipt");
+        expect(readRow(staffLogs.rows[0]).id).toBe(receiptLogA.id);
+        expect(readRow(staffLogs.rows[0]).purpose).toBe("receipt");
 
         for (const forbiddenColumn of [
           "metadata",

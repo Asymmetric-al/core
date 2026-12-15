@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { fixtureSessionId } from "../shared/provider-session";
 
 import type pg from "pg";
+import { readRowId, readRows } from "./postgres-result";
 
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
@@ -77,23 +78,25 @@ export async function caller(
     tenant,
   ]);
 
-  const assignment = (
-    await db.query(
-      kind === "donor"
-        ? `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+  const assignment = readRowId(
+    (
+      await db.query(
+        kind === "donor"
+          ? `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
            VALUES ($1, $2, 'donor', true) RETURNING id`
-        : `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+          : `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
            VALUES ($1, $2, 'staff', $3, true, $4) RETURNING id`,
-      kind === "donor"
-        ? [user, tenant]
-        : [
-            user,
-            tenant,
-            kind === "admin" ? "finance" : "development",
-            kind === "admin",
-          ],
-    )
-  ).rows[0].id as string;
+        kind === "donor"
+          ? [user, tenant]
+          : [
+              user,
+              tenant,
+              kind === "admin" ? "finance" : "development",
+              kind === "admin",
+            ],
+      )
+    ).rows[0],
+  );
 
   return { user, tenant, assignment };
 }
@@ -275,7 +278,7 @@ export async function endSessions(db: pg.Client, who: Caller) {
 
 export async function retentionState(db: pg.Client, tenant: string) {
   const rows = async (sql: string) =>
-    (await db.query(sql, [tenant])).rows as Record<string, unknown>[];
+    readRows((await db.query(sql, [tenant])).rows);
 
   return {
     artifacts: await rows(

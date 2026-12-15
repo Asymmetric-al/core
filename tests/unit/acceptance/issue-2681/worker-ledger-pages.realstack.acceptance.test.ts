@@ -23,6 +23,13 @@ import {
   uniqueEmail,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readPostedLines,
+  readRow,
+  readRowId,
+  readText,
+} from "./postgres-result";
 
 const MIGRATION =
   "supabase/migrations/20270188010000_al2681_worker_ledger_pages.sql";
@@ -208,7 +215,7 @@ describe.skipIf(!ADMIN_URL)(
       return {
         ...actor,
         tenant: side.tenant,
-        assignment: rows[0].id as string,
+        assignment: readRowId(rows[0]),
       };
     }
 
@@ -228,21 +235,25 @@ describe.skipIf(!ADMIN_URL)(
         [side.tenant, userId, partyId],
       );
 
-      const workerId = (
-        await db.query(
-          `INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id, profile_id)
+      const workerId = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id, profile_id)
            VALUES ($1, $2, $3, NULL) RETURNING id`,
-          [side.tenant, partyId, side.entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, partyId, side.entity],
+          )
+        ).rows[0],
+      );
 
-      const assignmentId = (
-        await db.query(
-          `INSERT INTO authz.memberships (tenant_id, user_id, role, is_active)
+      const assignmentId = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (tenant_id, user_id, role, is_active)
            VALUES ($1, $2, 'missionary', true) RETURNING id`,
-          [side.tenant, userId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, userId],
+          )
+        ).rows[0],
+      );
 
       return {
         user: userId,
@@ -259,13 +270,15 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds(tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds(tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES($1, $2, $3, $4, 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, name, workerId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, name, workerId],
+          )
+        ).rows[0],
+      );
     }
 
     async function post(
@@ -354,9 +367,9 @@ describe.skipIf(!ADMIN_URL)(
       return {
         id,
         donation,
-        lines: rows
+        lines: readPostedLines(rows)
           .sort((a, b) => a.line_number - b.line_number)
-          .map((row) => row.id as string),
+          .map((row) => row.id),
       };
     }
 
@@ -490,7 +503,7 @@ describe.skipIf(!ADMIN_URL)(
         [REPLAY],
       );
 
-      return rows[0].calls as number;
+      return readInteger(readRow(rows[0]).calls);
     }
 
     async function seedDecoyGifts(side: Side, donor: string, count: number) {
@@ -831,9 +844,11 @@ describe.skipIf(!ADMIN_URL)(
         await successor(A, voided.id, finance, "imported_void");
         await entry(A, voided.id, null, -6330, "correction_delta");
 
-        const fromDate = (
-          await db.query("SELECT (current_date - 7)::text AS d")
-        ).rows[0].d as string;
+        const fromDate = readText(
+          readRow(
+            (await db.query("SELECT (current_date - 7)::text AS d")).rows[0],
+          ).d,
+        );
 
         for (const dateFilter of [null, fromDate]) {
           const liveReader = await readAs(
@@ -1225,12 +1240,14 @@ describe.skipIf(!ADMIN_URL)(
           [unlinkedUser, uniqueEmail("no-worker")],
         );
 
-        const unlinkedAssignment = (
-          await db.query(
-            "INSERT INTO authz.memberships (tenant_id, user_id, role, is_active) VALUES ($1, $2, 'missionary', true) RETURNING id",
-            [A.tenant, unlinkedUser],
-          )
-        ).rows[0].id as string;
+        const unlinkedAssignment = readRowId(
+          (
+            await db.query(
+              "INSERT INTO authz.memberships (tenant_id, user_id, role, is_active) VALUES ($1, $2, 'missionary', true) RETURNING id",
+              [A.tenant, unlinkedUser],
+            )
+          ).rows[0],
+        );
 
         const revokedWorker = await member(A, "missionary");
         await role(db, null);
@@ -1580,8 +1597,11 @@ describe.skipIf(!ADMIN_URL)(
           }
         };
 
-        const cutoff = (await db.query("SELECT (current_date - 2)::text AS d"))
-          .rows[0].d as string;
+        const cutoff = readText(
+          readRow(
+            (await db.query("SELECT (current_date - 2)::text AS d")).rows[0],
+          ).d,
+        );
 
         const pageArgs = Array.from({ length: 10 }, (_, i) => [
           i % 2 === 0 ? null : cutoff,

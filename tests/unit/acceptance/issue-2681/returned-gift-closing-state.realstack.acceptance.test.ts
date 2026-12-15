@@ -29,6 +29,14 @@ import {
   approveStagedGiftArgs,
   closeReturnedGiftArgs,
 } from "../../../../packages/api/src/admin/contribution-operations/session-command-args";
+import {
+  readBoolean,
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -134,7 +142,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(db, intake);
-      const row = (await giftOf(db, intake.donationId))!;
+      const row = readStagedGift(await giftOf(db, intake.donationId));
 
       return {
         side,
@@ -142,7 +150,7 @@ describe.skipIf(!ADMIN_URL)(
         finance,
         pi,
         donation: intake.donationId,
-        stageId: row.id as string,
+        stageId: row.id,
       };
     }
 
@@ -268,12 +276,16 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function ledgerRows(tenant: string) {
-      return (
-        await db.query(
-          "select count(*)::int n from public.posted_gifts where tenant_id=$1",
-          [tenant],
-        )
-      ).rows[0].n as number;
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "select count(*)::int n from public.posted_gifts where tenant_id=$1",
+              [tenant],
+            )
+          ).rows[0],
+        ).n,
+      );
     }
 
     async function openHolds(s: Stage) {
@@ -286,12 +298,16 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function approve(s: Stage) {
-      const rev = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [s.stageId],
-        )
-      ).rows[0].rev as string;
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [s.stageId],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       return await asCaller(
         db,
@@ -311,12 +327,14 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
       await db.query("set local session_replication_role = replica");
 
-      const id = (
-        await db.query(
-          "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,$5,'{}') returning id",
-          [s.side.tenant, s.stageId, s.donation, s.side.entity, reason],
-        )
-      ).rows[0].id as string;
+      const id = readRowId(
+        (
+          await db.query(
+            "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,$5,'{}') returning id",
+            [s.side.tenant, s.stageId, s.donation, s.side.entity, reason],
+          )
+        ).rows[0],
+      );
 
       await db.query("set local session_replication_role = origin");
 
@@ -617,21 +635,25 @@ describe.skipIf(!ADMIN_URL)(
           email: uniqueEmail("legacy"),
         });
 
-        const legacyDonation = (
-          await db.query(
-            `insert into public.donations (tenant_id, donor_id, fund_id, amount, currency, status, intake_format)
+        const legacyDonation = readRowId(
+          (
+            await db.query(
+              `insert into public.donations (tenant_id, donor_id, fund_id, amount, currency, status, intake_format)
              values ($1, $2, $3, 2500, 'usd', 'completed', 'legacy_header') returning id`,
-            [A.tenant, legacyDonor, A.fund],
-          )
-        ).rows[0].id as string;
+              [A.tenant, legacyDonor, A.fund],
+            )
+          ).rows[0],
+        );
 
-        const legacyGift = (
-          await db.query(
-            `insert into public.staged_gifts (tenant_id, donation_id, donor_id, fund_id, amount, currency, status, intake_format)
+        const legacyGift = readRowId(
+          (
+            await db.query(
+              `insert into public.staged_gifts (tenant_id, donation_id, donor_id, fund_id, amount, currency, status, intake_format)
              values ($1, $2, $3, $4, 2500, 'usd', 'refunded', 'legacy_header') returning id`,
-            [A.tenant, legacyDonation, legacyDonor, A.fund],
-          )
-        ).rows[0].id as string;
+              [A.tenant, legacyDonation, legacyDonor, A.fund],
+            )
+          ).rows[0],
+        );
 
         expect(await resend(c1, legacyDonation, legacyGift)).toMatchObject({
           ok: false,
@@ -968,12 +990,14 @@ describe.skipIf(!ADMIN_URL)(
             [user, uniqueEmail(kind)],
           );
 
-          const assignment = (
-            await db.query(
-              "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1, $2, $3, true) returning id",
-              [user, A.tenant, kind],
-            )
-          ).rows[0].id as string;
+          const assignment = readRowId(
+            (
+              await db.query(
+                "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1, $2, $3, true) returning id",
+                [user, A.tenant, kind],
+              )
+            ).rows[0],
+          );
 
           return { user, assignment, tenant: A.tenant };
         };
@@ -1063,12 +1087,16 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, stuck.donation],
         );
 
-        const rev = (
-          await db.query(
-            "select updated_at::text rev from public.staged_gifts where id=$1",
-            [stuck.stageId],
-          )
-        ).rows[0].rev as string;
+        const rev = readText(
+          readRow(
+            (
+              await db.query(
+                "select updated_at::text rev from public.staged_gifts where id=$1",
+                [stuck.stageId],
+              )
+            ).rows[0],
+          ).rev,
+        );
 
         const namedCall = (fn: string, args: Record<string, unknown>) => ({
           sql: `select public.${fn}(${Object.keys(args)
@@ -1134,12 +1162,16 @@ describe.skipIf(!ADMIN_URL)(
     it("keeps the helpers off every request role, and its rollback restores the previous catalog exactly (the follow-up 20270210010000 patches resolve_gift_hold, so it is unwound first and re-applied last)", () =>
       inTx(db, async () => {
         const may = async (fn: string, who: string) =>
-          (
-            await db.query(
-              "select has_function_privilege($2, $1::regprocedure, 'EXECUTE') ok",
-              [fn, who],
-            )
-          ).rows[0].ok as boolean;
+          readBoolean(
+            readRow(
+              (
+                await db.query(
+                  "select has_function_privilege($2, $1::regprocedure, 'EXECUTE') ok",
+                  [fn, who],
+                )
+              ).rows[0],
+            ).ok,
+          );
 
         for (const fn of NEW_FUNCTIONS.slice(0, 4)) {
           for (const who of ["anon", "authenticated", "service_role"]) {
@@ -1185,12 +1217,16 @@ describe.skipIf(!ADMIN_URL)(
           forward.map((r) => [r.fn, r.acl, r.owner]),
         );
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from pg_proc p where p.oid::regprocedure::text = any($1)",
-              [NEW_FUNCTIONS],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from pg_proc p where p.oid::regprocedure::text = any($1)",
+                  [NEW_FUNCTIONS],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
 
         await db.query(migrationSql(MIGRATION));

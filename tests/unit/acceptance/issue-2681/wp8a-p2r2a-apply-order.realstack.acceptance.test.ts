@@ -26,6 +26,7 @@ import {
   work,
 } from "./wp8a-p2r2a-harness";
 import type { Fixture, LineIntake, StoredEvent } from "./wp8a-p2r2a-harness";
+import { readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -269,12 +270,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows.gifts).toEqual([]);
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT donor_id FROM public.donations WHERE id = $1",
-              [intake.donationId],
-            )
-          ).rows[0].donor_id,
+          readRow(
+            (
+              await db.query(
+                "SELECT donor_id FROM public.donations WHERE id = $1",
+                [intake.donationId],
+              )
+            ).rows[0],
+          ).donor_id,
         ).toBeNull();
 
         const later = await event(
@@ -428,12 +431,14 @@ describe.skipIf(!ADMIN_URL)(
         await work(db, s.id);
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT allocation_status FROM public.staged_gifts WHERE donation_id = $1",
-              [single.intake.donationId],
-            )
-          ).rows[0].allocation_status,
+          readRow(
+            (
+              await db.query(
+                "SELECT allocation_status FROM public.staged_gifts WHERE donation_id = $1",
+                [single.intake.donationId],
+              )
+            ).rows[0],
+          ).allocation_status,
         ).toBe("single_allocation");
       }));
 

@@ -28,6 +28,13 @@ import {
   uniqueEmail,
   work,
 } from "./wp8a-rest2a-harness";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -49,12 +56,14 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await db.query("SET LOCAL ROLE anon");
 
-        return (
-          await db.query(
-            "SELECT * FROM public.list_public_organization_funds($1)",
-            [host],
-          )
-        ).rows as Record<string, unknown>[];
+        return readRows(
+          (
+            await db.query(
+              "SELECT * FROM public.list_public_organization_funds($1)",
+              [host],
+            )
+          ).rows,
+        );
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT pub_org_funds");
       }
@@ -352,12 +361,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const fallbackLines = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.donation_intake_lines WHERE tenant_id = $1 AND fund_id = $2",
-            [fx.A.tenant, listed.id],
-          )
-        ).rows[0].n as number;
+        const fallbackLines = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.donation_intake_lines WHERE tenant_id = $1 AND fund_id = $2",
+                [fx.A.tenant, listed.id],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         expect(fallbackLines).toBe(0);
       }));
@@ -451,7 +464,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const pi = paymentIntent();
         const claimed = await claim(db, first.operation_id);
-        await report(db, first.operation_id, claimed.attempt as number, {
+        await report(db, first.operation_id, readInteger(claimed.attempt), {
           result: "succeeded",
           provider_object_id: pi,
         });
@@ -472,12 +485,16 @@ describe.skipIf(!ADMIN_URL)(
         const readUpdatedAt = async () => {
           await role(db, null);
 
-          return (
-            await db.query(
-              "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
-              [staged.id],
-            )
-          ).rows[0].u as string;
+          return readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+                  [staged.id],
+                )
+              ).rows[0],
+            ).u,
+          );
         };
 
         const refusedClosedTarget = await asCaller(
@@ -581,13 +598,15 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const projectFundId = (
-          await db.query(
-            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, fund_kind, public_visibility, restriction_class, is_active)
+        const projectFundId = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, fund_kind, public_visibility, restriction_class, is_active)
              VALUES ($1, $2, 'Water Project', 'project', 'direct_link_only', 'unrestricted', true) RETURNING id`,
-            [fx.A.tenant, fx.A.entity],
-          )
-        ).rows[0].id as string;
+              [fx.A.tenant, fx.A.entity],
+            )
+          ).rows[0],
+        );
 
         const projGift = begun(
           await begin(db, {
@@ -604,7 +623,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const pi2 = paymentIntent();
         const cl2 = await claim(db, projGift.operation_id);
-        await report(db, projGift.operation_id, cl2.attempt as number, {
+        await report(db, projGift.operation_id, readInteger(cl2.attempt), {
           result: "succeeded",
           provider_object_id: pi2,
         });
@@ -622,12 +641,16 @@ describe.skipIf(!ADMIN_URL)(
         const projStaged = (await giftOf(db, projGift.donation_id))!;
         await role(db, null);
 
-        const projUpd = (
-          await db.query(
-            "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
-            [projStaged.id],
-          )
-        ).rows[0].u as string;
+        const projUpd = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+                [projStaged.id],
+              )
+            ).rows[0],
+          ).u,
+        );
 
         const projPosted = outcomeOf(
           await asCaller(
@@ -891,7 +914,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const pi = paymentIntent();
           const cl = await claim(db, intake.operation_id);
-          await report(db, intake.operation_id, cl.attempt as number, {
+          await report(db, intake.operation_id, readInteger(cl.attempt), {
             result: "succeeded",
             provider_object_id: pi,
           });
@@ -912,12 +935,16 @@ describe.skipIf(!ADMIN_URL)(
           const readUpd = async () => {
             await role(db, null);
 
-            return (
-              await db.query(
-                "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
-                [staged.id],
-              )
-            ).rows[0].u as string;
+            return readText(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+                    [staged.id],
+                  )
+                ).rows[0],
+              ).u,
+            );
           };
 
           const raised = await asCaller(
@@ -1021,12 +1048,16 @@ describe.skipIf(!ADMIN_URL)(
 
           await role(db, null);
 
-          const postedCount = (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
-              [staged.id],
-            )
-          ).rows[0].n as number;
+          const postedCount = readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+                  [staged.id],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(postedCount).toBe(1);
         }
@@ -1080,7 +1111,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const pi = paymentIntent();
         const cl = await claim(db, intake.operation_id);
-        await report(db, intake.operation_id, cl.attempt as number, {
+        await report(db, intake.operation_id, readInteger(cl.attempt), {
           result: "succeeded",
           provider_object_id: pi,
         });
@@ -1101,12 +1132,16 @@ describe.skipIf(!ADMIN_URL)(
         const readUpd = async () => {
           await role(db, null);
 
-          return (
-            await db.query(
-              "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
-              [staged.id],
-            )
-          ).rows[0].u as string;
+          return readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+                  [staged.id],
+                )
+              ).rows[0],
+            ).u,
+          );
         };
 
         const reviewErrorDetail = async (
@@ -1244,12 +1279,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const postedCount = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
-            [staged.id],
-          )
-        ).rows[0].n as number;
+        const postedCount = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+                [staged.id],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         expect(postedCount).toBe(1);
 
@@ -1288,13 +1327,17 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const totalListedInTenant = (
-          await db.query(
-            `SELECT count(*)::int AS n FROM public.funds
+        const totalListedInTenant = readInteger(
+          readRow(
+            (
+              await db.query(
+                `SELECT count(*)::int AS n FROM public.funds
               WHERE tenant_id = $1 AND public_visibility = 'listed'`,
-            [fx.A.tenant],
-          )
-        ).rows[0].n as number;
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         expect(totalListedInTenant).toBe(1);
 
@@ -1319,12 +1362,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const soleLines = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.donation_intake_lines WHERE tenant_id = $1 AND fund_id = $2",
-            [fx.A.tenant, soleListed.id],
-          )
-        ).rows[0].n as number;
+        const soleLines = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.donation_intake_lines WHERE tenant_id = $1 AND fund_id = $2",
+                [fx.A.tenant, soleListed.id],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         expect(soleLines).toBe(0);
       }));

@@ -18,6 +18,7 @@ import {
 import type { Side } from "./wp8a-rest2a-harness";
 
 import type pg from "pg";
+import { readStagedGift } from "./postgres-result";
 
 type Kind = "refund" | "dispute";
 
@@ -257,7 +258,7 @@ from public.stripe_connect_events s left join public.mission_control_tasks t on 
     const success = await storeEvent(db, side, { pi, amount: 10_000 });
     expect((await work(db, success.id)).outcome).toBe("applied");
 
-    return (await giftOf(db, donation))!.id;
+    return readStagedGift(await giftOf(db, donation)).id;
   }
 
   const post = (stage: string) =>

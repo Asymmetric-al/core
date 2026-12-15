@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { readInteger, readRow } from "./postgres-result";
 
 const TENANT_SCHEMAS = [
   "public",
@@ -135,35 +136,47 @@ export async function leftovers(
   const counts: Record<string, number> = {};
 
   for (const table of [...(await tenantTables(db)), "public.tenants"]) {
-    const n = (
-      await db.query(
-        `SELECT count(*)::int AS n FROM ${table} WHERE ${table === "public.tenants" ? "id" : "tenant_id"} = ANY($1::uuid[])`,
-        [tenants],
-      )
-    ).rows[0].n as number;
+    const n = readInteger(
+      readRow(
+        (
+          await db.query(
+            `SELECT count(*)::int AS n FROM ${table} WHERE ${table === "public.tenants" ? "id" : "tenant_id"} = ANY($1::uuid[])`,
+            [tenants],
+          )
+        ).rows[0],
+      ).n,
+    );
 
     if (n > 0) {
       counts[table] = n;
     }
   }
 
-  const objects = (
-    await db.query(
-      "SELECT count(*)::int AS n FROM storage.objects WHERE pg_catalog.split_part(name, '/', 1) = ANY($1::text[])",
-      [tenants],
-    )
-  ).rows[0].n as number;
+  const objects = readInteger(
+    readRow(
+      (
+        await db.query(
+          "SELECT count(*)::int AS n FROM storage.objects WHERE pg_catalog.split_part(name, '/', 1) = ANY($1::text[])",
+          [tenants],
+        )
+      ).rows[0],
+    ).n,
+  );
 
   if (objects > 0) {
     counts["storage.objects"] = objects;
   }
 
-  const logins = (
-    await db.query(
-      "SELECT count(*)::int AS n FROM auth.users WHERE id = ANY($1::uuid[])",
-      [users],
-    )
-  ).rows[0].n as number;
+  const logins = readInteger(
+    readRow(
+      (
+        await db.query(
+          "SELECT count(*)::int AS n FROM auth.users WHERE id = ANY($1::uuid[])",
+          [users],
+        )
+      ).rows[0],
+    ).n,
+  );
 
   if (logins > 0) {
     counts["auth.users"] = logins;

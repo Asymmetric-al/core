@@ -22,6 +22,7 @@ import {
   twoSessions,
 } from "./wp8a-rest2a-harness";
 import { deferredFixtures } from "./wp8c2-deferred-harness";
+import { readStagedGift } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -256,7 +257,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           ]),
         );
         await expect(
-          post((await giftOf(db, gift.donationId))!.id),
+          post(readStagedGift(await giftOf(db, gift.donationId)).id),
         ).resolves.toMatchObject({ waiting_on: "deferred_event" });
         await drain(two);
         await drain(third);
@@ -517,7 +518,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         }
 
         await expect(
-          post((await giftOf(db, gift.donationId))!.id),
+          post(readStagedGift(await giftOf(db, gift.donationId)).id),
         ).resolves.toMatchObject({ waiting_on: "dispute_reserved" });
       }),
   );
@@ -635,7 +636,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           loss_posted: false,
         },
       ]);
-      const stage = (await giftOf(db, gift.donationId))!.id;
+      const stage = readStagedGift(await giftOf(db, gift.donationId)).id;
       await expect(due([stage])).resolves.toEqual([stage]);
       expect((await post(stage)).outcome).toBe("posted");
       await expect(amounts(A)).resolves.toEqual({

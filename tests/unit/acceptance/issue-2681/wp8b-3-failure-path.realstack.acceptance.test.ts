@@ -22,6 +22,12 @@ import {
   staff,
 } from "./wp8a-rest2a-harness";
 import type { Fixture, Row, Staff } from "./wp8a-rest2a-harness";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -412,12 +418,14 @@ describe.skipIf(!ADMIN_URL)(
     async function failuresOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT failed_runs, last_sqlstate FROM private.staged_gift_auto_post_failures WHERE staged_gift_id = $1",
-          [giftId],
-        )
-      ).rows as Row[];
+      return readRows(
+        (
+          await db.query(
+            "SELECT failed_runs, last_sqlstate FROM private.staged_gift_auto_post_failures WHERE staged_gift_id = $1",
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function heldAuditOf(giftId: string) {
@@ -457,8 +465,10 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(
-        (await db.query("SELECT pg_cancel_backend($1) AS cancelled", [pid]))
-          .rows[0].cancelled,
+        readRow(
+          (await db.query("SELECT pg_cancel_backend($1) AS cancelled", [pid]))
+            .rows[0],
+        ).cancelled,
       ).toBe(true);
       const recoveredAt = await waitStarted(blockedAt, recoveryTimeoutMs);
 
@@ -663,9 +673,9 @@ describe.skipIf(!ADMIN_URL)(
           await expect(failuresOf(id)).resolves.toEqual(before);
           await expect(holdsOf(db, id)).resolves.toEqual([]);
           await expect(heldAuditOf(id)).resolves.toEqual([]);
-          expect((await db.query(AUTO_POST, [id])).rows[0].r).toMatchObject(
-            expected,
-          );
+          expect(
+            readRow((await db.query(AUTO_POST, [id])).rows[0]).r,
+          ).toMatchObject(expected);
         }),
     );
 
@@ -687,9 +697,9 @@ describe.skipIf(!ADMIN_URL)(
         await expect(failuresOf(id)).resolves.toHaveLength(1);
         await expect(holdsOf(db, id)).resolves.toHaveLength(1);
         await expect(heldAuditOf(id)).resolves.toHaveLength(1);
-        expect((await w.query("SHOW lock_timeout")).rows[0].lock_timeout).toBe(
-          "100ms",
-        );
+        expect(
+          readRow((await w.query("SHOW lock_timeout")).rows[0]).lock_timeout,
+        ).toBe("100ms");
       }));
 
     it("(a) a first failure that is not transient takes approval's locks before it counts: a session that holds the donation and then asks for the gift, in approval's order, meets no deadlock, and the gift is held", () =>
@@ -973,7 +983,7 @@ describe.skipIf(!ADMIN_URL)(
           expect.objectContaining({ reason: "auto_post_failed" }),
         ]);
         await expect(giftOf(db, donation)).resolves.toMatchObject({
-          status: before!.status,
+          status: readStagedGift(before).status,
           review_reason: "held",
         });
       }));
@@ -1088,12 +1098,14 @@ describe.skipIf(!ADMIN_URL)(
           await expect(holdsOf(db, id)).resolves.toEqual([]);
 
           await prepare(w, id, "40001", false);
-          expect((await w.query(AUTO_POST, [id])).rows[0]!.r).toMatchObject({
+          expect(
+            readRow((await w.query(AUTO_POST, [id])).rows[0]).r,
+          ).toMatchObject({
             outcome: "failed",
             failed_runs: 1,
           });
           expect(
-            (await w.query("SHOW lock_timeout")).rows[0]!.lock_timeout,
+            readRow((await w.query("SHOW lock_timeout")).rows[0]).lock_timeout,
           ).toBe(caller);
           await w.query("COMMIT");
         }),
@@ -1124,15 +1136,17 @@ describe.skipIf(!ADMIN_URL)(
           let hold = "";
           await takeWhilePaused(s, paused, organizationRow(fx), {
             beforeGate: async () => {
-              hold = (
-                await replica(
-                  s,
-                  `INSERT INTO public.staged_gift_holds (tenant_id, staged_gift_id, donation_id, legal_entity_id, reason, details)
+              hold = readRowId(
+                (
+                  await replica(
+                    s,
+                    `INSERT INTO public.staged_gift_holds (tenant_id, staged_gift_id, donation_id, legal_entity_id, reason, details)
                  VALUES ($1, $2, $3, $4, $5, '{"sqlstate": "P0001", "failed_runs": 1}'::jsonb)
                  RETURNING id`,
-                  [fx.A.tenant, id, donation, fx.A.entity, reason],
-                )
-              )[0]!.id as string;
+                    [fx.A.tenant, id, donation, fx.A.entity, reason],
+                  )
+                )[0],
+              );
               await s.query(
                 `SELECT set_config('request.jwt.claims', $1, true),
                         set_config('request.jwt.claim.sub', '', true),

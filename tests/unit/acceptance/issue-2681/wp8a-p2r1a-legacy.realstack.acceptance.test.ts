@@ -25,6 +25,7 @@ import {
 import type { Fixture, Intake } from "./wp8a-p2r1a-harness";
 import { summarizeWorkflowRuns } from "../../../../packages/api/src/workflows/summaries";
 import { runTenantRlsCatalogGate } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import { readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -443,18 +444,22 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, "service_role");
 
         const anchors = [
-          (
-            await db.query(
-              "SELECT public.claim_provider_operation($1, 60) AS r",
-              [legacy.outbox_id],
-            )
-          ).rows[0].r,
-          (
-            await db.query(
-              'SELECT public.record_provider_operation_result($1, 1, \'{"result":"refused"}\'::jsonb) AS r',
-              [legacy.outbox_id],
-            )
-          ).rows[0].r,
+          readRow(
+            (
+              await db.query(
+                "SELECT public.claim_provider_operation($1, 60) AS r",
+                [legacy.outbox_id],
+              )
+            ).rows[0],
+          ).r,
+          readRow(
+            (
+              await db.query(
+                'SELECT public.record_provider_operation_result($1, 1, \'{"result":"refused"}\'::jsonb) AS r',
+                [legacy.outbox_id],
+              )
+            ).rows[0],
+          ).r,
         ];
 
         await role(db, null);

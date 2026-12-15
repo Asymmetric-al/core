@@ -24,6 +24,7 @@ import {
   seedTwoTenants,
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
+import { readInteger, readRow, readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -72,13 +73,15 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      return (
-        await db.query(
-          `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
            VALUES ($1, $2, $3) RETURNING id`,
-          [side.tenant, side.entity, party],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, party],
+          )
+        ).rows[0],
+      );
     }
 
     async function fundOf(
@@ -89,13 +92,15 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-          [side.tenant, side.entity, name, worker, visibility],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, name, worker, visibility],
+          )
+        ).rows[0],
+      );
     }
 
     async function publishedName(side: Side, worker: string) {
@@ -498,12 +503,16 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE tenant_id = ANY($1::uuid[])",
-            [[fx.A.tenant, fx.B.tenant]],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE tenant_id = ANY($1::uuid[])",
+                [[fx.A.tenant, fx.B.tenant]],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
     });
   },

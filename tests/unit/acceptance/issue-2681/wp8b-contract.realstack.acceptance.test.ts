@@ -25,6 +25,7 @@ import {
 } from "../../../../scripts/release/migration-heads.mjs";
 import { Replay } from "../issue-2674/privileges-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
+import { readInteger, readRow, readRowId, readText } from "./postgres-result";
 
 const CONTRACT_VERSION = "20261201030000";
 const FILE = "supabase/migrations/20261201030000_wp8b_contract.sql";
@@ -179,8 +180,8 @@ describe.skipIf(!ADMIN_URL)(
       donor: string | null = null,
       updatedDays: number = ageDays,
     ) {
-      return await replica(
-        async () =>
+      return await replica(async () =>
+        readRowId(
           (
             await db.query(
               `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status, intake_format, created_at, updated_at)
@@ -188,7 +189,8 @@ describe.skipIf(!ADMIN_URL)(
                RETURNING id`,
               [side.tenant, donor, status, ageDays, updatedDays],
             )
-          ).rows[0].id as string,
+          ).rows[0],
+        ),
       );
     }
 
@@ -312,12 +314,14 @@ describe.skipIf(!ADMIN_URL)(
         [party, side.tenant],
       );
 
-      return (
-        await db.query(
-          "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Planted Donor') RETURNING id",
-          [side.tenant, party],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Planted Donor') RETURNING id",
+            [side.tenant, party],
+          )
+        ).rows[0],
+      );
     }
 
     async function planted<T>(fn: () => Promise<T>) {
@@ -466,22 +470,27 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const signature of DROPPED) {
           expect(
-            (
-              await db.query("SELECT to_regprocedure($1) IS NULL AS gone", [
-                signature,
-              ])
-            ).rows[0].gone,
+            readRow(
+              (
+                await db.query("SELECT to_regprocedure($1) IS NULL AS gone", [
+                  signature,
+                ])
+              ).rows[0],
+            ).gone,
             signature,
           ).toBe(true);
         }
 
         for (const signature of KEPT) {
           expect(
-            (
-              await db.query("SELECT to_regprocedure($1) IS NOT NULL AS kept", [
-                signature,
-              ])
-            ).rows[0].kept,
+            readRow(
+              (
+                await db.query(
+                  "SELECT to_regprocedure($1) IS NOT NULL AS kept",
+                  [signature],
+                )
+              ).rows[0],
+            ).kept,
             signature,
           ).toBe(true);
         }
@@ -542,12 +551,14 @@ describe.skipIf(!ADMIN_URL)(
         const second = await legacyGift(w.A, "completed", 90);
         await role(db, null);
 
-        const stagedId = (
-          await db.query(
-            "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 1000, 'usd') RETURNING id",
-            [w.A.tenant, gift],
-          )
-        ).rows[0].id as string;
+        const stagedId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 1000, 'usd') RETURNING id",
+              [w.A.tenant, gift],
+            )
+          ).rows[0],
+        );
 
         const repoint =
           "UPDATE public.staged_gifts SET donation_id = $2 WHERE id = $1";
@@ -556,12 +567,14 @@ describe.skipIf(!ADMIN_URL)(
           as("service_role", repoint, [stagedId, second]),
         ).resolves.toMatch(/^23514 staged_gift_legacy_retired/);
         expect(
-          (
-            await db.query(
-              "SELECT donation_id FROM public.staged_gifts WHERE id = $1",
-              [stagedId],
-            )
-          ).rows[0].donation_id,
+          readRow(
+            (
+              await db.query(
+                "SELECT donation_id FROM public.staged_gifts WHERE id = $1",
+                [stagedId],
+              )
+            ).rows[0],
+          ).donation_id,
         ).toBe(gift);
         await expect(as(null, repoint, [stagedId, second])).resolves.toBe("ok");
 
@@ -620,20 +633,24 @@ describe.skipIf(!ADMIN_URL)(
         const own = await donorOf(w.A);
         await role(db, null);
 
-        const staged = (
-          await db.query(
-            "INSERT INTO public.staged_gifts (tenant_id, donation_id, donor_id, amount, currency) VALUES ($1, $2, $3, 1000, 'usd') RETURNING id",
-            [w.A.tenant, gift, own],
-          )
-        ).rows[0].id as string;
+        const staged = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.staged_gifts (tenant_id, donation_id, donor_id, amount, currency) VALUES ($1, $2, $3, 1000, 'usd') RETURNING id",
+              [w.A.tenant, gift, own],
+            )
+          ).rows[0],
+        );
 
-        const outbox = (
-          await db.query(
-            `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, donor_id, amount, currency, idempotency_key, status)
+        const outbox = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, donor_id, amount, currency, idempotency_key, status)
              VALUES ($1, $2, $3, 1000, 'usd', $4, 'completed') RETURNING id`,
-            [w.A.tenant, gift, own, randomUUID()],
-          )
-        ).rows[0].id as string;
+              [w.A.tenant, gift, own, randomUUID()],
+            )
+          ).rows[0],
+        );
 
         await expect(
           as(null, "DELETE FROM public.donors WHERE id = $1", [own]),
@@ -675,39 +692,47 @@ describe.skipIf(!ADMIN_URL)(
               WHERE a.attrelid = 'public.donations'::regclass AND a.attnum > 0 AND NOT a.attisdropped
                 AND has_column_privilege('authenticated', 'public.donations', a.attname, 'SELECT')`,
           )
-        ).rows.map((r) => r.name as string);
+        ).rows.map((r) => readText(readRow(r).name));
 
         expect([...readable].sort()).toEqual([...columns].sort());
         expect(columns).toHaveLength(40);
 
         for (const column of columns) {
           expect(
-            (
-              await db.query(
-                "SELECT has_column_privilege('authenticated', 'public.donations', $1, 'SELECT') AS may",
-                [column],
-              )
-            ).rows[0].may,
+            readRow(
+              (
+                await db.query(
+                  "SELECT has_column_privilege('authenticated', 'public.donations', $1, 'SELECT') AS may",
+                  [column],
+                )
+              ).rows[0],
+            ).may,
             column,
           ).toBe(true);
         }
 
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM information_schema.role_table_grants WHERE table_schema = 'public' AND table_name = 'donations' AND grantee = 'authenticated' AND privilege_type = 'SELECT'",
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM information_schema.role_table_grants WHERE table_schema = 'public' AND table_name = 'donations' AND grantee = 'authenticated' AND privilege_type = 'SELECT'",
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
         await db.query(
           "ALTER TABLE public.donations ADD COLUMN wp8b_unlisted TEXT",
         );
         expect(
-          (
-            await db.query(
-              "SELECT has_column_privilege('authenticated', 'public.donations', 'wp8b_unlisted', 'SELECT') AS may",
-            )
-          ).rows[0].may,
+          readRow(
+            (
+              await db.query(
+                "SELECT has_column_privilege('authenticated', 'public.donations', 'wp8b_unlisted', 'SELECT') AS may",
+              )
+            ).rows[0],
+          ).may,
         ).toBe(false);
       }));
 
@@ -756,11 +781,15 @@ describe.skipIf(!ADMIN_URL)(
           [w.A.tenant, w.A.entity, second, twoParties.user],
         );
 
-        const hasDeletedAt = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'auth' AND table_name = 'users' AND column_name = 'deleted_at'",
-          )
-        ).rows[0].n as number;
+        const hasDeletedAt = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'auth' AND table_name = 'users' AND column_name = 'deleted_at'",
+              )
+            ).rows[0],
+          ).n,
+        );
 
         if (!hasDeletedAt) {
           await db.query(
@@ -823,29 +852,39 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         expect(
-          (
-            await db.query(
-              "SELECT profile_id FROM public.donors WHERE id = $1",
-              [unlinked.donor],
-            )
-          ).rows[0].profile_id,
+          readRow(
+            (
+              await db.query(
+                "SELECT profile_id FROM public.donors WHERE id = $1",
+                [unlinked.donor],
+              )
+            ).rows[0],
+          ).profile_id,
         ).toBe(unlinked.user);
 
-        const linksBefore = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.account_links WHERE tenant_id = $1",
-            [w.A.tenant],
-          )
-        ).rows[0].n as number;
+        const linksBefore = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.account_links WHERE tenant_id = $1",
+                [w.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         await db.query(catchUp());
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.account_links WHERE tenant_id = $1",
-              [w.A.tenant],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.account_links WHERE tenant_id = $1",
+                  [w.A.tenant],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(linksBefore);
         await expect(audits()).resolves.toHaveLength(1);
       }));
@@ -877,9 +916,8 @@ describe.skipIf(!ADMIN_URL)(
           /^23514 stripe_raw_events_sealed/,
         );
 
-        const planted = await replica(
-          async () =>
-            (await db.query(`${insert} RETURNING id`)).rows[0].id as string,
+        const planted = await replica(async () =>
+          readRowId((await db.query(`${insert} RETURNING id`)).rows[0]),
         );
 
         await expect(
@@ -1007,7 +1045,7 @@ describe.skipIf(!ADMIN_URL)(
                 "SELECT user_id FROM public.account_links WHERE tenant_id = $1 AND party_id = $2 ORDER BY user_id",
                 [fx.A.tenant, candidate.party],
               )
-            ).rows.map((r) => r.user_id as string)
+            ).rows.map((r) => readText(readRow(r).user_id))
           : [];
 
         await s2.query("ROLLBACK");
@@ -1026,12 +1064,14 @@ describe.skipIf(!ADMIN_URL)(
         await legacyOutbox(w.A, gift, donor, "completed");
         await role(db, null);
 
-        const row = (
-          await db.query(
-            "SELECT id FROM public.donation_saga_outbox WHERE donation_id = $1",
-            [gift],
-          )
-        ).rows[0].id as string;
+        const row = readRowId(
+          (
+            await db.query(
+              "SELECT id FROM public.donation_saga_outbox WHERE donation_id = $1",
+              [gift],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           "GRANT SELECT, UPDATE, DELETE, TRUNCATE ON public.donation_saga_outbox TO service_role",
@@ -1087,12 +1127,16 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toBe("ok");
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.donation_saga_outbox WHERE id = $1",
-              [row],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.donation_saga_outbox WHERE id = $1",
+                  [row],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }));
 
@@ -1124,11 +1168,15 @@ describe.skipIf(!ADMIN_URL)(
 
       await role(db, null);
       expect(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM pg_catalog.pg_trigger WHERE tgname = 'stripe_raw_events_sealed' AND tgrelid = 'public.stripe_raw_events'::regclass",
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM pg_catalog.pg_trigger WHERE tgname = 'stripe_raw_events_sealed' AND tgrelid = 'public.stripe_raw_events'::regclass",
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(1);
     }, 180_000);
 
@@ -1341,7 +1389,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             "SELECT version FROM supabase_migrations.schema_migrations",
           )
-        ).rows.map((r) => r.version as string);
+        ).rows.map((r) => readText(readRow(r).version));
 
         expect(applied).not.toContain(CONTRACT_VERSION);
 

@@ -32,6 +32,12 @@ import {
 } from "./wp8b-3-p3-harness";
 import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -201,7 +207,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       );
 
       expect(
-        reinstated.rows.map((row) => row.cents),
+        reinstated.rows.map((row) => readRow(row).cents),
         "Frozen suite, strengthened only (AL-2671 lane A4, wp8c-2 #4): the totals alone cannot show that each line gets back exactly what its own reversal took",
       ).toEqual([1800, 1200]);
       await drain((await event(f.A, f.pi, 3000, a.refund)).event);
@@ -239,19 +245,23 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     inTx(db, async () => {
       const f = await fixture([100, 3], true, true);
 
-      const gift = (
-        await db.query(
-          "select id from public.posted_gifts where donation_id=$1",
-          [f.donation],
-        )
-      ).rows[0].id;
+      const gift = readRowId(
+        (
+          await db.query(
+            "select id from public.posted_gifts where donation_id=$1",
+            [f.donation],
+          )
+        ).rows[0],
+      );
 
-      const line = (
-        await db.query(
-          "select id from public.posted_gift_lines where posted_gift_id=$1 and not is_fee_cover",
-          [gift],
-        )
-      ).rows[0].id;
+      const line = readRowId(
+        (
+          await db.query(
+            "select id from public.posted_gift_lines where posted_gift_id=$1 and not is_fee_cover",
+            [gift],
+          )
+        ).rows[0],
+      );
 
       const a = await event(f.A, f.pi, 100);
       await db.query(
@@ -294,9 +304,13 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           [f.A.tenant],
         );
 
-      expect((await lines()).rows.map((r) => r.cents)).toEqual([1, 1, 0]);
+      expect((await lines()).rows.map((r) => readRow(r).cents)).toEqual([
+        1, 1, 0,
+      ]);
       await drain((await event(f.A, f.pi, 2)).event);
-      expect((await lines()).rows.map((r) => r.cents)).toEqual([0, 0, 0]);
+      expect((await lines()).rows.map((r) => readRow(r).cents)).toEqual([
+        0, 0, 0,
+      ]);
     }));
 
   it("fences old and foreign attempts and reuses a task only while staff can still act on it", () =>
@@ -305,12 +319,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       const a = await event(f.A, f.pi, 100);
 
       const taskFor = async (id: string) =>
-        (
-          await db.query(
-            "select task_id from public.mission_control_task_links where tenant_id=$1 and record_type='stripe_connect_event' and record_id=$2",
-            [f.A.tenant, id],
-          )
-        ).rows[0].task_id;
+        readRow(
+          (
+            await db.query(
+              "select task_id from public.mission_control_task_links where tenant_id=$1 and record_type='stripe_connect_event' and record_id=$2",
+              [f.A.tenant, id],
+            )
+          ).rows[0],
+        ).task_id;
 
       const task = await taskFor(a.event);
       await expect(
@@ -326,12 +342,16 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         ]),
       ).rejects.toThrow("42501");
       expect(
-        (
-          await db.query(
-            "select count(*)::int n from public.posted_gift_entries where tenant_id=$1",
-            [f.B.tenant],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "select count(*)::int n from public.posted_gift_entries where tenant_id=$1",
+                [f.B.tenant],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
       await db.query(
         "update public.mission_control_tasks set status='in_progress' where id=$1",
@@ -403,12 +423,16 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         expect(before.status).toBe(variant === "sent" ? "sent" : "submitting");
 
         const correctionLinks = async () => ({
-          corrections: (
-            await db.query(
-              "select count(*)::int n from private.refund_receipt_corrections where tenant_id=$1 and delivery_id=$2",
-              [f.A.tenant, before.id],
-            )
-          ).rows[0].n as number,
+          corrections: readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from private.refund_receipt_corrections where tenant_id=$1 and delivery_id=$2",
+                  [f.A.tenant, before.id],
+                )
+              ).rows[0],
+            ).n,
+          ),
           targets: (
             await db.query(
               `select g.donation_id, f.facts_version, f.total_amount_cents::int as cents,
@@ -594,12 +618,16 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           gift_count: 1,
         });
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.posted_gift_entries where tenant_id=$1",
-              [A.tenant],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.posted_gift_entries where tenant_id=$1",
+                  [A.tenant],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }),
   );
@@ -714,7 +742,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         [f.A.tenant],
       );
 
-      expect.soft(due.rows.map((r) => r.id)).toEqual([fresh.event]);
+      expect.soft(due.rows.map((r) => readRow(r).id)).toEqual([fresh.event]);
       await expect(
         rpc("select public.claim_deferred_refund($1) r", [parked[0]]),
       ).resolves.toMatchObject({ claimed: false });
@@ -726,12 +754,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       inTx(db, async () => {
         const f = await fixture([8000, 2000], true);
 
-        const gift = (
-          await db.query(
-            "select id from public.posted_gifts where donation_id=$1",
-            [f.donation],
-          )
-        ).rows[0].id;
+        const gift = readRowId(
+          (
+            await db.query(
+              "select id from public.posted_gifts where donation_id=$1",
+              [f.donation],
+            )
+          ).rows[0],
+        );
 
         const finance = await staff(db, f.A, "finance");
         await db.query(`create function pg_temp.correct_current_amount(uuid) returns uuid language sql security definer set search_path='' as $$
@@ -761,12 +791,16 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           outcome: "needs_review",
         });
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.posted_gift_entries where posted_gift_id=$1 and entry_kind='refund_reversal'",
-              [gift],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.posted_gift_entries where posted_gift_id=$1 and entry_kind='refund_reversal'",
+                  [gift],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }),
   );
@@ -803,12 +837,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
         const balance = async () =>
           Number(
-            (
-              await db.query(
-                "select refund_amount from public.donations where id=$1",
-                [f.donation],
-              )
-            ).rows[0].refund_amount,
+            readRow(
+              (
+                await db.query(
+                  "select refund_amount from public.donations where id=$1",
+                  [f.donation],
+                )
+              ).rows[0],
+            ).refund_amount,
           );
 
         expect.soft(await balance()).toBe(4000);
@@ -862,9 +898,13 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       const b = await event(f.A, f.pi, 2500);
 
       await drain(a.event);
-      expect((await giftOf(db, f.donation))!.status).not.toBe("posted");
+      expect(readStagedGift(await giftOf(db, f.donation)).status).not.toBe(
+        "posted",
+      );
       await drain(b.event);
-      expect((await giftOf(db, f.donation))!.status).toBe("posted");
+      expect(readStagedGift(await giftOf(db, f.donation)).status).toBe(
+        "posted",
+      );
       await expect(totals(f.A.tenant, f.donor)).resolves.toMatchObject({
         given_cents: 5500,
       });
@@ -874,12 +914,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     inTx(db, async () => {
       const f = await fixture([3000, 3000], true);
 
-      const g = (
-        await db.query(
-          "select id from public.posted_gifts where donation_id=$1",
-          [f.donation],
-        )
-      ).rows[0].id;
+      const g = readRowId(
+        (
+          await db.query(
+            "select id from public.posted_gifts where donation_id=$1",
+            [f.donation],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         "insert into public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,source_key,amount_delta_cents,effective_at,created_at) values($1,$2,$3,'usd','correction_delta','opening-correction',1000,now()-interval '1 day',now()-interval '1 day')",
@@ -902,12 +944,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     inTx(db, async () => {
       const f = await fixture([9900, 100], true, true);
 
-      const gift = (
-        await db.query(
-          "select id from public.posted_gifts where donation_id=$1",
-          [f.donation],
-        )
-      ).rows[0].id;
+      const gift = readRowId(
+        (
+          await db.query(
+            "select id from public.posted_gifts where donation_id=$1",
+            [f.donation],
+          )
+        ).rows[0],
+      );
 
       const lines = async () =>
         (

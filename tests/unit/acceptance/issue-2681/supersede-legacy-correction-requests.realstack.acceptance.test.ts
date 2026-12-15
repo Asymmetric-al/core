@@ -19,6 +19,7 @@ import {
   staff,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import { readRow, readStagedGift } from "./postgres-result";
 
 const MIGRATION_PATH = path.resolve(
   import.meta.dirname,
@@ -37,11 +38,11 @@ function migrationBodyWithoutTx(sql: string): string {
 async function postLineBasedGift(db: Client, side: Side, actor: Staff) {
   const intake = await giftIntake(db, side);
   await pay(db, intake);
-  const stage = await giftOf(db, intake.donationId);
+  const stage = readStagedGift(await giftOf(db, intake.donationId));
 
   const revision = await db.query(
     "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-    [stage!.id],
+    [stage.id],
   );
 
   const posted = await asCaller(
@@ -50,8 +51,8 @@ async function postLineBasedGift(db: Client, side: Side, actor: Staff) {
     "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS posted",
     [
       side.tenant,
-      stage!.id,
-      revision.rows[0]!.updated_at,
+      stage.id,
+      readRow(revision.rows[0]).updated_at,
       randomUUID(),
       "Post fixture gift for migration check",
     ],

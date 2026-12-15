@@ -32,6 +32,7 @@ import {
   untilLockWait,
 } from "./eve-retention-lane-harness";
 import type { LaneOrg } from "./eve-retention-lane-harness";
+import { readInteger, readRow } from "./postgres-result";
 
 const GUARD = {
   auditEvent: "tenant_guard.expire_eve_audit_event(uuid,uuid)",
@@ -864,12 +865,14 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const policyVersion = Number(
-        (
-          await db.query(
-            "SELECT policy_version FROM public.eve_engineering_findings WHERE id = $1",
-            [foundA.finding],
-          )
-        ).rows[0].policy_version,
+        readRow(
+          (
+            await db.query(
+              "SELECT policy_version FROM public.eve_engineering_findings WHERE id = $1",
+              [foundA.finding],
+            )
+          ).rows[0],
+        ).policy_version,
       );
 
       const channelRows = (
@@ -914,12 +917,14 @@ describe.skipIf(!ADMIN_URL)(
         ).error,
       ).toBeNull();
       expect(
-        (
-          await db.query(
-            "SELECT paused FROM public.eve_notification_channel_configs WHERE tenant_id = $1 AND channel = 'discord'",
-            [a.tenant],
-          )
-        ).rows[0].paused,
+        readRow(
+          (
+            await db.query(
+              "SELECT paused FROM public.eve_notification_channel_configs WHERE tenant_id = $1 AND channel = 'discord'",
+              [a.tenant],
+            )
+          ).rows[0],
+        ).paused,
       ).toBe(false);
 
       const seed = randomUUID();
@@ -947,12 +952,14 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const deadline = Number(
-        (
-          await db.query(
-            "SELECT extract(epoch FROM delivery_expires_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
-            [created.notification_id],
-          )
-        ).rows[0].s,
+        readRow(
+          (
+            await db.query(
+              "SELECT extract(epoch FROM delivery_expires_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
+              [created.notification_id],
+            )
+          ).rows[0],
+        ).s,
       );
 
       expect(deadline).toBeGreaterThan(21_500);
@@ -983,12 +990,14 @@ describe.skipIf(!ADMIN_URL)(
 
       const recordsOf = async (tenant: string) =>
         Number(
-          (
-            await db.query(
-              "SELECT count(*) AS n FROM public.eve_notification_records WHERE tenant_id = $1",
-              [tenant],
-            )
-          ).rows[0].n,
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*) AS n FROM public.eve_notification_records WHERE tenant_id = $1",
+                [tenant],
+              )
+            ).rows[0],
+          ).n,
         );
 
       const inB = await recordsOf(b.tenant);
@@ -1066,12 +1075,14 @@ describe.skipIf(!ADMIN_URL)(
 
       const channelsOf = async (tenant: string) =>
         Number(
-          (
-            await db.query(
-              "SELECT count(*) AS n FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
-              [tenant],
-            )
-          ).rows[0].n,
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*) AS n FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
+                [tenant],
+              )
+            ).rows[0],
+          ).n,
         );
 
       await sameRefusal(
@@ -1162,12 +1173,16 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       await db.query("DELETE FROM public.tenants WHERE id = $1", [gone.tenant]);
       expect(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.tenants WHERE id = $1",
-            [gone.tenant],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.tenants WHERE id = $1",
+                [gone.tenant],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
 
       const multiOrg = await retentionOrg(db, "Retention multi-membership");

@@ -29,6 +29,14 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Outcome, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -158,32 +166,36 @@ describe.skipIf(!ADMIN_URL)(
     async function accountRowOf(tenant: string, account?: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false AND ($2::text IS NULL OR provider_account_id = $2) ORDER BY created_at LIMIT 1",
-          [tenant, account ?? null],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await db.query(
+            "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false AND ($2::text IS NULL OR provider_account_id = $2) ORDER BY created_at LIMIT 1",
+            [tenant, account ?? null],
+          )
+        ).rows[0],
+      );
     }
 
     async function casesOf(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT id, kind, provenance, event_id, payment_object_id, donation_id, provider_object,
+      return readRows(
+        (
+          await db.query(
+            `SELECT id, kind, provenance, event_id, payment_object_id, donation_id, provider_object,
                   resolution, resolution_reason, resolution_details
              FROM public.payment_event_cases WHERE tenant_id = $1 ORDER BY created_at, id`,
-          [tenant],
-        )
-      ).rows as Record<string, unknown>[];
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     async function moneyOf(tenant: string) {
       await role(db, null);
 
       const q = async (sql: string) =>
-        (await db.query(sql, [tenant])).rows as Record<string, unknown>[];
+        readRows((await db.query(sql, [tenant])).rows);
 
       return digest({
         donations: await q(
@@ -220,7 +232,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       const q = async (sql: string) =>
-        (await db.query(sql, [tenant])).rows as Record<string, unknown>[];
+        readRows((await db.query(sql, [tenant])).rows);
 
       return digest({
         money: await moneyOf(tenant),
@@ -679,14 +691,18 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(db, intake);
-      const stage = (await giftOf(db, intake.donationId))!;
+      const stage = readStagedGift(await giftOf(db, intake.donationId));
 
-      const rev = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [stage.id],
-        )
-      ).rows[0].rev;
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [stage.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const posted = await asCaller(
         db,
@@ -700,7 +716,7 @@ describe.skipIf(!ADMIN_URL)(
       return {
         pi,
         donationId: intake.donationId,
-        gift: posted.rows[0].r.posted_gift_id as string,
+        gift: readText(readCommand(posted.rows[0]).posted_gift_id),
       };
     }
 
@@ -722,7 +738,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const updated = await db.query(
         "update private.posted_refund_reservations set refund_id=$2, state=$3 where operation_id=$1",
-        [asked.rows[0].r.id, refundId, state],
+        [readText(readCommand(asked.rows[0]).id), refundId, state],
       );
 
       expect(updated.rowCount).toBe(1);
@@ -761,14 +777,14 @@ describe.skipIf(!ADMIN_URL)(
 
         const adopted = await resolve(
           admin,
-          inCore!.id as string,
+          readRowId(inCore),
           "adopt",
           "Provider listing shows the collection",
           { lines: [{ fund_id: A.fund, amount: 10_300 }] },
         );
 
         expect(adopted.ok, adopted.message).toBe(true);
-        const target = adopted.rows[0].r.donationId as string;
+        const target = readText(readCommand(adopted.rows[0]).donationId);
         await ageIntake(db, target, 3);
 
         const ordinary = await paidGift(A, 3);
@@ -918,7 +934,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(adopted.ok, adopted.message).toBe(true);
 
-      return { pi, donationId: adopted.rows[0].r.donationId as string };
+      return {
+        pi,
+        donationId: readText(readCommand(adopted.rows[0]).donationId),
+      };
     }
 
     it("a signed cancel after a snapshot adoption opens a payment contradiction case and its task, keeps the gift paid and changes no money row", () =>
@@ -961,7 +980,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(link.rows).toEqual([
-          { case_id: contradictions[0]!.id, issue_type: expect.any(String) },
+          {
+            case_id: readRow(contradictions[0]).id,
+            issue_type: expect.any(String),
+          },
         ]);
 
         const event = await db.query(
@@ -969,7 +991,7 @@ describe.skipIf(!ADMIN_URL)(
           [cancel.id],
         );
 
-        expect(event.rows[0].processing_status).not.toMatch(
+        expect(readRow(event.rows[0]).processing_status).not.toMatch(
           /^(failed|dead_letter)$/,
         );
         await expect(donationRow(adopted.donationId)).resolves.toEqual(
@@ -1053,7 +1075,7 @@ describe.skipIf(!ADMIN_URL)(
             [fn],
           );
 
-          expect(publicAcl.rows[0].granted).toBe(false);
+          expect(readRow(publicAcl.rows[0]).granted).toBe(false);
         }
 
         const admin = await staff(db, A, "admin");
@@ -1076,7 +1098,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const [open] = await casesOf(A.tenant);
         expect(open).toMatchObject({ kind: "effect_missing_at_provider" });
-        const id = open!.id as string;
+        const id = readRowId(open);
 
         await expect(
           resolve(finance, id, "abandon", "Stripe holds none"),

@@ -28,6 +28,7 @@ import {
   rowOf,
   runSummary,
 } from "./eve-retention-lane-harness";
+import { readRow, readRowId } from "./postgres-result";
 
 const MIGRATION =
   "supabase/migrations/20261224010000_eve_retention_human_commands.sql";
@@ -869,7 +870,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
 
-          expect(gone.rows[0].present).toBeNull();
+          expect(readRow(gone.rows[0]).present).toBeNull();
         }));
     });
 
@@ -910,19 +911,23 @@ describe.skipIf(!ADMIN_URL)(
           let compared = 0;
 
           for (const [roleName, staffRole, flag, live] of shapes) {
-            const user = (
-              await db.query(
-                "INSERT INTO auth.users (id) VALUES (gen_random_uuid()) RETURNING id",
-              )
-            ).rows[0].id as string;
+            const user = readRowId(
+              (
+                await db.query(
+                  "INSERT INTO auth.users (id) VALUES (gen_random_uuid()) RETURNING id",
+                )
+              ).rows[0],
+            );
 
-            const assignment = (
-              await db.query(
-                `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active, revoked_at)
+            const assignment = readRowId(
+              (
+                await db.query(
+                  `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active, revoked_at)
                  VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6 THEN NULL ELSE now() END) RETURNING id`,
-                [user, tenant, roleName, staffRole, flag, live],
-              )
-            ).rows[0].id as string;
+                  [user, tenant, roleName, staffRole, flag, live],
+                )
+              ).rows[0],
+            );
 
             const { rows } = await db.query(
               `SELECT authz.assignment_capabilities($1) AS now,

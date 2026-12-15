@@ -32,6 +32,14 @@ import {
   createStripeProviderFake,
   refundPage,
 } from "../../../fixtures/stripe-provider-fake";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -142,32 +150,36 @@ describe.skipIf(!ADMIN_URL)(
     async function accountRowOf(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
-          [tenant],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await db.query(
+            "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
+            [tenant],
+          )
+        ).rows[0],
+      );
     }
 
     async function casesOf(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT id, kind, provenance, event_id, payment_object_id, donation_id, provider_object,
+      return readRows(
+        (
+          await db.query(
+            `SELECT id, kind, provenance, event_id, payment_object_id, donation_id, provider_object,
                   resolution, resolution_reason
              FROM public.payment_event_cases WHERE tenant_id = $1 ORDER BY created_at, id`,
-          [tenant],
-        )
-      ).rows as Record<string, unknown>[];
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     async function ledgerOf(tenant: string) {
       await role(db, null);
 
       const q = async (sql: string) =>
-        (await db.query(sql, [tenant])).rows as Record<string, unknown>[];
+        readRows((await db.query(sql, [tenant])).rows);
 
       return digest({
         donations: await q(
@@ -331,7 +343,7 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant],
         );
 
-        expect(tasks.rows[0].n).toBe(2);
+        expect(readRow(tasks.rows[0]).n).toBe(2);
         await expect(ledgerOf(A.tenant)).resolves.toBe(before);
         await expect(casesOf(B.tenant)).resolves.toEqual([]);
       }));
@@ -548,14 +560,18 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(db, intake);
-      const stage = (await giftOf(db, intake.donationId))!;
+      const stage = readStagedGift(await giftOf(db, intake.donationId));
 
-      const rev = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [stage.id],
-        )
-      ).rows[0].rev;
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [stage.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const posted = await asCaller(
         db,
@@ -573,7 +589,7 @@ describe.skipIf(!ADMIN_URL)(
         foreign,
         intake,
         pi,
-        gift: posted.rows[0].r.posted_gift_id as string,
+        gift: readText(readCommand(posted.rows[0]).posted_gift_id),
       };
     }
 
@@ -639,7 +655,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(asked.ok, asked.message).toBe(true);
-        const op = asked.rows[0].r.id as string;
+        const op = readText(readCommand(asked.rows[0]).id);
         const sent = await claim(db, op, 900);
         await report(db, op, Number(sent.attempt), {
           result: "unknown",
@@ -758,7 +774,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(dismissed.ok, dismissed.message).toBe(true);
-        expect(dismissed.rows[0].r).toMatchObject({
+        expect(readRow(dismissed.rows[0]).r).toMatchObject({
           outcome: "abandoned",
           replayed: false,
         });
@@ -783,8 +799,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(adopted.ok, adopted.message).toBe(true);
-        expect(adopted.rows[0].r).toMatchObject({ outcome: "adopted" });
-        const target = adopted.rows[0].r.donationId as string;
+        expect(readRow(adopted.rows[0]).r).toMatchObject({
+          outcome: "adopted",
+        });
+        const target = readText(readCommand(adopted.rows[0]).donationId);
         expect((await giftOf(db, target))?.status).toBe("needs_review");
 
         const after = await casesOf(f.A.tenant);
@@ -848,7 +866,7 @@ describe.skipIf(!ADMIN_URL)(
         const [mismatch] = await casesOf(A.tenant);
         expect(mismatch).toMatchObject({ kind: "amount_mismatch" });
         await expect(
-          resolve(admin, mismatch!.id as string, "adopt", "Reviewed listing", [
+          resolve(admin, readRowId(mismatch), "adopt", "Reviewed listing", [
             { fund_id: A.fund, amount: 9999 },
           ]),
         ).resolves.toMatchObject({
@@ -872,12 +890,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(webhook).toMatchObject({ kind: "unmatched_payment" });
         await expect(
-          resolve(
-            admin,
-            webhook!.id as string,
-            "abandon",
-            "Dismiss signed case",
-          ),
+          resolve(admin, readRowId(webhook), "abandon", "Dismiss signed case"),
         ).resolves.toMatchObject({ ok: false, code: "55000" });
       }));
 
@@ -925,26 +938,29 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, cancel.id],
         );
 
-        expect(link.rows).toEqual([{ case_id: cases[0]!.id }]);
+        expect(link.rows).toEqual([{ case_id: readRow(cases[0]).id }]);
         await expect(ledgerOf(A.tenant)).resolves.toBe(before);
         await expect(giftOf(db, intake.donationId)).resolves.toEqual(gift);
 
-        const item = (await queue(admin)).find((v) => v.id === cases[0]!.id);
+        const item = (await queue(admin)).find(
+          (v) => v.id === readRow(cases[0]).id,
+        );
+
         expect(item).toMatchObject({
           kind: "event_case",
           state: "payment_contradiction",
           provenance: "event",
         });
         expect(
-          (await resolve(foreign, cases[0]!.id as string, "abandon")).code,
+          (await resolve(foreign, readRowId(cases[0]), "abandon")).code,
         ).toBe("P0002");
-        expect(
-          (await resolve(admin, cases[0]!.id as string, "adopt")).code,
-        ).toBe("55000");
+        expect((await resolve(admin, readRowId(cases[0]), "adopt")).code).toBe(
+          "55000",
+        );
         await expect(
           resolve(
             admin,
-            cases[0]!.id as string,
+            readRowId(cases[0]),
             "abandon",
             "Late cancel after a paid gift",
           ),
@@ -1024,7 +1040,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const page = await asCaller(db, finance, runPage, [null]);
         expect(page.ok, page.message).toBe(true);
-        const result = page.rows[0].page;
+        const result = readRow(page.rows[0]).page;
 
         expect(result.runId).toMatch(
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
@@ -1089,7 +1105,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(asked.ok, asked.message).toBe(true);
-        const op = asked.rows[0].r.id as string;
+        const op = readText(readCommand(asked.rows[0]).id);
         const sent = await claim(db, op, 900);
         await report(db, op, Number(sent.attempt), {
           result: "unknown",

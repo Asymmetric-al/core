@@ -28,6 +28,7 @@ import {
 import type { LaneOrg } from "./notification-lane-harness";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { runEveNotificationSweep } from "../../../../packages/eve-runtime/src/notifications/sweep";
+import { readRow } from "./postgres-result";
 
 const WEBHOOK = "https://discord.com/api/webhooks/2681/lane-sweep-token";
 
@@ -439,12 +440,14 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           const lag = Number(
-            (
-              await db.query(
-                "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
-                [failing],
-              )
-            ).rows[0].s,
+            readRow(
+              (
+                await db.query(
+                  "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
+                  [failing],
+                )
+              ).rows[0],
+            ).s,
           );
 
           expect(lag).toBeGreaterThan(50);

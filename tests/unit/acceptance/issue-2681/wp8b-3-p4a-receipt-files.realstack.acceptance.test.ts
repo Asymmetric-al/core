@@ -20,18 +20,21 @@ import {
   staff,
   worker,
 } from "./wp8a-rest2a-harness";
-import type {
-  Attempt,
-  GiftOptions,
-  Row,
-  Side,
-  Staff,
-} from "./wp8a-rest2a-harness";
+import type { Attempt, GiftOptions, Side, Staff } from "./wp8a-rest2a-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import {
   receiptFileInputSchema,
   receiptFileTemplate,
 } from "../../../../packages/api/src/receipt-files/template";
+import {
+  readDueReceipts,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -193,13 +196,15 @@ describe.skipIf(!ADMIN_URL)(
     async function workerFund(side: Side, missionaryId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES ($1, $2, $3, $4, 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, FREE_TEXT, missionaryId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, FREE_TEXT, missionaryId],
+          )
+        ).rows[0],
+      );
     }
 
     async function orgFund(admin: Staff, side: Side, name: string) {
@@ -228,7 +233,7 @@ describe.skipIf(!ADMIN_URL)(
       const intake = await giftIntake(db, side, options);
       await pay(db, intake);
 
-      return (await giftOf(db, intake.donationId))!.id as string;
+      return readStagedGift(await giftOf(db, intake.donationId)).id;
     }
 
     async function asService(sql: string, params: unknown[] = []) {
@@ -249,12 +254,16 @@ describe.skipIf(!ADMIN_URL)(
     async function approve(finance: Staff, giftId: string) {
       await role(db, null);
 
-      const rev = (
-        await db.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0].updated_at as string;
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [giftId],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
 
       return await asCaller(
         db,
@@ -288,18 +297,20 @@ describe.skipIf(!ADMIN_URL)(
     async function filesOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT r.id, r.tenant_id, r.facts_id, f.facts_version, r.template_version, r.status,
+      return readRows(
+        (
+          await db.query(
+            `SELECT r.id, r.tenant_id, r.facts_id, f.facts_version, r.template_version, r.status,
                   r.pending_reason, r.storage_key, r.sha256, r.byte_size::int AS byte_size, r.attempts
              FROM public.gift_receipt_files AS r
              JOIN public.gift_receipt_facts AS f ON f.tenant_id = r.tenant_id AND f.id = r.facts_id
              JOIN public.posted_gifts AS p ON p.tenant_id = f.tenant_id AND p.id = f.posted_gift_id
             WHERE p.staged_gift_id = $1
             ORDER BY f.facts_version`,
-          [giftId],
-        )
-      ).rows as Row[];
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function first(tenant: string) {
@@ -400,13 +411,15 @@ describe.skipIf(!ADMIN_URL)(
         [party, side.tenant, displayName],
       );
 
-      const id = (
-        await db.query(
-          `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+      const id = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
            VALUES ($1, $2, $3) RETURNING id`,
-          [side.tenant, side.entity, party],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, party],
+          )
+        ).rows[0],
+      );
 
       await workerFund(side, id);
 
@@ -493,7 +506,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ]);
         expect(files[0]!.storage_key).toBe(
-          `${fx.A.tenant}/${files[0]!.id as string}.pdf`,
+          `${fx.A.tenant}/${readRowId(files[0])}.pdf`,
         );
       }));
 
@@ -640,14 +653,14 @@ describe.skipIf(!ADMIN_URL)(
               SET status = 'rendering', pending_reason = NULL, claim_token = gen_random_uuid(),
                   claimed_at = now() - interval '11 minutes', attempts = 3
             WHERE id = $1`,
-          [file!.id],
+          [readRow(file).id],
         );
         await store(file!.storage_key as string, 800);
 
         for (const expected of [4, 5, 6]) {
           const [again] = await claim(25, fx.A.tenant);
           expect(again).toMatchObject({
-            id: file!.id,
+            id: readRow(file).id,
             stored: true,
             attempt: expected,
           });
@@ -667,14 +680,18 @@ describe.skipIf(!ADMIN_URL)(
           (
             await db.query(
               "SELECT count(*)::int AS n FROM storage.objects WHERE bucket_id = 'gift-files' AND name = $1",
-              [file!.storage_key],
+              [readRow(file).storage_key],
             )
           ).rows,
         ).toEqual([{ n: 1 }]);
 
-        await db.query(operatorReset(file!.id as string));
+        await db.query(operatorReset(readRowId(file)));
         const [back] = await claim(25, fx.A.tenant);
-        expect(back).toMatchObject({ id: file!.id, stored: true, attempt: 1 });
+        expect(back).toMatchObject({
+          id: readRow(file).id,
+          stored: true,
+          attempt: 1,
+        });
         expect(
           r(await finish(back!.id, back!.claim_token, HASH_A, 800)),
         ).toEqual({ outcome: "ready" });
@@ -700,7 +717,7 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           await db.query(
             "UPDATE public.gift_receipt_files SET attempts = $2, pending_reason = $3 WHERE id = $1",
-            [file!.id, attempts, reason],
+            [readRow(file).id, attempts, reason],
           );
           await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
           await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
@@ -758,10 +775,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
-        await db.query(operatorReset(file!.id as string));
+        await db.query(operatorReset(readRowId(file)));
         await first(fx.A.tenant);
         const [back] = await nextTenantClaim(fx.A.tenant);
-        expect(back).toMatchObject({ id: file!.id, attempt: 1 });
+        expect(back).toMatchObject({ id: readRow(file).id, attempt: 1 });
 
         await lapse(back!.id);
         await role(db, null);
@@ -903,7 +920,9 @@ describe.skipIf(!ADMIN_URL)(
         await first(fx.A.tenant);
 
         const claimed = await nextTenantClaim(fx.A.tenant);
-        expect(claimed.map((c) => c.id)).toEqual([(await filesOf(id))[2]!.id]);
+        expect(claimed.map((c) => c.id)).toEqual([
+          readRow((await filesOf(id))[2]).id,
+        ]);
         expect((await factsOf(id)).map((f) => f.facts_version)).toEqual([
           1, 2, 3,
         ]);
@@ -1400,25 +1419,29 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         const party = await partyOf(w);
 
-        const donor = (
-          await db.query(
-            "INSERT INTO public.parties(tenant_id,display_name) VALUES ($1,'Donor contact') RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0].id;
+        const donor = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.parties(tenant_id,display_name) VALUES ($1,'Donor contact') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         expect(donor).toBeTruthy();
         await db.query("SET LOCAL enable_seqscan=off");
 
         const scans = async () =>
           Number(
-            (
-              await db.query(
-                `SELECT pg_stat_get_xact_numscans('public.gift_receipt_facts'::regclass)
+            readRow(
+              (
+                await db.query(
+                  `SELECT pg_stat_get_xact_numscans('public.gift_receipt_facts'::regclass)
             + COALESCE(sum(pg_stat_get_xact_numscans(indexrelid)),0) AS reads
            FROM pg_index WHERE indrelid='public.gift_receipt_facts'::regclass`,
-              )
-            ).rows[0].reads,
+                )
+              ).rows[0],
+            ).reads,
           );
 
         const before = await scans();
@@ -1443,11 +1466,13 @@ describe.skipIf(!ADMIN_URL)(
         await withhold(party, "Restricted alias", true);
         expect(
           Number(
-            (
-              await db.query(
-                "SELECT pg_stat_get_xact_numscans('public.receipt_worker_designations'::regclass) AS scans",
-              )
-            ).rows[0].scans,
+            readRow(
+              (
+                await db.query(
+                  "SELECT pg_stat_get_xact_numscans('public.receipt_worker_designations'::regclass) AS scans",
+                )
+              ).rows[0],
+            ).scans,
           ),
         ).toBeGreaterThan(0);
         expect(
@@ -1588,11 +1613,15 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ last_id: fact!.id, finished: true }]);
 
-        const due = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM private.receipt_reissues WHERE completed_at IS NULL",
-          )
-        ).rows[0].n;
+        const due = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM private.receipt_reissues WHERE completed_at IS NULL",
+              )
+            ).rows[0],
+          ).n,
+        );
 
         for (let page = 0; page <= Math.ceil(due / 25); page++) {
           await db.query("SELECT private.process_receipt_reissues(25)");
@@ -1657,9 +1686,15 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ obsolete: true }]);
 
         for (let i = 0; i < 2; i++) {
-          const due = (
-            await db.query("SELECT private.due_receipt_reissues(200) AS rows")
-          ).rows[0].rows;
+          const due = readDueReceipts(
+            readRow(
+              (
+                await db.query(
+                  "SELECT private.due_receipt_reissues(200) AS rows",
+                )
+              ).rows[0],
+            ).rows,
+          );
 
           expect(
             due.some((row: { facts_id: string }) => row.facts_id === safe!.id),
@@ -1783,17 +1818,19 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].donor_id as string;
 
-          return (
-            await db.query(
-              `INSERT INTO public.email_send_logs
+          return readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.email_send_logs
                  (tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
                   staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, claimed_at)
                VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'submitting',
                        '{"allowed":true}'::jsonb, repeat('b', 64), clock_timestamp())
                RETURNING id`,
-              [fx.A.tenant, `in-flight-${randomUUID()}`, giftId, donorId],
-            )
-          ).rows[0].id as string;
+                [fx.A.tenant, `in-flight-${randomUUID()}`, giftId, donorId],
+              )
+            ).rows[0],
+          );
         };
 
         const failedLogId = await insertSubmitting(failedGift);
@@ -1867,22 +1904,26 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         const [freshBase] = await factsOf(freshGift);
 
-        const freshPostedId = (
-          await db.query(
-            "SELECT id FROM public.posted_gifts WHERE staged_gift_id=$1",
-            [freshGift],
-          )
-        ).rows[0].id as string;
+        const freshPostedId = readRowId(
+          (
+            await db.query(
+              "SELECT id FROM public.posted_gifts WHERE staged_gift_id=$1",
+              [freshGift],
+            )
+          ).rows[0],
+        );
 
-        const freshSafeId = (
-          await db.query(
-            `INSERT INTO public.gift_receipt_facts
+        const freshSafeId = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.gift_receipt_facts
              SELECT (jsonb_populate_record(NULL::public.gift_receipt_facts,
                to_jsonb(f)||jsonb_build_object('id',gen_random_uuid(),'facts_version',f.facts_version+1,'fact_reason','worker_restricted'))).*
              FROM public.gift_receipt_facts f WHERE id=$1 RETURNING id`,
-            [freshBase!.id],
-          )
-        ).rows[0].id as string;
+              [freshBase!.id],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp(),prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE facts_id=$1",

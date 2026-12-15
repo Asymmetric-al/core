@@ -35,6 +35,13 @@ import type {
   Side,
   Staff,
 } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -103,9 +110,9 @@ describe.skipIf(!ADMIN_URL)(
     async function paidGift(side: Side, options: GiftOptions = {}) {
       const intake = await giftIntake(db, side, options);
       const paid = await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!;
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
 
-      return { intake, paid, id: gift.id as string };
+      return { intake, paid, id: gift.id };
     }
 
     async function asService(sql: string, params: unknown[]) {
@@ -143,15 +150,17 @@ describe.skipIf(!ADMIN_URL)(
     async function postedOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT p.id, p.posted_by_mode, p.posted_by_user_id, p.posted_by_assignment_id,
+      return readRows(
+        (
+          await db.query(
+            `SELECT p.id, p.posted_by_mode, p.posted_by_user_id, p.posted_by_assignment_id,
                   p.auto_posting_policy_version, p.receipt_eligibility, p.amount::int AS amount
              FROM public.posted_gifts AS p
             WHERE p.staged_gift_id = $1`,
-          [giftId],
-        )
-      ).rows as Row[];
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function stateOf(giftId: string) {
@@ -271,28 +280,32 @@ describe.skipIf(!ADMIN_URL)(
     async function workerFund(side: Side, missionaryId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES ($1, $2, 'Field partner fund', $3, 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, missionaryId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, missionaryId],
+          )
+        ).rows[0],
+      );
     }
 
     async function postedLinesOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT l.fund_id, l.missionary_id, l.amount::int AS amount
+      return readRows(
+        (
+          await db.query(
+            `SELECT l.fund_id, l.missionary_id, l.amount::int AS amount
              FROM public.posted_gift_lines AS l
              JOIN public.posted_gifts AS p ON p.id = l.posted_gift_id
             WHERE p.staged_gift_id = $1
             ORDER BY l.line_number`,
-          [giftId],
-        )
-      ).rows as Row[];
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function age(giftId: string, minutes: number) {
@@ -351,7 +364,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(
               `SELECT line_number, fund_id, missionary_id, amount::int AS amount
                  FROM public.posted_gift_lines WHERE posted_gift_id = $1 ORDER BY line_number`,
-              [posted!.id],
+              [readRow(posted).id],
             )
           ).rows,
         ).toEqual([
@@ -370,7 +383,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(
               `SELECT user_id, details FROM public.audit_logs
                 WHERE tenant_id = $1 AND action = 'staged_gift_posted' AND resource_id = $2`,
-              [fx.A.tenant, posted!.id],
+              [fx.A.tenant, readRow(posted).id],
             )
           ).rows,
         ).toEqual([
@@ -743,14 +756,20 @@ describe.skipIf(!ADMIN_URL)(
         const reserved = await paidGift(fx.A, { lines: [{ amount: 2200 }] });
         await role(db, null);
 
-        const reservation = (
-          await db.query(
-            `INSERT INTO public.contribution_refund_attempts
+        const reservation = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.contribution_refund_attempts
                (tenant_id, donation_id, idempotency_key, requested_amount)
              VALUES ($1, $2, $3, 2200) RETURNING id`,
-            [fx.A.tenant, reserved.intake.donationId, `refund:${randomUUID()}`],
-          )
-        ).rows[0].id as string;
+              [
+                fx.A.tenant,
+                reserved.intake.donationId,
+                `refund:${randomUUID()}`,
+              ],
+            )
+          ).rows[0],
+        );
 
         const disputed = await paidGift(fx.A, { lines: [{ amount: 2300 }] });
 
@@ -867,14 +886,20 @@ describe.skipIf(!ADMIN_URL)(
         await expect(holdsOf(db, reserved.id)).resolves.toEqual([]);
         await role(db, null);
 
-        const reservation = (
-          await db.query(
-            `INSERT INTO public.contribution_refund_attempts
+        const reservation = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.contribution_refund_attempts
                (tenant_id, donation_id, idempotency_key, requested_amount)
              VALUES ($1, $2, $3, 6000) RETURNING id`,
-            [fx.A.tenant, reserved.intake.donationId, `refund:${randomUUID()}`],
-          )
-        ).rows[0].id as string;
+              [
+                fx.A.tenant,
+                reserved.intake.donationId,
+                `refund:${randomUUID()}`,
+              ],
+            )
+          ).rows[0],
+        );
 
         await setThreshold(db, fx.A, 5000);
 
@@ -1031,7 +1056,7 @@ describe.skipIf(!ADMIN_URL)(
             const w = await autoPost(c.id);
 
             return {
-              posted: w.ok && (w.rows[0]!.r as Outcome).outcome === "posted",
+              posted: w.ok && readCommand(w.rows[0]).outcome === "posted",
               answer: w.ok ? (w.rows[0]!.r as Outcome) : null,
               facts: await factsOf(c.id),
             };

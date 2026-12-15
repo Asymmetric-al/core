@@ -26,6 +26,7 @@ import {
 } from "../../../../packages/api/src/admin/contribution-operations/session-command-args";
 import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../../../packages/api/src/workflows/events";
 import { receiptResendPickupArgs } from "../../../../packages/api/src/workflows/receipt-resend-pickup";
+import { readRow, readStagedGift, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -97,20 +98,24 @@ describe.skipIf(!ADMIN_URL)(
 
       const intake = await giftIntake(db, side, { lines: [{ amount: 7500 }] });
       await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!;
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
 
-      return { donationId: intake.donationId, giftId: gift.id as string };
+      return { donationId: intake.donationId, giftId: gift.id };
     }
 
     async function revisionOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0]!.rev as string;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id = $1",
+              [giftId],
+            )
+          ).rows[0],
+        ).rev,
+      );
     }
 
     async function approve(side: Side, who: Staff, giftId: string) {
@@ -196,7 +201,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(forged.ok).toBe(false);
         expect(forged.code).toBe("42501");
 
-        expect((await giftOf(db, giftB.donationId))!.status).not.toBe("posted");
+        expect(
+          readStagedGift(await giftOf(db, giftB.donationId)).status,
+        ).not.toBe("posted");
         outcomeOf(await approve(B, financeB, giftB.giftId));
       }));
 
@@ -236,7 +243,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const moved = outcomeOf(await relink(donorA));
         expect(moved.correction_id).toEqual(expect.any(String));
-        expect((await giftOf(db, giftA.donationId))!.donor_id).toBe(donorA);
+        expect(
+          readStagedGift(await giftOf(db, giftA.donationId)).donor_id,
+        ).toBe(donorA);
       }));
 
     it("record_workflow_dispatch_outcome takes the worker's pickup arguments as the worker's role: a freshly queued row is dispatched with one attempt, a second pickup changes nothing, and the other organization's row is refused", () =>

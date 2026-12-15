@@ -4,9 +4,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { attempt, enterAs, paymentIntent, role } from "./wp8a-p2r1a-harness";
-import type { Attempt, Outcome, Row, Side } from "./wp8a-p2r1a-harness";
+import type { Attempt, Row, Side } from "./wp8a-p2r1a-harness";
 
 import type pg from "pg";
+import {
+  readCommand,
+  readInteger,
+  readRowId,
+  readRows,
+} from "./postgres-result";
 
 export * from "./wp8a-p2r1a-harness";
 
@@ -63,13 +69,15 @@ export async function feeFund(db: pg.Client, side: Side) {
     return existing.id;
   }
 
-  return (
-    await db.query(
-      `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose)
+  return readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose)
        VALUES ($1, $2, 'Fee cover', 'fee_cover') RETURNING id`,
-      [side.tenant, side.entity],
-    )
-  ).rows[0].id as string;
+        [side.tenant, side.entity],
+      )
+    ).rows[0],
+  );
 }
 
 export async function missionary(db: pg.Client, side: Side, entity?: string) {
@@ -80,13 +88,15 @@ export async function missionary(db: pg.Client, side: Side, entity?: string) {
     [side.tenant, party],
   );
 
-  return (
-    await db.query(
-      `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+  return readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
        VALUES ($1, $2, $3) RETURNING id`,
-      [side.tenant, entity ?? side.entity, party],
-    )
-  ).rows[0].id as string;
+        [side.tenant, entity ?? side.entity, party],
+      )
+    ).rows[0],
+  );
 }
 
 export async function insertLines(
@@ -239,25 +249,27 @@ export async function storeEvent(db: pg.Client, side: Side, e: PaymentEvent) {
   );
   await role(db, "service_role");
 
-  const id = (
-    await db.query(
-      `INSERT INTO public.stripe_connect_events
+  const id = readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.stripe_connect_events
          (tenant_id, stripe_event_id, event_type, livemode, provider_account_id,
           event_created_at, payload_sha256, raw_payload)
        VALUES ($1, $2, $3, $4, $5, to_timestamp($6), $7, $8::jsonb)
        RETURNING id`,
-      [
-        side.tenant,
-        stripeEventId,
-        e.type ?? "payment_intent.succeeded",
-        e.livemode ?? false,
-        side.account,
-        created,
-        createHash("sha256").update(text).digest("hex"),
-        text,
-      ],
-    )
-  ).rows[0].id as string;
+        [
+          side.tenant,
+          stripeEventId,
+          e.type ?? "payment_intent.succeeded",
+          e.livemode ?? false,
+          side.account,
+          created,
+          createHash("sha256").update(text).digest("hex"),
+          text,
+        ],
+      )
+    ).rows[0],
+  );
 
   await role(db, null);
   const object = (base.data as { object: { id: string } }).object;
@@ -284,7 +296,7 @@ function answered(operation: string, r: Attempt) {
     throw new Error(`${operation} refused: ${r.code} ${r.message}`);
   }
 
-  return r.rows[0]!.r as Outcome;
+  return readCommand(r.rows[0]);
 }
 
 export const claimEvent = async (db: pg.Client, eventId: string) =>
@@ -310,7 +322,7 @@ export async function apply(db: pg.Client, eventId: string, attemptNo = 1) {
     throw new Error(`apply refused: ${r.code} ${r.message}`);
   }
 
-  return r.rows[0]!.r as Outcome;
+  return readCommand(r.rows[0]);
 }
 
 export const failEvent = async (
@@ -335,7 +347,7 @@ export async function work(db: pg.Client, eventId: string) {
     throw new Error(`claim answered ${JSON.stringify(claimed)}`);
   }
 
-  return await apply(db, eventId, claimed.attempt as number);
+  return await apply(db, eventId, readInteger(claimed.attempt));
 }
 
 export async function core(db: pg.Client, tenant: string, eventId: string) {
@@ -357,7 +369,7 @@ export const coreOutcome = (a: Attempt) => {
     throw new Error(`core refused: ${a.code} ${a.message}`);
   }
 
-  return a.rows[0]!.r as Outcome;
+  return readCommand(a.rows[0]);
 };
 
 export async function recordReference(
@@ -376,7 +388,7 @@ export async function moneyRows(db: pg.Client, tenant: string) {
   await role(db, null);
 
   const q = async (sql: string) =>
-    (await db.query(sql, [tenant])).rows as Row[];
+    readRows((await db.query(sql, [tenant])).rows);
 
   return {
     intakes: await q(

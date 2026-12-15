@@ -21,6 +21,7 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Outcome, Side, Staff } from "./wp8a-rest2a-harness";
+import { readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -647,7 +648,7 @@ describe.skipIf(!ADMIN_URL)(
             [fn],
           );
 
-          expect(publicAcl.rows[0].granted, fn).toBe(false);
+          expect(readRow(publicAcl.rows[0]).granted, fn).toBe(false);
         }
 
         const rowA = await accountRowOf(A.tenant);

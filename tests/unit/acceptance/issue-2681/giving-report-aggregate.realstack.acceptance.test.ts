@@ -26,6 +26,13 @@ import {
   worker,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readPostedLines,
+  readRow,
+  readRowId,
+  readText,
+} from "./postgres-result";
 
 const BASE_MIGRATION =
   "supabase/migrations/20270189010000_al2681_giving_report_aggregate.sql";
@@ -478,13 +485,15 @@ describe.skipIf(!ADMIN_URL)(
         [party, side.tenant, name],
       );
 
-      return (
-        await db.query(
-          `INSERT INTO public.donors (tenant_id, party_id, name, giving_preferences)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.donors (tenant_id, party_id, name, giving_preferences)
            VALUES ($1, $2, $3, $4::jsonb) RETURNING id`,
-          [side.tenant, party, name, JSON.stringify(preferences)],
-        )
-      ).rows[0].id as string;
+            [side.tenant, party, name, JSON.stringify(preferences)],
+          )
+        ).rows[0],
+      );
     }
 
     async function fund(
@@ -495,19 +504,21 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, fund_kind, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, fund_kind, missionary_id, public_visibility)
            VALUES ($1, $2, $3, $4, $5, 'direct_link_only') RETURNING id`,
-          [
-            side.tenant,
-            side.entity,
-            name,
-            workerId ? "missionary" : kind,
-            workerId,
-          ],
-        )
-      ).rows[0].id as string;
+            [
+              side.tenant,
+              side.entity,
+              name,
+              workerId ? "missionary" : kind,
+              workerId,
+            ],
+          )
+        ).rows[0],
+      );
     }
 
     async function post(
@@ -577,9 +588,9 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         id,
-        lines: rows
+        lines: readPostedLines(rows)
           .sort((a, b) => a.line_number - b.line_number)
-          .map((row) => row.id as string),
+          .map((row) => row.id),
       };
     }
 
@@ -660,26 +671,28 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status, gift_date, refund_amount,
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status, gift_date, refund_amount,
              fund_id, intake_format, is_anonymous, created_at)
            VALUES ($1, $2, $3, $4, $5, $6::date, $7, $8, 'legacy_header', $9, COALESCE($10::timestamptz, now()))
            RETURNING id`,
-          [
-            side.tenant,
-            donorId,
-            amount,
-            options.currency ?? "usd",
-            options.status ?? "completed",
-            options.date === undefined ? "2026-03-15" : options.date,
-            options.refund ?? 0,
-            options.fund === undefined ? side.fund : options.fund,
-            options.anonymous ?? null,
-            options.createdAt ?? null,
-          ],
-        )
-      ).rows[0].id as string;
+            [
+              side.tenant,
+              donorId,
+              amount,
+              options.currency ?? "usd",
+              options.status ?? "completed",
+              options.date === undefined ? "2026-03-15" : options.date,
+              options.refund ?? 0,
+              options.fund === undefined ? side.fund : options.fund,
+              options.anonymous ?? null,
+              options.createdAt ?? null,
+            ],
+          )
+        ).rows[0],
+      );
     }
 
     async function correct(
@@ -715,13 +728,15 @@ describe.skipIf(!ADMIN_URL)(
         [user, uniqueEmail("reportadmin")],
       );
 
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
            VALUES ($1, $2, 'staff', 'development', true, true) RETURNING id`,
-          [user, side.tenant],
-        )
-      ).rows[0].id as string;
+            [user, side.tenant],
+          )
+        ).rows[0],
+      );
 
       return { user, assignment, tenant: side.tenant };
     }
@@ -739,9 +754,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const caller: Staff = {
-        user: actor.user as Staff["user"],
+        user: actor.user,
         tenant: side.tenant,
-        assignment: rows[0].id as string,
+        assignment: readRowId(rows[0]),
       };
 
       return caller;
@@ -824,11 +839,15 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<T> {
       await role(db, null);
 
-      const holds = (
-        await db.query(
-          "SELECT prosrc FROM pg_proc WHERE oid = 'authz.assignment_holds(text)'::regprocedure",
-        )
-      ).rows[0].prosrc as string;
+      const holds = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT prosrc FROM pg_proc WHERE oid = 'authz.assignment_holds(text)'::regprocedure",
+            )
+          ).rows[0],
+        ).prosrc,
+      );
 
       const original = holds.trim().replace(/;$/, "");
 
@@ -862,12 +881,16 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      const revision = (
-        await db.query(
-          "SELECT revision FROM private.posted_gift_revision_state WHERE posted_gift_id = $1",
-          [gift],
-        )
-      ).rows[0].revision as number;
+      const revision = readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT revision FROM private.posted_gift_revision_state WHERE posted_gift_id = $1",
+              [gift],
+            )
+          ).rows[0],
+        ).revision,
+      );
 
       const policy = await asCaller(
         db,
@@ -915,12 +938,16 @@ describe.skipIf(!ADMIN_URL)(
       const stage = (await giftOf(db, intake.donationId))!;
       await role(db, null);
 
-      const revision = (
-        await db.query(
-          "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id = $1",
-          [stage.id],
-        )
-      ).rows[0].rev as string;
+      const revision = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id = $1",
+              [stage.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const posted = await asCaller(
         db,
@@ -948,7 +975,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id FROM public.posted_gift_lines WHERE posted_gift_id = $1 ORDER BY line_number",
           [id],
         )
-      ).rows.map((r) => r.id as string);
+      ).rows.map((r) => readRowId(r));
 
       return {
         id,
@@ -1558,13 +1585,15 @@ describe.skipIf(!ADMIN_URL)(
           "ALTER TABLE public.legal_entities DROP CONSTRAINT legal_entities_currency_check",
         );
 
-        const euroEntity = (
-          await db.query(
-            `INSERT INTO public.legal_entities (tenant_id, name, country_code, currency, legal_name)
+        const euroEntity = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.legal_entities (tenant_id, name, country_code, currency, legal_name)
              VALUES ($1, 'Euro entity', 'US', 'eur', 'Euro Entity Inc.') RETURNING id`,
-            [A.tenant],
-          )
-        ).rows[0].id as string;
+              [A.tenant],
+            )
+          ).rows[0],
+        );
 
         const euroSide: Side = { ...A, entity: euroEntity };
         euroSide.fund = await fund(euroSide, "Euro fund");
@@ -1768,11 +1797,15 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect((await call(revoked, "funds", MARCH)).code).toBe("42501");
 
-        const holds = (
-          await db.query(
-            "SELECT prosrc FROM pg_proc WHERE oid = 'authz.assignment_holds(text)'::regprocedure",
-          )
-        ).rows[0].prosrc as string;
+        const holds = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT prosrc FROM pg_proc WHERE oid = 'authz.assignment_holds(text)'::regprocedure",
+              )
+            ).rows[0],
+          ).prosrc,
+        );
 
         for (const capability of ["admin.reports.view", "admin.crm.manage"]) {
           await db.query("SAVEPOINT capability_removed");

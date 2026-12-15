@@ -28,6 +28,12 @@ import {
   storeEvent,
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the real reconciliation database",
@@ -213,7 +219,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const intake = await giftIntake(db, A);
         const queued = await enqueue(db, A, intake.donationId);
-        const op = queued.rows[0].id as string;
+        const op = readRowId(queued.rows[0]);
         await replica(
           db,
           "update public.donation_saga_outbox set max_attempts=1 where id=$1",
@@ -257,8 +263,9 @@ describe.skipIf(!ADMIN_URL)(
           const caller = await staff(db, A, "finance");
           const intake = await giftIntake(db, A);
 
-          const op = (await enqueue(db, A, intake.donationId)).rows[0]!
-            .id as string;
+          const op = readRowId(
+            (await enqueue(db, A, intake.donationId)).rows[0],
+          );
 
           await claim(db, op);
           await report(db, op, 1, {
@@ -339,7 +346,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const revision = await db.query(
           "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
-          [gift!.id],
+          [readStagedGift(gift).id],
         );
 
         const posted = await asCaller(
@@ -348,8 +355,8 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS result",
           [
             A.tenant,
-            gift!.id,
-            revision.rows[0]!.updated_at,
+            readStagedGift(gift).id,
+            readRow(revision.rows[0]).updated_at,
             randomUUID(),
             "Checked local gift",
           ],
@@ -394,7 +401,7 @@ describe.skipIf(!ADMIN_URL)(
         const alsoB = {
           user: finance.user,
           tenant: fx.B.tenant,
-          assignment: rows[0]!.id,
+          assignment: readRowId(rows[0]),
         };
 
         expect(
@@ -444,7 +451,7 @@ describe.skipIf(!ADMIN_URL)(
           if (reason === "posted_gift_stage_mismatch") {
             const revision = await db.query(
               "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
-              [stage!.id],
+              [readStagedGift(stage).id],
             );
 
             const posted = await asCaller(
@@ -453,8 +460,8 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS result",
               [
                 A.tenant,
-                stage!.id,
-                revision.rows[0]!.updated_at,
+                readStagedGift(stage).id,
+                readRow(revision.rows[0]).updated_at,
                 randomUUID(),
                 "Verified payment",
               ],
@@ -468,7 +475,7 @@ describe.skipIf(!ADMIN_URL)(
           const changed = await db.query(
             "UPDATE public.staged_gifts SET status=$2 WHERE id=$1",
             [
-              stage!.id,
+              readStagedGift(stage).id,
               reason === "posted_stage_without_posted_gift"
                 ? "posted"
                 : "needs_review",
@@ -628,12 +635,16 @@ describe.skipIf(!ADMIN_URL)(
       await second.connect();
 
       const countRuns = async () =>
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.giving_reconciliation_runs WHERE tenant_id=$1",
-            [fx.A.tenant],
-          )
-        ).rows[0]!.n;
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.giving_reconciliation_runs WHERE tenant_id=$1",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
       const runIds: string[] = [];
 
@@ -671,7 +682,7 @@ describe.skipIf(!ADMIN_URL)(
           result.status === "fulfilled" ? [result.value] : [],
         );
 
-        const [first, other] = pages.map((rows) => rows[0]!.page);
+        const [first, other] = pages.map((rows) => readRow(rows[0]).page);
         const { runId: firstRun, ...firstPage } = first;
         const { runId: otherRun, ...otherPage } = other;
 

@@ -29,6 +29,13 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -48,7 +55,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     await role(db, null);
     expect(result.ok, result.message).toBe(true);
 
-    return result.rows[0].r;
+    return readRow(result.rows[0]).r;
   }
 
   async function gift(
@@ -68,12 +75,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       target === "worker" ? await worker(db, A, "standard") : null;
 
     const workerFund = beneficiary
-      ? (
-          await db.query(
-            "insert into public.funds(tenant_id,legal_entity_id,missionary_id,name,public_visibility) values($1,$2,$3,'Former identifying fund label','direct_link_only') returning id",
-            [A.tenant, A.entity, beneficiary],
-          )
-        ).rows[0].id
+      ? readRowId(
+          (
+            await db.query(
+              "insert into public.funds(tenant_id,legal_entity_id,missionary_id,name,public_visibility) values($1,$2,$3,'Former identifying fund label','direct_link_only') returning id",
+              [A.tenant, A.entity, beneficiary],
+            )
+          ).rows[0],
+        )
       : undefined;
 
     const lines =
@@ -82,12 +91,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             { amount: 4000 },
             {
               amount: 6000,
-              fund: (
-                await db.query(
-                  "insert into public.funds(tenant_id,legal_entity_id,name,public_visibility) values($1,$2,'Second allocation','direct_link_only') returning id",
-                  [A.tenant, A.entity],
-                )
-              ).rows[0].id,
+              fund: readRowId(
+                (
+                  await db.query(
+                    "insert into public.funds(tenant_id,legal_entity_id,name,public_visibility) values($1,$2,'Second allocation','direct_link_only') returning id",
+                    [A.tenant, A.entity],
+                  )
+                ).rows[0],
+              ),
             },
           ]
         : [{ amount: 10_000, fund: workerFund }];
@@ -98,7 +109,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     });
 
     const { pi } = await pay(db, intake);
-    const stage = (await giftOf(db, intake.donationId))!.id;
+    const stage = readStagedGift(await giftOf(db, intake.donationId)).id;
 
     if (autoPost) {
       outcomeOf(
@@ -198,12 +209,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
   const available = async (f: Awaited<ReturnType<typeof gift>>) =>
     Number(
-      (
-        await db.query(
-          "select private.available_dispute_cents($1,$2,null,null,null) as cents",
-          [f.A.tenant, f.id],
-        )
-      ).rows[0].cents,
+      readRow(
+        (
+          await db.query(
+            "select private.available_dispute_cents($1,$2,null,null,null) as cents",
+            [f.A.tenant, f.id],
+          )
+        ).rows[0],
+      ).cents,
     );
 
   async function linkLogin(tenant: string, donor: string) {
@@ -248,12 +261,16 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         { donation: { id: f.id, lines: [{ amount: 10_000 }] } },
       ]);
 
-      const revision = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [f.stage],
-        )
-      ).rows[0].rev;
+      const revision = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [f.stage],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const relink = await asCaller(
         db,
@@ -390,12 +407,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       const f = await gift(false, "worker");
       const login = await linkLogin(f.A.tenant, f.donor);
 
-      const legacy = (
-        await db.query(
-          "insert into public.donations(tenant_id,donor_id,missionary_id,amount,currency,status,gift_date) values($1,$2,$3,500,'usd','completed',current_date) returning id",
-          [f.A.tenant, f.donor, f.beneficiary],
-        )
-      ).rows[0].id as string;
+      const legacy = readRowId(
+        (
+          await db.query(
+            "insert into public.donations(tenant_id,donor_id,missionary_id,amount,currency,status,gift_date) values($1,$2,$3,500,'usd','completed',current_date) returning id",
+            [f.A.tenant, f.donor, f.beneficiary],
+          )
+        ).rows[0],
+      );
 
       await replica(
         db,
@@ -454,12 +473,16 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       const f = await gift();
       const login = await linkLogin(f.A.tenant, f.donor);
 
-      const revision = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [f.stage],
-        )
-      ).rows[0].rev;
+      const revision = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [f.stage],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const post = await asCaller(
         db,
@@ -536,12 +559,16 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       const f = await gift(false, "split");
       const login = await linkLogin(f.A.tenant, f.donor);
 
-      const revision = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [f.stage],
-        )
-      ).rows[0].rev;
+      const revision = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [f.stage],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const post = await asCaller(
         db,
@@ -610,12 +637,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         const f = await gift(false, "worker");
         const login = await linkLogin(f.A.tenant, f.donor);
 
-        const legacy = (
-          await db.query(
-            "insert into public.donations(tenant_id,donor_id,amount,status,fund_id,intake_format) values($1,$2,250,'completed',$3,'legacy_header') returning id",
-            [f.A.tenant, f.donor, f.workerFund],
-          )
-        ).rows[0].id;
+        const legacy = readRowId(
+          (
+            await db.query(
+              "insert into public.donations(tenant_id,donor_id,amount,status,fund_id,intake_format) values($1,$2,250,'completed',$3,'legacy_header') returning id",
+              [f.A.tenant, f.donor, f.workerFund],
+            )
+          ).rows[0],
+        );
 
         expect(
           (
@@ -673,12 +702,16 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
         await check();
 
-        const rev = (
-          await db.query(
-            "select updated_at::text rev from public.staged_gifts where id=$1",
-            [f.stage],
-          )
-        ).rows[0].rev;
+        const rev = readText(
+          readRow(
+            (
+              await db.query(
+                "select updated_at::text rev from public.staged_gifts where id=$1",
+                [f.stage],
+              )
+            ).rows[0],
+          ).rev,
+        );
 
         const post = await asCaller(
           db,
@@ -709,12 +742,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
         await publish("standard", false);
 
-        const posted = (
-          await db.query(
-            "select id from public.posted_gifts where tenant_id=$1 and donation_id=$2",
-            [f.A.tenant, f.id],
-          )
-        ).rows[0].id;
+        const posted = readRowId(
+          (
+            await db.query(
+              "select id from public.posted_gifts where tenant_id=$1 and donation_id=$2",
+              [f.A.tenant, f.id],
+            )
+          ).rows[0],
+        );
 
         const request = await asCaller(
           db,
@@ -729,14 +764,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         );
 
         expect(request.ok, request.message).toBe(true);
-        expect(request.rows[0].r.status).toBe("pending");
+        expect(readCommand(request.rows[0]).status).toBe("pending");
         const approver = await staff(db, f.A, "admin");
 
         const approval = await asCaller(
           db,
           approver,
           "select public.decide_contribution_change_request($1,'approve',$2,true) r",
-          [request.rows[0].r.id, "Reviewed designation"],
+          [readText(readCommand(request.rows[0]).id), "Reviewed designation"],
         );
 
         expect(approval.ok, approval.message).toBe(true);
@@ -802,11 +837,15 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         });
       }
 
-      const body: string = (
-        await db.query(
-          "select prosrc from pg_proc where oid='public.donor_portal_gift_page(uuid,uuid,uuid,text,integer)'::regprocedure",
-        )
-      ).rows[0].prosrc;
+      const body: string = readText(
+        readRow(
+          (
+            await db.query(
+              "select prosrc from pg_proc where oid='public.donor_portal_gift_page(uuid,uuid,uuid,text,integer)'::regprocedure",
+            )
+          ).rows[0],
+        ).prosrc,
+      );
 
       const args = [
         "p_tenant_id",
@@ -915,12 +954,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       expect(loss.outcome).toBe("needs_review");
 
       const state = async () =>
-        (
-          await db.query(
-            "select processing_status from public.stripe_connect_events where tenant_id=$1 and id=$2",
-            [f.A.tenant, loss.eventId],
-          )
-        ).rows[0].processing_status;
+        readRow(
+          (
+            await db.query(
+              "select processing_status from public.stripe_connect_events where tenant_id=$1 and id=$2",
+              [f.A.tenant, loss.eventId],
+            )
+          ).rows[0],
+        ).processing_status;
 
       await expect(
         machine(
@@ -1390,12 +1431,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
         expect(old.outcome).toBe(complete ? "applied" : "waiting_for_evidence");
         expect(
-          (
-            await db.query(
-              "select processing_status from public.stripe_connect_events where tenant_id=$1 and id=$2",
-              [f.A.tenant, old.eventId],
-            )
-          ).rows[0].processing_status,
+          readRow(
+            (
+              await db.query(
+                "select processing_status from public.stripe_connect_events where tenant_id=$1 and id=$2",
+                [f.A.tenant, old.eventId],
+              )
+            ).rows[0],
+          ).processing_status,
         ).toBe(complete ? "processed" : "deferred");
         expect(
           (

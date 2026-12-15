@@ -15,6 +15,7 @@ import type { Attempt, Line, Outcome, Row, Side } from "./wp8a-p2r2a-harness";
 import { fixtureSessionId } from "../shared/provider-session";
 
 import type pg from "pg";
+import { readRowId, readRows } from "./postgres-result";
 
 export * from "./wp8a-p2r2a-harness";
 
@@ -138,7 +139,7 @@ export async function pay(
 }
 
 export type Person = {
-  user: string;
+  user: ReturnType<typeof randomUUID>;
   email: string;
   party?: string;
   donor?: string;
@@ -185,29 +186,33 @@ export async function person(
   }
 
   if (options.worker) {
-    p.worker = (
-      await db.query(
-        `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id, profile_id)
+    p.worker = readRowId(
+      (
+        await db.query(
+          `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id, profile_id)
          VALUES ($1, $2, $3, $4) RETURNING id`,
-        [side.tenant, side.entity, p.party, user],
-      )
-    ).rows[0].id as string;
+          [side.tenant, side.entity, p.party, user],
+        )
+      ).rows[0],
+    );
   }
 
   if (options.donor || options.donorProfile) {
-    p.donor = (
-      await db.query(
-        `INSERT INTO public.donors (tenant_id, party_id, profile_id, name, email)
+    p.donor = readRowId(
+      (
+        await db.query(
+          `INSERT INTO public.donors (tenant_id, party_id, profile_id, name, email)
          VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [
-          side.tenant,
-          p.party,
-          options.donorProfile ? user : null,
-          options.donorName ?? "Existing Donor",
-          options.donorEmail === undefined ? null : options.donorEmail,
-        ],
-      )
-    ).rows[0].id as string;
+          [
+            side.tenant,
+            p.party,
+            options.donorProfile ? user : null,
+            options.donorName ?? "Existing Donor",
+            options.donorEmail === undefined ? null : options.donorEmail,
+          ],
+        )
+      ).rows[0],
+    );
   }
 
   return p;
@@ -229,26 +234,28 @@ export async function existingDonor(
     [party, side.tenant, values.name],
   );
 
-  return (
-    await db.query(
-      `INSERT INTO public.donors (tenant_id, party_id, name, email, address)
+  return readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.donors (tenant_id, party_id, name, email, address)
        VALUES ($1, $2, $3, $4, $5::jsonb) RETURNING id`,
-      [
-        side.tenant,
-        party,
-        values.name,
-        values.email ?? null,
-        values.address ? JSON.stringify(values.address) : null,
-      ],
-    )
-  ).rows[0].id as string;
+        [
+          side.tenant,
+          party,
+          values.name,
+          values.email ?? null,
+          values.address ? JSON.stringify(values.address) : null,
+        ],
+      )
+    ).rows[0],
+  );
 }
 
 export async function identityRows(db: pg.Client, tenant: string) {
   await role(db, null);
 
   const q = async (sql: string) =>
-    (await db.query(sql, [tenant])).rows as Row[];
+    readRows((await db.query(sql, [tenant])).rows);
 
   return {
     parties: await q(
@@ -281,25 +288,29 @@ export async function intakeRow(db: pg.Client, donationId: string) {
 export async function giftOf(db: pg.Client, donationId: string) {
   await role(db, null);
 
-  return (
-    await db.query(
-      `SELECT id, donor_id, status, donor_match_status, review_reason, legal_entity_id
+  return readRows(
+    (
+      await db.query(
+        `SELECT id, donor_id, status, donor_match_status, review_reason, legal_entity_id
          FROM public.staged_gifts WHERE donation_id = $1`,
-      [donationId],
-    )
-  ).rows[0] as Row | undefined;
+        [donationId],
+      )
+    ).rows,
+  )[0];
 }
 
 export async function holdsOf(db: pg.Client, giftId: string) {
   await role(db, null);
 
-  return (
-    await db.query(
-      `SELECT id, reason, details, resolved_at, resolution_reason, resolution_details
+  return readRows(
+    (
+      await db.query(
+        `SELECT id, reason, details, resolved_at, resolution_reason, resolution_details
          FROM public.staged_gift_holds WHERE staged_gift_id = $1 ORDER BY reason, created_at`,
-      [giftId],
-    )
-  ).rows as Row[];
+        [giftId],
+      )
+    ).rows,
+  );
 }
 
 export const reasons = (rows: Row[]) => rows.map((r) => r.reason).sort();
@@ -343,13 +354,15 @@ export async function worker(
     [party, side.tenant, level],
   );
 
-  return (
-    await db.query(
-      `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+  return readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
        VALUES ($1, $2, $3) RETURNING id`,
-      [side.tenant, side.entity, party],
-    )
-  ).rows[0].id as string;
+        [side.tenant, side.entity, party],
+      )
+    ).rows[0],
+  );
 }
 
 export async function staff(
@@ -364,18 +377,20 @@ export async function staff(
     [user, uniqueEmail("staff")],
   );
 
-  const assignment = (
-    await db.query(
-      `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+  const assignment = readRowId(
+    (
+      await db.query(
+        `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
        VALUES ($1, $2, 'staff', $3, true, $4) RETURNING id`,
-      [
-        user,
-        side.tenant,
-        kind === "admin" ? "finance" : kind,
-        kind === "admin",
-      ],
-    )
-  ).rows[0].id as string;
+        [
+          user,
+          side.tenant,
+          kind === "admin" ? "finance" : kind,
+          kind === "admin",
+        ],
+      )
+    ).rows[0],
+  );
 
   return { user, assignment, tenant: side.tenant };
 }
@@ -454,21 +469,23 @@ export async function accountClosedEvent(db: pg.Client, side: Side) {
   await db.query("SELECT set_config('app.current_tenant_id', '', true)");
   await role(db, "service_role");
 
-  const eventId = (
-    await db.query(
-      `INSERT INTO public.stripe_connect_events
+  const eventId = readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.stripe_connect_events
          (tenant_id, stripe_event_id, event_type, livemode, provider_account_id, event_created_at, payload_sha256, raw_payload)
        VALUES ($1, $2, 'v2.core.account.closed', false, $3, $4, $5, $6::jsonb) RETURNING id`,
-      [
-        side.tenant,
-        id,
-        side.account,
-        payload.created,
-        createHash("sha256").update(raw).digest("hex"),
-        raw,
-      ],
-    )
-  ).rows[0].id as string;
+        [
+          side.tenant,
+          id,
+          side.account,
+          payload.created,
+          createHash("sha256").update(raw).digest("hex"),
+          raw,
+        ],
+      )
+    ).rows[0],
+  );
 
   await role(db, null);
   const claimed = await claimEvent(db, eventId);

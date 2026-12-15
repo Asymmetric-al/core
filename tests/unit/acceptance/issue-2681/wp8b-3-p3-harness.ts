@@ -9,6 +9,7 @@ import type {
 } from "../../../../packages/api/src/email/gateway";
 import type { SendEmailOptions } from "@asym/email";
 import type { EmailSendResult } from "@asym/email/types";
+import { readRow, readRowId, readRows, readText } from "./postgres-result";
 
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
@@ -278,7 +279,7 @@ export function serviceClient(url: string, session?: SessionContext) {
             values,
           );
 
-          return { rows: found, count: Number(total.rows[0].n) };
+          return { rows: found, count: Number(readRow(total.rows[0]).n) };
         });
 
         if (mode === "many" && count !== undefined) {
@@ -493,10 +494,11 @@ export function receiptClockClient(
 }
 
 export function historicalReceiptClient(url: string, db: Client) {
-  const client = receiptClockClient(
-    url,
-    async () =>
-      (await db.query("SELECT clock_timestamp()::text AS at")).rows[0].at,
+  const client = receiptClockClient(url, async () =>
+    readText(
+      readRow((await db.query("SELECT clock_timestamp()::text AS at")).rows[0])
+        .at,
+    ),
   );
 
   const commands = new Map([
@@ -541,22 +543,26 @@ export async function mailGift(
   side: { tenant: string; donor: string },
   amount = 2500,
 ) {
-  const donation = (
-    await db.query(
-      `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status)
+  const donation = readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status)
        VALUES ($1, $2, $3, 'usd', 'completed') RETURNING id`,
-      [side.tenant, side.donor, amount],
-    )
-  ).rows[0].id as string;
+        [side.tenant, side.donor, amount],
+      )
+    ).rows[0],
+  );
 
-  const gift = (
-    await db.query(
-      `INSERT INTO public.staged_gifts
+  const gift = readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.staged_gifts
          (tenant_id, donation_id, donor_id, amount, currency, intake_format, status)
        VALUES ($1, $2, $3, $4, 'usd', 'legacy_header', 'received') RETURNING id`,
-      [side.tenant, donation, side.donor, amount],
-    )
-  ).rows[0].id as string;
+        [side.tenant, donation, side.donor, amount],
+      )
+    ).rows[0],
+  );
 
   return { donation, gift };
 }
@@ -574,13 +580,15 @@ export async function mailSide(db: Client, label: string): Promise<MailSide> {
     [party, tenant, `Giver ${label}`],
   );
 
-  const donor = (
-    await db.query(
-      `INSERT INTO public.donors (tenant_id, party_id, name, email)
+  const donor = readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.donors (tenant_id, party_id, name, email)
        VALUES ($1, $2, $3, $4) RETURNING id`,
-      [tenant, party, `Giver ${label}`, email],
-    )
-  ).rows[0].id as string;
+        [tenant, party, `Giver ${label}`, email],
+      )
+    ).rows[0],
+  );
 
   return { tenant, donor, email, ...(await mailGift(db, { tenant, donor })) };
 }
@@ -728,18 +736,20 @@ export function mailDeps(
 }
 
 export async function recordsOf(db: Client, tenant: string) {
-  return (
-    await db.query(
-      `SELECT id, status, purpose, source_kind, source_id, staged_gift_id,
+  return readRows(
+    (
+      await db.query(
+        `SELECT id, status, purpose, source_kind, source_id, staged_gift_id,
               recipient_kind, recipient_id, consent, resend_of, request_digest,
               idempotency_key, resend_message_id, error_code, error_message,
               metadata, retry_count, requested_at
          FROM public.email_send_logs
         WHERE tenant_id = $1
         ORDER BY requested_at, id`,
-      [tenant],
-    )
-  ).rows as Row[];
+        [tenant],
+      )
+    ).rows,
+  );
 }
 
 export async function giftReceipt(db: Client, gift: string) {

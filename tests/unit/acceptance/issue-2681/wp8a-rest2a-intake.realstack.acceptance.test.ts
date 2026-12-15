@@ -35,6 +35,7 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { GiftRequest } from "./wp8a-rest2a-harness";
+import { readInteger, readRow, readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -261,19 +262,23 @@ describe.skipIf(!ADMIN_URL)(
         const bWorker = await missionary(db, w.B);
         await role(db, null);
 
-        const otherEntityFund = (
-          await db.query(
-            "INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility) VALUES ($1, $2, 'Second entity fund', 'direct_link_only') RETURNING id",
-            [w.A.tenant, w.A.otherEntity],
-          )
-        ).rows[0].id as string;
+        const otherEntityFund = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility) VALUES ($1, $2, 'Second entity fund', 'direct_link_only') RETURNING id",
+              [w.A.tenant, w.A.otherEntity],
+            )
+          ).rows[0],
+        );
 
-        const inactiveFund = (
-          await db.query(
-            "INSERT INTO public.funds (tenant_id, legal_entity_id, name, is_active) VALUES ($1, $2, 'Closed fund', false) RETURNING id",
-            [w.A.tenant, w.A.entity],
-          )
-        ).rows[0].id as string;
+        const inactiveFund = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.funds (tenant_id, legal_entity_id, name, is_active) VALUES ($1, $2, 'Closed fund', false) RETURNING id",
+              [w.A.tenant, w.A.entity],
+            )
+          ).rows[0],
+        );
 
         const ok: GiftRequest = {
           host: w.hostsA.site,
@@ -470,12 +475,14 @@ describe.skipIf(!ADMIN_URL)(
         const w = await world();
         await role(db, null);
 
-        const listed = (
-          await db.query(
-            "INSERT INTO public.giving_source_codes (tenant_id, code, label) VALUES ($1, 'spring-appeal', 'Spring appeal') RETURNING id",
-            [w.A.tenant],
-          )
-        ).rows[0].id as string;
+        const listed = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.giving_source_codes (tenant_id, code, label) VALUES ($1, 'spring-appeal', 'Spring appeal') RETURNING id",
+              [w.A.tenant],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           "INSERT INTO public.giving_source_codes (tenant_id, code, label, is_active) VALUES ($1, 'old-appeal', 'Old appeal', false)",
@@ -761,7 +768,7 @@ describe.skipIf(!ADMIN_URL)(
           const payWith = async (r: ReturnType<typeof begun>, type: string) => {
             const pi = paymentIntent();
             const claimed = await claim(db, r.operation_id);
-            await report(db, r.operation_id, claimed.attempt as number, {
+            await report(db, r.operation_id, readInteger(claimed.attempt), {
               result: "succeeded",
               provider_object_id: pi,
             });
@@ -796,7 +803,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           await role(db, null);
-          expect(abandoned.ok && abandoned.rows[0]!.r).toMatchObject({
+          expect(abandoned.ok && readRow(abandoned.rows[0]).r).toMatchObject({
             outcome: "abandoned",
           });
           expect(begun(await begin(db, request("swept-key")))).toMatchObject({
@@ -848,10 +855,15 @@ describe.skipIf(!ADMIN_URL)(
           const abandoned = begun(await begin(db, request("staff-key")));
           const abandonedPi = paymentIntent();
           const claimedA = await claim(db, abandoned.operation_id);
-          await report(db, abandoned.operation_id, claimedA.attempt as number, {
-            result: "succeeded",
-            provider_object_id: abandonedPi,
-          });
+          await report(
+            db,
+            abandoned.operation_id,
+            readInteger(claimedA.attempt),
+            {
+              result: "succeeded",
+              provider_object_id: abandonedPi,
+            },
+          );
           expect(
             (
               await guardUpdate(
@@ -880,7 +892,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const parked = begun(await begin(db, request("parked-key")));
           const claimedP = await claim(db, parked.operation_id);
-          await report(db, parked.operation_id, claimedP.attempt as number, {
+          await report(db, parked.operation_id, readInteger(claimedP.attempt), {
             result: "not_performed",
             retry_delay_seconds: 30,
             error_code: "stripe_rate_limited",
@@ -922,10 +934,15 @@ describe.skipIf(!ADMIN_URL)(
           const cancelled = begun(await begin(db, request("cancelled-key")));
           const pi = paymentIntent();
           const claimed = await claim(db, cancelled.operation_id);
-          await report(db, cancelled.operation_id, claimed.attempt as number, {
-            result: "succeeded",
-            provider_object_id: pi,
-          });
+          await report(
+            db,
+            cancelled.operation_id,
+            readInteger(claimed.attempt),
+            {
+              result: "succeeded",
+              provider_object_id: pi,
+            },
+          );
 
           const event = await storeEvent(db, w.A, {
             type: "payment_intent.canceled",
@@ -959,19 +976,23 @@ describe.skipIf(!ADMIN_URL)(
 
           await role(db, null);
 
-          const otherSite = (
-            await db.query(
-              "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Other Site') RETURNING id",
-              [w.A.tenant],
-            )
-          ).rows[0].id as string;
+          const otherSite = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Other Site') RETURNING id",
+                [w.A.tenant],
+              )
+            ).rows[0],
+          );
 
-          const code = (
-            await db.query(
-              "INSERT INTO public.giving_source_codes (tenant_id, code, label) VALUES ($1, 'sealed-code', 'Sealed') RETURNING id",
-              [w.A.tenant],
-            )
-          ).rows[0].id as string;
+          const code = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.giving_source_codes (tenant_id, code, label) VALUES ($1, 'sealed-code', 'Sealed') RETURNING id",
+                [w.A.tenant],
+              )
+            ).rows[0],
+          );
 
           await grant(db, HOSTED_SERVICE_GRANTS);
           const seen: Record<string, string> = {};

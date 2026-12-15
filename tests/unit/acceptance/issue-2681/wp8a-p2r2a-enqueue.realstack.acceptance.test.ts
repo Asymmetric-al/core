@@ -36,6 +36,7 @@ import {
   createStripeProviderFake,
   succeed,
 } from "../../../fixtures/stripe-provider-fake";
+import { readRow, readRowId } from "./postgres-result";
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -114,7 +115,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const r = await enqueue(db, fx.A, intake.donationId);
           expect(r.ok, refusal(r)).toBe(true);
-          const id = r.rows[0]!.id as string;
+          const id = readRowId(r.rows[0]);
           const row = await stored(id);
           expect(row.request_digest).toBe(
             createHash("sha256")
@@ -191,12 +192,14 @@ describe.skipIf(!ADMIN_URL)(
         await grant(db, HOSTED_SERVICE_GRANTS);
         await role(db, null);
 
-        const legacy = (
-          await db.query(
-            "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0].id as string;
+        const legacy = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         await role(db, null);
         await tryIt("legacy", legacy);
@@ -279,7 +282,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const r = await enqueue(db, fx.A, intake.donationId);
-        const operationId = r.rows[0]!.id as string;
+        const operationId = readRowId(r.rows[0]);
         const fake = createStripeProviderFake();
         fake.script(succeed());
         const run = await runWorker(db, operationId, fake);
@@ -323,20 +326,24 @@ describe.skipIf(!ADMIN_URL)(
         expect(request!.rawBody).not.toMatch(/customer|email|name=/);
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT donor_id FROM public.donation_saga_outbox WHERE id = $1",
-              [operationId],
-            )
-          ).rows[0].donor_id,
+          readRow(
+            (
+              await db.query(
+                "SELECT donor_id FROM public.donation_saga_outbox WHERE id = $1",
+                [operationId],
+              )
+            ).rows[0],
+          ).donor_id,
         ).toBeNull();
         expect(
-          (
-            await db.query(
-              "SELECT donor_id FROM public.donations WHERE id = $1",
-              [intake.donationId],
-            )
-          ).rows[0].donor_id,
+          readRow(
+            (
+              await db.query(
+                "SELECT donor_id FROM public.donations WHERE id = $1",
+                [intake.donationId],
+              )
+            ).rows[0],
+          ).donor_id,
         ).toBeNull();
       }));
   },

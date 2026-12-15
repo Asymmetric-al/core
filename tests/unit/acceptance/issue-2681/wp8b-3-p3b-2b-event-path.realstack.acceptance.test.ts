@@ -46,6 +46,12 @@ import {
   authMailConsent,
   deliverAuthMail,
 } from "../../../../packages/api/src/identity/auth-mail-store";
+import {
+  readBoolean,
+  readInteger,
+  readRow,
+  readRowId,
+} from "./postgres-result";
 
 const {
   authContextMock,
@@ -416,7 +422,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
         ],
       );
 
-      expect(held.rows[0].result).toMatchObject({
+      expect(readRow(held.rows[0]).result).toMatchObject({
         held: true,
         cause: "inbound_domain_unproved",
       });
@@ -466,7 +472,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
         ],
       );
 
-      expect(stale.rows[0].result).toEqual({ skipped: true });
+      expect(readRow(stale.rows[0]).result).toEqual({ skipped: true });
       expect(
         (
           await db.query(
@@ -575,7 +581,7 @@ test.runIf(ADMIN_URL)(
         ],
       );
 
-      expect(rows[0].answer).toMatchObject({
+      expect(readRow(rows[0]).answer).toMatchObject({
         held: true,
         cause: "inbound_no_organization",
       });
@@ -1041,12 +1047,16 @@ describe.skipIf(!ADMIN_URL)(
       ).rows;
 
     const eventsOf = async (tenant: string) =>
-      (
-        await db.query(
-          "SELECT count(*)::int AS n FROM public.email_events WHERE tenant_id = $1",
-          [tenant],
-        )
-      ).rows[0].n as number;
+      readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.email_events WHERE tenant_id = $1",
+              [tenant],
+            )
+          ).rows[0],
+        ).n,
+      );
 
     const domainOf = () => `in-${randomUUID().slice(0, 8)}.example.test`;
 
@@ -1168,11 +1178,15 @@ describe.skipIf(!ADMIN_URL)(
       vi.unstubAllEnvs();
 
       try {
-        const holds = (
-          await db.query(
-            "SELECT pg_catalog.to_regclass('private.mail_event_holds') IS NOT NULL AS present",
-          )
-        ).rows[0].present as boolean;
+        const holds = readBoolean(
+          readRow(
+            (
+              await db.query(
+                "SELECT pg_catalog.to_regclass('private.mail_event_holds') IS NOT NULL AS present",
+              )
+            ).rows[0],
+          ).present,
+        );
 
         if (holds) {
           await db.query(
@@ -1571,19 +1585,21 @@ describe.skipIf(!ADMIN_URL)(
       const elsewhere = await side("ElsewhereL");
       const legacyMessage = message();
 
-      const row = (
-        await db.query(
-          `INSERT INTO public.email_send_logs
+      const row = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.email_send_logs
              (tenant_id, idempotency_key, correlation_id, status, resend_message_id)
            VALUES ($1, $2, $3, 'sent', $4) RETURNING id`,
-          [
-            legacy.tenant,
-            `legacy/${randomUUID()}`,
-            randomUUID(),
-            legacyMessage,
-          ],
-        )
-      ).rows[0].id as string;
+            [
+              legacy.tenant,
+              `legacy/${randomUUID()}`,
+              randomUUID(),
+              legacyMessage,
+            ],
+          )
+        ).rows[0],
+      );
 
       const answer = await deliver(
         outbound("email.bounced", legacyMessage, {
@@ -1768,11 +1784,13 @@ describe.skipIf(!ADMIN_URL)(
       const tag = randomUUID();
 
       const before = Number(
-        (
-          await db.query(
-            "SELECT count(*) AS n FROM private.mail_event_holds WHERE received_at < pg_catalog.clock_timestamp() - INTERVAL '90 days'",
-          )
-        ).rows[0].n,
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*) AS n FROM private.mail_event_holds WHERE received_at < pg_catalog.clock_timestamp() - INTERVAL '90 days'",
+            )
+          ).rows[0],
+        ).n,
       );
 
       await db.query(
@@ -1795,12 +1813,14 @@ describe.skipIf(!ADMIN_URL)(
       await expect(purgeExpiredHolds()).resolves.toBe(before + 502);
       expect(
         Number(
-          (
-            await db.query(
-              "SELECT count(*) AS n FROM private.mail_event_holds WHERE provider_event_id LIKE $1",
-              [`old/${tag}/%`],
-            )
-          ).rows[0].n,
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*) AS n FROM private.mail_event_holds WHERE provider_event_id LIKE $1",
+                [`old/${tag}/%`],
+              )
+            ).rows[0],
+          ).n,
         ),
       ).toBe(0);
       await expect(holdsOf("provider_event_id", young)).resolves.toHaveLength(
@@ -1878,7 +1898,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(
-        Number((await db.query(diagnosticSql)).rows[0].others_left),
+        Number(readRow((await db.query(diagnosticSql)).rows[0]).others_left),
       ).toBeGreaterThanOrEqual(1);
       expect(first).not.toHaveProperty("others_left");
       expect(Number(first.events)).toBeGreaterThanOrEqual(1);
@@ -1913,11 +1933,13 @@ describe.skipIf(!ADMIN_URL)(
       expect(second).toMatchObject({ done: true, events: 0, test_sends: 0 });
       expect(
         Number(
-          (
-            await db.query(
-              "SELECT count(*) AS n FROM public.email_events AS e WHERE pg_catalog.strpos(pg_catalog.to_jsonb(e)::text, '@') > 0",
-            )
-          ).rows[0].n,
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*) AS n FROM public.email_events AS e WHERE pg_catalog.strpos(pg_catalog.to_jsonb(e)::text, '@') > 0",
+              )
+            ).rows[0],
+          ).n,
         ),
       ).toBe(0);
     });
@@ -1995,12 +2017,16 @@ describe.skipIf(!ADMIN_URL)(
         { email: s.email, suppression_type: "bounce" },
       ]);
       expect(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.email_suppressions WHERE pg_catalog.strpos(email, $1) > 0",
-            [other],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.email_suppressions WHERE pg_catalog.strpos(email, $1) > 0",
+                [other],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
     });
 
@@ -2048,7 +2074,7 @@ describe.skipIf(!ADMIN_URL)(
         [merged.tenant],
       );
 
-      expect(retained.rows[0].n).toBe(1);
+      expect(readRow(retained.rows[0]).n).toBe(1);
 
       const stored = async (tenant: string) =>
         (
@@ -2294,7 +2320,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(retry.status).toBe(200);
       expect(retry.body).toMatchObject({
         tenantId: owner.tenant,
-        inboundEmailRowId: stored!.id,
+        inboundEmailRowId: readRow(stored).id,
         dispatch: "dispatched",
       });
       await expect(inboundRows(mail.emailId)).resolves.toEqual([stored]);
@@ -2463,12 +2489,14 @@ describe.skipIf(!ADMIN_URL)(
       for (const role of ["anon", "authenticated"]) {
         for (const privilege of ["INSERT", "UPDATE"]) {
           expect(
-            (
-              await db.query(
-                "SELECT pg_catalog.has_column_privilege($1, 'public.tenant_email_settings', 'inbound_domain_proven', $2) AS allowed",
-                [role, privilege],
-              )
-            ).rows[0].allowed,
+            readRow(
+              (
+                await db.query(
+                  "SELECT pg_catalog.has_column_privilege($1, 'public.tenant_email_settings', 'inbound_domain_proven', $2) AS allowed",
+                  [role, privilege],
+                )
+              ).rows[0],
+            ).allowed,
           ).toBe(false);
         }
       }
@@ -2494,7 +2522,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(replay.status).toBe(200);
       expect(replay.body).toMatchObject({
         tenantId: first.tenant,
-        inboundEmailRowId: row!.id,
+        inboundEmailRowId: readRow(row).id,
       });
       expect(dispatched()).toEqual([first.tenant]);
       await expect(inboundRows(mail.emailId)).resolves.toEqual([row]);
@@ -2599,10 +2627,10 @@ describe.skipIf(!ADMIN_URL)(
         "UPDATE public.email_inbound_messages SET tenant_id = $2 WHERE id = $1";
 
       await expect(
-        asRole("service_role", move, [row!.id, other.tenant]),
+        asRole("service_role", move, [readRow(row).id, other.tenant]),
       ).resolves.toMatchObject({ code: "42501" });
       await expect(
-        asRole("authenticated", move, [row!.id, other.tenant]),
+        asRole("authenticated", move, [readRow(row).id, other.tenant]),
       ).resolves.toMatchObject({ code: "42501" });
       expect(
         (
@@ -2619,7 +2647,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toMatchObject({ code: "42501" });
       await expect(
         asRole("postgres", `${move} RETURNING tenant_id`, [
-          row!.id,
+          readRow(row).id,
           other.tenant,
         ]),
       ).resolves.toEqual({
@@ -2656,7 +2684,10 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT private.mail_addresses_scrub(1,1) AS r",
         );
 
-        expect(result.rows[0].r).toMatchObject({ failed: 0, locked: 0 });
+        expect(readRow(result.rows[0]).r).toMatchObject({
+          failed: 0,
+          locked: 0,
+        });
 
         const kept = await db.query(
           "SELECT email,reason FROM public.email_suppressions WHERE tenant_id=$1 ORDER BY id",
@@ -2731,7 +2762,11 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await db.query("BEGIN");
         const answer = await scrub(1);
-        const still = (await db.query("SELECT 1 AS still")).rows[0].still;
+
+        const still = readRow(
+          (await db.query("SELECT 1 AS still")).rows[0],
+        ).still;
+
         await db.query("COMMIT");
         expect(answer).toMatchObject({ done: false, sqlstate: "U0001" });
         expect(Number(answer.failed)).toBeGreaterThanOrEqual(1);
@@ -2881,13 +2916,15 @@ describe.skipIf(!ADMIN_URL)(
         }),
       ]);
 
-      const suppressed = (
-        await db.query(
-          `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source, reason)
+      const suppressed = readRow(
+        (
+          await db.query(
+            `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source, reason)
            VALUES ($1, $2, 'bounce', 'resend', $3) RETURNING reason`,
-          [s.tenant, s.email, `550 5.1.1 <${s.email}> gone`],
-        )
-      ).rows[0].reason;
+            [s.tenant, s.email, `550 5.1.1 <${s.email}> gone`],
+          )
+        ).rows[0],
+      ).reason;
 
       expect(suppressed).toBe("550 5.1.1");
 
@@ -2923,12 +2960,14 @@ describe.skipIf(!ADMIN_URL)(
 
       await expect(scrub()).resolves.toMatchObject({ done: true, failed: 0 });
       expect(
-        (
-          await db.query(
-            "SELECT error_message FROM public.email_send_logs WHERE id = $1",
-            [legacyLog],
-          )
-        ).rows[0].error_message,
+        readRow(
+          (
+            await db.query(
+              "SELECT error_message FROM public.email_send_logs WHERE id = $1",
+              [legacyLog],
+            )
+          ).rows[0],
+        ).error_message,
       ).toBe("550 5.1.1");
       expect(
         (
@@ -3010,12 +3049,14 @@ describe.skipIf(!ADMIN_URL)(
       await expect(purgeExpiredHolds()).resolves.toBeGreaterThanOrEqual(1203);
       expect(
         Number(
-          (
-            await db.query(
-              "SELECT count(*) AS n FROM private.mail_event_holds WHERE provider_event_id LIKE $1",
-              [`many/${tag}/%`],
-            )
-          ).rows[0].n,
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*) AS n FROM private.mail_event_holds WHERE provider_event_id LIKE $1",
+                [`many/${tag}/%`],
+              )
+            ).rows[0],
+          ).n,
         ),
       ).toBe(0);
       await expect(holdsOf("provider_event_id", young)).resolves.toHaveLength(

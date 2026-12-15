@@ -24,8 +24,8 @@ import {
   tryApply,
   work,
 } from "./wp8a-p2r2a-harness";
-import type { Outcome } from "./wp8a-p2r2a-harness";
 import { runTenantRlsCatalogGate } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import { readCommand, readRow, readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -101,7 +101,7 @@ describe.skipIf(!ADMIN_URL)(
           const r = await tryApply(db, e.id, attemptNo);
 
           return r.ok
-            ? `ok ${String((r.rows[0]!.r as Outcome).outcome)}`
+            ? `ok ${String(readCommand(r.rows[0]).outcome)}`
             : `${r.code} ${r.message}`;
         };
 
@@ -217,7 +217,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const text = '{"id":"evt_x","amount":1e2,"other":100.0}';
         expect(
-          (await db.query("SELECT $1::jsonb::text AS t", [text])).rows[0].t,
+          readRow(
+            (await db.query("SELECT $1::jsonb::text AS t", [text])).rows[0],
+          ).t,
         ).toBe('{"id": "evt_x", "other": 100.0, "amount": 100}');
 
         const ignored = await storeEvent(db, fx.A, {
@@ -359,27 +361,31 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         expect(refusal(crossed)).toBe("42501 not_found");
 
-        const tenantless = (
-          await db.query(
-            `INSERT INTO public.stripe_connect_events
+        const tenantless = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.stripe_connect_events
                (stripe_event_id, event_type, livemode, event_created_at, payload_sha256, raw_payload, processing_status)
              VALUES ($1, 'payment_intent.succeeded', false, now(), $2, '{}'::jsonb, 'ignored') RETURNING id`,
-            [
-              `evt_${randomUUID().replaceAll("-", "")}`,
-              createHash("sha256").update("{}").digest("hex"),
-            ],
-          )
-        ).rows[0].id as string;
+              [
+                `evt_${randomUUID().replaceAll("-", "")}`,
+                createHash("sha256").update("{}").digest("hex"),
+              ],
+            )
+          ).rows[0],
+        );
 
         for (const id of [tenantless, randomUUID()]) {
           await role(db, "service_role");
           expect(
-            (
-              await db.query(
-                "SELECT public.apply_payment_outcome($1, 1) AS r",
-                [id],
-              )
-            ).rows[0].r,
+            readRow(
+              (
+                await db.query(
+                  "SELECT public.apply_payment_outcome($1, 1) AS r",
+                  [id],
+                )
+              ).rows[0],
+            ).r,
           ).toEqual({ outcome: "unknown_anchor", event_id: id });
           await role(db, null);
         }

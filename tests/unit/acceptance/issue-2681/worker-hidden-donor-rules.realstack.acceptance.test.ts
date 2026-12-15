@@ -18,6 +18,12 @@ import {
   uniqueEmail,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readPostedLines,
+  readRow,
+  readRowId,
+  readText,
+} from "./postgres-result";
 
 const MIGRATION =
   "supabase/migrations/20270200010000_al2681_worker_hidden_donor_rules.sql";
@@ -160,7 +166,7 @@ describe.skipIf(!ADMIN_URL)(
       return {
         ...actor,
         tenant: side.tenant,
-        assignment: rows[0].id as string,
+        assignment: readRowId(rows[0]),
         worker: actor.worker ?? "",
       };
     }
@@ -228,21 +234,25 @@ describe.skipIf(!ADMIN_URL)(
         [side.tenant, userId, partyId],
       );
 
-      const workerId = (
-        await db.query(
-          `INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id, profile_id)
+      const workerId = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id, profile_id)
            VALUES ($1, $2, $3, NULL) RETURNING id`,
-          [side.tenant, partyId, side.entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, partyId, side.entity],
+          )
+        ).rows[0],
+      );
 
-      const assignmentId = (
-        await db.query(
-          `INSERT INTO authz.memberships (tenant_id, user_id, role, is_active)
+      const assignmentId = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (tenant_id, user_id, role, is_active)
            VALUES ($1, $2, 'missionary', true) RETURNING id`,
-          [side.tenant, userId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, userId],
+          )
+        ).rows[0],
+      );
 
       return {
         user: userId,
@@ -271,13 +281,15 @@ describe.skipIf(!ADMIN_URL)(
     async function createFund(side: Side, name: string, worker: string | null) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds(tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds(tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES($1, $2, $3, $4, 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, name, worker],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, name, worker],
+          )
+        ).rows[0],
+      );
     }
 
     async function post(
@@ -339,9 +351,9 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         id,
-        lines: rows
+        lines: readPostedLines(rows)
           .sort((a, b) => a.line_number - b.line_number)
-          .map((row) => row.id as string),
+          .map((row) => row.id),
       };
     }
 
@@ -441,19 +453,25 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.follower_requests (tenant_id, donor_id, ministry_assignment_id, status, access_level, created_at, updated_at)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.follower_requests (tenant_id, donor_id, ministry_assignment_id, status, access_level, created_at, updated_at)
            VALUES ($1, $2, $3, 'pending', 'view', $4::timestamptz, $4::timestamptz + interval '1 hour')
            RETURNING id`,
-          [side.tenant, donor, worker, createdAt],
-        )
-      ).rows[0].id as string;
+            [side.tenant, donor, worker, createdAt],
+          )
+        ).rows[0],
+      );
     }
 
     async function day(n: number) {
-      return (await db.query("SELECT (current_date - $1::int)::text AS d", [n]))
-        .rows[0].d as string;
+      return readText(
+        readRow(
+          (await db.query("SELECT (current_date - $1::int)::text AS d", [n]))
+            .rows[0],
+        ).d,
+      );
     }
 
     async function followers(who: Staff) {
@@ -612,11 +630,13 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect(
-          (
-            await db.query("SELECT to_regprocedure($1) IS NOT NULL AS ok", [
-              VISIBLE_HELPER,
-            ])
-          ).rows[0].ok,
+          readRow(
+            (
+              await db.query("SELECT to_regprocedure($1) IS NOT NULL AS ok", [
+                VISIBLE_HELPER,
+              ])
+            ).rows[0],
+          ).ok,
         ).toBe(true);
 
         const { A } = await seedTwoTenants(db);

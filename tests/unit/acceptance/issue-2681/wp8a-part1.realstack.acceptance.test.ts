@@ -17,6 +17,7 @@ import {
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 import { fixtureSessionId } from "../shared/provider-session";
+import { readBoolean, readInteger, readRow, readRows } from "./postgres-result";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 
@@ -79,8 +80,10 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function backendPid(client: Client): Promise<number> {
-      return (await client.query("SELECT pg_backend_pid() AS pid")).rows[0]
-        .pid as number;
+      return readInteger(
+        readRow((await client.query("SELECT pg_backend_pid() AS pid")).rows[0])
+          .pid,
+      );
     }
 
     async function asService<T>(
@@ -226,11 +229,15 @@ describe.skipIf(!ADMIN_URL)(
       ];
 
       const present = async (table: string) =>
-        (
-          await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [
-            table,
-          ])
-        ).rows[0].present as boolean;
+        readBoolean(
+          readRow(
+            (
+              await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [
+                table,
+              ])
+            ).rows[0],
+          ).present,
+        );
 
       if (await present("public.stripe_connect_events")) {
         await db.query(
@@ -458,16 +465,18 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0] as Row;
 
     const tasksOf = async (tenantId: string) =>
-      (
-        await db.query(
-          `SELECT t.issue_type, t.urgency, l.record_type, l.relationship
+      readRows(
+        (
+          await db.query(
+            `SELECT t.issue_type, t.urgency, l.record_type, l.relationship
              FROM public.mission_control_tasks AS t
              JOIN public.mission_control_task_links AS l ON l.task_id = t.id AND l.tenant_id = t.tenant_id
             WHERE t.tenant_id = $1
             ORDER BY t.created_at, t.id`,
-          [tenantId],
-        )
-      ).rows as Row[];
+            [tenantId],
+          )
+        ).rows,
+      );
 
     async function waitForExpiry(table: string, id: string) {
       for (let i = 0; i < 200; i += 1) {
@@ -724,7 +733,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT count(*)::int AS n FROM public.field_policies WHERE record_type = 'funds' AND field_key IN ('legal_entity_id', 'system_purpose')",
       );
 
-      expect(funds.rows[0].n).toBe(10);
+      expect(readRow(funds.rows[0]).n).toBe(10);
     });
 
     it("R35: tax_id is not selectable through the table by staff; only the payments.manage_account read returns it", () =>
@@ -804,11 +813,13 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(accountArgs.rows).toEqual([]);
         expect(
-          (
-            await db.query(
-              "SELECT to_regprocedure('public.begin_payment_account_onboarding(uuid,uuid,text,boolean,text)') AS old_signature",
-            )
-          ).rows[0].old_signature,
+          readRow(
+            (
+              await db.query(
+                "SELECT to_regprocedure('public.begin_payment_account_onboarding(uuid,uuid,text,boolean,text)') AS old_signature",
+              )
+            ).rows[0],
+          ).old_signature,
         ).toBeNull();
         await expect(
           adminA(
@@ -902,12 +913,16 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.payment_provider_accounts WHERE tenant_id = $1",
-              [fx.tenantA],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.payment_provider_accounts WHERE tenant_id = $1",
+                  [fx.tenantA],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }));
 
@@ -1000,12 +1015,16 @@ describe.skipIf(!ADMIN_URL)(
           replayed: true,
         });
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.payment_provider_accounts WHERE tenant_id = $1",
-              [fx.tenantB],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.payment_provider_accounts WHERE tenant_id = $1",
+                  [fx.tenantB],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
 
         const staffView = await asUser(
@@ -1186,12 +1205,16 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).resolves.toBe("42501");
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.stripe_raw_events WHERE tenant_id = ANY($1::uuid[])",
-              [[fx.tenantA, fx.tenantB]],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.stripe_raw_events WHERE tenant_id = ANY($1::uuid[])",
+                  [[fx.tenantA, fx.tenantB]],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }));
 
@@ -1381,12 +1404,14 @@ describe.skipIf(!ADMIN_URL)(
           [dispatchId],
         );
         expect(
-          (
-            await db.query(
-              "SELECT dispatch_attempts FROM public.workflow_dispatch_requests WHERE id = $1",
-              [dispatchId],
-            )
-          ).rows[0].dispatch_attempts,
+          readRow(
+            (
+              await db.query(
+                "SELECT dispatch_attempts FROM public.workflow_dispatch_requests WHERE id = $1",
+                [dispatchId],
+              )
+            ).rows[0],
+          ).dispatch_attempts,
         ).toBe(1);
 
         const legacyTask = await svc(
@@ -1852,35 +1877,41 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(createdB.code).toBe("spring_2026");
         expect(
-          (
-            await adminA(
-              fx,
-              "SELECT public.update_giving_source_code($1, $2, 'Spring Mailer', NULL, 'Clarify label') AS res",
-              [fx.tenantA, createdCode.source_code_id],
-            )
-          ).rows[0].res,
+          readRow(
+            (
+              await adminA(
+                fx,
+                "SELECT public.update_giving_source_code($1, $2, 'Spring Mailer', NULL, 'Clarify label') AS res",
+                [fx.tenantA, createdCode.source_code_id],
+              )
+            ).rows[0],
+          ).res,
         ).toMatchObject({
           changed: true,
           label: "Spring Mailer",
           is_active: true,
         });
         expect(
-          (
-            await adminA(
-              fx,
-              "SELECT public.update_giving_source_code($1, $2, NULL, false, 'Retire appeal') AS res",
-              [fx.tenantA, createdCode.source_code_id],
-            )
-          ).rows[0].res,
+          readRow(
+            (
+              await adminA(
+                fx,
+                "SELECT public.update_giving_source_code($1, $2, NULL, false, 'Retire appeal') AS res",
+                [fx.tenantA, createdCode.source_code_id],
+              )
+            ).rows[0],
+          ).res,
         ).toMatchObject({ changed: true, is_active: false });
         expect(
-          (
-            await adminA(
-              fx,
-              "SELECT public.update_giving_source_code($1, $2, NULL, true, 'Reopen appeal') AS res",
-              [fx.tenantA, createdCode.source_code_id],
-            )
-          ).rows[0].res,
+          readRow(
+            (
+              await adminA(
+                fx,
+                "SELECT public.update_giving_source_code($1, $2, NULL, true, 'Reopen appeal') AS res",
+                [fx.tenantA, createdCode.source_code_id],
+              )
+            ).rows[0],
+          ).res,
         ).toMatchObject({ changed: true, is_active: true });
         await expect(
           adminB(

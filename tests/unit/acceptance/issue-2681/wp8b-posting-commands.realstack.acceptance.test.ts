@@ -33,6 +33,13 @@ import {
   worker,
 } from "./wp8a-rest1-harness";
 import type { Contact, Line, Side } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -59,12 +66,16 @@ describe.skipIf(!ADMIN_URL)(
     async function stagedUpdatedAt(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0]!.updated_at as string;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [giftId],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
     }
 
     async function attributedGiftIntake(
@@ -359,8 +370,8 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!;
-        const rev0 = await stagedUpdatedAt(gift.id as string);
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
+        const rev0 = await stagedUpdatedAt(gift.id);
 
         const badSum = await asCaller(
           db,
@@ -463,7 +474,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(staleReview.ok).toBe(false);
         expect(staleReview.code).toBe("40001");
 
-        const rev1 = await stagedUpdatedAt(gift.id as string);
+        const rev1 = await stagedUpdatedAt(gift.id);
 
         const relinkNoCap = await asCaller(
           db,
@@ -518,12 +529,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const donationDonor = (
-          await db.query(
-            "SELECT donor_id FROM public.donations WHERE id = $1",
-            [intake.donationId],
-          )
-        ).rows[0]!.donor_id;
+        const donationDonor = readRow(
+          (
+            await db.query(
+              "SELECT donor_id FROM public.donations WHERE id = $1",
+              [intake.donationId],
+            )
+          ).rows[0],
+        ).donor_id;
 
         const stagedDonor = (
           await db.query(
@@ -578,19 +591,23 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const siteId = (
-          await db.query(
-            "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Main Site') RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0]!.id as string;
+        const siteId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Main Site') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
-        const sourceCodeId = (
-          await db.query(
-            "INSERT INTO public.giving_source_codes (tenant_id, code, label, is_active) VALUES ($1, 'spring26', 'Spring Appeal', true) RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0]!.id as string;
+        const sourceCodeId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.giving_source_codes (tenant_id, code, label, is_active) VALUES ($1, 'spring26', 'Spring Appeal', true) RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         const restrictedWorker = await worker(db, fx.A, "restricted");
 
@@ -635,11 +652,11 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!;
-        const holds = await holdsOf(db, gift.id as string);
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
+        const holds = await holdsOf(db, gift.id);
         expect(holds.map((h) => h.reason)).toEqual(["restricted_worker"]);
 
-        const revHeld = await stagedUpdatedAt(gift.id as string);
+        const revHeld = await stagedUpdatedAt(gift.id);
 
         const blockedByHold = await asCaller(
           db,
@@ -664,13 +681,13 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
             [
               fx.A.tenant,
-              holds[0]!.id,
+              readRow(holds[0]).id,
               "Security cleared restricted worker gift",
             ],
           ),
         );
 
-        const revAfterHold = await stagedUpdatedAt(gift.id as string);
+        const revAfterHold = await stagedUpdatedAt(gift.id);
         outcomeOf(
           await asCaller(
             db,
@@ -693,7 +710,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        const reheldHolds = (await holdsOf(db, gift.id as string)).filter(
+        const reheldHolds = (await holdsOf(db, gift.id)).filter(
           (h) => h.resolved_at === null,
         );
 
@@ -703,7 +720,7 @@ describe.skipIf(!ADMIN_URL)(
           details: { missionary_ids: [restrictedWorker] },
         });
 
-        const revReheld = await stagedUpdatedAt(gift.id as string);
+        const revReheld = await stagedUpdatedAt(gift.id);
 
         const blockedByRehold = await asCaller(
           db,
@@ -729,13 +746,13 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
             [
               fx.A.tenant,
-              reheldHolds[0]!.id,
+              readRow(reheldHolds[0]).id,
               "Security cleared post-review restricted worker split",
             ],
           ),
         );
 
-        const revReady = await stagedUpdatedAt(gift.id as string);
+        const revReady = await stagedUpdatedAt(gift.id);
         const idemKey = randomUUID();
 
         const posted = outcomeOf(
@@ -881,12 +898,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT unlisted_source_code FROM public.donations WHERE id = $1",
-              [unlistedIntake.donationId],
-            )
-          ).rows[0]!.unlisted_source_code,
+          readRow(
+            (
+              await db.query(
+                "SELECT unlisted_source_code FROM public.donations WHERE id = $1",
+                [unlistedIntake.donationId],
+              )
+            ).rows[0],
+          ).unlisted_source_code,
         ).toBe(unlistedCode);
         await pay(db, unlistedIntake);
         const unlistedGift = (await giftOf(db, unlistedIntake.donationId))!;
@@ -899,7 +918,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               unlistedGift.id,
-              await stagedUpdatedAt(unlistedGift.id as string),
+              await stagedUpdatedAt(readStagedGift(unlistedGift).id),
               randomUUID(),
               "Eligible gift with unlisted code",
             ],
@@ -926,7 +945,7 @@ describe.skipIf(!ADMIN_URL)(
             fx.A.tenant,
             gift.id,
             donorId,
-            await stagedUpdatedAt(gift.id as string),
+            await stagedUpdatedAt(gift.id),
             "Too late relink",
           ],
         );
@@ -960,7 +979,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               giftNoTax.id,
-              await stagedUpdatedAt(giftNoTax.id as string),
+              await stagedUpdatedAt(readStagedGift(giftNoTax).id),
               randomUUID(),
               "Posting without issuer tax id",
             ],
@@ -1008,7 +1027,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               giftNullSurface.id,
-              await stagedUpdatedAt(giftNullSurface.id as string),
+              await stagedUpdatedAt(readStagedGift(giftNullSurface).id),
               randomUUID(),
               "Posting null surface gift",
             ],
@@ -1040,15 +1059,17 @@ describe.skipIf(!ADMIN_URL)(
 
         await enterAs(db, "tenant_guard", fx.A.tenant);
 
-        const unpaidStagedId = (
-          await db.query(
-            `INSERT INTO public.staged_gifts
+        const unpaidStagedId = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.staged_gifts
                (tenant_id, donation_id, donor_id, legal_entity_id, amount, currency, status, donor_match_status, allocation_status)
              VALUES ($1, $2, $3, $4, 1700, 'usd', 'needs_review', 'matched', 'single_allocation')
              RETURNING id`,
-            [fx.A.tenant, unpaidIntake.donationId, unpaidDonor, fx.A.entity],
-          )
-        ).rows[0]!.id as string;
+              [fx.A.tenant, unpaidIntake.donationId, unpaidDonor, fx.A.entity],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           `INSERT INTO public.staged_gift_allocations
@@ -1097,7 +1118,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               giftGb.id,
-              await stagedUpdatedAt(giftGb.id as string),
+              await stagedUpdatedAt(readStagedGift(giftGb).id),
               randomUUID(),
               "Posting non-US entity gift",
             ],
@@ -1137,7 +1158,7 @@ describe.skipIf(!ADMIN_URL)(
               [
                 fx.A.tenant,
                 giftNoName.id,
-                await stagedUpdatedAt(giftNoName.id as string),
+                await stagedUpdatedAt(readStagedGift(giftNoName).id),
                 randomUUID(),
                 "Posting gift whose donor has no legal name (R5)",
               ],
@@ -1163,12 +1184,16 @@ describe.skipIf(!ADMIN_URL)(
             receipt_ineligibility_reason: "donor_legal_name_missing",
           });
 
-          const factCount = (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.gift_receipt_facts WHERE posted_gift_id = $1",
-              [postedNoName.posted_gift_id],
-            )
-          ).rows[0]!.n;
+          const factCount = readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.gift_receipt_facts WHERE posted_gift_id = $1",
+                  [postedNoName.posted_gift_id],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(factCount).toBe(0);
         }
@@ -1193,7 +1218,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             fx.A.tenant,
             reservedGift.id,
-            await stagedUpdatedAt(reservedGift.id as string),
+            await stagedUpdatedAt(readStagedGift(reservedGift).id),
             randomUUID(),
             "Should refuse open refund reservation",
           ],
@@ -1221,7 +1246,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             fx.A.tenant,
             refundedGift.id,
-            await stagedUpdatedAt(refundedGift.id as string),
+            await stagedUpdatedAt(readStagedGift(refundedGift).id),
             randomUUID(),
             "Should refuse refunded gift",
           ],
@@ -1269,7 +1294,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             fx.A.tenant,
             deferredGift.id,
-            await stagedUpdatedAt(deferredGift.id as string),
+            await stagedUpdatedAt(readStagedGift(deferredGift).id),
             randomUUID(),
             "Should refuse deferred dispute",
           ],
@@ -1311,7 +1336,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intakeB);
-        const giftB = (await giftOf(db, intakeB.donationId))!;
+        const giftB = readStagedGift(await giftOf(db, intakeB.donationId));
 
         const refusedOrgB = await asCaller(
           db,
@@ -1320,7 +1345,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             fx.A.tenant,
             giftB.id,
-            await stagedUpdatedAt(giftB.id as string),
+            await stagedUpdatedAt(giftB.id),
             randomUUID(),
             "Cross-org approve",
           ],
@@ -1354,7 +1379,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               gift.id,
-              await stagedUpdatedAt(gift.id as string),
+              await stagedUpdatedAt(readStagedGift(gift).id),
               randomUUID(),
               "Posting eligible gift for R2 check",
             ],
@@ -1396,7 +1421,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(selectSafeCols.ok).toBe(true);
         expect(selectSafeCols.rows).toHaveLength(1);
-        expect(Number(selectSafeCols.rows[0]!.receipt_number)).toBe(1);
+        expect(Number(readRow(selectSafeCols.rows[0]).receipt_number)).toBe(1);
 
         await role(db, null);
 
@@ -1685,7 +1710,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               gift.id,
-              await stagedUpdatedAt(gift.id as string),
+              await stagedUpdatedAt(readStagedGift(gift).id),
               randomUUID(),
               "Posting line-based gift through the one approve path (R7)",
             ],
@@ -1779,7 +1804,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               gift.id,
-              await stagedUpdatedAt(gift.id as string),
+              await stagedUpdatedAt(readStagedGift(gift).id),
               randomUUID(),
               `Should refuse stored ${status} ${eventType}`,
             ],
@@ -1831,7 +1856,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               ignoredGift.id,
-              await stagedUpdatedAt(ignoredGift.id as string),
+              await stagedUpdatedAt(readStagedGift(ignoredGift).id),
               randomUUID(),
               "Ignored reversing event does not block posting",
             ],
@@ -1856,8 +1881,8 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!;
-        const rev0 = await stagedUpdatedAt(gift.id as string);
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
+        const rev0 = await stagedUpdatedAt(gift.id);
         const plan = JSON.stringify([{ fund_id: fx.A.fund, amount: 3400 }]);
 
         const digestInZone = async (

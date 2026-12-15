@@ -19,6 +19,7 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import type { Outcome } from "./wp8a-rest2a-harness";
+import { readInteger, readRow, readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -69,12 +70,14 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world();
           await role(db, null);
 
-          const accountRow = (
-            await db.query(
-              "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1",
-              [w.A.tenant],
-            )
-          ).rows[0].id as string;
+          const accountRow = readRowId(
+            (
+              await db.query(
+                "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1",
+                [w.A.tenant],
+              )
+            ).rows[0],
+          );
 
           const reading = {
             id: w.A.account,
@@ -109,12 +112,14 @@ describe.skipIf(!ADMIN_URL)(
           });
           await role(db, null);
 
-          const binding = (
-            await db.query(
-              "SELECT status FROM public.payment_account_bindings WHERE id = $1",
-              [w.A.binding],
-            )
-          ).rows[0].status;
+          const binding = readRow(
+            (
+              await db.query(
+                "SELECT status FROM public.payment_account_bindings WHERE id = $1",
+                [w.A.binding],
+              )
+            ).rows[0],
+          ).status;
 
           expect(binding).toBe("active");
 
@@ -141,12 +146,14 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world();
           await role(db, null);
 
-          const accountRow = (
-            await db.query(
-              "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1",
-              [w.A.tenant],
-            )
-          ).rows[0].id as string;
+          const accountRow = readRowId(
+            (
+              await db.query(
+                "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1",
+                [w.A.tenant],
+              )
+            ).rows[0],
+          );
 
           await expect(
             reconcile(accountRow, {
@@ -242,12 +249,14 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
 
           const rowOf = async (tenant: string) =>
-            (
-              await db.query(
-                "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
-                [tenant],
-              )
-            ).rows[0].id as string;
+            readRowId(
+              (
+                await db.query(
+                  "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
+                  [tenant],
+                )
+              ).rows[0],
+            );
 
           const failedRow = await rowOf(w.A.tenant);
           const freshRow = await rowOf(w.B.tenant);
@@ -263,12 +272,16 @@ describe.skipIf(!ADMIN_URL)(
           });
           await role(db, null);
 
-          const drift = (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.mission_control_tasks WHERE tenant_id = $1 AND issue_type = 'payment_account_drift'",
-              [w.A.tenant],
-            )
-          ).rows[0].n;
+          const drift = readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.mission_control_tasks WHERE tenant_id = $1 AND issue_type = 'payment_account_drift'",
+                  [w.A.tenant],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(drift).toBe(0);
           const accounts = await eligibleAccounts();
@@ -322,19 +335,21 @@ describe.skipIf(!ADMIN_URL)(
       }) {
         await role(db, null);
 
-        return (
-          await db.query(
-            `INSERT INTO public.stripe_connect_events
+        return readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.stripe_connect_events
                (tenant_id, stripe_event_id, event_type, livemode, provider_account_id, event_created_at, payload_sha256, raw_payload)
              VALUES ($1, $2, 'v2.core.account.updated', false, $3, now(), repeat('a', 64), '{}'::jsonb)
              RETURNING id`,
-            [
-              side.tenant,
-              `evt_${randomUUID().replaceAll("-", "")}`,
-              side.account,
-            ],
-          )
-        ).rows[0].id as string;
+              [
+                side.tenant,
+                `evt_${randomUUID().replaceAll("-", "")}`,
+                side.account,
+              ],
+            )
+          ).rows[0],
+        );
       }
 
       it("names a request due again, a request whose lease ran out, an intake unpaid for seven days, events no one finished and each mapped account; nothing the route is still doing", () =>
@@ -368,12 +383,14 @@ describe.skipIf(!ADMIN_URL)(
           await backdate("stripe_connect_events", "received_at", accountEvent);
           await role(db, null);
 
-          const mapped = (
-            await db.query(
-              "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1",
-              [w.A.tenant],
-            )
-          ).rows[0].id as string;
+          const mapped = readRowId(
+            (
+              await db.query(
+                "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1",
+                [w.A.tenant],
+              )
+            ).rows[0],
+          );
 
           const watched = [
             fresh.operation_id,

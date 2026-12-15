@@ -24,6 +24,7 @@ import {
   runSummary,
 } from "./eve-retention-lane-harness";
 import { Replay } from "../issue-2674/privileges-harness";
+import { readRow } from "./postgres-result";
 
 const DECISION_SUMMARY =
   "notification.configuration_updated succeeded. Rationale: A platform owner changed an app-owned notification setting.. Policy: eve-email-discord-notifications-v1 (updated). Risk: External operator delivery configuration. Follow-up: Pause or disable the channel in Mission Control..";
@@ -158,11 +159,13 @@ describe.skipIf(!ADMIN_URL)(
 
     async function governanceVersion() {
       return Number(
-        (
-          await db.query(
-            "SELECT state_version FROM public.eve_governance_state WHERE id = 'global'",
-          )
-        ).rows[0].state_version,
+        readRow(
+          (
+            await db.query(
+              "SELECT state_version FROM public.eve_governance_state WHERE id = 'global'",
+            )
+          ).rows[0],
+        ).state_version,
       );
     }
 

@@ -21,6 +21,7 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import { deferredFixtures } from "./wp8c2-deferred-harness";
+import { readRowId, readStagedGift } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -256,23 +257,25 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       const event = `evt_${randomUUID().replaceAll("-", "")}`;
       await role(db, "service_role");
 
-      const id = (
-        await db.query(
-          `insert into public.stripe_connect_events
+      const id = readRowId(
+        (
+          await db.query(
+            `insert into public.stripe_connect_events
         (tenant_id,stripe_event_id,event_type,livemode,provider_account_id,event_created_at,payload_sha256,raw_payload,processing_status,processing_outcome)
         values(null,$1,'refund.updated',true,$2,now(),repeat('a',64),$3,'ignored','{"outcome":"mode_mismatch"}') returning id`,
-          [
-            event,
-            A.account,
-            {
-              id: event,
-              account: A.account,
-              type: "refund.updated",
-              livemode: true,
-            },
-          ],
-        )
-      ).rows[0].id;
+            [
+              event,
+              A.account,
+              {
+                id: event,
+                account: A.account,
+                type: "refund.updated",
+                livemode: true,
+              },
+            ],
+          )
+        ).rows[0],
+      );
 
       await role(db, null);
       await expect(claimEvent(db, id)).resolves.toMatchObject({
@@ -664,7 +667,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           expect((await pay(db, gift, pi)).outcome.outcome).toBe("applied");
         }
 
-        const stage = (await giftOf(db, gift.donationId))!;
+        const stage = readStagedGift(await giftOf(db, gift.donationId));
         await expect(
           service(db, "select public.auto_post_staged_gift($1) r", [stage.id]),
         ).resolves.toMatchObject({

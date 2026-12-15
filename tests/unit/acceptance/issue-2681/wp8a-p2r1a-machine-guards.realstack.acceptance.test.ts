@@ -26,6 +26,7 @@ import {
   tryReport,
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
+import { readInteger, readRow, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -78,12 +79,16 @@ describe.skipIf(!ADMIN_URL)(
     const auditCount = async (tenantId: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT count(*)::int AS n FROM public.audit_logs WHERE tenant_id = $1",
-          [tenantId],
-        )
-      ).rows[0].n as number;
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.audit_logs WHERE tenant_id = $1",
+              [tenantId],
+            )
+          ).rows[0],
+        ).n,
+      );
     };
 
     const parkedTaskText = async (caseId: string) => {
@@ -264,7 +269,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT DISTINCT task_id FROM public.mission_control_task_links WHERE record_id = ANY($1::text[])",
             [[first.case_id, second.case_id]],
           )
-        ).rows.map((r) => r.task_id as string);
+        ).rows.map((r) => readText(readRow(r).task_id));
 
         expect(taskIds).toHaveLength(2);
         expect(taskIds[0]).not.toBe(taskIds[1]);

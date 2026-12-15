@@ -18,6 +18,7 @@ import {
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
 import type { Fixture, Outcome } from "./wp8a-p2r1a-harness";
+import { readInteger, readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -101,8 +102,9 @@ describe.skipIf(!ADMIN_URL)(
         await openSession(),
       ];
 
-      const pid2 = (await s2.query("SELECT pg_backend_pid() AS pid")).rows[0]
-        .pid;
+      const pid2 = readInteger(
+        readRow((await s2.query("SELECT pg_backend_pid() AS pid")).rows[0]).pid,
+      );
 
       await s1.query("BEGIN");
       const out1 = await first(s1);
@@ -402,8 +404,11 @@ describe.skipIf(!ADMIN_URL)(
         await reporter.query("ROLLBACK");
         expect(timedOut).toBe("55P03");
 
-        const pid = (await reporter.query("SELECT pg_backend_pid() AS pid"))
-          .rows[0].pid;
+        const pid = readInteger(
+          readRow(
+            (await reporter.query("SELECT pg_backend_pid() AS pid")).rows[0],
+          ).pid,
+        );
 
         await reporter.query("BEGIN");
         await reporter.query("SET LOCAL ROLE service_role");

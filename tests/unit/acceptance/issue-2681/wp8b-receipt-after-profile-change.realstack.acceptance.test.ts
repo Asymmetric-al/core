@@ -24,6 +24,7 @@ import type {
   ReceiptFileJobClient,
   ReceiptRenderer,
 } from "../../../../packages/api/src/receipt-files/render-job";
+import { readRow, readRowId, readText } from "./postgres-result";
 
 const h = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -237,12 +238,16 @@ describe.skipIf(!ADMIN_URL)(
       const staged = (await giftOf(db, intake.donationId))!;
       await role(db, null);
 
-      const revision = (
-        await db.query(
-          "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
-          [staged.id],
-        )
-      ).rows[0].rev;
+      const revision = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
+              [staged.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const approved = await asCaller(
         db,
@@ -331,12 +336,14 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, user, partyId],
         );
 
-        const assignment = (
-          await db.query(
-            "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1, $2, 'donor', true) RETURNING id",
-            [user, A.tenant],
-          )
-        ).rows[0].id as string;
+        const assignment = readRowId(
+          (
+            await db.query(
+              "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1, $2, 'donor', true) RETURNING id",
+              [user, A.tenant],
+            )
+          ).rows[0],
+        );
 
         donorLogin = { user, assignment, tenant: A.tenant };
 

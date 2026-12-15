@@ -19,6 +19,13 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -59,14 +66,16 @@ async function gift(db: Client, side: Side, imported = false) {
     ],
   );
 
-  const line = (
-    await db.query(
-      `insert into public.posted_gift_lines
+  const line = readRowId(
+    (
+      await db.query(
+        `insert into public.posted_gift_lines
     (tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount)
     values ($1,$2,$3,'usd',1,$4,1000) returning id`,
-      [side.tenant, id, side.entity, side.fund],
-    )
-  ).rows[0].id as string;
+        [side.tenant, id, side.entity, side.fund],
+      )
+    ).rows[0],
+  );
 
   if (imported) {
     await db.query(
@@ -130,26 +139,30 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       finance = await staff(db, fx.A, "finance");
       viewer = await staff(db, fx.A, "development");
 
-      const otherAssignment = (
-        await db.query(
-          `insert into authz.memberships(user_id,tenant_id,role,staff_role,is_active,is_tenant_admin)
+      const otherAssignment = readRowId(
+        (
+          await db.query(
+            `insert into authz.memberships(user_id,tenant_id,role,staff_role,is_active,is_tenant_admin)
         values ($1,$2,'staff','finance',true,false) returning id`,
-          [finance.user, fx.B.tenant],
-        )
-      ).rows[0].id;
+            [finance.user, fx.B.tenant],
+          )
+        ).rows[0],
+      );
 
       other = { ...finance, tenant: fx.B.tenant, assignment: otherAssignment };
       original = await gift(db, fx.A);
       foreign = await gift(db, fx.B);
       imported = await gift(db, fx.A, true);
       workerId = await worker(db, fx.A, "standard");
-      newFund = (
-        await db.query(
-          `insert into public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
+      newFund = readRowId(
+        (
+          await db.query(
+            `insert into public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
         values($1,$2,'Worker fund',$3,'direct_link_only') returning id`,
-          [fx.A.tenant, fx.A.entity, workerId],
-        )
-      ).rows[0].id;
+            [fx.A.tenant, fx.A.entity, workerId],
+          )
+        ).rows[0],
+      );
       await db.query("commit");
     } catch (error) {
       await db.query("rollback");
@@ -318,13 +331,15 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
 
       expect(next.ok, next.message).toBe(true);
       expect(
-        (
-          await db.query(
-            "select previous_id from public.posted_gift_successors where id=$1",
-            [next.rows[0].id],
-          )
-        ).rows[0].previous_id,
-      ).toBe(r.rows[0].id);
+        readRow(
+          (
+            await db.query(
+              "select previous_id from public.posted_gift_successors where id=$1",
+              [readRow(next.rows[0]).id],
+            )
+          ).rows[0],
+        ).previous_id,
+      ).toBe(readRow(r.rows[0]).id);
     }));
 
   it("masks a newly anonymous donor on worker reads and retains the donor's scoped money", () =>
@@ -427,12 +442,14 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).rowCount,
       ).toBe(1);
       expect(
-        (
-          await db.query(
-            "select private.posted_receipt_claim_current(tenant_id,id) admitted from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version desc limit 1",
-            [original.id],
-          )
-        ).rows[0].admitted,
+        readRow(
+          (
+            await db.query(
+              "select private.posted_receipt_claim_current(tenant_id,id) admitted from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version desc limit 1",
+              [original.id],
+            )
+          ).rows[0],
+        ).admitted,
       ).toBe(false);
     }));
 
@@ -509,7 +526,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
             "select effective_amount_cents::text cents from private.posted_gift_current_lines where posted_gift_id=$1 order by line_number",
             [id],
           )
-        ).rows.map((r) => r.cents),
+        ).rows.map((r) => readRow(r).cents),
       ).toEqual(["500000000000", "1", "0"]);
     }));
 
@@ -527,12 +544,16 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         (await write("imported_void", {}, 1, randomUUID(), imported.id)).code,
       ).toBe("55000");
       expect(
-        (
-          await db.query(
-            "select count(*)::int n from public.posted_gift_successors where posted_gift_id=$1",
-            [imported.id],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "select count(*)::int n from public.posted_gift_successors where posted_gift_id=$1",
+                [imported.id],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(1);
       expect(r.ok, r.message).toBe(true);
       expect(
@@ -695,20 +716,24 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     });
 
     await pay(db, intake);
-    const stage = await giftOf(db, intake.donationId);
+    const stage = readStagedGift(await giftOf(db, intake.donationId));
 
-    const revision = (
-      await db.query(
-        "select updated_at::text from public.staged_gifts where id=$1",
-        [stage!.id],
-      )
-    ).rows[0].updated_at;
+    const revision = readText(
+      readRow(
+        (
+          await db.query(
+            "select updated_at::text from public.staged_gifts where id=$1",
+            [stage.id],
+          )
+        ).rows[0],
+      ).updated_at,
+    );
 
     const posted = await asCaller(
       db,
       actor,
       "select posted, posted->>'posted_gift_id' as id from public.approve_and_post_staged_gift($1,$2,$3,$4,$5) as posted",
-      [A.tenant, stage!.id, revision, randomUUID(), "Post eligible gift"],
+      [A.tenant, stage.id, revision, randomUUID(), "Post eligible gift"],
     );
 
     expect(posted.ok, posted.message).toBe(true);
@@ -728,20 +753,24 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     inTx(db, async () => {
       const { A, beneficiary, intake, stage } = await postWorkerGift();
 
-      const snapshot = (
-        await db.query(
-          "insert into public.contribution_receipt_snapshots(tenant_id,donation_id,kind) values($1,$2,'email') returning id",
-          [A.tenant, intake.donationId],
-        )
-      ).rows[0].id;
-
-      const current = async () =>
+      const snapshot = readRowId(
         (
           await db.query(
-            "select public.check_correction_receipt_claim_current($1,$2,null,$3) as current",
-            [A.tenant, intake.donationId, snapshot],
+            "insert into public.contribution_receipt_snapshots(tenant_id,donation_id,kind) values($1,$2,'email') returning id",
+            [A.tenant, intake.donationId],
           )
-        ).rows[0].current;
+        ).rows[0],
+      );
+
+      const current = async () =>
+        readRow(
+          (
+            await db.query(
+              "select public.check_correction_receipt_claim_current($1,$2,null,$3) as current",
+              [A.tenant, intake.donationId, snapshot],
+            )
+          ).rows[0],
+        ).current;
 
       await expect(current()).resolves.toBe(true);
 
@@ -753,7 +782,13 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           select g.tenant_id,$1::text,$1::text,'updated_receipt','receipt_snapshot',$2,$3,'donor',
                  g.donor_id,'pending','{"allowed":true}',repeat('a',64) from public.posted_gifts g
            where g.tenant_id=$4 and g.donation_id=$5 returning id`,
-          [randomUUID(), snapshot, stage!.id, A.tenant, intake.donationId],
+          [
+            randomUUID(),
+            snapshot,
+            readStagedGift(stage).id,
+            A.tenant,
+            intake.donationId,
+          ],
         );
 
         expect(log.rowCount).toBe(1);
@@ -761,7 +796,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
 
         const claim = await db.query(
           "select public.mail_delivery_claim($1,$2,repeat('a',64)) as result",
-          [A.tenant, log.rows[0].id],
+          [A.tenant, readRow(log.rows[0]).id],
         );
 
         await db.query("reset role");
@@ -843,14 +878,16 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       const ids = [A.tenant, intake.donationId];
 
       const makeCorrection = async (age: string) =>
-        (
-          await db.query(
-            `insert into public.contribution_adjustments(tenant_id,donation_id,adjustment_type,status,effective_values,reason,source_surface,created_at)
+        readRowId(
+          (
+            await db.query(
+              `insert into public.contribution_adjustments(tenant_id,donation_id,adjustment_type,status,effective_values,reason,source_surface,created_at)
            values($1,$2,'amount_correction','applied','{"amountCents":1000}','Receipt correction','contribution_hub',clock_timestamp()-$3::interval)
            returning id`,
-            [...ids, age],
-          )
-        ).rows[0].id;
+              [...ids, age],
+            )
+          ).rows[0],
+        );
 
       const seal = async (adjustment: string) =>
         (
@@ -861,12 +898,14 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).rows[0];
 
       const current = async (adjustment: string, snapshot: string) =>
-        (
-          await db.query(
-            "select public.check_correction_receipt_claim_current($1,$2,$3,$4) as current",
-            [...ids, adjustment, snapshot],
-          )
-        ).rows[0].current;
+        readRow(
+          (
+            await db.query(
+              "select public.check_correction_receipt_claim_current($1,$2,$3,$4) as current",
+              [...ids, adjustment, snapshot],
+            )
+          ).rows[0],
+        ).current;
 
       const earlier = await makeCorrection("1 minute");
       const originalSnapshot = await seal(earlier);
@@ -976,22 +1015,28 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       expect(first.ok, first.message).toBe(true);
       const laterWorker = await worker(db, fx.A, "standard");
 
-      const laterFund = (
-        await db.query(
-          `insert into public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
-      values ($1,$2,'Second worker fund',$3,'direct_link_only') returning id`,
-          [fx.A.tenant, fx.A.entity, laterWorker],
-        )
-      ).rows[0].id;
-
-      const total = async (worker: string) =>
+      const laterFund = readRowId(
         (
           await db.query(
-            `select coalesce(sum(effective_amount_cents),0)::int as cents
-      from public.posted_gift_effective_lines_for_tenant($1,null,null,$2) where posted_gift_id=$3`,
-            [fx.A.tenant, worker, original.id],
+            `insert into public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
+      values ($1,$2,'Second worker fund',$3,'direct_link_only') returning id`,
+            [fx.A.tenant, fx.A.entity, laterWorker],
           )
-        ).rows[0].cents;
+        ).rows[0],
+      );
+
+      const total = async (worker: string) =>
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                `select coalesce(sum(effective_amount_cents),0)::int as cents
+      from public.posted_gift_effective_lines_for_tenant($1,null,null,$2) where posted_gift_id=$3`,
+                [fx.A.tenant, worker, original.id],
+              )
+            ).rows[0],
+          ).cents,
+        );
 
       await expect(total(workerId)).resolves.toBe(1000);
       await expect(total(laterWorker)).resolves.toBe(0);
@@ -1005,8 +1050,8 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
 
       const own = await asCaller(db, finance, read, [original.id]);
       expect(own.rows.map((row) => row.id)).toEqual([
-        first.rows[0].id,
-        next.rows[0].id,
+        readRow(first.rows[0]).id,
+        readRow(next.rows[0]).id,
       ]);
       await expect(
         asCaller(db, other, read, [original.id]),
@@ -1036,7 +1081,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           "truncate table public.posted_gift_successors",
         ]) {
           await expect(
-            attempt(db, sql, sql.includes("$1") ? [r.rows[0].id] : []),
+            attempt(db, sql, sql.includes("$1") ? [readRow(r.rows[0]).id] : []),
           ).resolves.toMatchObject({ ok: false, code: "23514" });
         }
       }),

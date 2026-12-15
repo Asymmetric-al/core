@@ -19,6 +19,14 @@ import {
 import type { Fixture, Line, Side } from "./wp8a-rest2a-harness";
 
 import { postingKit } from "./donor-giving-posting-harness";
+import {
+  readBlockingPids,
+  readInteger,
+  readPostedLines,
+  readRow,
+  readRowId,
+  readText,
+} from "./postgres-result";
 
 const MONTHS =
   "supabase/migrations/20270211010000_al2681_giving_month_upkeep.sql";
@@ -302,21 +310,25 @@ describe.skipIf(!ADMIN_URL)(
         [entity, side.tenant],
       );
 
-      const fund = (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility, currency)
+      const fund = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility, currency)
            VALUES ($1, $2, 'Canadian fund', 'direct_link_only', 'cad') RETURNING id`,
-          [side.tenant, entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, entity],
+          )
+        ).rows[0],
+      );
 
-      const fee = (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose, currency)
+      const fee = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose, currency)
            VALUES ($1, $2, 'Canadian fee cover', 'fee_cover', 'cad') RETURNING id`,
-          [side.tenant, entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, entity],
+          )
+        ).rows[0],
+      );
 
       return { entity, currency: "cad", fund, fee };
     }
@@ -404,9 +416,9 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      return rows
+      return readPostedLines(rows)
         .sort((a, b) => a.line_number - b.line_number)
-        .map((row) => row.id as string);
+        .map((row) => row.id);
     }
 
     async function post(
@@ -499,12 +511,14 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const name of REQUEST_ROLES) {
           expect(
-            (
-              await db.query(
-                "SELECT has_table_privilege($1, 'private.giving_month', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS t",
-                [name],
-              )
-            ).rows[0].t,
+            readRow(
+              (
+                await db.query(
+                  "SELECT has_table_privilege($1, 'private.giving_month', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS t",
+                  [name],
+                )
+              ).rows[0],
+            ).t,
             `${name} holds no privilege on the month table`,
           ).toBe(false);
 
@@ -542,12 +556,14 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const name of REQUEST_ROLES) {
             expect(
-              (
-                await db.query(
-                  "SELECT has_function_privilege($1, $2::regprocedure, 'EXECUTE') AS x",
-                  [name, signature],
-                )
-              ).rows[0].x,
+              readRow(
+                (
+                  await db.query(
+                    "SELECT has_function_privilege($1, $2::regprocedure, 'EXECUTE') AS x",
+                    [name, signature],
+                  )
+                ).rows[0],
+              ).x,
               `${name} cannot execute ${signature}`,
             ).toBe(false);
           }
@@ -926,19 +942,23 @@ describe.skipIf(!ADMIN_URL)(
           anonymous: false,
         });
 
-        const fund = (
-          await db.query(
-            "insert into public.funds(tenant_id,legal_entity_id,name,public_visibility) values($1,$2,'Replacement designation','direct_link_only') returning id",
-            [w.A.tenant, w.A.entity],
-          )
-        ).rows[0].id as string;
+        const fund = readRowId(
+          (
+            await db.query(
+              "insert into public.funds(tenant_id,legal_entity_id,name,public_visibility) values($1,$2,'Replacement designation','direct_link_only') returning id",
+              [w.A.tenant, w.A.entity],
+            )
+          ).rows[0],
+        );
 
-        const line = (
-          await db.query(
-            "select id from public.posted_gift_lines where posted_gift_id=$1 order by line_number limit 1",
-            [gift],
-          )
-        ).rows[0].id as string;
+        const line = readRowId(
+          (
+            await db.query(
+              "select id from public.posted_gift_lines where posted_gift_id=$1 order by line_number limit 1",
+              [gift],
+            )
+          ).rows[0],
+        );
 
         await correct(w.admin, gift, "fund_correction", {
           lineId: line,
@@ -1115,11 +1135,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const shipped = (
-          await db.query("SELECT pg_get_functiondef($1::regprocedure) AS def", [
-            MONTH_MAINTAIN,
-          ])
-        ).rows[0].def as string;
+        const shipped = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT pg_get_functiondef($1::regprocedure) AS def",
+                [MONTH_MAINTAIN],
+              )
+            ).rows[0],
+          ).def,
+        );
 
         const trusting = shipped.replace(
           "IF v_bucket.inexact OR NOT v_bucket.ready THEN",
@@ -1341,12 +1366,16 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const count = async () =>
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.posted_gift_entries WHERE posted_gift_id = $1",
-              [g.id],
-            )
-          ).rows[0].n as number;
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.posted_gift_entries WHERE posted_gift_id = $1",
+                  [g.id],
+                )
+              ).rows[0],
+            ).n,
+          );
 
         const ledger = await count();
 
@@ -1523,12 +1552,14 @@ describe.skipIf(!ADMIN_URL)(
         const donorLaw = async () => {
           for (const tenant of [w.A.tenant, w.B.tenant]) {
             expect(
-              (
-                await db.query(
-                  "SELECT complete FROM private.check_donor_giving_coverage($1)",
-                  [tenant],
-                )
-              ).rows[0].complete,
+              readRow(
+                (
+                  await db.query(
+                    "SELECT complete FROM private.check_donor_giving_coverage($1)",
+                    [tenant],
+                  )
+                ).rows[0],
+              ).complete,
               `the donor law holds for ${tenant}`,
             ).toBe(true);
           }
@@ -1644,8 +1675,11 @@ describe.skipIf(!ADMIN_URL)(
             await c.connect();
             opened.push({
               c,
-              pid: (await c.query("SELECT pg_backend_pid() AS pid")).rows[0]
-                .pid as number,
+              pid: readInteger(
+                readRow(
+                  (await c.query("SELECT pg_backend_pid() AS pid")).rows[0],
+                ).pid,
+              ),
             });
           }
 
@@ -1663,9 +1697,12 @@ describe.skipIf(!ADMIN_URL)(
 
       async function waitsOn(watcher: Client, pid: number, on: number) {
         for (let i = 0; i < 400; i += 1) {
-          const blockers = (
-            await watcher.query("SELECT pg_blocking_pids($1) AS b", [pid])
-          ).rows[0].b as number[];
+          const blockers = readBlockingPids(
+            readRow(
+              (await watcher.query("SELECT pg_blocking_pids($1) AS b", [pid]))
+                .rows[0],
+            ).b,
+          );
 
           if (blockers.includes(on)) {
             return true;
@@ -1751,12 +1788,16 @@ describe.skipIf(!ADMIN_URL)(
           expect(await bucket(fx.A.tenant, "2026-09-01", 4)).toBeUndefined();
           expect(await donorRow()).toEqual(kept);
           expect(
-            (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.posted_gifts WHERE tenant_id = $1 AND gift_date = '2026-09-01'",
-                [fx.A.tenant],
-              )
-            ).rows[0].n,
+            readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.posted_gifts WHERE tenant_id = $1 AND gift_date = '2026-09-01'",
+                    [fx.A.tenant],
+                  )
+                ).rows[0],
+              ).n,
+            ),
           ).toBe(0);
           await holds([fx.A.tenant, fx.B.tenant]);
         } finally {

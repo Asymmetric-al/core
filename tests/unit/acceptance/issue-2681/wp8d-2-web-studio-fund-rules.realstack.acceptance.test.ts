@@ -18,6 +18,7 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Staff } from "./wp8a-rest2a-harness";
+import { readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -143,13 +144,15 @@ describe.skipIf(!ADMIN_URL)(
       );
       const workerA = await worker(db, fx.A, "standard");
 
-      const missionFund = (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, description, missionary_id)
+      const missionFund = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, description, missionary_id)
            VALUES ($1, $2, 'Field Project', 'Field project story', $3) RETURNING id`,
-          [fx.A.tenant, fx.A.entity, workerA],
-        )
-      ).rows[0].id as string;
+            [fx.A.tenant, fx.A.entity, workerA],
+          )
+        ).rows[0],
+      );
 
       return {
         fx,

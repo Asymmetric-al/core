@@ -11,6 +11,7 @@ import {
 } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
+import { readRow, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
@@ -37,12 +38,16 @@ test.runIf(ADMIN_URL)(
         values: Record<string, unknown>,
         type: string,
       ) =>
-        (
-          await db.query(
-            `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked($1,$2,$3,$4::jsonb,'Adjusted',NULL,'api','rev','historic-key')`,
-            [gift.tenant, gift.donation, type, JSON.stringify(values)],
-          )
-        ).rows[0].adjustment_id;
+        readText(
+          readRow(
+            (
+              await db.query(
+                `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked($1,$2,$3,$4::jsonb,'Adjusted',NULL,'api','rev','historic-key')`,
+                [gift.tenant, gift.donation, type, JSON.stringify(values)],
+              )
+            ).rows[0],
+          ).adjustment_id,
+        );
 
       const recorder = provider([accepted(), accepted()]);
 

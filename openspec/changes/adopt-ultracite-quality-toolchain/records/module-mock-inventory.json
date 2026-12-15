@@ -2285,7 +2285,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
-      "line": 44,
+      "line": 45,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2295,7 +2295,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
-      "line": 49,
+      "line": 50,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2305,7 +2305,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
-      "line": 57,
+      "line": 58,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2315,7 +2315,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
-      "line": 65,
+      "line": 66,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2375,7 +2375,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/notification-lane-sweep.realstack.acceptance.test.ts",
-      "line": 46,
+      "line": 47,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2385,7 +2385,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/notification-lane-sweep.realstack.acceptance.test.ts",
-      "line": 73,
+      "line": 74,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2395,7 +2395,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/notification-lane-sweep.realstack.acceptance.test.ts",
-      "line": 104,
+      "line": 105,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2455,7 +2455,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
-      "line": 52,
+      "line": 53,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2465,7 +2465,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
-      "line": 57,
+      "line": 58,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2475,7 +2475,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
-      "line": 65,
+      "line": 66,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2485,7 +2485,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
-      "line": 81,
+      "line": 82,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2495,7 +2495,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts",
-      "line": 26,
+      "line": 27,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2505,116 +2505,6 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts",
-      "line": 30,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/email",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts",
-      "line": 35,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/env",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts",
-      "line": 49,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../packages/api/src/workflows/dispatch",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 48,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/admin",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 52,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/email",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 60,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/env",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 74,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../packages/api/src/email/sender-secrets",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 84,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../packages/api/src/email/crypto",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 91,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../packages/api/src/workflows/dispatch",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 101,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../packages/api/src/admin/support-hub/inbound-router",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 111,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../packages/api/src/workflows/adapters/inbound-routing",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-webhook.realstack.acceptance.test.ts",
       "line": 31,
       "column": 1,
       "workspace": "tests",
@@ -2624,8 +2514,118 @@
       "category": "core-internal"
     },
     {
+      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts",
+      "line": 36,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/env",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts",
+      "line": 50,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../packages/api/src/workflows/dispatch",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
+      "line": 49,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/database/supabase/admin",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
+      "line": 53,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/email",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
+      "line": 61,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/env",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
+      "line": 75,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../packages/api/src/email/sender-secrets",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
+      "line": 85,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../packages/api/src/email/crypto",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
+      "line": 92,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../packages/api/src/workflows/dispatch",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
+      "line": 102,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../packages/api/src/admin/support-hub/inbound-router",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
+      "line": 112,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../packages/api/src/workflows/adapters/inbound-routing",
+      "category": "core-internal"
+    },
+    {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-webhook.realstack.acceptance.test.ts",
-      "line": 35,
+      "line": 32,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/email",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-webhook.realstack.acceptance.test.ts",
+      "line": 36,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2635,7 +2635,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-webhook.realstack.acceptance.test.ts",
-      "line": 39,
+      "line": 40,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2645,7 +2645,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2a-auth-mail.realstack.acceptance.test.ts",
-      "line": 74,
+      "line": 75,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2655,7 +2655,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2a-auth-mail.realstack.acceptance.test.ts",
-      "line": 78,
+      "line": 79,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2685,7 +2685,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
-      "line": 70,
+      "line": 76,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2695,7 +2695,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
-      "line": 75,
+      "line": 81,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2705,7 +2705,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
-      "line": 79,
+      "line": 85,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2715,7 +2715,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
-      "line": 90,
+      "line": 96,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2725,7 +2725,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
-      "line": 98,
+      "line": 104,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2735,7 +2735,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
-      "line": 108,
+      "line": 114,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2745,7 +2745,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
-      "line": 39,
+      "line": 47,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2785,7 +2785,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-effective-view.realstack.acceptance.test.ts",
-      "line": 46,
+      "line": 54,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2795,7 +2795,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-effective-view.realstack.acceptance.test.ts",
-      "line": 48,
+      "line": 56,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2805,7 +2805,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-effective-view.realstack.acceptance.test.ts",
-      "line": 61,
+      "line": 69,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2815,7 +2815,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
-      "line": 70,
+      "line": 78,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2825,7 +2825,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
-      "line": 86,
+      "line": 94,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2835,7 +2835,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-receipt-after-profile-change.realstack.acceptance.test.ts",
-      "line": 33,
+      "line": 34,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2845,7 +2845,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-receipt-after-profile-change.realstack.acceptance.test.ts",
-      "line": 38,
+      "line": 39,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

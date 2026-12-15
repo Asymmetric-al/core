@@ -20,7 +20,7 @@ import {
   staff,
   uniqueEmail,
 } from "./wp8a-rest2a-harness";
-import type { Row, Staff } from "./wp8a-rest2a-harness";
+import type { Staff } from "./wp8a-rest2a-harness";
 import {
   CORE_DONOR_NAME,
   actorOf,
@@ -33,6 +33,7 @@ import type {
   Giver,
   Side,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
+import { readRow, readRows, readStagedGift, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -214,24 +215,28 @@ describe.skipIf(!ADMIN_URL)(
     async function postedAndFacts(stagedGiftId: string) {
       await role(db, null);
 
-      const posted = (
-        await db.query(
-          `SELECT id, donor_id, receipt_eligibility, receipt_ineligibility_reason
+      const posted = readRows(
+        (
+          await db.query(
+            `SELECT id, donor_id, receipt_eligibility, receipt_ineligibility_reason
              FROM public.posted_gifts
             WHERE staged_gift_id = $1`,
-          [stagedGiftId],
-        )
-      ).rows as Row[];
+            [stagedGiftId],
+          )
+        ).rows,
+      );
 
-      const facts = (
-        await db.query(
-          `SELECT f.id, f.receipt_number, f.donor_legal_name
+      const facts = readRows(
+        (
+          await db.query(
+            `SELECT f.id, f.receipt_number, f.donor_legal_name
              FROM public.gift_receipt_facts AS f
              JOIN public.posted_gifts AS p ON p.id = f.posted_gift_id
             WHERE p.staged_gift_id = $1`,
-          [stagedGiftId],
-        )
-      ).rows as Row[];
+            [stagedGiftId],
+          )
+        ).rows,
+      );
 
       return { posted, facts };
     }
@@ -336,14 +341,18 @@ describe.skipIf(!ADMIN_URL)(
           const settled = await settledDonor(db, w.A, begun);
           expect(settled.outcome).toBe("applied");
           expect(settled.donor).toBe(donorId);
-          const staged = (await giftOf(db, begun.donation_id as string))!;
-          await expect(autoPost(staged.id as string)).resolves.toMatchObject({
+
+          const staged = readStagedGift(
+            await giftOf(db, begun.donation_id as string),
+          );
+
+          await expect(autoPost(staged.id)).resolves.toMatchObject({
             outcome: "held",
             recorded: ["donor_legal_name_missing"],
             staged_gift_id: staged.id,
           });
           expect(
-            reasons(await holdsOf(db, staged.id as string)),
+            reasons(await holdsOf(db, staged.id)),
             JSON.stringify(blankName),
           ).toEqual(["donor_legal_name_missing"]);
         }
@@ -384,17 +393,20 @@ describe.skipIf(!ADMIN_URL)(
         expect(settled.outcome).toBe("applied");
         expect(settled.donor).toBe(existingId);
 
-        const staged = (await giftOf(db, begun.donation_id as string))!;
-        expect(staged.donor_match_status).toBe("matched");
-        await expect(holdsOf(db, staged.id as string)).resolves.toEqual([]);
+        const staged = readStagedGift(
+          await giftOf(db, begun.donation_id as string),
+        );
 
-        const posted = await autoPost(staged.id as string);
+        expect(staged.donor_match_status).toBe("matched");
+        await expect(holdsOf(db, staged.id)).resolves.toEqual([]);
+
+        const posted = await autoPost(staged.id);
         expect(posted).toMatchObject({
           outcome: "posted",
           receipt_eligibility: "eligible",
           receipt_number: 1,
         });
-        const result = await postedAndFacts(staged.id as string);
+        const result = await postedAndFacts(staged.id);
         expect(result.posted).toHaveLength(1);
         expect(result.facts).toEqual([
           expect.objectContaining({
@@ -410,14 +422,13 @@ describe.skipIf(!ADMIN_URL)(
 
         await settledDonor(db, w.A, mismatchedBegun);
 
-        const mismatchedStaged = (await giftOf(
-          db,
-          mismatchedBegun.donation_id as string,
-        ))!;
+        const mismatchedStaged = readStagedGift(
+          await giftOf(db, mismatchedBegun.donation_id as string),
+        );
 
-        expect(
-          reasons(await holdsOf(db, mismatchedStaged.id as string)),
-        ).toEqual(["name_mismatch"]);
+        expect(reasons(await holdsOf(db, mismatchedStaged.id))).toEqual([
+          "name_mismatch",
+        ]);
       }));
 
     it("Case B: a first-time unlinked signed-in giver supplying legal name populates donors.name and auto-posts eligible with an official receipt fact", () =>
@@ -461,16 +472,19 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(donorRow.name).toBe("Grace Hopper");
 
-        const staged = (await giftOf(db, begun.donation_id as string))!;
-        await expect(holdsOf(db, staged.id as string)).resolves.toEqual([]);
+        const staged = readStagedGift(
+          await giftOf(db, begun.donation_id as string),
+        );
 
-        const posted = await autoPost(staged.id as string);
+        await expect(holdsOf(db, staged.id)).resolves.toEqual([]);
+
+        const posted = await autoPost(staged.id);
         expect(posted).toMatchObject({
           outcome: "posted",
           receipt_eligibility: "eligible",
           receipt_number: 1,
         });
-        const result = await postedAndFacts(staged.id as string);
+        const result = await postedAndFacts(staged.id);
         expect(result.posted).toHaveLength(1);
         expect(result.facts).toEqual([
           expect.objectContaining({
@@ -515,30 +529,33 @@ describe.skipIf(!ADMIN_URL)(
             ]);
           }
 
-          const staged = (await giftOf(db, begun.donation_id as string))!;
-          await expect(holdsOf(db, staged.id as string)).resolves.toEqual([]);
+          const staged = readStagedGift(
+            await giftOf(db, begun.donation_id as string),
+          );
 
-          const firstRun = await autoPost(staged.id as string);
+          await expect(holdsOf(db, staged.id)).resolves.toEqual([]);
+
+          const firstRun = await autoPost(staged.id);
           expect(firstRun, blankCase.label).toMatchObject({
             outcome: "held",
             recorded: ["donor_legal_name_missing"],
             staged_gift_id: staged.id,
           });
 
-          const holds = await holdsOf(db, staged.id as string);
+          const holds = await holdsOf(db, staged.id);
           expect(holds, blankCase.label).toHaveLength(1);
           expect(holds[0]).toMatchObject({
             reason: "donor_legal_name_missing",
             details: { donor_id: settled.donor },
             resolved_at: null,
           });
-          await expect(postedAndFacts(staged.id as string)).resolves.toEqual({
+          await expect(postedAndFacts(staged.id)).resolves.toEqual({
             posted: [],
             facts: [],
           });
           await expect(dueAutoPost()).resolves.not.toContain(staged.id);
 
-          await expect(autoPost(staged.id as string)).resolves.toMatchObject({
+          await expect(autoPost(staged.id)).resolves.toMatchObject({
             outcome: "held",
             recorded: [],
           });
@@ -555,19 +572,23 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
               [
                 financeA.tenant,
-                holds[0]!.id,
+                readRow(holds[0]).id,
                 "Donor legal name recorded before posting",
               ],
             ),
           );
           await role(db, null);
 
-          const rev = (
-            await db.query(
-              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-              [staged.id],
-            )
-          ).rows[0].updated_at as string;
+          const rev = readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+                  [staged.id],
+                )
+              ).rows[0],
+            ).updated_at,
+          );
 
           const approved = outcomeOf(
             await asCaller(
@@ -587,7 +608,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(approved).toMatchObject({
             receipt_eligibility: "eligible",
           });
-          const afterStaff = await postedAndFacts(staged.id as string);
+          const afterStaff = await postedAndFacts(staged.id);
           expect(afterStaff.facts).toEqual([
             expect.objectContaining({ donor_legal_name: "Clara Barton" }),
           ]);
@@ -602,15 +623,19 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await settledDonor(db, w.A, anonBegun);
-        const anonStaged = (await giftOf(db, anonBegun.donation_id as string))!;
-        const anonPosted = await autoPost(anonStaged.id as string);
+
+        const anonStaged = readStagedGift(
+          await giftOf(db, anonBegun.donation_id as string),
+        );
+
+        const anonPosted = await autoPost(anonStaged.id);
         expect(anonPosted).toMatchObject({
           outcome: "posted",
           receipt_eligibility: "donor_legal_name_missing",
           receipt_fact_id: null,
           receipt_number: null,
         });
-        await expect(holdsOf(db, anonStaged.id as string)).resolves.toEqual([]);
+        await expect(holdsOf(db, anonStaged.id)).resolves.toEqual([]);
       }));
 
     it("rollback completes cleanly even when an immutable donor_legal_name_missing hold row exists", () =>
@@ -634,12 +659,16 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await settledDonor(db, w.A, begun);
-        const staged = (await giftOf(db, begun.donation_id as string))!;
-        await expect(autoPost(staged.id as string)).resolves.toMatchObject({
+
+        const staged = readStagedGift(
+          await giftOf(db, begun.donation_id as string),
+        );
+
+        await expect(autoPost(staged.id)).resolves.toMatchObject({
           outcome: "held",
           recorded: ["donor_legal_name_missing"],
         });
-        const holds = await holdsOf(db, staged.id as string);
+        const holds = await holdsOf(db, staged.id);
         expect(holds).toHaveLength(1);
         outcomeOf(
           await asCaller(
@@ -648,7 +677,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
             [
               financeA.tenant,
-              holds[0]!.id,
+              readRow(holds[0]).id,
               "Resolved historical hold before rollback",
             ],
           ),
@@ -679,7 +708,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(constraint.convalidated).toBe(true);
         expect(constraint.def).toContain("donor_legal_name_missing");
-        expect(reasons(await holdsOf(db, staged.id as string))).toEqual([
+        expect(reasons(await holdsOf(db, staged.id))).toEqual([
           "donor_legal_name_missing",
         ]);
 

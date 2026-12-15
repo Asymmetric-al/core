@@ -11,6 +11,13 @@ import {
   uniqueEmail,
 } from "./wp8a-rest1-harness";
 import type { Attempt, Fixture, Side } from "./wp8a-rest1-harness";
+import {
+  readBlockingPids,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+} from "./postgres-result";
 
 export * from "./wp8a-rest1-harness";
 
@@ -27,12 +34,14 @@ const PROOFS =
 export async function admitHosts(db: Client, side: Side): Promise<Hosts> {
   await role(db, null);
 
-  const siteId = (
-    await db.query(
-      "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Rest 2a Site') RETURNING id",
-      [side.tenant],
-    )
-  ).rows[0].id as string;
+  const siteId = readRowId(
+    (
+      await db.query(
+        "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Rest 2a Site') RETURNING id",
+        [side.tenant],
+      )
+    ).rows[0],
+  );
 
   const site = hostOf("site");
   const home = hostOf("home");
@@ -99,13 +108,15 @@ export async function intakeOf(db: Client, donationId: string) {
 export async function intakeLinesOf(db: Client, donationId: string) {
   await role(db, null);
 
-  return (
-    await db.query(
-      `SELECT line_number, fund_id, missionary_id, is_fee_cover, amount::int
+  return readRows(
+    (
+      await db.query(
+        `SELECT line_number, fund_id, missionary_id, is_fee_cover, amount::int
          FROM public.donation_intake_lines WHERE donation_id = $1 ORDER BY line_number`,
-      [donationId],
-    )
-  ).rows as Record<string, unknown>[];
+        [donationId],
+      )
+    ).rows,
+  );
 }
 
 export async function intakeContactOf(db: Client, donationId: string) {
@@ -123,25 +134,29 @@ export async function intakeContactOf(db: Client, donationId: string) {
 export async function intakeRequestsOf(db: Client, donationId: string) {
   await role(db, null);
 
-  return (
-    await db.query(
-      `SELECT id, kind, request_kind, status, amount::int, donor_id, missionary_id, fund_id,
+  return readRows(
+    (
+      await db.query(
+        `SELECT id, kind, request_kind, status, amount::int, donor_id, missionary_id, fund_id,
               provider_account_ref, livemode, request_params, idempotency_key
          FROM public.donation_saga_outbox WHERE donation_id = $1`,
-      [donationId],
-    )
-  ).rows as Record<string, unknown>[];
+        [donationId],
+      )
+    ).rows,
+  );
 }
 
 export async function readyOnlyHost(db: Client, side: Side) {
   await role(db, null);
 
-  const siteId = (
-    await db.query(
-      "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Rest 2a ready Site') RETURNING id",
-      [side.tenant],
-    )
-  ).rows[0].id as string;
+  const siteId = readRowId(
+    (
+      await db.query(
+        "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Rest 2a ready Site') RETURNING id",
+        [side.tenant],
+      )
+    ).rows[0],
+  );
 
   const host = hostOf("ready");
   await db.query(
@@ -339,24 +354,26 @@ export async function configRead(
   try {
     await db.query("SET LOCAL ROLE anon");
 
-    return (
-      await db.query(
-        "SELECT * FROM public.checkout_giving_config($1, $2::jsonb, $3, $4::uuid)",
-        [
-          host,
-          JSON.stringify(
-            targets.map((t) => ({
-              ...(t.fund === undefined ? {} : { fund_id: t.fund }),
-              ...(t.missionary === undefined
-                ? {}
-                : { missionary_id: t.missionary }),
-            })),
-          ),
-          surface,
-          sourceSite,
-        ],
-      )
-    ).rows as Record<string, unknown>[];
+    return readRows(
+      (
+        await db.query(
+          "SELECT * FROM public.checkout_giving_config($1, $2::jsonb, $3, $4::uuid)",
+          [
+            host,
+            JSON.stringify(
+              targets.map((t) => ({
+                ...(t.fund === undefined ? {} : { fund_id: t.fund }),
+                ...(t.missionary === undefined
+                  ? {}
+                  : { missionary_id: t.missionary }),
+              })),
+            ),
+            surface,
+            sourceSite,
+          ],
+        )
+      ).rows,
+    );
   } finally {
     await db.query("ROLLBACK TO SAVEPOINT rest2a_config");
   }
@@ -435,8 +452,11 @@ export const said = (a: Answer) =>
 
 export async function blockedBy(db: Client, pid: number) {
   for (let i = 0; i < 100; i += 1) {
-    const blockers = (await db.query("SELECT pg_blocking_pids($1) AS b", [pid]))
-      .rows[0].b as number[];
+    const blockers = readBlockingPids(
+      readRow(
+        (await db.query("SELECT pg_blocking_pids($1) AS b", [pid])).rows[0],
+      ).b,
+    );
 
     if (blockers.length > 0) {
       return true;
@@ -451,7 +471,9 @@ export async function blockedBy(db: Client, pid: number) {
 }
 
 export const pidOf = async (client: Client) =>
-  (await client.query("SELECT pg_backend_pid() AS p")).rows[0].p as number;
+  readInteger(
+    readRow((await client.query("SELECT pg_backend_pid() AS p")).rows[0]).p,
+  );
 
 export async function committedWorld(db: Client) {
   await db.query("BEGIN");

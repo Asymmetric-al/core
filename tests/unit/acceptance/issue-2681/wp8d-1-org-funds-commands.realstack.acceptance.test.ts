@@ -18,6 +18,7 @@ import {
   uniqueEmail,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
+import { readInteger, readRow, readRowId, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -49,13 +50,15 @@ describe.skipIf(!ADMIN_URL)(
         [user, uniqueEmail(memberRole)],
       );
 
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active, is_tenant_admin)
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active, is_tenant_admin)
            VALUES ($1, $2, $3, true, false) RETURNING id`,
-          [user, side.tenant, memberRole],
-        )
-      ).rows[0].id as string;
+            [user, side.tenant, memberRole],
+          )
+        ).rows[0],
+      );
 
       return { user, assignment, tenant: side.tenant };
     }
@@ -167,19 +170,25 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const donorParty = (
-          await db.query(
-            "SELECT public.donor_party_for_insert($1, NULL, 'First Donor', NULL) AS p",
-            [fx.A.tenant],
-          )
-        ).rows[0].p as string;
+        const donorParty = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT public.donor_party_for_insert($1, NULL, 'First Donor', NULL) AS p",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).p,
+        );
 
-        const donorId = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'First Donor') RETURNING id",
-            [fx.A.tenant, donorParty],
-          )
-        ).rows[0].id as string;
+        const donorId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'First Donor') RETURNING id",
+              [fx.A.tenant, donorParty],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           `INSERT INTO public.donations
@@ -452,19 +461,25 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const partyId = (
-          await db.query(
-            "SELECT public.donor_party_for_insert($1, NULL, 'A4 Donor', NULL) AS p",
-            [fx.A.tenant],
-          )
-        ).rows[0].p as string;
+        const partyId = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT public.donor_party_for_insert($1, NULL, 'A4 Donor', NULL) AS p",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).p,
+        );
 
-        const donorId = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'A4 Donor') RETURNING id",
-            [fx.A.tenant, partyId],
-          )
-        ).rows[0].id as string;
+        const donorId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'A4 Donor') RETURNING id",
+              [fx.A.tenant, partyId],
+            )
+          ).rows[0],
+        );
 
         for (const fId of [purposeFund.id, unrestrictedFund.id]) {
           await db.query(
@@ -614,28 +629,36 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const partyId = (
-          await db.query(
-            "SELECT public.donor_party_for_insert($1, NULL, 'T1 Donor', NULL) AS p",
-            [fx.A.tenant],
-          )
-        ).rows[0].p as string;
+        const partyId = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT public.donor_party_for_insert($1, NULL, 'T1 Donor', NULL) AS p",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).p,
+        );
 
-        const donorId = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'T1 Donor') RETURNING id",
-            [fx.A.tenant, partyId],
-          )
-        ).rows[0].id as string;
-
-        const giftTo = async (amount: number) =>
+        const donorId = readRowId(
           (
             await db.query(
-              `INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status)
-               VALUES ($1, $2, $3, $4, 'usd', 'completed') RETURNING id`,
-              [fx.A.tenant, donorId, fx.A.fund, amount],
+              "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'T1 Donor') RETURNING id",
+              [fx.A.tenant, partyId],
             )
-          ).rows[0].id as string;
+          ).rows[0],
+        );
+
+        const giftTo = async (amount: number) =>
+          readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status)
+               VALUES ($1, $2, $3, $4, 'usd', 'completed') RETURNING id`,
+                [fx.A.tenant, donorId, fx.A.fund, amount],
+              )
+            ).rows[0],
+          );
 
         const wholeGift = await giftTo(5000);
         const splitGift = await giftTo(4000);
@@ -722,13 +745,17 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const initialActiveOrgCount = (
-          await db.query(
-            `SELECT count(*)::int AS n FROM public.funds
+        const initialActiveOrgCount = readInteger(
+          readRow(
+            (
+              await db.query(
+                `SELECT count(*)::int AS n FROM public.funds
               WHERE tenant_id = $1 AND fund_kind = 'organization' AND is_active IS TRUE`,
-            [fx.A.tenant],
-          )
-        ).rows[0].n as number;
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         expect(initialActiveOrgCount).toBe(0);
 
@@ -752,13 +779,17 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const fiveActiveCount = (
-          await db.query(
-            `SELECT count(*)::int AS n FROM public.funds
+        const fiveActiveCount = readInteger(
+          readRow(
+            (
+              await db.query(
+                `SELECT count(*)::int AS n FROM public.funds
               WHERE tenant_id = $1 AND fund_kind = 'organization' AND is_active IS TRUE`,
-            [fx.A.tenant],
-          )
-        ).rows[0].n as number;
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         expect(fiveActiveCount).toBe(5);
 

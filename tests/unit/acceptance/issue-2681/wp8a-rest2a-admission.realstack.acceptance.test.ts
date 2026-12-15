@@ -23,6 +23,7 @@ import {
   verifiedActor,
 } from "./wp8a-rest2a-harness";
 import type { GiftRequest } from "./wp8a-rest2a-harness";
+import { readRow } from "./postgres-result";
 
 const CORE = "give.asymmetric.al";
 
@@ -339,11 +340,13 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           await role(db, null);
 
-          const left = (
-            await db.query(
-              "SELECT to_regprocedure('private.site_checkout_serves_guests()') AS f",
-            )
-          ).rows[0].f;
+          const left = readRow(
+            (
+              await db.query(
+                "SELECT to_regprocedure('private.site_checkout_serves_guests()') AS f",
+              )
+            ).rows[0],
+          ).f;
 
           expect(left).toBeNull();
         }));

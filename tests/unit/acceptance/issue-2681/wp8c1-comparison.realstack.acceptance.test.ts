@@ -23,6 +23,7 @@ import {
   twoSessions,
 } from "./wp8a-rest2a-harness";
 import type { Outcome } from "./wp8a-rest2a-harness";
+import { readInteger, readRow, readRowId, readRows } from "./postgres-result";
 
 async function moneyOnly(client: Client, tenant: string) {
   const rows = await moneyRows(client, tenant);
@@ -120,27 +121,31 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     async function accountRowOf(client: Client, tenant: string) {
-      return (
-        await client.query(
-          "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
-          [tenant],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await client.query(
+            "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
+            [tenant],
+          )
+        ).rows[0],
+      );
     }
 
     async function comparisonCases(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT kind, provenance, event_id, payment_object_id, donation_id, provider_account_ref,
+      return readRows(
+        (
+          await db.query(
+            `SELECT kind, provenance, event_id, payment_object_id, donation_id, provider_account_ref,
                   livemode, provider_object
              FROM public.payment_event_cases
             WHERE tenant_id = $1
             ORDER BY payment_object_id, kind`,
-          [tenant],
-        )
-      ).rows as Record<string, unknown>[];
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     async function comparisonTasks(tenant: string) {
@@ -592,12 +597,16 @@ describe.skipIf(!ADMIN_URL)(
         const accountRow = await accountRowOf(db, w.A.tenant);
 
         const listed = async () =>
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.money_due_work(1000) AS d WHERE d.kind = 'account' AND d.id = $1",
-              [accountRow],
-            )
-          ).rows[0].n as number;
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.money_due_work(1000) AS d WHERE d.kind = 'account' AND d.id = $1",
+                  [accountRow],
+                )
+              ).rows[0],
+            ).n,
+          );
 
         await expect(listed()).resolves.toBe(1);
         await db.query(
@@ -724,12 +733,14 @@ describe.skipIf(!ADMIN_URL)(
             { id: first.task_id, status: "in_progress" },
           ]);
 
-          const binding = (
-            await db.query(
-              "SELECT status FROM public.payment_account_bindings WHERE id = $1",
-              [w.A.binding],
-            )
-          ).rows[0].status;
+          const binding = readRow(
+            (
+              await db.query(
+                "SELECT status FROM public.payment_account_bindings WHERE id = $1",
+                [w.A.binding],
+              )
+            ).rows[0],
+          ).status;
 
           expect(binding).toBe("active");
           await expect(
@@ -791,7 +802,7 @@ describe.skipIf(!ADMIN_URL)(
             second: "committed",
           });
           expect(first).toMatchObject({ outcome: "drift_flagged" });
-          expect(answer.ok && answer.rows[0]!.r).toMatchObject({
+          expect(answer.ok && readRow(answer.rows[0]).r).toMatchObject({
             outcome: "already_flagged",
             task_id: first.task_id,
           });
@@ -807,13 +818,17 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(observed).toEqual(["disconnected"]);
 
-          const tasks = (
-            await db.query(
-              `SELECT count(*)::int AS n FROM public.mission_control_tasks
+          const tasks = readInteger(
+            readRow(
+              (
+                await db.query(
+                  `SELECT count(*)::int AS n FROM public.mission_control_tasks
                 WHERE tenant_id = $1 AND issue_type = 'payment_account_drift'`,
-              [fx.A.tenant],
-            )
-          ).rows[0].n;
+                  [fx.A.tenant],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(tasks).toBe(1);
         }));
@@ -915,7 +930,9 @@ describe.skipIf(!ADMIN_URL)(
         const accountRow = await accountRowOf(db, w.A.tenant);
 
         const txStart = Number(
-          (await db.query("SELECT extract(epoch FROM now()) AS t")).rows[0].t,
+          readRow(
+            (await db.query("SELECT extract(epoch FROM now()) AS t")).rows[0],
+          ).t,
         );
 
         const listed = payment({

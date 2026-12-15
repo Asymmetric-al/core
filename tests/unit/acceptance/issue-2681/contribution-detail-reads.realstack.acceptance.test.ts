@@ -22,6 +22,12 @@ import {
   uniqueEmail,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readBoolean,
+  readRow,
+  readRowId,
+  readStagedGift,
+} from "./postgres-result";
 
 const HOLDS_READER = "public.staff_staged_gift_holds(uuid)";
 
@@ -256,12 +262,16 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const readable = async (table: string, column: string) =>
-      (
-        await db.query(
-          "SELECT has_column_privilege('authenticated', $1::regclass, $2, 'SELECT') AS ok",
-          [`public.${table}`, column],
-        )
-      ).rows[0]!.ok as boolean;
+      readBoolean(
+        readRow(
+          (
+            await db.query(
+              "SELECT has_column_privilege('authenticated', $1::regclass, $2, 'SELECT') AS ok",
+              [`public.${table}`, column],
+            )
+          ).rows[0],
+        ).ok,
+      );
 
     async function memberOf(
       side: Side,
@@ -275,13 +285,15 @@ describe.skipIf(!ADMIN_URL)(
         [user, uniqueEmail(membershipRole)],
       );
 
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
            VALUES ($1, $2, $3, true) RETURNING id`,
-          [user, side.tenant, membershipRole],
-        )
-      ).rows[0]!.id as string;
+            [user, side.tenant, membershipRole],
+          )
+        ).rows[0],
+      );
 
       return { user, assignment, tenant: side.tenant };
     }
@@ -298,7 +310,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await pay(db, intake);
 
-      return (await giftOf(db, intake.donationId))!.id as string;
+      return readStagedGift(await giftOf(db, intake.donationId)).id;
     }
 
     it("the holds reader is a postgres-owned STABLE, PARALLEL UNSAFE, SECURITY DEFINER plpgsql function with an empty search path that authenticated alone may execute", () =>
@@ -344,12 +356,14 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const roleName of ["anon", "service_role", "tenant_guard"]) {
           expect(
-            (
-              await db.query(
-                "SELECT has_function_privilege($1, $2::regprocedure, 'EXECUTE') AS ok",
-                [roleName, HOLDS_READER],
-              )
-            ).rows[0]!.ok,
+            readRow(
+              (
+                await db.query(
+                  "SELECT has_function_privilege($1, $2::regprocedure, 'EXECUTE') AS ok",
+                  [roleName, HOLDS_READER],
+                )
+              ).rows[0],
+            ).ok,
             roleName,
           ).toBe(false);
         }
@@ -372,12 +386,14 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const fn of DETAIL_SESSION_FUNCTIONS) {
           expect(
-            (
-              await db.query(
-                "SELECT has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') AS ok",
-                [fn],
-              )
-            ).rows[0]!.ok,
+            readRow(
+              (
+                await db.query(
+                  "SELECT has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') AS ok",
+                  [fn],
+                )
+              ).rows[0],
+            ).ok,
             fn,
           ).toBe(true);
         }
@@ -500,7 +516,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!.id as string;
+        const gift = readStagedGift(await giftOf(db, intake.donationId)).id;
 
         await role(db, null);
         await db.query(
@@ -571,8 +587,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(down!);
 
         expect(
-          (await db.query("SELECT to_regprocedure($1) AS fn", [HOLDS_READER]))
-            .rows[0]!.fn,
+          readRow(
+            (await db.query("SELECT to_regprocedure($1) AS fn", [HOLDS_READER]))
+              .rows[0],
+          ).fn,
         ).toBeNull();
 
         for (const [table, columns] of Object.entries(GRANTED_HERE)) {

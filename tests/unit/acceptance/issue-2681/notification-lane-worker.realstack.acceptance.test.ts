@@ -34,6 +34,7 @@ import {
 
 import type { EveNotificationRecord } from "../../../../packages/api/src/eve/notifications/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { readInteger, readRow } from "./postgres-result";
 
 const ENDED = {
   createdIn: -3 * 86_400,
@@ -288,12 +289,14 @@ describe.skipIf(!ADMIN_URL)(
 
           const lag = async (id: string) =>
             Number(
-              (
-                await db.query(
-                  "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
-                  [id],
-                )
-              ).rows[0].s,
+              readRow(
+                (
+                  await db.query(
+                    "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
+                    [id],
+                  )
+                ).rows[0],
+              ).s,
             );
 
           const retriedLag = await lag(retried);
@@ -441,12 +444,14 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const lag = Number(
-          (
-            await db.query(
-              "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
-              [id],
-            )
-          ).rows[0].s,
+          readRow(
+            (
+              await db.query(
+                "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
+                [id],
+              )
+            ).rows[0],
+          ).s,
         );
 
         expect(lag).toBeGreaterThan(0);
@@ -565,12 +570,14 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("BEGIN");
         await holder.query("SET LOCAL ROLE service_role");
         expect(
-          (
-            await holder.query(
-              "SELECT public.expire_eve_notification_record($1) AS res",
-              [id],
-            )
-          ).rows[0].res,
+          readRow(
+            (
+              await holder.query(
+                "SELECT public.expire_eve_notification_record($1) AS res",
+                [id],
+              )
+            ).rows[0],
+          ).res,
         ).toEqual({ tenant_id: w.tenant, notification_id: id, expired: true });
         let settled = false;
 
@@ -596,12 +603,16 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(laneRow(db, id)).resolves.toBeUndefined();
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.eve_retention_lifecycle_events WHERE target_id = $1",
-              [id],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.eve_retention_lifecycle_events WHERE target_id = $1",
+                  [id],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(1);
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
@@ -778,12 +789,16 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(laneRow(db, id)).resolves.toBeDefined();
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.eve_retention_lifecycle_events WHERE target_id = $1",
-              [id],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.eve_retention_lifecycle_events WHERE target_id = $1",
+                  [id],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);

@@ -18,13 +18,14 @@ import {
   staff,
   worker,
 } from "./wp8a-rest2a-harness";
-import type {
-  Attempt,
-  GiftOptions,
-  Row,
-  Side,
-  Staff,
-} from "./wp8a-rest2a-harness";
+import type { Attempt, GiftOptions, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -71,13 +72,15 @@ describe.skipIf(!ADMIN_URL)(
     async function workerFund(side: Side, missionaryId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES ($1, $2, $3, $4, 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, FREE_TEXT, missionaryId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, FREE_TEXT, missionaryId],
+          )
+        ).rows[0],
+      );
     }
 
     async function unnamedWorker(side: Side) {
@@ -89,13 +92,15 @@ describe.skipIf(!ADMIN_URL)(
         [party, side.tenant],
       );
 
-      return (
-        await db.query(
-          `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
              VALUES ($1, $2, $3) RETURNING id`,
-          [side.tenant, side.entity, party],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, party],
+          )
+        ).rows[0],
+      );
     }
 
     async function orgFund(admin: Staff, side: Side, name: string) {
@@ -124,7 +129,7 @@ describe.skipIf(!ADMIN_URL)(
       const intake = await giftIntake(db, side, options);
       await pay(db, intake);
 
-      return (await giftOf(db, intake.donationId))!.id as string;
+      return readStagedGift(await giftOf(db, intake.donationId)).id;
     }
 
     async function asService(sql: string, params: unknown[]) {
@@ -145,12 +150,16 @@ describe.skipIf(!ADMIN_URL)(
     async function approve(finance: Staff, giftId: string) {
       await role(db, null);
 
-      const rev = (
-        await db.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0].updated_at as string;
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [giftId],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
 
       return await asCaller(
         db,
@@ -163,15 +172,17 @@ describe.skipIf(!ADMIN_URL)(
     async function factLines(giftId: string) {
       await role(db, null);
 
-      const rows = (
-        await db.query(
-          `SELECT f.lines_snapshot
+      const rows = readRows(
+        (
+          await db.query(
+            `SELECT f.lines_snapshot
              FROM public.gift_receipt_facts AS f
              JOIN public.posted_gifts AS p ON p.id = f.posted_gift_id
             WHERE p.staged_gift_id = $1`,
-          [giftId],
-        )
-      ).rows as Row[];
+            [giftId],
+          )
+        ).rows,
+      );
 
       expect(rows).toHaveLength(1);
 
@@ -318,12 +329,14 @@ describe.skipIf(!ADMIN_URL)(
           fx.A.tenant,
         ]);
         expect(
-          (
-            await db.query(
-              "SELECT private.receipt_fact_lines($1, $2) AS lines",
-              [fx.A.tenant, id],
-            )
-          ).rows[0].lines,
+          readRow(
+            (
+              await db.query(
+                "SELECT private.receipt_fact_lines($1, $2) AS lines",
+                [fx.A.tenant, id],
+              )
+            ).rows[0],
+          ).lines,
         ).toEqual(expected(w, own, general));
         await db.query("SAVEPOINT other_org");
         await expect(

@@ -24,6 +24,7 @@ import {
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
 import type { Fixture } from "./wp8a-p2r1a-harness";
+import { readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -120,12 +121,14 @@ describe.skipIf(!ADMIN_URL)(
         const other = await parkedRow(fx);
         await role(db, null);
 
-        const caseId = (
-          await db.query(
-            "SELECT id FROM public.payment_repair_cases WHERE operation_id = $1",
-            [parked.operationId],
-          )
-        ).rows[0].id as string;
+        const caseId = readRowId(
+          (
+            await db.query(
+              "SELECT id FROM public.payment_repair_cases WHERE operation_id = $1",
+              [parked.operationId],
+            )
+          ).rows[0],
+        );
 
         const run = (sql: string, params: unknown[] = []) =>
           attempt(db, sql, params);

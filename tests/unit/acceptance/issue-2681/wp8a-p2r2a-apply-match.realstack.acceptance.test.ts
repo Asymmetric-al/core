@@ -41,6 +41,7 @@ import {
   loseAfterActing,
   succeed,
 } from "../../../fixtures/stripe-provider-fake";
+import { readRowId } from "./postgres-result";
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -76,7 +77,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`enqueue refused: ${r.code} ${r.message}`);
       }
 
-      return { intake, operationId: r.rows[0]!.id as string };
+      return { intake, operationId: readRowId(r.rows[0]) };
     }
 
     async function setRequest(operationId: string, sql: string) {

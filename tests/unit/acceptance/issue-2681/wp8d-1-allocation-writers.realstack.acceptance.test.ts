@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./wp8a-rest2a-harness";
+import { readRow, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -229,7 +230,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY 1`,
           [pattern],
         )
-      ).rows.map((row) => row.fn as string);
+      ).rows.map((row) => readText(readRow(row).fn));
 
     const bodiesOf = async (fn: string) =>
       (
@@ -240,7 +241,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE n.nspname || '.' || p.proname = $1`,
           [fn],
         )
-      ).rows.map((row) => row.prosrc as string);
+      ).rows.map((row) => readText(readRow(row).prosrc));
 
     it("the functions whose body writes public.staged_gift_allocations are exactly the listed ones", async () => {
       await expect(

@@ -18,6 +18,12 @@ import {
 import type { Attempt, Fixture, Side, Staff } from "./wp8a-rest1-harness";
 
 import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+} from "./postgres-result";
 
 const requestSql =
   "SELECT public.request_contribution_change($1,$2,$3::jsonb || jsonb_build_object('reviewedRevision',0),$4,$5,$6,$7) AS answer";
@@ -45,11 +51,11 @@ function answer(result: Attempt) {
 async function post(db: Client, side: Side, actor: Staff) {
   const intake = await giftIntake(db, side);
   await pay(db, intake);
-  const stage = await giftOf(db, intake.donationId);
+  const stage = readStagedGift(await giftOf(db, intake.donationId));
 
   const revision = await db.query(
     "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
-    [stage!.id],
+    [stage.id],
   );
 
   const result = await asCaller(
@@ -58,8 +64,8 @@ async function post(db: Client, side: Side, actor: Staff) {
     "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS posted",
     [
       side.tenant,
-      stage!.id,
-      revision.rows[0]!.updated_at,
+      stage.id,
+      readRow(revision.rows[0]).updated_at,
       randomUUID(),
       "Post fixture gift",
     ],
@@ -110,7 +116,7 @@ describe.skipIf(!ADMIN_URL)(
         dualB = {
           user: admin.user,
           tenant: fx.B.tenant,
-          assignment: membership.rows[0]!.id,
+          assignment: readRowId(membership.rows[0]),
         };
         none = await staff(db, fx.A, "finance");
         await db.query(
@@ -196,12 +202,16 @@ describe.skipIf(!ADMIN_URL)(
           ).status,
         ).toBe("approval_required");
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.contribution_approval_policies WHERE tenant_id=$1",
-              [fx.A.tenant],
-            )
-          ).rows[0]!.n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.contribution_approval_policies WHERE tenant_id=$1",
+                  [fx.A.tenant],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }));
 
@@ -374,12 +384,14 @@ describe.skipIf(!ADMIN_URL)(
           ).code,
         ).toBe("23505");
         expect(
-          (
-            await db.query(
-              "SELECT reason FROM public.contribution_correction_requests WHERE id=$1",
-              [r.id],
-            )
-          ).rows[0]!.reason,
+          readRow(
+            (
+              await db.query(
+                "SELECT reason FROM public.contribution_correction_requests WHERE id=$1",
+                [r.id],
+              )
+            ).rows[0],
+          ).reason,
         ).toBe("new value");
       }));
 
@@ -511,12 +523,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("binds the selected non-fee allocation before a reviewer sees the proposal", () =>
       inTx(db, async () => {
-        const line = (
-          await db.query(
-            "select id from public.posted_gift_lines where posted_gift_id=$1 and not is_fee_cover",
-            [gift.id],
-          )
-        ).rows[0].id;
+        const line = readRowId(
+          (
+            await db.query(
+              "select id from public.posted_gift_lines where posted_gift_id=$1 and not is_fee_cover",
+              [gift.id],
+            )
+          ).rows[0],
+        );
 
         const key = randomUUID();
 
@@ -533,12 +547,14 @@ describe.skipIf(!ADMIN_URL)(
 
         const saved = answer(await submit(line));
         expect(
-          (
-            await db.query(
-              "select payload from public.contribution_correction_requests where id=$1",
-              [saved.id],
-            )
-          ).rows[0].payload,
+          readRow(
+            (
+              await db.query(
+                "select payload from public.contribution_correction_requests where id=$1",
+                [saved.id],
+              )
+            ).rows[0],
+          ).payload,
         ).toEqual({ lineId: line, designation: "Community" });
         expect(answer(await submit(line))).toEqual(saved);
         expect((await submit(randomUUID())).code).toBe("23505");

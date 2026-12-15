@@ -22,6 +22,7 @@ import { sendEmail } from "../../../../packages/email/resend";
 import { suppressionAudit } from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import { readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -596,20 +597,24 @@ describe.skipIf(!ADMIN_URL)(
         `p3-former-${s.tenant.slice(0, 8)}@example.test`,
       ]);
 
-      const party = (
-        await db.query(
-          "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Giver Rematched') RETURNING id",
-          [s.tenant],
-        )
-      ).rows[0].id as string;
+      const party = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Giver Rematched') RETURNING id",
+            [s.tenant],
+          )
+        ).rows[0],
+      );
 
-      const donor = (
-        await db.query(
-          `INSERT INTO public.donors (tenant_id, party_id, name, email)
+      const donor = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.donors (tenant_id, party_id, name, email)
            VALUES ($1, $2, $3, $4) RETURNING id`,
-          [s.tenant, party, "Giver Rematched", s.email],
-        )
-      ).rows[0].id as string;
+            [s.tenant, party, "Giver Rematched", s.email],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         "UPDATE public.staged_gifts SET donor_id = $2 WHERE id = $1",

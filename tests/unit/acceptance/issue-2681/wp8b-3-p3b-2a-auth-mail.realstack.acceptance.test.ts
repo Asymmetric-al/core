@@ -52,6 +52,7 @@ import type {
 } from "../../../../packages/api/src/identity/auth-mail-store";
 
 import type { EmailSendResult } from "@asym/email/types";
+import { readRowId, readRows } from "./postgres-result";
 
 type IssuerFixture = AuthMailRequest & { anchor: AuthMailAnchor };
 
@@ -261,12 +262,14 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const auditsOf = async (tenant: string) =>
-      (
-        await db.query(
-          "SELECT action, details FROM public.audit_logs WHERE tenant_id = $1",
-          [tenant],
-        )
-      ).rows as Record<string, unknown>[];
+      readRows(
+        (
+          await db.query(
+            "SELECT action, details FROM public.audit_logs WHERE tenant_id = $1",
+            [tenant],
+          )
+        ).rows,
+      );
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -368,12 +371,14 @@ describe.skipIf(!ADMIN_URL)(
         (r) => r.tenant_id === own.tenant,
       )!.id;
 
-      const setting = (
-        await db.query(
-          "SELECT id FROM public.tenant_email_settings WHERE tenant_id=$1",
-          [other.tenant],
-        )
-      ).rows[0]!.id;
+      const setting = readRowId(
+        (
+          await db.query(
+            "SELECT id FROM public.tenant_email_settings WHERE tenant_id=$1",
+            [other.tenant],
+          )
+        ).rows[0],
+      );
 
       const recorder = useProvider();
       const client = serviceClient(ADMIN_URL);
@@ -785,13 +790,15 @@ describe.skipIf(!ADMIN_URL)(
         [party, elsewhere.tenant],
       );
 
-      const donor = (
-        await db.query(
-          `INSERT INTO public.donors (tenant_id, party_id, name, email, profile_id, do_not_contact)
+      const donor = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.donors (tenant_id, party_id, name, email, profile_id, do_not_contact)
            VALUES ($1, $2, 'Elsewhere', $3, $4, true) RETURNING id`,
-          [elsewhere.tenant, party, address, user],
-        )
-      ).rows[0].id as string;
+            [elsewhere.tenant, party, address, user],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
@@ -921,12 +928,14 @@ describe.skipIf(!ADMIN_URL)(
       const p = useProvider();
       const requestId = randomUUID();
 
-      const membership = (
-        await db.query(
-          "INSERT INTO authz.memberships(user_id,tenant_id,role) VALUES($1,$2,'donor') RETURNING id",
-          [user, s.tenant],
-        )
-      ).rows[0].id as string;
+      const membership = readRowId(
+        (
+          await db.query(
+            "INSERT INTO authz.memberships(user_id,tenant_id,role) VALUES($1,$2,'donor') RETURNING id",
+            [user, s.tenant],
+          )
+        ).rows[0],
+      );
 
       const source = await storedMailChange(db, s.tenant, user, s.email, fresh);
 

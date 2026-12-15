@@ -35,6 +35,14 @@ import {
 } from "./wp8b-3-p3-harness";
 import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import {
+  readBlockingPids,
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -106,7 +114,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     });
 
     const { pi } = await pay(db, intake);
-    const stage = (await giftOf(db, intake.donationId))!.id as string;
+    const stage = readStagedGift(await giftOf(db, intake.donationId)).id;
 
     if (post) {
       await expect(
@@ -226,12 +234,14 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         [f.A.tenant],
       );
 
-      const id = (
-        await db.query(
-          "select id from public.posted_gifts where donation_id=$1",
-          [f.donation],
-        )
-      ).rows[0].id;
+      const id = readRowId(
+        (
+          await db.query(
+            "select id from public.posted_gifts where donation_id=$1",
+            [f.donation],
+          )
+        ).rows[0],
+      );
 
       expect(
         (
@@ -369,12 +379,16 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       expect(updated.task).not.toBe(e.task);
       await drain(db, updated.id);
       expect(
-        (
-          await db.query(
-            "select count(*)::int n from public.posted_gift_entries where tenant_id=any($1::uuid[])",
-            [[f.A.tenant, f.B.tenant]],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "select count(*)::int n from public.posted_gift_entries where tenant_id=any($1::uuid[])",
+                [[f.A.tenant, f.B.tenant]],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
     }));
 
@@ -479,8 +493,15 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         other = drain(right, events[second], second);
         await expect(blockedBy(db, rightPid)).resolves.toBe(true);
         expect(
-          (await db.query("select pg_blocking_pids($1) blockers", [rightPid]))
-            .rows[0].blockers,
+          readBlockingPids(
+            readRow(
+              (
+                await db.query("select pg_blocking_pids($1) blockers", [
+                  rightPid,
+                ])
+              ).rows[0],
+            ).blockers,
+          ),
         ).toContain(leftPid);
         await db.query("commit");
         await expect(other).resolves.toMatchObject({ outcome: "needs_review" });
@@ -773,12 +794,16 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       });
       await drain(db, (await defer(f.A, f.pi, id, "prevented", 2000)).id);
 
-      const revision = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [f.stage],
-        )
-      ).rows[0].rev;
+      const revision = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [f.stage],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const post = await asCaller(
         db,
@@ -893,12 +918,16 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           command(db, "select public.auto_post_staged_gift($1) r", [f.stage]),
         ).resolves.not.toMatchObject({ outcome: "posted" });
 
-        const revision = (
-          await db.query(
-            "select updated_at::text rev from public.staged_gifts where id=$1",
-            [f.stage],
-          )
-        ).rows[0].rev;
+        const revision = readText(
+          readRow(
+            (
+              await db.query(
+                "select updated_at::text rev from public.staged_gifts where id=$1",
+                [f.stage],
+              )
+            ).rows[0],
+          ).rev,
+        );
 
         expect(
           (
@@ -917,11 +946,13 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           ).code,
         ).toBe("23514");
         await change(one, "prevented");
-        expect((await giftOf(db, f.donation))!.status).not.toBe("posted");
-        await change(two, "prevented");
-        expect((await giftOf(db, f.donation))!.status === "posted").toBe(
-          enabled && !held,
+        expect(readStagedGift(await giftOf(db, f.donation)).status).not.toBe(
+          "posted",
         );
+        await change(two, "prevented");
+        expect(
+          readStagedGift(await giftOf(db, f.donation)).status === "posted",
+        ).toBe(enabled && !held);
       }),
   );
 
@@ -946,12 +977,16 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         command(db, "select public.auto_post_staged_gift($1) r", [f.stage]),
       ).resolves.not.toMatchObject({ outcome: "posted" });
       expect(
-        (
-          await db.query(
-            "select count(*)::int n from public.posted_gifts where donation_id=$1",
-            [f.donation],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "select count(*)::int n from public.posted_gifts where donation_id=$1",
+                [f.donation],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
     }));
 
@@ -1012,12 +1047,16 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           request_digest: before.request_digest,
         });
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from private.refund_receipt_corrections where delivery_id=$1",
-              [before.id],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from private.refund_receipt_corrections where delivery_id=$1",
+                  [before.id],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
         expect(
           (
@@ -1128,7 +1167,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
       await change("warning_needs_response", 100);
       await change("warning_closed", 110);
-      expect.soft((await giftOf(db, f.donation))!.status).not.toBe("posted");
+      expect
+        .soft(readStagedGift(await giftOf(db, f.donation)).status)
+        .not.toBe("posted");
       await change("needs_response", 120);
       await change("under_review", 160);
       await change("prevented", 140);
@@ -1163,12 +1204,14 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
       for (const mode of ["anon", "authenticated"]) {
         expect(
-          (
-            await db.query(
-              "select has_function_privilege($1,'public.reduce_deferred_dispute(uuid,integer)','execute') allowed",
-              [mode],
-            )
-          ).rows[0].allowed,
+          readRow(
+            (
+              await db.query(
+                "select has_function_privilege($1,'public.reduce_deferred_dispute(uuid,integer)','execute') allowed",
+                [mode],
+              )
+            ).rows[0],
+          ).allowed,
         ).toBe(false);
       }
     }));
@@ -1263,12 +1306,14 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         reserved_cents: 8000,
       });
       expect(
-        (
-          await db.query(
-            "select processing_status from public.stripe_connect_events where id=$1",
-            [next.id],
-          )
-        ).rows[0].processing_status,
+        readRow(
+          (
+            await db.query(
+              "select processing_status from public.stripe_connect_events where id=$1",
+              [next.id],
+            )
+          ).rows[0],
+        ).processing_status,
       ).toBe("deferred");
       await expect(
         command(
@@ -1411,12 +1456,16 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ),
       );
 
-      const rev = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [f.stage],
-        )
-      ).rows[0].rev;
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [f.stage],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const result = await asCaller(
         db,

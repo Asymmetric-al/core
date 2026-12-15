@@ -12,6 +12,7 @@ import {
   inTx,
   role,
 } from "./wp8a-rest2a-harness";
+import { readInteger, readRow, readText } from "./postgres-result";
 
 const MIGRATIONS = join(__dirname, "../../../../supabase/migrations");
 
@@ -70,7 +71,7 @@ describe.skipIf(!ADMIN_URL)(
                 AND pg_get_functiondef(p.oid) ~* 'insert\\s+into\\s+(public\\.)?donations[\\s(]'
               ORDER BY 1`,
           )
-        ).rows.map((r) => r.f as string);
+        ).rows.map((r) => readText(readRow(r).f));
 
         expect(writers).toEqual([
           "private.parked_held_collection(uuid,uuid,uuid,uuid,jsonb,jsonb)",
@@ -98,11 +99,15 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         expect([saga.code, atomic.code]).toEqual(["42883", "42883"]);
 
-        const orphans = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.donations WHERE tenant_id IS NULL",
-          )
-        ).rows[0].n;
+        const orphans = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.donations WHERE tenant_id IS NULL",
+              )
+            ).rows[0],
+          ).n,
+        );
 
         expect(orphans).toBe(0);
       }));
@@ -119,11 +124,13 @@ describe.skipIf(!ADMIN_URL)(
           "55000 donations_without_tenant",
         );
 
-        const still = (
-          await db.query(
-            "SELECT attnotnull FROM pg_attribute WHERE attrelid = 'public.donations'::regclass AND attname = 'tenant_id'",
-          )
-        ).rows[0].attnotnull;
+        const still = readRow(
+          (
+            await db.query(
+              "SELECT attnotnull FROM pg_attribute WHERE attrelid = 'public.donations'::regclass AND attname = 'tenant_id'",
+            )
+          ).rows[0],
+        ).attnotnull;
 
         expect(still).toBe(false);
         await db.query("DELETE FROM public.donations WHERE tenant_id IS NULL");

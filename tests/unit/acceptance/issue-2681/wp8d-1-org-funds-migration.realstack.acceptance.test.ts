@@ -19,6 +19,13 @@ import {
 import { deriveFundType } from "../../../../packages/api/src/admin/contribution-shared/designation-set";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { checkMigrationOrder } from "../../../../scripts/release/migration-heads.mjs";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 const SEED_PATH = path.resolve(process.cwd(), "supabase/seed.sql");
 const MIG_DIR = path.resolve(process.cwd(), "supabase/migrations");
@@ -191,12 +198,14 @@ describe.skipIf(!ADMIN_URL)(
           [workerParty, fx.A.tenant],
         );
 
-        const workerId = (
-          await db.query(
-            `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id) VALUES ($1, $2, $3) RETURNING id`,
-            [fx.A.tenant, fx.A.entity, workerParty],
-          )
-        ).rows[0].id as string;
+        const workerId = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id) VALUES ($1, $2, $3) RETURNING id`,
+              [fx.A.tenant, fx.A.entity, workerParty],
+            )
+          ).rows[0],
+        );
 
         const invalidStatements: [string, string, unknown[]][] = [
           [
@@ -373,12 +382,14 @@ describe.skipIf(!ADMIN_URL)(
           "service_role",
           "tenant_guard",
         ]) {
-          const can = (
-            await db.query(
-              `SELECT has_function_privilege($1, 'private.create_legal_entity_with_starter_funds(uuid,text,text,text,text)', 'EXECUTE') AS ok`,
-              [r],
-            )
-          ).rows[0].ok;
+          const can = readRow(
+            (
+              await db.query(
+                `SELECT has_function_privilege($1, 'private.create_legal_entity_with_starter_funds(uuid,text,text,text,text)', 'EXECUTE') AS ok`,
+                [r],
+              )
+            ).rows[0],
+          ).ok;
 
           expect(can, r).toBe(false);
         }
@@ -514,12 +525,16 @@ describe.skipIf(!ADMIN_URL)(
              FOR EACH ROW EXECUTE FUNCTION pg_temp.fail_starter_org_fund();`,
         );
 
-        const entitiesBefore = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.legal_entities WHERE tenant_id = $1",
-            [fx.A.tenant],
-          )
-        ).rows[0].n as number;
+        const entitiesBefore = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.legal_entities WHERE tenant_id = $1",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         await db.query("SAVEPOINT atomic_fail");
         let failedMessage = "";
@@ -537,12 +552,16 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(failedMessage).toContain("planted_starter_failure");
 
-        const entitiesAfter = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.legal_entities WHERE tenant_id = $1",
-            [fx.A.tenant],
-          )
-        ).rows[0].n as number;
+        const entitiesAfter = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.legal_entities WHERE tenant_id = $1",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         expect(entitiesAfter).toBe(entitiesBefore);
       }));
@@ -649,9 +668,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(seedSql).toContain(":starter_org_fund");
         expect(m1Sql).toContain(":starter_org_fund");
 
-        const seededRows = (
-          await db.query(
-            `SELECT id, tenant_id, legal_entity_id, name, currency, system_purpose,
+        const seededRows = readRows(
+          (
+            await db.query(
+              `SELECT id, tenant_id, legal_entity_id, name, currency, system_purpose,
                     missionary_id, is_active, fund_kind, public_visibility,
                     restriction_class, public_note, shortcut_rank
                FROM public.funds
@@ -660,19 +680,22 @@ describe.skipIf(!ADMIN_URL)(
                 '00000000-0000-0000-0000-000000000002'::uuid
               )
               ORDER BY tenant_id, fund_kind, id`,
-          )
-        ).rows as Record<string, unknown>[];
+            )
+          ).rows,
+        );
 
         const fx = await seedTwoTenants(db);
 
-        const existingProject = (
-          await db.query(
-            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, fund_kind, public_visibility, restriction_class, is_active)
+        const existingProject = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, fund_kind, public_visibility, restriction_class, is_active)
              VALUES ($1, $2, 'Legacy Project', 'project', 'direct_link_only', 'unrestricted', true)
              RETURNING id`,
-            [fx.A.tenant, fx.A.entity],
-          )
-        ).rows[0].id as string;
+              [fx.A.tenant, fx.A.entity],
+            )
+          ).rows[0],
+        );
 
         const runBackfill = () =>
           db.query(
@@ -721,13 +744,17 @@ describe.skipIf(!ADMIN_URL)(
 
         await runBackfill();
 
-        const afterSecond = (
-          await db.query(
-            `SELECT count(*)::int AS n FROM public.funds
+        const afterSecond = readInteger(
+          readRow(
+            (
+              await db.query(
+                `SELECT count(*)::int AS n FROM public.funds
               WHERE tenant_id = $1 AND fund_kind = 'organization'`,
-            [fx.A.tenant],
-          )
-        ).rows[0].n as number;
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         expect(afterSecond).toBe(2);
 
@@ -955,12 +982,14 @@ describe.skipIf(!ADMIN_URL)(
           [demoTenant],
         );
 
-        const demoLegal = (
-          await upgClient.query(
-            "SELECT md5($1::text || ':legal')::uuid AS id",
-            [demoTenant],
-          )
-        ).rows[0].id as string;
+        const demoLegal = readRowId(
+          (
+            await upgClient.query(
+              "SELECT md5($1::text || ':legal')::uuid AS id",
+              [demoTenant],
+            )
+          ).rows[0],
+        );
 
         await upgClient.query(
           `INSERT INTO public.missionaries (id, tenant_id, legal_entity_id, party_id)
@@ -1028,13 +1057,15 @@ describe.skipIf(!ADMIN_URL)(
           baseRows.map((row) => [row.id, baseDeriveFundType(row)]),
         );
 
-        const siteId = (
-          await upgClient.query(
-            `INSERT INTO public.sites (tenant_id, name, is_default, status)
+        const siteId = readRowId(
+          (
+            await upgClient.query(
+              `INSERT INTO public.sites (tenant_id, name, is_default, status)
              VALUES ($1::uuid, 'Demo Upgrade Site', false, 'active') RETURNING id`,
-            [demoTenant],
-          )
-        ).rows[0].id as string;
+              [demoTenant],
+            )
+          ).rows[0],
+        );
 
         await upgClient.query(
           `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project,
@@ -1109,11 +1140,15 @@ describe.skipIf(!ADMIN_URL)(
           "A2: after M1 alone, zero starter org funds and zero hidden non-fee funds exist",
         ).toEqual({ org_funds: 0, hidden_non_fee: 0 });
 
-        const provDefAfterM1 = (
-          await upgClient.query(
-            "SELECT pg_get_functiondef('platform.provision_tenant(text,text,text,text,text,text)'::regprocedure) AS def",
-          )
-        ).rows[0].def as string;
+        const provDefAfterM1 = readText(
+          readRow(
+            (
+              await upgClient.query(
+                "SELECT pg_get_functiondef('platform.provision_tenant(text,text,text,text,text,text)'::regprocedure) AS def",
+              )
+            ).rows[0],
+          ).def,
+        );
 
         expect(
           provDefAfterM1,
@@ -1643,14 +1678,16 @@ describe.skipIf(!ADMIN_URL)(
         const hosts = await admitHosts(client, fx.A);
         await feeFund(client, fx.A);
 
-        const starterId = (
-          await client.query(
-            `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class, is_active)
+        const starterId = readRowId(
+          (
+            await client.query(
+              `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class, is_active)
              VALUES (md5($2::text || ':starter_org_fund')::uuid, $1::uuid, $2::uuid, 'General Fund', 'usd', 'organization', 'hidden', 'unrestricted', true)
              RETURNING id`,
-            [fx.A.tenant, fx.A.entity],
-          )
-        ).rows[0].id as string;
+              [fx.A.tenant, fx.A.entity],
+            )
+          ).rows[0],
+        );
 
         await client.query(
           `INSERT INTO public.audit_logs (tenant_id, action, resource_type, resource_id, details)
@@ -1693,11 +1730,13 @@ describe.skipIf(!ADMIN_URL)(
             );
             expect(output, label).toMatch(pattern);
 
-            const stillPresent = (
-              await client.query(
-                "SELECT to_regclass('private.wp8d_1_org_funds_down') AS t",
-              )
-            ).rows[0].t;
+            const stillPresent = readRow(
+              (
+                await client.query(
+                  "SELECT to_regclass('private.wp8d_1_org_funds_down') AS t",
+                )
+              ).rows[0],
+            ).t;
 
             expect(stillPresent, `${label} left DB untouched`).not.toBeNull();
             await afterRefusal?.();
@@ -1712,24 +1751,32 @@ describe.skipIf(!ADMIN_URL)(
         await expectRollbackRefused(
           "money row naming organization fund",
           async () => {
-            probePartyId = (
-              await client.query(
-                "SELECT public.donor_party_for_insert($1, NULL, 'Down Donor', NULL) AS p",
-                [fx.A.tenant],
-              )
-            ).rows[0].p as string;
-            probeDonorId = (
-              await client.query(
-                "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Down Donor') RETURNING id",
-                [fx.A.tenant, probePartyId],
-              )
-            ).rows[0].id as string;
-            probeDonationId = (
-              await client.query(
-                "INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status) VALUES ($1, $2, $3, 1000, 'usd', 'completed') RETURNING id",
-                [fx.A.tenant, probeDonorId, starterId],
-              )
-            ).rows[0].id as string;
+            probePartyId = readText(
+              readRow(
+                (
+                  await client.query(
+                    "SELECT public.donor_party_for_insert($1, NULL, 'Down Donor', NULL) AS p",
+                    [fx.A.tenant],
+                  )
+                ).rows[0],
+              ).p,
+            );
+            probeDonorId = readRowId(
+              (
+                await client.query(
+                  "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Down Donor') RETURNING id",
+                  [fx.A.tenant, probePartyId],
+                )
+              ).rows[0],
+            );
+            probeDonationId = readRowId(
+              (
+                await client.query(
+                  "INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status) VALUES ($1, $2, $3, 1000, 'usd', 'completed') RETURNING id",
+                  [fx.A.tenant, probeDonorId, starterId],
+                )
+              ).rows[0],
+            );
           },
           async () => {
             await client.query("DELETE FROM public.donations WHERE id = $1", [
@@ -1755,24 +1802,32 @@ describe.skipIf(!ADMIN_URL)(
         await expectRollbackRefused(
           "applied correction whose only destination is the starter fund",
           async () => {
-            correctedPartyId = (
-              await client.query(
-                "SELECT public.donor_party_for_insert($1, NULL, 'Corrected Donor', NULL) AS p",
-                [fx.A.tenant],
-              )
-            ).rows[0].p as string;
-            correctedDonorId = (
-              await client.query(
-                "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Corrected Donor') RETURNING id",
-                [fx.A.tenant, correctedPartyId],
-              )
-            ).rows[0].id as string;
-            correctedDonationId = (
-              await client.query(
-                "INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status) VALUES ($1, $2, 1000, 'usd', 'completed') RETURNING id",
-                [fx.A.tenant, correctedDonorId],
-              )
-            ).rows[0].id as string;
+            correctedPartyId = readText(
+              readRow(
+                (
+                  await client.query(
+                    "SELECT public.donor_party_for_insert($1, NULL, 'Corrected Donor', NULL) AS p",
+                    [fx.A.tenant],
+                  )
+                ).rows[0],
+              ).p,
+            );
+            correctedDonorId = readRowId(
+              (
+                await client.query(
+                  "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Corrected Donor') RETURNING id",
+                  [fx.A.tenant, correctedPartyId],
+                )
+              ).rows[0],
+            );
+            correctedDonationId = readRowId(
+              (
+                await client.query(
+                  "INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status) VALUES ($1, $2, 1000, 'usd', 'completed') RETURNING id",
+                  [fx.A.tenant, correctedDonorId],
+                )
+              ).rows[0],
+            );
             await client.query(
               `INSERT INTO public.contribution_adjustments
                  (tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface)
@@ -1800,12 +1855,16 @@ describe.skipIf(!ADMIN_URL)(
           /money row\(s\) reference an organization-level fund/i,
         );
         expect(
-          (
-            await client.query(
-              "SELECT count(*)::int AS n FROM public.funds WHERE id = $1",
-              [starterId],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await client.query(
+                  "SELECT count(*)::int AS n FROM public.funds WHERE id = $1",
+                  [starterId],
+                )
+              ).rows[0],
+            ).n,
+          ),
           "the refused Down kept the starter fund",
         ).toBe(1);
 
@@ -1903,24 +1962,28 @@ describe.skipIf(!ADMIN_URL)(
           await expectRollbackRefused(
             probe.label,
             async () => {
-              probeIntentId = (
-                await client.query(
-                  probe.intentSql,
-                  probe.intentNamesStarter
-                    ? [fx.A.tenant, hosts.siteId, starterId]
-                    : [fx.A.tenant, hosts.siteId],
-                )
-              ).rows[0].id as string;
+              probeIntentId = readRowId(
+                (
+                  await client.query(
+                    probe.intentSql,
+                    probe.intentNamesStarter
+                      ? [fx.A.tenant, hosts.siteId, starterId]
+                      : [fx.A.tenant, hosts.siteId],
+                  )
+                ).rows[0],
+              );
 
               if (probe.releaseSql) {
-                probeReleaseId = (
-                  await client.query(probe.releaseSql, [
-                    fx.A.tenant,
-                    hosts.siteId,
-                    probeIntentId,
-                    starterId,
-                  ])
-                ).rows[0].id as string;
+                probeReleaseId = readRowId(
+                  (
+                    await client.query(probe.releaseSql, [
+                      fx.A.tenant,
+                      hosts.siteId,
+                      probeIntentId,
+                      starterId,
+                    ])
+                  ).rows[0],
+                );
               }
             },
             async () => {
@@ -1964,13 +2027,15 @@ describe.skipIf(!ADMIN_URL)(
         await expectRollbackRefused(
           "audit row of an org-fund command",
           async () => {
-            probeAuditId = (
-              await client.query(
-                `INSERT INTO public.audit_logs (tenant_id, action, resource_type, resource_id, details)
+            probeAuditId = readRowId(
+              (
+                await client.query(
+                  `INSERT INTO public.audit_logs (tenant_id, action, resource_type, resource_id, details)
                  VALUES ($1, 'organization_fund_created', 'fund', $2, '{}'::jsonb) RETURNING id`,
-                [fx.A.tenant, starterId],
-              )
-            ).rows[0].id as string;
+                  [fx.A.tenant, starterId],
+                )
+              ).rows[0],
+            );
           },
           async () => {
             await client.query("DELETE FROM public.audit_logs WHERE id = $1", [
@@ -2001,13 +2066,15 @@ describe.skipIf(!ADMIN_URL)(
         await expectRollbackRefused(
           "non-starter organization fund exists",
           async () => {
-            probeOrgFundId = (
-              await client.query(
-                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class, is_active)
+            probeOrgFundId = readRowId(
+              (
+                await client.query(
+                  `INSERT INTO public.funds (tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class, is_active)
                  VALUES ($1, $2, 'Custom Org Fund', 'usd', 'organization', 'listed', 'unrestricted', true) RETURNING id`,
-                [fx.A.tenant, fx.A.entity],
-              )
-            ).rows[0].id as string;
+                  [fx.A.tenant, fx.A.entity],
+                )
+              ).rows[0],
+            );
           },
           async () => {
             await client.query("DELETE FROM public.funds WHERE id = $1", [
@@ -2036,14 +2103,16 @@ describe.skipIf(!ADMIN_URL)(
         await expectRollbackRefused(
           "B2: tenant_provisioned audit row referencing starter fund",
           async () => {
-            probeProvisionedAuditId = (
-              await client.query(
-                `INSERT INTO public.audit_logs (tenant_id, action, resource_type, resource_id, details)
+            probeProvisionedAuditId = readRowId(
+              (
+                await client.query(
+                  `INSERT INTO public.audit_logs (tenant_id, action, resource_type, resource_id, details)
                  VALUES ($1::uuid, 'tenant_provisioned', 'tenant', $1::text, jsonb_build_object('starter_fund_id', $2::text))
                  RETURNING id`,
-                [fx.A.tenant, starterId],
-              )
-            ).rows[0].id as string;
+                  [fx.A.tenant, starterId],
+                )
+              ).rows[0],
+            );
           },
           async () => {
             await client.query("DELETE FROM public.audit_logs WHERE id = $1", [
@@ -2073,11 +2142,13 @@ describe.skipIf(!ADMIN_URL)(
           "20261203010100",
         ]);
 
-        const downTableGone = (
-          await client.query(
-            "SELECT to_regclass('private.wp8d_1_org_funds_down') AS t",
-          )
-        ).rows[0].t;
+        const downTableGone = readRow(
+          (
+            await client.query(
+              "SELECT to_regclass('private.wp8d_1_org_funds_down') AS t",
+            )
+          ).rows[0],
+        ).t;
 
         expect(downTableGone).toBeNull();
 
@@ -2177,13 +2248,17 @@ describe.skipIf(!ADMIN_URL)(
           wp8dPair.map((f) => path.join(MIG_DIR, f)),
         );
 
-        const reappliedStarter = (
-          await client.query(
-            `SELECT count(*)::int AS n FROM public.funds
+        const reappliedStarter = readInteger(
+          readRow(
+            (
+              await client.query(
+                `SELECT count(*)::int AS n FROM public.funds
               WHERE tenant_id = $1 AND fund_kind = 'organization'`,
-            [fx.A.tenant],
-          )
-        ).rows[0].n as number;
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         expect(reappliedStarter).toBe(2);
         await expect(correctionFundLock()).resolves.toEqual({
@@ -2562,11 +2637,13 @@ describe.skipIf(!ADMIN_URL)(
         ).not.toMatch(/40P01|deadlock/i);
         expect(downRes.code, `D1(a) Down stderr=${downRes.stderr}`).toBe(0);
 
-        const downTableGone = (
-          await live.query(
-            "SELECT to_regclass('private.wp8d_1_org_funds_down') AS t",
-          )
-        ).rows[0].t;
+        const downTableGone = readRow(
+          (
+            await live.query(
+              "SELECT to_regclass('private.wp8d_1_org_funds_down') AS t",
+            )
+          ).rows[0],
+        ).t;
 
         expect(downTableGone).toBeNull();
       } finally {

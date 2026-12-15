@@ -36,6 +36,15 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Line, Side } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readDueReceipts,
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -332,14 +341,18 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(client, intake);
-      const row = (await giftOf(client, intake.donationId))!;
+      const row = readStagedGift(await giftOf(client, intake.donationId));
 
-      const rev = (
-        await client.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [row.id],
-        )
-      ).rows[0].rev as string;
+      const rev = readText(
+        readRow(
+          (
+            await client.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [row.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const approved = await asCaller(
         client,
@@ -357,8 +370,8 @@ describe.skipIf(!ADMIN_URL)(
         donor,
         pi,
         donation: intake.donationId,
-        stageId: row.id as string,
-        gift: approved.rows[0].r.posted_gift_id as string,
+        stageId: row.id,
+        gift: readText(readCommand(approved.rows[0]).posted_gift_id),
       };
     }
 
@@ -453,21 +466,29 @@ describe.skipIf(!ADMIN_URL)(
     const queueOf = (s: Stage) => queueOfOn(db, s);
 
     async function corrections(...tenants: string[]) {
-      return (
-        await db.query(
-          "select count(*)::int n from private.refund_receipt_corrections where tenant_id=any($1::uuid[])",
-          [tenants],
-        )
-      ).rows[0].n as number;
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "select count(*)::int n from private.refund_receipt_corrections where tenant_id=any($1::uuid[])",
+              [tenants],
+            )
+          ).rows[0],
+        ).n,
+      );
     }
 
     async function logsOf(...tenants: string[]) {
-      return (
-        await db.query(
-          "select count(*)::int n from public.email_send_logs where tenant_id=any($1::uuid[])",
-          [tenants],
-        )
-      ).rows[0].n as number;
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "select count(*)::int n from public.email_send_logs where tenant_id=any($1::uuid[])",
+              [tenants],
+            )
+          ).rows[0],
+        ).n,
+      );
     }
 
     async function markFileReady(factsId: string) {
@@ -481,25 +502,27 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function receiptLog(client: Client, s: Stage, factsId: string) {
-      return (
-        await client.query(
-          `insert into public.email_send_logs (
+      return readRowId(
+        (
+          await client.query(
+            `insert into public.email_send_logs (
              tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
              staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, metadata
            )
            values ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                    '{"allowed":true}'::jsonb, $5, jsonb_build_object('receipt_facts_id', $6::text))
            returning id`,
-          [
-            s.side.tenant,
-            `donation-receipt/${randomUUID()}`,
-            s.stageId,
-            s.donor,
-            HASH_A,
-            factsId,
-          ],
-        )
-      ).rows[0].id as string;
+            [
+              s.side.tenant,
+              `donation-receipt/${randomUUID()}`,
+              s.stageId,
+              s.donor,
+              HASH_A,
+              factsId,
+            ],
+          )
+        ).rows[0],
+      );
     }
 
     const forgeOpen = (s: Stage, facts: string, key = facts) =>
@@ -535,9 +558,11 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function labelPath(s: Stage, predecessor: string, successor: string) {
-      const due = (
-        (await db.query("select private.due_receipt_reissues(200) due")).rows[0]
-          .due as { staged_gift_id: string }[]
+      const due = readDueReceipts(
+        readRow(
+          (await db.query("select private.due_receipt_reissues(200) due"))
+            .rows[0],
+        ).due,
       ).filter((entry) => entry.staged_gift_id === s.stageId);
 
       const afterDue = (
@@ -1125,19 +1150,25 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(policy.ok, policy.message).toBe(true);
 
-          const rev = (
-            await client!.query(
-              "select revision from private.posted_gift_revision_state where tenant_id=$1 and posted_gift_id=$2",
-              [A.tenant, heldSource.gift],
-            )
-          ).rows[0].revision as number;
+          const rev = readInteger(
+            readRow(
+              (
+                await client!.query(
+                  "select revision from private.posted_gift_revision_state where tenant_id=$1 and posted_gift_id=$2",
+                  [A.tenant, heldSource.gift],
+                )
+              ).rows[0],
+            ).revision,
+          );
 
-          const line = (
-            await client!.query(
-              "select id from public.posted_gift_lines where posted_gift_id=$1 and line_number=1",
-              [heldSource.gift],
-            )
-          ).rows[0].id as string;
+          const line = readRowId(
+            (
+              await client!.query(
+                "select id from public.posted_gift_lines where posted_gift_id=$1 and line_number=1",
+                [heldSource.gift],
+              )
+            ).rows[0],
+          );
 
           const correction = await asCaller(
             client!,

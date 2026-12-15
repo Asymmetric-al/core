@@ -36,6 +36,7 @@ import {
   work,
 } from "./wp8a-rest1-harness";
 import type { Outcome, Side } from "./wp8a-rest1-harness";
+import { readRow, readRowId, readRows } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -73,27 +74,31 @@ describe.skipIf(!ADMIN_URL)(
     async function requestsOf(donationId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT id, request_kind, status, request_params, outcome_unknown, park_reason, attempt_count
+      return readRows(
+        (
+          await db.query(
+            `SELECT id, request_kind, status, request_params, outcome_unknown, park_reason, attempt_count
              FROM public.donation_saga_outbox WHERE donation_id = $1 ORDER BY request_kind`,
-          [donationId],
-        )
-      ).rows as Record<string, unknown>[];
+            [donationId],
+          )
+        ).rows,
+      );
     }
 
     async function eventCases(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT c.id, c.kind, c.event_id, c.donation_id, c.payment_object_id,
+      return readRows(
+        (
+          await db.query(
+            `SELECT c.id, c.kind, c.event_id, c.donation_id, c.payment_object_id,
                   (SELECT count(*)::int FROM public.mission_control_task_links AS l
                     WHERE l.record_type = 'payment_event_case' AND l.record_id = c.id::text) AS links
              FROM public.payment_event_cases AS c WHERE c.tenant_id = $1 ORDER BY c.created_at`,
-          [tenant],
-        )
-      ).rows as Record<string, unknown>[];
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     describe("the sweep", () => {
@@ -154,7 +159,7 @@ describe.skipIf(!ADMIN_URL)(
           const swept = await sweep(intake.donationId);
           expect(swept).toMatchObject({
             outcome: "abandoned",
-            abandoned_requests: [created.rows[0]!.id],
+            abandoned_requests: [readRow(created.rows[0]).id],
             cancel_operation_id: null,
           });
           await expect(requestsOf(intake.donationId)).resolves.toEqual([
@@ -172,8 +177,9 @@ describe.skipIf(!ADMIN_URL)(
           for (const target of ["sending", "retry_wait", "parked"] as const) {
             const intake = await giftIntake(db, fx.A);
 
-            const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
-              .id as string;
+            const op = readRowId(
+              (await enqueue(db, fx.A, intake.donationId)).rows[0],
+            );
 
             await claim(db, op);
 
@@ -320,7 +326,7 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           expect(replay).toMatchObject({
             outcome: "case_opened",
-            case_id: cases[0]!.id,
+            case_id: readRow(cases[0]).id,
           });
           await expect(eventCases(fx.A.tenant)).resolves.toHaveLength(1);
         }));
@@ -527,13 +533,15 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           const queued = await giftIntake(db, fx.A);
 
-          const queuedOp = (await enqueue(db, fx.A, queued.donationId)).rows[0]!
-            .id as string;
+          const queuedOp = readRowId(
+            (await enqueue(db, fx.A, queued.donationId)).rows[0],
+          );
 
           const known = await giftIntake(db, fx.A);
 
-          const knownOp = (await enqueue(db, fx.A, known.donationId)).rows[0]!
-            .id as string;
+          const knownOp = readRowId(
+            (await enqueue(db, fx.A, known.donationId)).rows[0],
+          );
 
           await claim(db, knownOp);
           await report(db, knownOp, 1, {
@@ -543,8 +551,9 @@ describe.skipIf(!ADMIN_URL)(
           });
           const unknown = await giftIntake(db, fx.A);
 
-          const unknownOp = (await enqueue(db, fx.A, unknown.donationId))
-            .rows[0]!.id as string;
+          const unknownOp = readRowId(
+            (await enqueue(db, fx.A, unknown.donationId)).rows[0],
+          );
 
           await claim(db, unknownOp);
           await report(db, unknownOp, 1, {
@@ -608,8 +617,9 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           const intake = await giftIntake(db, fx.A);
 
-          const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
-            .id as string;
+          const op = readRowId(
+            (await enqueue(db, fx.A, intake.donationId)).rows[0],
+          );
 
           const r = await guardUpdate(
             db,
@@ -672,8 +682,9 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           const intake = await giftIntake(db, fx.A);
 
-          const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
-            .id as string;
+          const op = readRowId(
+            (await enqueue(db, fx.A, intake.donationId)).rows[0],
+          );
 
           await claim(db, op);
           await report(db, op, 1, {
@@ -746,7 +757,7 @@ describe.skipIf(!ADMIN_URL)(
           const r = await attempt(
             db,
             "UPDATE public.payment_event_cases SET kind = kind WHERE id = $1",
-            [opened!.id],
+            [readRow(opened).id],
           );
 
           expect([r.code, r.message]).toEqual([
@@ -798,8 +809,9 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           const intake = await giftIntake(db, fx.A);
 
-          const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
-            .id as string;
+          const op = readRowId(
+            (await enqueue(db, fx.A, intake.donationId)).rows[0],
+          );
 
           await claim(db, op);
           await report(db, op, 1, {

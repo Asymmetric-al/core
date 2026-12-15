@@ -27,6 +27,7 @@ import {
   work,
 } from "./wp8a-rest1-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
+import { readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -69,7 +70,7 @@ describe.skipIf(!ADMIN_URL)(
           name: "Ann Lee",
           email: intake.contact!.email,
           profile_id: null,
-          party_id: after.parties.at(-1)!.id,
+          party_id: readRow(after.parties.at(-1)).id,
         });
         expect(after.parties.at(-1)!.display_name).toBe("Ann Lee");
         expect((await giftOf(db, intake.donationId))!).toMatchObject({
@@ -307,12 +308,14 @@ describe.skipIf(!ADMIN_URL)(
         });
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT email FROM public.donation_intake_contacts WHERE donation_id = $1",
-              [intake.donationId],
-            )
-          ).rows[0].email,
+          readRow(
+            (
+              await db.query(
+                "SELECT email FROM public.donation_intake_contacts WHERE donation_id = $1",
+                [intake.donationId],
+              )
+            ).rows[0],
+          ).email,
         ).toBe(typed);
       }));
 
@@ -377,7 +380,9 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "claimed",
           attempt: 2,
         });
-        expect((await tryApply(db, event.id, 2)).rows[0]!.r).toMatchObject({
+        expect(
+          readRow((await tryApply(db, event.id, 2)).rows[0]).r,
+        ).toMatchObject({
           outcome: "applied",
           donor_id: login.donor,
         });
@@ -458,7 +463,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await role(db, null);
-        expect(swept.rows[0]!.r).toMatchObject({ outcome: "abandoned" });
+        expect(readRow(swept.rows[0]).r).toMatchObject({
+          outcome: "abandoned",
+        });
         await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
         expect((await intakeRow(db, declined.donationId)).donor_id).toBeNull();
         expect((await intakeRow(db, abandoned.donationId)).donor_id).toBeNull();

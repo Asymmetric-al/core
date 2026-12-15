@@ -14,6 +14,7 @@ import {
   worker,
 } from "./wp8a-rest1-harness";
 import type { Side } from "./wp8a-rest1-harness";
+import { readRow, readRowId } from "./postgres-result";
 
 const sql =
   "SELECT * FROM public.donor_annual_activity($1::integer) ORDER BY page_number";
@@ -49,12 +50,14 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       await db.query("DELETE FROM public.profiles WHERE user_id=$1", [user]);
     }
 
-    const assignment = (
-      await db.query(
-        "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role) VALUES($1,$2,$3::authz.membership_role,CASE WHEN $3::authz.membership_role='staff' THEN 'finance'::authz.staff_role END) RETURNING id",
-        [user, side.tenant, kind],
-      )
-    ).rows[0].id;
+    const assignment = readRowId(
+      (
+        await db.query(
+          "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role) VALUES($1,$2,$3::authz.membership_role,CASE WHEN $3::authz.membership_role='staff' THEN 'finance'::authz.staff_role END) RETURNING id",
+          [user, side.tenant, kind],
+        )
+      ).rows[0],
+    );
 
     const donor = await existingDonor(db, side, {
       name: "Avery Donor",
@@ -81,25 +84,29 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         [A.tenant, owner.donor],
       );
 
-      const worker = (
-        await db.query(
-          `WITH party AS (
+      const worker = readRowId(
+        (
+          await db.query(
+            `WITH party AS (
              INSERT INTO public.parties(tenant_id,display_name,public_alias,do_not_publish)
              VALUES($1,'Private worker name','Withdrawn alias',true) RETURNING id)
            INSERT INTO public.missionaries(tenant_id,legal_entity_id,party_id)
            SELECT $1,$2,id FROM party RETURNING id`,
-          [A.tenant, A.entity],
-        )
-      ).rows[0].id;
+            [A.tenant, A.entity],
+          )
+        ).rows[0],
+      );
 
-      const workerFund = (
-        await db.query(
-          "INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility) VALUES($1,$2,'Staff-only worker fund',$3,'direct_link_only') RETURNING id",
-          [A.tenant, A.entity, worker],
-        )
-      ).rows[0].id;
+      const workerFund = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility) VALUES($1,$2,'Staff-only worker fund',$3,'direct_link_only') RETURNING id",
+            [A.tenant, A.entity, worker],
+          )
+        ).rows[0],
+      );
 
-      const legacyWorkerGift = legacy.rows[0].id;
+      const legacyWorkerGift = readRow(legacy.rows[0]).id;
       expect(
         (
           await db.query(
@@ -588,8 +595,8 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       const annual = await asCaller(db, owner, sql, [2024]);
       expect(annual.ok, annual.message).toBe(true);
       expect(annual.rows).toHaveLength(1);
-      expect(Number(annual.rows[0]!.page_number)).toBe(1);
-      expect(Number(annual.rows[0]!.gift_count)).toBe(4);
+      expect(Number(readRow(annual.rows[0]).page_number)).toBe(1);
+      expect(Number(readRow(annual.rows[0]).gift_count)).toBe(4);
 
       const gifts = annual.rows[0]!.gifts as {
         id: string;

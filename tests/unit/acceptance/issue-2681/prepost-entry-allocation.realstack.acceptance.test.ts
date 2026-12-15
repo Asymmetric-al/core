@@ -24,6 +24,14 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Line, Side } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -156,7 +164,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(db, intake);
-      const row = (await giftOf(db, intake.donationId))!;
+      const row = readStagedGift(await giftOf(db, intake.donationId));
       expect(row.donor_id).toBe(donor);
 
       if (options && "donorName" in options) {
@@ -173,7 +181,7 @@ describe.skipIf(!ADMIN_URL)(
         donor,
         pi,
         donation: intake.donationId,
-        stageId: row.id as string,
+        stageId: row.id,
       };
     }
 
@@ -240,12 +248,16 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function postViaCommand(s: Stage) {
-      const rev = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [s.stageId],
-        )
-      ).rows[0].rev;
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [s.stageId],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const result = await asCaller(
         db,
@@ -255,7 +267,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(result.ok, result.message).toBe(true);
-      const gift = result.rows[0].r.posted_gift_id as string;
+      const gift = readText(readCommand(result.rows[0]).posted_gift_id);
       expect(gift).toBeTruthy();
 
       return { ...s, gift };
@@ -353,17 +365,19 @@ describe.skipIf(!ADMIN_URL)(
 
         const deductible = Math.max(0, netTotal - nondeductibleCents);
 
-        const seq = (
-          await db.query(
-            `insert into public.legal_entity_receipt_sequences(tenant_id,legal_entity_id,next_number,updated_at)
+        const seq = readRow(
+          (
+            await db.query(
+              `insert into public.legal_entity_receipt_sequences(tenant_id,legal_entity_id,next_number,updated_at)
              values($1,$2,2,pg_catalog.clock_timestamp())
              on conflict (tenant_id,legal_entity_id) do update
                set next_number=public.legal_entity_receipt_sequences.next_number+1,
                    updated_at=pg_catalog.clock_timestamp()
              returning next_number-1 as receipt_number`,
-            [s.side.tenant, s.side.entity],
-          )
-        ).rows[0].receipt_number;
+              [s.side.tenant, s.side.entity],
+            )
+          ).rows[0],
+        ).receipt_number;
 
         const baseLines = (
           await db.query("select private.receipt_fact_lines($1,$2) lines", [
@@ -381,9 +395,10 @@ describe.skipIf(!ADMIN_URL)(
           amount_cents: byLine.get(Number(item.line_number)),
         }));
 
-        const factId = (
-          await db.query(
-            `insert into public.gift_receipt_facts(
+        const factId = readRowId(
+          (
+            await db.query(
+              `insert into public.gift_receipt_facts(
                tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,
                facts_version,fact_reason,donor_legal_name,donor_address,
                issuer_legal_name,issuer_country_code,issuer_tax_id,currency,
@@ -398,16 +413,17 @@ describe.skipIf(!ADMIN_URL)(
                join public.legal_entities le on le.tenant_id=pg.tenant_id and le.id=pg.legal_entity_id
               where pg.tenant_id=$1 and pg.id=$2
               returning id`,
-            [
-              s.side.tenant,
-              gift,
-              seq,
-              netTotal,
-              deductible,
-              JSON.stringify(netLines),
-            ],
-          )
-        ).rows[0].id as string;
+              [
+                s.side.tenant,
+                gift,
+                seq,
+                netTotal,
+                deductible,
+                JSON.stringify(netLines),
+              ],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           "update public.staged_gifts set status='posted',posted_at=pg_catalog.clock_timestamp(),updated_at=pg_catalog.clock_timestamp() where tenant_id=$1 and id=$2",
@@ -745,12 +761,16 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint zero_net");
 
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.posted_gifts where tenant_id=$1 and donation_id=$2",
-              [A.tenant, sZero.donation],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.posted_gifts where tenant_id=$1 and donation_id=$2",
+                  [A.tenant, sZero.donation],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
         expect(
           (
@@ -1511,12 +1531,16 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint rollback_atomicity");
 
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.posted_gifts where tenant_id=$1 and donation_id=$2",
-              [B.tenant, sRoll.donation],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.posted_gifts where tenant_id=$1 and donation_id=$2",
+                  [B.tenant, sRoll.donation],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
         expect(
           (
@@ -1567,11 +1591,16 @@ describe.skipIf(!ADMIN_URL)(
           grantees: ["postgres"],
         });
 
-        const effectDef = (
-          await db.query("select pg_get_functiondef($1::regprocedure) def", [
-            EFFECT_SIG,
-          ])
-        ).rows[0].def as string;
+        const effectDef = readText(
+          readRow(
+            (
+              await db.query(
+                "select pg_get_functiondef($1::regprocedure) def",
+                [EFFECT_SIG],
+              )
+            ).rows[0],
+          ).def,
+        );
 
         expect(effectDef).not.toContain("book_gift_effect_entries");
 

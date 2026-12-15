@@ -32,6 +32,7 @@ import type {
   Side,
   Staff,
 } from "./wp8a-rest2a-harness";
+import { readRow, readRows, readStagedGift } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -115,7 +116,7 @@ describe.skipIf(!ADMIN_URL)(
     async function paidGift(side: Side, options: GiftOptions, minutes: number) {
       const intake = await giftIntake(db, side, options);
       await pay(db, intake);
-      const id = (await giftOf(db, intake.donationId))!.id as string;
+      const id = readStagedGift(await giftOf(db, intake.donationId)).id;
       await replica(
         db,
         "UPDATE public.staged_gifts SET created_at = '2000-01-01T00:00:00Z'::timestamptz + make_interval(mins => $2) WHERE id = $1",
@@ -188,34 +189,40 @@ describe.skipIf(!ADMIN_URL)(
     async function postedOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT posted_by_mode FROM public.posted_gifts WHERE staged_gift_id = $1",
-          [giftId],
-        )
-      ).rows as Row[];
+      return readRows(
+        (
+          await db.query(
+            "SELECT posted_by_mode FROM public.posted_gifts WHERE staged_gift_id = $1",
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function sequenceOf(side: Side) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT next_number::int AS next_number FROM public.legal_entity_receipt_sequences WHERE tenant_id = $1 AND legal_entity_id = $2",
-          [side.tenant, side.entity],
-        )
-      ).rows as Row[];
+      return readRows(
+        (
+          await db.query(
+            "SELECT next_number::int AS next_number FROM public.legal_entity_receipt_sequences WHERE tenant_id = $1 AND legal_entity_id = $2",
+            [side.tenant, side.entity],
+          )
+        ).rows,
+      );
     }
 
     async function failuresOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT failed_runs, last_sqlstate FROM private.staged_gift_auto_post_failures WHERE staged_gift_id = $1",
-          [giftId],
-        )
-      ).rows as Row[];
+      return readRows(
+        (
+          await db.query(
+            "SELECT failed_runs, last_sqlstate FROM private.staged_gift_auto_post_failures WHERE staged_gift_id = $1",
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function heldAuditOf(giftId: string) {
@@ -424,7 +431,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await db.query("COMMIT");
-        const id = (await giftOf(db, intake.donationId))!.id as string;
+        const id = readStagedGift(await giftOf(db, intake.donationId)).id;
 
         for (const statement of FAULT) {
           await db.query(statement);
@@ -442,7 +449,9 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         await prepare(s1);
-        expect((await s1.query(AUTO_POST, [id])).rows[0]!.r).toMatchObject({
+        expect(
+          readRow((await s1.query(AUTO_POST, [id])).rows[0]).r,
+        ).toMatchObject({
           outcome: "failed",
           failed_runs: 1,
         });
@@ -471,7 +480,9 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         await prepare(s1);
-        expect((await s1.query(AUTO_POST, [id])).rows[0]!.r).toMatchObject({
+        expect(
+          readRow((await s1.query(AUTO_POST, [id])).rows[0]).r,
+        ).toMatchObject({
           outcome: "failed",
           failed_runs: 2,
         });

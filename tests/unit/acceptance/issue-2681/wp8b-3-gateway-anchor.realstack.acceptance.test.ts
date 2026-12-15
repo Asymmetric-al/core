@@ -27,6 +27,7 @@ import {
   requestDigest,
 } from "../../../../packages/api/src/email/gateway";
 import type { MailSubmission } from "../../../../packages/api/src/email/gateway";
+import { readRow } from "./postgres-result";
 
 vitestTest.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
@@ -62,12 +63,14 @@ describe.skipIf(!ADMIN_URL)(
 
       const membership = async (org: string) =>
         String(
-          (
-            await db.query(
-              "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true) RETURNING id",
-              [sharedLogin, org],
-            )
-          ).rows[0].id,
+          readRow(
+            (
+              await db.query(
+                "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true) RETURNING id",
+                [sharedLogin, org],
+              )
+            ).rows[0],
+          ).id,
         );
 
       membershipA = await membership(a.tenant);
@@ -480,7 +483,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(aged.rowCount).toBe(1);
       await expect(prepare()).resolves.toEqual({ id: nonce });
       expect((await created()).rows).toEqual([
-        { stamp: aged.rows[0].stamp, uses_database_time: false },
+        { stamp: readRow(aged.rows[0]).stamp, uses_database_time: false },
       ]);
 
       const {
@@ -494,7 +497,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("requires a durable purpose-specific source for notices, tests and sign-in mail", async () => {
       async function id(sql: string, args: unknown[]) {
-        return String((await db.query(`${sql} RETURNING id`, args)).rows[0].id);
+        return String(
+          readRow((await db.query(`${sql} RETURNING id`, args)).rows[0]).id,
+        );
       }
 
       const user = sharedLogin;
@@ -625,7 +630,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await db.query("RESET ROLE");
-      expect(columns.rows.map((r) => r.column_name)).toEqual([
+      expect(columns.rows.map((r) => readRow(r).column_name)).toEqual([
         "tenant_id",
         "id",
         "kind",
@@ -923,7 +928,7 @@ describe.skipIf(!ADMIN_URL)(
             staged_gift_id: null,
             recipient_kind: "typed",
             recipient_id: user,
-            submission_key: testDelivery.rows[0].idempotency_key,
+            submission_key: readRow(testDelivery.rows[0]).idempotency_key,
           },
         ]);
 
@@ -937,7 +942,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rowCount,
       ).toBe(1);
       await expect(reopenTest()).resolves.toMatchObject({
-        id: testDelivery.rows[0].id,
+        id: readRow(testDelivery.rows[0]).id,
         created: false,
       });
       await expect(ledger()).resolves.toEqual(before);
@@ -970,7 +975,9 @@ describe.skipIf(!ADMIN_URL)(
         message_id: "provider-message",
       });
       expect(
-        (await ledger()).find((row) => row.id === testDelivery.rows[0].id),
+        (await ledger()).find(
+          (row) => row.id === readRow(testDelivery.rows[0]).id,
+        ),
       ).toMatchObject({
         status: "sent",
         resend_message_id: "provider-message",
@@ -1150,11 +1157,13 @@ describe.skipIf(!ADMIN_URL)(
 
     it("returns the legacy gift to its posting isolation after a receipt command", async () => {
       const scope = async () =>
-        (
-          await db.query(
-            "SELECT nullif(current_setting('app.mail_receipt_gift',true),'') AS gift",
-          )
-        ).rows[0].gift;
+        readRow(
+          (
+            await db.query(
+              "SELECT nullif(current_setting('app.mail_receipt_gift',true),'') AS gift",
+            )
+          ).rows[0],
+        ).gift;
 
       const result = await open(a);
       expect(result.created).toBe(true);
@@ -1254,7 +1263,7 @@ describe.skipIf(!ADMIN_URL)(
               [pid.worker],
             );
 
-            expect(rows[0].waiting).toBe(true);
+            expect(readRow(rows[0]).waiting).toBe(true);
           },
           { timeout: 8000 },
         );
@@ -1387,7 +1396,7 @@ describe.skipIf(!ADMIN_URL)(
               [label],
             );
 
-            expect(rows[0].n).toBe(2);
+            expect(readRow(rows[0]).n).toBe(2);
           },
           { timeout: 5000 },
         );

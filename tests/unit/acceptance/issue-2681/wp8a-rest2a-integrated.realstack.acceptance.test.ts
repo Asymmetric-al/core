@@ -44,6 +44,7 @@ import {
   loseAfterActing,
 } from "../../../fixtures/stripe-provider-fake";
 import type { StripeProviderFake } from "../../../fixtures/stripe-provider-fake";
+import { readInteger, readRow } from "./postgres-result";
 
 function autocommitWorker(
   client: Client,
@@ -251,17 +252,21 @@ describe.skipIf(!ADMIN_URL)(
         const stagedCount = async () => {
           await role(db, null);
 
-          return (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.staged_gifts WHERE donation_id = $1",
-              [first.donation_id],
-            )
-          ).rows[0].n as number;
+          return readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.staged_gifts WHERE donation_id = $1",
+                  [first.donation_id],
+                )
+              ).rows[0],
+            ).n,
+          );
         };
 
         await db.query("SAVEPOINT gate_apply");
         await expect(
-          apply(db, event.id, firstClaim.attempt as number),
+          apply(db, event.id, readInteger(firstClaim.attempt)),
         ).resolves.toMatchObject({ outcome: "applied" });
         await expect(stagedCount()).resolves.toBe(1);
         await db.query("ROLLBACK TO SAVEPOINT gate_apply");
@@ -443,12 +448,16 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(applied.outcome).toBe("applied");
           expect(
-            (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.staged_gifts WHERE donation_id = $1",
-                [r.donation_id],
-              )
-            ).rows[0].n,
+            readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.staged_gifts WHERE donation_id = $1",
+                    [r.donation_id],
+                  )
+                ).rows[0],
+              ).n,
+            ),
           ).toBe(1);
         } finally {
           fake?.release();

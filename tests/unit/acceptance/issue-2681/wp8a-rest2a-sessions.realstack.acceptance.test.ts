@@ -26,9 +26,15 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Fixture, GiftRequest, Hosts } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+} from "./postgres-result";
 
 const outcomeOf = (a: Awaited<ReturnType<typeof launch>>) =>
-  a.ok ? (a.rows[0]!.r as { outcome: string }).outcome : said(a);
+  a.ok ? readCommand(a.rows[0]).outcome : said(a);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -129,12 +135,14 @@ describe.skipIf(!ADMIN_URL)(
             hosts.site,
           ]);
 
-          const siteB = (
-            await s1.query(
-              "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Taken over') RETURNING id",
-              [fx.B.tenant],
-            )
-          ).rows[0].id as string;
+          const siteB = readRowId(
+            (
+              await s1.query(
+                "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Taken over') RETURNING id",
+                [fx.B.tenant],
+              )
+            ).rows[0],
+          );
 
           await s1.query(
             `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project,
@@ -210,7 +218,7 @@ describe.skipIf(!ADMIN_URL)(
           answer: "committed",
         });
         await s2.query("COMMIT");
-        expect(answer.ok && answer.rows[0]!.r).toEqual({
+        expect(answer.ok && readRow(answer.rows[0]).r).toEqual({
           ...first,
           outcome: "replayed",
         });
@@ -234,7 +242,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const pi = paymentIntent();
         const claimed = await claim(db, r.operation_id);
-        await report(db, r.operation_id, claimed.attempt as number, {
+        await report(db, r.operation_id, readInteger(claimed.attempt), {
           result: "succeeded",
           provider_object_id: pi,
         });
@@ -310,12 +318,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F5: two reconciliations of one drifted account open one drift task; the second waits and finds it", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
-        const account = (
-          await db.query(
-            "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
-            [fx.A.tenant],
-          )
-        ).rows[0].id as string;
+        const account = readRowId(
+          (
+            await db.query(
+              "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         const closed = JSON.stringify({
           id: fx.A.account,
@@ -341,13 +351,17 @@ describe.skipIf(!ADMIN_URL)(
         const answer = await second;
         await s2.query(answer.ok ? "COMMIT" : "ROLLBACK");
 
-        const tasks = (
-          await db.query(
-            `SELECT count(*)::int AS n FROM public.mission_control_tasks
+        const tasks = readInteger(
+          readRow(
+            (
+              await db.query(
+                `SELECT count(*)::int AS n FROM public.mission_control_tasks
               WHERE tenant_id = $1 AND issue_type = 'payment_account_drift'`,
-            [fx.A.tenant],
-          )
-        ).rows[0].n as number;
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         expect({
           waited,

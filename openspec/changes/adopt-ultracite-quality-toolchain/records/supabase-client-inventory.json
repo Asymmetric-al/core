@@ -6381,7 +6381,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 369,
+    "line": 376,
     "column": 30,
     "kind": "call",
     "name": "sessionOf",
@@ -6390,7 +6390,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 413,
+    "line": 420,
     "column": 23,
     "kind": "wrapper",
     "name": "sessionOf",
@@ -6399,7 +6399,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 414,
+    "line": 421,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
@@ -6409,7 +6409,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 459,
+    "line": 466,
     "column": 19,
     "kind": "call",
     "name": "sessionOf",
@@ -6418,7 +6418,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 630,
+    "line": 637,
     "column": 22,
     "kind": "call",
     "name": "sessionOf",
@@ -6427,7 +6427,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 635,
+    "line": 642,
     "column": 21,
     "kind": "call",
     "name": "sessionOf",
@@ -6436,7 +6436,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 650,
+    "line": 657,
     "column": 23,
     "kind": "call",
     "name": "sessionOf",
@@ -6445,55 +6445,55 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 671,
+    "line": 678,
     "column": 14,
     "kind": "assertion",
     "name": "!",
     "database": "untyped",
     "reads": [
-      "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts:660 from(staged_gifts)"
+      "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts:667 from(staged_gifts)"
     ]
   },
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 672,
+    "line": 679,
     "column": 14,
     "kind": "assertion",
     "name": "!",
     "database": "untyped",
     "reads": [
-      "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts:660 from(staged_gifts)"
+      "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts:667 from(staged_gifts)"
     ]
   },
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 676,
+    "line": 683,
     "column": 20,
     "kind": "assertion",
     "name": "!",
     "database": "untyped",
     "reads": [
-      "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts:652 from(donations)"
+      "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts:659 from(donations)"
     ]
   },
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 677,
+    "line": 684,
     "column": 22,
     "kind": "assertion",
     "name": "!",
     "database": "untyped",
     "reads": [
-      "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts:660 from(staged_gifts)"
+      "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts:667 from(staged_gifts)"
     ]
   },
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 707,
+    "line": 714,
     "column": 34,
     "kind": "call",
     "name": "sessionOf",
@@ -6502,19 +6502,19 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 710,
+    "line": 717,
     "column": 31,
     "kind": "assertion",
     "name": "!",
     "database": "untyped",
     "reads": [
-      "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts:660 from(staged_gifts)"
+      "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts:667 from(staged_gifts)"
     ]
   },
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 717,
+    "line": 724,
     "column": 29,
     "kind": "call",
     "name": "sessionOf",
@@ -6523,7 +6523,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 735,
+    "line": 742,
     "column": 22,
     "kind": "call",
     "name": "sessionOf",
@@ -6532,7 +6532,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 850,
+    "line": 857,
     "column": 27,
     "kind": "call",
     "name": "sessionOf",
@@ -6541,7 +6541,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 865,
+    "line": 872,
     "column": 29,
     "kind": "call",
     "name": "sessionOf",
@@ -6550,7 +6550,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 872,
+    "line": 879,
     "column": 28,
     "kind": "call",
     "name": "sessionOf",
@@ -6622,7 +6622,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 55,
+    "line": 56,
     "column": 27,
     "kind": "wrapper",
     "name": "supabaseAdmin",
@@ -6631,7 +6631,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 74,
+    "line": 75,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6640,7 +6640,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 86,
+    "line": 87,
     "column": 37,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6649,7 +6649,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 97,
+    "line": 98,
     "column": 24,
     "kind": "wrapper",
     "name": "listedOnly",
@@ -6658,7 +6658,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 185,
+    "line": 186,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6667,7 +6667,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 207,
+    "line": 208,
     "column": 28,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6676,7 +6676,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 214,
+    "line": 215,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6685,7 +6685,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 234,
+    "line": 235,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6694,7 +6694,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 277,
+    "line": 278,
     "column": 30,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6703,7 +6703,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 283,
+    "line": 284,
     "column": 30,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6712,7 +6712,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 325,
+    "line": 328,
     "column": 30,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6721,7 +6721,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 334,
+    "line": 337,
     "column": 30,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6730,7 +6730,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 363,
+    "line": 366,
     "column": 28,
     "kind": "call",
     "name": "listedOnly",
@@ -6739,7 +6739,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 440,
+    "line": 443,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6748,7 +6748,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 477,
+    "line": 482,
     "column": 28,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6757,7 +6757,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 485,
+    "line": 490,
     "column": 28,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6766,7 +6766,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 500,
+    "line": 505,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6775,7 +6775,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 521,
+    "line": 526,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6784,7 +6784,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 530,
+    "line": 535,
     "column": 28,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6793,7 +6793,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 579,
+    "line": 586,
     "column": 26,
     "kind": "call",
     "name": "listedOnly",
@@ -6802,7 +6802,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 637,
+    "line": 648,
     "column": 28,
     "kind": "call",
     "name": "listedOnly",
@@ -6811,7 +6811,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 681,
+    "line": 692,
     "column": 39,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6820,7 +6820,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 719,
+    "line": 730,
     "column": 39,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6829,7 +6829,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 760,
+    "line": 771,
     "column": 11,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6838,7 +6838,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 811,
+    "line": 826,
     "column": 13,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6847,7 +6847,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 834,
+    "line": 849,
     "column": 32,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6856,7 +6856,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 888,
+    "line": 903,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6865,7 +6865,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 952,
+    "line": 967,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6874,7 +6874,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 959,
+    "line": 974,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6883,7 +6883,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1003,
+    "line": 1018,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6892,7 +6892,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 70,
+    "line": 71,
     "column": 18,
     "kind": "factory",
     "name": "createClient",
@@ -6902,7 +6902,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 99,
+    "line": 100,
     "column": 19,
     "kind": "wrapper",
     "name": "admin",
@@ -6911,7 +6911,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 100,
+    "line": 101,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
@@ -6921,7 +6921,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 543,
+    "line": 567,
     "column": 19,
     "kind": "call",
     "name": "asUser",
@@ -6930,7 +6930,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 565,
+    "line": 589,
     "column": 20,
     "kind": "wrapper",
     "name": "asUser",
@@ -6939,7 +6939,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 566,
+    "line": 590,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
@@ -6949,7 +6949,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 644,
+    "line": 668,
     "column": 24,
     "kind": "call",
     "name": "asUser",
@@ -6958,31 +6958,22 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 680,
+    "line": 704,
     "column": 18,
     "kind": "assertion",
     "name": "!",
     "database": "untyped",
     "reads": [
-      "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts:668 from(donations)"
+      "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts:692 from(donations)"
     ]
   },
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 697,
+    "line": 721,
     "column": 22,
     "kind": "call",
     "name": "admin",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 745,
-    "column": 9,
-    "kind": "call",
-    "name": "asUser",
     "database": "untyped"
   },
   {
@@ -6997,7 +6988,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 794,
+    "line": 793,
     "column": 9,
     "kind": "call",
     "name": "asUser",
@@ -7006,7 +6997,16 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 871,
+    "line": 818,
+    "column": 9,
+    "kind": "call",
+    "name": "asUser",
+    "database": "untyped"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 895,
     "column": 21,
     "kind": "call",
     "name": "asUser",
@@ -7015,7 +7015,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 964,
+    "line": 988,
     "column": 9,
     "kind": "call",
     "name": "admin",
@@ -7024,7 +7024,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 975,
+    "line": 999,
     "column": 9,
     "kind": "call",
     "name": "admin",
@@ -7060,7 +7060,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2a-auth-mail.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 874,
+    "line": 881,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -7069,7 +7069,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 902,
+    "line": 910,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7078,7 +7078,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 927,
+    "line": 935,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7087,7 +7087,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 987,
+    "line": 995,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7096,7 +7096,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 196,
+    "line": 197,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7105,7 +7105,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 242,
+    "line": 243,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7114,7 +7114,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 282,
+    "line": 283,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7123,7 +7123,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 325,
+    "line": 326,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7132,7 +7132,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 358,
+    "line": 359,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -7141,7 +7141,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 383,
+    "line": 384,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7150,7 +7150,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 410,
+    "line": 411,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -7168,7 +7168,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-effective-view.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 4144,
+    "line": 4274,
     "column": 30,
     "kind": "call",
     "name": "stub",
@@ -7177,7 +7177,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 75,
+    "line": 83,
     "column": 18,
     "kind": "factory",
     "name": "createClient",
@@ -7187,7 +7187,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 104,
+    "line": 112,
     "column": 19,
     "kind": "wrapper",
     "name": "admin",
@@ -7196,7 +7196,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 105,
+    "line": 113,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
@@ -7206,7 +7206,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 172,
+    "line": 180,
     "column": 5,
     "kind": "wrapper",
     "name": "asScopedSession",
@@ -7215,7 +7215,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 177,
+    "line": 185,
     "column": 14,
     "kind": "factory",
     "name": "createClient",
@@ -7225,7 +7225,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 462,
+    "line": 502,
     "column": 22,
     "kind": "call",
     "name": "asScopedSession",
@@ -7234,7 +7234,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 494,
+    "line": 534,
     "column": 26,
     "kind": "call",
     "name": "admin",
@@ -7243,7 +7243,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 503,
+    "line": 543,
     "column": 28,
     "kind": "call",
     "name": "admin",
@@ -7252,7 +7252,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 520,
+    "line": 560,
     "column": 28,
     "kind": "call",
     "name": "admin",
@@ -7261,7 +7261,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 576,
+    "line": 616,
     "column": 31,
     "kind": "call",
     "name": "admin",
@@ -7270,7 +7270,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 659,
+    "line": 699,
     "column": 29,
     "kind": "call",
     "name": "admin",
@@ -7279,7 +7279,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 773,
+    "line": 818,
     "column": 31,
     "kind": "call",
     "name": "admin",
@@ -7288,7 +7288,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 952,
+    "line": 1005,
     "column": 31,
     "kind": "call",
     "name": "admin",
@@ -7297,7 +7297,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1148,
+    "line": 1201,
     "column": 24,
     "kind": "call",
     "name": "asScopedSession",
@@ -7306,7 +7306,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1172,
+    "line": 1225,
     "column": 24,
     "kind": "call",
     "name": "asScopedSession",
@@ -7315,7 +7315,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1185,
+    "line": 1238,
     "column": 9,
     "kind": "call",
     "name": "asScopedSession",
@@ -7324,7 +7324,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1198,
+    "line": 1251,
     "column": 9,
     "kind": "call",
     "name": "asScopedSession",
@@ -7333,7 +7333,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1208,
+    "line": 1261,
     "column": 24,
     "kind": "call",
     "name": "asScopedSession",
@@ -7342,7 +7342,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1250,
+    "line": 1303,
     "column": 9,
     "kind": "call",
     "name": "admin",
@@ -7351,7 +7351,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1272,
+    "line": 1325,
     "column": 9,
     "kind": "call",
     "name": "asScopedSession",
@@ -7360,26 +7360,8 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1285,
+    "line": 1338,
     "column": 9,
-    "kind": "call",
-    "name": "asScopedSession",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 1297,
-    "column": 24,
-    "kind": "call",
-    "name": "asScopedSession",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 1316,
-    "column": 24,
     "kind": "call",
     "name": "asScopedSession",
     "database": "generated"
@@ -7396,7 +7378,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1363,
+    "line": 1369,
     "column": 24,
     "kind": "call",
     "name": "asScopedSession",
@@ -7405,7 +7387,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1379,
+    "line": 1403,
     "column": 24,
     "kind": "call",
     "name": "asScopedSession",
@@ -7414,7 +7396,25 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1396,
+    "line": 1416,
+    "column": 24,
+    "kind": "call",
+    "name": "asScopedSession",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 1432,
+    "column": 24,
+    "kind": "call",
+    "name": "asScopedSession",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 1449,
     "column": 9,
     "kind": "call",
     "name": "asScopedSession",
@@ -7423,7 +7423,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1414,
+    "line": 1467,
     "column": 9,
     "kind": "call",
     "name": "asScopedSession",
@@ -7432,7 +7432,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1423,
+    "line": 1476,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -7441,7 +7441,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1504,
+    "line": 1563,
     "column": 30,
     "kind": "factory",
     "name": "createClient",
@@ -7451,7 +7451,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1516,
+    "line": 1575,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -7460,7 +7460,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1576,
+    "line": 1639,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -7469,7 +7469,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1610,
+    "line": 1673,
     "column": 24,
     "kind": "call",
     "name": "asScopedSession",
@@ -7478,7 +7478,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1716,
+    "line": 1781,
     "column": 26,
     "kind": "call",
     "name": "admin",
@@ -7487,7 +7487,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1719,
+    "line": 1784,
     "column": 25,
     "kind": "call",
     "name": "asScopedSession",
@@ -7496,7 +7496,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1723,
+    "line": 1788,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -7505,7 +7505,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1730,
+    "line": 1795,
     "column": 11,
     "kind": "call",
     "name": "asScopedSession",
@@ -7514,7 +7514,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1929,
+    "line": 1998,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -7523,7 +7523,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1978,
+    "line": 2047,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -7532,7 +7532,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8c2-deferred-staff-followup.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 44,
+    "line": 45,
     "column": 25,
     "kind": "factory",
     "name": "createClient",

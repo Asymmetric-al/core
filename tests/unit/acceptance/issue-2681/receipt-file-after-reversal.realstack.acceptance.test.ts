@@ -31,6 +31,7 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Line, Row, Side } from "./wp8a-rest2a-harness";
+import { readInteger, readRow } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -1221,23 +1222,31 @@ describe.skipIf(!ADMIN_URL)(
         await k.change(s, "refund", 10_000, "succeeded");
         expect((await giftOf(db, s.donation))?.status).toBe("refunded");
         expect(
-          (
-            await db.query(
-              `select count(*)::int n from public.gift_receipt_files r
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  `select count(*)::int n from public.gift_receipt_files r
                  join public.gift_receipt_facts f on (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
                  join public.posted_gifts p on (p.tenant_id,p.id)=(f.tenant_id,f.posted_gift_id)
                 where p.donation_id=$1`,
-              [s.donation],
-            )
-          ).rows[0].n,
+                  [s.donation],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.posted_gifts where tenant_id=$1 and donation_id=$2",
-              [A.tenant, s.donation],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.posted_gifts where tenant_id=$1 and donation_id=$2",
+                  [A.tenant, s.donation],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
         expect(await k.claim(25, 2)).toEqual([]);
         await noNewMail(A.tenant, 0);
@@ -1610,12 +1619,16 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(secondCall).toEqual({ admitted: 0, decided: 0 });
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.gift_receipt_files where id = any($1::uuid[]) and status='pending' and next_attempt_at > now()",
-              [blocked],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.gift_receipt_files where id = any($1::uuid[]) and status='pending' and next_attempt_at > now()",
+                  [blocked],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(50);
         await noNewMail(A.tenant, 0);
         await unchanged();
@@ -1893,12 +1906,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows.map((r) => r.id)).toEqual([goodFile]);
         expect(secondCall).toEqual({ admitted: 6, decided: 6 });
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from public.gift_receipt_files where id = any($1::uuid[]) and status='pending' and next_attempt_at > now()",
-              [blocked],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from public.gift_receipt_files where id = any($1::uuid[]) and status='pending' and next_attempt_at > now()",
+                  [blocked],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(70);
 
         await db.query(
@@ -2105,19 +2122,23 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(await check()).toEqual([{ convalidated: true }]);
 
-          const searchPath = (
-            await c.query("select current_setting('search_path') p")
-          ).rows[0].p;
+          const searchPath = readRow(
+            (await c.query("select current_setting('search_path') p")).rows[0],
+          ).p;
 
           await c.query(rollbackBody());
           const rolledBackCatalog = await catalogOf(c);
           expect(await check()).toEqual([]);
           expect(
-            (
-              await c.query(
-                "select count(*)::int n from pg_attribute where attrelid='public.gift_receipt_files'::regclass and attname like 'prior\\_delivery\\_%'",
-              )
-            ).rows[0].n,
+            readInteger(
+              readRow(
+                (
+                  await c.query(
+                    "select count(*)::int n from pg_attribute where attrelid='public.gift_receipt_files'::regclass and attname like 'prior\\_delivery\\_%'",
+                  )
+                ).rows[0],
+              ).n,
+            ),
           ).toBe(2);
 
           const handed = await r.claim(1);

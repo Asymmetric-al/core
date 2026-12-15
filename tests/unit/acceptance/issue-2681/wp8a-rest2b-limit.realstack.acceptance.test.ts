@@ -32,6 +32,7 @@ import {
   twoSessions,
 } from "./wp8a-rest2a-harness";
 import type { Hosts, Side } from "./wp8a-rest2a-harness";
+import { readInteger, readRow, readRowId } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -73,12 +74,14 @@ describe.skipIf(!ADMIN_URL)(
     async function secondSite(side: Side) {
       await role(db, null);
 
-      const site = (
-        await db.query(
-          "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Second Site') RETURNING id",
-          [side.tenant],
-        )
-      ).rows[0].id as string;
+      const site = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Second Site') RETURNING id",
+            [side.tenant],
+          )
+        ).rows[0],
+      );
 
       const host = `second-${randomUUID().slice(0, 8)}.give.example.test`;
       await db.query(
@@ -120,12 +123,16 @@ describe.skipIf(!ADMIN_URL)(
     const attemptRows = async (tenant: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE tenant_id = $1",
-          [tenant],
-        )
-      ).rows[0].n as number;
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE tenant_id = $1",
+              [tenant],
+            )
+          ).rows[0],
+        ).n,
+      );
     };
 
     async function giver(side: Side): Promise<Actor> {
@@ -289,12 +296,16 @@ describe.skipIf(!ADMIN_URL)(
           await attemptGift(db, { host: hosts.site, address: from, key });
           await role(db, null);
 
-          const raw = (
-            await db.query(
-              "SELECT count(*)::int AS n FROM private.intake_rate_attempts AS a WHERE to_jsonb(a)::text LIKE $1 OR to_jsonb(a)::text LIKE $2",
-              [`%${from}%`, `%${key}%`],
-            )
-          ).rows[0].n;
+          const raw = readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM private.intake_rate_attempts AS a WHERE to_jsonb(a)::text LIKE $1 OR to_jsonb(a)::text LIKE $2",
+                  [`%${from}%`, `%${key}%`],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(raw).toBe(0);
 
@@ -459,12 +470,16 @@ describe.skipIf(!ADMIN_URL)(
             purge: "committed",
           });
           expect(
-            (
-              await db.query(
-                "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE bucket_digest = $1",
-                [bucket],
-              )
-            ).rows[0].n,
+            readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE bucket_digest = $1",
+                    [bucket],
+                  )
+                ).rows[0],
+              ).n,
+            ),
           ).toBe(1);
         } finally {
           await s1.query("ROLLBACK").catch(() => undefined);
@@ -518,7 +533,7 @@ describe.skipIf(!ADMIN_URL)(
             waited: true,
             second: "committed",
           });
-          expect(answer.ok && answer.rows[0]!.r).toMatchObject({
+          expect(answer.ok && readRow(answer.rows[0]).r).toMatchObject({
             admitted: false,
           });
           await expect(attemptRows(fx.A.tenant)).resolves.toBe(30);
@@ -683,7 +698,7 @@ describe.skipIf(!ADMIN_URL)(
                 waited: true,
                 second: "committed",
               });
-              expect(answer.ok && answer.rows[0]!.r).toMatchObject({
+              expect(answer.ok && readRow(answer.rows[0]).r).toMatchObject({
                 admitted: false,
                 bucket: "person",
               });
@@ -715,12 +730,16 @@ describe.skipIf(!ADMIN_URL)(
         await attemptGift(db, { host: hosts.site, address: address() });
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE bucket_digest = $1",
-              [other],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE bucket_digest = $1",
+                  [other],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(1);
       }));
 

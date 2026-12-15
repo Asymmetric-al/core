@@ -35,6 +35,14 @@ import {
 import { GET_RECEIPT_FILE_PDF } from "../../../../packages/api/src/receipt-files/staff-route";
 import type { PlatformOperationContext } from "../../../../packages/api/src/shared/with-operation";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import {
+  readBlockingPids,
+  readCommand,
+  readDueReceipts,
+  readInteger,
+  readRow,
+  readRowId,
+} from "./postgres-result";
 
 vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
   withPlatformOperation: (handler: unknown) => handler,
@@ -402,19 +410,23 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const side = world.A;
     const w = await worker(db, side, "standard");
 
-    const party = (
-      await db.query(
-        "SELECT party_id FROM public.missionaries WHERE tenant_id=$1 AND id=$2",
-        [side.tenant, w],
-      )
-    ).rows[0].party_id;
+    const party = readRow(
+      (
+        await db.query(
+          "SELECT party_id FROM public.missionaries WHERE tenant_id=$1 AND id=$2",
+          [side.tenant, w],
+        )
+      ).rows[0],
+    ).party_id;
 
-    const fund = (
-      await db.query(
-        "INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility) VALUES($1,$2,'Current public worker',$3,'direct_link_only') RETURNING id",
-        [side.tenant, side.entity, w],
-      )
-    ).rows[0].id;
+    const fund = readRowId(
+      (
+        await db.query(
+          "INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility) VALUES($1,$2,'Current public worker',$3,'direct_link_only') RETURNING id",
+          [side.tenant, side.entity, w],
+        )
+      ).rows[0],
+    );
 
     expect(
       (
@@ -634,8 +646,15 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           },
         ]);
         expect(
-          (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
-            .rows[0].due,
+          readDueReceipts(
+            readRow(
+              (
+                await db.query(
+                  "SELECT private.due_receipt_reissues(200) AS due",
+                )
+              ).rows[0],
+            ).due,
+          ),
         ).not.toContainEqual(
           expect.objectContaining({ staged_gift_id: waiting.stagedGiftId }),
         );
@@ -920,8 +939,12 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     ).toEqual([{ mail_disposition: null }]);
 
     expect(
-      (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
-        .rows[0].due,
+      readDueReceipts(
+        readRow(
+          (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
+            .rows[0],
+        ).due,
+      ),
     ).not.toContainEqual(
       expect.objectContaining({ staged_gift_id: corruptGift.stagedGiftId }),
     );
@@ -1085,12 +1108,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       const finance = await staff(db, world.A, "finance");
       const denied = await staff(db, world.A, "development");
 
-      const bAssignment = (
-        await db.query(
-          "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_active) VALUES($1,$2,'staff','finance',true) RETURNING id",
-          [finance.user, world.B.tenant],
-        )
-      ).rows[0].id;
+      const bAssignment = readRowId(
+        (
+          await db.query(
+            "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_active) VALUES($1,$2,'staff','finance',true) RETURNING id",
+            [finance.user, world.B.tenant],
+          )
+        ).rows[0],
+      );
 
       for (const [tenant, event, type] of [
         [world.A.tenant, ref, "email.failed"],
@@ -1295,7 +1320,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
             [gift.tenantId, parent.sendLogId],
           );
 
-          expect(result.rows[0].answer).toMatchObject({
+          expect(readRow(result.rows[0]).answer).toMatchObject({
             id: parent.sendLogId,
             claimed: false,
             status: "failed",
@@ -1338,11 +1363,15 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         if (competing) {
           await expect(blockedBy(db, openPid)).resolves.toBe(true);
           expect(
-            (
-              await db.query("SELECT pg_blocking_pids($1) AS blockers", [
-                openPid,
-              ])
-            ).rows[0].blockers,
+            readBlockingPids(
+              readRow(
+                (
+                  await db.query("SELECT pg_blocking_pids($1) AS blockers", [
+                    openPid,
+                  ])
+                ).rows[0],
+              ).blockers,
+            ),
           ).toContain(claimPid);
           await db.query("COMMIT");
         }
@@ -1426,7 +1455,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     try {
       await db.query("BEGIN");
       await db.query("SET LOCAL ROLE service_role");
-      expect((await open(request)).rows[0].answer).toMatchObject({
+      expect(readRow((await open(request)).rows[0]).answer).toMatchObject({
         id: separate.id,
         created: false,
       });
@@ -1479,12 +1508,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     let settle: Promise<QueryResult> | undefined;
 
     try {
-      const claim = (
-        await db.query(
-          "SELECT claimed_at::text FROM public.email_send_logs WHERE id=$1 AND tenant_id=$2",
-          [child.sendLogId, gift.tenantId],
-        )
-      ).rows[0].claimed_at;
+      const claim = readRow(
+        (
+          await db.query(
+            "SELECT claimed_at::text FROM public.email_send_logs WHERE id=$1 AND tenant_id=$2",
+            [child.sendLogId, gift.tenantId],
+          )
+        ).rows[0],
+      ).claimed_at;
 
       await opened.query("BEGIN");
       await opened.query(
@@ -1493,8 +1524,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       );
       await opened.query("SET LOCAL ROLE service_role");
 
-      const pid = (await settling.query("SELECT pg_backend_pid() AS id"))
-        .rows[0].id;
+      const pid = readInteger(
+        readRow((await settling.query("SELECT pg_backend_pid() AS id")).rows[0])
+          .id,
+      );
 
       settle = settling.query(
         "SELECT public.mail_delivery_settle_anchored($1,$2,$3,'sent',$4,NULL,NULL,$5) AS r",
@@ -1514,12 +1547,12 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         [gift.tenantId, gift.stagedGiftId, request],
       );
 
-      expect(repeated.rows[0].r).toMatchObject({
+      expect(readRow(repeated.rows[0]).r).toMatchObject({
         id: child.sendLogId,
         created: false,
       });
       await opened.query("COMMIT");
-      expect((await settle).rows[0].r.status).toBe("sent");
+      expect(readCommand((await settle).rows[0]).status).toBe("sent");
       expect(sink.calls).toHaveLength(2);
     } finally {
       await opened.query("ROLLBACK");
@@ -1641,7 +1674,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       {
         event_id: randomUUID(),
         type: "email.delivered",
-        message_id: terminal.rows[0].resend_message_id,
+        message_id: readRow(terminal.rows[0]).resend_message_id,
         occurred_at: new Date().toISOString(),
       },
     ]);

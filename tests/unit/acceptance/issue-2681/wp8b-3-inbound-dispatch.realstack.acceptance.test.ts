@@ -16,6 +16,7 @@ import { runDispatchRecoveryScan } from "../../../../packages/api/src/workflows/
 import { createOrReuseDispatchRequest } from "../../../../packages/api/src/workflows/ledger";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import type { WorkflowDispatchInput } from "../../../../packages/api/src/workflows/dispatch";
+import { readRow, readRowId } from "./postgres-result";
 
 const wire = vi.hoisted(() => ({
   client: undefined as unknown,
@@ -491,7 +492,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         ]);
         expect(warning).toHaveBeenCalledWith(
           "[workflows] dispatch_claim_release_failed",
-          { requestId: requests.rows[0].id },
+          { requestId: readRow(requests.rows[0]).id },
         );
         expect(
           (
@@ -611,19 +612,21 @@ test.runIf(ADMIN_URL)(
           [tenant, email],
         );
 
-        return { id: q.rows[0].id as string, email };
+        return { id: readRowId(q.rows[0]), email };
       };
 
       const linked = await store(a);
       const missing = await store(b);
 
       const initial = async (tenant: string, subject: string, email: string) =>
-        (
-          await db.query(
-            "INSERT INTO public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key,status) VALUES($1,'email','email/inbound-email.process.requested','email_inbound_message',$2,$3,'dispatched') RETURNING id",
-            [tenant, subject, `inbound-email/${email}`],
-          )
-        ).rows[0].id;
+        readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key,status) VALUES($1,'email','email/inbound-email.process.requested','email_inbound_message',$2,$3,'dispatched') RETURNING id",
+              [tenant, subject, `inbound-email/${email}`],
+            )
+          ).rows[0],
+        );
 
       const request = await initial(a, linked.id, linked.email);
       await initial(a, missing.id, missing.email);

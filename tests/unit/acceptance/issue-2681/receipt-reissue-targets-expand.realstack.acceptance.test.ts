@@ -31,6 +31,15 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { GiftOptions, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readBoolean,
+  readDueReceipts,
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -281,14 +290,16 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0].party_id as string;
 
-      const workerFundId = (
-        await client.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      const workerFundId = readRowId(
+        (
+          await client.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES ($1, $2, 'Worker Support Fund', $3, 'direct_link_only')
            RETURNING id`,
-          [side.tenant, side.entity, missionaryId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, missionaryId],
+          )
+        ).rows[0],
+      );
 
       return { side, finance, missionaryId, partyId, workerFundId };
     }
@@ -302,15 +313,19 @@ describe.skipIf(!ADMIN_URL)(
       const intake = await giftIntake(client, side, options);
       await pay(client, intake);
       const staged = (await giftOf(client, intake.donationId))!;
-      const stagedId = staged.id as string;
+      const stagedId = readStagedGift(staged).id;
       await role(client, null);
 
-      const rev = (
-        await client.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [stagedId],
-        )
-      ).rows[0].updated_at as string;
+      const rev = readText(
+        readRow(
+          (
+            await client.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [stagedId],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
 
       const approved = await asCaller(
         client,
@@ -701,7 +716,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(deliveryA3.ok, deliveryA3.message).toBe(true);
-        const deliveryA3Id = deliveryA3.rows[0]!.id as string;
+        const deliveryA3Id = readRowId(deliveryA3.rows[0]);
 
         const deliveryA1 = await insertReceiptLog(db, {
           tenantId: fx.A.tenant,
@@ -710,7 +725,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(deliveryA1.ok, deliveryA1.message).toBe(true);
-        const deliveryA1Id = deliveryA1.rows[0]!.id as string;
+        const deliveryA1Id = readRowId(deliveryA1.rows[0]);
 
         const updatedLogA3 = await insertReceiptLog(db, {
           tenantId: fx.A.tenant,
@@ -720,7 +735,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(updatedLogA3.ok, updatedLogA3.message).toBe(true);
-        const updatedLogA3Id = updatedLogA3.rows[0]!.id as string;
+        const updatedLogA3Id = readRowId(updatedLogA3.rows[0]);
 
         const shape1Pending = await attempt(
           db,
@@ -756,12 +771,12 @@ describe.skipIf(!ADMIN_URL)(
               SET completed_at = NULL
             WHERE id = $1
             RETURNING id, previous_facts_id, successor_facts_id, completed_at`,
-          [shape2Completed.rows[0]!.id],
+          [readRow(shape2Completed.rows[0]).id],
         );
 
         expect(shape4Reopened.ok, shape4Reopened.message).toBe(true);
         expect(shape4Reopened.rows[0]).toEqual({
-          id: shape2Completed.rows[0]!.id,
+          id: readRow(shape2Completed.rows[0]).id,
           previous_facts_id: giftA2.firstFactId,
           successor_facts_id: a2v2,
           completed_at: null,
@@ -825,7 +840,7 @@ describe.skipIf(!ADMIN_URL)(
             db,
             "sp_disp_ok",
             `UPDATE private.receipt_reissues SET mail_disposition = $2 WHERE id = $1`,
-            [shape3SourceB.rows[0]!.id, disposition],
+            [readRow(shape3SourceB.rows[0]).id, disposition],
           );
 
           expect(checkDisp.ok, String(disposition)).toBe(true);
@@ -901,7 +916,7 @@ describe.skipIf(!ADMIN_URL)(
           db,
           "sp_update_null_prev_label",
           `UPDATE private.receipt_reissues SET mail_reason = 'label' WHERE id = $1`,
-          [shape3First.rows[0]!.id],
+          [readRow(shape3First.rows[0]).id],
         );
 
         expect(updateNullPrevToLabel).toMatchObject({
@@ -914,7 +929,7 @@ describe.skipIf(!ADMIN_URL)(
           db,
           "sp_clear_prev_label",
           `UPDATE private.receipt_reissues SET previous_facts_id = NULL WHERE id = $1`,
-          [shape2Completed.rows[0]!.id],
+          [readRow(shape2Completed.rows[0]).id],
         );
 
         expect(clearPrevOnLabel).toMatchObject({
@@ -927,7 +942,7 @@ describe.skipIf(!ADMIN_URL)(
           db,
           "sp_delivery_no_target",
           `UPDATE private.receipt_reissues SET primary_delivery_id = $2 WHERE id = $1`,
-          [shape1Pending.rows[0]!.id, deliveryA1Id],
+          [readRow(shape1Pending.rows[0]).id, deliveryA1Id],
         );
 
         expect(deliveryWithoutTarget).toMatchObject({
@@ -1379,12 +1394,16 @@ describe.skipIf(!ADMIN_URL)(
         await clearProducedTargets(db, [fx.A.tenant, fx.B.tenant]);
 
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM private.receipt_reissues WHERE tenant_id = ANY($1::uuid[])",
-              [[fx.A.tenant, fx.B.tenant]],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM private.receipt_reissues WHERE tenant_id = ANY($1::uuid[])",
+                  [[fx.A.tenant, fx.B.tenant]],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
 
         for (const factId of [
@@ -1425,26 +1444,33 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SELECT private.process_receipt_reissues(25)");
 
         expect(
-          (
-            await db.query(
-              `SELECT count(*)::int AS n
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  `SELECT count(*)::int AS n
                  FROM public.gift_receipt_facts
                 WHERE posted_gift_id = ANY($1::uuid[])
                   AND fact_reason = 'worker_restricted'`,
-              [
-                [
-                  giftFirst.postedId,
-                  giftMoney.postedId,
-                  giftCorrection.postedId,
-                ],
-              ],
-            )
-          ).rows[0].n,
+                  [
+                    [
+                      giftFirst.postedId,
+                      giftMoney.postedId,
+                      giftCorrection.postedId,
+                    ],
+                  ],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
 
-        const dueDisabled = (
-          await db.query("SELECT private.due_receipt_reissues(200) AS due")
-        ).rows[0].due as { facts_id: string }[];
+        const dueDisabled = readDueReceipts(
+          readRow(
+            (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
+              .rows[0],
+          ).due,
+        );
 
         const disabledIds = new Set([
           giftFirst.firstFactId,
@@ -1541,9 +1567,12 @@ describe.skipIf(!ADMIN_URL)(
           constraint: "receipt_reissues_label_requires_predecessor_check",
         });
 
-        const dueWithoutNullPrevLabel = (
-          await db.query("SELECT private.due_receipt_reissues(200) AS due")
-        ).rows[0].due as { facts_id: string }[];
+        const dueWithoutNullPrevLabel = readDueReceipts(
+          readRow(
+            (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
+              .rows[0],
+          ).due,
+        );
 
         expect(
           dueWithoutNullPrevLabel.filter(
@@ -1577,12 +1606,16 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.email_send_logs WHERE tenant_id = $1 AND staged_gift_id = $2",
-              [fx.A.tenant, giftLabelNullPrev.stagedId],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.email_send_logs WHERE tenant_id = $1 AND staged_gift_id = $2",
+                  [fx.A.tenant, giftLabelNullPrev.stagedId],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }));
 
@@ -1616,49 +1649,52 @@ describe.skipIf(!ADMIN_URL)(
         await markFileReady(db, prevLabelSucc);
         await markFileReady(db, prevMoneySucc);
 
-        const prevLabelRowId = (
-          await db.query(
-            `INSERT INTO private.receipt_reissues (
+        const prevLabelRowId = readRowId(
+          (
+            await db.query(
+              `INSERT INTO private.receipt_reissues (
                tenant_id, posted_gift_id, previous_facts_id, successor_facts_id,
                requested_at, completed_at, mail_reason, mail_disposition
              )
              VALUES ($1, $2, $3, $4, timestamptz '2026-01-01T00:00:00Z',
                      clock_timestamp(), 'label', NULL)
              RETURNING id`,
-            [
-              fx.A.tenant,
-              giftPrevLabel.postedId,
-              giftPrevLabel.firstFactId,
-              prevLabelSucc,
-            ],
-          )
-        ).rows[0].id as string;
+              [
+                fx.A.tenant,
+                giftPrevLabel.postedId,
+                giftPrevLabel.firstFactId,
+                prevLabelSucc,
+              ],
+            )
+          ).rows[0],
+        );
 
-        const prevMoneyRowId = (
-          await db.query(
-            `INSERT INTO private.receipt_reissues (
+        const prevMoneyRowId = readRowId(
+          (
+            await db.query(
+              `INSERT INTO private.receipt_reissues (
                tenant_id, posted_gift_id, previous_facts_id, successor_facts_id,
                requested_at, completed_at, mail_reason, mail_disposition
              )
              VALUES ($1, $2, $3, $4, timestamptz '2026-01-01T00:00:00Z',
                      clock_timestamp(), 'money', NULL)
              RETURNING id`,
-            [
-              fx.A.tenant,
-              giftPrevMoney.postedId,
-              giftPrevMoney.firstFactId,
-              prevMoneySucc,
-            ],
-          )
-        ).rows[0].id as string;
+              [
+                fx.A.tenant,
+                giftPrevMoney.postedId,
+                giftPrevMoney.firstFactId,
+                prevMoneySucc,
+              ],
+            )
+          ).rows[0],
+        );
 
-        const dueWithPredecessor = (
-          await db.query("SELECT private.due_receipt_reissues(200) AS due")
-        ).rows[0].due as {
-          tenant_id: string;
-          staged_gift_id: string;
-          facts_id: string;
-        }[];
+        const dueWithPredecessor = readDueReceipts(
+          readRow(
+            (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
+              .rows[0],
+          ).due,
+        );
 
         expect(dueWithPredecessor).toContainEqual({
           tenant_id: fx.A.tenant,
@@ -2280,14 +2316,18 @@ describe.skipIf(!ADMIN_URL)(
             expect(headQueueRows).toHaveLength(0);
           }
 
-          const openRows = (
-            await db.query(
-              `SELECT count(*)::int AS n
+          const openRows = readInteger(
+            readRow(
+              (
+                await db.query(
+                  `SELECT count(*)::int AS n
                  FROM private.receipt_reissues
                 WHERE tenant_id = $1 AND posted_gift_id = $2 AND completed_at IS NULL`,
-              [fx.A.tenant, giftA.postedId],
-            )
-          ).rows[0].n as number;
+                  [fx.A.tenant, giftA.postedId],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(openRows).toBe(0);
         } finally {
@@ -2380,12 +2420,16 @@ describe.skipIf(!ADMIN_URL)(
             "private.queue_financial_receipt_reissue()",
             "private.reissue_delivery_disposition(uuid,uuid,uuid)",
           ]) {
-            const allowed = (
-              await db.query(
-                "SELECT has_function_privilege($1, $2::regprocedure, 'EXECUTE') AS allowed",
-                [grantee, fnSig],
-              )
-            ).rows[0].allowed as boolean;
+            const allowed = readBoolean(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT has_function_privilege($1, $2::regprocedure, 'EXECUTE') AS allowed",
+                    [grantee, fnSig],
+                  )
+                ).rows[0],
+              ).allowed,
+            );
 
             expect(allowed, `${grantee} -> ${fnSig}`).toBe(false);
           }
@@ -2393,14 +2437,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("SELECT private.process_receipt_reissues(25)");
 
-        const safeA = (
-          await db.query(
-            `SELECT id FROM public.gift_receipt_facts
+        const safeA = readRowId(
+          (
+            await db.query(
+              `SELECT id FROM public.gift_receipt_facts
               WHERE tenant_id = $1 AND posted_gift_id = $2
               ORDER BY facts_version DESC LIMIT 1`,
-            [fx.A.tenant, giftA.postedId],
-          )
-        ).rows[0].id as string;
+              [fx.A.tenant, giftA.postedId],
+            )
+          ).rows[0],
+        );
 
         await markFileReady(db, safeA);
 
@@ -2426,9 +2472,12 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(crossTenantOpen).toMatchObject({ ok: false, code: "40001" });
 
-        const dueA = (
-          await db.query("SELECT private.due_receipt_reissues(200) AS due")
-        ).rows[0].due as { tenant_id: string; facts_id: string }[];
+        const dueA = readDueReceipts(
+          readRow(
+            (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
+              .rows[0],
+          ).due,
+        );
 
         expect(dueA).toContainEqual(
           expect.objectContaining({ tenant_id: fx.A.tenant, facts_id: safeA }),
@@ -2480,7 +2529,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(firstUpsert.ok, firstUpsert.message).toBe(true);
         expect(firstUpsert.rows[0]).toMatchObject({ mail_reason: "label" });
-        const rowId = firstUpsert.rows[0]!.id as string;
+        const rowId = readRowId(firstUpsert.rows[0]);
 
         await db.query(
           "UPDATE private.receipt_reissues SET completed_at = clock_timestamp() WHERE previous_facts_id = $1",
@@ -2608,9 +2657,15 @@ describe.skipIf(!ADMIN_URL)(
           expect(succId).toBeTruthy();
           await markFileReady(db, succId);
 
-          const due = (
-            await db.query("SELECT private.due_receipt_reissues(200) AS due")
-          ).rows[0].due as { facts_id: string }[];
+          const due = readDueReceipts(
+            readRow(
+              (
+                await db.query(
+                  "SELECT private.due_receipt_reissues(200) AS due",
+                )
+              ).rows[0],
+            ).due,
+          );
 
           expect(due).toContainEqual(
             expect.objectContaining({ facts_id: succId }),

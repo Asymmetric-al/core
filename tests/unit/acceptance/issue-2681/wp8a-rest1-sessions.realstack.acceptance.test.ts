@@ -33,6 +33,13 @@ import {
   worker,
 } from "./wp8a-rest1-harness";
 import type { Fixture, Outcome } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -79,8 +86,9 @@ describe.skipIf(!ADMIN_URL)(
     const pidOf = (s: Client) => backend.get(s)!;
 
     async function pid(s: Client) {
-      return (await s.query("SELECT pg_backend_pid() AS p")).rows[0]
-        .p as number;
+      return readInteger(
+        readRow((await s.query("SELECT pg_backend_pid() AS p")).rows[0]).p,
+      );
     }
 
     async function waitsOn(waiter: number, holder: number) {
@@ -332,11 +340,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const intake = await giftIntake(db, fx.A, { lines });
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!;
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
 
         return {
           gift,
-          holds: await holdsOf(db, gift.id as string),
+          holds: await holdsOf(db, gift.id),
           finance: await staff(db, fx.A, "finance"),
         };
       });
@@ -460,12 +468,16 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(parties).toHaveLength(1);
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.donors WHERE tenant_id = $1 AND party_id = $2",
-              [fx.A.tenant, parties[0]!.party_id],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.donors WHERE tenant_id = $1 AND party_id = $2",
+                  [fx.A.tenant, parties[0]!.party_id],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(1);
         expect(login.user).toBeTruthy();
       }));
@@ -509,12 +521,16 @@ describe.skipIf(!ADMIN_URL)(
         expect("value" in named ? named.value : named.error).toBe(first);
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.donors d JOIN public.account_links al ON al.tenant_id = d.tenant_id AND al.party_id = d.party_id WHERE d.tenant_id = $1 AND al.user_id = $2",
-              [fx.A.tenant, login.user],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.donors d JOIN public.account_links al ON al.tenant_id = d.tenant_id AND al.party_id = d.party_id WHERE d.tenant_id = $1 AND al.user_id = $2",
+                  [fx.A.tenant, login.user],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(1);
       }));
 
@@ -524,8 +540,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(holds).toHaveLength(2);
         const s1 = await openSession();
         const s2 = await openSession();
-        await resolveIn(s1, fx, finance, holds[0]!.id as string);
-        const promotion = settle(promoteIn(s2, gift.id as string));
+        await resolveIn(s1, fx, finance, readRowId(holds[0]));
+        const promotion = settle(promoteIn(s2, readStagedGift(gift).id));
         await waitsOn(await pid(s2), await pid(s1));
         await s1.query("COMMIT");
         const refused = await promotion;
@@ -533,8 +549,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           "error" in refused && [refused.error.code, refused.error.message],
         ).toEqual(["23514", "staged_gift_held"]);
-        await resolveIn(s1, fx, finance, holds[1]!.id as string);
-        const second = settle(promoteIn(s2, gift.id as string));
+        await resolveIn(s1, fx, finance, readRowId(holds[1]));
+        const second = settle(promoteIn(s2, readStagedGift(gift).id));
         await waitsOn(await pid(s2), await pid(s1));
         await s1.query("ROLLBACK");
         const again = await second;
@@ -543,7 +559,7 @@ describe.skipIf(!ADMIN_URL)(
           "error" in again && [again.error.code, again.error.message],
         ).toEqual(["23514", "staged_gift_held"]);
         expect(
-          (await holdsOf(db, gift.id as string)).filter(
+          (await holdsOf(db, readStagedGift(gift).id)).filter(
             (h) => h.resolved_at === null,
           ),
         ).toHaveLength(1);
@@ -561,7 +577,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const resolution = settle(
-          resolveIn(s2, fx, finance, holds[0]!.id as string),
+          resolveIn(s2, fx, finance, readRowId(holds[0])),
         );
 
         await waitsOn(await pid(s2), await pid(s1));
@@ -624,7 +640,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           await pay(db, intake);
-          const gift = (await giftOf(db, intake.donationId))!;
+          const gift = readStagedGift(await giftOf(db, intake.donationId));
 
           const revRow = (
             await db.query(
@@ -636,7 +652,7 @@ describe.skipIf(!ADMIN_URL)(
           const financeUser = await staff(db, fx.A, "finance");
 
           return {
-            giftId: gift.id as string,
+            giftId: gift.id,
             rev: revRow.updated_at,
             finance: financeUser,
           };
@@ -687,14 +703,16 @@ describe.skipIf(!ADMIN_URL)(
     async function cancelsOf(donationId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT id, status, park_reason, request_params ->> 'payment_intent' AS pi
+      return readRows(
+        (
+          await db.query(
+            `SELECT id, status, park_reason, request_params ->> 'payment_intent' AS pi
              FROM public.donation_saga_outbox
             WHERE donation_id = $1 AND request_kind = 'cancel_payment'`,
-          [donationId],
-        )
-      ).rows as Record<string, unknown>[];
+            [donationId],
+          )
+        ).rows,
+      );
     }
 
     it("F3: the sweep and an apply naming the intake's queued create request take the request before the intake, so neither waits on the other in a cycle (40P01 before); the sweep waits on the intake's holder and the apply on the sweep (D-18, AL-2681 issue 2857 item 12: who waits on whom is asserted)", () =>
@@ -702,8 +720,7 @@ describe.skipIf(!ADMIN_URL)(
         const { intake, event } = await commit(async () => {
           const i = await giftIntake(db, fx.A);
 
-          const op = (await enqueue(db, fx.A, i.donationId)).rows[0]!
-            .id as string;
+          const op = readRowId((await enqueue(db, fx.A, i.donationId)).rows[0]);
 
           await ageIntake(db, i.donationId, 8);
 
@@ -744,8 +761,7 @@ describe.skipIf(!ADMIN_URL)(
         const { intake, op } = await commit(async () => {
           const i = await giftIntake(db, fx.A);
 
-          const o = (await enqueue(db, fx.A, i.donationId)).rows[0]!
-            .id as string;
+          const o = readRowId((await enqueue(db, fx.A, i.donationId)).rows[0]);
 
           await ageIntake(db, i.donationId, 8);
 
@@ -783,8 +799,7 @@ describe.skipIf(!ADMIN_URL)(
         const { intake, op } = await commit(async () => {
           const i = await giftIntake(db, fx.A);
 
-          const o = (await enqueue(db, fx.A, i.donationId)).rows[0]!
-            .id as string;
+          const o = readRowId((await enqueue(db, fx.A, i.donationId)).rows[0]);
 
           await claim(db, o);
           await ageIntake(db, i.donationId, 8);
@@ -948,13 +963,11 @@ describe.skipIf(!ADMIN_URL)(
         const { queued, known, eventId } = await commit(async () => {
           const x = await giftIntake(db, fx.A);
 
-          const q = (await enqueue(db, fx.A, x.donationId)).rows[0]!
-            .id as string;
+          const q = readRowId((await enqueue(db, fx.A, x.donationId)).rows[0]);
 
           const y = await giftIntake(db, fx.A);
 
-          const k = (await enqueue(db, fx.A, y.donationId)).rows[0]!
-            .id as string;
+          const k = readRowId((await enqueue(db, fx.A, y.donationId)).rows[0]);
 
           await claim(db, k);
 

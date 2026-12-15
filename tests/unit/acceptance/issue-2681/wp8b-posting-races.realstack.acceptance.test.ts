@@ -24,6 +24,13 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Fixture, Staff } from "./wp8a-rest1-harness";
 import { blockedBy, launch, pidOf } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -100,12 +107,16 @@ describe.skipIf(!ADMIN_URL)(
     async function stagedUpdatedAt(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0]!.updated_at as string;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [giftId],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
     }
 
     async function committedPaidGift(
@@ -126,15 +137,17 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("COMMIT");
 
-        const leakedGrant = (
-          await db.query(
-            "SELECT has_column_privilege('tenant_guard', 'public.donations', 'status', 'INSERT') AS leaked",
-          )
-        ).rows[0]!.leaked;
+        const leakedGrant = readRow(
+          (
+            await db.query(
+              "SELECT has_column_privilege('tenant_guard', 'public.donations', 'status', 'INSERT') AS leaked",
+            )
+          ).rows[0],
+        ).leaked;
 
         expect(leakedGrant).toBe(false);
-        const gift = (await giftOf(db, intake.donationId))!;
-        const rev = await stagedUpdatedAt(gift.id as string);
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
+        const rev = await stagedUpdatedAt(gift.id);
 
         return { intake, paid, gift, rev };
       } catch (error) {
@@ -165,7 +178,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, gift.id, rev, randomUUID(), "Leader approve"],
           );
 
-          expect(leadRes.rows[0]!.r.receipt_number).toBe(1);
+          expect(readCommand(leadRes.rows[0]).receipt_number).toBe(1);
 
           await prepareCallerTx(follower, financeA);
 
@@ -184,12 +197,16 @@ describe.skipIf(!ADMIN_URL)(
           expect(followRes.ok).toBe(false);
           expect(followRes.code).toBe("23514");
 
-          const counts = (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.posted_gifts WHERE tenant_id = $1 AND staged_gift_id = $2",
-              [fx.A.tenant, gift.id],
-            )
-          ).rows[0]!.n;
+          const counts = readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.posted_gifts WHERE tenant_id = $1 AND staged_gift_id = $2",
+                  [fx.A.tenant, gift.id],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(counts).toBe(1);
         }),
@@ -344,7 +361,7 @@ describe.skipIf(!ADMIN_URL)(
             contact: { email, first: "Bob", last: "Lee" },
           });
 
-          const holds = await holdsOf(db, gift.id as string);
+          const holds = await holdsOf(db, readStagedGift(gift).id);
 
           if (order === "hold_blocks_then_resolve") {
             await prepareCallerTx(s1, financeA);
@@ -368,17 +385,21 @@ describe.skipIf(!ADMIN_URL)(
             await prepareCallerTx(s2, financeA);
             await s2.query("SELECT public.resolve_gift_hold($1, $2, $3) AS r", [
               fx.A.tenant,
-              holds[0]!.id,
+              readRow(holds[0]).id,
               "Verified donor nickname",
             ]);
             await s2.query("COMMIT");
 
-            const postedAfterResolve = (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
-                [gift.id],
-              )
-            ).rows[0]!.n;
+            const postedAfterResolve = readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+                    [gift.id],
+                  )
+                ).rows[0],
+              ).n,
+            );
 
             expect(postedAfterResolve).toBe(0);
 
@@ -390,7 +411,7 @@ describe.skipIf(!ADMIN_URL)(
               [
                 fx.A.tenant,
                 gift.id,
-                await stagedUpdatedAt(gift.id as string),
+                await stagedUpdatedAt(readStagedGift(gift).id),
                 randomUUID(),
                 "Approve after hold resolved",
               ],
@@ -403,7 +424,7 @@ describe.skipIf(!ADMIN_URL)(
             await prepareCallerTx(s1, financeA);
             await s1.query("SELECT public.resolve_gift_hold($1, $2, $3) AS r", [
               fx.A.tenant,
-              holds[0]!.id,
+              readRow(holds[0]).id,
               "Verified donor nickname in flight",
             ]);
             await prepareCallerTx(s2, financeA);
@@ -498,21 +519,27 @@ describe.skipIf(!ADMIN_URL)(
             expect(res2.ok).toBe(false);
             expect(res2.code).toBe("23514");
 
-            const deferredStatus = (
-              await db.query(
-                "SELECT processing_status FROM public.stripe_connect_events WHERE id = $1",
-                [refundEv.id],
-              )
-            ).rows[0]!.processing_status;
+            const deferredStatus = readRow(
+              (
+                await db.query(
+                  "SELECT processing_status FROM public.stripe_connect_events WHERE id = $1",
+                  [refundEv.id],
+                )
+              ).rows[0],
+            ).processing_status;
 
             expect(deferredStatus).toBe("deferred");
 
-            const postedCount = (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
-                [gift.id],
-              )
-            ).rows[0]!.n;
+            const postedCount = readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+                    [gift.id],
+                  )
+                ).rows[0],
+              ).n,
+            );
 
             expect(postedCount).toBe(0);
           } else {
@@ -537,9 +564,7 @@ describe.skipIf(!ADMIN_URL)(
             await s2.query("COMMIT");
             expect(waited).toBe(true);
             expect(res2.ok).toBe(true);
-            expect((res2.rows[0]!.r as { outcome: string }).outcome).toBe(
-              "deferred",
-            );
+            expect(readCommand(res2.rows[0]).outcome).toBe("deferred");
           }
         }),
     );
@@ -596,7 +621,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(r2.ok).toBe(true);
           expect([
             r1.receipt_number,
-            (r2.rows[0]!.r as { receipt_number: number }).receipt_number,
+            readCommand(r2.rows[0]).receipt_number,
           ]).toEqual([1, 2]);
         }),
     );
@@ -763,12 +788,16 @@ describe.skipIf(!ADMIN_URL)(
             expect(res2.code).toBe("23514");
             expect(res2.message).toBe("staged_gift_deferred_event");
 
-            const postedCount = (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
-                [gift.id],
-              )
-            ).rows[0]!.n;
+            const postedCount = readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+                    [gift.id],
+                  )
+                ).rows[0],
+              ).n,
+            );
 
             expect(postedCount).toBe(0);
           } else if (order === "approve_commits_first") {
@@ -785,23 +814,31 @@ describe.skipIf(!ADMIN_URL)(
               ],
             );
 
-            expect(leadRes.rows[0]!.r.posted_gift_id).toBeTruthy();
+            expect(readCommand(leadRes.rows[0]).posted_gift_id).toBeTruthy();
             await s1.query("COMMIT");
             await insertReceivedEvent(s2);
 
-            const postedCount = (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
-                [gift.id],
-              )
-            ).rows[0]!.n;
+            const postedCount = readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+                    [gift.id],
+                  )
+                ).rows[0],
+              ).n,
+            );
 
-            const storedCount = (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.stripe_connect_events WHERE stripe_event_id = $1 AND processing_status = 'received'",
-                [eventId],
-              )
-            ).rows[0]!.n;
+            const storedCount = readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.stripe_connect_events WHERE stripe_event_id = $1 AND processing_status = 'received'",
+                    [eventId],
+                  )
+                ).rows[0],
+              ).n,
+            );
 
             expect(postedCount).toBe(1);
             expect(storedCount).toBe(1);
@@ -819,23 +856,31 @@ describe.skipIf(!ADMIN_URL)(
               ],
             );
 
-            expect(leadRes.rows[0]!.r.posted_gift_id).toBeTruthy();
+            expect(readCommand(leadRes.rows[0]).posted_gift_id).toBeTruthy();
             await insertReceivedEvent(s2);
             await s1.query("COMMIT");
 
-            const postedCount = (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
-                [gift.id],
-              )
-            ).rows[0]!.n;
+            const postedCount = readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+                    [gift.id],
+                  )
+                ).rows[0],
+              ).n,
+            );
 
-            const storedCount = (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.stripe_connect_events WHERE stripe_event_id = $1 AND processing_status = 'received'",
-                [eventId],
-              )
-            ).rows[0]!.n;
+            const storedCount = readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.stripe_connect_events WHERE stripe_event_id = $1 AND processing_status = 'received'",
+                    [eventId],
+                  )
+                ).rows[0],
+              ).n,
+            );
 
             expect(postedCount).toBe(1);
             expect(storedCount).toBe(1);

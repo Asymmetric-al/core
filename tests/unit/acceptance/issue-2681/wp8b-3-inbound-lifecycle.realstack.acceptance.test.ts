@@ -32,6 +32,7 @@ import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../packages/api/src/workfl
 import { inboundEmailProcessing } from "../../../../packages/api/src/workflows/functions/inbound-email-processing";
 import { runDispatchRecoveryScan } from "../../../../packages/api/src/workflows/recovery";
 import type { WorkflowDispatchInput } from "../../../../packages/api/src/workflows/dispatch";
+import { readRow, readRowId } from "./postgres-result";
 
 const wire = vi.hoisted(() => ({
   client: undefined as unknown,
@@ -796,7 +797,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(row.rows[0]).toMatchObject({ link: null });
-        expect(row.rows[0]!.body).not.toBe("failed");
+        expect(readRow(row.rows[0]).body).not.toBe("failed");
         await expect(supportRows(held)).resolves.toEqual({
           messages: 0,
           conversations: 0,
@@ -869,7 +870,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      const priorId = orphan.rows[0]!.id;
+      const priorId = readRow(orphan.rows[0]).id;
       wire.dispatch.mockClear();
       let interleaved = false;
 
@@ -1043,7 +1044,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      const resumeId = orphan.rows[0]!.id as string;
+      const resumeId = readRowId(orphan.rows[0]);
       wire.dispatch.mockClear();
       await Promise.all([scan(), webhook(mail)]);
       await scan();
@@ -1064,7 +1065,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      const loserId = loser.rows[0]!.id as string;
+      const loserId = readRowId(loser.rows[0]);
       await scan(undefined, loser.rows[0]!.next_attempt_at);
       expect(sent().map((e) => e.dispatchRequestId)).toEqual([resumeId]);
 
@@ -1129,7 +1130,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      const resumeId = orphan.rows[0]!.id as string;
+      const resumeId = readRowId(orphan.rows[0]);
       wire.dispatch.mockClear();
       await scan(1, orphan.rows[0]!.next_attempt_at);
       expect(subjects()).toEqual([
@@ -1290,7 +1291,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(recovered.rows).toHaveLength(1);
-      expect(subjects()).toEqual([[held, recovered.rows[0]!.id]]);
+      expect(subjects()).toEqual([[held, readRow(recovered.rows[0]).id]]);
       await scan();
       expect(wire.list).toHaveBeenCalledOnce();
     });
