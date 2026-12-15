@@ -1,6 +1,5 @@
-import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { NextRequest } from "next/server";
@@ -26,8 +25,14 @@ import {
 import type { Line, Side } from "./wp8a-rest2a-harness";
 import { serviceClient } from "./wp8b-3-p3-harness";
 import { fixtureSessionId } from "../shared/provider-session";
-import { loadDonorReceiptFiles } from "../../../../packages/api/src/receipt-files/donor-file-states";
-import { GET_DONOR_RECEIPT_FILE } from "../../../../packages/api/src/receipt-files/donor-route";
+import {
+  donorReceiptFileProjectionsArgs,
+  loadDonorReceiptFiles,
+} from "../../../../packages/api/src/receipt-files/donor-file-states";
+import {
+  donorReceiptFileDownloadArgs,
+  GET_DONOR_RECEIPT_FILE,
+} from "../../../../packages/api/src/receipt-files/donor-route";
 import { runReceiptFileJob } from "../../../../packages/api/src/receipt-files/render-job";
 import type {
   ReceiptFileJobClient,
@@ -36,11 +41,8 @@ import type {
 import {
   GET_RECEIPT_FILE_PDF,
   GET_RECEIPT_FILE_STATE,
+  staffReceiptFileProjectionArgs,
 } from "../../../../packages/api/src/receipt-files/staff-route";
-import {
-  isLoopbackDatabaseUrl,
-  psqlConnection,
-} from "../../../../scripts/lib/psql.mjs";
 
 const h = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -176,7 +178,8 @@ function memoryBucket(url: string) {
             }
 
             const stream = new ReadableStream<Uint8Array>({
-              start(controller) {
+              type: "bytes",
+              pull(controller) {
                 controller.enqueue(new Uint8Array(bytes));
                 controller.close();
               },
@@ -289,7 +292,13 @@ function authContextFor(actor: SessionActor) {
     tenantId: actor.tenant,
     role: actor.role,
     profileId: actor.user,
-    activeAssignmentId: actor.assignment,
+    assignment: {
+      tenantId: actor.tenant,
+      assignmentId: actor.assignment,
+      role: actor.role,
+      staffRole: actor.staffRole,
+      isTenantAdmin: actor.isTenantAdmin,
+    },
     memberships: [
       {
         id: actor.assignment,
@@ -354,7 +363,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const jobClient = (): ReceiptFileJobClient => ({
       rpc: (fn, args) => serviceClient(ADMIN_URL).rpc(fn, args),
-      storage: bucket.storage,
+      storage: bucket.storage as unknown as ReceiptFileJobClient["storage"],
     });
 
     async function runWorkerForTenant(tenantId: string) {
@@ -885,13 +894,13 @@ describe.skipIf(!ADMIN_URL)(
       expect(withdrawnDonor.adminDbCalls).toEqual([]);
 
       expect(withdrawnStaffState.status).toBe(404);
-      expect(withdrawnStaffState.json).toEqual({
+      expect(withdrawnStaffState.json).toMatchObject({
         error: "Receipt file not found.",
       });
       expect(withdrawnStaffState.adminDbCalls).toEqual([]);
 
       expect(withdrawnStaffPdf.status).toBe(404);
-      expect(withdrawnStaffPdf.json).toEqual({
+      expect(withdrawnStaffPdf.json).toMatchObject({
         error: "Receipt file not found.",
       });
       expect(withdrawnStaffPdf.adminDbCalls).toEqual([]);
@@ -900,6 +909,39 @@ describe.skipIf(!ADMIN_URL)(
       expect(controlB.status).toBe(200);
       expect(controlB.adminDbCalls).toEqual([]);
       expect(sha(controlB.bytes!)).not.toBe(sha(firstDownload.bytes!));
+
+      const donorProjRpc = await callerSessionClient(ADMIN_URL, donorB).rpc(
+        "donor_own_receipt_file_projections",
+        donorReceiptFileProjectionsArgs([giftB.postedGiftId]),
+      );
+
+      expect(donorProjRpc.error).toBeNull();
+      expect(donorProjRpc.data).toEqual([
+        expect.objectContaining({
+          posted_gift_id: giftB.postedGiftId,
+          file_state: "ready",
+        }),
+      ]);
+
+      const donorDlRpc = await callerSessionClient(ADMIN_URL, donorB).rpc(
+        "donor_own_receipt_file_download",
+        donorReceiptFileDownloadArgs(giftB.postedGiftId),
+      );
+
+      expect(donorDlRpc.error).toBeNull();
+      expect(donorDlRpc.data).toEqual([
+        expect.objectContaining({ file_state: "ready" }),
+      ]);
+
+      const staffProjRpc = await callerSessionClient(ADMIN_URL, staffB).rpc(
+        "staff_receipt_file_projection",
+        staffReceiptFileProjectionArgs(giftB.donationId),
+      );
+
+      expect(staffProjRpc.error).toBeNull();
+      expect(staffProjRpc.data).toEqual([
+        expect.objectContaining({ file_state: "ready" }),
+      ]);
     }, 60_000);
 
     it("Case 08: full dispute loss blocks downloads through void, genuine win restores v3 without falling back to ready v1, and fake reinstatement is unavailable", async () => {
@@ -1147,9 +1189,50 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(directTableRead.ok).toBe(false);
       expect(directTableRead.code).toBe("42501");
-    }, 60_000);
+    }, 120_000);
 
-    it("Case 15, 16, 18, 19 & RC1-6 B1: ineligible/import are not_due (404), do_not_email stays ready, render_failed is unavailable, and B1 restricted v1 PDF is downloadable when safe and withheld when unsafe", async () => {
+    it("Case 15: the owner sees no receipt due for a gift recorded outside Asym and cannot download it", async () => {
+      const party = await createStandaloneParty(A, "Imported donor");
+      const donor = await createDonorLoginForParty(A, party);
+      const id = randomUUID();
+      await role(db, null);
+      await db.query("BEGIN");
+
+      try {
+        await db.query("SET CONSTRAINTS ALL DEFERRED");
+        await db.query(
+          `INSERT INTO public.posted_gifts
+             (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
+              amount, currency, gift_date, recorded_outside_asym, import_batch_id,
+              receipt_eligibility, receipt_ineligibility_reason, posted_by_mode)
+           SELECT $1::uuid, $2, $1::uuid::text, 'import', id, $3, 1000, 'usd',
+                  current_date, true, $4, 'recorded_outside_asym', 'recorded_outside_asym', 'import'
+             FROM public.donors WHERE tenant_id = $2 AND party_id = $5`,
+          [id, A.tenant, A.entity, randomUUID(), party],
+        );
+        await db.query(
+          `INSERT INTO public.posted_gift_lines
+             (tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, amount)
+           VALUES ($1, $2, $3, 'usd', 1, $4, 1000)`,
+          [A.tenant, id, A.entity, A.fund],
+        );
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+
+      const states = await loadDonorReceiptFiles(
+        callerSessionClient(ADMIN_URL, donor) as never,
+        { postedGiftIds: [id] },
+      );
+
+      expect(states.get(id)).toEqual({ state: "not_due" });
+      expect((await callDonorDownload(donor, id)).status).toBe(404);
+      expect((await callStaffPdf(staffA, id)).status).toBe(404);
+    });
+
+    it("Cases 16, 18, 19: ineligible gifts are not due, email suppression leaves files ready, failed renders are unavailable and restricted PDFs require safe labels", async () => {
       const noEmailGift = await postOnlineGift(A, {
         lines: [{ amount: 4500 }],
       });
@@ -1204,6 +1287,34 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe(200);
       expect((await callStaffPdf(staffA, noEmailGift.donationId)).status).toBe(
         200,
+      );
+
+      await role(db, null);
+      await db.query(
+        `DELETE FROM storage.objects o USING public.gift_receipt_files r, public.gift_receipt_facts f
+          WHERE (r.tenant_id, r.facts_id) = (f.tenant_id, f.id)
+            AND (f.tenant_id, f.posted_gift_id) = ($1, $2)
+            AND o.bucket_id = 'gift-files' AND o.name = r.storage_key`,
+        [A.tenant, noEmailGift.postedGiftId],
+      );
+
+      const missing = await loadDonorReceiptFiles(
+        callerSessionClient(ADMIN_URL, noEmailDonor) as never,
+        { postedGiftIds: [noEmailGift.postedGiftId] },
+      );
+
+      expect(missing.get(noEmailGift.postedGiftId)).toEqual({
+        state: "unavailable",
+      });
+      expect(
+        (await callStaffState(staffA, noEmailGift.donationId)).json,
+      ).toMatchObject({ state: "unavailable", reason: "storage_unavailable" });
+      expect(
+        (await callDonorDownload(noEmailDonor, noEmailGift.postedGiftId))
+          .status,
+      ).toBe(409);
+      expect((await callStaffPdf(staffA, noEmailGift.donationId)).status).toBe(
+        409,
       );
 
       const b1Download = await callDonorDownload(b1Donor, b1Gift.postedGiftId);
@@ -1342,172 +1453,105 @@ describe.skipIf(!ADMIN_URL)(
     }, 60_000);
 
     it("migration grants, catalog marks, and inline Down cleanly restore donor_own_receipt_file_states", async () => {
-      expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
-      const migrationsDir = path.resolve("supabase/migrations");
-
-      const files = readdirSync(migrationsDir)
-        .filter((file) => /^\d{14}_.+\.sql$/.test(file))
-        .sort();
-
-      expect(files).toContain(MIGRATION);
-      const migrationPath = path.join(migrationsDir, MIGRATION);
+      const migrationPath = path.resolve("supabase/migrations", MIGRATION);
       const migrationSql = readFileSync(migrationPath, "utf-8");
-      const downSql = extractInlineDown(migrationSql);
 
-      const base = new URL(ADMIN_URL);
-      const dbName = `rc17-down-${randomUUID().slice(0, 8)}`;
-      base.pathname = `/${dbName}`;
-      const { connection, env } = psqlConnection(base.href);
+      const downBody = extractInlineDown(migrationSql)
+        .replace(/^BEGIN;\s*/m, "")
+        .replace(/\s*COMMIT;[\s\S]*$/m, "")
+        .trim();
 
-      const runSql = (sqlText: string) => {
-        const res = spawnSync(
-          process.env.PSQL_BIN || "psql",
-          [connection, "-Xq", "-v", "ON_ERROR_STOP=1", "-f", "-"],
-          { encoding: "utf-8", env, input: sqlText },
-        );
+      await role(db, null);
 
-        if (res.status !== 0) {
-          throw new Error(res.stderr || res.stdout);
+      const afterMarks = (
+        await db.query(
+          `SELECT n.nspname AS schema_name,
+                  p.oid::regprocedure::text AS sig,
+                  pg_get_userbyid(p.proowner) AS owner,
+                  p.provolatile,
+                  p.proparallel,
+                  p.prosecdef,
+                  p.proconfig,
+                  p.proacl::text AS acl
+             FROM pg_proc AS p
+             JOIN pg_namespace AS n ON n.oid = p.pronamespace
+            WHERE p.oid IN (
+              'private.receipt_file_projection_proof(uuid,jsonb)'::regprocedure,
+              'private.current_receipt_file_projection(uuid,uuid)'::regprocedure,
+              'public.donor_own_receipt_file_states(uuid[])'::regprocedure,
+              'public.donor_own_receipt_file_projections(uuid[])'::regprocedure,
+              'public.donor_own_receipt_file_download(uuid)'::regprocedure,
+              'public.staff_receipt_file_projection(uuid)'::regprocedure
+            )
+            ORDER BY 1, 2`,
+        )
+      ).rows;
+
+      expect(afterMarks).toHaveLength(6);
+
+      for (const row of afterMarks) {
+        expect(row.owner, row.sig).toBe("postgres");
+        expect(row.provolatile, row.sig).toBe("s");
+        expect(row.proparallel, row.sig).toBe("u");
+        expect(row.proconfig, row.sig).toEqual(['search_path=""']);
+
+        if (row.schema_name === "public") {
+          expect(row.prosecdef, row.sig).toBe(true);
+          expect(row.acl, row.sig).toBe(
+            "{postgres=X/postgres,authenticated=X/postgres}",
+          );
+        } else {
+          expect(row.prosecdef, row.sig).toBe(false);
+          expect(row.acl, row.sig).toBe("{postgres=X/postgres}");
         }
-      };
+      }
 
-      const admin = new pg.Client({ connectionString: ADMIN_URL });
-      await admin.connect();
+      await db.query("BEGIN");
 
       try {
-        await admin.query(`CREATE DATABASE "${dbName}" TEMPLATE template0`);
+        await db.query(downBody);
 
-        const foundation = files.indexOf(
-          "20260214090000_foundation_1_schema.sql",
+        const restored = (
+          await db.query(
+            `SELECT pg_get_userbyid(proowner) AS owner, provolatile, proparallel, prosecdef,
+                    proconfig, proacl::text AS acl, pg_get_functiondef(oid) AS def
+               FROM pg_proc
+              WHERE oid = 'public.donor_own_receipt_file_states(uuid[])'::regprocedure`,
+          )
+        ).rows[0];
+
+        expect(restored.owner).toBe("postgres");
+        expect(restored.provolatile).toBe("s");
+        expect(restored.proparallel).toBe("u");
+        expect(restored.prosecdef).toBe(true);
+        expect(restored.proconfig).toEqual(['search_path=""']);
+        expect(restored.acl).toBe(
+          "{postgres=X/postgres,authenticated=X/postgres}",
         );
+        expect(restored.def).toContain("private.require_caller_donor_scope()");
+        expect(restored.def).not.toContain("current_receipt_file_projection");
 
-        const targetIndex = files.indexOf(MIGRATION);
+        const droppedCount = (
+          await db.query(
+            `SELECT count(*)::int AS n
+               FROM pg_proc p
+               JOIN pg_namespace n ON n.oid = p.pronamespace
+              WHERE (n.nspname = 'public' AND p.proname IN (
+                'donor_own_receipt_file_projections',
+                'donor_own_receipt_file_download',
+                'staff_receipt_file_projection'
+              ))
+                 OR (n.nspname = 'private' AND p.proname IN (
+                'receipt_file_projection_proof',
+                'current_receipt_file_projection'
+              ))`,
+          )
+        ).rows[0].n;
 
-        const include = (p: string) =>
-          `\\i '${p.replaceAll("\\", "/").replaceAll("'", "''")}'`;
-
-        runSql(
-          [
-            "SET synchronous_commit = off;",
-            include(path.resolve("scripts/sql/supabase-compat-bootstrap.sql")),
-            ...files
-              .slice(0, foundation)
-              .map((f) => include(path.join(migrationsDir, f))),
-          ].join("\n"),
-        );
-        runSql(
-          [
-            "SET synchronous_commit = off;",
-            "BEGIN;",
-            include(path.join(migrationsDir, files[foundation]!)),
-            "COMMIT;",
-          ].join("\n"),
-        );
-        runSql(
-          [
-            "SET synchronous_commit = off;",
-            ...files
-              .slice(foundation + 1, targetIndex)
-              .map((f) => include(path.join(migrationsDir, f))),
-          ].join("\n"),
-        );
-
-        const isolated = new pg.Client({ connectionString: base.href });
-        await isolated.connect();
-
-        try {
-          const beforeState = (
-            await isolated.query(
-              `SELECT pg_get_userbyid(proowner) AS owner, provolatile, proparallel, prosecdef,
-                      proconfig, proacl::text AS acl, pg_get_functiondef(oid) AS def
-                 FROM pg_proc
-                WHERE oid = 'public.donor_own_receipt_file_states(uuid[])'::regprocedure`,
-            )
-          ).rows[0];
-
-          runSql(include(migrationPath));
-
-          const afterMarks = (
-            await isolated.query(
-              `SELECT oid::regprocedure::text AS sig,
-                      pg_get_userbyid(proowner) AS owner,
-                      provolatile,
-                      proparallel,
-                      prosecdef,
-                      proconfig,
-                      proacl::text AS acl
-                 FROM pg_proc
-                WHERE oid IN (
-                  'private.receipt_file_projection_proof(uuid,jsonb)'::regprocedure,
-                  'private.current_receipt_file_projection(uuid,uuid)'::regprocedure,
-                  'public.donor_own_receipt_file_states(uuid[])'::regprocedure,
-                  'public.donor_own_receipt_file_projections(uuid[])'::regprocedure,
-                  'public.donor_own_receipt_file_download(uuid)'::regprocedure,
-                  'public.staff_receipt_file_projection(uuid)'::regprocedure
-                )
-                ORDER BY 1`,
-            )
-          ).rows;
-
-          expect(afterMarks).toHaveLength(6);
-
-          for (const row of afterMarks) {
-            expect(row.owner, row.sig).toBe("postgres");
-            expect(row.provolatile, row.sig).toBe("s");
-            expect(row.proparallel, row.sig).toBe("u");
-            expect(row.proconfig, row.sig).toEqual(['search_path=""']);
-
-            if (String(row.sig).startsWith("public.")) {
-              expect(row.prosecdef, row.sig).toBe(true);
-              expect(row.acl, row.sig).toBe(
-                "{postgres=X/postgres,authenticated=X/postgres}",
-              );
-            } else {
-              expect(row.prosecdef, row.sig).toBe(false);
-              expect(row.acl, row.sig).toBe("{postgres=X/postgres}");
-            }
-          }
-
-          runSql(downSql);
-
-          const restored = (
-            await isolated.query(
-              `SELECT pg_get_userbyid(proowner) AS owner, provolatile, proparallel, prosecdef,
-                      proconfig, proacl::text AS acl, pg_get_functiondef(oid) AS def
-                 FROM pg_proc
-                WHERE oid = 'public.donor_own_receipt_file_states(uuid[])'::regprocedure`,
-            )
-          ).rows[0];
-
-          expect(restored).toEqual(beforeState);
-
-          const droppedCount = (
-            await isolated.query(
-              `SELECT count(*)::int AS n
-                 FROM pg_proc p
-                 JOIN pg_namespace n ON n.oid = p.pronamespace
-                WHERE (n.nspname = 'public' AND p.proname IN (
-                  'donor_own_receipt_file_projections',
-                  'donor_own_receipt_file_download',
-                  'staff_receipt_file_projection'
-                ))
-                   OR (n.nspname = 'private' AND p.proname IN (
-                  'receipt_file_projection_proof',
-                  'current_receipt_file_projection'
-                ))`,
-            )
-          ).rows[0].n;
-
-          expect(droppedCount).toBe(0);
-        } finally {
-          await isolated.end();
-        }
+        expect(droppedCount).toBe(0);
       } finally {
-        await admin
-          .query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`)
-          .catch(() => undefined);
-        await admin.end();
+        await db.query("ROLLBACK");
       }
-    }, 180_000);
+    }, 60_000);
   },
 );

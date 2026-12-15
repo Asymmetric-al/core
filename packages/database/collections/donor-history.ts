@@ -48,6 +48,8 @@ const donorHistoryTransactionSchema = z.object({
       z.object({ state: z.literal("ready"), url: z.string().min(1) }),
       z.object({ state: z.literal("pending") }),
       z.object({ state: z.literal("reissuing") }),
+      z.object({ state: z.literal("unavailable") }),
+      z.object({ state: z.literal("not_due") }),
     ])
     .optional(),
 });

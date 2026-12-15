@@ -72,33 +72,33 @@ describe("AL-2681 P4b the giving history's receipt cell", () => {
     expect(ownApiDownloadMock).toHaveBeenCalledWith(FILE_URL, {});
   });
 
-  it("(rule 2) says 'Receipt not ready yet' for a file being made, with no button", () => {
+  it("(rule 2, D-18 AL-2681: donor history copy updated to Preparing receipt) says 'Preparing receipt' for a file being made, with no button", () => {
     render(<ReceiptLink tx={gift({ receiptFile: { state: "pending" } })} />);
-    expect(screen.getByText("Receipt not ready yet")).toBeTruthy();
+    expect(screen.getByText("Preparing receipt")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("(rule 3) a gift with no stored file shows No receipt with no legacy fallback button", () => {
+  it("(rule 3, D-18 AL-2681: donor history copy updated to No receipt due) a gift with no stored file shows No receipt due with no legacy fallback button", () => {
     render(<ReceiptLink tx={gift({})} />);
-    expect(screen.getByText("No receipt")).toBeTruthy();
+    expect(screen.getByText("No receipt due")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("only a paid gift shows a stored file or its waiting line", () => {
+  it("only a paid gift shows a stored file or its waiting line (D-18 AL-2681: updated donor history copy)", () => {
     for (const receiptFile of [
       { state: "ready", url: FILE_URL } as const,
       { state: "pending" } as const,
     ]) {
       render(<ReceiptLink tx={gift({ status: "Refunded", receiptFile })} />);
-      expect(screen.getByText("No receipt")).toBeTruthy();
+      expect(screen.getByText("No receipt due")).toBeTruthy();
       expect(screen.queryByRole("button")).toBeNull();
-      expect(screen.queryByText("Receipt not ready yet")).toBeNull();
+      expect(screen.queryByText("Preparing receipt")).toBeNull();
       cleanup();
     }
   });
 });
 
-it("announces Being reissued and suppresses the legacy download", () => {
+it("announces Receipt being updated and suppresses the legacy download (D-18 AL-2681: donor history copy updated)", () => {
   const original = gift({ receiptFile: { state: "reissuing" } });
 
   const tx = toDonorHistoryTransaction({
@@ -111,7 +111,7 @@ it("announces Being reissued and suppresses the legacy download", () => {
   expect(tx.receiptFile).toEqual({ state: "reissuing" });
   expect("receiptUrl" in tx).toBe(false);
   render(<ReceiptLink tx={tx} />);
-  expect(screen.getByText("Being reissued")).toBeTruthy();
+  expect(screen.getByText("Receipt being updated")).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
   expect(ownApiDownloadMock).not.toHaveBeenCalled();
 });
@@ -202,6 +202,42 @@ describe("AL-2681 RC1-7 donor history net receipt label, separated amounts, and 
     cleanup();
 
     render(<ReceiptLink tx={gift({ status: "Refunded" })} />);
+    expect(screen.getByText("No receipt due")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    cleanup();
+
+    const unavailableTx = toDonorHistoryTransaction({
+      ...gift({ receiptFile: { state: "unavailable" } }),
+      designation: {
+        name: "Nairobi Water Wells",
+        type: "fund",
+        avatarUrl: null,
+      },
+      missionary: null,
+      fund: null,
+    });
+
+    expect(unavailableTx.receiptFile).toEqual({ state: "unavailable" });
+    render(<ReceiptLink tx={unavailableTx} />);
+    expect(
+      screen.getByText("Receipt unavailable · contact the organization"),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    cleanup();
+
+    const notDueTx = toDonorHistoryTransaction({
+      ...gift({ receiptFile: { state: "not_due" } }),
+      designation: {
+        name: "Nairobi Water Wells",
+        type: "fund",
+        avatarUrl: null,
+      },
+      missionary: null,
+      fund: null,
+    });
+
+    expect(notDueTx.receiptFile).toEqual({ state: "not_due" });
+    render(<ReceiptLink tx={notDueTx} />);
     expect(screen.getByText("No receipt due")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });

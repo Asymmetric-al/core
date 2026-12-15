@@ -108,7 +108,7 @@ packages/api/src/identity/sign-in-limits.ts admin_client 1 ruling:D-2910
 packages/api/src/identity/tenant-guard.ts admin_client 1 ruling:D-2910
 packages/api/src/operator/mfa.ts visitor_forwarding_fetch 1 ruling:D-2910
 packages/api/src/receipt-files/donor-route.ts admin_client 1 ruling:W8-R45
-packages/api/src/receipt-files/staff-route.ts operation_admin_context 2 ruling:W8-R44
+packages/api/src/receipt-files/staff-route.ts operation_admin_context 1 ruling:W8-R44
 packages/api/src/shared/with-operation.ts admin_client 1
 packages/api/src/storage/media-store.ts admin_client 1
 packages/api/src/stripe/connect-webhook.ts admin_client 1

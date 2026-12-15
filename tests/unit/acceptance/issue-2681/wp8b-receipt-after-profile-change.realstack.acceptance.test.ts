@@ -18,6 +18,7 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Contact, Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { serviceClient } from "./wp8b-3-p3-harness";
+import { fixtureSessionId } from "../shared/provider-session";
 import { GET_DONOR_RECEIPT_FILE } from "../../../../packages/api/src/receipt-files/donor-route";
 import { runReceiptFileJob } from "../../../../packages/api/src/receipt-files/render-job";
 import type {
@@ -28,6 +29,8 @@ import type {
 const h = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   getAdminClient: vi.fn(),
+  createRequestSessionClient: vi.fn(),
+  requestCarriesSupabaseSession: vi.fn(() => true),
 }));
 
 vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
@@ -38,6 +41,15 @@ vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: h.getAdminClient,
 }));
+
+vi.mock(
+  import("../../../../packages/api/src/shared/request-session-client"),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    createRequestSessionClient: h.createRequestSessionClient,
+    requestCarriesSupabaseSession: h.requestCarriesSupabaseSession,
+  }),
+);
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the frozen receipt database",
@@ -94,8 +106,13 @@ function memoryBucket(url: string) {
 
         try {
           await db.query(
-            "INSERT INTO storage.objects (bucket_id, name, metadata) VALUES ($1, $2, jsonb_build_object('size', $3::bigint))",
-            [bucket, key, bytes.byteLength],
+            "INSERT INTO storage.objects (bucket_id, name, metadata) VALUES ($1, $2, jsonb_build_object('size', $3::bigint) || $4::jsonb)",
+            [
+              bucket,
+              key,
+              bytes.byteLength,
+              JSON.stringify(options.metadata ?? {}),
+            ],
           );
         } finally {
           await db.end();
@@ -160,6 +177,70 @@ describe.skipIf(!ADMIN_URL)(
 
     async function download() {
       h.getAdminClient.mockReturnValue({ client: adminClient(), error: null });
+      h.requestCarriesSupabaseSession.mockReturnValue(true);
+      h.createRequestSessionClient.mockResolvedValue({
+        rpc: async (fn: string, args: Record<string, unknown> = {}) => {
+          const c = new pg.Client({ connectionString: ADMIN_URL });
+          await c.connect();
+
+          try {
+            await c.query("BEGIN");
+
+            const sessionId = await fixtureSessionId(
+              c,
+              "authenticated",
+              donorLogin.user,
+              donorLogin.tenant,
+            );
+
+            await c.query(
+              `SELECT set_config('request.jwt.claims', $1, true),
+                      set_config('request.jwt.claim.sub', '', true),
+                      set_config('request.headers', $2, true),
+                      set_config('app.current_tenant_id', '', true)`,
+              [
+                JSON.stringify({
+                  session_id: sessionId,
+                  sub: donorLogin.user,
+                  role: "authenticated",
+                }),
+                JSON.stringify({
+                  "x-asym-tenant": donorLogin.tenant,
+                  "x-asym-assignment": donorLogin.assignment,
+                }),
+              ],
+            );
+            await c.query("SET LOCAL ROLE authenticated");
+            const entries = Object.entries(args);
+
+            const named = entries
+              .map(([key], i) => `${key} => $${i + 1}`)
+              .join(", ");
+
+            const res = await c.query(
+              `SELECT * FROM public.${fn}(${named})`,
+              entries.map(([, value]) => value),
+            );
+
+            await c.query("COMMIT");
+
+            return { data: res.rows, error: null };
+          } catch (error) {
+            await c.query("ROLLBACK").catch(() => undefined);
+            const pgErr = error as { code?: string; message?: string };
+
+            return {
+              data: null,
+              error: {
+                code: pgErr.code ?? "P0001",
+                message: pgErr.message ?? String(error),
+              },
+            };
+          } finally {
+            await c.end();
+          }
+        },
+      });
       h.getAuthContext.mockResolvedValue({
         isAuthenticated: true,
         userId: donorLogin.user,
@@ -167,8 +248,16 @@ describe.skipIf(!ADMIN_URL)(
         tenantId: donorLogin.tenant,
         role: "donor",
         profileId: donorLogin.user,
+        assignment: {
+          tenantId: donorLogin.tenant,
+          assignmentId: donorLogin.assignment,
+          role: "donor",
+          staffRole: null,
+          isTenantAdmin: false,
+        },
         memberships: [
           {
+            id: donorLogin.assignment,
             tenantId: donorLogin.tenant,
             role: "donor",
             staffRole: null,
@@ -182,6 +271,7 @@ describe.skipIf(!ADMIN_URL)(
       const response = await GET_DONOR_RECEIPT_FILE(
         new NextRequest(
           `https://donor.example.test/api/donor/receipt-files/${postedGiftId}`,
+          { headers: { authorization: "Bearer caller-jwt" } },
         ),
         { params: Promise.resolve({ postedGiftId }) },
       );

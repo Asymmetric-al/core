@@ -16763,6 +16763,35 @@ export type Database = {
         }[];
       };
       donor_own_pledges: { Args: { p_limit?: number }; Returns: Json };
+      donor_own_receipt_file_download: {
+        Args: { p_posted_gift_id: string };
+        Returns: {
+          byte_size: number | null;
+          expected_projection_digests: string[];
+          facts_id: string | null;
+          facts_version: number | null;
+          file_state: string;
+          pending_reason: string | null;
+          receipt_number: number | null;
+          requires_projection_check: boolean;
+          sha256: string | null;
+          storage_key: string | null;
+        }[];
+      };
+      donor_own_receipt_file_projections: {
+        Args: { p_posted_gift_ids: string[] };
+        Returns: {
+          claimed_at: string | null;
+          facts_id: string | null;
+          facts_version: number | null;
+          file_state: string;
+          file_status: string | null;
+          pending_reason: string | null;
+          posted_gift_id: string;
+          receipt_file_reissue_pending: boolean;
+          template_version: number | null;
+        }[];
+      };
       donor_own_receipt_file_states: {
         Args: { p_posted_gift_ids: string[] };
         Returns: {
@@ -19784,6 +19813,22 @@ export type Database = {
           posted_gift_line_id: string;
           recorded_outside_asym: boolean;
           tenant_id: string;
+        }[];
+      };
+      staff_receipt_file_projection: {
+        Args: { p_contribution_id: string };
+        Returns: {
+          byte_size: number | null;
+          expected_projection_digests: string[];
+          facts_id: string | null;
+          facts_version: number | null;
+          file_state: string;
+          file_status: string | null;
+          pending_reason: string | null;
+          receipt_number: number | null;
+          requires_projection_check: boolean;
+          sha256: string | null;
+          storage_key: string | null;
         }[];
       };
       staff_resolve_metrics_worker: {
