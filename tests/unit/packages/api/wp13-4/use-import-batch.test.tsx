@@ -243,12 +243,11 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
       { wrapper: Wrapper },
     );
 
-    await waitFor(() => expect(result.current.data?.state).toBe("committing"));
     await waitFor(() => expect(result.current.data?.state).toBe("committed"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
-    const calls = fetchMock.mock.calls.length;
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    expect(fetchMock).toHaveBeenCalledTimes(calls);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("reads nothing without a batch", () => {

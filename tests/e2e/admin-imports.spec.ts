@@ -101,6 +101,10 @@ async function serveImports(
       return;
     }
 
+    if ("state" in answer) {
+      last = answer;
+    }
+
     await route.fulfill({ json: answer });
   });
 
@@ -124,7 +128,7 @@ test.beforeEach(async ({ page, context }) => {
 test("A batch in progress is shown as in progress until its counts match", async ({
   page,
 }) => {
-  const seen = await serveImports(page, [
+  const reads: Status[] = [
     status({
       state: "committing",
       phase: "apply",
@@ -136,6 +140,18 @@ test("A batch in progress is shown as in progress until its counts match", async
         totals: {},
       },
     }),
+  ];
+
+  const seen = await serveImports(page, reads);
+
+  await page.goto(batchPage.toString());
+
+  const progress = page.getByRole("status");
+  await expect(progress).toContainText("In progress");
+  await expect(progress).toContainText("2 of 7 rows imported");
+  await expect(page.getByText("Importing", { exact: true })).toBeVisible();
+
+  reads.push(
     status({
       state: "committing",
       phase: "apply",
@@ -147,28 +163,26 @@ test("A batch in progress is shown as in progress until its counts match", async
         totals: { [`${ENTITY_ID}/usd`]: "5000" },
       },
     }),
+  );
+
+  await expect(progress).toContainText("5 of 7 rows imported", {
+    timeout: 15_000,
+  });
+
+  reads.push(
     status({
       state: "committed",
       cursor: 7,
       actual: EXPECTED,
       reverse_until: "2099-01-01T00:00:00Z",
     }),
-  ]);
+  );
 
-  await page.goto(batchPage.toString());
-
-  const progress = page.getByRole("status");
-  await expect(progress).toContainText("In progress");
-  await expect(progress).toContainText("2 of 7 rows imported");
-  await expect(page.getByText("Importing", { exact: true })).toBeVisible();
-
-  await expect(page.getByText("Imported", { exact: true })).toBeVisible({
-    timeout: 15_000,
-  });
-  await expect(page.getByText("In progress")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Reverse this import" }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-slot="badge"]')).toHaveText("Imported");
+  await expect(page.getByText("In progress")).toHaveCount(0);
 
   const gets = seen.filter((request) => request.method === "GET");
   expect(gets.length).toBeGreaterThanOrEqual(3);
@@ -187,7 +201,9 @@ test("Another organization's batch shows nothing of it", async ({ page }) => {
 
   await expect(page.getByText("This import was not found")).toBeVisible();
   await expect(page.getByRole("status")).toHaveCount(0);
-  await expect(page.getByText("Workers")).toHaveCount(0);
+  await expect(
+    page.getByRole("table", { name: "What the file holds" }),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Import these records" }),
   ).toHaveCount(0);
@@ -332,9 +348,7 @@ test("A clean dry run imports with a reason and the sealed digest and counts", a
   ]);
 });
 
-test("A paused batch resumes in its phase, and an imported one reverses, each with a reason", async ({
-  page,
-}) => {
+test("A paused batch resumes in its phase with a reason", async ({ page }) => {
   const seen = await serveImports(
     page,
     [
