@@ -516,9 +516,11 @@ export const PHASE_18_OPERATIONAL_SUITES: OperationalSuites = {
   },
   fairness: {
     heavy_tenant_items: 500,
+    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The version 1 charter digest includes this exact heavy-item wire key (AL-2728).
     heavy_item_shape: "long_100_plus_pages",
     light_tenants: 19,
     light_items_each: 10,
+    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The version 1 charter digest includes this exact light-item wire key (AL-2728).
     light_item_shape: "short_one_page",
     claim_bound_multiplier: 2,
     permitted_safety_throttle:

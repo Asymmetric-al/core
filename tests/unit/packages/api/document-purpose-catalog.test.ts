@@ -20,7 +20,8 @@ import {
   assertDocumentPurposeContract,
   getDocumentPurposeContract,
   validateDocumentPurposeCatalog,
-  validateDocumentPurposeContractShape,
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The published purpose-catalog entry point must keep its original validator export for existing consumers (AL-2728).
+  validateDocumentPurposeContractShape as validateDocumentPurposeContract,
 } from "../../../../packages/api/src/generated-documents/purpose-catalog";
 
 import type { DocumentPurposeContract } from "../../../../packages/api/src/generated-documents/purpose-catalog";
@@ -267,7 +268,7 @@ describe("catalog validation fail-closed behavior", () => {
       const contract = cloneContract("pledge.statement@1");
       Object.assign(contract, { purpose_version: version });
 
-      const issues = validateDocumentPurposeContractShape(
+      const issues = validateDocumentPurposeContract(
         "pledge.statement@1",
         contract,
       );
@@ -282,7 +283,7 @@ describe("catalog validation fail-closed behavior", () => {
   it("rejects a mutated key/version identity", () => {
     const contract = cloneContract("pledge.statement@1");
 
-    const issues = validateDocumentPurposeContractShape(
+    const issues = validateDocumentPurposeContract(
       "pledge.statement@2",
       contract,
     );
@@ -298,7 +299,7 @@ describe("catalog validation fail-closed behavior", () => {
     (contract.release_evidence as string[]).push("handshake");
     (contract.launch.gates as string[]).push("trust_me_flag");
 
-    const codes = validateDocumentPurposeContractShape(
+    const codes = validateDocumentPurposeContract(
       "us.contribution_acknowledgment.single@1",
       contract,
     ).map((item) => item.code);
@@ -313,7 +314,7 @@ describe("catalog validation fail-closed behavior", () => {
     const collided = cloneContract("us.contribution_acknowledgment.single@1");
     (collided.optional_blocks as string[]).push("official_block@1");
 
-    const collidedCodes = validateDocumentPurposeContractShape(
+    const collidedCodes = validateDocumentPurposeContract(
       "us.contribution_acknowledgment.single@1",
       collided,
     ).map((item) => item.code);
@@ -324,10 +325,9 @@ describe("catalog validation fail-closed behavior", () => {
     const leaked = cloneContract("custom.business_document@1");
     (leaked.required_blocks as string[]).push("official_block@1");
     expect(
-      validateDocumentPurposeContractShape(
-        "custom.business_document@1",
-        leaked,
-      ).map((item) => item.code),
+      validateDocumentPurposeContract("custom.business_document@1", leaked).map(
+        (item) => item.code,
+      ),
     ).toContain("protected_block_exposed");
   });
 
@@ -336,10 +336,9 @@ describe("catalog validation fail-closed behavior", () => {
     (contract.approved_data_view.fields as string[]).push("gift_amount");
 
     expect(
-      validateDocumentPurposeContractShape(
-        "tribute.notification@1",
-        contract,
-      ).map((item) => item.code),
+      validateDocumentPurposeContract("tribute.notification@1", contract).map(
+        (item) => item.code,
+      ),
     ).toContain("forbidden_fact_exposed");
   });
 
@@ -351,7 +350,7 @@ describe("catalog validation fail-closed behavior", () => {
     };
     contract.release_evidence = [] as never;
 
-    const codes = validateDocumentPurposeContractShape(
+    const codes = validateDocumentPurposeContract(
       "giving.summary.informational@1",
       contract,
     ).map((item) => item.code);
@@ -364,7 +363,7 @@ describe("catalog validation fail-closed behavior", () => {
     const officialNoIssuer = cloneContract("us.qcd.acknowledgment@1");
     officialNoIssuer.legal_issuer_requirement = "none";
     expect(
-      validateDocumentPurposeContractShape(
+      validateDocumentPurposeContract(
         "us.qcd.acknowledgment@1",
         officialNoIssuer,
       ).map((item) => item.code),
@@ -373,7 +372,7 @@ describe("catalog validation fail-closed behavior", () => {
     const customWithIssuer = cloneContract("custom.business_document@1");
     customWithIssuer.legal_issuer_requirement = "verified_us_issuer";
     expect(
-      validateDocumentPurposeContractShape(
+      validateDocumentPurposeContract(
         "custom.business_document@1",
         customWithIssuer,
       ).map((item) => item.code),
@@ -384,7 +383,7 @@ describe("catalog validation fail-closed behavior", () => {
     const promoted = cloneContract("ca.official_receipt.individual_cash@1");
     promoted.launch = { state: "supported_after_gates", gates: [] };
     expect(
-      validateDocumentPurposeContractShape(
+      validateDocumentPurposeContract(
         "ca.official_receipt.individual_cash@1",
         promoted,
       ).map((item) => item.code),
@@ -399,7 +398,7 @@ describe("catalog validation fail-closed behavior", () => {
 
     contract.tenant_id = "tenant-1";
     expect(
-      validateDocumentPurposeContractShape(
+      validateDocumentPurposeContract(
         "custom.business_document@1",
         contract as never,
       ).map((item) => item.code),
@@ -466,7 +465,7 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
 
     nullNested.identity_policy = null;
     expect(
-      validateDocumentPurposeContractShape(
+      validateDocumentPurposeContract(
         "custom.business_document@1",
         nullNested as never,
       ).map((item) => item.code),
@@ -479,7 +478,7 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
 
     gatelessLaunch.launch = { state: "supported_after_gates" };
     expect(
-      validateDocumentPurposeContractShape(
+      validateDocumentPurposeContract(
         "pledge.statement@1",
         gatelessLaunch as never,
       ).map((item) => item.code),
@@ -492,7 +491,7 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
 
     stringRegistry.case_registry = "not-an-array";
     expect(
-      validateDocumentPurposeContractShape(
+      validateDocumentPurposeContract(
         "pledge.statement@1",
         stringRegistry as never,
       ).map((item) => item.code),
