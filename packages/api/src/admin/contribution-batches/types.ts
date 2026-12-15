@@ -15,11 +15,6 @@ export interface ContributionBatchSummary {
   followUpTasksCreated: number;
 }
 
-export interface ContributionBatchNextAction {
-  method: "POST";
-  href: string;
-}
-
 /** Browser-safe shape returned by the contribution batch route. */
 export interface ContributionBatchApiResponse {
   batch: {
@@ -28,5 +23,4 @@ export interface ContributionBatchApiResponse {
     executionMode?: ContributionBatchExecutionMode;
     summary: ContributionBatchSummary;
   };
-  nextAction?: ContributionBatchNextAction | null;
 }
