@@ -31,8 +31,8 @@ interface SettingsRowProps {
    */
   control?: boolean;
   /**
-   * `horizontal` puts the label beside the control from `sm` up (settings
-   * cards), `vertical` stacks them, and `inline` keeps a switch at the end
+   * `horizontal` puts the label beside the control in wide settings
+   * cards, `vertical` stacks them, and `inline` keeps a switch at the end
    * of its label.
    */
   orientation?: SettingsRowOrientation;
@@ -40,7 +40,7 @@ interface SettingsRowProps {
 
 const ROW_LAYOUT: Record<SettingsRowOrientation, string> = {
   horizontal:
-    "grid gap-2 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)] sm:items-start",
+    "grid grid-cols-1 gap-2 @lg/settings-panel:grid-cols-[minmax(0,240px)_minmax(0,1fr)] @lg/settings-panel:items-start",
   vertical: "flex flex-col gap-2",
   inline: "flex items-start justify-between gap-4",
 };

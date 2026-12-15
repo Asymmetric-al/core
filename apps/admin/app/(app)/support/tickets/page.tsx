@@ -58,7 +58,7 @@ function SupportTicketFilterForm({
     <form
       role="search"
       aria-label="Filter tickets"
-      className="grid gap-3 rounded-3xl border border-border bg-card p-4 md:grid-cols-[minmax(0,1fr)_180px_180px_auto]"
+      className="grid grid-cols-1 items-start gap-3 rounded-3xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_180px_180px_auto]"
     >
       <div className="space-y-2">
         <Label className="sr-only" htmlFor="support-ticket-search">
@@ -68,11 +68,11 @@ function SupportTicketFilterForm({
           defaultValue={params.search ?? ""}
           id="support-ticket-search"
           name="search"
-          placeholder="Search tickets, contacts, tags"
+          placeholder="Search tickets"
           type="search"
         />
       </div>
-      <div className="space-y-2 md:w-45 md:shrink-0">
+      <div className="min-w-0">
         <Select
           items={[
             { value: "", label: "All tracks" },
@@ -105,7 +105,7 @@ function SupportTicketFilterForm({
           </SelectContent>
         </Select>
       </div>
-      <div className="space-y-2 md:w-45 md:shrink-0">
+      <div className="min-w-0">
         <Select
           items={[
             { value: "", label: "All statuses" },

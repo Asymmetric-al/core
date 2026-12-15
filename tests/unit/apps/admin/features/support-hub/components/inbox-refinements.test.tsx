@@ -64,7 +64,7 @@ describe("Inbox refinements", () => {
       labelSlugs: [],
     };
     const { rerender } = render(<InboxToolbar />);
-    const slot = screen.getByText("Reset filters");
+    const slot = screen.getByText("Reset filters").closest("button");
     expect(slot).toHaveProperty("disabled", true);
     expect(screen.queryByRole("button", { name: "Reset filters" })).toBeNull();
 

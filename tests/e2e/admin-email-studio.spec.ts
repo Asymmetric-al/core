@@ -6,6 +6,10 @@ import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { demoTenantPath } from "./helpers/tenant-address";
+import type {
+  EmailTemplateRowAnswer,
+  EmailTemplateSavedAnswer,
+} from "../../packages/api/src/email/template-answers";
 
 type JsonValue =
   | string
@@ -53,19 +57,7 @@ const testSendPayloadSchema = z.object({
 
 type TestSendPayload = z.infer<typeof testSendPayloadSchema>;
 
-type SavedTemplate = {
-  id: string;
-  name: string;
-  builder: "react_email";
-  builder_version: string;
-  design_json: Record<string, JsonValue>;
-  html_content: string;
-  text_content: string;
-  default_subject: string | null;
-  default_preheader: string | null;
-  version: number;
-  updated_at: string;
-};
+type SavedTemplate = EmailTemplateRowAnswer;
 
 async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
@@ -101,7 +93,7 @@ test.describe("Admin Email Studio", () => {
 
   test("saves, exports, reopens, and test-sends a React Email template", async ({
     page,
-  }) => {
+  }, testInfo) => {
     const saveRequests: SaveTemplatePayload[] = [];
     const testSendRequests: TestSendPayload[] = [];
     let savedTemplate: SavedTemplate | null = null;
@@ -127,8 +119,20 @@ test.describe("Admin Email Studio", () => {
 
         saveRequests.push(payload);
 
+        const writtenAt = "2026-05-11T00:00:00.000Z";
         savedTemplate = {
           id: "template_1",
+          tenant_id: "00000000-0000-0000-0000-000000000001",
+          description: null,
+          category: "campaign",
+          html_exported_at: writtenAt,
+          text_exported_at: writtenAt,
+          editor_metadata: {},
+          legacy_unlayer_project_id: null,
+          is_active: true,
+          is_system: false,
+          created_at: writtenAt,
+          created_by: null,
           name: payload.name,
           builder: "react_email",
           builder_version: payload.builderVersion,
@@ -138,7 +142,7 @@ test.describe("Admin Email Studio", () => {
           default_subject: payload.defaultSubject ?? null,
           default_preheader: payload.defaultPreheader ?? null,
           version: 1,
-          updated_at: new Date("2026-05-11T00:00:00.000Z").toISOString(),
+          updated_at: writtenAt,
         };
 
         await route.fulfill({
@@ -146,14 +150,24 @@ test.describe("Admin Email Studio", () => {
           contentType: "application/json",
           body: JSON.stringify({
             success: true,
-            template: {
-              id: savedTemplate.id,
-              name: savedTemplate.name,
-              builder: savedTemplate.builder,
+            template: savedTemplate,
+            version: {
+              id: "version_1",
+              template_id: savedTemplate.id,
+              tenant_id: savedTemplate.tenant_id,
               version: savedTemplate.version,
+              builder: savedTemplate.builder,
+              builder_version: savedTemplate.builder_version,
+              design_json: savedTemplate.design_json,
+              html_content: savedTemplate.html_content,
+              text_content: savedTemplate.text_content,
+              subject: savedTemplate.default_subject,
+              preheader: savedTemplate.default_preheader,
+              editor_metadata: savedTemplate.editor_metadata,
+              created_at: writtenAt,
+              created_by: null,
             },
-            version: { id: "version_1", version: 1 },
-          }),
+          } satisfies EmailTemplateSavedAnswer),
         });
 
         return;
@@ -229,6 +243,10 @@ test.describe("Admin Email Studio", () => {
 
     await expect(page.getByText("Template saved")).toBeVisible({
       timeout: 60_000,
+    });
+    await testInfo.attach("Saved email template", {
+      body: await page.screenshot(),
+      contentType: "image/png",
     });
     expect(saveRequests).toHaveLength(1);
     expect(saveRequests[0]?.builder).toBe("react_email");

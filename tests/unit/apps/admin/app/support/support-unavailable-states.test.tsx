@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   loadSupportTicketList: vi.fn(),
   loadSupportTicketDetail: vi.fn(),
+  loadSupportTicketIntake: vi.fn(),
   loadSupportContacts: vi.fn(),
   refresh: vi.fn(),
   getAuthContext: vi.fn(),
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@asym/api/admin/support/loaders", () => ({
   loadSupportTicketList: mocks.loadSupportTicketList,
   loadSupportTicketDetail: mocks.loadSupportTicketDetail,
+  loadSupportTicketIntake: mocks.loadSupportTicketIntake,
   loadSupportContacts: mocks.loadSupportContacts,
 }));
 
@@ -61,6 +63,7 @@ vi.mock("@asym/lib/monitoring/sentry", () => ({
 
 import SupportContactsPage from "../../../../../../apps/admin/app/(app)/support/contacts/page";
 import SupportTicketDetailPage from "../../../../../../apps/admin/app/(app)/support/tickets/[id]/page";
+import NewSupportTicketPage from "../../../../../../apps/admin/app/(app)/support/tickets/new/page";
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
 import {
   isSupportQueryValidationError,
@@ -323,6 +326,11 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
 
 const supportPages = [
   [
+    "the new ticket page",
+    mocks.loadSupportTicketIntake,
+    async () => await resolveAsyncElement(NewSupportTicketPage()),
+  ],
+  [
     "the tickets page",
     mocks.loadSupportTicketList,
     async () => await SupportTicketsPage({ searchParams: Promise.resolve({}) }),
@@ -351,6 +359,7 @@ describe.each(supportPages)(
     afterEach(cleanup);
 
     it.each([
+      ["access denied (403)", new ApiHttpError(403, "Forbidden.")],
       ["not found (404)", new ApiHttpError(404, "Missing")],
       ["a conflict (409)", new ApiHttpError(409, "Changed")],
     ])(
@@ -371,7 +380,9 @@ describe.each(supportPages)(
       expect(screen.getByRole("alert").textContent).toMatch(
         /couldn’t be loaded/i,
       );
-      expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
+      mocks.refresh.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+      expect(mocks.refresh).toHaveBeenCalledOnce();
     });
   },
 );

@@ -88,7 +88,7 @@ function FundShortcutCard({ fund }: { fund: OrganizationFundSummary }) {
   const awaiting = awaitingReviewText(fund);
 
   const details = (
-    <span className="flex flex-col gap-1">
+    <span className="flex h-full flex-col gap-1">
       {notice ? <span>{notice}</span> : null}
       <span>
         {RESTRICTION_CLASS_LABELS[fund.restrictionClass]} ·{" "}
@@ -99,7 +99,7 @@ function FundShortcutCard({ fund }: { fund: OrganizationFundSummary }) {
         render={<Link href={fundsGivingHref(fund.id)} />}
         variant="link"
         size="sm"
-        className="self-start"
+        className="mt-auto self-start"
         aria-label={`View gifts: ${fund.name}`}
       >
         View gifts
@@ -110,6 +110,7 @@ function FundShortcutCard({ fund }: { fund: OrganizationFundSummary }) {
 
   return (
     <MetricCard
+      alignRows
       label={fund.name}
       value={
         fund.netGivingCents === null
@@ -138,7 +139,10 @@ export function OrganizationFundShortcutsView({
   }
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+    <section
+      aria-labelledby={headingId}
+      className="@container/funds flex flex-col gap-3"
+    >
       <div className="flex flex-col gap-1">
         <h2 id={headingId} className="text-lg font-semibold">
           Organization funds
@@ -148,7 +152,11 @@ export function OrganizationFundShortcutsView({
           are not counted yet.
         </p>
       </div>
-      <MetricGrid label="Pinned organization funds">
+      <MetricGrid
+        label="Pinned organization funds"
+        layout="auto-fit"
+        className="gap-4 @min-[29rem]/funds:@max-[44rem]/funds:[&>:last-child:nth-child(odd)]:col-span-full"
+      >
         {pinned.map((fund) => (
           <FundShortcutCard key={fund.id} fund={fund} />
         ))}

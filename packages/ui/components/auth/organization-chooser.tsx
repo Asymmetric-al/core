@@ -110,9 +110,11 @@ function ChooserFrame({
   return (
     <main className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8">
       <Card className="w-full max-w-md">
-        <CardHeader>
+        <CardHeader className="grid-cols-1">
           <CardTitle>
-            <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+            <h1 className="text-xl font-semibold tracking-tight wrap-anywhere">
+              {title}
+            </h1>
           </CardTitle>
           {description ? (
             <CardDescription>{description}</CardDescription>
@@ -200,7 +202,7 @@ function OrganizationEntry({
   children: ReactNode;
 }) {
   return (
-    <li className="flex flex-col gap-2">
+    <li className="flex min-w-0 flex-col gap-2 wrap-anywhere">
       {showName ? <h2 className="text-sm font-medium">{name}</h2> : null}
       <ul className="flex flex-col gap-2">{children}</ul>
     </li>
@@ -221,9 +223,17 @@ export function OrganizationChooser(props: OrganizationChooserProps) {
   const only = organizations.length === 1 ? (organizations[0] ?? null) : null;
   const showNames = only === null;
 
-  const title = only
+  const confirm = props.choose && only?.options.length === 1;
+
+  let title = only
     ? `Choose your role in ${only.name}`
     : "Choose an organization";
+
+  if (confirm) {
+    title = only.options[0]?.subRole
+      ? `Confirm ${only.name}`
+      : "Confirm organization";
+  }
 
   return (
     <ChooserFrame
@@ -249,6 +259,7 @@ export function OrganizationChooser(props: OrganizationChooserProps) {
                         href={withAppBasePath(option.href)}
                         variant="outline"
                         className="w-full"
+                        size="multiline"
                       >
                         <OptionName
                           organization={organization.name}

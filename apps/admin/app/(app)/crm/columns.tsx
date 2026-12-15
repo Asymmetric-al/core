@@ -197,24 +197,31 @@ function CrmSublineSeparator({ className }: { className?: string }) {
 function CrmRecordSublineMeta({
   recordType,
   owner,
-  stackOwner = false,
+  layout = "table",
 }: {
   recordType: string | null;
   owner: string | null | undefined;
-  stackOwner?: boolean;
+  layout?: "table" | "card" | "stacked";
 }) {
   return (
     <>
       {recordType ? <span className="shrink-0">{recordType}</span> : null}
-      {recordType && owner && !stackOwner ? (
-        <CrmSublineSeparator className="shrink-0" />
+      {recordType && owner && layout !== "stacked" ? (
+        <CrmSublineSeparator
+          className={cn(
+            "shrink-0",
+            layout === "card" && "@max-[13rem]/identity:hidden",
+          )}
+        />
       ) : null}
       {owner ? (
         <span className="flex min-w-0 items-center gap-1">
           <UserRound aria-hidden="true" className="size-3 shrink-0" />
           <span
             className={
-              stackOwner ? "wrap-anywhere whitespace-normal" : "truncate"
+              layout === "table"
+                ? "truncate"
+                : "wrap-anywhere whitespace-normal"
             }
             title={owner}
           >
@@ -257,7 +264,7 @@ export function CrmRecordSubline({
 
   if (stacked) {
     return (
-      <span className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
+      <span className="@container/identity flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
         {recordType || owner ? (
           <span
             data-slot="crm-subline-meta"
@@ -265,13 +272,13 @@ export function CrmRecordSubline({
               "flex min-w-0",
               ownerUnavailable
                 ? "flex-col items-start gap-0.5"
-                : "items-center",
+                : "items-center @max-[13rem]/identity:flex-col @max-[13rem]/identity:items-start @max-[13rem]/identity:gap-0.5",
             )}
           >
             <CrmRecordSublineMeta
               recordType={recordType}
               owner={owner}
-              stackOwner={ownerUnavailable}
+              layout={ownerUnavailable ? "stacked" : "card"}
             />
           </span>
         ) : null}

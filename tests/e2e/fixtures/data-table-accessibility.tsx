@@ -1,6 +1,11 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 
+import {
+  DataGridPanel,
+  dataGridFeatures,
+  useTable as useGridTable,
+} from "../../../packages/ui/components/data-grid-panel";
 import { DataTablePagination } from "../../../packages/ui/components/shadcn/data-table/data-table-pagination";
 import { DataTableToolbarResponsive } from "../../../packages/ui/components/shadcn/data-table/data-table-toolbar-responsive";
 import {
@@ -117,10 +122,49 @@ function DataTableAccessibilityFixture() {
   );
 }
 
+const gridPeople = Array.from({ length: 60 }, (_, id) => ({
+  id,
+  name: `Person ${id + 1}`,
+}));
+
+function RecordGridFixture() {
+  const [pagination, setPagination] = React.useState({
+    pageIndex: 0,
+    pageSize: 10,
+  });
+
+  const table = useGridTable({
+    features: dataGridFeatures,
+    data: gridPeople,
+    columns: [{ accessorKey: "name", header: "Name" }],
+    state: { pagination },
+    onPaginationChange: setPagination,
+  });
+
+  return (
+    <main className="p-4">
+      <h1>Table controls</h1>
+      <DataGridPanel
+        table={table}
+        label="People"
+        recordCount={gridPeople.length}
+        pagination={{ sizes: [5, 10, 25] }}
+        renderMobileRow={(row) => <span>{row.original.name}</span>}
+      />
+    </main>
+  );
+}
+
 const root = document.querySelector("#root");
 
 if (!root) {
   throw new Error("Missing #root mount element.");
 }
 
-createRoot(root).render(<DataTableAccessibilityFixture />);
+createRoot(root).render(
+  root.hasAttribute("data-grid") ? (
+    <RecordGridFixture />
+  ) : (
+    <DataTableAccessibilityFixture />
+  ),
+);

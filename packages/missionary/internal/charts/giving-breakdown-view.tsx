@@ -473,7 +473,7 @@ export default function GivingBreakdownView({
               tickFormatter={(value) =>
                 formatAxisMoney(Number(value), currency)
               }
-              width={48}
+              width="auto"
               tickMargin={4}
               stroke="var(--muted-foreground)"
             />

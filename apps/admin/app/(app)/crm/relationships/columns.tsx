@@ -234,6 +234,11 @@ export function CrmRelationshipName({
 }) {
   const href = crmRelationshipRecordHref(row);
 
+  const nameClassName = cn(
+    "text-sm font-medium text-foreground underline-offset-4 hover:underline",
+    stretched ? "wrap-anywhere whitespace-normal" : "truncate",
+  );
+
   if (!href) {
     return (
       <DataGridRowPrimary
@@ -241,9 +246,7 @@ export function CrmRelationshipName({
         className={cn(stretched && "after:absolute after:inset-0")}
         onClick={() => onOpenDetails(row)}
       >
-        <span className="truncate text-sm font-medium text-foreground underline-offset-4 hover:underline">
-          {row.displayName}
-        </span>
+        <span className={nameClassName}>{row.displayName}</span>
       </DataGridRowPrimary>
     );
   }
@@ -255,9 +258,7 @@ export function CrmRelationshipName({
       render={<Link href={href} title={row.displayName} />}
       className={cn(stretched && "after:absolute after:inset-0")}
     >
-      <span className="truncate text-sm font-medium text-foreground underline-offset-4 hover:underline">
-        {row.displayName}
-      </span>
+      <span className={nameClassName}>{row.displayName}</span>
       <ArrowUpRight
         aria-hidden="true"
         data-slot="opens-record"
@@ -336,7 +337,7 @@ export function getCrmRelationshipColumns({
       },
       enableHiding: false,
       size: 300,
-      minSize: 240,
+      minSize: 232,
       meta: { headerTitle: "Relationship" },
     },
     {
@@ -440,7 +441,7 @@ export function getCrmRelationshipColumns({
       accessorKey: "lastActivityAt",
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => <DateCell value={row.original.lastActivityAt} />,
-      size: 120,
+      size: 140,
       meta: { headerTitle: "Last activity" },
     },
     {

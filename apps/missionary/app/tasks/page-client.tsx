@@ -253,6 +253,7 @@ function TasksPageActions({
       <div className="rounded-lg border border-border p-1">
         <ToggleGroup
           aria-label="Task view"
+          className="pointer-coarse:*:min-w-11"
           spacing={1}
           value={[viewMode]}
           // Pressing the active view sends an empty list; one view stays on.
@@ -361,7 +362,7 @@ function TasksFilterBar({
               value={viewFilter}
               onValueChange={(value: ViewFilter) => setViewFilter(value)}
             >
-              <TabsList aria-label="Show tasks">
+              <TabsList aria-label="Show tasks" touchSize="compact">
                 <TabsTrigger value="active">Open</TabsTrigger>
                 <TabsTrigger value="overdue">Overdue</TabsTrigger>
                 <TabsTrigger value="today">Today</TabsTrigger>

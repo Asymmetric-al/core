@@ -8,6 +8,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { compileTailwindCss } from "./helpers/compile-tailwind-css";
+import { expectTouchTarget } from "./helpers/touch";
 
 const root = process.cwd();
 
@@ -106,7 +107,7 @@ test.beforeAll(async () => {
   bundleState.javascript = await readFile(bundle, "utf-8");
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
   bundleState.css = await compileTailwindCss(stylesheet, {
-    base: root,
+    base: path.join(root, "tests/e2e/fixtures"),
     optimize: false,
   });
 });
@@ -117,6 +118,105 @@ test.afterAll(async () => {
   }
 });
 
+async function loadTable(
+  page: Page,
+  theme: string,
+  mode: "table" | "grid" = "table",
+) {
+  await page.route("**/*", (route) => route.abort());
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setContent(
+    `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Table accessibility</title></head><body><div id="root"></div></body></html>`,
+  );
+
+  if (mode === "grid") {
+    await page
+      .locator("#root")
+      .evaluate((node) => node.setAttribute("data-grid", ""));
+  }
+
+  await page.addStyleTag({ content: bundleState.css });
+  await page.addScriptTag({ content: bundleState.javascript });
+  await expect(
+    page.getByRole("heading", { name: "Table controls" }),
+  ).toBeVisible();
+}
+
+test.describe("table in a narrow details panel", () => {
+  test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } });
+
+  test("pagination fits its panel and works by touch", async ({ page }) => {
+    await loadTable(page, "light");
+    const withCount = page.getByTestId("pagination");
+
+    const withoutCount = page.getByRole("region", {
+      name: "Second pagination",
+    });
+
+    for (const panel of [withCount, withoutCount]) {
+      for (const width of [288, 417, 560]) {
+        await panel.evaluate((el, size) => {
+          el.style.width = `${size}px`;
+        }, width);
+        await expect
+          .poll(() => panel.evaluate((el) => el.clientWidth))
+          .toBe(width);
+        expect
+          .soft(await panel.evaluate((el) => el.scrollWidth))
+          .toBeLessThanOrEqual(width);
+      }
+
+      const next = panel.getByRole("button", { name: "Go to next page" });
+      await expectTouchTarget(next);
+    }
+
+    await withoutCount.getByRole("button", { name: "Go to next page" }).tap();
+    await expect(withCount.getByText("Page 2 of 3")).toBeVisible();
+    await withCount.getByRole("button", { name: "Go to first page" }).tap();
+    await expect(withoutCount.getByText("Page 1 of 3")).toBeVisible();
+  });
+
+  test("a phone grid keeps both paging arrows together and each page reachable", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await loadTable(page, "light", "grid");
+    const grid = page.getByRole("region", { name: "People" });
+    const next = grid.getByRole("button", { name: "Go to next page" });
+    const previous = grid.getByRole("button", { name: "Go to previous page" });
+
+    const last = grid.getByRole("button", {
+      name: "Go to page 6",
+      exact: true,
+    });
+
+    for (const width of [320, 390, 640, 768]) {
+      await page.setViewportSize({ width, height: 800 });
+
+      for (const target of [previous, next, last]) {
+        await expectTouchTarget(target);
+      }
+
+      const arrowLine = (target: Locator) =>
+        target.evaluate((el) => el.getBoundingClientRect().top);
+
+      expect.soft(await arrowLine(previous)).toBe(await arrowLine(next));
+      expect
+        .soft(await page.evaluate(() => document.documentElement.scrollWidth))
+        .toBe(width);
+    }
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await next.tap();
+    await expect(grid.getByText("Person 11", { exact: true })).toBeVisible();
+    await last.tap();
+    await expect(next).toBeDisabled();
+    await expect(last).toHaveAttribute("aria-current", "page");
+    await previous.tap();
+    await expect(grid.getByText("Person 41", { exact: true })).toBeVisible();
+  });
+});
+
 for (const theme of ["light", "dark"]) {
   for (const width of [320, 700, 1280]) {
     test(`shared table controls retain accessible names and keyboard behavior at ${width}px in ${theme}`, async ({
@@ -124,19 +224,10 @@ for (const theme of ["light", "dark"]) {
     }, testInfo) => {
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.route("**/*", (route) => route.abort());
       await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setContent(
-        `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Table accessibility</title></head><body><div id="root"></div></body></html>`,
-      );
-      await page.addStyleTag({ content: bundleState.css });
-      await page.addScriptTag({ content: bundleState.javascript });
+      await loadTable(page, theme);
       const toolbar = page.getByTestId("toolbar");
       const pagination = page.getByTestId("pagination");
-      await expect(
-        page.getByRole("heading", { name: "Table controls" }),
-      ).toBeVisible();
 
       await page.getByTestId("before-table-controls").focus();
       await page.keyboard.press("Tab");

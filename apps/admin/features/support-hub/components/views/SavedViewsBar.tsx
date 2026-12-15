@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@asym/ui/components/shadcn/button";
+import { cn } from "@asym/ui/lib/utils";
 import { ArrowLeftRight, BookmarkPlus, Folder } from "lucide-react";
 import * as React from "react";
 
@@ -42,13 +43,12 @@ export function SavedViewsBar() {
   };
 
   return (
-    // On phones this is one row beside the view select: the chips scroll
-    // sideways and the words "Saved views" and "Save filter" are read out
-    // but shown as icons. From sm it shrinks to its row and wraps the chips,
-    // so many saved views never push past the inbox column.
     <section
       aria-label="Saved views"
-      className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial sm:flex-wrap"
+      className={cn(
+        "flex min-w-0 flex-1 items-center gap-2 sm:flex-initial sm:flex-wrap",
+        savedViews.length > 0 && "max-sm:basis-64",
+      )}
     >
       <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-muted-foreground">
         <Folder aria-hidden="true" className="size-3" />
@@ -62,7 +62,7 @@ export function SavedViewsBar() {
         </span>
       ) : (
         // The vertical padding keeps focus rings clear of the scroll edge.
-        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1 *:shrink-0 sm:contents">
+        <div className="flex min-w-0 flex-1 snap-x items-center gap-2 overflow-x-auto py-1 *:shrink-0 *:snap-start sm:contents">
           {savedViews.map((view) => (
             <SavedViewItem
               key={view.id}
@@ -90,15 +90,18 @@ export function SavedViewsBar() {
           aria-hidden="true"
         />
       )}
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={() => setIsCreating(true)}
-      >
-        <BookmarkPlus aria-hidden="true" className="size-3.5" />
-        <span className="sr-only sm:not-sr-only">Save filter</span>
-      </Button>
+      <div className="shrink-0 max-sm:w-11">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="w-full"
+          onClick={() => setIsCreating(true)}
+        >
+          <BookmarkPlus aria-hidden="true" className="size-3.5" />
+          <span className="sr-only sm:not-sr-only">Save filter</span>
+        </Button>
+      </div>
 
       <SaveViewDialog
         open={isCreating || editing !== null}

@@ -18,6 +18,7 @@ import {
   createComboboxItems,
 } from "./combobox";
 import { InputGroup, InputGroupAddon } from "./input-group";
+import { cn } from "@asym/ui/lib/utils";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
 import { isText } from "../../lib/guards";
 import { isEmptyNode } from "../../lib/react-node";
@@ -53,6 +54,7 @@ type SearchableSelectProps = Pick<
     labelClassName?: string;
     placeholder?: ReactNode;
     contentClassName?: string;
+    contentWidth?: "trigger" | "wide";
     searchLabel?: string;
     renderOption?: (option: SearchableSelectOption) => ReactNode;
   };
@@ -63,6 +65,7 @@ function SearchableSelect({
   labelClassName,
   placeholder = "Select...",
   contentClassName,
+  contentWidth = "trigger",
   searchLabel,
   renderOption,
   className,
@@ -114,7 +117,10 @@ function SearchableSelect({
       </ComboboxTrigger>
       <ComboboxContent
         aria-label={controlName ? `${controlName} options` : "Choose an option"}
-        className={contentClassName}
+        className={cn(
+          contentWidth === "wide" && "w-64 max-w-(--available-width)",
+          contentClassName,
+        )}
       >
         <InputGroup className="m-2 mb-1 w-auto">
           <InputGroupAddon>

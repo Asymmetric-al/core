@@ -110,7 +110,7 @@ export function MetricCard({
         className,
       )}
     >
-      <CardHeader className="gap-1">
+      <CardHeader className="min-w-0 grid-cols-1 gap-1 wrap-anywhere">
         {/* The icon shares the label's row. A CardAction would switch the
             header to two columns even while hidden on phones, squeezing the
             value beside the label. */}
@@ -184,9 +184,11 @@ export function MetricGrid({
   className,
   label,
   busy = false,
+  layout = "by-count",
 }: {
   children: ReactNode;
   className?: string;
+  layout?: "by-count" | "auto-fit";
   /** Names the group for assistive technology, e.g. "Member Care summary". */
   label?: string;
   /** The values are still loading (aria-busy on the group). */
@@ -201,7 +203,9 @@ export function MetricGrid({
       data-count={count}
       className={cn(
         "grid gap-2 sm:gap-4",
-        GRID_LAYOUT.get(count) ?? DEFAULT_GRID_LAYOUT,
+        layout === "auto-fit"
+          ? "grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))]"
+          : (GRID_LAYOUT.get(count) ?? DEFAULT_GRID_LAYOUT),
         className,
       )}
     >

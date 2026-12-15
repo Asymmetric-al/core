@@ -230,10 +230,7 @@ function TaskTitleField({ form }: { form: MissionaryTaskFormApi }) {
   return (
     <form.AppField name="title">
       {(field) => (
-        <field.TextField
-          label="Title *"
-          placeholder="e.g., Call to thank for donation"
-        />
+        <field.TextField label="Title *" placeholder="e.g., Send a thank-you" />
       )}
     </form.AppField>
   );

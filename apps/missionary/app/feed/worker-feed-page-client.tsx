@@ -2,6 +2,7 @@
 
 "use no memo";
 
+import { useAuth } from "@asym/auth/use-auth";
 import { custodyImageSource } from "@asym/database/media-address";
 import { useLocaleFormat } from "@asym/lib/hooks";
 import {
@@ -65,7 +66,11 @@ import { FollowerRequestsCard } from "./feed-follow-requests";
 import { POST_TYPES, postTypeLabel, VISIBILITY_LABELS } from "./feed-model";
 import type { Post, PostStatus, Visibility } from "./feed-model";
 import { DraftPostCard, PublishedPostCard } from "./feed-post-card";
-import { EmptyState, PublishedFeedPane } from "./feed-support-ui";
+import {
+  EmptyState,
+  PublishedFeedPane,
+  UpdatesLoadingState,
+} from "./feed-support-ui";
 import { useWorkerFeedPageView } from "./use-worker-feed-page-view";
 
 import type { MediaItem } from "@asym/database/types";
@@ -809,6 +814,7 @@ function WorkerFeedContent({
 }
 
 function WorkerFeedPageView() {
+  const { loading: checkingAccount } = useAuth();
   const vm = useWorkerFeedPageView();
 
   const {
@@ -820,7 +826,11 @@ function WorkerFeedPageView() {
   } = useDeleteFocusReturn(vm);
 
   if (!vm.canRead) {
-    return <p role="status">Your updates are unavailable in this account.</p>;
+    return checkingAccount ? (
+      <UpdatesLoadingState />
+    ) : (
+      <p role="status">Your updates are unavailable in this account.</p>
+    );
   }
 
   return (

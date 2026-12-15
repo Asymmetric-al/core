@@ -240,6 +240,11 @@ function memberColumns({
       header: ({ column }) => (
         <DataGridColumnHeader column={column} title="Name" />
       ),
+      cell: ({ row }) => (
+        <span className="wrap-anywhere whitespace-normal">
+          {staffName(row.original)}
+        </span>
+      ),
       meta: { headerTitle: "Name" },
     },
     {
@@ -247,7 +252,11 @@ function memberColumns({
       header: ({ column }) => (
         <DataGridColumnHeader column={column} title="Email" />
       ),
-      cell: ({ row }) => row.original.email || "No email on file",
+      cell: ({ row }) => (
+        <span className="wrap-anywhere whitespace-normal">
+          {row.original.email || "No email on file"}
+        </span>
+      ),
       meta: { headerTitle: "Email" },
     },
     {
@@ -619,10 +628,16 @@ function MembersDirectory({
 
                 return (
                   <Item variant="outline" render={<div />}>
-                    <ItemContent>
-                      <ItemTitle>{staffName(original)}</ItemTitle>
-                      <ItemDescription>
-                        {original.email || "No email on file"}
+                    <ItemContent className="min-w-0 basis-48">
+                      <ItemTitle className="max-w-full">
+                        <span className="wrap-anywhere">
+                          {staffName(original)}
+                        </span>
+                      </ItemTitle>
+                      <ItemDescription className="line-clamp-none text-wrap">
+                        <span className="wrap-anywhere">
+                          {original.email || "No email on file"}
+                        </span>
                       </ItemDescription>
                       <ItemDescription>
                         {Object.hasOwn(
@@ -638,7 +653,7 @@ function MembersDirectory({
                       </ItemDescription>
                     </ItemContent>
                     {canManage ? (
-                      <ItemActions>
+                      <ItemActions className="max-w-full flex-wrap">
                         {isStaff && !self ? (
                           <Button
                             type="button"
@@ -739,11 +754,13 @@ function MembersDirectory({
             ) : (
               <ul className="flex flex-col gap-2">
                 {pendingInvitations.map((invitation) => (
-                  <li key={invitation.id}>
+                  <li key={invitation.id} className="wrap-anywhere">
                     <Item variant="outline" render={<div />}>
-                      <ItemContent>
-                        <ItemTitle>{invitation.email}</ItemTitle>
-                        <ItemDescription>
+                      <ItemContent className="min-w-0 basis-48">
+                        <ItemTitle className="max-w-full">
+                          {invitation.email}
+                        </ItemTitle>
+                        <ItemDescription className="line-clamp-none">
                           {invitation.role === "missionary"
                             ? "Missionary"
                             : invitation.is_tenant_admin
@@ -752,7 +769,7 @@ function MembersDirectory({
                           {` · Expires ${formatExpiry(invitation.expires_at)}`}
                         </ItemDescription>
                         {invitation.mail_delivery && (
-                          <ItemDescription>
+                          <ItemDescription className="line-clamp-none">
                             {mailDeliveryText[invitation.mail_delivery]}
                             {invitation.mail_delivery !== "waiting" &&
                               invitation.mail_delivery !== "sent" &&
@@ -796,14 +813,16 @@ function MembersDirectory({
                 const revocationReason = invitation.revocation_reason?.trim();
 
                 return (
-                  <li key={invitation.id}>
+                  <li key={invitation.id} className="wrap-anywhere">
                     <Item variant="outline" render={<div />}>
-                      <ItemContent>
-                        <ItemTitle>
-                          <span>{invitation.email}</span>
-                          <Badge variant="secondary">Revoked</Badge>
+                      <ItemContent className="min-w-0 basis-48">
+                        <ItemTitle className="max-w-full">
+                          <span className="flex min-w-0 flex-wrap items-center gap-2">
+                            <span>{invitation.email}</span>
+                            <Badge variant="secondary">Revoked</Badge>
+                          </span>
                         </ItemTitle>
-                        <ItemDescription>
+                        <ItemDescription className="line-clamp-none">
                           {invitation.role === "missionary"
                             ? "Missionary"
                             : invitation.is_tenant_admin
@@ -814,7 +833,9 @@ function MembersDirectory({
                             : null}
                         </ItemDescription>
                         {revocationReason ? (
-                          <ItemDescription>{revocationReason}</ItemDescription>
+                          <ItemDescription className="line-clamp-none">
+                            {revocationReason}
+                          </ItemDescription>
                         ) : null}
                       </ItemContent>
                     </Item>
@@ -1050,7 +1071,7 @@ function InviteMemberDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent>
+      <DialogContent scrollable>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -1149,6 +1170,10 @@ function InviteMemberDialog({
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={roleId}>Membership class</Label>
               <Select
+                items={[
+                  { value: "staff", label: "Staff" },
+                  { value: "missionary", label: "Missionary" },
+                ]}
                 value={role}
                 onValueChange={(value) => {
                   if (value === "staff" || value === "missionary") {
@@ -1175,6 +1200,7 @@ function InviteMemberDialog({
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor={subroleId}>Staff sub-role</Label>
                   <Select
+                    items={STAFF_SUBROLE_OPTIONS}
                     value={staffRole}
                     onValueChange={(value) => {
                       if (isStaffSubrole(value)) {
@@ -1215,7 +1241,7 @@ function InviteMemberDialog({
                 required
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
-                placeholder="Why is this person being invited?"
+                placeholder="Why invite this person?"
               />
             </div>
 
@@ -1353,13 +1379,15 @@ function ChangeRoleDialog({
 
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent scrollable>
         <DialogHeader>
-          <DialogTitle>
-            {isSelf
-              ? "Give up administrator role"
-              : `Change role for ${target ? staffName(target) : ""}`}
-          </DialogTitle>
+          <div className="pr-9 text-start wrap-anywhere">
+            <DialogTitle>
+              {isSelf
+                ? "Give up administrator role"
+                : `Change role for ${target ? staffName(target) : ""}`}
+            </DialogTitle>
+          </div>
           <DialogDescription>
             {isSelf
               ? "Clear the administrator flag on your own membership. Another administrator must remain active."
@@ -1403,6 +1431,7 @@ function ChangeRoleDialog({
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor={subroleId}>Staff sub-role</Label>
                 <Select
+                  items={STAFF_SUBROLE_OPTIONS}
                   value={staffRole}
                   onValueChange={(value) => {
                     if (isStaffSubrole(value)) {
@@ -1443,7 +1472,7 @@ function ChangeRoleDialog({
               required
               value={reason}
               onChange={(event) => setReason(event.target.value)}
-              placeholder="Why is this role changing?"
+              placeholder="Why change this role?"
             />
           </div>
 
@@ -1538,11 +1567,13 @@ function RevokeMembershipDialog({
 
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent scrollable>
         <DialogHeader>
-          <DialogTitle>
-            Revoke {target ? staffName(target) : "membership"}
-          </DialogTitle>
+          <div className="pr-9 text-start wrap-anywhere">
+            <DialogTitle>
+              Revoke {target ? staffName(target) : "membership"}
+            </DialogTitle>
+          </div>
           <DialogDescription>
             This immediately ends access for this membership in this
             organization.
@@ -1572,7 +1603,7 @@ function RevokeMembershipDialog({
               required
               value={reason}
               onChange={(event) => setReason(event.target.value)}
-              placeholder="Why is this membership being revoked?"
+              placeholder="Why revoke access?"
             />
           </div>
           <DialogFooter>
@@ -1663,12 +1694,13 @@ function RevokeInvitationDialog({
 
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent scrollable>
         <DialogHeader>
           <DialogTitle>Revoke invitation</DialogTitle>
           <DialogDescription>
-            Withdraw the pending invitation for {target?.email}. The invitation
-            link will stop working immediately.
+            Withdraw the pending invitation for{" "}
+            <span className="wrap-anywhere">{target?.email}</span>. The
+            invitation link will stop working immediately.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -1695,7 +1727,7 @@ function RevokeInvitationDialog({
               required
               value={reason}
               onChange={(event) => setReason(event.target.value)}
-              placeholder="Why is this invitation being revoked?"
+              placeholder="Why cancel this invite?"
             />
           </div>
           <DialogFooter>

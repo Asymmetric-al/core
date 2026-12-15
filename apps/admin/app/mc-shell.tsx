@@ -239,7 +239,7 @@ function NavEntry({
       onOpenChange={setUserOpen}
       // The collapsible root IS the list item: a wrapper div inside the menu
       // <ul> breaks list semantics (axe list).
-      render={<SidebarMenuItem />}
+      render={<SidebarMenuItem splitAction />}
     >
       <SidebarMenuButton
         render={<Link href={item.href} onClick={closeMobileSidebar} />}
@@ -258,7 +258,7 @@ function NavEntry({
           </SidebarMenuAction>
         }
       />
-      <CollapsibleContent>
+      <CollapsibleContent className="basis-full">
         <SidebarMenuSub aria-label={`${item.title} pages`}>
           {subItems.map((sub) => {
             const subActive = current?.sub?.id === sub.id;
@@ -400,7 +400,7 @@ function HeaderBreadcrumbs() {
                 <span className="block truncate">{item.title}</span>
               </BreadcrumbPage>
             ) : (
-              <BreadcrumbLink render={<Link href={item.href} />}>
+              <BreadcrumbLink truncate render={<Link href={item.href} />}>
                 <span className="block truncate">{item.title}</span>
               </BreadcrumbLink>
             )}
@@ -414,7 +414,7 @@ function HeaderBreadcrumbs() {
                     <span className="block truncate">{sub.title}</span>
                   </BreadcrumbPage>
                 ) : (
-                  <BreadcrumbLink render={<Link href={sub.href} />}>
+                  <BreadcrumbLink truncate render={<Link href={sub.href} />}>
                     <span className="block truncate">{sub.title}</span>
                   </BreadcrumbLink>
                 )}
@@ -435,7 +435,7 @@ function AppHeader() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b bg-background">
-      <div className="flex h-12 items-center gap-2 px-4">
+      <div className="@container/mc-header flex h-12 items-center gap-2 px-4">
         <SidebarTrigger className="-ml-1" />
         <Separator orientation="vertical" className="mr-1 h-4" />
         <HeaderBreadcrumbs />

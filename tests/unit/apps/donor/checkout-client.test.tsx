@@ -61,6 +61,8 @@ const stripe = vi.hoisted(() => ({
   elementsOptions: [] as unknown[],
   paymentElementOptions: [] as Record<string, unknown>[],
   failLoad: false,
+  waitForCard: false,
+  failCard: undefined as (() => void) | undefined,
   loadGate: null as Promise<void> | null,
   retrieveGate: null as Promise<void> | null,
   confirmGate: null as Promise<void> | null,
@@ -234,8 +236,23 @@ vi.mock("@stripe/react-stripe-js", async () => {
         </Ctx.Provider>
       );
     },
-    PaymentElement: ({ options }: { options: Record<string, unknown> }) => {
+    PaymentElement: ({
+      options,
+      onReady,
+      onLoadError,
+    }: {
+      options: Record<string, unknown>;
+      onReady?: () => void;
+      onLoadError?: () => void;
+    }) => {
       stripe.paymentElementOptions.push(options);
+      useEffect(() => {
+        stripe.failCard = onLoadError;
+
+        if (!stripe.waitForCard) {
+          onReady?.();
+        }
+      }, [onLoadError, onReady]);
 
       return <div data-testid="payment-element" />;
     },
@@ -546,6 +563,8 @@ beforeEach(() => {
   stripe.elementsOptions = [];
   stripe.paymentElementOptions = [];
   stripe.failLoad = false;
+  stripe.waitForCard = false;
+  stripe.failCard = undefined;
   stripe.loadGate = null;
   stripe.retrieveGate = null;
   stripe.confirmGate = null;
@@ -635,6 +654,38 @@ afterEach(() => {
 });
 
 describe("AL-2681 PR 2b: the guest checkout page", () => {
+  it("waits for the card fields, then retries a failed load without submitting or discarding the donor's details", async () => {
+    stripe.waitForCard = true;
+    render(<CheckoutPageClient {...props()} />);
+    const email = await screen.findByLabelText("Email");
+    fireEvent.change(email, { target: { value: "avery@example.test" } });
+    const form = email.closest("form");
+
+    if (!form) {
+      throw new Error("Missing gift form");
+    }
+
+    await screen.findByTestId("payment-element");
+    expect(giveButton()).toHaveProperty("disabled", true);
+    expect(screen.getByText("Loading card details…")).toBeTruthy();
+    fireEvent.submit(form);
+    await act(async () => stripe.failCard?.());
+    expect(screen.getByText("We couldn’t load the card fields.")).toBeTruthy();
+    expect(giveButton()).toHaveProperty("disabled", true);
+    fireEvent.submit(form);
+    stripe.waitForCard = false;
+    fireEvent.click(screen.getByRole("button", { name: "Reload card fields" }));
+    await waitFor(() => expect(giveButton()).toHaveProperty("disabled", false));
+    expect(screen.getByLabelText("Email")).toHaveProperty(
+      "value",
+      "avery@example.test",
+    );
+    expect(screen.queryByText("We couldn’t load the card fields.")).toBeNull();
+    expect(stripe.submit).not.toHaveBeenCalled();
+    expect(donates()).toHaveLength(0);
+    expect(stripe.confirms).toHaveLength(0);
+  });
+
   it("asks only for email, name, the card in Stripe's element and an unticked anonymity choice; says one gift covers one legal entity; shows no country, postal code, bank or wallet field of its own", async () => {
     render(<CheckoutPageClient {...props()} />);
     await expect(screen.findByLabelText("Email")).resolves.toBeTruthy();

@@ -141,11 +141,13 @@ export function LocationEditor({
 
   return (
     <Sheet open={isOpen} onOpenChange={onOpenChange}>
-      <SheetContent className="sm:max-w-md">
+      <SheetContent className="w-full max-w-md sm:max-w-md">
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          <SheetHeader className="mb-6">
+          <SheetHeader>
             <SheetTitle>
-              {location?.id ? "Edit location" : "Add location"}
+              <span className="block pr-11">
+                {location?.id ? "Edit location" : "Add location"}
+              </span>
             </SheetTitle>
             <SheetDescription>
               {location?.id
@@ -174,7 +176,7 @@ export function LocationEditor({
               {(field) => (
                 <field.TextField
                   label="Title"
-                  placeholder="For example: Amazon Medical Center"
+                  placeholder="Amazon Medical Center"
                 />
               )}
             </form.AppField>

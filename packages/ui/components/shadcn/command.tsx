@@ -57,6 +57,9 @@ function CommandDialog({
       <DialogContent
         className={cn(
           "overflow-hidden p-0",
+          "[&_[data-slot=command-list]]:max-h-[min(18.75rem,calc(100dvh-5.25rem))]",
+          showCloseButton &&
+            "[&_[data-slot=command-input-wrapper]]:pr-12 [&>[data-slot=dialog-close]]:top-2 [&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:top-0.5 pointer-coarse:[&>[data-slot=dialog-close]]:right-0.5",
           "data-open:!animate-none data-closed:!animate-none !duration-0",
           className,
         )}
@@ -130,7 +133,7 @@ function CommandInput({
     <div
       data-slot="command-input-wrapper"
       className={cn(
-        "flex h-10 items-center gap-2 px-3",
+        "flex h-10 shrink-0 items-center gap-2 px-3",
         !wrapperClassName && "border-b border-border/60",
         wrapperClassName,
       )}
@@ -144,7 +147,7 @@ function CommandInput({
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          "placeholder:text-muted-foreground flex h-full w-full rounded-none border-0 bg-transparent py-0 text-sm shadow-none outline-none ring-0 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0",
+          "placeholder:text-muted-foreground flex h-full w-full min-w-0 rounded-none border-0 bg-transparent py-0 text-sm shadow-none outline-none ring-0 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0",
           className,
         )}
         {...props}

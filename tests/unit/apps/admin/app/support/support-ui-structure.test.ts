@@ -194,7 +194,7 @@ describe("support hub UI structure", () => {
     expect(inbox).toMatch(/"flex flex-col gap-2 sm:gap-3"/);
   });
 
-  it("puts the phone view select and saved views on one row before the first conversation", () => {
+  it("allows saved views to take their own row on narrow phones and keeps the chips scrollable", () => {
     const inbox = readRepoFile(
       "apps/admin/features/support-hub/components/SupportInbox.tsx",
     );
@@ -203,22 +203,19 @@ describe("support hub UI structure", () => {
       "apps/admin/features/support-hub/components/views/SavedViewsBar.tsx",
     );
 
-    // Phones: the view select, saved views and Save filter share one row
-    // that never wraps; from sm the tab strip takes its own row.
     expect(inbox).toContain(
-      '"flex items-center gap-2 sm:flex-col sm:items-stretch sm:gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between"',
+      '"flex flex-wrap items-center gap-2 sm:flex-col sm:items-stretch sm:gap-3 lg:flex-row lg:items-center lg:justify-between"',
     );
-    // The saved view chips scroll sideways in that row on phones and join
-    // the wrapping row again from sm.
+    expect(savedViews).toContain('savedViews.length > 0 && "max-sm:basis-64"');
     expect(savedViews).toMatch(
-      /className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto[^"]*\*:shrink-0[^"]*sm:contents"/,
+      /className="flex min-w-0 flex-1 snap-x items-center gap-2 overflow-x-auto[^"]*\*:shrink-0[^"]*\*:snap-start sm:contents"/,
     );
 
     // From sm the section must shrink to its row and wrap the chips
     // (flex: 0 1 auto). flex: none kept it at its full one-line width, so
     // many saved views ran off the page or under the open conversation.
     const section = savedViews.match(
-      /aria-label="Saved views"\s*className="([^"]+)"/,
+      /aria-label="Saved views"\s*className=\{cn\(\s*"([^"]+)"/,
     )?.[1];
 
     expect(section?.split(" ")).toEqual(
@@ -235,7 +232,7 @@ describe("support hub UI structure", () => {
     );
   });
 
-  it("shares the phone search row with the layout toggle and puts the three filters on one row", () => {
+  it("reserves a phone row for search and wraps the labeled filters without squeezing the assignee", () => {
     const toolbar = readRepoFile(
       "apps/admin/features/support-hub/components/toolbar/InboxToolbar.tsx",
     );
@@ -248,30 +245,27 @@ describe("support hub UI structure", () => {
       "apps/admin/features/support-hub/components/toolbar/AssigneeFilter.tsx",
     );
 
-    // The filter group drops below search + layout on phones and returns to
-    // its place (before the toggle, as in the tab order) from sm.
-    expect(toolbar).toMatch(
-      /"order-last flex w-full items-center gap-2 sm:order-none sm:w-auto sm:flex-wrap lg:ml-auto"/,
+    expect(toolbar).toContain('"flex flex-wrap items-center gap-2"');
+    expect(toolbar).toContain(
+      '"flex min-w-0 grow basis-full items-center gap-2 sm:basis-80 sm:max-w-md"',
     );
-    expect(toolbar).toMatch(/"min-w-0 flex-1 sm:min-w-64 sm:max-w-md"/);
-    // Status and Assignee share the room Labels leaves, never wider.
-    expect(
-      toolbar.match(
-        /"min-w-0 flex-1 sm:flex-none">\s*<(StatusFilter|AssigneeFilter)/g,
-      ),
-    ).toHaveLength(2);
+    expect(toolbar).toContain(
+      '"contents sm:flex sm:flex-wrap sm:items-center sm:gap-2 lg:ml-auto"',
+    );
+    expect(toolbar).toMatch(
+      /"min-w-0 grow basis-36 sm:flex-none">\s*<StatusFilter/,
+    );
+    expect(toolbar).toMatch(
+      /"min-w-0 grow basis-40 sm:flex-none">\s*<AssigneeFilter/,
+    );
     expect(status).toContain('className="w-full sm:w-40"');
 
-    // Labels shows its tag icon on phones (the trigger keeps its name), so
-    // the status and assignee values are not cut off beside it.
     const labels = readRepoFile(
       "apps/admin/features/support-hub/components/toolbar/LabelFilter.tsx",
     );
 
-    expect(labels).toContain(
-      '<span className="sr-only sm:not-sr-only">Labels</span>',
-    );
-    // The placeholder fits beside the layout toggle on a 390px phone.
+    expect(labels).toContain("<span>Labels</span>");
+    expect(labels).toContain("Labels, ${activeCount} selected");
     const placeholder = toolbar.match(/placeholder="([^"]+)"/);
     expect(placeholder?.[1]?.length).toBeLessThanOrEqual(24);
     expect(assignee).toContain('className="w-full sm:w-45"');

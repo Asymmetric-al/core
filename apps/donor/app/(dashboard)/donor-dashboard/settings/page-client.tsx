@@ -461,7 +461,7 @@ function DetailsCard({
         }
       >
         <FieldGroup>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 pointer-coarse:max-sm:gap-y-2 md:grid-cols-2">
             <Field data-invalid={firstNameError ? true : undefined}>
               <FieldLabel htmlFor="settings-first-name">First name</FieldLabel>
               <Input
@@ -989,7 +989,7 @@ export default function DonorSettingsPage() {
         tabs={TABS.map((tab) => ({
           value: tab.id,
           label: tab.label,
-          icon: <tab.icon aria-hidden="true" />,
+          icon: <tab.icon aria-hidden="true" className="max-sm:hidden" />,
         }))}
       >
         <SettingsRetryProvider>

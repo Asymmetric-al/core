@@ -11,23 +11,26 @@ import { isCallable } from "../../lib/guards";
 
 // Lets the listbox find the trigger that names it.
 const SelectTriggerContext = React.createContext<{
+  wrapLabels: boolean;
   register: (element: HTMLElement | null) => void;
   read: () => HTMLElement | null;
 } | null>(null);
 
 function Select<Value, Multiple extends boolean | undefined = false>({
+  wrapLabels = false,
   ...props
-}: SelectPrimitive.Root.Props<Value, Multiple>) {
+}: SelectPrimitive.Root.Props<Value, Multiple> & { wrapLabels?: boolean }) {
   const trigger = React.useRef<HTMLElement | null>(null);
 
   const context = React.useMemo(
     () => ({
+      wrapLabels,
       register(element: HTMLElement | null) {
         trigger.current = element;
       },
       read: () => trigger.current,
     }),
-    [],
+    [wrapLabels],
   );
 
   return (
@@ -72,7 +75,11 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={mergeBaseUIClassName(
-        "flex w-fit items-center justify-between gap-2 rounded-md border border-input bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 data-[placeholder]:text-muted-foreground data-[size=default]:h-9 data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground",
+        cn(
+          "flex w-fit items-center justify-between gap-2 rounded-md border border-input bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 data-[placeholder]:text-muted-foreground data-[size=default]:h-9 data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground",
+          trigger?.wrapLabels &&
+            "min-w-0 text-left whitespace-normal data-[size=default]:h-auto data-[size=sm]:h-auto *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:line-clamp-none *:data-[slot=select-value]:wrap-anywhere",
+        ),
         className,
       )}
       {...props}
@@ -178,6 +185,7 @@ function SelectContent({
             cn(
               "relative z-50 max-h-(--available-height) min-w-[8rem] origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-md border bg-popover text-popover-foreground shadow-md data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-closed:animate-out data-open:fade-in-0 data-closed:fade-out-0 data-open:zoom-in-95 data-closed:zoom-out-95 duration-[var(--duration-standard)]",
               !alignItemWithTrigger && "min-w-(--anchor-width)",
+              trigger?.wrapLabels && "max-w-(--available-width) wrap-anywhere",
             ),
             className,
           )}

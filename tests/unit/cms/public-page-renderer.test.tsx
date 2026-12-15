@@ -54,7 +54,7 @@ describe("renderPublicCmsPageContent", () => {
 
   it("renders the published upload as a lazy same-origin image with text alternatives", () => {
     const markup = upload(assetId, "<a>Landscape</a>");
-    expect(markup).toContain("<figure><img");
+    expect(markup).toMatch(/<figure>.*<img\b.*<\/figure>/);
     expect(markup).toContain(`src="/api/media/${assetId}?variant=w960"`);
     expect(markup).toContain('alt="&lt;a&gt;Landscape&lt;/a&gt;"');
     expect(markup).toContain('loading="lazy"');

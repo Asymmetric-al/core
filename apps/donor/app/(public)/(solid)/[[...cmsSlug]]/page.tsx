@@ -13,6 +13,7 @@ import {
 } from "@asym/lib/cms/public-page-renderer";
 import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
+import { cn } from "@asym/ui/lib/utils";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -60,9 +61,12 @@ const releaseSurface: PublicBlockSurface = {
     return (
       <ActionLink
         href={href}
-        className={buttonVariants({
-          variant: emphasis === "secondary" ? "outline" : "default",
-        })}
+        className={cn(
+          buttonVariants({
+            variant: emphasis === "secondary" ? "outline" : "default",
+          }),
+          "h-auto max-w-full shrink text-center whitespace-normal",
+        )}
         {...(openInNewTab
           ? { target: "_blank", rel: "noopener noreferrer" }
           : {})}
@@ -252,7 +256,7 @@ export default async function PublicReleasePageView({ params }: PageProps) {
       <Suspense fallback={null}>
         <SiteChromeSync />
       </Suspense>
-      <article className="mx-auto w-full max-w-5xl px-4 py-16 sm:px-6 lg:px-8">
+      <article className="mx-auto w-full max-w-5xl px-4 pt-24 pb-16 wrap-anywhere sm:px-6 sm:pt-28 lg:px-8">
         <header className="mb-8 space-y-3">
           <h1 className="text-balance text-4xl font-semibold text-foreground sm:text-5xl">
             {page.title}

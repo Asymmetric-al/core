@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { PdfTemplateRowAnswer } from "../../packages/api/src/pdf-templates/answers";
 import type { Page } from "@playwright/test";
 import { z } from "zod";
 
@@ -98,6 +99,20 @@ test("recovers the selected document after an unavailable editor embed at 390px"
 
   const template = {
     id: "local-pdf-quarterly",
+    tenant_id: "00000000-0000-0000-0000-000000000001",
+    thumbnail: null,
+    html: null,
+    margins: null,
+    tags: [],
+    is_default: false,
+    native_schema_version: null,
+    native_template_current_draft_version_id: null,
+    native_template_current_published_version_id: null,
+    legacy_unlayer_project_id: null,
+    migration_status: "not_started",
+    migration_report: null,
+    created_by: null,
+    created_at: "2026-11-01T12:00:00Z",
     name: templateName,
     description: "Fixture for document recovery.",
     category: "custom",
@@ -117,7 +132,7 @@ test("recovers the selected document after an unavailable editor embed at 390px"
         ],
       },
     },
-  };
+  } satisfies PdfTemplateRowAnswer;
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/pdf-templates", (route) =>

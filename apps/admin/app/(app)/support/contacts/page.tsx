@@ -79,7 +79,7 @@ async function ContactsContent({ searchParams }: Props) {
       description="Saved contacts in your organization."
     >
       <form method="get" className="mb-4 flex flex-wrap items-end gap-3">
-        <div>
+        <div className="flex min-w-0 grow basis-44 flex-col gap-2 sm:max-w-sm">
           <Label htmlFor="support-contact-search">Search contacts</Label>
           <Input
             id="support-contact-search"
@@ -93,31 +93,39 @@ async function ContactsContent({ searchParams }: Props) {
         Showing {matches.length} of {contacts.length} contacts
       </p>
       {matches.length ? (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 wrap-anywhere md:grid-cols-2">
           {matches.map((contact) => (
-            <Card key={contact.id}>
+            <Card className="min-w-0" key={contact.id}>
               <CardHeader>
                 <CardTitle>{contact.name}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <p>{contact.email}</p>
                 <p>{contact.organization}</p>
-                <Link
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                  href={`/support/tickets?search=${encodeURIComponent(
-                    contact.email || contact.name,
-                  )}`}
-                >
-                  View tickets
-                </Link>
-                {contact.email ? (
+                <div className="flex flex-wrap items-center gap-2">
                   <Link
-                    className={buttonVariants({ variant: "ghost", size: "sm" })}
-                    href={`/crm?email=${encodeURIComponent(contact.email)}`}
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                    })}
+                    href={`/support/tickets?search=${encodeURIComponent(
+                      contact.email || contact.name,
+                    )}`}
                   >
-                    Find in CRM
+                    View tickets
                   </Link>
-                ) : null}
+                  {contact.email ? (
+                    <Link
+                      className={buttonVariants({
+                        variant: "ghost",
+                        size: "sm",
+                      })}
+                      href={`/crm?email=${encodeURIComponent(contact.email)}`}
+                    >
+                      Find in CRM
+                    </Link>
+                  ) : null}
+                </div>
               </CardContent>
             </Card>
           ))}

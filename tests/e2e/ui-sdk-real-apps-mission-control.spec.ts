@@ -2041,7 +2041,13 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       });
       // Once cancelled, a click on the map places nothing.
       const box = requireBox(await map.boundingBox(), "map canvas");
-      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+      const background = {
+        x: box.x + box.width / 4,
+        y: box.y + box.height / 2,
+      };
+
+      await page.mouse.click(background.x, background.y);
       await nextFrames(page);
       await expect(editor).toHaveCount(0);
 
@@ -2052,7 +2058,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       await expect(hint).toBeVisible();
       // The map's click handler takes the new mode in a passive effect.
       await nextFrames(page);
-      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.click(background.x, background.y);
       await expect(editor).toBeVisible();
       await expect(
         page.getByText("Pin placed. Add the location's details."),

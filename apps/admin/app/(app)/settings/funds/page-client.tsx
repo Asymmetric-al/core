@@ -294,7 +294,7 @@ function FundFormDialog({
         }
       }}
     >
-      <DialogContent initialFocus={nameRef}>
+      <DialogContent scrollable initialFocus={nameRef}>
         <DialogHeader>
           <DialogTitle>{fund ? `Edit ${fund.name}` : "New fund"}</DialogTitle>
           <DialogDescription>
@@ -430,7 +430,7 @@ function VisibilityDialog({
         }
       }}
     >
-      <DialogContent>
+      <DialogContent scrollable>
         <DialogHeader>
           <DialogTitle>Who can see {fund.name}</DialogTitle>
           <DialogDescription>
@@ -543,7 +543,7 @@ function CloseFundDialog({
         }
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent scrollable>
         <AlertDialogHeader>
           <AlertDialogTitle>Close {fund.name}?</AlertDialogTitle>
           <AlertDialogDescription>
@@ -774,18 +774,18 @@ function FundsSection({
           const pinned = shortcuts.pinnedIds.includes(fund.id);
 
           return (
-            <li key={fund.id}>
+            <li key={fund.id} className="wrap-anywhere">
               <Item variant="outline">
-                <ItemContent className="min-w-0">
-                  <ItemTitle>
-                    <span className="break-words">{fund.name}</span>
-                  </ItemTitle>
-                  <ItemDescription>{fundFacts(fund)}</ItemDescription>
+                <ItemContent className="min-w-0 basis-64">
+                  <ItemTitle className="max-w-full">{fund.name}</ItemTitle>
+                  <ItemDescription className="line-clamp-none">
+                    {fundFacts(fund)}
+                  </ItemDescription>
                   <p className="text-sm break-words text-muted-foreground">
                     {fund.public_note ?? "No public note."}
                   </p>
                 </ItemContent>
-                <ItemActions className="flex-wrap">
+                <ItemActions className="max-w-full flex-wrap">
                   <Button
                     type="button"
                     variant="outline"

@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  Map,
-  MapMarker,
-  MarkerContent,
-  MapControls,
-} from "@asym/ui/components/primitives/map";
+import { Map, MapControls } from "@asym/ui/components/primitives/map";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { useShortcut } from "@asym/ui/components/primitives/shortcut";
 import {
@@ -38,19 +33,14 @@ import {
   TabsList,
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
-import {
-  Crosshair,
-  Layers,
-  MapPin,
-  Plus,
-  Table as TableIcon,
-} from "lucide-react";
+import { Crosshair, Layers, Plus, Table as TableIcon } from "lucide-react";
 import React, { useState } from "react";
 import { toast } from "sonner";
 
 import type { Location } from "@/features/mission-control/locations/hooks/use-locations";
 
 import { LocationEditor } from "@/features/mission-control/locations/components/LocationEditor";
+import { LocationMarkers } from "@/features/mission-control/locations/components/LocationMarkers";
 import { LocationTable } from "@/features/mission-control/locations/components/LocationTable";
 import {
   useLocations,
@@ -258,83 +248,70 @@ export default function LocationsPage() {
         </div>
 
         <TabsContent value="map" className="m-0 flex flex-col gap-3">
-          <Card className="h-150 overflow-hidden py-0">
-            <div className="relative h-full">
-              <Map
-                initialViewState={{
-                  longitude: 0,
-                  latitude: 20,
-                  zoom: 1.5,
-                }}
-                onClick={handleMapClick}
-              >
-                <MapControls />
-                {locations?.map((loc) => (
-                  <MapMarker
-                    key={loc.id}
-                    longitude={loc.lng}
-                    latitude={loc.lat}
-                    label={`Edit ${loc.title}`}
-                    onClick={() => handleEdit(loc)}
-                  >
-                    <MarkerContent>
-                      <div
-                        className={`size-6 rounded-full border-4 border-background shadow-xl flex items-center justify-center transition-transform [@media(hover:hover)_and_(pointer:fine)]:hover:scale-110 ${getLocationTypeTone(loc.type)}`}
-                      >
-                        <MapPin className="size-3 text-primary-foreground" />
-                      </div>
-                    </MarkerContent>
-                  </MapMarker>
-                ))}
-              </Map>
+          <div className="aspect-square max-h-150 w-full">
+            <Card className="h-full w-full overflow-hidden py-0">
+              <div className="relative h-full">
+                <Map fitContainer zoom={1.5} onClick={handleMapClick}>
+                  <MapControls />
+                  {locations?.length ? (
+                    <LocationMarkers
+                      locations={locations}
+                      onEdit={handleEdit}
+                    />
+                  ) : null}
+                </Map>
 
-              {isLoading ? (
-                <div
-                  role="status"
-                  className="absolute inset-0 bg-background/80 p-4"
-                >
-                  <Skeleton className="h-full w-full" />
-                  <span className="sr-only">Loading locations…</span>
-                </div>
-              ) : isError ? (
-                <div className="absolute inset-x-4 top-4">
-                  <Alert variant="destructive">
-                    <AlertTitle>Locations could not load</AlertTitle>
-                    <AlertDescription>
-                      Check your connection and try again.
-                      <Button variant="outline" onClick={() => void refetch()}>
-                        Try again
-                      </Button>
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : locations?.length === 0 && !isAdding ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-background/80">
-                  <Empty>
-                    <EmptyHeader>
-                      <EmptyTitle>No locations yet</EmptyTitle>
-                      <EmptyDescription>
-                        Add your first location to the public map.
-                      </EmptyDescription>
-                    </EmptyHeader>
-                    <EmptyContent>
-                      <Button onClick={handleAdd}>Add location</Button>
-                    </EmptyContent>
-                  </Empty>
-                </div>
-              ) : null}
-              {isAdding && !isLoading && !isError && (
-                <div className="pointer-events-none absolute inset-x-4 top-4 z-20 flex justify-center">
-                  <p
+                {isLoading ? (
+                  <div
                     role="status"
-                    className="rounded-xl border bg-background px-4 py-3 text-center text-sm font-medium shadow-sm"
+                    className="absolute inset-0 bg-background/80 p-4"
                   >
-                    Click the map to place a pin. Press Escape to cancel.
-                  </p>
-                </div>
-              )}
-            </div>
-          </Card>
+                    <Skeleton className="h-full w-full" />
+                    <span className="sr-only">Loading locations…</span>
+                  </div>
+                ) : isError ? (
+                  <div className="absolute inset-x-4 top-4">
+                    <Alert variant="destructive">
+                      <AlertTitle>Locations could not load</AlertTitle>
+                      <AlertDescription>
+                        Check your connection and try again.
+                        <Button
+                          variant="outline"
+                          onClick={() => void refetch()}
+                        >
+                          Try again
+                        </Button>
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                ) : locations?.length === 0 && !isAdding ? (
+                  <div className="absolute inset-0 flex items-center justify-center bg-background/80">
+                    <Empty>
+                      <EmptyHeader>
+                        <EmptyTitle>No locations yet</EmptyTitle>
+                        <EmptyDescription>
+                          Add your first location to the public map.
+                        </EmptyDescription>
+                      </EmptyHeader>
+                      <EmptyContent>
+                        <Button onClick={handleAdd}>Add location</Button>
+                      </EmptyContent>
+                    </Empty>
+                  </div>
+                ) : null}
+                {isAdding && !isLoading && !isError && (
+                  <div className="pointer-events-none absolute inset-x-4 top-4 z-20 flex justify-center">
+                    <p
+                      role="status"
+                      className="rounded-xl border bg-background px-4 py-3 text-center text-sm font-medium shadow-sm"
+                    >
+                      Click the map to place a pin. Press Escape to cancel.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </Card>
+          </div>
           {!isLoading && !isError ? (
             <LocationsMapLegend locations={locations ?? []} />
           ) : null}
