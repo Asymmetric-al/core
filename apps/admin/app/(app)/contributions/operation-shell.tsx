@@ -62,7 +62,6 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ReactNode } from "react";
 
 import {
   contributionDetailQueryKey,
@@ -75,7 +74,6 @@ import {
   receiptOutcomeStatusLabel,
 } from "./receipt-delivery-model";
 import { heldWriteTitle } from "./unknown-outcome-title";
-import { runDetached } from "../_lib/route-guards";
 
 // Type-only imports are erased at compile time, so pulling this one type
 // from the barrel does not evaluate its server-only modules in the client
@@ -110,15 +108,10 @@ import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-aft
  * resend once a receipt was sent (as the gift row's button says), a first
  * send otherwise.
  */
-interface OperationCopy {
-  title: string;
-  description: string;
-}
-
 function operationCopy(
   operation: { actionType: string; title: string; description: string },
   receiptStatus: string | undefined,
-): OperationCopy {
+): { title: string; description: string } {
   if (operation.actionType !== "resend_receipt") {
     return { title: operation.title, description: operation.description };
   }
@@ -162,9 +155,7 @@ type ShellPhase =
     }
   | { name: "failure"; message: string; staleSave: boolean; unknown: boolean };
 
-type OperationActionPayload = ReturnType<OperationDefinition["buildPayload"]>;
-
-interface SubmitOperationInput {
+async function submitOperation(input: {
   actionType: ContributionActionType;
   contributionId: string;
   stagedGiftId: string | null;
@@ -174,32 +165,27 @@ interface SubmitOperationInput {
   expectedRevision: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
   idempotencyKey: string;
-  payload: OperationActionPayload;
-}
-
-async function submitOperation(
-  input: SubmitOperationInput,
-): Promise<ContributionActionResult> {
-  const requestBody: SubmitOperationInput = {
-    actionType: input.actionType,
-    contributionId: input.contributionId,
-    stagedGiftId: input.stagedGiftId,
-    sourceSurface: input.sourceSurface,
-    reason: input.reason,
-    confirmationToken: input.confirmationToken,
-    expectedRevision: input.expectedRevision,
-    idempotencyKey: input.idempotencyKey,
-    payload: input.payload,
-  };
-
-  if (input.expectedStagedGiftUpdatedAt !== undefined) {
-    requestBody.expectedStagedGiftUpdatedAt = input.expectedStagedGiftUpdatedAt;
-  }
-
+  payload: Record<string, unknown>;
+}): Promise<ContributionActionResult> {
   const answer = await writeRouteWithRefusal(
     () =>
       ownApiFetch("/api/admin/contribution-operations/actions", {
-        body: JSON.stringify(requestBody),
+        body: JSON.stringify({
+          actionType: input.actionType,
+          contributionId: input.contributionId,
+          stagedGiftId: input.stagedGiftId,
+          sourceSurface: input.sourceSurface,
+          reason: input.reason,
+          confirmationToken: input.confirmationToken,
+          expectedRevision: input.expectedRevision,
+          ...(input.expectedStagedGiftUpdatedAt === undefined
+            ? {}
+            : {
+                expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt,
+              }),
+          idempotencyKey: input.idempotencyKey,
+          payload: input.payload,
+        }),
         headers: { "content-type": "application/json" },
         method: "POST",
       }),
@@ -226,17 +212,20 @@ function ReceiptOutcomeResultItems({
   );
 }
 
-type OperationResultTone = "success" | "pending" | "warning" | "failure";
+export function ContributionOperationShell(
+  props: Parameters<typeof useContributionOperationSession>[0],
+) {
+  const session = useContributionOperationSession(props);
 
-interface OperationResultPresentation {
-  headline: string;
-  tone: OperationResultTone;
+  return session ? <ContributionOperationDialog session={session} /> : null;
 }
+
+type OperationResultTone = "success" | "pending" | "warning" | "failure";
 
 function resolveResultPresentation(
   result: ContributionActionResult,
   operation: OperationDefinition,
-): OperationResultPresentation {
+): { headline: string; tone: OperationResultTone } {
   const isRefund = operation.actionType === "refund";
   const providerOutcome = result.providerOutcome ?? null;
 
@@ -310,152 +299,6 @@ const COMPLETED_PROVIDER_STATUSES: Record<
   platform: [],
 };
 
-function resultHeadlineClassName(tone: OperationResultTone): string {
-  if (tone === "failure") {
-    return "flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm font-medium text-foreground";
-  }
-
-  if (tone === "warning") {
-    return "flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/5 p-4 text-sm font-medium text-foreground";
-  }
-
-  return "flex items-start gap-3 rounded-lg border bg-muted/30 p-4 text-sm font-medium text-foreground";
-}
-
-function OperationResultToneIcon({ tone }: { tone: OperationResultTone }) {
-  switch (tone) {
-    case "failure": {
-      return (
-        <CircleX
-          className="mt-0.5 size-4 shrink-0 text-destructive"
-          aria-hidden="true"
-        />
-      );
-    }
-
-    case "warning": {
-      return (
-        <TriangleAlert
-          className="mt-0.5 size-4 shrink-0 text-warning"
-          aria-hidden="true"
-        />
-      );
-    }
-
-    case "pending": {
-      return (
-        <Clock3
-          className="mt-0.5 size-4 shrink-0 text-info"
-          aria-hidden="true"
-        />
-      );
-    }
-
-    case "success": {
-      return (
-        <CircleCheck
-          className="mt-0.5 size-4 shrink-0 text-success"
-          aria-hidden="true"
-        />
-      );
-    }
-
-    default: {
-      return (
-        <CircleCheck
-          className="mt-0.5 size-4 shrink-0 text-success"
-          aria-hidden="true"
-        />
-      );
-    }
-  }
-}
-
-function OperationResultHeadline({
-  tone,
-  headlineClassName,
-  headline,
-}: {
-  tone: OperationResultTone;
-  headlineClassName: string;
-  headline: string;
-}) {
-  return (
-    <p
-      role={tone === "failure" || tone === "warning" ? "alert" : "status"}
-      className={headlineClassName}
-    >
-      <OperationResultToneIcon tone={tone} />
-      {headline}
-    </p>
-  );
-}
-
-function OperationResultDetails({
-  result,
-  providerOutcome,
-  tone,
-}: {
-  result: ContributionActionResult;
-  providerOutcome: ContributionActionResult["providerOutcome"];
-  tone: OperationResultTone;
-}) {
-  return (
-    <ul className="flex flex-col gap-1 rounded-lg bg-muted/40 p-3 text-xs break-all text-muted-foreground">
-      {result.correctionRequestId && (
-        <li>Approval request: {result.correctionRequestId}</li>
-      )}
-      {result.adjustmentId && <li>Adjustment: {result.adjustmentId}</li>}
-      {providerOutcome?.referenceId && (
-        <li
-          className={
-            // Reconciliation depends on the provider reference when the
-            // local record did not converge — keep it prominent.
-            tone === "warning"
-              ? "text-sm font-medium text-foreground"
-              : undefined
-          }
-        >
-          Provider reference: {providerOutcome.referenceId}
-        </li>
-      )}
-      {(tone === "failure" || tone === "warning") &&
-        providerOutcome?.errorCode && (
-          <li>Provider error code: {providerOutcome.errorCode}</li>
-        )}
-      {result.receiptOutcome &&
-        (result.receiptOutcome.status !== "not_required" ||
-          Boolean(result.receiptOutcome.reason)) && (
-          <ReceiptOutcomeResultItems outcome={result.receiptOutcome} />
-        )}
-      <li>Audit event: {result.auditEventId}</li>
-    </ul>
-  );
-}
-
-function OperationResultActions({
-  onOpenFullDetail,
-  donationId,
-  onClose,
-}: {
-  onOpenFullDetail: ((donationId: string) => void) | undefined;
-  donationId: string | null;
-  onClose: () => void;
-}) {
-  return (
-    <DialogFooter>
-      {onOpenFullDetail && donationId && (
-        <Button variant="outline" onClick={() => onOpenFullDetail(donationId)}>
-          View full contribution detail
-        </Button>
-      )}
-      <Button aria-label="Close operation result" onClick={onClose}>
-        Close
-      </Button>
-    </DialogFooter>
-  );
-}
-
 /**
  * In-place result panel (ADR-CD-033). The headline stays honest about the
  * provider outcome — a failed or still-pending provider action is never
@@ -479,7 +322,13 @@ function OperationResultPanel({
 }) {
   const providerOutcome = result.providerOutcome ?? null;
   const { headline, tone } = resolveResultPresentation(result, operation);
-  const headlineClassName = resultHeadlineClassName(tone);
+
+  const headlineClassName =
+    tone === "failure"
+      ? "flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm font-medium text-foreground"
+      : tone === "warning"
+        ? "flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/5 p-4 text-sm font-medium text-foreground"
+        : "flex items-start gap-3 rounded-lg border bg-muted/30 p-4 text-sm font-medium text-foreground";
 
   return (
     <div className="flex flex-col gap-4" data-testid="operation-result-panel">
@@ -739,6 +588,37 @@ async function fetchOperationFunds(
   return { funds, complete: false };
 }
 
+function OperationFundField({
+  operation,
+  fundError,
+  fundId,
+  values,
+  captureDraftRevision,
+  setValues,
+  detail,
+}: {
+  operation: OperationDefinition;
+  fundError: string | null;
+  fundId: string;
+  values: OperationFieldValues;
+  captureDraftRevision: () => void;
+  setValues: React.Dispatch<React.SetStateAction<OperationFieldValues>>;
+  detail: OperationDetail;
+}) {
+  return (
+    operation.fields.includes("fundId") && (
+      <OperationFundPicker
+        fundError={fundError}
+        fundId={fundId}
+        values={values}
+        captureDraftRevision={captureDraftRevision}
+        setValues={setValues}
+        detail={detail}
+      />
+    )
+  );
+}
+
 /**
  * Destination fund chosen by name from the gift's own organization. It
  * submits the fund id the operation expects; staff never type one, and the
@@ -766,15 +646,7 @@ function OperationFundPicker({
   const fundsQuery = useQuery({
     enabled: Boolean(tenantId),
     queryKey: [...OPERATION_FUNDS_QUERY_KEY, tenantId],
-    queryFn: () => {
-      if (!tenantId) {
-        throw new Error(
-          "Couldn’t tell which organization this gift belongs to.",
-        );
-      }
-
-      return fetchOperationFunds(tenantId);
-    },
+    queryFn: () => fetchOperationFunds(tenantId!),
     retry: 1,
     staleTime: 60_000,
   });
@@ -812,7 +684,7 @@ function OperationFundPicker({
         aria-invalid={Boolean(fundError)}
         searchLabel="Search funds"
         items={fundOptions}
-        value={values.fundId || null}
+        value={values.fundId ? values.fundId : null}
         disabled={loadFailed || fundsQuery.isPending}
         placeholder={
           !loadFailed && fundsQuery.isPending
@@ -842,9 +714,7 @@ function OperationFundPicker({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => {
-                runDetached(fundsQuery.refetch());
-              }}
+              onClick={() => void fundsQuery.refetch()}
             >
               <RotateCcw aria-hidden="true" data-icon="inline-start" />
               Try again
@@ -863,37 +733,6 @@ function OperationFundPicker({
         errors={fundError ? [{ message: fundError }] : []}
       />
     </Field>
-  );
-}
-
-function OperationFundField({
-  operation,
-  fundError,
-  fundId,
-  values,
-  captureDraftRevision,
-  setValues,
-  detail,
-}: {
-  operation: OperationDefinition;
-  fundError: string | null;
-  fundId: string;
-  values: OperationFieldValues;
-  captureDraftRevision: () => void;
-  setValues: React.Dispatch<React.SetStateAction<OperationFieldValues>>;
-  detail: OperationDetail;
-}) {
-  return (
-    operation.fields.includes("fundId") && (
-      <OperationFundPicker
-        fundError={fundError}
-        fundId={fundId}
-        values={values}
-        captureDraftRevision={captureDraftRevision}
-        setValues={setValues}
-        detail={detail}
-      />
-    )
   );
 }
 
@@ -1001,7 +840,7 @@ function OperationConfirmationField({
             onTouched();
             setValues((prev) => ({
               ...prev,
-              confirmed: checked,
+              confirmed: checked === true,
             }));
           }}
         />
@@ -1097,29 +936,6 @@ function OperationFormActions({
   operation: OperationDefinition;
 }) {
   const submitting = phase.name === "submitting";
-  let statusHint: string | null = requirementHint;
-
-  if (submitting) {
-    statusHint = "Submitting…";
-  } else if (needsStaleDraftRecovery) {
-    statusHint = null;
-  }
-
-  let submitButtonContent: ReactNode = operationCopy(
-    operation,
-    detail?.shared.receiptStatus,
-  ).title;
-
-  if (submitting) {
-    submitButtonContent = (
-      <>
-        <Spinner aria-hidden="true" data-icon="inline-start" />
-        Submitting…
-      </>
-    );
-  } else if (phase.name === "failure") {
-    submitButtonContent = "Retry";
-  }
 
   return (
     <div
@@ -1130,7 +946,11 @@ function OperationFormActions({
         aria-live="polite"
         className="text-xs text-muted-foreground sm:max-w-1/2"
       >
-        {statusHint}
+        {submitting
+          ? "Submitting…"
+          : needsStaleDraftRecovery
+            ? null
+            : requirementHint}
       </p>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button
@@ -1147,9 +967,7 @@ function OperationFormActions({
             disabled={detailQuery.isFetching}
             focusableWhenDisabled={detailQuery.isFetching}
             aria-labelledby={`${confirmId}-reload-label`}
-            onClick={() => {
-              runDetached(handleReloadLatestDetail());
-            }}
+            onClick={() => void handleReloadLatestDetail()}
           >
             <span id={`${confirmId}-reload-label`}>
               {detailQuery.isFetching
@@ -1176,11 +994,125 @@ function OperationFormActions({
             focusableWhenDisabled={submitting}
             aria-busy={submitting || undefined}
           >
-            {submitButtonContent}
+            {submitting ? (
+              <>
+                <Spinner aria-hidden="true" data-icon="inline-start" />
+                Submitting…
+              </>
+            ) : phase.name === "failure" ? (
+              "Retry"
+            ) : (
+              operationCopy(operation, detail?.shared.receiptStatus).title
+            )}
           </Button>
         )}
       </div>
     </div>
+  );
+}
+
+function OperationResultHeadline({
+  tone,
+  headlineClassName,
+  headline,
+}: {
+  tone: OperationResultTone;
+  headlineClassName: string;
+  headline: string;
+}) {
+  return (
+    <p
+      role={tone === "failure" || tone === "warning" ? "alert" : "status"}
+      className={headlineClassName}
+    >
+      {tone === "failure" ? (
+        <CircleX
+          className="mt-0.5 size-4 shrink-0 text-destructive"
+          aria-hidden="true"
+        />
+      ) : tone === "warning" ? (
+        <TriangleAlert
+          className="mt-0.5 size-4 shrink-0 text-warning"
+          aria-hidden="true"
+        />
+      ) : tone === "pending" ? (
+        <Clock3
+          className="mt-0.5 size-4 shrink-0 text-info"
+          aria-hidden="true"
+        />
+      ) : (
+        <CircleCheck
+          className="mt-0.5 size-4 shrink-0 text-success"
+          aria-hidden="true"
+        />
+      )}
+      {headline}
+    </p>
+  );
+}
+
+function OperationResultDetails({
+  result,
+  providerOutcome,
+  tone,
+}: {
+  result: ContributionActionResult;
+  providerOutcome: ContributionActionResult["providerOutcome"];
+  tone: OperationResultTone;
+}) {
+  return (
+    <ul className="flex flex-col gap-1 rounded-lg bg-muted/40 p-3 text-xs break-all text-muted-foreground">
+      {result.correctionRequestId && (
+        <li>Approval request: {result.correctionRequestId}</li>
+      )}
+      {result.adjustmentId && <li>Adjustment: {result.adjustmentId}</li>}
+      {providerOutcome?.referenceId && (
+        <li
+          className={
+            // Reconciliation depends on the provider reference when the
+            // local record did not converge — keep it prominent.
+            tone === "warning"
+              ? "text-sm font-medium text-foreground"
+              : undefined
+          }
+        >
+          Provider reference: {providerOutcome.referenceId}
+        </li>
+      )}
+      {(tone === "failure" || tone === "warning") &&
+        providerOutcome?.errorCode && (
+          <li>Provider error code: {providerOutcome.errorCode}</li>
+        )}
+      {result.receiptOutcome &&
+        (result.receiptOutcome.status !== "not_required" ||
+          Boolean(result.receiptOutcome.reason)) && (
+          <ReceiptOutcomeResultItems outcome={result.receiptOutcome} />
+        )}
+      <li>Audit event: {result.auditEventId}</li>
+    </ul>
+  );
+}
+
+function OperationResultActions({
+  onOpenFullDetail,
+  donationId,
+  onClose,
+}: {
+  onOpenFullDetail: ((donationId: string) => void) | undefined;
+  donationId: string | null;
+  onClose: () => void;
+}) {
+  return (
+    <DialogFooter>
+      {onOpenFullDetail && donationId && (
+        <Button variant="outline" onClick={() => onOpenFullDetail(donationId)}>
+          View full contribution detail
+        </Button>
+      )}
+      <Button aria-label="Close operation result" onClick={onClose}>
+        Close
+      </Button>
+    </DialogFooter>
   );
 }
 
@@ -1460,18 +1392,18 @@ function operationSubmitPayload(
 }
 
 function classifyOperationRequestError(
-  cause: unknown,
+  error: unknown,
 ): Extract<ShellPhase, { name: "failure" }> {
   const message =
-    cause instanceof Error ? cause.message : "The operation failed.";
+    error instanceof Error ? error.message : "The operation failed.";
 
-  const staleSave = cause instanceof RefusedWrite && cause.status === 409;
+  const staleSave = error instanceof RefusedWrite && error.status === 409;
 
   return {
     name: "failure",
     message,
     staleSave,
-    unknown: isUnknownOutcome(cause),
+    unknown: isUnknownOutcome(error),
   };
 }
 
@@ -1579,57 +1511,53 @@ function revealFocusedOperationField(dialog: HTMLElement) {
 /** Keeps the focused field clear of the pinned edges while the dialog shows. */
 function useKeepFocusedFieldInView(dialog: HTMLElement | null) {
   useEffect(() => {
-    let cleanup: (() => void) | undefined;
-
-    if (dialog) {
-      // Once the staffer scrolls the form themselves (to re-read the summary,
-      // say), a resize must not snap them back to the focused field. The next
-      // focus move is a fresh request to see a field.
-      let scrolledByUser = false;
-
-      const reveal = () => {
-        if (!scrolledByUser) {
-          revealFocusedOperationField(dialog);
-        }
-      };
-
-      // Runs after the browser's own focus scroll, which can leave the field
-      // under the row.
-      let frame = 0;
-
-      const onFocusIn = () => {
-        scrolledByUser = false;
-        cancelAnimationFrame(frame);
-        frame = requestAnimationFrame(reveal);
-      };
-
-      const onUserScroll = () => {
-        scrolledByUser = true;
-      };
-
-      dialog.addEventListener("focusin", onFocusIn);
-      dialog.addEventListener("wheel", onUserScroll, { passive: true });
-      dialog.addEventListener("touchmove", onUserScroll, { passive: true });
-
-      // The dialog resizes with the viewport (rotation, window, keyboard) and
-      // as its content loads.
-      const observer =
-        typeof ResizeObserver === "undefined"
-          ? null
-          : new ResizeObserver(reveal);
-
-      observer?.observe(dialog);
-
-      cleanup = () => {
-        cancelAnimationFrame(frame);
-        dialog.removeEventListener("focusin", onFocusIn);
-        dialog.removeEventListener("wheel", onUserScroll);
-        dialog.removeEventListener("touchmove", onUserScroll);
-        observer?.disconnect();
-      };
+    if (!dialog) {
+      return;
     }
 
-    return cleanup;
+    // Once the staffer scrolls the form themselves (to re-read the summary,
+    // say), a resize must not snap them back to the focused field. The next
+    // focus move is a fresh request to see a field.
+    let scrolledByUser = false;
+
+    const reveal = () => {
+      if (!scrolledByUser) {
+        revealFocusedOperationField(dialog);
+      }
+    };
+
+    // Runs after the browser's own focus scroll, which can leave the field
+    // under the row.
+    let frame = 0;
+
+    const onFocusIn = () => {
+      scrolledByUser = false;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(reveal);
+    };
+
+    const onUserScroll = () => {
+      scrolledByUser = true;
+    };
+
+    dialog.addEventListener("focusin", onFocusIn);
+    dialog.addEventListener("wheel", onUserScroll, { passive: true });
+    dialog.addEventListener("touchmove", onUserScroll, { passive: true });
+
+    // The dialog resizes with the viewport (rotation, window, keyboard) and
+    // as its content loads.
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(reveal);
+
+    observer?.observe(dialog);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      dialog.removeEventListener("focusin", onFocusIn);
+      dialog.removeEventListener("wheel", onUserScroll);
+      dialog.removeEventListener("touchmove", onUserScroll);
+      observer?.disconnect();
+    };
   }, [dialog]);
 }
 
@@ -1706,14 +1634,7 @@ function ContributionOperationDialog({
   );
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) {
-          onClose();
-        }
-      }}
-    >
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent
         ref={setDialogElement}
         scrollable
@@ -1815,7 +1736,7 @@ function ContributionOperationDialog({
                   return;
                 }
 
-                runDetached(handleSubmit());
+                void handleSubmit();
               }}
             >
               {/* Fields only: the pinned actions row stays outside, so the
@@ -2130,13 +2051,9 @@ function useContributionOperationSession({
       Promise.resolve().then(() => onRowRefresh?.()),
     ]);
 
-    const refreshErrors: unknown[] = [];
-
-    for (const refreshResult of refreshResults) {
-      if (refreshResult.status === "rejected") {
-        refreshErrors.push(refreshResult.reason);
-      }
-    }
+    const refreshErrors = refreshResults.flatMap((refreshResult) =>
+      refreshResult.status === "rejected" ? [refreshResult.reason] : [],
+    );
 
     if (refreshErrors.length === 0) {
       return;
@@ -2179,7 +2096,7 @@ function useContributionOperationSession({
     let result: ContributionActionResult;
 
     try {
-      const submitInput: SubmitOperationInput = {
+      result = await submitOperation({
         actionType: operation.actionType,
         contributionId: donationId,
         stagedGiftId: detail.stagedGift?.id ?? null,
@@ -2189,19 +2106,17 @@ function useContributionOperationSession({
           ? idempotencyKey
           : null,
         expectedRevision: draftRevision ?? detail.revision,
+        ...(draftStagedGiftUpdatedAt || detail.stagedGift?.updatedAt
+          ? {
+              expectedStagedGiftUpdatedAt:
+                draftStagedGiftUpdatedAt ??
+                detail.stagedGift?.updatedAt ??
+                null,
+            }
+          : {}),
         idempotencyKey,
         payload,
-      };
-
-      const stagedGiftUpdatedAt =
-        draftStagedGiftUpdatedAt || detail.stagedGift?.updatedAt;
-
-      if (stagedGiftUpdatedAt) {
-        submitInput.expectedStagedGiftUpdatedAt =
-          draftStagedGiftUpdatedAt ?? detail.stagedGift?.updatedAt ?? null;
-      }
-
-      result = await submitOperation(submitInput);
+      });
     } catch (error) {
       // Failure preserves the entered form state for recovery (ADR-CD-033).
       const failure = classifyOperationRequestError(error);
@@ -2213,7 +2128,7 @@ function useContributionOperationSession({
           operation.actionType,
           (read) => read?.id === donationId,
         );
-        runDetached(invalidateContributionOperationQueries(queryClient));
+        void invalidateContributionOperationQueries(queryClient);
 
         return;
       }
@@ -2223,7 +2138,7 @@ function useContributionOperationSession({
         // cached detail in the background so the "current values" summary
         // is honest and a discarded-then-reopened dialog does not start
         // from the same stale snapshot and hit the same 409 again.
-        runDetached(detailQuery.refetch());
+        void detailQuery.refetch();
       }
 
       return;
@@ -2234,7 +2149,7 @@ function useContributionOperationSession({
       result,
       refreshFailed: false,
     });
-    runDetached(refreshAfterOperation(result));
+    void refreshAfterOperation(result);
   };
 
   const handleReloadLatestDetail = async () => {
@@ -2323,12 +2238,4 @@ function useContributionOperationSession({
       readAgain: detailReread.readAgain,
     },
   };
-}
-
-export function ContributionOperationShell(
-  props: Parameters<typeof useContributionOperationSession>[0],
-) {
-  const session = useContributionOperationSession(props);
-
-  return session ? <ContributionOperationDialog session={session} /> : null;
 }

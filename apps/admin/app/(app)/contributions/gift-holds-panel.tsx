@@ -20,7 +20,6 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
-import { runDetached } from "../_lib/route-guards";
 
 import {
   isUnknownOutcome,
@@ -74,6 +73,74 @@ async function resolveGiftHold(input: { holdId: string; reason: string }) {
   return answer.result;
 }
 
+export function GiftHoldsPanel({
+  holds,
+  canResolve,
+}: {
+  holds: readonly GiftHoldView[] | undefined;
+  canResolve: boolean;
+}) {
+  const headingId = useId();
+  const openHolds = (holds ?? []).filter((hold) => hold.resolvedAt === null);
+
+  if (openHolds.length === 0) {
+    return null;
+  }
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-col gap-3 border-t pt-6"
+      data-testid="gift-holds-panel"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3 id={headingId} className="text-sm font-medium text-foreground">
+          Gift holds
+        </h3>
+        <Badge variant="warning">{openHolds.length} open</Badge>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        Approve and post stays blocked until every hold is resolved.
+      </p>
+      {openHolds.map((hold) => (
+        <GiftHoldCard key={hold.id} hold={hold} canResolve={canResolve} />
+      ))}
+    </section>
+  );
+}
+
+function GiftHoldCard({
+  hold,
+  canResolve,
+}: {
+  hold: GiftHoldView;
+  canResolve: boolean;
+}) {
+  const { formatDateTime } = useLocaleFormat();
+  const titleId = useId();
+
+  return (
+    <Card role="group" aria-labelledby={titleId}>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <p id={titleId} className="text-sm font-medium text-foreground">
+            {holdTitle(hold.reason)}
+          </p>
+          {hold.label ? (
+            <p className="text-sm text-muted-foreground">{hold.label}</p>
+          ) : null}
+          {hold.createdAt ? (
+            <p className="text-xs text-muted-foreground">
+              Held since {formatDateTime(hold.createdAt)}
+            </p>
+          ) : null}
+        </div>
+        {canResolve ? <ResolveHoldForm holdId={hold.id} /> : null}
+      </CardContent>
+    </Card>
+  );
+}
+
 function ResolveHoldForm({ holdId }: { holdId: string }) {
   const queryClient = useQueryClient();
   const reasonId = useId();
@@ -84,7 +151,7 @@ function ResolveHoldForm({ holdId }: { holdId: string }) {
     mutationFn: resolveGiftHold,
     onError(error) {
       if (isUnknownOutcome(error)) {
-        runDetached(invalidateContributionOperationQueries(queryClient));
+        void invalidateContributionOperationQueries(queryClient);
       }
     },
     async onSuccess() {
@@ -165,73 +232,5 @@ function ResolveHoldForm({ holdId }: { holdId: string }) {
         </Button>
       </div>
     </form>
-  );
-}
-
-function GiftHoldCard({
-  hold,
-  canResolve,
-}: {
-  hold: GiftHoldView;
-  canResolve: boolean;
-}) {
-  const { formatDateTime } = useLocaleFormat();
-  const titleId = useId();
-
-  return (
-    <Card role="group" aria-labelledby={titleId}>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <p id={titleId} className="text-sm font-medium text-foreground">
-            {holdTitle(hold.reason)}
-          </p>
-          {hold.label ? (
-            <p className="text-sm text-muted-foreground">{hold.label}</p>
-          ) : null}
-          {hold.createdAt ? (
-            <p className="text-xs text-muted-foreground">
-              Held since {formatDateTime(hold.createdAt)}
-            </p>
-          ) : null}
-        </div>
-        {canResolve ? <ResolveHoldForm holdId={hold.id} /> : null}
-      </CardContent>
-    </Card>
-  );
-}
-
-export function GiftHoldsPanel({
-  holds,
-  canResolve,
-}: {
-  holds: readonly GiftHoldView[] | undefined;
-  canResolve: boolean;
-}) {
-  const headingId = useId();
-  const openHolds = (holds ?? []).filter((hold) => hold.resolvedAt === null);
-
-  if (openHolds.length === 0) {
-    return null;
-  }
-
-  return (
-    <section
-      aria-labelledby={headingId}
-      className="flex flex-col gap-3 border-t pt-6"
-      data-testid="gift-holds-panel"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <h3 id={headingId} className="text-sm font-medium text-foreground">
-          Gift holds
-        </h3>
-        <Badge variant="warning">{openHolds.length} open</Badge>
-      </div>
-      <p className="text-sm text-muted-foreground">
-        Approve and post stays blocked until every hold is resolved.
-      </p>
-      {openHolds.map((hold) => (
-        <GiftHoldCard key={hold.id} hold={hold} canResolve={canResolve} />
-      ))}
-    </section>
   );
 }

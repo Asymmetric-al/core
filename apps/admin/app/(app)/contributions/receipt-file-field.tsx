@@ -37,7 +37,6 @@ import {
   contributionDetailQueryKey,
   invalidateContributionOperationQueries,
 } from "./contribution-detail-query";
-import { runDetached } from "../_lib/route-guards";
 
 import {
   RefusedWrite,
@@ -148,9 +147,7 @@ export function ReceiptFileField({
           variant="outline"
           size="sm"
           disabled={query.isFetching}
-          onClick={() => {
-            runDetached(query.refetch());
-          }}
+          onClick={() => void query.refetch()}
         >
           Retry
         </Button>
@@ -164,9 +161,7 @@ export function ReceiptFileField({
         variant="outline"
         size="sm"
         {...buttonProps}
-        onClick={() => {
-          runDetached(download(receiptFilePdfUrl(contributionId)));
-        }}
+        onClick={() => void download(receiptFilePdfUrl(contributionId))}
       >
         Download PDF
       </Button>
@@ -266,11 +261,9 @@ export function LinkedReceiptResendForm({
         (error instanceof RefusedWrite && error.status === 409) ||
         isStaleContributionErrorMessage(error.message)
       ) {
-        runDetached(
-          queryClient.invalidateQueries({
-            queryKey: contributionDetailQueryKey(contributionId),
-          }),
-        );
+        void queryClient.invalidateQueries({
+          queryKey: contributionDetailQueryKey(contributionId),
+        });
       }
     },
     onSuccess: async (answer) => {
