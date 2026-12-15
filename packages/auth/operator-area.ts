@@ -4,6 +4,7 @@ import {
   sessionCookieClient,
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
+import type { SessionCookieWrite } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import type { Database } from "@asym/database/types";
 import { parseOperationsNames } from "@asym/env/operations-names";
@@ -25,6 +26,7 @@ import {
   checksMutationAt,
   isPolicyReportAddress,
 } from "./mutation-admission";
+import { isTruthValue } from "./guards";
 import { isOperationsAddress } from "./operations-address";
 import {
   OPERATOR_AREA_ROOT,
@@ -58,17 +60,11 @@ const ASYM_HEADER_PREFIX = "x-asym-";
 const AREA_CACHE_CONTROL = "private, no-store, no-transform, max-age=0";
 
 interface HeaderReader {
-  get(name: string): string | null;
-}
-
-interface RefreshedCookie {
-  name: string;
-  value: string;
-  options?: Record<string, unknown>;
+  get: (name: string) => string | null;
 }
 
 interface Refresh {
-  cookies: RefreshedCookie[];
+  cookies: SessionCookieWrite[];
   headers: Headers;
 }
 
@@ -105,6 +101,18 @@ export function isEvePath(pathname: string): boolean {
   return operatorPathReach(pathname).eve;
 }
 
+export function operationsNamesFromEnv(
+  env: Record<string, string | undefined>,
+): string[] {
+  const { names, problem } = parseOperationsNames(env.OPERATIONS_NAMES);
+
+  if (problem) {
+    logOnce(problem, `[operator] OPERATIONS_NAMES is ${problem}`);
+  }
+
+  return names;
+}
+
 export function refuseEveOffOperations(
   request: NextRequest,
   env: Record<string, string | undefined>,
@@ -126,18 +134,6 @@ export function refuseEveOffOperations(
   }
 
   return null;
-}
-
-export function operationsNamesFromEnv(
-  env: Record<string, string | undefined>,
-): string[] {
-  const { names, problem } = parseOperationsNames(env.OPERATIONS_NAMES);
-
-  if (problem) {
-    logOnce(problem, `[operator] OPERATIONS_NAMES is ${problem}`);
-  }
-
-  return names;
 }
 
 export function carriesScopeOrFrontHeader(
@@ -210,10 +206,12 @@ function signInRedirect(request: NextRequest, refresh: Refresh): NextResponse {
 function withoutAsymHeaders(request: NextRequest): Headers {
   const headers = new Headers(request.headers);
 
-  for (const name of [...headers.keys()]) {
-    if (name.toLowerCase().startsWith(ASYM_HEADER_PREFIX)) {
-      headers.delete(name);
-    }
+  const asymNames = [...headers.keys()].filter((name) =>
+    name.toLowerCase().startsWith(ASYM_HEADER_PREFIX),
+  );
+
+  for (const name of asymNames) {
+    headers.delete(name);
   }
 
   const cookie = request.headers.get("cookie");
@@ -401,7 +399,7 @@ export async function admitOperatorArea(
 
     const { data, error } = await supabase.rpc("caller_is_platform_operator");
 
-    if (error || typeof data !== "boolean") {
+    if (error || !isTruthValue(data)) {
       console.error(
         `[operator] the operator list read failed (${error?.code ?? "not a boolean"}).`,
       );
@@ -460,6 +458,47 @@ async function signInPage(request: NextRequest): Promise<NextResponse> {
   }
 }
 
+type OperationsSignInStep =
+  | "sign-in"
+  | "callback"
+  | "sign-out"
+  | "core-sign-in"
+  | "session"
+  | "report";
+
+function operationsSignInStep(
+  request: NextRequest,
+  pathname: string,
+): OperationsSignInStep | null {
+  const reads = request.method === "GET" || request.method === "HEAD";
+
+  if (pathname === SIGN_IN_PATH && reads) {
+    return "sign-in";
+  }
+
+  if (pathname === CALLBACK_PATH && reads) {
+    return "callback";
+  }
+
+  if (pathname === SIGN_OUT_PATH && request.method === "POST") {
+    return "sign-out";
+  }
+
+  if (pathname === CORE_SIGN_IN_PATH && request.method === "POST") {
+    return "core-sign-in";
+  }
+
+  if (pathname === CORE_SESSION_PATH && reads) {
+    return "session";
+  }
+
+  if (isPolicyReportAddress(request)) {
+    return "report";
+  }
+
+  return null;
+}
+
 export async function admitOperationsSignIn(
   request: NextRequest,
   env: Record<string, string | undefined>,
@@ -469,22 +508,7 @@ export async function admitOperationsSignIn(
   }
 
   const pathname = request.nextUrl.pathname;
-  const reads = request.method === "GET" || request.method === "HEAD";
-
-  const step =
-    pathname === SIGN_IN_PATH && reads
-      ? "sign-in"
-      : pathname === CALLBACK_PATH && reads
-        ? "callback"
-        : pathname === SIGN_OUT_PATH && request.method === "POST"
-          ? "sign-out"
-          : pathname === CORE_SIGN_IN_PATH && request.method === "POST"
-            ? "core-sign-in"
-            : pathname === CORE_SESSION_PATH && reads
-              ? "session"
-              : isPolicyReportAddress(request)
-                ? "report"
-                : null;
+  const step = operationsSignInStep(request, pathname);
 
   if (step === null) {
     return null;

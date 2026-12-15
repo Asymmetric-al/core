@@ -28,12 +28,16 @@ function ipv6Part(part: string, last: boolean): number[] | null {
     return null;
   }
 
-  const [a, b, c, d] = part.split(".").map(Number) as [
-    number,
-    number,
-    number,
-    number,
-  ];
+  const [a, b, c, d] = part.split(".").map(Number);
+
+  if (
+    a === undefined ||
+    b === undefined ||
+    c === undefined ||
+    d === undefined
+  ) {
+    return null;
+  }
 
   return [(a << 8) | b, (c << 8) | d];
 }
@@ -66,8 +70,14 @@ function ipv6Groups(text: string): number[] | null {
     return null;
   }
 
-  const head = ipv6Half(halves[0]!, halves.length === 1);
-  const tail = halves.length === 2 ? ipv6Half(halves[1]!, true) : [];
+  const [first, second] = halves;
+
+  if (first === undefined) {
+    return null;
+  }
+
+  const head = ipv6Half(first, second === undefined);
+  const tail = second === undefined ? [] : ipv6Half(second, true);
 
   if (!head || !tail) {
     return null;
@@ -83,14 +93,12 @@ function ipv6Groups(text: string): number[] | null {
 }
 
 function clientKey(entry: string): string | null {
-  let text = entry.trim();
-  const bracketed = BRACKETED.exec(text)?.[1];
+  const trimmed = entry.trim();
 
-  if (bracketed === undefined) {
-    text = IPV4_WITH_PORT.exec(text)?.[1] ?? text;
-  } else {
-    text = bracketed;
-  }
+  const text =
+    BRACKETED.exec(trimmed)?.[1] ??
+    IPV4_WITH_PORT.exec(trimmed)?.[1] ??
+    trimmed;
 
   if (IPV4.test(text)) {
     return text;
@@ -103,16 +111,11 @@ function clientKey(entry: string): string | null {
     return null;
   }
 
-  const [, , , , , mark, high, low] = groups as [
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-  ];
+  const [mark, high, low] = groups.slice(5);
+
+  if (mark === undefined || high === undefined || low === undefined) {
+    return null;
+  }
 
   if (mark === 0xff_ff && groups.slice(0, 5).every((group) => group === 0)) {
     return [high >> 8, high & 255, low >> 8, low & 255].join(".");

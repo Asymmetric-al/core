@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isCoreName } from "./core-names";
 
 interface HostReader {
-  headers: { get(name: string): string | null };
+  headers: { get: (name: string) => string | null };
   nextUrl?: { host: string };
   url?: string;
 }
@@ -154,12 +154,18 @@ export function anonymousRequest(request: NextRequest): NextRequest {
     request.method !== "HEAD" &&
     request.body !== null;
 
-  return new NextRequest(request.url, {
+  const init: ConstructorParameters<typeof NextRequest>[1] = {
     method: request.method,
     headers,
     nextConfig: { basePath: request.nextUrl.basePath },
-    ...(hasBody ? { body: request.body, duplex: "half" as const } : {}),
-  });
+  };
+
+  if (hasBody) {
+    init.body = request.body;
+    init.duplex = "half";
+  }
+
+  return new NextRequest(request.url, init);
 }
 
 export function isCoreFrontOrigin(

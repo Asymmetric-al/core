@@ -1,12 +1,14 @@
 import type { Database } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { isObjectValue } from "../guards";
+
 import type { AssignmentReader, AssignmentRow } from "./types";
 
 export interface AssignmentRpcClient {
-  rpc(
+  readonly rpc: (
     fn: "current_user_assignments",
-  ): PromiseLike<{ data: unknown; error: unknown }>;
+  ) => PromiseLike<{ data: unknown; error: unknown }>;
 }
 
 export class AssignmentReaderError extends Error {
@@ -16,12 +18,22 @@ export class AssignmentReaderError extends Error {
   }
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+type AssignmentRowCandidate = {
+  readonly id?: unknown;
+  readonly user_id?: unknown;
+  readonly tenant_id?: unknown;
+  readonly role?: unknown;
+  readonly staff_role?: unknown;
+  readonly is_tenant_admin?: unknown;
+  readonly updated_at?: unknown;
+};
+
+function isRowCandidate(value: unknown): value is AssignmentRowCandidate {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 export function isAssignmentRow(value: unknown): value is AssignmentRow {
-  if (!isPlainObject(value)) {
+  if (!isRowCandidate(value)) {
     return false;
   }
 
@@ -60,7 +72,9 @@ export function createRpcAssignmentReader(
           ? await client.rpc("current_user_assignments")
           : await client.rpc("current_user_assignments");
 
-      if (error) {
+      const failed = Boolean(error);
+
+      if (failed) {
         throw new AssignmentReaderError("current_user_assignments failed", {
           cause: error,
         });
@@ -77,11 +91,13 @@ export function createRpcAssignmentReader(
   };
 }
 
-export function withReadErrorCause(reader: AssignmentReader): {
+export interface ReadErrorCapture {
   readonly reader: AssignmentReader;
-  readonly readError: () => unknown;
-} {
-  let readError: unknown;
+  readonly readError: () => object | undefined;
+}
+
+export function withReadErrorCause(reader: AssignmentReader): ReadErrorCapture {
+  let readError: object | undefined;
 
   return {
     reader: {
@@ -89,10 +105,12 @@ export function withReadErrorCause(reader: AssignmentReader): {
         try {
           return await reader.listActiveAssignments();
         } catch (error) {
-          readError =
+          const cause =
             error instanceof AssignmentReaderError && error.cause !== undefined
               ? error.cause
               : error;
+
+          readError = isObjectValue(cause) ? cause : undefined;
           throw error;
         }
       },

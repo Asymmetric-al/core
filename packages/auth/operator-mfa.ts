@@ -1,6 +1,7 @@
-import type { Database } from "@asym/database/types";
+import type { Database, Json, JsonObject } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { isNumeric, isObjectValue, isText } from "./guards";
 import { providerDidNotAnswer } from "./provider-answer";
 
 export interface OperatorMfaError {
@@ -21,37 +22,39 @@ type Answer<T> = { data: T | null; error: OperatorMfaError | null };
 
 export interface OperatorMfaClient {
   auth: {
-    getUser(): Promise<{
+    getUser: () => Promise<{
       data: { user: { id: string } | null };
       error: OperatorMfaError | null;
     }>;
-    refreshSession(): Promise<{ error: OperatorMfaError | null }>;
+    refreshSession: () => Promise<{ error: OperatorMfaError | null }>;
     mfa: {
-      listFactors(): Promise<Answer<{ all: FactorRecord[] }>>;
-      getAuthenticatorAssuranceLevel(): Promise<
+      listFactors: () => Promise<Answer<{ all: FactorRecord[] }>>;
+      getAuthenticatorAssuranceLevel: () => Promise<
         Answer<{ currentLevel: string | null }>
       >;
-      enroll(params: {
+      enroll: (params: {
         factorType: "totp";
         friendlyName: string;
         issuer: string;
-      }): Promise<
+      }) => Promise<
         Answer<{ id: string; totp: { qr_code: string; secret: string } }>
       >;
-      challengeAndVerify(params: {
+      challengeAndVerify: (params: {
         factorId: string;
         code: string;
-      }): Promise<{ error: OperatorMfaError | null }>;
-      unenroll(params: {
+      }) => Promise<{ error: OperatorMfaError | null }>;
+      unenroll: (params: {
         factorId: string;
-      }): Promise<{ error: OperatorMfaError | null }>;
+      }) => Promise<{ error: OperatorMfaError | null }>;
     };
   };
-  rpc(fn: "platform_operator_session"): PromiseLike<Answer<unknown>>;
-  rpc(
-    fn: "platform_eve_history",
-    args: { p_limit: number },
-  ): PromiseLike<Answer<unknown>>;
+  rpc: {
+    (fn: "platform_operator_session"): PromiseLike<Answer<Json>>;
+    (
+      fn: "platform_eve_history",
+      args: { p_limit: number },
+    ): PromiseLike<Answer<Json>>;
+  };
 }
 
 export const OPERATOR_MFA_MESSAGES = {
@@ -189,23 +192,23 @@ async function readSnapshot(client: OperatorMfaClient): Promise<Snapshot> {
 
 export interface OperatorSessionClient {
   auth: Pick<OperatorMfaClient["auth"], "getUser">;
-  rpc(fn: "platform_operator_session"): PromiseLike<Answer<unknown>>;
+  rpc: (fn: "platform_operator_session") => PromiseLike<Answer<Json>>;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+function isJsonObject(value: Json): value is JsonObject {
+  return isObjectValue(value) && !Array.isArray(value);
 }
 
 export function parseOperatorSessionResponse(
-  value: unknown,
+  value: Json,
 ): { operatorId: string } | null {
-  if (!isPlainObject(value)) {
+  if (!isJsonObject(value)) {
     return null;
   }
 
   const operatorId = value.operator_id;
 
-  return typeof operatorId === "string" ? { operatorId } : null;
+  return isText(operatorId) ? { operatorId } : null;
 }
 
 export async function confirmOperatorSession(
@@ -279,23 +282,20 @@ export const PLATFORM_HISTORY_COLUMNS = {
   decisionSummary: "decision_summary",
 } as const satisfies Record<keyof PlatformHistoryRow, string>;
 
-function readStringField(
-  value: Record<string, unknown>,
-  key: string,
-): string | null {
+function readStringField(value: JsonObject, key: string): string | null {
   if (!(key in value)) {
     return null;
   }
 
   const candidate = value[key];
 
-  return typeof candidate === "string" ? candidate : null;
+  return isText(candidate) ? candidate : null;
 }
 
 export function parsePlatformHistoryRow(
-  value: unknown,
+  value: Json,
 ): PlatformHistoryRow | null {
-  if (!isPlainObject(value)) {
+  if (!isJsonObject(value)) {
     return null;
   }
 
@@ -473,14 +473,6 @@ export async function enrolFactor(
   }
 }
 
-export async function verifyCode(
-  factorId: string,
-  code: string,
-  client: OperatorMfaClient,
-): Promise<{ ok: true } | OperatorMfaFailure> {
-  return (await judgeCode(factorId, code, client)).outcome;
-}
-
 export interface JudgedCode {
   outcome: { ok: true } | OperatorMfaFailure;
   judged: boolean;
@@ -503,13 +495,20 @@ export async function judgeCode(
 
     const status = error.status;
 
-    const unjudged =
-      typeof status === "number" && (status === 0 || status >= 500);
+    const unjudged = isNumeric(status) && (status === 0 || status >= 500);
 
     return { outcome: operatorMfaFailure(error), judged: !unjudged };
   } catch {
     return { outcome: operatorMfaFailure(null), judged: false };
   }
+}
+
+export async function verifyCode(
+  factorId: string,
+  code: string,
+  client: OperatorMfaClient,
+): Promise<{ ok: true } | OperatorMfaFailure> {
+  return (await judgeCode(factorId, code, client)).outcome;
 }
 
 const REMOVED_BUT_NOT_REFRESHED: OperatorMfaFailure = {

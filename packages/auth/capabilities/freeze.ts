@@ -1,4 +1,4 @@
-function isPlainOrArray(value: unknown): value is object {
+function isPlainOrArray<T>(value: T): value is T & object {
   if (typeof value !== "object" || value === null) {
     return false;
   }
@@ -18,7 +18,14 @@ export function deepFreeze<T>(value: T): T {
   }
 
   for (const key of Reflect.ownKeys(value)) {
-    deepFreeze((value as Record<PropertyKey, unknown>)[key]);
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+
+    const child: unknown =
+      descriptor?.get === undefined
+        ? descriptor?.value
+        : descriptor.get.call(value);
+
+    deepFreeze(child);
   }
 
   if (!Object.isFrozen(value)) {

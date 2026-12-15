@@ -1,22 +1,22 @@
 {
   "summary": {
-    "total": 2612,
-    "moduleMocks": 2612,
+    "total": 2579,
+    "moduleMocks": 2579,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1971,
-      "external-boundary": 640,
+      "core-internal": 1957,
+      "external-boundary": 621,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2542, "packages/api": 37, "packages/auth": 33 },
+    "byWorkspace": { "tests": 2542, "packages/api": 37 },
     "byExternalSpecifier": {
-      "@supabase/ssr": 91,
+      "@supabase/ssr": 86,
       "next/navigation": 85,
-      "next/headers": 79,
       "sonner": 76,
-      "@supabase/supabase-js": 65,
+      "next/headers": 74,
+      "@supabase/supabase-js": 61,
       "next/cache": 42,
-      "next/server": 37,
+      "next/server": 32,
       "next/link": 26,
       "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js": 19,
       "pg": 17,
@@ -431,336 +431,6 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "@asym/auth/context",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/context.e2e-bypass.test.ts",
-      "line": 16,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/server",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.e2e-bypass.test.ts",
-      "line": 18,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/headers",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.e2e-bypass.test.ts",
-      "line": 27,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@supabase/ssr",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.e2e-bypass.test.ts",
-      "line": 44,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/config",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/context.e2e-bypass.test.ts",
-      "line": 48,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/admin",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/context.name-generation.test.ts",
-      "line": 113,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/server",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.name-generation.test.ts",
-      "line": 115,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/headers",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.name-generation.test.ts",
-      "line": 135,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/config",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/context.name-generation.test.ts",
-      "line": 142,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@supabase/ssr",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.name-generation.test.ts",
-      "line": 156,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@supabase/supabase-js",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.name-generation.test.ts",
-      "line": 160,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "./e2e-auth",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/context.name-generation.test.ts",
-      "line": 170,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "./principal/e2e-assignments",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/context.request-auth.test.ts",
-      "line": 68,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/server",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.request-auth.test.ts",
-      "line": 70,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/headers",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.request-auth.test.ts",
-      "line": 77,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/config",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/context.request-auth.test.ts",
-      "line": 84,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/admin",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/context.request-auth.test.ts",
-      "line": 88,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@supabase/ssr",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.request-auth.test.ts",
-      "line": 93,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@supabase/supabase-js",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.require.test.ts",
-      "line": 3,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/admin",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/context.verified-name.test.ts",
-      "line": 98,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/server",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.verified-name.test.ts",
-      "line": 100,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/headers",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.verified-name.test.ts",
-      "line": 116,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/config",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/context.verified-name.test.ts",
-      "line": 123,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@supabase/ssr",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.verified-name.test.ts",
-      "line": 137,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@supabase/supabase-js",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/context.verified-name.test.ts",
-      "line": 141,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "./e2e-auth",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/context.verified-name.test.ts",
-      "line": 151,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "./principal/e2e-assignments",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/donor-verified-name.test.ts",
-      "line": 96,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/server",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/donor-verified-name.test.ts",
-      "line": 98,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/headers",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/donor-verified-name.test.ts",
-      "line": 118,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/config",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/donor-verified-name.test.ts",
-      "line": 125,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@supabase/ssr",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/donor-verified-name.test.ts",
-      "line": 139,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@supabase/supabase-js",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/auth/donor-verified-name.test.ts",
-      "line": 143,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "./e2e-auth",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/auth/donor-verified-name.test.ts",
-      "line": 153,
-      "column": 1,
-      "workspace": "packages/auth",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "./principal/e2e-assignments",
       "category": "core-internal"
     },
     {
@@ -13305,7 +12975,7 @@
     },
     {
       "file": "tests/unit/auth/client-session.test.ts",
-      "line": 13,
+      "line": 11,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
