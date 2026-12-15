@@ -5356,7 +5356,7 @@
   {
     "file": "tests/unit/acceptance/issue-2269/donations-embed.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 118,
+    "line": 119,
     "column": 26,
     "kind": "wrapper",
     "name": "getAdminClient",
@@ -5365,7 +5365,7 @@
   {
     "file": "tests/unit/acceptance/issue-2269/donations-embed.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 119,
+    "line": 120,
     "column": 16,
     "kind": "factory",
     "name": "createClient",
@@ -5462,7 +5462,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 50,
+    "line": 58,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
@@ -5472,7 +5472,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 72,
+    "line": 80,
     "column": 19,
     "kind": "factory",
     "name": "createClient",
@@ -5482,7 +5482,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 102,
+    "line": 110,
     "column": 3,
     "kind": "wrapper",
     "name": "as",
@@ -5491,7 +5491,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 103,
+    "line": 111,
     "column": 12,
     "kind": "factory",
     "name": "createClient",
@@ -5501,7 +5501,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 114,
+    "line": 122,
     "column": 37,
     "kind": "call",
     "name": "as",
@@ -5510,7 +5510,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 254,
+    "line": 262,
     "column": 7,
     "kind": "call",
     "name": "as",
@@ -5519,7 +5519,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 329,
+    "line": 337,
     "column": 33,
     "kind": "factory",
     "name": "createClient",
@@ -5529,7 +5529,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 372,
+    "line": 380,
     "column": 33,
     "kind": "call",
     "name": "as",
@@ -5538,7 +5538,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 422,
+    "line": 430,
     "column": 31,
     "kind": "call",
     "name": "as",
@@ -5547,7 +5547,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 445,
+    "line": 453,
     "column": 22,
     "kind": "call",
     "name": "as",
@@ -5575,7 +5575,7 @@
   {
     "file": "tests/unit/acceptance/issue-2676/domain-readiness-refusals.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 112,
+    "line": 120,
     "column": 23,
     "kind": "call",
     "name": "worker",
@@ -5584,7 +5584,7 @@
   {
     "file": "tests/unit/acceptance/issue-2676/domain-readiness-refusals.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 404,
+    "line": 412,
     "column": 30,
     "kind": "call",
     "name": "worker",
@@ -7105,7 +7105,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 899,
+    "line": 900,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7114,7 +7114,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 924,
+    "line": 925,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7123,7 +7123,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 984,
+    "line": 985,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7568,7 +7568,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8c2-deferred-staff-followup.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 43,
+    "line": 44,
     "column": 25,
     "kind": "factory",
     "name": "createClient",
@@ -7696,7 +7696,7 @@
   {
     "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 532,
+    "line": 540,
     "column": 24,
     "kind": "call",
     "name": "client",
@@ -7705,7 +7705,7 @@
   {
     "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 695,
+    "line": 703,
     "column": 23,
     "kind": "call",
     "name": "client",
@@ -7714,7 +7714,7 @@
   {
     "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1454,
+    "line": 1462,
     "column": 7,
     "kind": "wrapper",
     "name": "commandClient",
@@ -7723,7 +7723,7 @@
   {
     "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1505,
+    "line": 1513,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -7732,7 +7732,7 @@
   {
     "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1524,
+    "line": 1532,
     "column": 28,
     "kind": "call",
     "name": "commandClient",
@@ -7741,17 +7741,8 @@
   {
     "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1555,
+    "line": 1563,
     "column": 28,
-    "kind": "call",
-    "name": "commandClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts",
-    "scope": "test",
-    "line": 1601,
-    "column": 23,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -7760,6 +7751,15 @@
     "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 1609,
+    "column": 23,
+    "kind": "call",
+    "name": "commandClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 1617,
     "column": 23,
     "kind": "call",
     "name": "commandClient",

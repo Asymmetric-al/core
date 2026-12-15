@@ -715,7 +715,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2269/donations-embed.postgrest.acceptance.test.ts",
-      "line": 110,
+      "line": 111,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -725,7 +725,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2269/donations-embed.postgrest.acceptance.test.ts",
-      "line": 115,
+      "line": 116,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -735,7 +735,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2269/donations-embed.postgrest.acceptance.test.ts",
-      "line": 130,
+      "line": 131,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1425,7 +1425,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2677/a4-moved-legacy-gift.realstack.acceptance.test.ts",
-      "line": 21,
+      "line": 22,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1435,47 +1435,47 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2677/a4-moved-legacy-gift.realstack.acceptance.test.ts",
+      "line": 27,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../packages/api/src/shared/request-session-client",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2677/a4b-task-follower-naming.realstack.acceptance.test.ts",
+      "line": 37,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2677/a4b-task-follower-naming.realstack.acceptance.test.ts",
+      "line": 64,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../packages/api/src/shared/request-session-client",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2677/colleague-directory-withheld-login.realstack.acceptance.test.ts",
+      "line": 21,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/acceptance/issue-2677/colleague-directory-withheld-login.realstack.acceptance.test.ts",
       "line": 26,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../packages/api/src/shared/request-session-client",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2677/a4b-task-follower-naming.realstack.acceptance.test.ts",
-      "line": 36,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/auth/context",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2677/a4b-task-follower-naming.realstack.acceptance.test.ts",
-      "line": 63,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../packages/api/src/shared/request-session-client",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2677/colleague-directory-withheld-login.realstack.acceptance.test.ts",
-      "line": 20,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/auth/context",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/acceptance/issue-2677/colleague-directory-withheld-login.realstack.acceptance.test.ts",
-      "line": 25,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1605,7 +1605,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2677/gift-list-withheld-worker.realstack.acceptance.test.ts",
-      "line": 17,
+      "line": 18,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1615,7 +1615,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2677/gift-list-withheld-worker.realstack.acceptance.test.ts",
-      "line": 22,
+      "line": 23,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2745,7 +2745,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
-      "line": 38,
+      "line": 39,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -7205,7 +7205,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/support-inbox-setup.test.tsx",
-      "line": 25,
+      "line": 32,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -7215,7 +7215,7 @@
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/components/support-inbox-setup.test.tsx",
-      "line": 27,
+      "line": 34,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -14155,7 +14155,7 @@
     },
     {
       "file": "tests/unit/auth/proxy-matcher-scope-headers.test.ts",
-      "line": 75,
+      "line": 76,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -14165,7 +14165,7 @@
     },
     {
       "file": "tests/unit/auth/proxy-matcher-scope-headers.test.ts",
-      "line": 83,
+      "line": 84,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
