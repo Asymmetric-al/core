@@ -34,7 +34,6 @@
 -- DROP INDEX private.import_rows_order_idx;
 -- DROP POLICY import_identifier_read ON public.external_identifiers;
 -- REVOKE SELECT (tenant_id, source, external_id, target_type, target_id) ON public.external_identifiers FROM tenant_guard;
--- REVOKE SELECT (party_id, status) ON public.donors FROM tenant_guard;
 -- COMMIT;
 -- Down ends
 
@@ -47,7 +46,6 @@ CREATE INDEX import_rows_email_idx ON private.import_rows
   (tenant_id, batch_id, public.normalize_email(payload->>'email'))
   WHERE code IS NULL AND kind = 'donor';
 
-GRANT SELECT (party_id, status) ON public.donors TO tenant_guard;
 GRANT SELECT (tenant_id, source, external_id, target_type, target_id)
   ON public.external_identifiers TO tenant_guard;
 CREATE POLICY import_identifier_read ON public.external_identifiers
@@ -195,8 +193,8 @@ BEGIN
       IF EXISTS (SELECT FROM private.import_rows r
           WHERE r.tenant_id = p_tenant_id AND r.batch_id = p_batch_id AND r.code IS NULL
             AND r.kind = 'donor' AND public.normalize_email(r.payload->>'email') = email_key)
-         OR EXISTS (SELECT FROM private.account_claim_donor(p_tenant_id,email_key,NULL) d
-              WHERE d.donor_id IS DISTINCT FROM binding.target_id) THEN
+         OR EXISTS (SELECT FROM public.donors d WHERE d.tenant_id = p_tenant_id
+              AND d.email_normalized = email_key AND d.id IS DISTINCT FROM binding.target_id) THEN
         problem := 'email_conflict';
         EXIT validate;
       END IF;
