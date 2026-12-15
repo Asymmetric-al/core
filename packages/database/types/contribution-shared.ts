@@ -13,7 +13,8 @@ export type SharedContributionPaymentStatus =
   | "completed"
   | "pending"
   | "failed"
-  | "refunded";
+  | "refunded"
+  | "reversed";
 
 export type SharedContributionReceiptStatus =
   | "sent"

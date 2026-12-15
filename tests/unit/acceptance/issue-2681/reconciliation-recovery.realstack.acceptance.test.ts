@@ -32,7 +32,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 );
 
 const DAY = 86_400;
-const now = () => Math.floor(Date.now() / 1000);
+const STARTED_AT = Math.floor(Date.now() / 1000);
+const now = () => STARTED_AT;
 
 const reversalId = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "")}`;

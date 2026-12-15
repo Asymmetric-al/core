@@ -100,7 +100,9 @@ export function GiftHoldsPanel({
         <h3 id={headingId} className="text-sm font-medium text-foreground">
           Gift holds
         </h3>
-        <Badge variant="warning">{openHolds.length} open</Badge>
+        <Badge variant={closed ? "outline" : "warning"}>
+          {openHolds.length} {closed ? "on record" : "open"}
+        </Badge>
       </div>
       <p className="text-sm text-muted-foreground">
         {closed

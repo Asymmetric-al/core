@@ -536,6 +536,12 @@ describe("ContributionDetailSheet refund entry point", () => {
 
     expect(refundReason.closest('[data-slot="collapsible"]')).toBeNull();
 
+    const describedBy = refundButton.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy ?? "")?.textContent).toContain(
+      "This gift has no payment provider charge to refund against.",
+    );
+
     fireEvent.click(refundButton);
     expect(onRefund).not.toHaveBeenCalled();
   });
@@ -603,6 +609,119 @@ describe("ContributionDetailSheet refund entry point", () => {
     expect(
       withoutEntry.queryByRole("button", { name: /refund gift/i }),
     ).toBeNull();
+  });
+});
+
+describe("ContributionDetailSheet closed gift whose whole amount went back", () => {
+  const closedReason =
+    "This gift is closed: its whole amount went back before posting.";
+
+  const closedNextStep =
+    "No action is left on it. Its history and holds stay as a record.";
+
+  const closedEntries = (
+    ["approve_staged_gift", "resend_receipt", "refund"] as const
+  ).map((actionType) => ({
+    actionType,
+    available: false,
+    blockedReason: closedReason,
+    nextStep: closedNextStep,
+    riskLevel: "high" as const,
+  }));
+
+  function firstFixture() {
+    const base = boneyardContributionsFixture[0];
+
+    if (!base) {
+      throw new Error("The contributions fixture is empty.");
+    }
+
+    return base;
+  }
+
+  function workflowDot(view: ReturnType<typeof render>) {
+    const term = view
+      .getAllByText("Import review")
+      .find((node) => node.tagName === "DT");
+
+    return term?.nextElementSibling?.querySelector('[aria-hidden="true"]');
+  }
+
+  function renderClosed() {
+    const base = firstFixture();
+
+    const contribution = {
+      ...base,
+      status: "completed" as const,
+      stagedGiftId: "staged-closed",
+      stagedGiftStatus: "voided" as const,
+      shared: { ...base.shared, paymentStatus: "reversed" as const },
+    };
+
+    return render(
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn()}
+        actionAvailability={closedEntries}
+        onRefund={vi.fn()}
+      />,
+    );
+  }
+
+  it("says once why approval, receipt and refund are unavailable, naming all three", () => {
+    const view = renderClosed();
+    const actions = within(view.getByRole("region", { name: "Actions" }));
+
+    expect(actions.getAllByText(closedReason)).toHaveLength(1);
+    expect(actions.getAllByText(closedNextStep)).toHaveLength(1);
+    expect(
+      actions.getByText(
+        "Gift approval and posting · Send receipt · Refund gift",
+      ),
+    ).toBeTruthy();
+    expect(actions.queryByRole("button", { name: /approve/i })).toBeNull();
+    expect(actions.queryByRole("button", { name: /send receipt/i })).toBeNull();
+  });
+
+  it("describes the disabled Refund button with the closed-gift reason", () => {
+    const view = renderClosed();
+    const refundButton = view.getByRole("button", { name: /refund gift/i });
+
+    expect(refundButton).toHaveProperty("disabled", true);
+    const describedBy = refundButton.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy ?? "")?.textContent).toContain(
+      closedReason,
+    );
+  });
+
+  it("shows the gift as Reversed with a muted workflow dot", () => {
+    const view = renderClosed();
+
+    expect(view.getAllByText("Reversed")).toHaveLength(2);
+    expect(detailFieldValue(view, "Import review")).toBe("Reversed");
+
+    const dot = workflowDot(view);
+
+    expect(dot?.className).toContain("bg-muted-foreground");
+    expect(dot?.className).not.toContain("bg-warning");
+  });
+
+  it("keeps the warning dot for a gift still in review", () => {
+    const base = firstFixture();
+
+    const view = render(
+      <ContributionDetailSheet
+        contribution={{
+          ...base,
+          stagedGiftId: "staged-open",
+          stagedGiftStatus: "needs_review" as const,
+        }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(workflowDot(view)?.className).toContain("bg-warning");
   });
 });
 
