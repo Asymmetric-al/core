@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page, TestInfo } from "@playwright/test";
+import type { BrowserContext, Page, TestInfo } from "@playwright/test";
 
 import {
   AUTH_MAIL_TENANT_ID,
@@ -205,18 +205,52 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
   const newEmail = uniqueTestEmail("al2728-change-to");
   const password = "change my sign-in phrase";
 
+  const contexts: BrowserContext[] = [];
+  const profileOrigin = new URL(activeEnv.supabaseUrl).origin;
+  const unexpected: string[] = [];
+  let issued = 0;
+
+  const openPage = async () => {
+    const context = await browser.newContext({ baseURL: origin });
+    contexts.push(context);
+    context.on("request", (request) => {
+      const url = new URL(request.url());
+
+      if (url.origin === origin) {
+        if (
+          request.method() === "POST" &&
+          url.pathname === "/api/auth/email-change"
+        ) {
+          issued += 1;
+        }
+
+        return;
+      }
+
+      if (
+        url.origin === profileOrigin &&
+        url.pathname === "/rest/v1/profiles" &&
+        request.method() === "GET" &&
+        request.resourceType() === "fetch" &&
+        !request.isNavigationRequest()
+      ) {
+        return;
+      }
+
+      unexpected.push(`${request.method()} ${request.resourceType()}`);
+    });
+
+    return await context.newPage();
+  };
+
   const userId = await createConfirmedUser(activeEnv, {
     email,
     password,
     membership: { role: "donor" },
   });
 
-  const signedIn = await browser.newContext({ baseURL: origin });
-  const outsider = await browser.newContext({ baseURL: origin });
-  const checking = await browser.newContext({ baseURL: origin });
-
   try {
-    const page = await signedIn.newPage();
+    const page = await openPage();
     await signInThroughTheForm(page, email, password);
     await expect(page).toHaveURL(`${origin}/donor-dashboard`);
     await page.goto("/donor-dashboard/settings");
@@ -239,7 +273,7 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
     expect(mailTo(email).map((one) => one.body.to)).toEqual([[email]]);
     expect(mailTo(newEmail).map((one) => one.body.to)).toEqual([[newEmail]]);
 
-    const signedOut = await outsider.newPage();
+    const signedOut = await openPage();
     expect(await pressCoreLink(signedOut, toNew.link, toNew.path)).toBe(401);
     await expect(
       signedOut.getByRole("heading", { name: "Sign in to continue" }),
@@ -282,15 +316,21 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
     expect(notice.body.html).not.toContain("href=");
     expect(mailTo(newEmail)).toHaveLength(1);
 
-    const check = await checking.newPage();
+    const check = await openPage();
     await signInThroughTheForm(check, newEmail, password);
     await expect(check).toHaveURL(`${origin}/donor-dashboard`);
     expect(await passwordSignInStatus(activeEnv, newEmail, password)).toBe(200);
     expect(await passwordSignInStatus(activeEnv, email, password)).toBe(400);
+    expect(issued, "one request for both links on the donor origin").toBe(1);
+    expect(
+      unexpected,
+      "only the settings profile read may leave Core's donor origin",
+    ).toEqual([]);
   } finally {
-    await signedIn.close();
-    await outsider.close();
-    await checking.close();
-    await deleteUser(activeEnv, userId);
+    try {
+      await Promise.all(contexts.map((context) => context.close()));
+    } finally {
+      await deleteUser(activeEnv, userId);
+    }
   }
 });
