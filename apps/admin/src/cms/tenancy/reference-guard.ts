@@ -17,12 +17,14 @@ export { idOf } from "./reference-id";
 export const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const FIELD_TARGETS = new Set(["site-presentations", "media", "pages"]);
+const FIELD_TARGETS = ["site-presentations", "media", "pages"] as const;
 const STAMPED_FIELDS = new Set(["createdBy", "updatedBy"]);
+
+type FieldTarget = (typeof FIELD_TARGETS)[number];
 
 export type Reference = {
   path: string;
-  relationTo: string;
+  relationTo: FieldTarget;
   id: string;
 };
 
@@ -75,13 +77,15 @@ function pushRelation(
     return;
   }
 
-  if (!FIELD_TARGETS.has(relationTo)) {
+  const target = FIELD_TARGETS.find((slug) => slug === relationTo);
+
+  if (target === undefined) {
     out.refusals.push({ path, message: "This reference is not allowed." });
 
     return;
   }
 
-  out.references.push({ path, relationTo, id });
+  out.references.push({ path, relationTo: target, id });
 }
 
 function findBlock(
@@ -457,7 +461,7 @@ const targetDocSchema = z.object({
 
 async function readTargets(
   req: PayloadRequest,
-  relationTo: string,
+  relationTo: FieldTarget,
   ids: string[],
   asActor: boolean,
 ): Promise<Map<string, Target>> {
@@ -540,7 +544,7 @@ export async function checkReferences(
   scope: { tenant: string; site: string | null; asActor: boolean },
 ): Promise<FieldRefusal[]> {
   const refusals: FieldRefusal[] = [];
-  const byCollection = new Map<string, Reference[]>();
+  const byCollection = new Map<FieldTarget, Reference[]>();
 
   for (const reference of references) {
     const list = byCollection.get(reference.relationTo) ?? [];

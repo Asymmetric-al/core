@@ -16,6 +16,19 @@ import type { PublicCmsPage } from "@asym/lib/cms/public-page";
 const HEX_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export type WebStudioPreviewDocument = Pick<PublicCmsPage, "content"> & {
+  family?: JsonBodyValue;
+  fundId?: JsonBodyValue;
+  id?: JsonBodyValue;
+  layout?: JsonBodyValue | readonly object[];
+  missionaryId?: JsonBodyValue;
+  slug?: JsonBodyValue;
+  summary?: JsonBodyValue;
+  title?: JsonBodyValue;
+  legacyContentFallback?: JsonBodyValue;
+  updatedAt?: JsonBodyValue;
+};
+
 type PublicPageContext = {
   pageType: string | null;
   missionaryId: string | null;
@@ -227,7 +240,7 @@ function serializePublicBlock(
 }
 
 function serializePublicLayout(
-  value: JsonBodyValue,
+  value: WebStudioPreviewDocument["layout"],
   pageContext: PublicPageContext,
 ) {
   if (!isJsonBodyArray(value)) {
@@ -241,7 +254,9 @@ function serializePublicLayout(
   });
 }
 
-export function serializePublishedPageLike(doc: JsonBodyObject): PublicCmsPage {
+export function serializePublishedPageLike(
+  doc: WebStudioPreviewDocument | JsonBodyObject,
+): PublicCmsPage {
   const pageType = resolveCtaPageType(doc.family);
   const missionaryId = isString(doc.missionaryId) ? doc.missionaryId : null;
   const fundId = isString(doc.fundId) ? doc.fundId : null;
