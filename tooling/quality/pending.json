@@ -948,12 +948,6 @@
   },
   {
     "rule": "typescript/strict-void-return",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 2
-  },
-  {
-    "rule": "typescript/strict-void-return",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 969

@@ -1498,7 +1498,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 2 rules RS-packages-api platform/CMS cleared from pending.json (VR-4)",
+    "enforces the 3 rules RS-packages-api platform/CMS cleared from pending.json (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1507,6 +1507,14 @@ describe("lint scopes through the real root config", () => {
           fail: "/**\n * @param {number} value The number to double.\n * @returns {number}\n */\nexport function double(value) {\n  return value * 2;\n}\n",
           clean:
             "/**\n * @param {number} value The number to double.\n * @returns {number} Twice the value.\n */\nexport function double(value) {\n  return value * 2;\n}\n",
+        },
+        {
+          rule: "typescript/strict-void-return",
+          file: "packages/api/strict-void-return.ts",
+          typed: true,
+          fail: "export const tap: () => void = () => 1;\n",
+          clean:
+            "export const tap: () => void = () => globalThis.clearTimeout(1);\n",
         },
         {
           rule: "typescript/no-duplicate-type-constituents",
