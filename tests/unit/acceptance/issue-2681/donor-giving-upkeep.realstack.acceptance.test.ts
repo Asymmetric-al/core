@@ -34,6 +34,9 @@ const ZERO_ROWS =
 const NET_POSTING =
   "supabase/migrations/20270181010000_al2681_net_initial_receipt_posting.sql";
 
+const MONTHS =
+  "supabase/migrations/20270211010000_al2681_giving_month_upkeep.sql";
+
 const BALANCE =
   "public.posted_gifts_lines_balance, public.posted_gift_lines_balance";
 
@@ -73,6 +76,8 @@ const OURS =
   /private\.(donor_giving_(gift_parts|last_gift|after_\w+)\(|donor_giving_change\b|maintain_donor_giving\()|_donor_giving private\.donor_giving_after_/;
 
 const read = (file: string) => readFileSync(file, "utf-8");
+
+const shardOf = (id: string) => Number.parseInt(id.slice(0, 2), 16) % 16;
 
 const upOf = (file: string) => {
   const sql = read(file);
@@ -1372,7 +1377,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK TO SAVEPOINT previous_release");
       }));
 
-    it("marks a stored row not ready when the upkeep is applied again after a Down and a write, so a later full refund of that write is recorded and the row is filled from the whole ledger, not refused with 23514 for a figure that missed the write", () =>
+    it("marks a stored row not ready when the upkeep is applied again after a Down and a write, so a later full refund of that write is recorded and the row is filled from the whole ledger, not refused with 23514 for a figure that missed the write (D-18, AL-2681: the giving month migration's Down runs first and its Up last, because its upkeep takes this migration's row type)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const books = await usd(fx.A);
@@ -1384,6 +1389,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
+        await db.query(downOf(MONTHS));
         await db.query(downOf(UPKEEP));
 
         const missed = await post(fx.A, books, d, "2026-02-01", [
@@ -1391,6 +1397,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         await db.query(upOf(UPKEEP));
+        await db.query(upOf(MONTHS));
 
         expect(
           await rowOf(fx.A.tenant, d),
@@ -1417,12 +1424,13 @@ describe.skipIf(!ADMIN_URL)(
         await holds([fx.A.tenant, fx.B.tenant]);
       }));
 
-    it("does not backfill: a gift posted before the triggers exist has no stored row after the Up until its donor's first write, which fills the row from the whole ledger", () =>
+    it("does not backfill: a gift posted before the triggers exist has no stored row after the Up until its donor's first write, which fills the row from the whole ledger (D-18, AL-2681: the giving month migration's Down runs first and its Up last, because its upkeep takes this migration's row type)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const books = await usd(fx.A);
 
         await role(db, null);
+        await db.query(downOf(MONTHS));
         await db.query(downOf(UPKEEP));
         const d = await donor(fx.A);
         await db.query(
@@ -1431,6 +1439,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await post(fx.A, books, d, "2026-01-01", [{ amount: 800 }]);
         await db.query(upOf(UPKEEP));
+        await db.query(upOf(MONTHS));
 
         expect(
           await rowOf(fx.A.tenant, d),
@@ -1449,7 +1458,7 @@ describe.skipIf(!ADMIN_URL)(
         await holds([fx.A.tenant, fx.B.tenant]);
       }));
 
-    it("drops exactly its triggers, functions and row type on Down, restores the summary's reducer and rebuild, and reapplies Up to the same catalog (D-18, AL-2681: the zero-rows and backfill migrations' Downs run first and their Ups last, newest outermost, because the backfill closes this migration's row type and the zero-rows triggers write this table)", () =>
+    it("drops exactly its triggers, functions and row type on Down, restores the summary's reducer and rebuild, and reapplies Up to the same catalog (D-18, AL-2681: the zero-rows and backfill migrations' Downs run first and their Ups last, newest outermost, because the backfill closes this migration's row type and the zero-rows triggers write this table; the giving month migration is outermost of all, because its upkeep takes this row type and this migration's maintainer calls it)", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -1479,7 +1488,21 @@ describe.skipIf(!ADMIN_URL)(
         const reducer =
           /^proc private\.(compute_donor_giving_snapshot|rebuild_donor_giving)\(/;
 
+        const months = /giving_month/;
+        const maintainer = /^proc private\.maintain_donor_giving\(/;
+        const withMonths = await catalog();
+        await db.query(downOf(MONTHS));
         const full = await catalog();
+        expect(
+          full.filter((x) => !maintainer.test(x)),
+          "the giving month Down removes only its own objects and gives the maintainer back",
+        ).toEqual(
+          withMonths.filter((x) => !months.test(x) && !maintainer.test(x)),
+        );
+        expect(full.filter((x) => maintainer.test(x))).toHaveLength(1);
+        expect(full.filter((x) => maintainer.test(x))).not.toEqual(
+          withMonths.filter((x) => maintainer.test(x)),
+        );
 
         const zeroRows = [
           "proc private.donor_giving_after_donors(",
@@ -1529,6 +1552,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(await catalog()).toEqual(live);
         await db.query(upOf(ZERO_ROWS));
         expect(await catalog()).toEqual(full);
+        await db.query(upOf(MONTHS));
+        expect(await catalog()).toEqual(withMonths);
       }));
 
     describe("two clients", () => {
@@ -1562,6 +1587,10 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await role(db, null);
+        await db.query(
+          "DELETE FROM private.giving_month WHERE tenant_id = ANY($1::uuid[])",
+          [[fx.A.tenant, fx.B.tenant]],
+        );
         await db.query(
           "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])",
           [[fx.A.tenant, fx.B.tenant]],
@@ -1625,14 +1654,18 @@ describe.skipIf(!ADMIN_URL)(
         };
       }
 
-      it("makes an Up wait for a rebuild left open across it and fail with 55P03 at its own lock wait, leaving no trigger, so the row that rebuild made ready is marked not ready by the Up that follows and a later full refund of a write made in the break is recorded and filled from the whole ledger", async () => {
+      it("makes an Up wait for a rebuild left open across it and fail with 55P03 at its own lock wait, leaving no trigger, so the row that rebuild made ready is marked not ready by the Up that follows and a later full refund of a write made in the break is recorded and filled from the whole ledger (D-18, AL-2681: the giving month migration is unwound before the backfill and its Up is restored in finally after the backfill's, newest outermost, then the month table is rebuilt for every organization with posted gifts and its coverage is complete for the fixture)", async () => {
         const { fx, books } = await committedWorld();
         const [open1] = await open(1);
         const a = open1!.c;
         const fixture = [fx.A.tenant, fx.B.tenant];
+        let monthsDown = false;
         let backfillDown = false;
         let upkeepDown = false;
         let found: Record<string, unknown>[] = [];
+        let passed = false;
+        let restoreError: unknown;
+        let monthCoverage: Record<string, unknown>[] = [];
 
         try {
           const d = await committed(async () => {
@@ -1654,9 +1687,11 @@ describe.skipIf(!ADMIN_URL)(
           ).rows;
 
           await committed(async () => {
+            await db.query(downOf(MONTHS));
             await db.query(downOf(BACKFILL));
             await db.query(downOf(UPKEEP));
           });
+          monthsDown = true;
           backfillDown = true;
           upkeepDown = true;
 
@@ -1723,6 +1758,7 @@ describe.skipIf(!ADMIN_URL)(
             ready: true,
           });
           await holds(fixture);
+          passed = true;
         } finally {
           await a.query("ROLLBACK").catch(() => undefined);
           await a.end().catch(() => undefined);
@@ -1737,6 +1773,57 @@ describe.skipIf(!ADMIN_URL)(
             await committed(() => db.query(upOf(BACKFILL)));
           }
 
+          if (monthsDown) {
+            await committed(() => db.query(upOf(MONTHS)));
+          }
+
+          try {
+            await committed(async () => {
+              const tenants = (
+                await db.query(
+                  "SELECT DISTINCT tenant_id::text AS id FROM public.posted_gifts ORDER BY 1",
+                )
+              ).rows as { id: string }[];
+
+              for (const { id } of tenants) {
+                let cursor: [string | null, string | null, number | null] = [
+                  null,
+                  null,
+                  null,
+                ];
+
+                let ended = false;
+
+                for (let i = 0; i < 1000 && !ended; i += 1) {
+                  const next = (
+                    await db.query(
+                      "SELECT currency, month_start::text AS month, shard::int AS shard FROM private.rebuild_giving_month($1, $2, $3::date, $4::smallint, 16)",
+                      [id, ...cursor],
+                    )
+                  ).rows[0];
+
+                  if (next) {
+                    cursor = [next.currency, next.month, next.shard];
+                  } else {
+                    ended = true;
+                  }
+                }
+
+                if (!ended) {
+                  throw new Error(`the month rebuild of ${id} did not end`);
+                }
+              }
+            });
+            monthCoverage = (
+              await db.query(
+                'SELECT t.id::text AS tenant, c.complete FROM unnest($1::uuid[]) AS t(id), private.check_giving_month_coverage(t.id) AS c ORDER BY t.id::text COLLATE "C"',
+                [fixture],
+              )
+            ).rows;
+          } catch (error) {
+            restoreError = error;
+          }
+
           await db.query(
             `UPDATE private.donor_giving AS g SET ready = true
                FROM jsonb_to_recordset($1::jsonb) AS k(tenant_id uuid, donor_id uuid, currency text)
@@ -1744,17 +1831,39 @@ describe.skipIf(!ADMIN_URL)(
             [JSON.stringify(found)],
           );
           await cleanup(fx, []);
+
+          if (passed) {
+            expect(
+              restoreError === undefined ? undefined : String(restoreError),
+              "the month rebuild in finally ends without an error",
+            ).toBeUndefined();
+            expect(
+              monthCoverage,
+              "the month table is rebuilt and complete for both organizations of the fixture, read before the cleanup",
+            ).toEqual(
+              [...fixture].sort().map((tenant) => ({ tenant, complete: true })),
+            );
+          }
         }
       });
 
-      it("serializes two gifts of one donor without a lost update, lets an unrelated donor pass, and survives a failed first transaction", async () => {
+      it("serializes two gifts of one donor without a lost update, lets an unrelated donor pass, and survives a failed first transaction (D-18, AL-2681: the unrelated donor is on another month shard than the first, so the same-month month bucket row cannot make it wait)", async () => {
         const { fx, books } = await committedWorld();
         const [one, two, watch] = await open(3);
         const [c1, c2, watcher] = [one!.c, two!.c, watch!.c];
 
         try {
           const d = await donor(fx.A);
-          const unrelated = await donor(fx.A);
+          let unrelated = await donor(fx.A);
+
+          for (let i = 0; i < 64 && shardOf(unrelated) === shardOf(d); i += 1) {
+            unrelated = await donor(fx.A);
+          }
+
+          expect(
+            shardOf(unrelated),
+            "the unrelated donor's month bucket is another row",
+          ).not.toBe(shardOf(d));
           const fresh = await donor(fx.A);
 
           await begin(c1);
@@ -1990,6 +2099,10 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           await role(db, null);
+          await db.query(
+            "DELETE FROM private.giving_month WHERE tenant_id = ANY($1::uuid[])",
+            [[fx.A.tenant, fx.B.tenant]],
+          );
           await db.query(
             "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])",
             [[fx.A.tenant, fx.B.tenant]],

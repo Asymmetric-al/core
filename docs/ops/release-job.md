@@ -3133,6 +3133,24 @@ again. If the zero-rows migration (`20270197010000`) is itself rolled back,
 donors created before it is applied again have no stored row; the backfill job
 is run again after it is applied again.
 
+Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
+`private.giving_month`, monthly giving per organization, currency, month and
+shard, kept from the release on by the same ledger triggers, with the
+owner-only rebuild `private.rebuild_giving_month` and the bucket law
+`private.check_giving_month_coverage`. The migration creates the table empty.
+`private.giving_month` is not to be trusted, and no reader may use it, until
+the months backfill has ended with coverage complete after the release. That
+operator step does not exist yet: the `--months` mode of this script, with
+`--after-bucket` to resume, is the next change of AL-2681 (the monthly giving
+backfill), and no reader of the month table ships before it. A ledger write
+after the release fills only the bucket it touches (one currency, one month,
+one of the 16 shards) from the whole ledger at that write; the other shards of
+that month stay missing until a write touches them or the months backfill
+runs, so the backfill can start at any time after the release. After
+any Down and a second apply of `20270211010000` or `20270187010000`, the month
+table starts empty again and the months backfill runs again; it never overlaps
+a Down or an apply.
+
 ### The database's certificate
 
 Every connection the job opens to a hosted database checks the server's
