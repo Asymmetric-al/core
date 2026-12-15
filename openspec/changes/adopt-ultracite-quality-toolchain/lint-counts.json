@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "c19f6b8c19556b86a949f475d417684c8ff563c8",
+  "revision": "05550f827bfd95db839adff9320c14d1d906c1de",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -543,12 +543,6 @@
       "count": 1
     },
     {
-      "rule": "import/first",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 647
-    },
-    {
       "rule": "import/namespace",
       "workspace": "tests",
       "scope": "tests",
@@ -582,7 +576,7 @@
       "rule": "import/no-named-as-default-member",
       "workspace": "tests",
       "scope": "tests",
-      "count": 711
+      "count": 63
     },
     {
       "rule": "import/no-named-default",
@@ -930,7 +924,7 @@
       "rule": "typescript/no-non-null-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 8414
+      "count": 8076
     },
     {
       "rule": "typescript/no-redundant-type-constituents",
@@ -978,7 +972,7 @@
       "rule": "typescript/no-unnecessary-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 715
+      "count": 603
     },
     {
       "rule": "typescript/no-unnecessary-type-conversion",
@@ -1062,7 +1056,7 @@
       "rule": "typescript/no-unsafe-member-access",
       "workspace": "tests",
       "scope": "tests",
-      "count": 5116
+      "count": 5110
     },
     {
       "rule": "typescript/no-unsafe-return",
@@ -1608,7 +1602,7 @@
       "rule": "vitest/consistent-test-it",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1755
+      "count": 419
     },
     {
       "rule": "vitest/expect-expect",
