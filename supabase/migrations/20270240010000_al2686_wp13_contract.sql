@@ -18,11 +18,12 @@
 --    read_import_batch, commit_import, reverse_import, resume_import) and the
 --    four worker RPCs (claim_import_chunk, stage_import_chunk,
 --    apply_import_chunk, reverse_import_chunk) in tenant_guard + public.
--- 6. Seeds baseline public.field_policies rows for parties.import_archived_at
---    and the four private import record types.
+-- 6. Seeds five baseline public.field_policies rows for
+--    public.parties.import_archived_at only.
 --
 -- Expand only: one nullable column on public.parties, four new private tables,
--- one private bucket, new functions and grants, baseline field_policies rows.
+-- one private bucket, new functions and grants, and five field policy rows
+-- for the new public column.
 -- Nothing is dropped, renamed, or revoked from existing callers.
 -- EXPAND-EXCEPTION: The final REVOKE removes only this transaction's temporary CREATE grant on tenant_guard. The role keeps USAGE and every function privilege it had. issue=AL-2686
 --
@@ -111,10 +112,8 @@
 -- ALTER TABLE public.parties DROP COLUMN IF EXISTS import_archived_at;
 -- DELETE FROM public.field_policies
 --  WHERE tenant_id IS NULL
---    AND (
---      (record_type = 'parties' AND field_key = 'import_archived_at')
---      OR record_type IN ('import_batches', 'import_rows', 'import_bindings', 'import_outcomes')
---    );
+--    AND record_type = 'parties'
+--    AND field_key = 'import_archived_at';
 -- DELETE FROM storage.buckets WHERE id = 'core-imports';
 -- NOTIFY pgrst, 'reload schema';
 -- COMMIT;
@@ -3173,63 +3172,7 @@ SELECT fields.record_type,
        fields.category::public.field_sensitivity_category
   FROM (
     VALUES
-      ('parties', 'import_archived_at', 'internal', TRUE),
-      ('import_batches', 'tenant_id', 'internal', TRUE),
-      ('import_batches', 'id', 'internal', TRUE),
-      ('import_batches', 'source', 'internal', TRUE),
-      ('import_batches', 'request_id', 'internal', FALSE),
-      ('import_batches', 'object_key', 'internal', FALSE),
-      ('import_batches', 'created_by', 'internal', TRUE),
-      ('import_batches', 'created_at', 'internal', TRUE),
-      ('import_batches', 'actor_id', 'internal', TRUE),
-      ('import_batches', 'assignment_id', 'internal', TRUE),
-      ('import_batches', 'state', 'public', TRUE),
-      ('import_batches', 'phase', 'internal', TRUE),
-      ('import_batches', 'attempt', 'internal', TRUE),
-      ('import_batches', 'lease_until', 'internal', TRUE),
-      ('import_batches', 'failures', 'internal', TRUE),
-      ('import_batches', 'next_at', 'internal', TRUE),
-      ('import_batches', 'byte_offset', 'internal', TRUE),
-      ('import_batches', 'cursor', 'internal', TRUE),
-      ('import_batches', 'digest', 'internal', TRUE),
-      ('import_batches', 'expected', 'financial', TRUE),
-      ('import_batches', 'actual', 'financial', TRUE),
-      ('import_batches', 'rejected', 'internal', TRUE),
-      ('import_batches', 'problem', 'internal', TRUE),
-      ('import_batches', 'committed_at', 'internal', TRUE),
-      ('import_batches', 'reverse_until', 'internal', TRUE),
-      ('import_batches', 'reverse_started_at', 'internal', TRUE),
-      ('import_batches', 'held', 'internal', TRUE),
-      ('import_batches', 'purge_at', 'internal', TRUE),
-      ('import_batches', 'purged_at', 'internal', TRUE),
-      ('import_rows', 'tenant_id', 'internal', TRUE),
-      ('import_rows', 'batch_id', 'internal', TRUE),
-      ('import_rows', 'row_no', 'internal', TRUE),
-      ('import_rows', 'kind', 'internal', FALSE),
-      ('import_rows', 'external_id', 'internal', FALSE),
-      ('import_rows', 'payload', 'financial', FALSE),
-      ('import_rows', 'row_hash', 'internal', FALSE),
-      ('import_rows', 'code', 'internal', TRUE),
-      ('import_bindings', 'tenant_id', 'internal', TRUE),
-      ('import_bindings', 'source', 'internal', TRUE),
-      ('import_bindings', 'external_id', 'internal', TRUE),
-      ('import_bindings', 'kind', 'internal', TRUE),
-      ('import_bindings', 'row_hash', 'internal', TRUE),
-      ('import_bindings', 'batch_id', 'internal', TRUE),
-      ('import_bindings', 'row_no', 'internal', TRUE),
-      ('import_bindings', 'target_id', 'internal', TRUE),
-      ('import_bindings', 'party_id', 'internal', TRUE),
-      ('import_bindings', 'touched_at', 'internal', TRUE),
-      ('import_bindings', 'archived_at', 'internal', TRUE),
-      ('import_outcomes', 'tenant_id', 'internal', TRUE),
-      ('import_outcomes', 'batch_id', 'internal', TRUE),
-      ('import_outcomes', 'row_no', 'internal', TRUE),
-      ('import_outcomes', 'phase', 'internal', TRUE),
-      ('import_outcomes', 'result', 'internal', TRUE),
-      ('import_outcomes', 'target_id', 'internal', TRUE),
-      ('import_outcomes', 'actor_id', 'internal', TRUE),
-      ('import_outcomes', 'assignment_id', 'internal', TRUE),
-      ('import_outcomes', 'at', 'internal', TRUE)
+      ('parties', 'import_archived_at', 'internal', TRUE)
   ) AS fields(record_type, field_key, category, mc_visible)
   CROSS JOIN (
     VALUES ('mission_control'), ('donor'), ('missionary'), ('public'), ('export')
