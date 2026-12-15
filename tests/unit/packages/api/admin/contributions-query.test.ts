@@ -1029,7 +1029,9 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
       );
 
       expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({ code: "INVALID_CURSOR" });
+      await expect(response.json()).resolves.toMatchObject({
+        code: "INVALID_CURSOR",
+      });
       expect(session.read).toEqual([]);
       expect(session.rpc).not.toHaveBeenCalled();
     },

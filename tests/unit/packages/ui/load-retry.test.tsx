@@ -406,11 +406,11 @@ test("counts an error that is still there a task after the retry settles as a fa
 test("waits a task for a result that says the retry worked while the error still shows", async () => {
   // A query store renders a settled refetch a task later.
   const onRetry = () =>
-    Promise.resolve({ isError: false }).finally(() =>
+    Promise.resolve({ isError: false }).finally(() => {
       setTimeout(() => {
         load.error = null;
-      }, 0),
-    );
+      }, 0);
+    });
 
   const { button } = failToLoad(<Page onRetry={onRetry} />);
   fireEvent.click(button);

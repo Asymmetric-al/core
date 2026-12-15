@@ -79,8 +79,8 @@ function run(
     return { signal: null, ...result };
   });
 
-  const log = vi.fn();
-  const logError = vi.fn();
+  const log = vi.fn<(line: string) => void>();
+  const logError = vi.fn<(line: string) => void>();
   const status = runAcceptanceTests({ spawn, cli, root, log, logError });
   const out = [...log.mock.calls, ...logError.mock.calls].flat().join("\n");
 

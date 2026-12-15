@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
+import { readRow, readText } from "./postgres-result";
 
 const migration = "20261229010000_mail_gateway_anchors.sql";
 
@@ -19,7 +20,7 @@ async function inventory(db: Client) {
     UNION ALL SELECT 'column '||c.attrelid::regclass||'.'||c.attname||' '||a.privilege_type FROM pg_attribute c,aclexplode(c.attacl) a WHERE a.grantee='tenant_guard'::regrole
   ) SELECT item FROM items ORDER BY item`);
 
-  return rows.map((r) => r.item);
+  return rows.map((r) => readText(readRow(r).item));
 }
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

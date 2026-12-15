@@ -76,9 +76,12 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
+const actions: Promise<void>[] = [];
+
 beforeEach(() => {
   getQueryClient().clear();
   agentState.agents = [];
+  actions.length = 0;
 });
 
 afterEach(() => {
@@ -169,6 +172,17 @@ describe("ComposerActions a11y / mode switch", () => {
   });
 });
 
+async function expectWhilePending(check: () => void) {
+  await Promise.race([
+    waitFor(check),
+    Promise.all(actions).then(() => {
+      throw new Error(
+        "The held composer action finished before the request was released",
+      );
+    }),
+  ]);
+}
+
 function ComposerHarness({
   assignedAgent = false,
 }: {
@@ -196,8 +210,7 @@ function ComposerHarness({
       <button
         type="button"
         onClick={() => {
-          void composer.send();
-          void composer.send();
+          actions.push(composer.send(), composer.send());
         }}
       >
         Send twice
@@ -214,8 +227,12 @@ function ComposerHarness({
         isPending={composer.isPending}
         pendingAction={composer.pendingAction}
         isDirty={composer.isDirty}
-        onSend={composer.send}
-        onSaveDraft={composer.saveDraft}
+        onSend={() => {
+          actions.push(composer.send());
+        }}
+        onSaveDraft={() => {
+          actions.push(composer.saveDraft());
+        }}
         onCancel={composer.reset}
       />
     </>
@@ -260,7 +277,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Record reply", exact: true }),
     );
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    await expectWhilePending(() => expect(fetchMock).toHaveBeenCalledOnce());
     const request = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
     expect(request.payload.text).toContain("Current agent");
     expect(request.payload.text).not.toContain("Other agent");
@@ -280,7 +297,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
       target: { value: bodyJson },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send twice" }));
-    await waitFor(() =>
+    await expectWhilePending(() =>
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
         "/api/admin/support/conversations/conversation-1/replies",
         expect.objectContaining({ method: "POST" }),
@@ -416,6 +433,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
           ),
         ),
       );
+      await Promise.all(actions);
       await waitFor(() => expect((body as HTMLInputElement).value).toBe(""));
       expect(body.hasAttribute("disabled")).toBe(false);
       expect(initiator.hasAttribute("disabled")).toBe(true);

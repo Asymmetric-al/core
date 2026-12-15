@@ -31,7 +31,10 @@ afterEach(cleanup);
 describe("shared presentation APIs exposed by the current lint analyzer", () => {
   it("styles links through shared button variants without replacing anchor semantics", () => {
     const ref = createRef<HTMLAnchorElement>();
-    const click = vi.fn((event) => event.preventDefault());
+
+    const click = vi.fn((event: React.MouseEvent<HTMLAnchorElement>) =>
+      event.preventDefault(),
+    );
 
     function RouterLink({ children, ...props }: ComponentProps<"a">) {
       return <a {...props}>{children}</a>;
@@ -66,7 +69,9 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
   });
 
   it("keeps amount radios labelled, controlled, keyboard-selectable and outside form submission", async () => {
-    const submitted = vi.fn((event) => event.preventDefault());
+    const submitted = vi.fn((event: React.SubmitEvent<HTMLFormElement>) =>
+      event.preventDefault(),
+    );
 
     function Amounts() {
       const [value, setValue] = useState(25);

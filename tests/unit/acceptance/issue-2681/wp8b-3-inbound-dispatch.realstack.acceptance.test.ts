@@ -7,6 +7,7 @@ import {
   beforeEach,
   describe,
   expect,
+  it,
   test,
   vi,
 } from "vitest";
@@ -69,16 +70,6 @@ const tracked =
 
     return inFlight;
   };
-
-const it = Object.assign(
-  (name: string, body: () => Promise<void>) => test(name, tracked(body)),
-  {
-    each:
-      <T>(cases: readonly T[]) =>
-      (name: string, body: (value: T) => Promise<void>) =>
-        test.each(cases)(name, tracked(body)),
-  },
-);
 
 let caseEnded = Promise.withResolvers<void>();
 
@@ -147,29 +138,36 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     }
   });
 
-  const store = tracked(async (owner: string, email: string = randomUUID()) => {
-    const event = randomUUID();
-    const recipient = `reply@${owner}.example`;
+  const storeMail = tracked(
+    async (owner: string, email: string = randomUUID()) => {
+      const event = randomUUID();
+      const recipient = `reply@${owner}.example`;
 
-    const result = await client.rpc("mail_inbound_store", {
-      p_message: {
-        event_id: event,
-        resend_email_id: email,
-        to_recipients: [recipient],
-      },
-    });
+      const result = await client.rpc("mail_inbound_store", {
+        p_message: {
+          event_id: event,
+          resend_email_id: email,
+          to_recipients: [recipient],
+        },
+      });
 
-    expect(result.error).toBeNull();
+      expect(result.error).toBeNull();
 
-    return {
-      id: result.data.id as string,
-      email,
-      event,
-      recipient,
-      tenant: owner,
-      stored: result.data.stored,
-    };
-  });
+      return {
+        data: readRow(result.data),
+        email,
+        event,
+        recipient,
+        tenant: owner,
+      };
+    },
+  );
+
+  async function store(owner: string, email?: string) {
+    const { data, ...mail } = await storeMail(owner, email);
+
+    return { ...mail, id: readRowId(data), stored: data.stored };
+  }
 
   const webhook = tracked((mail: Awaited<ReturnType<typeof store>>) => {
     wire.verify.mockReturnValueOnce({
@@ -210,245 +208,288 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       )
     ).rows;
 
-  it("a scan that acquired its claim after another handoff completed rechecks the ledger", async () => {
-    const mail = await store(owners[0]!);
-    await createOrReuseDispatchRequest(client as never, {
-      tenantId: mail.tenant,
-      productArea: "email",
-      workflowName: "email/inbound-email.process.requested",
-      subject: { type: "email_inbound_message", id: mail.id },
-      idempotencyKey: `inbound-email/${mail.email}`,
-    });
+  it(
+    "a scan that acquired its claim after another handoff completed rechecks the ledger",
+    tracked(async () => {
+      const mail = await store(owners[0]!);
+      await createOrReuseDispatchRequest(client as never, {
+        tenantId: mail.tenant,
+        productArea: "email",
+        workflowName: "email/inbound-email.process.requested",
+        subject: { type: "email_inbound_message", id: mail.id },
+        idempotencyKey: `inbound-email/${mail.email}`,
+      });
 
-    const waiting = Promise.withResolvers<void>();
-    const resume = Promise.withResolvers<void>();
+      const waiting = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
 
-    const staleClient = {
-      ...client,
-      rpc: async (name: string, args: Record<string, unknown>) => {
-        if (name === "acquire_workflow_work_claim") {
-          waiting.resolve();
-          await resume.promise;
-        }
+      const staleClient = {
+        ...client,
+        rpc: async (name: string, args: Record<string, unknown>) => {
+          if (name === "acquire_workflow_work_claim") {
+            waiting.resolve();
+            await resume.promise;
+          }
 
-        return await client.rpc(name, args);
-      },
-    };
+          return await client.rpc(name, args);
+        },
+      };
 
-    const stale = recoveryScan({ client: staleClient as never });
+      const stale = recoveryScan({ client: staleClient as never });
 
-    try {
-      await Promise.race([
-        waiting.promise,
-        stale.then(() => {
-          throw new Error("scan did not claim its due row");
-        }),
-      ]);
-      await scan();
-    } finally {
-      resume.resolve();
-      await stale;
-    }
-
-    expect(sent()).toEqual([[mail.tenant, mail.id]]);
-    await expect(ledger()).resolves.toEqual([
-      expect.objectContaining({ status: "dispatched", dispatch_attempts: 1 }),
-    ]);
-  });
-
-  it("dispatches once when two scans both discover the same unlinked message", async () => {
-    const mail = await store(owners[0]!);
-    const finish = Promise.withResolvers<void>();
-    wire.dispatch.mockImplementationOnce(async () => {
-      await finish.promise;
-
-      return { dispatched: true, eventIds: ["accepted"], error: null };
-    });
-
-    await db.query("BEGIN");
-    await db.query(
-      "LOCK TABLE public.workflow_dispatch_requests IN SHARE MODE",
-    );
-    const scans = [scan(), scan()];
-    const settled = Promise.allSettled(scans);
-
-    try {
       try {
-        await vi.waitFor(
-          async () => {
-            const waiting = await db.query(
-              `SELECT count(*)::int AS writers FROM pg_locks
+        await Promise.race([
+          waiting.promise,
+          stale.then(() => {
+            throw new Error("scan did not claim its due row");
+          }),
+        ]);
+        await scan();
+      } finally {
+        resume.resolve();
+        await stale;
+      }
+
+      expect(sent()).toEqual([[mail.tenant, mail.id]]);
+      await expect(ledger()).resolves.toEqual([
+        expect.objectContaining({ status: "dispatched", dispatch_attempts: 1 }),
+      ]);
+    }),
+  );
+
+  it(
+    "dispatches once when two scans both discover the same unlinked message",
+    tracked(async () => {
+      const mail = await store(owners[0]!);
+      const finish = Promise.withResolvers<void>();
+      wire.dispatch.mockImplementationOnce(async () => {
+        await finish.promise;
+
+        return { dispatched: true, eventIds: ["accepted"], error: null };
+      });
+
+      await db.query("BEGIN");
+      await db.query(
+        "LOCK TABLE public.workflow_dispatch_requests IN SHARE MODE",
+      );
+      const scans = [scan(), scan()];
+      const settled = Promise.allSettled(scans);
+
+      try {
+        try {
+          await vi.waitFor(
+            async () => {
+              const waiting = await db.query(
+                `SELECT count(*)::int AS writers FROM pg_locks
              WHERE relation = 'public.workflow_dispatch_requests'::regclass
                AND mode = 'RowExclusiveLock' AND NOT granted
                AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`,
-            );
+              );
 
-            expect(waiting.rows).toEqual([{ writers: 2 }]);
-          },
-          { timeout: 10_000 },
-        );
+              expect(waiting.rows).toEqual([{ writers: 2 }]);
+            },
+            { timeout: 10_000 },
+          );
+        } finally {
+          await db.query("ROLLBACK");
+        }
+
+        await expect(Promise.race(scans)).resolves.toMatchObject({
+          scanned: 1,
+          skippedClaimed: 1,
+          dispatched: 0,
+          failed: 0,
+        });
       } finally {
-        await db.query("ROLLBACK");
+        finish.resolve();
+        await settled;
       }
 
-      await expect(Promise.race(scans)).resolves.toMatchObject({
-        scanned: 1,
-        skippedClaimed: 1,
-        dispatched: 0,
-        failed: 0,
-      });
-    } finally {
-      finish.resolve();
-      await settled;
-    }
+      await expect(Promise.all(scans)).resolves.toContainEqual(
+        expect.objectContaining({ scanned: 1, dispatched: 1, failed: 0 }),
+      );
+      expect(sent()).toEqual([[mail.tenant, mail.id]]);
+      await expect(ledger()).resolves.toEqual([
+        expect.objectContaining({
+          subject_id: mail.id,
+          status: "dispatched",
+          dispatch_attempts: 1,
+        }),
+      ]);
+    }),
+  );
 
-    await expect(Promise.all(scans)).resolves.toContainEqual(
-      expect.objectContaining({ scanned: 1, dispatched: 1, failed: 0 }),
-    );
-    expect(sent()).toEqual([[mail.tenant, mail.id]]);
-    await expect(ledger()).resolves.toEqual([
-      expect.objectContaining({
-        subject_id: mail.id,
-        status: "dispatched",
-        dispatch_attempts: 1,
-      }),
-    ]);
-  });
+  it(
+    "a webhook still running when its case ends is finished before the next case starts",
+    tracked(async () => {
+      const mail = await store(owners[0]!);
+      const ended = caseEnded.promise;
+      const atStore = Promise.withResolvers<void>();
+      wire.client = new Proxy(client, {
+        get: (target, key) =>
+          key === "rpc"
+            ? async (name: string, args: Record<string, unknown>) => {
+                if (name === "mail_inbound_store") {
+                  wire.client = client;
+                  atStore.resolve();
+                  await ended;
+                }
 
-  it("a webhook still running when its case ends is finished before the next case starts", async () => {
-    const mail = await store(owners[0]!);
-    const ended = caseEnded.promise;
-    const atStore = Promise.withResolvers<void>();
-    wire.client = new Proxy(client, {
-      get: (target, key) =>
-        key === "rpc"
-          ? async (name: string, args: Record<string, unknown>) => {
-              if (name === "mail_inbound_store") {
-                wire.client = client;
-                atStore.resolve();
-                await ended;
+                return await target.rpc(name, args);
               }
+            : Reflect.get(target, key),
+      });
+      let settled = false;
 
-              return await target.rpc(name, args);
-            }
-          : Reflect.get(target, key),
-    });
-    let settled = false;
+      const markSettled = () => {
+        settled = true;
+      };
 
-    const markSettled = () => {
-      settled = true;
-    };
+      void webhook(mail).then(markSettled, markSettled);
+      await atStore.promise;
+      expect(settled).toBe(false);
+    }),
+  );
 
-    void webhook(mail).then(markSettled, markSettled);
-    await atStore.promise;
-    expect(settled).toBe(false);
-  });
+  it(
+    "dispatches a stored message with no ledger request and a second scan sends nothing",
+    tracked(async () => {
+      const mail = await store(owners[0]!);
+      expect(mail.stored).toBe(true);
+      await expect(ledger()).resolves.toEqual([]);
+      await scan();
+      await scan();
+      expect(sent()).toEqual([[mail.tenant, mail.id]]);
+      await expect(ledger()).resolves.toEqual([
+        {
+          tenant_id: mail.tenant,
+          subject_id: mail.id,
+          idempotency_key: `inbound-email/${mail.email}`,
+          status: "dispatched",
+          dispatch_attempts: 1,
+        },
+      ]);
+    }),
+  );
 
-  it("dispatches a stored message with no ledger request and a second scan sends nothing", async () => {
-    const mail = await store(owners[0]!);
-    expect(mail.stored).toBe(true);
-    await expect(ledger()).resolves.toEqual([]);
-    await scan();
-    await scan();
-    expect(sent()).toEqual([[mail.tenant, mail.id]]);
-    await expect(ledger()).resolves.toEqual([
-      {
-        tenant_id: mail.tenant,
-        subject_id: mail.id,
-        idempotency_key: `inbound-email/${mail.email}`,
-        status: "dispatched",
-        dispatch_attempts: 1,
-      },
-    ]);
-  });
+  it(
+    "dispatches stored provider IDs at and beyond the ledger key length limit",
+    tracked(async () => {
+      const fits = await store(owners[0]!, "💌".repeat(242));
+      const longer = await store(owners[0]!, "a".repeat(243));
+      await scan();
+      await scan();
+      expect(sent()).toEqual([
+        [fits.tenant, fits.id],
+        [longer.tenant, longer.id],
+      ]);
+      expect((await scan()).scanned).toBe(0);
+      const requests = await ledger();
+      expect(requests).toContainEqual(
+        expect.objectContaining({
+          subject_id: fits.id,
+          idempotency_key: `inbound-email/${fits.email}`,
+        }),
+      );
+      expect(requests).toContainEqual(
+        expect.objectContaining({
+          subject_id: longer.id,
+          idempotency_key: `inbound-email-row/${longer.id}`,
+          status: "dispatched",
+          dispatch_attempts: 1,
+        }),
+      );
+    }),
+  );
 
-  it("dispatches stored provider IDs at and beyond the ledger key length limit", async () => {
-    const fits = await store(owners[0]!, "💌".repeat(242));
-    const longer = await store(owners[0]!, "a".repeat(243));
-    await scan();
-    await scan();
-    expect(sent()).toEqual([
-      [fits.tenant, fits.id],
-      [longer.tenant, longer.id],
-    ]);
-    expect((await scan()).scanned).toBe(0);
-    const requests = await ledger();
-    expect(requests).toContainEqual(
-      expect.objectContaining({
-        subject_id: fits.id,
-        idempotency_key: `inbound-email/${fits.email}`,
-      }),
-    );
-    expect(requests).toContainEqual(
-      expect.objectContaining({
-        subject_id: longer.id,
-        idempotency_key: `inbound-email-row/${longer.id}`,
-        status: "dispatched",
-        dispatch_attempts: 1,
-      }),
-    );
-  });
+  it(
+    "takes each owner from its stored message and leaves a held envelope alone",
+    tracked(async () => {
+      const a = await store(owners[0]!);
+      const b = await store(owners[1]!);
+      const held = await storeMail(randomUUID());
 
-  it("takes each owner from its stored message and leaves a held envelope alone", async () => {
-    const a = await store(owners[0]!);
-    const b = await store(owners[1]!);
-    const held = await store(randomUUID());
-
-    expect(held.stored).toBe(false);
-    await db.query(
-      "INSERT INTO public.email_inbound_messages(tenant_id,resend_email_id,from_email) VALUES(NULL,$1,'old@example.org')",
-      [randomUUID()],
-    );
-    await expect(scan()).resolves.toMatchObject({
-      scanned: 2,
-      dispatched: 2,
-      failed: 0,
-    });
-    expect(sent().sort()).toEqual(
-      [
-        [a.tenant, a.id],
-        [b.tenant, b.id],
-      ].sort(),
-    );
-    expect(
-      (await db.query("SELECT message_id FROM private.mail_event_holds")).rows,
-    ).toEqual([{ message_id: held.email }]);
-    await expect(ledger()).resolves.toHaveLength(2);
-  });
-
-  it("dispatches equal-time messages in id order on separate runs at the chosen limit", async () => {
-    const pair = [await store(owners[0]!), await store(owners[1]!)].sort(
-      (a, b) => a.id.localeCompare(b.id),
-    );
-
-    const ids = pair.map((mail) => mail.id);
-    expect(
-      (
-        await db.query(
-          "UPDATE public.email_inbound_messages SET created_at = '2026-01-01T00:00:00Z' WHERE id = ANY($1::uuid[]) RETURNING id",
-          [ids],
-        )
-      ).rowCount,
-    ).toBe(2);
-    const one = () => recoveryScan({ client: client as never }, { limit: 1 });
-
-    for (const [index, mail] of pair.entries()) {
-      await expect(one()).resolves.toMatchObject({
-        scanned: 1,
-        dispatched: 1,
+      expect(held.data.stored).toBe(false);
+      await db.query(
+        "INSERT INTO public.email_inbound_messages(tenant_id,resend_email_id,from_email) VALUES(NULL,$1,'old@example.org')",
+        [randomUUID()],
+      );
+      await expect(scan()).resolves.toMatchObject({
+        scanned: 2,
+        dispatched: 2,
         failed: 0,
       });
-      expect(sent()).toHaveLength(index + 1);
-      expect(sent()[index]).toEqual([mail.tenant, mail.id]);
-    }
+      expect(sent().sort()).toEqual(
+        [
+          [a.tenant, a.id],
+          [b.tenant, b.id],
+        ].sort(),
+      );
+      expect(
+        (await db.query("SELECT message_id FROM private.mail_event_holds"))
+          .rows,
+      ).toEqual([{ message_id: held.email }]);
+      await expect(ledger()).resolves.toHaveLength(2);
+    }),
+  );
 
-    expect((await one()).scanned).toBe(0);
-    await expect(ledger()).resolves.toHaveLength(2);
-  });
+  it(
+    "dispatches equal-time messages in id order on separate runs at the chosen limit",
+    tracked(async () => {
+      const pair = [await store(owners[0]!), await store(owners[1]!)].sort(
+        (a, b) => a.id.localeCompare(b.id),
+      );
 
-  it.each(["webhook", "scan"] as const)(
-    "preserves the %s delivery when releasing its claim fails",
-    async (path) => {
+      const ids = pair.map((mail) => mail.id);
+      expect(
+        (
+          await db.query(
+            "UPDATE public.email_inbound_messages SET created_at = '2026-01-01T00:00:00Z' WHERE id = ANY($1::uuid[]) RETURNING id",
+            [ids],
+          )
+        ).rowCount,
+      ).toBe(2);
+      const one = () => recoveryScan({ client: client as never }, { limit: 1 });
+
+      for (const [index, mail] of pair.entries()) {
+        await expect(one()).resolves.toMatchObject({
+          scanned: 1,
+          dispatched: 1,
+          failed: 0,
+        });
+        expect(sent()).toHaveLength(index + 1);
+        expect(sent()[index]).toEqual([mail.tenant, mail.id]);
+      }
+
+      expect((await one()).scanned).toBe(0);
+      await expect(ledger()).resolves.toHaveLength(2);
+    }),
+  );
+
+  it.each([
+    {
+      path: "webhook",
+      deliver: async (mail: Awaited<ReturnType<typeof store>>) => {
+        const response = await webhook(mail);
+        expect(response.status).toBe(200);
+        await expect(response.json()).resolves.toMatchObject({
+          accepted: true,
+          dispatch: "dispatched",
+        });
+      },
+    },
+    {
+      path: "scan",
+      deliver: async () => {
+        await expect(scan()).rejects.toMatchObject({
+          name: "DispatchRecoveryRunError",
+          summary: { scanned: 1, dispatched: 1, failed: 0 },
+        });
+      },
+    },
+  ])(
+    "preserves the $path delivery when releasing its claim fails",
+    tracked(async ({ deliver }) => {
       const mail = await store(owners[0]!);
       const rpc = client.rpc;
 
@@ -465,19 +506,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
 
       try {
-        if (path === "webhook") {
-          const response = await webhook(mail);
-          expect(response.status).toBe(200);
-          await expect(response.json()).resolves.toMatchObject({
-            accepted: true,
-            dispatch: "dispatched",
-          });
-        } else {
-          await expect(scan()).rejects.toMatchObject({
-            name: "DispatchRecoveryRunError",
-            summary: { scanned: 1, dispatched: 1, failed: 0 },
-          });
-        }
+        await deliver(mail);
 
         const requests = await db.query(
           "SELECT id, status, dispatch_attempts FROM public.workflow_dispatch_requests WHERE subject_id=$1",
@@ -508,39 +537,64 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         releaseFailure.mockRestore();
         warning.mockRestore();
       }
-    },
+    }),
   );
 
-  it("keeps the ordinary due ledger batch and leaves excess inbox work for the next scan", async () => {
-    const messages = [];
+  it(
+    "keeps the ordinary due ledger batch and leaves excess inbox work for the next scan",
+    tracked(async () => {
+      const messages = [];
 
-    for (let i = 0; i < 26; i++) {
-      messages.push(await store(owners[i % 2]!));
-    }
+      for (let i = 0; i < 26; i++) {
+        messages.push(await store(owners[i % 2]!));
+      }
 
-    const due = await createOrReuseDispatchRequest(client as never, {
-      tenantId: owners[0]!,
-      productArea: "workflows",
-      workflowName: "workflows/smoke.requested",
-      subject: { type: "smoke", id: randomUUID() },
-      idempotencyKey: "ordinary-due",
-    });
+      const due = await createOrReuseDispatchRequest(client as never, {
+        tenantId: owners[0]!,
+        productArea: "workflows",
+        workflowName: "workflows/smoke.requested",
+        subject: { type: "smoke", id: randomUUID() },
+        idempotencyKey: "ordinary-due",
+      });
 
-    await scan();
-    expect(sent()).toHaveLength(26);
-    expect(sent()).toContainEqual([
-      due.request.tenantId,
-      due.request.subject.id,
-    ]);
-    expect(sent()).not.toContainEqual([messages[25]!.tenant, messages[25]!.id]);
-    await scan();
-    expect(sent()).toHaveLength(27);
-    expect(sent()).toContainEqual([messages[25]!.tenant, messages[25]!.id]);
-  });
+      await scan();
+      expect(sent()).toHaveLength(26);
+      expect(sent()).toContainEqual([
+        due.request.tenantId,
+        due.request.subject.id,
+      ]);
+      expect(sent()).not.toContainEqual([
+        messages[25]!.tenant,
+        messages[25]!.id,
+      ]);
+      await scan();
+      expect(sent()).toHaveLength(27);
+      expect(sent()).toContainEqual([messages[25]!.tenant, messages[25]!.id]);
+    }),
+  );
 
-  it.each(["scan", "webhook"] as const)(
-    "dispatches once when a %s overlaps an in-flight handoff",
-    async (path) => {
+  it.each([
+    {
+      path: "scan",
+      overlap: async () => {
+        await scan();
+      },
+    },
+    {
+      path: "webhook",
+      overlap: async (mail: Awaited<ReturnType<typeof store>>) => {
+        const response = await webhook(mail);
+        expect(response.status).toBe(200);
+        await expect(response.json()).resolves.toMatchObject({
+          dispatch: "pending",
+          tenantId: mail.tenant,
+          inboundEmailRowId: mail.id,
+        });
+      },
+    },
+  ])(
+    "dispatches once when a $path overlaps an in-flight handoff",
+    tracked(async ({ overlap }) => {
       const mail = await store(owners[0]!);
 
       const entered = Promise.withResolvers<void>();
@@ -562,17 +616,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
           }),
         ]);
 
-        if (path === "scan") {
-          await scan();
-        } else {
-          const response = await webhook(mail);
-          expect(response.status).toBe(200);
-          await expect(response.json()).resolves.toMatchObject({
-            dispatch: "pending",
-            tenantId: mail.tenant,
-            inboundEmailRowId: mail.id,
-          });
-        }
+        await overlap(mail);
       } finally {
         release.resolve();
         await first;
@@ -582,7 +626,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       await expect(ledger()).resolves.toEqual([
         expect.objectContaining({ status: "dispatched", dispatch_attempts: 1 }),
       ]);
-    },
+    }),
   );
 });
 

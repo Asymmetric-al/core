@@ -168,7 +168,7 @@ describe("ConversationDetail focus return", () => {
     await waitFor(() =>
       expect(sheet.contains(document.activeElement)).toBe(true),
     );
-    const firstFocused = vi.fn();
+    const firstFocused = vi.fn<(event: FocusEvent) => void>();
     first.addEventListener("focus", firstFocused);
 
     await act(async () => {

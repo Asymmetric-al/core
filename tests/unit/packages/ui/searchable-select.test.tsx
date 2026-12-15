@@ -21,7 +21,11 @@ const items = [
 
 describe("SearchableSelect", () => {
   it("labels and focuses the closed trigger, filters labels, selects stable IDs and restores focus", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange =
+      vi.fn<
+        NonNullable<Parameters<typeof SearchableSelect>[0]["onValueChange"]>
+      >();
+
     render(
       <SearchableSelect
         label="Tenant"

@@ -25,7 +25,7 @@ const URL = "/api/media/44444444-4444-4444-8444-444444444444";
 const fileInput = (c: HTMLElement) => c.querySelector('input[type="file"]');
 
 function mount(extra: Record<string, unknown>) {
-  const onChange = vi.fn();
+  const onChange = vi.fn<LegacyRichTextEditorProps["onChange"]>();
 
   const props = {
     "aria-label": "Editor",

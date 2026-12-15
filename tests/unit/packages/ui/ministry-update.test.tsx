@@ -32,7 +32,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   createEngineState,
@@ -43,6 +43,7 @@ import {
 } from "../../../../packages/ui/components/ministry-update/engagement-engine";
 
 import type {
+  EngagementSnapshot,
   EngagementTransport,
   ReactionKind,
 } from "@asym/ui/components/ministry-update";
@@ -659,7 +660,7 @@ describe("useEngagement", () => {
   it("notifies onChange with the new snapshot", async () => {
     const id = nextUpdateId();
     const transport = createMemoryEngagementTransport();
-    const onChange = vi.fn();
+    const onChange = vi.fn<(snapshot: EngagementSnapshot) => void>();
 
     const { result } = renderHook(() =>
       useEngagement({ id, like_count: 0 }, { transport, onChange }),
@@ -676,6 +677,7 @@ describe("useEngagement", () => {
       }),
     );
     const lastSnapshot = onChange.mock.calls.at(-1)?.[0];
+    assert.isDefined(lastSnapshot);
     expect(lastSnapshot.prayer).toEqual({ count: 1, mine: true });
   });
 });

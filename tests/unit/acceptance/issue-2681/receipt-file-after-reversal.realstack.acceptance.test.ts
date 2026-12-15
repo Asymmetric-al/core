@@ -443,12 +443,12 @@ function kit(c: Client) {
     });
 
     const claimed = await claimEvent(c, event.id);
-    expect(
-      await rpc("select public.defer_payment_event($1,$2) r", [
+    await expect(
+      rpc("select public.defer_payment_event($1,$2) r", [
         event.id,
         claimed.attempt,
       ]),
-    ).toMatchObject({ outcome: "deferred" });
+    ).resolves.toMatchObject({ outcome: "deferred" });
 
     const work = await rpc(`select public.claim_deferred_${kind}($1) r`, [
       event.id,
@@ -534,7 +534,7 @@ function kit(c: Client) {
 
   async function ready(row: Claimed, size = 512) {
     await store(row.storage_key, size);
-    expect(await finish(row.id, row.claim_token, size)).toEqual({
+    await expect(finish(row.id, row.claim_token, size)).resolves.toEqual({
       outcome: "ready",
     });
   }
@@ -789,7 +789,7 @@ describe.skipIf(!ADMIN_URL)(
       const before = await k.tenantState(B.tenant);
 
       const unchanged = async () => {
-        expect(await k.tenantState(B.tenant)).toEqual(before);
+        await expect(k.tenantState(B.tenant)).resolves.toEqual(before);
         expect(before.logs).toEqual([]);
       };
 
@@ -797,7 +797,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function noNewMail(tenant: string, evidence: number) {
-      expect(await k.logCount(tenant)).toBe(evidence);
+      await expect(k.logCount(tenant)).resolves.toBe(evidence);
     }
 
     async function calls() {
@@ -1020,7 +1020,7 @@ describe.skipIf(!ADMIN_URL)(
           tenant_id: A.tenant,
         });
         expect(at(await k.files(fresh), 0).id).toBe(at(old, 0).id);
-        expect(await k.claim(25)).toEqual([]);
+        await expect(k.claim(25)).resolves.toEqual([]);
         expect((await k.files(returned))[1]).toMatchObject({
           t: 2,
           status: "pending",
@@ -1137,7 +1137,9 @@ describe.skipIf(!ADMIN_URL)(
         const neutral = await claimedFor(accepted);
         const frozen = at(await k.files(accepted), 1);
         await k.lateEvent(accepted, acceptedMessage, "email.delivered");
-        expect(await k.fail(neutral.id, neutral.claim_token)).toMatchObject({
+        await expect(
+          k.fail(neutral.id, neutral.claim_token),
+        ).resolves.toMatchObject({
           outcome: "pending",
         });
         expect((await k.files(accepted))[1]).toMatchObject({
@@ -1188,7 +1190,7 @@ describe.skipIf(!ADMIN_URL)(
             [3, "void", 0],
           ],
         );
-        expect(await k.decision(g)).toBe("withdrawn");
+        await expect(k.decision(g)).resolves.toBe("withdrawn");
 
         const keep = (s: typeof before) => ({
           files: s.files,
@@ -1198,8 +1200,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(keep(await k.tenantState(A.tenant))).toEqual(keep(before));
 
-        expect(await k.claim(25, 2)).toEqual([]);
-        expect(await k.hold()).toEqual({ held: 0 });
+        await expect(k.claim(25, 2)).resolves.toEqual([]);
+        await expect(k.hold()).resolves.toEqual({ held: 0 });
         expect(keep(await k.tenantState(A.tenant))).toEqual(keep(before));
         expect((await k.files(g)).map((r) => [r.v, r.t, r.status])).toEqual([
           [1, 1, "ready"],
@@ -1248,7 +1250,7 @@ describe.skipIf(!ADMIN_URL)(
             ).n,
           ),
         ).toBe(0);
-        expect(await k.claim(25, 2)).toEqual([]);
+        await expect(k.claim(25, 2)).resolves.toEqual([]);
         await noNewMail(A.tenant, 0);
         await unchanged();
       }));
@@ -1307,7 +1309,7 @@ describe.skipIf(!ADMIN_URL)(
         await k.deliver(g, at(await k.facts(g), 0).id, ["email.delivered"]);
         const id = await k.change(g, "dispute", 10_000, "lost");
         expect((await k.files(g)).map((r) => [r.v, r.t])).toEqual([[1, 1]]);
-        expect(await k.claim(25, 2)).toEqual([]);
+        await expect(k.claim(25, 2)).resolves.toEqual([]);
         await k.change(g, "dispute", 10_000, "won", id);
         expect((await k.facts(g)).map((f) => [f.v, f.reason])).toEqual([
           [1, "initial"],
@@ -1363,11 +1365,13 @@ describe.skipIf(!ADMIN_URL)(
               .lines.filter((l) => l.kind === "worker")
               .map((l) => l.name),
           ).toEqual([null]);
-          expect(await k.finish(between.id, between.claim_token, 512)).toEqual({
+          await expect(
+            k.finish(between.id, between.claim_token, 512),
+          ).resolves.toEqual({
             outcome: "stale_claim",
           });
           await k.ready(at(last, 0));
-          expect(await k.claim(25, 2)).toEqual([]);
+          await expect(k.claim(25, 2)).resolves.toEqual([]);
         }
 
         await noNewMail(A.tenant, 0);
@@ -1392,7 +1396,7 @@ describe.skipIf(!ADMIN_URL)(
           await other.query("ROLLBACK");
           await db.query("SET LOCAL statement_timeout = 0");
           expect((await k.facts(g)).map((f) => f.v)).toEqual([1, 2]);
-          expect(await k.files(g)).toEqual([]);
+          await expect(k.files(g)).resolves.toEqual([]);
 
           await parkForeignQueue([A.tenant, B.tenant]);
           await k.post(await k.stage(B, "Control"));
@@ -1475,7 +1479,7 @@ describe.skipIf(!ADMIN_URL)(
         const bad = await k.post(await k.stage(A, "Disagrees"));
         await k.disagree(at(await k.facts(bad), 0).id);
 
-        expect(await k.hold()).toMatchObject({ held: 1 });
+        await expect(k.hold()).resolves.toMatchObject({ held: 1 });
         expect((await k.files(g))[1]).toMatchObject({
           t: 2,
           pending_reason: "renderer_not_configured",
@@ -1496,7 +1500,9 @@ describe.skipIf(!ADMIN_URL)(
         });
         const frozen = at(await k.files(g), 1);
         expect(frozen.event).toBe(must(at(deliveredProof.eventIds, 0)));
-        expect(await k.fail(claimed.id, claimed.claim_token)).toMatchObject({
+        await expect(
+          k.fail(claimed.id, claimed.claim_token),
+        ).resolves.toMatchObject({
           outcome: "pending",
         });
         expect((await k.files(g))[1]).toMatchObject({
@@ -1519,9 +1525,9 @@ describe.skipIf(!ADMIN_URL)(
           attempt: 3,
           replaces_prior: true,
         });
-        expect(
-          await k.finish(recovered.id, recovered.claim_token, 777),
-        ).toEqual({ outcome: "ready" });
+        await expect(
+          k.finish(recovered.id, recovered.claim_token, 777),
+        ).resolves.toEqual({ outcome: "ready" });
         expect((await k.files(g))[0]).toEqual(one);
         expect((await k.files(g))[1]).toMatchObject({
           status: "ready",
@@ -1529,7 +1535,7 @@ describe.skipIf(!ADMIN_URL)(
           event: frozen.event,
           checked: frozen.checked,
         });
-        expect(await k.claim(25, 2)).toEqual([]);
+        await expect(k.claim(25, 2)).resolves.toEqual([]);
         await noNewMail(A.tenant, 1);
         await unchanged();
       }));
@@ -1539,7 +1545,7 @@ describe.skipIf(!ADMIN_URL)(
         const { A, unchanged } = await world();
         const copied = await k.post(await k.stage(A, "Copied"));
         await k.disagree(at(await k.facts(copied), 0).id);
-        expect(await k.decision(copied)).toBe("inconsistent");
+        await expect(k.decision(copied)).resolves.toBe("inconsistent");
 
         const drifted = await k.post(await k.stage(A, "Drifted"));
         const inflight = await k.claimOne(A.tenant);
@@ -1549,15 +1555,17 @@ describe.skipIf(!ADMIN_URL)(
           "update public.donations set refund_amount = 500 where tenant_id=$1 and id=$2",
           [A.tenant, drifted.donation],
         );
-        expect(await k.decision(drifted)).toBe("inconsistent");
+        await expect(k.decision(drifted)).resolves.toBe("inconsistent");
         await k.store(inflight.storage_key, 512);
-        expect(await k.finish(inflight.id, inflight.claim_token, 512)).toEqual({
+        await expect(
+          k.finish(inflight.id, inflight.claim_token, 512),
+        ).resolves.toEqual({
           outcome: "stale_claim",
         });
 
         await k.first(A.tenant);
-        expect(await k.claim(25, 2)).toEqual([]);
-        expect(await k.hold()).toEqual({ held: 0 });
+        await expect(k.claim(25, 2)).resolves.toEqual([]);
+        await expect(k.hold()).resolves.toEqual({ held: 0 });
         expect((await k.files(copied))[1]).toMatchObject({
           t: 2,
           status: "pending",
@@ -1614,7 +1622,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(firstCall.admitted).toBeLessThanOrEqual(1 + 64);
 
         const secondCall = await counted(async () => {
-          expect(await k.claim(25, 2)).toEqual([]);
+          await expect(k.claim(25, 2)).resolves.toEqual([]);
         });
 
         expect(secondCall).toEqual({ admitted: 0, decided: 0 });
@@ -1679,7 +1687,7 @@ describe.skipIf(!ADMIN_URL)(
           const s = await k.stage(A, `Unpublished${f.n}`, missionary);
           await k.resolveHolds(s);
           const g = f.auto ? await k.autoPost(s) : await k.post(s);
-          expect(await k.decision(g)).toBe("unsafe_projection");
+          await expect(k.decision(g)).resolves.toBe("unsafe_projection");
           gifts.push({ ...f, g, name });
         }
 
@@ -1725,8 +1733,8 @@ describe.skipIf(!ADMIN_URL)(
         const missionary = await worker(db, A, "standard");
         await k.unpublish(missionary, "Hidden Worker 4", null, true);
         const held = await k.post(await k.stage(A, "Unpublished4", missionary));
-        expect(await k.decision(held)).toBe("unsafe_projection");
-        expect(await k.hold()).toEqual({ held: 1 });
+        await expect(k.decision(held)).resolves.toBe("unsafe_projection");
+        await expect(k.hold()).resolves.toEqual({ held: 1 });
         expect(at(await k.files(held), 0)).toMatchObject({
           status: "pending",
           pending_reason: "renderer_not_configured",
@@ -1774,12 +1782,12 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         for (const g of waiting) {
-          expect(await k.decision(g)).toBe("pending_reissue");
+          await expect(k.decision(g)).resolves.toBe("pending_reissue");
         }
 
         const copied = await k.post(await k.stage(A, "Copied"));
         await k.disagree(at(await k.facts(copied), 0).id);
-        expect(await k.decision(copied)).toBe("inconsistent");
+        await expect(k.decision(copied)).resolves.toBe("inconsistent");
 
         const missionary = await worker(db, A, "standard");
         await k.unpublish(missionary, "Hidden Worker", null, true);
@@ -1788,7 +1796,7 @@ describe.skipIf(!ADMIN_URL)(
           await k.stage(A, "Unpublished", missionary),
         );
 
-        expect(await k.decision(unsafe)).toBe("unsafe_projection");
+        await expect(k.decision(unsafe)).resolves.toBe("unsafe_projection");
 
         const shape = async (g: Parameters<typeof k.files>[0]) =>
           (await k.files(g)).map((r) => [
@@ -1800,7 +1808,7 @@ describe.skipIf(!ADMIN_URL)(
             r.next_at,
           ]);
 
-        expect(await k.hold()).toEqual({ held: 1 });
+        await expect(k.hold()).resolves.toEqual({ held: 1 });
         expect(at(await k.files(unsafe), 0)).toMatchObject({
           status: "pending",
           pending_reason: "renderer_not_configured",
@@ -1808,8 +1816,8 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         for (const g of waiting) {
-          expect(await k.decision(g)).toBe("pending_reissue");
-          expect(await shape(g)).toEqual([
+          await expect(k.decision(g)).resolves.toBe("pending_reissue");
+          await expect(shape(g)).resolves.toEqual([
             [1, 1, "ready", null, 1, null],
             [2, 2, "pending", "awaiting_render", 0, null],
           ]);
@@ -1840,8 +1848,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(stillWaiting).toHaveLength(1);
         const left = must(waiting.find((g) => g.gift === at(stillWaiting, 0)));
-        expect(await k.decision(left)).toBe("pending_reissue");
-        expect(await shape(left)).toEqual([
+        await expect(k.decision(left)).resolves.toBe("pending_reissue");
+        await expect(shape(left)).resolves.toEqual([
           [1, 1, "ready", null, 1, null],
           [2, 2, "pending", "awaiting_render", 0, null],
         ]);
@@ -1973,16 +1981,18 @@ describe.skipIf(!ADMIN_URL)(
         const otherBefore = await r.tenantState(B.tenant);
         const objectsBefore = (await r.tenantState(A.tenant)).objects;
         expect(otherBefore.logs).toEqual([]);
-        expect(await r.logCount(A.tenant)).toBe(0);
+        await expect(r.logCount(A.tenant)).resolves.toBe(0);
         await c.query("COMMIT");
 
         replay.apply(MIGRATION);
         const after = await catalogOf(c);
         await c.query("BEGIN");
 
-        expect(await r.files(historical)).toEqual(historicalRows);
-        expect(await r.files(voided)).toEqual(voidRows);
-        expect(await r.finish(inFlight.id, inFlight.claim_token, 512)).toEqual({
+        await expect(r.files(historical)).resolves.toEqual(historicalRows);
+        await expect(r.files(voided)).resolves.toEqual(voidRows);
+        await expect(
+          r.finish(inFlight.id, inFlight.claim_token, 512),
+        ).resolves.toEqual({
           outcome: "stale_claim",
         });
 
@@ -1999,13 +2009,13 @@ describe.skipIf(!ADMIN_URL)(
           [2, 1],
           [2, 2],
         ]);
-        expect(await r.hold()).toEqual({ held: 0 });
-        expect(await r.claim(25, 1)).toEqual([]);
-        expect(await r.files(historical)).toEqual(historicalRows);
-        expect(await r.files(voided)).toEqual(voidRows);
-        expect(await r.tenantState(B.tenant)).toEqual(otherBefore);
+        await expect(r.hold()).resolves.toEqual({ held: 0 });
+        await expect(r.claim(25, 1)).resolves.toEqual([]);
+        await expect(r.files(historical)).resolves.toEqual(historicalRows);
+        await expect(r.files(voided)).resolves.toEqual(voidRows);
+        await expect(r.tenantState(B.tenant)).resolves.toEqual(otherBefore);
         expect((await r.tenantState(A.tenant)).objects).toEqual(objectsBefore);
-        expect(await r.logCount(A.tenant)).toBe(0);
+        await expect(r.logCount(A.tenant)).resolves.toBe(0);
         await c.query("ROLLBACK");
 
         await c.query("BEGIN");
@@ -2090,7 +2100,7 @@ describe.skipIf(!ADMIN_URL)(
             [firstReceipt.id],
           );
 
-          expect(await fileRow(String(two.id))).toMatchObject({
+          await expect(fileRow(String(two.id))).resolves.toMatchObject({
             t: 2,
             status: "pending",
             pending_reason: "awaiting_render",
@@ -2120,7 +2130,7 @@ describe.skipIf(!ADMIN_URL)(
             event: null,
             checked: expect.any(String),
           });
-          expect(await check()).toEqual([{ convalidated: true }]);
+          await expect(check()).resolves.toEqual([{ convalidated: true }]);
 
           const searchPath = readRow(
             (await c.query("select current_setting('search_path') p")).rows[0],
@@ -2128,7 +2138,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await c.query(rollbackBody());
           const rolledBackCatalog = await catalogOf(c);
-          expect(await check()).toEqual([]);
+          await expect(check()).resolves.toEqual([]);
           expect(
             readInteger(
               readRow(
@@ -2146,7 +2156,7 @@ describe.skipIf(!ADMIN_URL)(
             [firstReceipt.id, 1],
           ]);
           await r.ready(at(handed, 0));
-          expect(await fileRow(String(two.id))).toMatchObject({
+          await expect(fileRow(String(two.id))).resolves.toMatchObject({
             t: 2,
             status: "pending",
             pending_reason: "awaiting_render",
@@ -2156,7 +2166,7 @@ describe.skipIf(!ADMIN_URL)(
             event: null,
             checked: null,
           });
-          expect(await fileRow(String(staleRow.id))).toMatchObject({
+          await expect(fileRow(String(staleRow.id))).resolves.toMatchObject({
             t: 2,
             status: "rendering",
             pending_reason: null,
@@ -2165,16 +2175,18 @@ describe.skipIf(!ADMIN_URL)(
             event: null,
             checked: staleBefore.checked,
           });
-          expect(await fileRow(String(exhaustedRow.id))).toMatchObject({
-            t: 2,
-            status: "pending",
-            pending_reason: "render_failed",
-            claim_token: null,
-            claimed_at: null,
-            attempts: 3,
-            event: null,
-            checked: exhaustedBefore.checked,
-          });
+          await expect(fileRow(String(exhaustedRow.id))).resolves.toMatchObject(
+            {
+              t: 2,
+              status: "pending",
+              pending_reason: "render_failed",
+              claim_token: null,
+              claimed_at: null,
+              attempts: 3,
+              event: null,
+              checked: exhaustedBefore.checked,
+            },
+          );
 
           let matchedClaim = false;
 
@@ -2202,8 +2214,8 @@ describe.skipIf(!ADMIN_URL)(
           await c.query("select set_config('search_path', $1, true)", [
             searchPath,
           ]);
-          expect(await check()).toEqual([{ convalidated: true }]);
-          expect(await catalogOf(c)).toEqual(after);
+          await expect(check()).resolves.toEqual([{ convalidated: true }]);
+          await expect(catalogOf(c)).resolves.toEqual(after);
 
           const reclaimed = await r.claim(2, 2);
           expect(
@@ -2217,33 +2229,35 @@ describe.skipIf(!ADMIN_URL)(
             [two.id, 2, 1, false],
             [staleRow.id, 2, 2, false],
           ]);
-          expect(await fileRow(String(two.id))).toMatchObject({
+          await expect(fileRow(String(two.id))).resolves.toMatchObject({
             status: "rendering",
             attempts: 1,
             event: null,
             checked: expect.any(String),
           });
-          expect(await fileRow(String(staleRow.id))).toMatchObject({
+          await expect(fileRow(String(staleRow.id))).resolves.toMatchObject({
             status: "rendering",
             attempts: 2,
             event: null,
             checked: staleBefore.checked,
           });
-          expect(await fileRow(String(exhaustedRow.id))).toMatchObject({
-            status: "pending",
-            pending_reason: "render_failed",
-            attempts: 3,
-            checked: exhaustedBefore.checked,
-          });
+          await expect(fileRow(String(exhaustedRow.id))).resolves.toMatchObject(
+            {
+              status: "pending",
+              pending_reason: "render_failed",
+              attempts: 3,
+              checked: exhaustedBefore.checked,
+            },
+          );
           await r.ready(at(reclaimed, 0));
           await r.ready(at(reclaimed, 1));
-          expect(await r.tenantState(B.tenant)).toEqual(otherBefore);
-          expect(await r.logCount(A.tenant)).toBe(0);
+          await expect(r.tenantState(B.tenant)).resolves.toEqual(otherBefore);
+          await expect(r.logCount(A.tenant)).resolves.toBe(0);
         } finally {
           await c.query("ROLLBACK");
         }
 
-        expect(await catalogOf(c)).toEqual(after);
+        await expect(catalogOf(c)).resolves.toEqual(after);
       } finally {
         try {
           await c.end();

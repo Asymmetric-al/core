@@ -194,10 +194,10 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function holds(tenants: string[], zeros = true, q = db) {
-      expect(
-        await law(tenants, zeros, q),
+      await expect(
+        law(tenants, zeros, q),
         "D-18, AL-2681: every donor has a ready row in each currency of its organization from creation, so the law counts those keys too",
-      ).toEqual([]);
+      ).resolves.toEqual([]);
     }
 
     async function rowsOf(tenant: string, q = db) {
@@ -552,7 +552,10 @@ describe.skipIf(!ADMIN_URL)(
             `SELECT * FROM private.donor_giving_last_gift('${tenant}', '${tenant}', 'usd', false)`,
             `SELECT private.maintain_donor_giving('${tenant}', '{}', '{}', '{}', '{}', '{}')`,
           ]) {
-            expect(await attempt(db, call), `${name} ${call}`).toMatchObject({
+            await expect(
+              attempt(db, call),
+              `${name} ${call}`,
+            ).resolves.toMatchObject({
               ok: false,
               code: "42501",
             });
@@ -575,7 +578,7 @@ describe.skipIf(!ADMIN_URL)(
           `SELECT private.maintain_donor_giving('${t}', ARRAY[NULL]::uuid[], '{}', '{}', '{}', '{}')`,
           `SELECT private.maintain_donor_giving(NULL, '{}', '{}', '{}', '{}', '{}')`,
         ]) {
-          expect(await attempt(db, call), call).toMatchObject({
+          await expect(attempt(db, call), call).resolves.toMatchObject({
             ok: false,
             code: "22004",
           });
@@ -602,7 +605,9 @@ describe.skipIf(!ADMIN_URL)(
 
           await holds([w.A.tenant, w.B.tenant]);
 
-          expect(await rowOf(w.A.tenant, first.giver.id)).toMatchObject({
+          await expect(
+            rowOf(w.A.tenant, first.giver.id),
+          ).resolves.toMatchObject({
             designated_cents: "9900",
             fee_cover_cents: "100",
             gift_count: "1",
@@ -628,13 +633,15 @@ describe.skipIf(!ADMIN_URL)(
 
           await holds([w.A.tenant, w.B.tenant]);
 
-          expect(await rowOf(w.A.tenant, first.giver.id)).toMatchObject({
+          await expect(
+            rowOf(w.A.tenant, first.giver.id),
+          ).resolves.toMatchObject({
             designated_cents: "12400",
             fee_cover_cents: "100",
             gift_count: "2",
           });
 
-          expect(await rowsOf(w.B.tenant)).toEqual(other);
+          await expect(rowsOf(w.B.tenant)).resolves.toEqual(other);
         }),
     );
 
@@ -651,7 +658,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const gift = (await approve(s)).posted_gift_id;
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, s.giver.id)).toMatchObject({
+        await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toMatchObject({
           designated_cents: "6930",
           fee_cover_cents: "70",
           gift_count: "1",
@@ -659,7 +666,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await event(s, "refund", "failed", 3000, refund.id);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, s.giver.id)).toMatchObject({
+        await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toMatchObject({
           designated_cents: "9900",
           fee_cover_cents: "100",
         });
@@ -679,7 +686,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await event(winnerStage, "refund", "succeeded", 10_000);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, s.giver.id)).toMatchObject({
+        await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toMatchObject({
           designated_cents: "9900",
           fee_cover_cents: "100",
           gift_count: "1",
@@ -715,7 +722,7 @@ describe.skipIf(!ADMIN_URL)(
         const dispute = `dp_${randomUUID().replaceAll("-", "")}`;
         await event(disputed, "dispute", "lost", 10_000, dispute);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, s.giver.id)).toMatchObject({
+        await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toMatchObject({
           ...before,
           updated_at: expect.any(String),
           last_gift_id: gift,
@@ -727,7 +734,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await event(s, "refund", "succeeded", 10_000 - 1001);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, s.giver.id)).toMatchObject({
+        await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toMatchObject({
           designated_cents: "9900",
           fee_cover_cents: "100",
           gift_count: "1",
@@ -773,7 +780,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(decided.ok, decided.message).toBe(true);
         expect(resultOf<{ status: string }>(decided).status).toBe("approved");
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, s.giver.id)).toMatchObject({
+        await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toMatchObject({
           designated_cents: "10600",
           gift_count: "2",
           named_designated_cents: "700",
@@ -787,7 +794,7 @@ describe.skipIf(!ADMIN_URL)(
           anonymous: false,
         });
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, s.giver.id)).toMatchObject({
+        await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toMatchObject({
           named_designated_cents: "10600",
           named_gift_count: "2",
         });
@@ -822,7 +829,7 @@ describe.skipIf(!ADMIN_URL)(
           designation: "Emergency relief",
         });
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, s.giver.id)).toEqual(unchanged);
+        await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toEqual(unchanged);
       }));
 
     it("voids an imported gift through the correction command, restoring the earlier winner, after header and lines written as an import writes them", () =>
@@ -849,7 +856,7 @@ describe.skipIf(!ADMIN_URL)(
         await directCorrections(w.admin);
         await correct(w.admin, imported, "imported_void", {});
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, d)).toMatchObject({
+        await expect(rowOf(w.A.tenant, d)).resolves.toMatchObject({
           designated_cents: "1500",
           gift_count: "1",
           last_gift_id: older.id,
@@ -896,7 +903,7 @@ describe.skipIf(!ADMIN_URL)(
           [both],
         );
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, d)).toMatchObject({
+        await expect(rowOf(w.A.tenant, d)).resolves.toMatchObject({
           designated_cents: String(6000 + 6000 - 400),
           fee_cover_cents: "450",
           gift_count: "2",
@@ -913,7 +920,7 @@ describe.skipIf(!ADMIN_URL)(
           posted_gift_id: posted.posted_gift_id,
           duplicate: true,
         });
-        expect(await rowOf(w.A.tenant, s.giver.id)).toEqual(after);
+        await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toEqual(after);
 
         await directCorrections(w.admin);
         const correction = randomUUID();
@@ -934,7 +941,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(replay.ok, replay.message).toBe(true);
-        expect(await rowOf(w.A.tenant, s.giver.id)).toEqual(corrected);
+        await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toEqual(corrected);
         await holds([w.A.tenant, w.B.tenant]);
       }));
 
@@ -964,7 +971,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await entry(w.A, books, ids[2]!, gifts[ids[2]!]!.lines[0]!, -400);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, d)).toMatchObject({
+        await expect(rowOf(w.A.tenant, d)).resolves.toMatchObject({
           last_gift_id: ids[2],
           last_designated_cents: "600",
           last_fee_cover_cents: "50",
@@ -976,7 +983,7 @@ describe.skipIf(!ADMIN_URL)(
         await entry(w.A, books, ids[2]!, gifts[ids[2]!]!.lines[0]!, -600);
         await entry(w.A, books, ids[2]!, gifts[ids[2]!]!.lines[1]!, -50);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, d)).toMatchObject({
+        await expect(rowOf(w.A.tenant, d)).resolves.toMatchObject({
           gift_count: "2",
           last_gift_id: ids[1],
           last_designated_cents: "1000",
@@ -1002,7 +1009,7 @@ describe.skipIf(!ADMIN_URL)(
           anonymous: true,
         });
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, first.giver.id)).toMatchObject({
+        await expect(rowOf(w.A.tenant, first.giver.id)).resolves.toMatchObject({
           last_gift_id: high,
           named_last_gift_id: low,
           gift_count: "2",
@@ -1013,7 +1020,7 @@ describe.skipIf(!ADMIN_URL)(
           anonymous: false,
         });
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, first.giver.id)).toMatchObject({
+        await expect(rowOf(w.A.tenant, first.giver.id)).resolves.toMatchObject({
           last_gift_id: high,
           named_last_gift_id: high,
           named_gift_count: "2",
@@ -1080,7 +1087,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await lines(w.A, books, newest, [{ amount: 2000 }]);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, d)).toMatchObject({
+        await expect(rowOf(w.A.tenant, d)).resolves.toMatchObject({
           gift_count: "103",
           named_gift_count: "2",
           last_gift_id: newest,
@@ -1100,7 +1107,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0],
         );
 
-        expect(await rowOf(w.A.tenant, d)).toMatchObject({
+        await expect(rowOf(w.A.tenant, d)).resolves.toMatchObject({
           gift_count: "102",
           named_gift_count: "1",
           last_gift_id: latestHidden,
@@ -1306,12 +1313,12 @@ describe.skipIf(!ADMIN_URL)(
         await post(w.A, books, unready, "2026-02-01", [{ amount: 500 }]);
         await post(w.A, books, missing, "2026-02-01", [{ amount: 600 }]);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, unready)).toMatchObject({
+        await expect(rowOf(w.A.tenant, unready)).resolves.toMatchObject({
           designated_cents: "1500",
           gift_count: "2",
           ready: true,
         });
-        expect(await rowOf(w.A.tenant, missing)).toMatchObject({
+        await expect(rowOf(w.A.tenant, missing)).resolves.toMatchObject({
           designated_cents: "1600",
           fee_cover_cents: "40",
           gift_count: "2",
@@ -1325,7 +1332,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, missing)).toMatchObject({
+        await expect(rowOf(w.A.tenant, missing)).resolves.toMatchObject({
           designated_cents: String(Number(ready?.designated_cents) + 250),
           gift_count: "3",
           last_gift_id: added.id,
@@ -1384,7 +1391,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const gift = (await approve(s)).posted_gift_id;
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, s.giver.id)).toMatchObject({
+        await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toMatchObject({
           designated_cents: "6930",
           fee_cover_cents: "70",
         });
@@ -1410,7 +1417,7 @@ describe.skipIf(!ADMIN_URL)(
         const books = await usd(fx.A);
         const d = await donor(fx.A);
         await post(fx.A, books, d, "2026-01-01", [{ amount: 1000 }]);
-        expect(await rowOf(fx.A.tenant, d)).toMatchObject({
+        await expect(rowOf(fx.A.tenant, d)).resolves.toMatchObject({
           designated_cents: "1000",
           ready: true,
         });
@@ -1426,10 +1433,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(upOf(UPKEEP));
         await db.query(upOf(MONTHS));
 
-        expect(
-          await rowOf(fx.A.tenant, d),
+        await expect(
+          rowOf(fx.A.tenant, d),
           "the Up cannot trust a row filled before its triggers' break",
-        ).toMatchObject({ designated_cents: "1000", ready: false });
+        ).resolves.toMatchObject({ designated_cents: "1000", ready: false });
 
         const refunded = await attempt(
           db,
@@ -1443,7 +1450,7 @@ describe.skipIf(!ADMIN_URL)(
           refunded,
           "a refund of the write the stale figure missed is not refused",
         ).toMatchObject({ ok: true });
-        expect(await rowOf(fx.A.tenant, d)).toMatchObject({
+        await expect(rowOf(fx.A.tenant, d)).resolves.toMatchObject({
           designated_cents: "1000",
           gift_count: "1",
           ready: true,
@@ -1468,16 +1475,16 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(upOf(UPKEEP));
         await db.query(upOf(MONTHS));
 
-        expect(
-          await rowOf(fx.A.tenant, d),
+        await expect(
+          rowOf(fx.A.tenant, d),
           "the Up writes no row for a gift posted before it",
-        ).toBeUndefined();
+        ).resolves.toBeUndefined();
         expect(
           (await law([fx.A.tenant])).map((r) => [r.side, r.donor_id]),
         ).toEqual([["missing", d]]);
 
         await post(fx.A, books, d, "2026-03-01", [{ amount: 200 }]);
-        expect(await rowOf(fx.A.tenant, d)).toMatchObject({
+        await expect(rowOf(fx.A.tenant, d)).resolves.toMatchObject({
           designated_cents: "1000",
           gift_count: "2",
           ready: true,
@@ -1571,16 +1578,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(downOf(SUMMARY));
         await db.query(upOf(SUMMARY));
-        expect(await catalog()).toEqual(down);
+        await expect(catalog()).resolves.toEqual(down);
 
         await db.query(upOf(UPKEEP));
-        expect(await catalog()).toEqual(unwound);
+        await expect(catalog()).resolves.toEqual(unwound);
         await db.query(upOf(BACKFILL));
-        expect(await catalog()).toEqual(live);
+        await expect(catalog()).resolves.toEqual(live);
         await db.query(upOf(ZERO_ROWS));
-        expect(await catalog()).toEqual(full);
+        await expect(catalog()).resolves.toEqual(full);
         await db.query(upOf(MONTHS));
-        expect(await catalog()).toEqual(withMonths);
+        await expect(catalog()).resolves.toEqual(withMonths);
       }));
 
     it("refuses its own Down with 2BP01 while the giving month migration's objects exist and leaves the maintainer and the row type in place, as the giving month migration's header tells the operator: that migration is rolled back first and applied again last", () =>
@@ -1597,7 +1604,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0];
 
-        expect(await present()).toEqual({
+        await expect(present()).resolves.toEqual({
           maintainer: true,
           change: true,
           months: true,
@@ -1606,7 +1613,10 @@ describe.skipIf(!ADMIN_URL)(
         const refused = await attempt(db, downOf(UPKEEP));
         expect(refused).toMatchObject({ ok: false, code: "2BP01" });
         expect(refused.message).toContain("donor_giving_change");
-        expect(await present(), "the refused Down changed nothing").toEqual({
+        await expect(
+          present(),
+          "the refused Down changed nothing",
+        ).resolves.toEqual({
           maintainer: true,
           change: true,
           months: true,
@@ -1808,10 +1818,10 @@ describe.skipIf(!ADMIN_URL)(
           await committed(() => db.query(upOf(UPKEEP)));
           upkeepDown = false;
 
-          expect(
-            await rowOf(fx.A.tenant, d),
+          await expect(
+            rowOf(fx.A.tenant, d),
             "the row the open rebuild made ready before the triggers existed is not trusted",
-          ).toMatchObject({ designated_cents: "1000", ready: false });
+          ).resolves.toMatchObject({ designated_cents: "1000", ready: false });
 
           await committed(async () => {
             const refunded = await attempt(
@@ -1828,7 +1838,7 @@ describe.skipIf(!ADMIN_URL)(
             ).toMatchObject({ ok: true });
           });
 
-          expect(await rowOf(fx.A.tenant, d)).toMatchObject({
+          await expect(rowOf(fx.A.tenant, d)).resolves.toMatchObject({
             designated_cents: "1000",
             gift_count: "1",
             ready: true,
@@ -1947,12 +1957,14 @@ describe.skipIf(!ADMIN_URL)(
           await begin(c2);
           const g2 = await give(c2, fx.A, books, d, "2026-04-02", 2000);
           const second = g2.lines();
-          expect(await waitsOn(watcher, two!.pid, one!.pid)).toBe(true);
+          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
+            true,
+          );
           await c1.query("COMMIT");
           await second;
           await c2.query("COMMIT");
           await holds([fx.A.tenant, fx.B.tenant]);
-          expect(await rowOf(fx.A.tenant, d)).toMatchObject({
+          await expect(rowOf(fx.A.tenant, d)).resolves.toMatchObject({
             designated_cents: "3000",
             gift_count: "2",
             last_gift_id: g2.id,
@@ -1974,12 +1986,14 @@ describe.skipIf(!ADMIN_URL)(
           await begin(c2);
           const g6 = await give(c2, fx.A, books, fresh, "2026-04-05", 600);
           const waiting = g6.lines();
-          expect(await waitsOn(watcher, two!.pid, one!.pid)).toBe(true);
+          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
+            true,
+          );
           await c1.query("ROLLBACK");
           await waiting;
           await c2.query("COMMIT");
           await holds([fx.A.tenant, fx.B.tenant]);
-          expect(await rowOf(fx.A.tenant, fresh)).toMatchObject({
+          await expect(rowOf(fx.A.tenant, fresh)).resolves.toMatchObject({
             designated_cents: "600",
             gift_count: "1",
             last_gift_id: g6.id,
@@ -2005,15 +2019,17 @@ describe.skipIf(!ADMIN_URL)(
           const first = await approve(s, key, c1);
           await begin(c2);
           const again = approve(s, key, c2);
-          expect(await waitsOn(watcher, two!.pid, one!.pid)).toBe(true);
+          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
+            true,
+          );
           await c1.query("COMMIT");
-          expect(await again).toMatchObject({
+          await expect(again).resolves.toMatchObject({
             posted_gift_id: first.posted_gift_id,
             duplicate: true,
           });
           await c2.query("COMMIT");
           await holds([w.A.tenant, w.B.tenant]);
-          expect(await rowOf(w.A.tenant, s.giver.id)).toMatchObject({
+          await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toMatchObject({
             designated_cents: "9900",
             gift_count: "1",
           });
@@ -2058,7 +2074,9 @@ describe.skipIf(!ADMIN_URL)(
             await give(c2, fx.A, books, d, "2026-04-02", 700)
           ).lines();
 
-          expect(await waitsOn(watcher, two!.pid, one!.pid)).toBe(true);
+          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
+            true,
+          );
           await c1.query("COMMIT");
           await posting;
           await c2.query("COMMIT");
@@ -2068,12 +2086,14 @@ describe.skipIf(!ADMIN_URL)(
           await (await give(c1, fx.A, books, d, "2026-04-03", 800)).lines();
           await begin(c2);
           const rebuilding = rebuild(c2, fx.A.tenant);
-          expect(await waitsOn(watcher, two!.pid, one!.pid)).toBe(true);
+          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
+            true,
+          );
           await c1.query("COMMIT");
           await rebuilding;
           await c2.query("COMMIT");
           await holds([fx.A.tenant, fx.B.tenant], true);
-          expect(await rowOf(fx.A.tenant, d)).toMatchObject({
+          await expect(rowOf(fx.A.tenant, d)).resolves.toMatchObject({
             designated_cents: "2500",
             gift_count: "3",
           });
@@ -2132,7 +2152,9 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
 
-          expect(await waitsOn(watcher, build!.pid, hold!.pid)).toBe(true);
+          await expect(waitsOn(watcher, build!.pid, hold!.pid)).resolves.toBe(
+            true,
+          );
 
           const loonies = await committed(() => cad(fx.A, db, false));
           entity = loonies.entity;
@@ -2157,13 +2179,15 @@ describe.skipIf(!ADMIN_URL)(
           await later.lines();
 
           await holder.query("COMMIT");
-          expect(await waitsOn(watcher, build!.pid, write!.pid)).toBe(true);
+          await expect(waitsOn(watcher, build!.pid, write!.pid)).resolves.toBe(
+            true,
+          );
           await writer.query("COMMIT");
           expect(readRow((await rebuilding).rows[0]).last).toBe(d2);
           await rebuilder.query("COMMIT");
 
           await holds([fx.A.tenant, fx.B.tenant], true);
-          expect(await rowOf(fx.A.tenant, d!, "cad")).toMatchObject({
+          await expect(rowOf(fx.A.tenant, d!, "cad")).resolves.toMatchObject({
             designated_cents: "7000",
             fee_cover_cents: "30",
             gift_count: "2",
@@ -2427,7 +2451,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await late();
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await rowOf(w.A.tenant, d)).toMatchObject({
+        await expect(rowOf(w.A.tenant, d)).resolves.toMatchObject({
           gift_count: "1",
           fee_cover_cents: "300",
           ready: true,
@@ -2474,7 +2498,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ n: 5 }]);
-        expect(await rowsOf(w.A.tenant)).toEqual(before);
+        await expect(rowsOf(w.A.tenant)).resolves.toEqual(before);
         await db.query("ROLLBACK TO SAVEPOINT appearing");
 
         await holds([w.A.tenant, w.B.tenant]);

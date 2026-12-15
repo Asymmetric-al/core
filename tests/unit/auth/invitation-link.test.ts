@@ -297,8 +297,12 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
 
   it("answers unavailable, calling the provider for nothing and mailing nothing, to an address not admitted or while another issuance holds the lease", async () => {
     const cases: (() => void)[] = [
-      () => h.admit.mockResolvedValueOnce(false),
-      () => h.lease.mockResolvedValueOnce(null),
+      () => {
+        h.admit.mockResolvedValueOnce(false);
+      },
+      () => {
+        h.lease.mockResolvedValueOnce(null);
+      },
     ];
 
     for (const arrange of cases) {

@@ -191,9 +191,13 @@ describe("validateConfig", () => {
       (c: Json) => (c.defaultEndState = "DONE"),
     ],
   ])("refuses %s", (_label, field, change) => {
-    expect(() => validateConfig(withChange(change))).toThrow(
-      new RegExp(`^Invalid factory configuration: ${field}$`),
-    );
+    expect(() =>
+      validateConfig(
+        withChange((config) => {
+          change(config);
+        }),
+      ),
+    ).toThrow(new RegExp(`^Invalid factory configuration: ${field}$`));
   });
 
   // I10: CLI trigger bindings are retired (every start is a signed webhook),

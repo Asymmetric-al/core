@@ -50,7 +50,9 @@ function createQueryMock(resolveWith: { data: unknown; error: null | object }) {
   };
 
   return queryBuilder as typeof queryBuilder & {
-    [K in (typeof methods)[number]]: ReturnType<typeof vi.fn>;
+    [K in (typeof methods)[number]]: ReturnType<
+      typeof vi.fn<(...args: unknown[]) => typeof queryBuilder>
+    >;
   } & { then: (resolve: (v: unknown) => void) => Promise<unknown> };
 }
 

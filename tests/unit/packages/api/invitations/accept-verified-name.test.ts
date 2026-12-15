@@ -46,7 +46,7 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const USER = "00000000-0000-4000-8000-0000000000b2";
 
-let rpc: ReturnType<typeof vi.fn>;
+let rpc: ReturnType<typeof vi.fn<ReturnType<typeof answerWith>>>;
 let setHeader: ReturnType<typeof vi.fn>;
 
 function answering(answer: ReturnType<typeof accepted>) {
@@ -98,7 +98,9 @@ function answerWith(payload: ReturnType<typeof accepted>) {
 beforeEach(() => {
   h.hasSession.mockReturnValue(true);
   setHeader = vi.fn();
-  rpc = vi.fn().mockImplementation(answerWith(accepted(TA)));
+  rpc = vi
+    .fn<ReturnType<typeof answerWith>>()
+    .mockImplementation(answerWith(accepted(TA)));
   h.createSessionClient.mockResolvedValue({
     auth: {
       getUser: vi

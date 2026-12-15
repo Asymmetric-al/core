@@ -595,7 +595,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const [table, columns] of Object.entries(GRANTED_HERE)) {
           for (const column of columns) {
-            expect(await readable(table, column), column).toBe(false);
+            await expect(readable(table, column), column).resolves.toBe(false);
           }
         }
 
@@ -603,9 +603,10 @@ describe.skipIf(!ADMIN_URL)(
           for (const column of columns.filter(
             (name) => !GRANTED_HERE[table]?.includes(name),
           )) {
-            expect(await readable(table, column), `${table}.${column}`).toBe(
-              true,
-            );
+            await expect(
+              readable(table, column),
+              `${table}.${column}`,
+            ).resolves.toBe(true);
           }
         }
       }));

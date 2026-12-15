@@ -101,7 +101,9 @@ describe("shared Base UI composition", () => {
           ref={ref}
           className="caller"
           style={{ color: "red", marginTop: 2 }}
-          onClick={() => calls.push("caller")}
+          onClick={() => {
+            calls.push("caller");
+          }}
           render={
             <a
               ref={targetRef}
@@ -209,7 +211,10 @@ describe("shared Base UI composition", () => {
   ] as const)(
     "the sidebar %s does not accidentally submit its containing form",
     (_, Component) => {
-      const submit = vi.fn((event) => event.preventDefault());
+      const submit = vi.fn((event: React.SubmitEvent<HTMLFormElement>) =>
+        event.preventDefault(),
+      );
+
       render(
         <SidebarProvider>
           <form onSubmit={submit}>

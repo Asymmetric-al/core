@@ -2323,7 +2323,7 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
       expect(response.status, "only resend_receipt is a batch action").toBe(
         400,
       );
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: 'Invalid input: expected "resend_receipt"',
         requestId: "request_route",
       });
@@ -2364,7 +2364,7 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       batch: {
         results: [1, 2, 3].map((n) => ({
           batchItemId: undefined,
@@ -2434,7 +2434,7 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       batch: {
         id: ROUTE_TOKEN,
         status: "running",
@@ -2571,7 +2571,7 @@ describe("AL-2681: /process closes a batch of another kind without acting", () =
       expect(client.calls, "no gift is read").not.toContain(
         "from:posted_gifts",
       );
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         batch: {
           results: [],
           status: "failed",
@@ -2644,7 +2644,7 @@ describe("AL-2681: /process closes a batch of another kind without acting", () =
     expect(response.status).toBe(200);
     expect(spies.action).not.toHaveBeenCalled();
     expect(spies.task).not.toHaveBeenCalled();
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       batch: {
         status: "complete_with_issues",
         summary: {

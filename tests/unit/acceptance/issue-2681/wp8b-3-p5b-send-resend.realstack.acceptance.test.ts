@@ -42,6 +42,8 @@ import {
   readInteger,
   readRow,
   readRowId,
+  readRows,
+  readText,
 } from "./postgres-result";
 
 vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
@@ -609,16 +611,18 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
       expect(successors.rowCount).toBe(2);
 
-      for (const row of successors.rows) {
-        const bytes = new TextEncoder().encode(`%PDF-1.7 Project ${row.id}`);
-        files.objects.set(`gift-files/${row.storage_key}`, bytes);
+      for (const row of readRows(successors.rows)) {
+        const fileId = readText(row.id);
+        const storageKey = readText(row.storage_key);
+        const bytes = new TextEncoder().encode(`%PDF-1.7 Project ${fileId}`);
+        files.objects.set(`gift-files/${storageKey}`, bytes);
         files.projections.set(
-          row.storage_key,
+          storageKey,
           sha(new TextEncoder().encode('[[1,"Project"]]')),
         );
         await db.query(
           "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3,prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE id=$1",
-          [row.id, sha(bytes), bytes.length],
+          [fileId, sha(bytes), bytes.length],
         );
       }
 
@@ -708,17 +712,19 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(successors.rowCount).toBe(3);
     const factsByGift = new Map<string, string>();
 
-    for (const row of successors.rows) {
-      factsByGift.set(row.staged_gift_id, row.facts_id);
-      const bytes = new TextEncoder().encode(`%PDF-1.7 Project ${row.id}`);
-      files.objects.set(`gift-files/${row.storage_key}`, bytes);
+    for (const row of readRows(successors.rows)) {
+      const fileId = readText(row.id);
+      const storageKey = readText(row.storage_key);
+      factsByGift.set(readText(row.staged_gift_id), readText(row.facts_id));
+      const bytes = new TextEncoder().encode(`%PDF-1.7 Project ${fileId}`);
+      files.objects.set(`gift-files/${storageKey}`, bytes);
       files.projections.set(
-        row.storage_key,
+        storageKey,
         sha(new TextEncoder().encode('[[1,"Project"]]')),
       );
       await db.query(
         "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3,prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE id=$1",
-        [row.id, sha(bytes), bytes.length],
+        [fileId, sha(bytes), bytes.length],
       );
     }
 
@@ -859,13 +865,15 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(successors.rowCount).toBe(2);
     const factsByGift = new Map<string, string>();
 
-    for (const row of successors.rows) {
-      factsByGift.set(row.staged_gift_id, row.facts_id);
-      const bytes = new TextEncoder().encode(`%PDF-1.7 Project ${row.id}`);
-      files.objects.set(`gift-files/${row.storage_key}`, bytes);
+    for (const row of readRows(successors.rows)) {
+      const fileId = readText(row.id);
+      const storageKey = readText(row.storage_key);
+      factsByGift.set(readText(row.staged_gift_id), readText(row.facts_id));
+      const bytes = new TextEncoder().encode(`%PDF-1.7 Project ${fileId}`);
+      files.objects.set(`gift-files/${storageKey}`, bytes);
       const isCorrupt = row.staged_gift_id === corruptGift.stagedGiftId;
       files.projections.set(
-        row.storage_key,
+        storageKey,
         sha(
           new TextEncoder().encode(
             isCorrupt ? '[[1,"Project"]]' : '[[1,"Stale"]]',
@@ -875,7 +883,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       const storedSha = isCorrupt ? "0".repeat(64) : sha(bytes);
       await db.query(
         "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3,prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE id=$1",
-        [row.id, storedSha, bytes.length],
+        [fileId, storedSha, bytes.length],
       );
     }
 
@@ -1356,7 +1364,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
               [args.p_expected_tenant_id, args.p_source_id, args.p_request],
             );
 
-            return { data: result.rows[0].answer, error: null };
+            return { data: readRow(result.rows[0]).answer, error: null };
           }),
         ]);
 
@@ -1394,7 +1402,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         ).rows;
 
         expect(children).toEqual([{ id: expect.any(String), status: "sent" }]);
-        expect((await send()).sendLogId).toBe(children[0].id);
+        expect((await send()).sendLogId).toBe(readRowId(children[0]));
         const keys = sink.calls.map(({ options }) => options.idempotencyKey);
         expect(keys).toEqual([
           keys[0],
@@ -1439,14 +1447,18 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         [gift.tenantId, gift.stagedGiftId, payload],
       );
 
-    const separate = (
-      await open({
-        ...request,
-        follow_up: false,
-        submission_key: randomUUID(),
-        requested_at: undefined,
-      })
-    ).rows[0].answer;
+    const separate = readRow(
+      readRow(
+        (
+          await open({
+            ...request,
+            follow_up: false,
+            submission_key: randomUUID(),
+            requested_at: undefined,
+          })
+        ).rows[0],
+      ).answer,
+    );
 
     expect(separate).toMatchObject({ created: true, status: "pending" });
     const probe = new Client({ connectionString: replay.url });
@@ -1707,7 +1719,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         )
       ).rowCount,
     ).toBe(1);
-    expect((await bSend(refused[0].id)).status).toBe("suppressed");
+    expect((await bSend(readRowId(refused[0]))).status).toBe("suppressed");
     expect(sink.calls).toHaveLength(before);
   });
 
@@ -1759,7 +1771,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     );
 
     expect(updated.rowCount).toBe(1);
-    const { idempotency_key, request_digest, consent } = updated.rows[0];
+
+    const { idempotency_key, request_digest, consent } = readRow(
+      updated.rows[0],
+    );
 
     const args = {
       p_expected_tenant_id: tenantId,

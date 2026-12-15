@@ -37,6 +37,7 @@ import {
   readInteger,
   readRow,
   readRowId,
+  readRows,
   readStagedGift,
   readText,
 } from "./postgres-result";
@@ -222,29 +223,32 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const stored = (
-          await db.query(
-            "SELECT tax_id FROM public.legal_entities WHERE id = $1",
-            [fx.A.entity],
-          )
-        ).rows[0] as { tax_id: string };
+        const stored = readRow(
+          (
+            await db.query(
+              "SELECT tax_id FROM public.legal_entities WHERE id = $1",
+              [fx.A.entity],
+            )
+          ).rows[0],
+        );
 
         expect(stored.tax_id).toBe("98-7654321");
 
-        const logs = (
-          await db.query(
-            "SELECT command_payload, result_summary FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'payments.legal_entity.set_tax_id'",
-            [fx.A.tenant],
-          )
-        ).rows as {
-          command_payload: Record<string, unknown>;
-          result_summary: Record<string, unknown>;
-        }[];
+        const logs = readRows(
+          (
+            await db.query(
+              "SELECT command_payload, result_summary FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'payments.legal_entity.set_tax_id'",
+              [fx.A.tenant],
+            )
+          ).rows,
+        );
 
         expect(logs).toHaveLength(1);
-        expect(Object.keys(logs[0]!.command_payload)).toEqual(["sha256"]);
-        expect(JSON.stringify(logs[0]!)).not.toContain("98-7654321");
-        expect(JSON.stringify(logs[0]!)).not.toContain("determination");
+        expect(Object.keys(readRow(readRow(logs[0]).command_payload))).toEqual([
+          "sha256",
+        ]);
+        expect(JSON.stringify(logs[0])).not.toContain("98-7654321");
+        expect(JSON.stringify(logs[0])).not.toContain("determination");
 
         const audits = (
           await db.query(
@@ -331,17 +335,19 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const logs = (
-          await db.query(
-            "SELECT command_payload FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'contributions.auto_posting.set_enabled'",
-            [fx.A.tenant],
-          )
-        ).rows as { command_payload: Record<string, unknown> }[];
+        const logs = readRows(
+          (
+            await db.query(
+              "SELECT command_payload FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'contributions.auto_posting.set_enabled'",
+              [fx.A.tenant],
+            )
+          ).rows,
+        );
 
         expect(logs).toHaveLength(3);
 
         for (const l of logs) {
-          expect(Object.keys(l.command_payload)).toEqual(["sha256"]);
+          expect(Object.keys(readRow(l.command_payload))).toEqual(["sha256"]);
           expect(JSON.stringify(l.command_payload)).not.toContain("quarter");
         }
       }));
@@ -442,15 +448,19 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const reviewLogs = (
-          await db.query(
-            "SELECT command_payload FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'contributions.staged_gift.review_allocations'",
-            [fx.A.tenant],
-          )
-        ).rows as { command_payload: Record<string, unknown> }[];
+        const reviewLogs = readRows(
+          (
+            await db.query(
+              "SELECT command_payload FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'contributions.staged_gift.review_allocations'",
+              [fx.A.tenant],
+            )
+          ).rows,
+        );
 
         expect(reviewLogs).toHaveLength(1);
-        expect(Object.keys(reviewLogs[0]!.command_payload)).toEqual(["sha256"]);
+        expect(
+          Object.keys(readRow(readRow(reviewLogs[0]).command_payload)),
+        ).toEqual(["sha256"]);
         expect(JSON.stringify(reviewLogs[0]!)).not.toContain(
           "Private review memo",
         );
@@ -538,12 +548,14 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0],
         ).donor_id;
 
-        const stagedDonor = (
-          await db.query(
-            "SELECT donor_id, donor_match_status FROM public.staged_gifts WHERE id = $1",
-            [gift.id],
-          )
-        ).rows[0]!;
+        const stagedDonor = readRow(
+          (
+            await db.query(
+              "SELECT donor_id, donor_match_status FROM public.staged_gifts WHERE id = $1",
+              [gift.id],
+            )
+          ).rows[0],
+        );
 
         expect(donationDonor).toBe(targetDonorA);
         expect(stagedDonor).toEqual({
@@ -611,12 +623,16 @@ describe.skipIf(!ADMIN_URL)(
 
         const restrictedWorker = await worker(db, fx.A, "restricted");
 
-        const restrictedParty = (
-          await db.query(
-            "SELECT party_id FROM public.missionaries WHERE id = $1",
-            [restrictedWorker],
-          )
-        ).rows[0]!.party_id as string;
+        const restrictedParty = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT party_id FROM public.missionaries WHERE id = $1",
+                [restrictedWorker],
+              )
+            ).rows[0],
+          ).party_id,
+        );
 
         await db.query(
           "INSERT INTO private.party_restricted (party_id, tenant_id, legal_name, real_country, precise_location) VALUES ($1, $2, 'Classified Real Name', 'RedactedLand', 'Secret City')",
@@ -629,11 +645,15 @@ describe.skipIf(!ADMIN_URL)(
           address: { street: "10 Engine Ln", city: "London", zip: "SW1A" },
         });
 
-        const donorEmail = (
-          await db.query("SELECT email FROM public.donors WHERE id = $1", [
-            donorId,
-          ])
-        ).rows[0]!.email as string;
+        const donorEmail = readText(
+          readRow(
+            (
+              await db.query("SELECT email FROM public.donors WHERE id = $1", [
+                donorId,
+              ])
+            ).rows[0],
+          ).email,
+        );
 
         const intake = await attributedGiftIntake(fx.A, {
           lines: [
@@ -804,15 +824,17 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const pgRow = (
-          await db.query(
-            `SELECT donation_id, staged_gift_id, donor_id, amount, fee_cover_amount_cents,
+        const pgRow = readRow(
+          (
+            await db.query(
+              `SELECT donation_id, staged_gift_id, donor_id, amount, fee_cover_amount_cents,
                     site_id, entry_surface, source_code_id, recorded_outside_asym,
                     receipt_eligibility, receipt_ineligibility_reason, posted_by_mode
                FROM public.posted_gifts WHERE id = $1`,
-            [posted.posted_gift_id],
-          )
-        ).rows[0]!;
+              [posted.posted_gift_id],
+            )
+          ).rows[0],
+        );
 
         expect(pgRow).toEqual({
           donation_id: intake.donationId,
@@ -853,15 +875,17 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
-        const fact = (
-          await db.query(
-            `SELECT receipt_number, facts_version, fact_reason, donor_legal_name, donor_address,
+        const fact = readRow(
+          (
+            await db.query(
+              `SELECT receipt_number, facts_version, fact_reason, donor_legal_name, donor_address,
                     issuer_legal_name, issuer_country_code, issuer_tax_id,
                     total_amount_cents, tax_deductible_amount_cents, lines_snapshot
                FROM public.gift_receipt_facts WHERE id = $1`,
-            [posted.receipt_fact_id],
-          )
-        ).rows[0]!;
+              [posted.receipt_fact_id],
+            )
+          ).rows[0],
+        );
 
         expect(fact).toMatchObject({
           receipt_number: "1",
@@ -927,12 +951,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const unlistedFact = (
-          await db.query(
-            "SELECT * FROM public.gift_receipt_facts WHERE id = $1",
-            [postedUnlisted.receipt_fact_id],
-          )
-        ).rows[0]!;
+        const unlistedFact = readRow(
+          (
+            await db.query(
+              "SELECT * FROM public.gift_receipt_facts WHERE id = $1",
+              [postedUnlisted.receipt_fact_id],
+            )
+          ).rows[0],
+        );
 
         expect(unlistedFact.receipt_number).toBe("2");
         expect(JSON.stringify(unlistedFact)).not.toContain(unlistedCode);
@@ -994,12 +1020,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const noTaxPg = (
-          await db.query(
-            "SELECT entry_surface, source_code_id, receipt_eligibility, receipt_ineligibility_reason FROM public.posted_gifts WHERE id = $1",
-            [postedNoTax.posted_gift_id],
-          )
-        ).rows[0]!;
+        const noTaxPg = readRow(
+          (
+            await db.query(
+              "SELECT entry_surface, source_code_id, receipt_eligibility, receipt_ineligibility_reason FROM public.posted_gifts WHERE id = $1",
+              [postedNoTax.posted_gift_id],
+            )
+          ).rows[0],
+        );
 
         expect(noTaxPg).toEqual({
           entry_surface: "donor_account",
@@ -1036,12 +1064,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const nullSurfRow = (
-          await db.query(
-            "SELECT entry_surface, source_code_id FROM public.posted_gifts WHERE id = $1",
-            [postedNullSurface.posted_gift_id],
-          )
-        ).rows[0]!;
+        const nullSurfRow = readRow(
+          (
+            await db.query(
+              "SELECT entry_surface, source_code_id FROM public.posted_gifts WHERE id = $1",
+              [postedNullSurface.posted_gift_id],
+            )
+          ).rows[0],
+        );
 
         expect(nullSurfRow).toEqual({
           entry_surface: null,
@@ -1172,12 +1202,14 @@ describe.skipIf(!ADMIN_URL)(
           });
           await role(db, null);
 
-          const postedRow = (
-            await db.query(
-              "SELECT receipt_eligibility, receipt_ineligibility_reason FROM public.posted_gifts WHERE id = $1",
-              [postedNoName.posted_gift_id],
-            )
-          ).rows[0]!;
+          const postedRow = readRow(
+            (
+              await db.query(
+                "SELECT receipt_eligibility, receipt_ineligibility_reason FROM public.posted_gifts WHERE id = $1",
+                [postedNoName.posted_gift_id],
+              )
+            ).rows[0],
+          );
 
           expect(postedRow).toEqual({
             receipt_eligibility: "donor_legal_name_missing",
@@ -1390,13 +1422,15 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const privs = (
-          await db.query(
-            `SELECT has_column_privilege('authenticated', 'public.gift_receipt_facts', 'issuer_tax_id', 'SELECT') AS tax,
+        const privs = readRow(
+          (
+            await db.query(
+              `SELECT has_column_privilege('authenticated', 'public.gift_receipt_facts', 'issuer_tax_id', 'SELECT') AS tax,
                     has_column_privilege('authenticated', 'public.gift_receipt_facts', 'receipt_number', 'SELECT') AS num,
                     has_table_privilege('authenticated', 'public.gift_receipt_facts', 'SELECT') AS whole`,
-          )
-        ).rows[0]!;
+            )
+          ).rows[0],
+        );
 
         expect(privs).toEqual({ tax: false, num: true, whole: false });
 
@@ -1479,31 +1513,35 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant],
         );
 
-        const flippedOn = (
-          await db.query(
-            `UPDATE public.contribution_approval_policies
+        const flippedOn = readRow(
+          (
+            await db.query(
+              `UPDATE public.contribution_approval_policies
                 SET auto_posting_enabled = true
               WHERE tenant_id = $1
           RETURNING auto_posting_enabled, auto_posting_version`,
-            [fx.A.tenant],
-          )
-        ).rows[0]!;
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         expect(flippedOn).toEqual({
           auto_posting_enabled: true,
           auto_posting_version: 2,
         });
 
-        const flippedOffPinnedVersion = (
-          await db.query(
-            `UPDATE public.contribution_approval_policies
+        const flippedOffPinnedVersion = readRow(
+          (
+            await db.query(
+              `UPDATE public.contribution_approval_policies
                 SET auto_posting_enabled = false,
                     auto_posting_version = 2
               WHERE tenant_id = $1
           RETURNING auto_posting_enabled, auto_posting_version`,
-            [fx.A.tenant],
-          )
-        ).rows[0]!;
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         expect(flippedOffPinnedVersion).toEqual({
           auto_posting_enabled: false,
@@ -1603,14 +1641,16 @@ describe.skipIf(!ADMIN_URL)(
           "auto_posting_insert_enabled_refused",
         );
 
-        const deleteThenInsertOff = (
-          await db.query(
-            `INSERT INTO public.contribution_approval_policies (tenant_id)
+        const deleteThenInsertOff = readRow(
+          (
+            await db.query(
+              `INSERT INTO public.contribution_approval_policies (tenant_id)
              VALUES ($1)
              RETURNING auto_posting_enabled, auto_posting_version`,
-            [fx.A.tenant],
-          )
-        ).rows[0]!;
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         expect(deleteThenInsertOff).toEqual({
           auto_posting_enabled: false,
@@ -1897,15 +1937,19 @@ describe.skipIf(!ADMIN_URL)(
           outcomeOf(await asCaller(db, financeA, sql, params));
           await role(db, null);
 
-          const sha = (
-            await db.query(
-              `SELECT command_payload->>'sha256' AS sha
+          const sha = readText(
+            readRow(
+              (
+                await db.query(
+                  `SELECT command_payload->>'sha256' AS sha
                  FROM public.crm_command_logs
                 WHERE tenant_id = $1 AND action = $2 AND resource_id = $3
                 ORDER BY created_at DESC LIMIT 1`,
-              [fx.A.tenant, action, gift.id],
-            )
-          ).rows[0]!.sha as string;
+                  [fx.A.tenant, action, gift.id],
+                )
+              ).rows[0],
+            ).sha,
+          );
 
           await db.query("ROLLBACK TO SAVEPOINT tz_digest");
 

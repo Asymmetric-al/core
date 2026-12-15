@@ -347,8 +347,9 @@ describe("oracle continuation through the real acceptance callers", () => {
     {
       name: "restoring retained source deletions",
       file: "src/remove.js",
-      mutate: (fixture: Awaited<ReturnType<typeof oracleRound>>) =>
-        fixture.git("restore", "src/remove.js"),
+      mutate: (fixture: Awaited<ReturnType<typeof oracleRound>>) => {
+        fixture.git("restore", "src/remove.js");
+      },
     },
     {
       name: "creating new source outside the test paths",

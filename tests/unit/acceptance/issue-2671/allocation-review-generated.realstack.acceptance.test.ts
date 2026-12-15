@@ -228,7 +228,9 @@ describe.skipIf(!ADMIN_URL)(
             gift.revision,
             "Generated re-designation of the donor's lines",
           ],
-        ).finally(() => db.off("notice", observe));
+        ).finally(() => {
+          db.off("notice", observe);
+        });
 
         const atCommit = a.ok ? await commitChecks() : null;
 

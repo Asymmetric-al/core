@@ -21,12 +21,15 @@ import {
   seedTwoTenants,
   staff,
 } from "./wp8a-rest2a-harness";
-import type { Fixture, Row, Staff } from "./wp8a-rest2a-harness";
+import type { Fixture, Staff } from "./wp8a-rest2a-harness";
 import {
+  readBoolean,
+  readCommand,
   readRow,
   readRowId,
   readRows,
   readStagedGift,
+  readText,
 } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -230,7 +233,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await db.query("COMMIT");
 
-      return { fx, financeA, id, donation: intake.donationId as string };
+      return { fx, financeA, id, donation: readText(intake.donationId) };
     }
 
     type Lock = { advisory: number } | { table: string } | { row: true };
@@ -242,18 +245,22 @@ describe.skipIf(!ADMIN_URL)(
       lock: Lock,
       ms = WAIT_MS,
     ) {
-      const { waiting } = (
-        await db.query(
-          "SELECT p1_pause.waiting($1, $2, $3, $4, $5) AS waiting",
-          [
-            pid,
-            holder,
-            "advisory" in lock ? lock.advisory : null,
-            "table" in lock ? lock.table : null,
-            ms,
-          ],
-        )
-      ).rows[0] as { waiting: boolean };
+      const waiting = readBoolean(
+        readRow(
+          (
+            await db.query(
+              "SELECT p1_pause.waiting($1, $2, $3, $4, $5) AS waiting",
+              [
+                pid,
+                holder,
+                "advisory" in lock ? lock.advisory : null,
+                "table" in lock ? lock.table : null,
+                ms,
+              ],
+            )
+          ).rows[0],
+        ).waiting,
+      );
 
       if (!waiting) {
         throw new Error(
@@ -296,9 +303,15 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function holdPause() {
-      const { held } = (
-        await db.query("SELECT pg_try_advisory_lock($1) AS held", [PAUSE_KEY])
-      ).rows[0] as { held: boolean };
+      const held = readBoolean(
+        readRow(
+          (
+            await db.query("SELECT pg_try_advisory_lock($1) AS held", [
+              PAUSE_KEY,
+            ])
+          ).rows[0],
+        ).held,
+      );
 
       if (!held) {
         throw new Error(
@@ -308,9 +321,15 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function releasePause() {
-      const { released } = (
-        await db.query("SELECT pg_advisory_unlock($1) AS released", [PAUSE_KEY])
-      ).rows[0] as { released: boolean };
+      const released = readBoolean(
+        readRow(
+          (
+            await db.query("SELECT pg_advisory_unlock($1) AS released", [
+              PAUSE_KEY,
+            ])
+          ).rows[0],
+        ).released,
+      );
 
       if (!released) {
         throw new Error(
@@ -412,7 +431,7 @@ describe.skipIf(!ADMIN_URL)(
       const answer = await run;
       await client.query(answer.ok ? "COMMIT" : "ROLLBACK");
 
-      return answer.ok ? (answer.rows[0]!.r as Row) : said(answer);
+      return answer.ok ? readCommand(answer.rows[0]) : said(answer);
     }
 
     async function failuresOf(giftId: string) {
@@ -436,7 +455,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT details FROM public.audit_logs WHERE action = 'staged_gift_held' AND resource_id = $1",
           [giftId],
         )
-      ).rows.map((r) => r.details) as Row[];
+      ).rows.map((r) => readRow(readRow(r).details));
     }
 
     async function cancelBlockedPost(
@@ -847,17 +866,19 @@ describe.skipIf(!ADMIN_URL)(
           { advisory: PAUSE_KEY },
         );
 
-        const asked = (
-          await within(
-            "s asking for the organization row and the donation with NOWAIT",
-            s.query(
-              `SELECT p1_pause.ask_nowait('SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE NOWAIT', $1) AS organization,
+        const asked = readRow(
+          (
+            await within(
+              "s asking for the organization row and the donation with NOWAIT",
+              s.query(
+                `SELECT p1_pause.ask_nowait('SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE NOWAIT', $1) AS organization,
                       p1_pause.ask_nowait('SELECT 1 FROM public.donations WHERE id = $1 FOR NO KEY UPDATE NOWAIT', $2) AS donation,
                       p1_pause.ask_nowait('SELECT 1 FROM public.donations WHERE id = $1 FOR SHARE NOWAIT', $2) AS "donationForShare"`,
-              [fx.A.tenant, donation],
-            ),
-          )
-        ).rows[0] as Row;
+                [fx.A.tenant, donation],
+              ),
+            )
+          ).rows[0],
+        );
 
         await releasePause();
 

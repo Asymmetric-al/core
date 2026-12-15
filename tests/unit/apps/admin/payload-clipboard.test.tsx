@@ -27,7 +27,7 @@ const MARK = "asym_clipboard_reset";
 const COPIED = '{"type":"blocks"}';
 
 function signOut(signOutOnServer = async () => ({ ok: true })) {
-  const redirect = vi.fn();
+  const redirect = vi.fn<(url: string) => void>();
 
   return {
     redirect,

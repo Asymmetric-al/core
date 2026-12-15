@@ -33,7 +33,7 @@ function install(api: Fake | undefined) {
   (window as unknown as { turnstile?: Fake }).turnstile = api;
 }
 
-async function mount(onToken = vi.fn()) {
+async function mount(onToken = vi.fn<(token: string | null) => void>()) {
   const { CheckoutTurnstile } = (await import(MODULE)) as {
     CheckoutTurnstile: (props: {
       siteKey: string;

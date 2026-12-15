@@ -157,8 +157,19 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
   let probeKey = "";
   let ports: DomainOnboardingPorts;
   let fetchSignedProbe: ReturnType<typeof vi.fn>;
-  let probeRefusal: ReturnType<typeof vi.fn>;
-  let rpc: ReturnType<typeof vi.fn>;
+
+  let probeRefusal: ReturnType<
+    typeof vi.fn<DomainOnboardingPorts["probeTransport"]["probeRefusal"]>
+  >;
+
+  type Rpc = (
+    fn: string,
+  ) => Promise<
+    | { data: object; error: null }
+    | { data: null; error: { code: string; message?: string } }
+  >;
+
+  let rpc: ReturnType<typeof vi.fn<Rpc>>;
 
   beforeEach(() => {
     probeKey = randomBytes(32).toString("hex").slice(0, 32);
@@ -173,7 +184,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       tenant_id: TENANT_A,
       domain: { host: HOST, state: "ready" },
     });
-    rpc = vi.fn(async (fn: string) => {
+    rpc = vi.fn<Rpc>(async (fn: string) => {
       if (fn === "read_tenant_domain_onboarding") {
         return {
           data: {
@@ -222,7 +233,9 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
             };
       },
     );
-    probeRefusal = vi.fn(async () => REFUSED);
+    probeRefusal = vi.fn<
+      DomainOnboardingPorts["probeTransport"]["probeRefusal"]
+    >(async () => REFUSED);
     ports = {
       dns: {
         resolveTxt: vi.fn(async () => [CONTROL_TOKEN]),

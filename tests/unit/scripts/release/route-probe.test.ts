@@ -359,11 +359,15 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
             : answers.get(key)!;
 
       if (status === 500) {
-        return outgoing.writeHead(500).end();
+        outgoing.writeHead(500).end();
+
+        return;
       }
 
       if (status === 307) {
-        return outgoing.writeHead(307, { location: "/login" }).end();
+        outgoing.writeHead(307, { location: "/login" }).end();
+
+        return;
       }
 
       outgoing

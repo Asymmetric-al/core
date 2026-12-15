@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { evaluateEmailConsentRecord } from "../../../../packages/api/src/email/consent";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { ADMIN_URL, IN_MIGRATE_JOB, serviceClient } from "./wp8b-3-p3-harness";
-import { readRow } from "./postgres-result";
+import { readRow, readRows } from "./postgres-result";
 
 const expand = "20261218010000_wp8b_3_p3b_2b_event_path.sql";
 let replay: Awaited<ReturnType<typeof openMailReplay>>;
@@ -61,11 +61,13 @@ test.runIf(ADMIN_URL)(
       }
 
       const snapshot = async () =>
-        (
-          await reader.query(
-            "SELECT to_jsonb(s) AS row FROM public.email_suppressions s ORDER BY id",
-          )
-        ).rows;
+        readRows(
+          (
+            await reader.query(
+              "SELECT to_jsonb(s) AS row FROM public.email_suppressions s ORDER BY id",
+            )
+          ).rows,
+        );
 
       const original = await snapshot();
       expect(original).toHaveLength(legacy.length);
@@ -120,11 +122,13 @@ test.runIf(ADMIN_URL)(
       replay.apply(expand);
 
       const rows = async () =>
-        (
-          await reader.query(
-            "SELECT tenant_id,email,suppression_type FROM public.email_suppressions ORDER BY tenant_id,email,suppression_type",
-          )
-        ).rows;
+        readRows(
+          (
+            await reader.query(
+              "SELECT tenant_id,email,suppression_type FROM public.email_suppressions ORDER BY tenant_id,email,suppression_type",
+            )
+          ).rows,
+        );
 
       const migrated = await rows();
       expect(migrated).toHaveLength(6);

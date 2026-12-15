@@ -19,7 +19,7 @@ vi.mock("sonner", async (importOriginal) => {
 });
 
 function upload(imagePurpose: EditorImagePurpose = "care-note") {
-  const onChange = vi.fn();
+  const onChange = vi.fn<(value: string) => void>();
 
   const { container } = render(
     <LegacyRichTextEditor

@@ -2,6 +2,7 @@
 
 import React, { useRef, useState } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -158,10 +159,12 @@ vi.mock("next/dynamic", async () => {
 });
 
 function EditorHarness({
+  actions,
   onReady,
   onDesignUpdate,
   onExport,
 }: {
+  actions: Promise<void>[];
   onReady?: () => void;
   onDesignUpdate?: (design: Record<string, unknown>) => void;
   onExport?: (result: unknown) => void;
@@ -169,6 +172,23 @@ function EditorHarness({
   const editorRef = useRef<EmailStudioEditorHandle>(null);
   const [result, setResult] = useState("");
   const [uploadUrl, setUploadUrl] = useState("");
+
+  async function exportEmail() {
+    const exported = await editorRef.current?.exportEmail({
+      subject: "May update",
+      preheader: "A note",
+    });
+
+    setResult(JSON.stringify(exported));
+  }
+
+  async function uploadImage() {
+    const uploaded = await editorState.onUploadImage?.(
+      new File(["image"], "hero.png", { type: "image/png" }),
+    );
+
+    setUploadUrl(uploaded?.url ?? "");
+  }
 
   return (
     <>
@@ -182,13 +202,8 @@ function EditorHarness({
       />
       <button
         type="button"
-        onClick={async () => {
-          const exported = await editorRef.current?.exportEmail({
-            subject: "May update",
-            preheader: "A note",
-          });
-
-          setResult(JSON.stringify(exported));
+        onClick={() => {
+          actions.push(exportEmail());
         }}
       >
         export
@@ -201,12 +216,8 @@ function EditorHarness({
       </button>
       <button
         type="button"
-        onClick={async () => {
-          const uploaded = await editorState.onUploadImage?.(
-            new File(["image"], "hero.png", { type: "image/png" }),
-          );
-
-          setUploadUrl(uploaded?.url ?? "");
+        onClick={() => {
+          actions.push(uploadImage());
         }}
       >
         upload
@@ -292,8 +303,11 @@ describe("@asym/ui ReactEmailEditor", () => {
     const onDesignUpdate = vi.fn<() => void>();
     const onExport = vi.fn<() => void>();
 
+    const actions: Promise<void>[] = [];
+
     render(
       <EditorHarness
+        actions={actions}
         onReady={onReady}
         onDesignUpdate={onDesignUpdate}
         onExport={onExport}
@@ -308,7 +322,10 @@ describe("@asym/ui ReactEmailEditor", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "export" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "export" }));
+      await Promise.all(actions);
+    });
 
     await waitFor(() => {
       expect(screen.getByTestId("export-result").textContent).toContain(
@@ -335,7 +352,9 @@ describe("@asym/ui ReactEmailEditor", () => {
 
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<EditorHarness />);
+    const actions: Promise<void>[] = [];
+
+    render(<EditorHarness actions={actions} />);
 
     await waitFor(() =>
       expect(editorState.onUploadImage).toBeTypeOf("function"),
@@ -350,7 +369,10 @@ describe("@asym/ui ReactEmailEditor", () => {
     );
     expect(editorState.runMock).toHaveBeenCalledWith();
 
-    fireEvent.click(screen.getByRole("button", { name: "upload" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "upload" }));
+      await Promise.all(actions);
+    });
 
     await waitFor(() => {
       expect(screen.getByTestId("upload-url").textContent).toBe(

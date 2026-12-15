@@ -291,7 +291,10 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     rollout(table, deployments, steps.stage, checks);
     rollout(table, deployments, steps.swap, checks);
 
-    table.afterReplace = () => checks.push(unreadable(table, deployments));
+    table.afterReplace = () => {
+      checks.push(unreadable(table, deployments));
+    };
+
     table.beforeReplace = (tenantId) => {
       table.beforeReplace = null;
       table.save(deployments[1]!, tenantId);
@@ -362,7 +365,10 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         rollout(table, deployments, steps.stage, checks);
       }
 
-      table.afterReplace = () => checks.push(unreadable(table, deployments));
+      table.afterReplace = () => {
+        checks.push(unreadable(table, deployments));
+      };
+
       await reencryptUntilSettled(table, steps.stage);
       table.afterReplace = null;
       rollout(table, deployments, steps.before, checks);

@@ -24,7 +24,7 @@ const VIEW = {
 } as unknown as SupportSavedView;
 
 function renderItem(isActive: boolean) {
-  const onSelect = vi.fn();
+  const onSelect = vi.fn<() => void>();
   render(
     <SavedViewItem
       view={VIEW}

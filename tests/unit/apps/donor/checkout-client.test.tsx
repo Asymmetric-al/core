@@ -1963,7 +1963,7 @@ describe("AL-2681 the real runs' last list P1: after a gift the thank-you is on 
     run: (scrolled: ReturnType<typeof vi.fn>) => Promise<void>,
   ) {
     const original = Element.prototype.scrollIntoView;
-    const scrolled = vi.fn();
+    const scrolled = vi.fn<Element["scrollIntoView"]>();
     Element.prototype.scrollIntoView = scrolled;
 
     try {

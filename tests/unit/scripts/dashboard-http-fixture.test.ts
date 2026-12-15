@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import type { CustomPromisify } from "node:util";
 
 import { createClient } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +27,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
 
 vi.mock("next/cache", () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
 
+const runFile: CustomPromisify<typeof execFile.__promisify__> = execFile;
 const AS_OF = "2026-11-12T12:00:00.000Z";
 
 const GIFT_SELECT =
@@ -89,7 +91,7 @@ afterEach(async () => {
 
 describe("round13 local dashboard HTTP fixture", () => {
   it("runs the operator helper only for a bounded lifetime and emits matching start/close proof", async () => {
-    const { stdout } = await promisify(execFile)(
+    const { stdout } = await promisify(runFile)(
       process.execPath,
       [
         fileURLToPath(new URL("run.mjs", fixtureDirectory)),
@@ -150,7 +152,7 @@ describe("round13 local dashboard HTTP fixture", () => {
 
     running.push(fixture);
 
-    const { stdout } = await promisify(execFile)(
+    const { stdout } = await promisify(runFile)(
       "bun",
       [
         "--no-env-file",

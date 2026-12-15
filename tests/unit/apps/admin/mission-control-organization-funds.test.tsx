@@ -158,7 +158,10 @@ describe("AL-2681 WP8d PR 2: the Home organization-funds strip", () => {
 });
 
 describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
-  async function openSearch(capabilities: string[], navigate = vi.fn()) {
+  async function openSearch(
+    capabilities: string[],
+    navigate = vi.fn<(url: string) => void>(),
+  ) {
     const view = render(
       <MissionControlNavigationSearch
         role="admin"

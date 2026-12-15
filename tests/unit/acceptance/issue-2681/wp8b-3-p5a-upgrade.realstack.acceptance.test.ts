@@ -11,7 +11,7 @@ import {
 } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
-import { readRow, readText } from "./postgres-result";
+import { readRow, readRows, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
@@ -113,7 +113,10 @@ test.runIf(ADMIN_URL)(
 
       expect(
         Object.fromEntries(
-          decisions.rows.map((row) => [row.id, row.receipt_decision]),
+          readRows(decisions.rows).map((row) => [
+            readText(row.id),
+            row.receipt_decision,
+          ]),
         ),
       ).toEqual({
         [first]: "not_due",

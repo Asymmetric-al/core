@@ -190,7 +190,11 @@ export class Stack {
     }
 
     this.closed = true;
-    await this.db.end().finally(async () => {
+    const closing = this.db.end();
+
+    try {
+      await closing;
+    } finally {
       try {
         if (this.created) {
           await this.admin.query(`DROP DATABASE ${this.database} WITH (FORCE)`);
@@ -198,7 +202,7 @@ export class Stack {
       } finally {
         await this.admin.end();
       }
-    });
+    }
   }
   async fixture() {
     const q = literal;

@@ -67,9 +67,13 @@ beforeEach(() => {
   vi.spyOn(process, "exit").mockImplementation((code) => {
     throw new Exit(code as number | undefined);
   });
-  vi.spyOn(console, "log").mockImplementation((m: string) => logs.push(m));
+  vi.spyOn(console, "log").mockImplementation((m: string) => {
+    logs.push(m);
+  });
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.spyOn(console, "error").mockImplementation((m: string) => errors.push(m));
+  vi.spyOn(console, "error").mockImplementation((m: string) => {
+    errors.push(m);
+  });
   vi.stubGlobal(
     "fetch",
     vi.fn(async () =>

@@ -217,7 +217,12 @@ test("keeps prerequisite-disabled actions out of the tab order", () => {
 test("names the attached-media removal action and preserves the remaining order", () => {
   const first = { url: "/test-first.png", type: "image" as const };
   const second = { url: "/test-second.png", type: "image" as const };
-  const setSelectedMedia = vi.fn();
+
+  const setSelectedMedia =
+    vi.fn<
+      React.ComponentProps<typeof PostComposerActions>["setSelectedMedia"]
+    >();
+
   render(
     <PostComposerActions
       {...baseProps}

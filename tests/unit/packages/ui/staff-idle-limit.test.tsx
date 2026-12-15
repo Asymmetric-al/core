@@ -410,7 +410,7 @@ describe("the staff idle limit on a page", () => {
 
 describe("what the ended session left in the browser", () => {
   it("is removed at the deadline, before the reload", async () => {
-    const ended = vi.fn();
+    const ended = vi.fn<() => void>();
     const stop = registerSessionEndCleanup(ended);
     render(
       <StaffIdleLimit

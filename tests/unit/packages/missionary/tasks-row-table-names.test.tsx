@@ -68,7 +68,7 @@ test("names each task card's actions menu for its own task", async () => {
 });
 
 test("gives a task card's completion checkbox one name in both states", () => {
-  const onComplete = vi.fn();
+  const onComplete = vi.fn<(id: Task["id"]) => void>();
   render(
     <>
       {[anna, ben].map((task, index) => (

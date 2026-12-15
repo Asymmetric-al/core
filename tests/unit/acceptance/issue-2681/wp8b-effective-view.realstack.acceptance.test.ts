@@ -41,10 +41,12 @@ import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
 import { describePostingCommandRefusal } from "../../../../packages/api/src/admin/contribution-operations/catalog";
 import { ApiHttpError } from "../../../../packages/api/src/shared/http-errors";
 import {
+  readBoolean,
   readCommand,
   readInteger,
   readRow,
   readRowId,
+  readRows,
   readStagedGift,
   readText,
 } from "./postgres-result";
@@ -1878,21 +1880,26 @@ describe.skipIf(!ADMIN_URL)(
           await follower.query("ROLLBACK");
 
           expect(waited).toBe(true);
-          expect(followOutcome.ok).toBe(false);
+          expect(followOutcome).toMatchObject({
+            ok: false,
+            error: {
+              status: 409,
+              message: expect.stringMatching(
+                /another person changed this gift/i,
+              ),
+            },
+          });
 
-          if (!followOutcome.ok) {
-            expect(followOutcome.error).toMatchObject({ status: 409 });
-            expect((followOutcome.error as Error).message).toMatch(
-              /another person changed this gift/i,
-            );
-          }
-
-          const currentDonor = (
-            await db.query(
-              "SELECT donor_id FROM public.staged_gifts WHERE id = $1",
-              [gift.stagedGiftId],
-            )
-          ).rows[0]!.donor_id as string;
+          const currentDonor = readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT donor_id FROM public.staged_gifts WHERE id = $1",
+                  [gift.stagedGiftId],
+                )
+              ).rows[0],
+            ).donor_id,
+          );
 
           expect(currentDonor).toBe(d2);
 
@@ -1913,21 +1920,26 @@ describe.skipIf(!ADMIN_URL)(
 
           await follower.query("ROLLBACK");
 
-          expect(sequentialStale.ok).toBe(false);
+          expect(sequentialStale).toMatchObject({
+            ok: false,
+            error: {
+              status: 409,
+              message: expect.stringMatching(
+                /another person changed this gift/i,
+              ),
+            },
+          });
 
-          if (!sequentialStale.ok) {
-            expect(sequentialStale.error).toMatchObject({ status: 409 });
-            expect((sequentialStale.error as Error).message).toMatch(
-              /another person changed this gift/i,
-            );
-          }
-
-          const donorAfterSequential = (
-            await db.query(
-              "SELECT donor_id FROM public.staged_gifts WHERE id = $1",
-              [gift.stagedGiftId],
-            )
-          ).rows[0]!.donor_id as string;
+          const donorAfterSequential = readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT donor_id FROM public.staged_gifts WHERE id = $1",
+                  [gift.stagedGiftId],
+                )
+              ).rows[0],
+            ).donor_id,
+          );
 
           expect(donorAfterSequential).toBe(d2);
         }));
@@ -1981,14 +1993,15 @@ describe.skipIf(!ADMIN_URL)(
 
           await follower.query("ROLLBACK");
 
-          expect(approveOutcome.ok).toBe(false);
-
-          if (!approveOutcome.ok) {
-            expect(approveOutcome.error).toMatchObject({ status: 409 });
-            expect((approveOutcome.error as Error).message).toMatch(
-              /another person changed this gift/i,
-            );
-          }
+          expect(approveOutcome).toMatchObject({
+            ok: false,
+            error: {
+              status: 409,
+              message: expect.stringMatching(
+                /another person changed this gift/i,
+              ),
+            },
+          });
 
           const postedCount = readInteger(
             readRow(
@@ -2051,14 +2064,15 @@ describe.skipIf(!ADMIN_URL)(
           await follower.query("ROLLBACK");
 
           expect(waited).toBe(true);
-          expect(followOutcome.ok).toBe(false);
-
-          if (!followOutcome.ok) {
-            expect(followOutcome.error).toMatchObject({ status: 409 });
-            expect((followOutcome.error as Error).message).toMatch(
-              /another person (already posted|changed) this gift/i,
-            );
-          }
+          expect(followOutcome).toMatchObject({
+            ok: false,
+            error: {
+              status: 409,
+              message: expect.stringMatching(
+                /another person (already posted|changed) this gift/i,
+              ),
+            },
+          });
 
           const postedCount = readInteger(
             readRow(
@@ -2491,24 +2505,32 @@ describe.skipIf(!ADMIN_URL)(
 
         await beginServiceTx(s1);
 
-        const a1Current = (
-          await s1.query(
-            `SELECT public.check_correction_receipt_claim_current($1::uuid, $2::uuid, $3::uuid, $4::uuid) AS current`,
-            [fx.A.tenant, donationId, adj1, claim1.snapshot_id],
-          )
-        ).rows[0]!.current as boolean;
+        const a1Current = readBoolean(
+          readRow(
+            (
+              await s1.query(
+                `SELECT public.check_correction_receipt_claim_current($1::uuid, $2::uuid, $3::uuid, $4::uuid) AS current`,
+                [fx.A.tenant, donationId, adj1, claim1.snapshot_id],
+              )
+            ).rows[0],
+          ).current,
+        );
 
         await s1.query("COMMIT");
         expect(a1Current).toBe(false);
 
         await beginServiceTx(s2);
 
-        const a2Current = (
-          await s2.query(
-            `SELECT public.check_correction_receipt_claim_current($1::uuid, $2::uuid, $3::uuid, $4::uuid) AS current`,
-            [fx.A.tenant, donationId, adj2, claim2.snapshot_id],
-          )
-        ).rows[0]!.current as boolean;
+        const a2Current = readBoolean(
+          readRow(
+            (
+              await s2.query(
+                `SELECT public.check_correction_receipt_claim_current($1::uuid, $2::uuid, $3::uuid, $4::uuid) AS current`,
+                [fx.A.tenant, donationId, adj2, claim2.snapshot_id],
+              )
+            ).rows[0],
+          ).current,
+        );
 
         await s2.query("COMMIT");
         expect(a2Current).toBe(true);
@@ -2709,15 +2731,17 @@ describe.skipIf(!ADMIN_URL)(
       | { ok: true; rows: Record<string, unknown>[] }
       | { ok: false; code?: string; message?: string }
     > {
-      try {
-        const res = await client.query(sql, params);
+      let rows: unknown[];
 
-        return { ok: true, rows: res.rows as Record<string, unknown>[] };
+      try {
+        rows = (await client.query(sql, params)).rows;
       } catch (error) {
         const err = error as { code?: string; message?: string };
 
         return { ok: false, code: err.code, message: err.message };
       }
+
+      return { ok: true, rows: readRows(rows) };
     }
 
     it("A1.1: database RPC refuses adjustment corrections on both unposted and posted line-based gifts and allows legacy gifts", () =>
@@ -2895,11 +2919,10 @@ describe.skipIf(!ADMIN_URL)(
           );
 
         const whileClaimed = await tryApprove();
-        expect(whileClaimed.ok).toBe(false);
-
-        if (!whileClaimed.ok) {
-          expect(whileClaimed.message).toBe("staged_gift_refund_reserved");
-        }
+        expect(whileClaimed).toMatchObject({
+          ok: false,
+          message: "staged_gift_refund_reserved",
+        });
 
         await role(db, null);
         await db.query(
@@ -2911,11 +2934,10 @@ describe.skipIf(!ADMIN_URL)(
           [attemptId],
         );
         const whilePending = await tryApprove();
-        expect(whilePending.ok).toBe(false);
-
-        if (!whilePending.ok) {
-          expect(whilePending.message).toBe("staged_gift_refund_reserved");
-        }
+        expect(whilePending).toMatchObject({
+          ok: false,
+          message: "staged_gift_refund_reserved",
+        });
 
         await role(db, null);
         await db.query(
@@ -2925,13 +2947,10 @@ describe.skipIf(!ADMIN_URL)(
           [attemptId],
         );
         const whileLocalUpdateFailed = await tryApprove();
-        expect(whileLocalUpdateFailed.ok).toBe(false);
-
-        if (!whileLocalUpdateFailed.ok) {
-          expect(whileLocalUpdateFailed.message).toBe(
-            "staged_gift_refunded_or_closed",
-          );
-        }
+        expect(whileLocalUpdateFailed).toMatchObject({
+          ok: false,
+          message: "staged_gift_refunded_or_closed",
+        });
 
         await role(db, null);
         await db.query(
@@ -2941,11 +2960,10 @@ describe.skipIf(!ADMIN_URL)(
           [attemptId],
         );
         const whileSucceeded = await tryApprove();
-        expect(whileSucceeded.ok).toBe(false);
-
-        if (!whileSucceeded.ok) {
-          expect(whileSucceeded.message).toBe("staged_gift_refunded_or_closed");
-        }
+        expect(whileSucceeded).toMatchObject({
+          ok: false,
+          message: "staged_gift_refunded_or_closed",
+        });
 
         await role(db, null);
 
@@ -3252,15 +3270,14 @@ describe.skipIf(!ADMIN_URL)(
 
             await role(db, null);
 
-            const reqRow = (
-              await db.query(
-                "SELECT status, applied_adjustment_id FROM public.contribution_correction_requests WHERE id = $1",
-                [requestId],
-              )
-            ).rows[0] as {
-              status: string;
-              applied_adjustment_id: string | null;
-            };
+            const reqRow = readRow(
+              (
+                await db.query(
+                  "SELECT status, applied_adjustment_id FROM public.contribution_correction_requests WHERE id = $1",
+                  [requestId],
+                )
+              ).rows[0],
+            );
 
             const adjCount = readInteger(
               readRow(
@@ -3319,15 +3336,14 @@ describe.skipIf(!ADMIN_URL)(
             });
             await role(db, null);
 
-            const reqRow = (
-              await db.query(
-                "SELECT status, applied_adjustment_id FROM public.contribution_correction_requests WHERE id = $1",
-                [requestId],
-              )
-            ).rows[0] as {
-              status: string;
-              applied_adjustment_id: string | null;
-            };
+            const reqRow = readRow(
+              (
+                await db.query(
+                  "SELECT status, applied_adjustment_id FROM public.contribution_correction_requests WHERE id = $1",
+                  [requestId],
+                )
+              ).rows[0],
+            );
 
             const adjCount = readInteger(
               readRow(
@@ -3519,14 +3535,16 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error("Fixture claim failed.");
         }
 
-        const { id, token: reserved } = first.rows[0]!;
+        const { id, token: reserved } = readRow(first.rows[0]);
 
-        const { token } = (
-          await db.query(
-            "SELECT updated_at::text AS token FROM public.advance_contribution_refund_attempt($1,$2,$3,'{}')",
-            [fx.A.tenant, id, reserved],
-          )
-        ).rows[0]!;
+        const { token } = readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS token FROM public.advance_contribution_refund_attempt($1,$2,$3,'{}')",
+              [fx.A.tenant, id, reserved],
+            )
+          ).rows[0],
+        );
 
         const standing = () =>
           db.query(
@@ -3554,12 +3572,14 @@ describe.skipIf(!ADMIN_URL)(
             [requestId, fx.A.tenant, donationId],
           );
 
-          const { id, token } = (
-            await db.query(
-              "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3,$4,NULL,'Approved')",
-              [fx.A.tenant, donationId, key, requestId],
-            )
-          ).rows[0]!;
+          const { id, token } = readRow(
+            (
+              await db.query(
+                "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3,$4,NULL,'Approved')",
+                [fx.A.tenant, donationId, key, requestId],
+              )
+            ).rows[0],
+          );
 
           const ref = status === "failed" ? null : "re_fixture";
 
@@ -3625,12 +3645,14 @@ describe.skipIf(!ADMIN_URL)(
         withTwoSessionsLineGift(async ({ fx, donationId }) => {
           const key = randomUUID();
 
-          const { id, token } = (
-            await db.query(
-              "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3)",
-              [fx.A.tenant, donationId, key],
-            )
-          ).rows[0]!;
+          const { id, token } = readRow(
+            (
+              await db.query(
+                "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3)",
+                [fx.A.tenant, donationId, key],
+              )
+            ).rows[0],
+          );
 
           if (state === "pending") {
             await db.query(
@@ -3677,12 +3699,14 @@ describe.skipIf(!ADMIN_URL)(
       "F5: %s guard rejects dispatch even with the current revision",
       (rule) =>
         withTwoSessionsLineGift(async ({ fx, donationId }) => {
-          const { id, token } = (
-            await db.query(
-              "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3)",
-              [fx.A.tenant, donationId, randomUUID()],
-            )
-          ).rows[0]!;
+          const { id, token } = readRow(
+            (
+              await db.query(
+                "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3)",
+                [fx.A.tenant, donationId, randomUUID()],
+              )
+            ).rows[0],
+          );
 
           const submit = (revision: string) =>
             db.query(
@@ -3690,10 +3714,12 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, id, revision, { amount: 100 }],
             );
 
-          let revision = token;
+          let revision = readText(token);
 
           if (rule === "one dispatch") {
-            revision = (await submit(token)).rows[0].token;
+            revision = readText(
+              readRow((await submit(revision)).rows[0]).token,
+            );
           } else {
             await db.query(
               "UPDATE public.contribution_refund_attempts SET claimed_at=clock_timestamp()-interval '23 hours' WHERE id=$1",
@@ -3720,12 +3746,14 @@ describe.skipIf(!ADMIN_URL)(
 
           const args = [fx.A.tenant, donationId, key];
 
-          const { id, token } = (
-            await db.query(
-              "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3)",
-              args,
-            )
-          ).rows[0]!;
+          const { id, token } = readRow(
+            (
+              await db.query(
+                "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3)",
+                args,
+              )
+            ).rows[0],
+          );
 
           const note = () =>
             db.query(
@@ -4027,12 +4055,16 @@ describe.skipIf(!ADMIN_URL)(
 
             await role(db, null);
 
-            const reqStatus = (
-              await db.query(
-                "SELECT status FROM public.contribution_correction_requests WHERE id = $1",
-                [requestId],
-              )
-            ).rows[0]!.status as string;
+            const reqStatus = readText(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT status FROM public.contribution_correction_requests WHERE id = $1",
+                    [requestId],
+                  )
+                ).rows[0],
+              ).status,
+            );
 
             expect(reqStatus).toBe("pending");
 
@@ -4716,12 +4748,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(approveAt).toBeGreaterThanOrEqual(0);
 
         const liveApproveBody = async () =>
-          (
-            await db.query(
-              "SELECT p.prosrc AS src FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure($1)",
-              [APPROVE],
-            )
-          ).rows[0]!.src as string;
+          readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT p.prosrc AS src FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure($1)",
+                  [APPROVE],
+                )
+              ).rows[0],
+            ).src,
+          );
 
         const withoutApproveBody = (
           state: Awaited<ReturnType<typeof snapshot>>,

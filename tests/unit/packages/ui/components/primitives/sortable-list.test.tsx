@@ -232,7 +232,9 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("puts a row picked up with the keyboard back when the pointer or focus goes elsewhere", () => {
-    const onValueChange = vi.fn();
+    const onValueChange =
+      vi.fn<NonNullable<SortableListProps["onValueChange"]>>();
+
     render(
       <Fruit
         defaultValue={["apple", "pear", "plum"]}

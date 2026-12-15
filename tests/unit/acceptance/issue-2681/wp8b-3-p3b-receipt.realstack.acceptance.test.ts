@@ -39,7 +39,7 @@ import {
 import { executeContributionAction } from "../../../../packages/api/src/admin/contribution-operations/actions";
 import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
-import { readInteger, readRow, readText } from "./postgres-result";
+import { readInteger, readRow, readRowId, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -203,20 +203,24 @@ describe.skipIf(!ADMIN_URL)(
       cents: number,
       choice: "email" | "pdf" | null = null,
     ) =>
-      (
-        await c.query(
-          `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked(
+      readText(
+        readRow(
+          (
+            await c.query(
+              `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked(
              $1::uuid, $2::uuid, 'amount_correction', $3::jsonb,
              'Corrected amount', NULL, 'contribution_hub', 'rev', p_confirmed_receipt_delivery => $4::jsonb
            )`,
-          [
-            s.tenant,
-            s.donation,
-            JSON.stringify({ amountCents: cents }),
-            choice && JSON.stringify({ choice }),
-          ],
-        )
-      ).rows[0].adjustment_id as string;
+              [
+                s.tenant,
+                s.donation,
+                JSON.stringify({ amountCents: cents }),
+                choice && JSON.stringify({ choice }),
+              ],
+            )
+          ).rows[0],
+        ).adjustment_id,
+      );
 
     const correct = async (s: MailSide, cents: number) => {
       const c = await serviceSession();
@@ -274,23 +278,29 @@ describe.skipIf(!ADMIN_URL)(
       const c = await serviceSession();
 
       try {
-        const row = (
-          await c.query(
-            `SELECT outcome, snapshot_id
+        const row = readRow(
+          (
+            await c.query(
+              `SELECT outcome, snapshot_id
                FROM public.claim_correction_receipt_snapshot($1::uuid, $2::uuid, $3::uuid, $4::text, $5::jsonb, true, 300000)`,
-            [
-              s.tenant,
-              s.donation,
-              adjustmentId,
-              kind,
-              JSON.stringify(contentOf(s, adjustmentId, cents)),
-            ],
-          )
-        ).rows[0] as { outcome: string; snapshot_id: string | null };
+              [
+                s.tenant,
+                s.donation,
+                adjustmentId,
+                kind,
+                JSON.stringify(contentOf(s, adjustmentId, cents)),
+              ],
+            )
+          ).rows[0],
+        );
 
         await c.query("COMMIT");
 
-        return row;
+        return {
+          outcome: readText(row.outcome),
+          snapshot_id:
+            row.snapshot_id === null ? null : readText(row.snapshot_id),
+        };
       } finally {
         await c.end();
       }
@@ -860,7 +870,7 @@ describe.skipIf(!ADMIN_URL)(
           supabaseAdmin: client as never,
           tenantId: s.tenant,
           stagedGiftId: s.gift,
-          snapshotId: saved.id,
+          snapshotId: readRowId(saved),
           content,
           mail: mailDeps(replay.url, provider([refused()]).send),
         });
@@ -1196,6 +1206,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
         let passed = false;
+        let changedBeforeClaim = false;
 
         const interleaved = {
           ...sql,
@@ -1215,6 +1226,8 @@ describe.skipIf(!ADMIN_URL)(
               } else {
                 await correctWithReceipt(gift, 1500);
               }
+
+              changedBeforeClaim = true;
             }
 
             return await sql.rpc(name, args);
@@ -1237,6 +1250,7 @@ describe.skipIf(!ADMIN_URL)(
           mail: mailDeps(replay.url, recorder.send),
         });
 
+        expect(changedBeforeClaim).toBe(true);
         expect(recorder.calls).toHaveLength(0);
         expect(answer.status).toBe(
           change === "refund" ? "withheld" : "superseded",

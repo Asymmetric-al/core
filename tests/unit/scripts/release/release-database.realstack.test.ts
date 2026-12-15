@@ -752,7 +752,11 @@ describe.skipIf(!adminDatabaseUrl)(
     it("writes the three pairs over an empty table and over a moved host, and reads them back", () => {
       const db = hostDatabase("hosts_write");
       const lines: string[] = [];
-      const log = (line: string) => lines.push(line);
+
+      const log = (line: string) => {
+        lines.push(line);
+      };
+
       writeCoreSurfaceHosts({
         settings: settingsOf(db.url),
         hosts: HOSTS,

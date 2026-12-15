@@ -123,7 +123,7 @@ describe("filterStateOfGroups", () => {
 
 describe("FilterBuilder with groups", () => {
   function renderBuilder(value: AdvancedFilterState) {
-    const onChange = vi.fn();
+    const onChange = vi.fn<(next: AdvancedFilterState) => void>();
     render(
       <FilterBuilder
         allowGroups

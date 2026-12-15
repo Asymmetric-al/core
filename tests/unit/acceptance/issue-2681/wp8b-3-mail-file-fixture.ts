@@ -50,7 +50,7 @@ export function receiptFiles(db: pg.Client) {
   };
 
   async function readyFile(tenantId: string, stagedGiftId: string) {
-    const file = (
+    const result = (
       await db.query(
         `SELECT r.id,r.storage_key,f.donor_id FROM public.gift_receipt_files r
         JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
@@ -58,9 +58,17 @@ export function receiptFiles(db: pg.Client) {
         WHERE g.tenant_id=$1 AND g.staged_gift_id=$2`,
         [tenantId, stagedGiftId],
       )
-    ).rows[0];
+    ).rows;
 
-    expect(file).toBeDefined();
+    expect(result[0]).toBeDefined();
+    const row = readRow(result[0]);
+
+    const file = {
+      id: readText(row.id),
+      storage_key: readText(row.storage_key),
+      donor_id: readText(row.donor_id),
+    };
+
     const bytes = new TextEncoder().encode(`%PDF-1.7\n${file.id}\n%%EOF`);
     objects.set(`gift-files/${file.storage_key}`, bytes);
     expect(
@@ -75,32 +83,33 @@ export function receiptFiles(db: pg.Client) {
     return file;
   }
 
-  async function posted(side: Side, email?: string) {
+  async function posted(org: Side, email?: string) {
     await db.query("BEGIN");
 
     try {
       await role(db, null);
       await db.query(
         "UPDATE public.legal_entities SET tax_id='12-3456789' WHERE id=$1 AND tenant_id=$2",
-        [side.entity, side.tenant],
+        [org.entity, org.tenant],
       );
-      const finance = await staff(db, side, "finance");
+      const finance = await staff(db, org, "finance");
 
-      const intake = await giftIntake(db, side, {
-        lines: [{ fund: side.fund, amount: 2500 }],
-        ...(email ? { contact: { email, first: "Mail", last: "Donor" } } : {}),
+      const intake = await giftIntake(db, org, {
+        lines: [{ fund: org.fund, amount: 2500 }],
+        ...(email && { contact: { email, first: "Mail", last: "Donor" } }),
       });
 
       await pay(db, intake);
-      const staged = (await giftOf(db, intake.donationId))!;
+      const staged = await giftOf(db, intake.donationId);
       await role(db, null);
+      const stagedId = readRow(staged).id;
 
       const revision = readText(
         readRow(
           (
             await db.query(
               "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
-              [staged.id],
+              [stagedId],
             )
           ).rows[0],
         ).updated_at,
@@ -111,8 +120,8 @@ export function receiptFiles(db: pg.Client) {
         finance,
         "SELECT public.approve_and_post_staged_gift($1,$2,$3::timestamptz,$4,$5) AS r",
         [
-          side.tenant,
-          staged.id,
+          org.tenant,
+          stagedId,
           revision,
           randomUUID(),
           "Approve posted receipt",
@@ -121,16 +130,16 @@ export function receiptFiles(db: pg.Client) {
 
       expect(approved.message).toBeUndefined();
       expect(approved.ok).toBe(true);
-      const file = await readyFile(side.tenant, String(staged.id));
+      const file = await readyFile(org.tenant, String(stagedId));
       await db.query("COMMIT");
 
       return {
-        tenantId: side.tenant,
+        tenantId: org.tenant,
         donationId: intake.donationId,
         stagedGiftId: readStagedGift(staged).id,
-        donorId: file.donor_id as string,
-        fileId: file.id as string,
-        key: file.storage_key as string,
+        donorId: file.donor_id,
+        fileId: file.id,
+        key: file.storage_key,
       };
     } catch (error) {
       await db.query("ROLLBACK");

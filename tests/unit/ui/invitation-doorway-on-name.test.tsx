@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 async function acceptedDestination() {
-  const navigate = vi.fn();
+  const navigate = vi.fn<(url: string) => void>();
   render(
     <InvitationDoorway
       selector={SELECTOR}
@@ -48,7 +48,7 @@ async function acceptedDestination() {
   fireEvent.click(screen.getByRole("button", { name: /accept invitation/i }));
   await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
 
-  return navigate.mock.calls[0]![0] as string;
+  return navigate.mock.calls[0]![0];
 }
 
 describe("the invitation doorway's fallback", () => {

@@ -279,15 +279,15 @@ describe("the Level 2 proof is excluded from CI and from every suite", () => {
 type FakeChild = EventEmitter & {
   stdout: PassThrough;
   stderr: PassThrough;
-  kill: ReturnType<typeof vi.fn>;
+  kill: ReturnType<typeof vi.fn<(signal?: string) => boolean>>;
 };
 
 function fakeChild(): FakeChild {
   const child = Object.assign(new EventEmitter(), {
     stdout: new PassThrough(),
     stderr: new PassThrough(),
-    kill: vi.fn(),
-  }) as FakeChild;
+    kill: vi.fn<(signal?: string) => boolean>(),
+  });
 
   child.kill.mockImplementation((signal: string = "SIGTERM") => {
     queueMicrotask(() => {

@@ -27,20 +27,15 @@ import {
   uniqueEmail,
   worker,
 } from "./wp8a-rest2a-harness";
-import type {
-  Attempt,
-  GiftOptions,
-  Outcome,
-  Row,
-  Side,
-  Staff,
-} from "./wp8a-rest2a-harness";
+import type { Attempt, GiftOptions, Side, Staff } from "./wp8a-rest2a-harness";
 import {
   readCommand,
+  readInteger,
   readRow,
   readRowId,
   readRows,
   readStagedGift,
+  readText,
 } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -91,20 +86,22 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function setting(admin: Staff, enabled: boolean) {
-      return outcomeOf(
-        await asCaller(
-          db,
-          admin,
-          "SELECT public.set_auto_posting_enabled($1, $2, $3) AS r",
-          [
-            admin.tenant,
-            enabled,
-            enabled
-              ? "Clean online gifts post themselves"
-              : "Every gift back to a person",
-          ],
-        ),
-      ).auto_posting_version as number;
+      return readInteger(
+        outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.set_auto_posting_enabled($1, $2, $3) AS r",
+            [
+              admin.tenant,
+              enabled,
+              enabled
+                ? "Clean online gifts post themselves"
+                : "Every gift back to a person",
+            ],
+          ),
+        ).auto_posting_version,
+      );
     }
 
     async function paidGift(side: Side, options: GiftOptions = {}) {
@@ -144,7 +141,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      return listed.rows.map((r) => r.id as string);
+      return listed.rows.map(readRowId);
     }
 
     async function postedOf(giftId: string) {
@@ -166,16 +163,18 @@ describe.skipIf(!ADMIN_URL)(
     async function stateOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT status, review_reason, updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0] as Row;
+      return readRow(
+        (
+          await db.query(
+            "SELECT status, review_reason, updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+            [giftId],
+          )
+        ).rows[0],
+      );
     }
 
     async function approve(finance: Staff, giftId: string) {
-      const rev = (await stateOf(giftId)).updated_at as string;
+      const rev = readText((await stateOf(giftId)).updated_at);
 
       return await asCaller(
         db,
@@ -203,12 +202,16 @@ describe.skipIf(!ADMIN_URL)(
     async function partyOf(missionaryId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT party_id FROM public.missionaries WHERE id = $1",
-          [missionaryId],
-        )
-      ).rows[0].party_id as string;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT party_id FROM public.missionaries WHERE id = $1",
+              [missionaryId],
+            )
+          ).rows[0],
+        ).party_id,
+      );
     }
 
     async function setLevel(
@@ -267,14 +270,16 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function orgFund(admin: Staff, side: Side, name: string) {
-      return outcomeOf(
-        await asCaller(
-          db,
-          admin,
-          "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
-          [side.tenant, side.entity, name],
+      return readRowId(
+        outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
+            [side.tenant, side.entity, name],
+          ),
         ),
-      ).id as string;
+      );
     }
 
     async function workerFund(side: Side, missionaryId: string) {
@@ -327,7 +332,15 @@ describe.skipIf(!ADMIN_URL)(
             WHERE p.staged_gift_id = $1`,
           [giftId],
         )
-      ).rows.map((r) => r.lines_snapshot) as unknown[];
+      ).rows.map((r) => {
+        const lines = readRow(r).lines_snapshot;
+
+        if (!Array.isArray(lines)) {
+          throw new TypeError("Expected a receipt line snapshot");
+        }
+
+        return readRows(lines);
+      });
     }
 
     it("a clean paid gift of an organization whose setting is on posts with no person: mode auto, the setting's version, no user or assignment, its lines, its receipt fact and its audit in one transaction", () =>
@@ -1055,9 +1068,11 @@ describe.skipIf(!ADMIN_URL)(
           const byWorker = await inSavepoint(async () => {
             const w = await autoPost(c.id);
 
+            const answer = w.ok ? readCommand(w.rows[0]) : null;
+
             return {
-              posted: w.ok && readCommand(w.rows[0]).outcome === "posted",
-              answer: w.ok ? (w.rows[0]!.r as Outcome) : null,
+              posted: answer?.outcome === "posted",
+              answer,
               facts: await factsOf(c.id),
             };
           });
@@ -1075,23 +1090,23 @@ describe.skipIf(!ADMIN_URL)(
             facts: byPerson.facts,
           });
 
-          if (!c.posts) {
-            expect(byWorker.answer).toMatchObject({
-              outcome: "refused",
-              refusal: "staged_gift_refunded_or_closed",
-            });
-          }
+          expect(byWorker.answer).toMatchObject(
+            c.posts
+              ? { outcome: "posted" }
+              : {
+                  outcome: "refused",
+                  refusal: "staged_gift_refunded_or_closed",
+                },
+          );
         }
 
-        expect(
-          (
-            (await inSavepoint(async () => {
-              await outcome(toGeneral.id);
+        const [generalLines] = await inSavepoint(async () => {
+          await outcome(toGeneral.id);
 
-              return await factsOf(toGeneral.id);
-            })) as Record<string, unknown>[][]
-          )[0]![0],
-        ).toMatchObject({
+          return await factsOf(toGeneral.id);
+        });
+
+        expect(generalLines?.[0]).toMatchObject({
           fund_id: general,
           restriction_class: "unrestricted",
           label: "General Fund",

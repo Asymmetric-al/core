@@ -896,14 +896,22 @@ describe.skipIf(!ADMIN_URL)(
         expect(settled, "the first two bursts admitted nothing").toBeDefined();
         const owner = await connected("service_role");
 
-        const [third] = await Promise.all([
+        const concurrent = Promise.all([
           burst("c"),
           owner.query(
             "SELECT public.settle_sign_in_attempt($1, $2, $3, 'accepted')",
             [account, settled!.address, settled!.window],
           ),
           owner.query("SELECT public.clear_sign_in_account($1)", [account]),
-        ]).finally(() => owner.end());
+        ]);
+
+        let third;
+
+        try {
+          [third] = await concurrent;
+        } finally {
+          await owner.end();
+        }
 
         const observed = {
           admitted: admitted.length,

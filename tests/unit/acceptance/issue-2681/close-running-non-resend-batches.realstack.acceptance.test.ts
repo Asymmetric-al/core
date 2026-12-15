@@ -415,9 +415,9 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           for (const pending of [refundA.items[0]!, correctionA.items[0]!]) {
-            expect(
-              await rowOf(db, "contribution_operation_batch_items", pending.id),
-            ).toMatchObject({
+            await expect(
+              rowOf(db, "contribution_operation_batch_items", pending.id),
+            ).resolves.toMatchObject({
               status: "skipped",
               skip_reason: "batch_closed",
               task_id: null,
@@ -513,10 +513,10 @@ describe.skipIf(!ADMIN_URL)(
           const untouchedAfter = await rowsOf(db, untouched);
 
           expect(untouchedAfter).toEqual(untouchedBefore);
-          expect(
-            await snapshot(db, B.tenant),
+          await expect(
+            snapshot(db, B.tenant),
             "every row of the other organization is unchanged",
-          ).toEqual(before.B);
+          ).resolves.toEqual(before.B);
           expect(resendB.items).toHaveLength(2);
 
           const firstNotice = new RegExp(
@@ -562,7 +562,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(bodySql);
 
-        expect(await batchRow(db, relink.id)).toEqual({
+        await expect(batchRow(db, relink.id)).resolves.toEqual({
           status: "cancelled",
           created_by_profile_id: null,
           total_count: 2,
@@ -574,7 +574,7 @@ describe.skipIf(!ADMIN_URL)(
           finished: true,
           cancelled: true,
         });
-        expect(await itemRow(db, relink.items[0]!.id)).toEqual({
+        await expect(itemRow(db, relink.items[0]!.id)).resolves.toEqual({
           status: "failed",
           error_code: "outcome_unknown",
           error_message: UNKNOWN_OUTCOME_TEXT,
@@ -582,7 +582,7 @@ describe.skipIf(!ADMIN_URL)(
           has_task: true,
           processed: true,
         });
-        expect(await itemRow(db, relink.items[1]!.id)).toEqual({
+        await expect(itemRow(db, relink.items[1]!.id)).resolves.toEqual({
           status: "skipped",
           error_code: null,
           error_message: null,
@@ -590,7 +590,7 @@ describe.skipIf(!ADMIN_URL)(
           has_task: false,
           processed: true,
         });
-        expect(await taskOf(db, relink.items[0]!.id)).toEqual({
+        await expect(taskOf(db, relink.items[0]!.id)).resolves.toEqual({
           task: [
             {
               tenant_id: C.tenant,
@@ -673,7 +673,7 @@ describe.skipIf(!ADMIN_URL)(
             metadata: {},
           },
         ]);
-        expect(await batchRow(db, correction.id)).toMatchObject({
+        await expect(batchRow(db, correction.id)).resolves.toMatchObject({
           status: "cancelled",
           failed_count: 2,
           follow_up_task_count: 2,
@@ -706,19 +706,19 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(bodySql);
 
-        expect(await batchRow(db, refund.id)).toMatchObject({
+        await expect(batchRow(db, refund.id)).resolves.toMatchObject({
           status: "cancelled",
           cancelled: true,
         });
-        expect(await batchRow(db, designation.id)).toMatchObject({
+        await expect(batchRow(db, designation.id)).resolves.toMatchObject({
           status: "cancelled",
           cancelled: true,
         });
-        expect(await batchRow(db, resend.id)).toMatchObject({
+        await expect(batchRow(db, resend.id)).resolves.toMatchObject({
           status: "running",
           cancelled: false,
         });
-        expect(await batchRow(db, finished.id)).toMatchObject({
+        await expect(batchRow(db, finished.id)).resolves.toMatchObject({
           status: "complete_with_issues",
           cancelled: false,
         });

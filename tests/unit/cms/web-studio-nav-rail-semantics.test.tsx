@@ -17,7 +17,10 @@ import { RouterAdapterContext } from "../../../apps/admin/node_modules/@payloadc
 import { webStudioRefusalDigest } from "../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { StudioNavRail } from "../../../apps/admin/src/cms-ui/web-studio/shell/studio-nav-rail";
 
-import type { LinkAdapterProps } from "../../../apps/admin/node_modules/@payloadcms/ui/dist/providers/RouterAdapter/index.js";
+import type {
+  LinkAdapterProps,
+  RouterAdapterRouter,
+} from "../../../apps/admin/node_modules/@payloadcms/ui/dist/providers/RouterAdapter/index.js";
 
 const STORED_TITLE = "Stored title from another organization";
 const STUDIO_SLUGS = ["pages", "navigation", "media"];
@@ -61,7 +64,7 @@ const fixture = vi.hoisted(() => ({
   setPreference: vi.fn(),
   serverFunction: vi.fn(async (_call: unknown): Promise<unknown> => null),
   permissions: undefined as unknown,
-  push: vi.fn(),
+  push: vi.fn<RouterAdapterRouter["push"]>(),
   replace: vi.fn(),
 }));
 

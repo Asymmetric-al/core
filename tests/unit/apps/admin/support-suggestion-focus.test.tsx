@@ -78,7 +78,11 @@ async function mountEditor() {
     instance = editor;
   };
 
-  const selected = vi.fn();
+  const selected =
+    vi.fn<
+      NonNullable<Parameters<typeof buildMentionExtension>[0]["onMention"]>
+    >();
+
   const extensions = [buildMentionExtension({ agents, onMention: selected })];
 
   const view = render(

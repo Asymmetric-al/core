@@ -124,12 +124,26 @@ function get(path: string) {
 }
 
 describe("N5 PR 1 admin domain onboarding routes", () => {
+  type SignedProbe =
+    DomainOnboardingPorts["probeTransport"]["fetchSignedProbe"];
+
+  type ProbeFixture = (
+    input: Parameters<SignedProbe>[0],
+  ) => Promise<
+    | Awaited<ReturnType<SignedProbe>>
+    | { ok: false; code: "TLS_ERROR"; message: "Certificate mismatch" }
+  >;
+
   let probeKey = "";
   let ports: DomainOnboardingPorts;
   let dnsResolveTxt: ReturnType<typeof vi.fn>;
-  let dnsResolveAddress: ReturnType<typeof vi.fn>;
+
+  let dnsResolveAddress: ReturnType<
+    typeof vi.fn<DomainOnboardingPorts["dns"]["resolveAddress"]>
+  >;
+
   let readAttachment: ReturnType<typeof vi.fn>;
-  let fetchSignedProbe: ReturnType<typeof vi.fn>;
+  let fetchSignedProbe: ReturnType<typeof vi.fn<ProbeFixture>>;
   let probeRefusal: ReturnType<typeof vi.fn>;
   let isTenantMailReady: ReturnType<typeof vi.fn>;
 
@@ -145,9 +159,11 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     h.captureError.mockReset();
 
     dnsResolveTxt = vi.fn(async () => []);
-    dnsResolveAddress = vi.fn(async () => ({ a: [], aaaa: [], cname: [] }));
+    dnsResolveAddress = vi.fn<DomainOnboardingPorts["dns"]["resolveAddress"]>(
+      async () => ({ a: [], aaaa: [], cname: [] }),
+    );
     readAttachment = vi.fn(async () => ({ kind: "not_attached" as const }));
-    fetchSignedProbe = vi.fn(
+    fetchSignedProbe = vi.fn<ProbeFixture>(
       async ({
         url,
         host,

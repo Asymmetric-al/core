@@ -221,16 +221,21 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function holds(tenants: string[], q = db) {
-      expect(
-        await law(tenants, q),
+      await expect(
+        law(tenants, q),
         "every month bucket equals an independent recompute of the posted ledger",
-      ).toEqual([]);
+      ).resolves.toEqual([]);
 
       for (const tenant of tenants) {
-        expect(
-          await coverage(tenant, q),
+        await expect(
+          coverage(tenant, q),
           `the bucket law is complete for organization ${tenant}`,
-        ).toMatchObject({ complete: true, missing: 0, extra: 0, unready: 0 });
+        ).resolves.toMatchObject({
+          complete: true,
+          missing: 0,
+          extra: 0,
+          unready: 0,
+        });
       }
     }
 
@@ -523,10 +528,10 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(false);
 
           await role(db, name);
-          expect(
-            await attempt(db, "SELECT count(*) FROM private.giving_month"),
+          await expect(
+            attempt(db, "SELECT count(*) FROM private.giving_month"),
             `${name} cannot read the month table`,
-          ).toMatchObject({ ok: false, code: "42501" });
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
           await role(db, null);
         }
       }));
@@ -578,7 +583,10 @@ describe.skipIf(!ADMIN_URL)(
             `SELECT private.rebuild_giving_month_bucket('${tenant}', 'usd', '2026-01-01', 0::smallint)`,
           ]) {
             await role(db, name);
-            expect(await attempt(db, call), `${name}: ${call}`).toMatchObject({
+            await expect(
+              attempt(db, call),
+              `${name}: ${call}`,
+            ).resolves.toMatchObject({
               ok: false,
               code: "42501",
             });
@@ -632,7 +640,7 @@ describe.skipIf(!ADMIN_URL)(
           `SELECT * FROM private.check_giving_month_coverage('${randomUUID()}')`,
           `SELECT * FROM private.check_giving_month_coverage(NULL)`,
         ]) {
-          expect(await attempt(db, call), call).toMatchObject({
+          await expect(attempt(db, call), call).resolves.toMatchObject({
             ok: false,
             code: "22023",
           });
@@ -643,21 +651,21 @@ describe.skipIf(!ADMIN_URL)(
           `SELECT private.maintain_giving_month('${t}', NULL)`,
           `SELECT * FROM private.compute_giving_month_bucket('${t}', 'usd', NULL, 0::smallint)`,
         ]) {
-          expect(await attempt(db, call), call).toMatchObject({
+          await expect(attempt(db, call), call).resolves.toMatchObject({
             ok: false,
             code: "22004",
           });
         }
 
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             db,
             "INSERT INTO private.giving_month (tenant_id, currency, month_start, shard) VALUES ($1, 'usd', '2026-01-15', 0)",
             [t],
           ),
           "the table refuses a month that is not a first day",
-        ).toMatchObject({ ok: false, code: "23514" });
-        expect(await bucketsOf(t)).toEqual([]);
+        ).resolves.toMatchObject({ ok: false, code: "23514" });
+        await expect(bucketsOf(t)).resolves.toEqual([]);
       }));
 
     it.each([
@@ -695,18 +703,18 @@ describe.skipIf(!ADMIN_URL)(
           expect(before).toHaveLength(1);
           await role(db, null);
 
-          expect(
-            await attempt(
+          await expect(
+            attempt(
               db,
               "SELECT * FROM private.rebuild_giving_month($1, 'usd', $2::date, $3::smallint, 16)",
               [w.A.tenant, month, shard],
             ),
-          ).toMatchObject({ ok: false, code: "22023", message });
-          expect(
-            await bucketsOf(w.A.tenant),
+          ).resolves.toMatchObject({ ok: false, code: "22023", message });
+          await expect(
+            bucketsOf(w.A.tenant),
             "the April bucket after the cursor is not rebuilt",
-          ).toEqual(before);
-          expect(await coverage(w.A.tenant)).toMatchObject({
+          ).resolves.toEqual(before);
+          await expect(coverage(w.A.tenant)).resolves.toMatchObject({
             complete: false,
             missing: 1,
           });
@@ -734,9 +742,14 @@ describe.skipIf(!ADMIN_URL)(
           const { month, donor: giverId } = await giftMonth(gift);
           expect(giverId).toBe(first.giver.id);
           await holds([w.A.tenant, w.B.tenant]);
-          expect(
-            await bucket(w.A.tenant, month, shardOf(first.giver.id)),
-          ).toMatchObject({ d: "9900", f: "100", n: "1", ready: true });
+          await expect(
+            bucket(w.A.tenant, month, shardOf(first.giver.id)),
+          ).resolves.toMatchObject({
+            d: "9900",
+            f: "100",
+            n: "1",
+            ready: true,
+          });
 
           const second = await stage(w.A, w.admin, {
             giver: first.giver,
@@ -750,10 +763,15 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           await holds([w.A.tenant, w.B.tenant]);
-          expect(
-            await bucket(w.A.tenant, month, shardOf(first.giver.id)),
-          ).toMatchObject({ d: "12400", f: "100", n: "2", ready: true });
-          expect(await bucketsOf(w.B.tenant)).toEqual(other);
+          await expect(
+            bucket(w.A.tenant, month, shardOf(first.giver.id)),
+          ).resolves.toMatchObject({
+            d: "12400",
+            f: "100",
+            n: "2",
+            ready: true,
+          });
+          await expect(bucketsOf(w.B.tenant)).resolves.toEqual(other);
         }),
     );
 
@@ -765,13 +783,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(refund.reduced).toMatchObject({
           outcome: "awaiting_staff_posting",
         });
-        expect(await bucketsOf(w.A.tenant)).toEqual([]);
+        await expect(bucketsOf(w.A.tenant)).resolves.toEqual([]);
 
         const gift = (await approve(s)).posted_gift_id;
         const { month } = await giftMonth(gift);
         const shard = shardOf(s.giver.id);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await bucket(w.A.tenant, month, shard)).toMatchObject({
+        await expect(bucket(w.A.tenant, month, shard)).resolves.toMatchObject({
           d: "6930",
           f: "70",
           n: "1",
@@ -779,7 +797,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await event(s, "refund", "failed", 3000, refund.id);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await bucket(w.A.tenant, month, shard)).toMatchObject({
+        await expect(bucket(w.A.tenant, month, shard)).resolves.toMatchObject({
           d: "9900",
           f: "100",
           n: "1",
@@ -790,7 +808,7 @@ describe.skipIf(!ADMIN_URL)(
         const dispute = `dp_${randomUUID().replaceAll("-", "")}`;
         await event(disputed, "dispute", "lost", 10_000, dispute);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await bucket(w.A.tenant, month, shard)).toMatchObject({
+        await expect(bucket(w.A.tenant, month, shard)).resolves.toMatchObject({
           d: "9900",
           f: "100",
           n: "1",
@@ -798,7 +816,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await event(disputed, "dispute", "won", 10_000, dispute);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await bucket(w.A.tenant, month, shard)).toMatchObject({
+        await expect(bucket(w.A.tenant, month, shard)).resolves.toMatchObject({
           d: "19800",
           f: "200",
           n: "2",
@@ -806,7 +824,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await event(s, "refund", "succeeded", 10_000);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await bucket(w.A.tenant, month, shard)).toMatchObject({
+        await expect(bucket(w.A.tenant, month, shard)).resolves.toMatchObject({
           d: "9900",
           f: "100",
           n: "1",
@@ -827,7 +845,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const feb = await post(w.A, books, d, "2026-02-10", [{ amount: 700 }]);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await bucket(w.A.tenant, "2026-01-01", 5)).toMatchObject({
+        await expect(
+          bucket(w.A.tenant, "2026-01-01", 5),
+        ).resolves.toMatchObject({
           d: "1000",
           f: "50",
           n: "1",
@@ -840,14 +860,14 @@ describe.skipIf(!ADMIN_URL)(
           { gift: jan.id, line: jan.lines[0]!, cents: -400, at: "2026-02-20" },
         ]);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(
-          await bucket(w.A.tenant, "2026-01-01", 5),
+        await expect(
+          bucket(w.A.tenant, "2026-01-01", 5),
           "a refund made in February books against January",
-        ).toMatchObject({ d: "600", f: "50", n: "1" });
-        expect(
-          await bucket(w.A.tenant, "2026-02-01", 5),
+        ).resolves.toMatchObject({ d: "600", f: "50", n: "1" });
+        await expect(
+          bucket(w.A.tenant, "2026-02-01", 5),
           "the month the refund happens in is not touched",
-        ).toEqual(february);
+        ).resolves.toEqual(february);
 
         await entries(w.A, books, [
           {
@@ -859,7 +879,9 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await bucket(w.A.tenant, "2026-02-01", 5)).toMatchObject({
+        await expect(
+          bucket(w.A.tenant, "2026-02-01", 5),
+        ).resolves.toMatchObject({
           d: "0",
           f: "0",
           n: "0",
@@ -877,11 +899,15 @@ describe.skipIf(!ADMIN_URL)(
           { gift: jan.id, line: jan.lines[0]!, cents: 400, at: "2026-03-21" },
         ]);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await bucket(w.A.tenant, "2026-02-01", 5)).toMatchObject({
+        await expect(
+          bucket(w.A.tenant, "2026-02-01", 5),
+        ).resolves.toMatchObject({
           d: "700",
           n: "1",
         });
-        expect(await bucket(w.A.tenant, "2026-01-01", 5)).toMatchObject({
+        await expect(
+          bucket(w.A.tenant, "2026-01-01", 5),
+        ).resolves.toMatchObject({
           d: "1000",
           f: "50",
           n: "1",
@@ -892,25 +918,25 @@ describe.skipIf(!ADMIN_URL)(
           { gift: jan.id, line: jan.lines[1]!, cents: -50 },
         ]);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(
-          await bucket(w.A.tenant, "2026-01-01", 5),
+        await expect(
+          bucket(w.A.tenant, "2026-01-01", 5),
           "a month emptied by a full refund stays a ready row at zero",
-        ).toMatchObject({ d: "0", f: "0", n: "0", ready: true });
+        ).resolves.toMatchObject({ d: "0", f: "0", n: "0", ready: true });
         expect(
           (await bucketsOf(w.A.tenant)).map((b) => b.month),
           "no bucket exists for the months the reversals happened in",
         ).toEqual(["2026-01-01", "2026-02-01"]);
 
         const before = await bucketsOf(w.A.tenant);
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             db,
             "UPDATE public.posted_gifts SET gift_date = '2026-05-01' WHERE id = $1",
             [feb.id],
           ),
           "a posted gift's date cannot be changed",
-        ).toMatchObject({ ok: false });
-        expect(await bucketsOf(w.A.tenant)).toEqual(before);
+        ).resolves.toMatchObject({ ok: false });
+        await expect(bucketsOf(w.A.tenant)).resolves.toEqual(before);
       }));
 
     it("moves only the month of amount_correction and imported_void, and leaves every bucket unwritten (same updated_at) for fund, designation and anonymity corrections in both directions, an anonymous gift staying in the month total", () =>
@@ -934,10 +960,10 @@ describe.skipIf(!ADMIN_URL)(
         await correct(w.admin, gift, "anonymity_correction", {
           anonymous: true,
         });
-        expect(
-          await bucketsOf(w.A.tenant),
+        await expect(
+          bucketsOf(w.A.tenant),
           "an anonymous gift stays in its month and nothing is written",
-        ).toEqual(unchanged);
+        ).resolves.toEqual(unchanged);
         await correct(w.admin, gift, "anonymity_correction", {
           anonymous: false,
         });
@@ -968,10 +994,10 @@ describe.skipIf(!ADMIN_URL)(
           lineId: line,
           designation: "Emergency relief",
         });
-        expect(
-          await bucketsOf(w.A.tenant),
+        await expect(
+          bucketsOf(w.A.tenant),
           "fund, designation and anonymity corrections write no month row",
-        ).toEqual(unchanged);
+        ).resolves.toEqual(unchanged);
         await holds([w.A.tenant, w.B.tenant]);
 
         const books = await usd(w.A);
@@ -983,20 +1009,26 @@ describe.skipIf(!ADMIN_URL)(
 
         await lines(w.A, books, imported, [{ amount: 4200 }]);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await bucket(w.A.tenant, "2026-03-01", 2)).toMatchObject({
+        await expect(
+          bucket(w.A.tenant, "2026-03-01", 2),
+        ).resolves.toMatchObject({
           d: "4200",
           n: "1",
         });
 
         await correct(w.admin, imported, "imported_void", {});
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await bucket(w.A.tenant, "2026-03-01", 2)).toMatchObject({
+        await expect(
+          bucket(w.A.tenant, "2026-03-01", 2),
+        ).resolves.toMatchObject({
           d: "0",
           f: "0",
           n: "0",
           ready: true,
         });
-        expect(await bucket(w.A.tenant, month, shard)).toEqual(corrected);
+        await expect(bucket(w.A.tenant, month, shard)).resolves.toEqual(
+          corrected,
+        );
       }));
 
     it("writes no month row when a staged gift is relinked to a donor on another shard before approval, credits the final donor's shard at approval, and refuses a relink after posting with 23514", () =>
@@ -1030,10 +1062,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const moved = await relink(await revisionOfStage(s));
         expect(moved.ok, moved.message).toBe(true);
-        expect(
-          await bucketsOf(w.A.tenant),
+        await expect(
+          bucketsOf(w.A.tenant),
           "a relink before posting writes no month row",
-        ).toEqual([]);
+        ).resolves.toEqual([]);
 
         const gift = (await approve(s)).posted_gift_id;
         const { month, donor: final } = await giftMonth(gift);
@@ -1101,10 +1133,10 @@ describe.skipIf(!ADMIN_URL)(
           posted_gift_id: posted.posted_gift_id,
           duplicate: true,
         });
-        expect(
-          await bucketsOf(w.A.tenant),
+        await expect(
+          bucketsOf(w.A.tenant),
           "a duplicate command changes no bucket",
-        ).toEqual(after);
+        ).resolves.toEqual(after);
         await holds([w.A.tenant, w.B.tenant]);
       }));
 
@@ -1169,7 +1201,9 @@ describe.skipIf(!ADMIN_URL)(
         await holds([w.A.tenant, w.B.tenant]);
         await entries(w.A, books, [{ gift, line: first!, cents: -250 }]);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await bucket(w.A.tenant, "2026-02-01", 9)).toMatchObject({
+        await expect(
+          bucket(w.A.tenant, "2026-02-01", 9),
+        ).resolves.toMatchObject({
           f: "300",
           n: "1",
           ready: true,
@@ -1250,7 +1284,7 @@ describe.skipIf(!ADMIN_URL)(
             (await law([w.A.tenant, w.B.tenant])).length,
             `${label}: the independent law sees it`,
           ).toBeGreaterThan(0);
-          expect(await coverage(w.A.tenant), label).toMatchObject({
+          await expect(coverage(w.A.tenant), label).resolves.toMatchObject({
             complete: false,
             missing: 0,
             extra: 0,
@@ -1258,10 +1292,10 @@ describe.skipIf(!ADMIN_URL)(
             mismatched: 0,
             ...gap,
           });
-          expect(
-            await coverage(w.B.tenant),
+          await expect(
+            coverage(w.B.tenant),
             `${label}: the other organization is read before the repair and stays complete`,
-          ).toMatchObject({ complete: true });
+          ).resolves.toMatchObject({ complete: true });
 
           await rebuild(w.A.tenant);
           await holds([w.A.tenant, w.B.tenant]);
@@ -1333,12 +1367,14 @@ describe.skipIf(!ADMIN_URL)(
           ["usd", "2026-04-01", 9],
           ["usd", "2026-05-01", 3],
         ]);
-        expect(
-          await batch(cursor),
+        await expect(
+          batch(cursor),
           "the batch after the last bucket is empty",
-        ).toEqual([]);
+        ).resolves.toEqual([]);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await bucket(w.A.tenant, "2026-05-01", 3)).toMatchObject({
+        await expect(
+          bucket(w.A.tenant, "2026-05-01", 3),
+        ).resolves.toMatchObject({
           d: "0",
           n: "0",
           ready: true,
@@ -1391,7 +1427,10 @@ describe.skipIf(!ADMIN_URL)(
           ok: false,
           code: "23514",
         });
-        expect(await count(), "the refund is rolled back with it").toBe(ledger);
+        await expect(
+          count(),
+          "the refund is rolled back with it",
+        ).resolves.toBe(ledger);
         await rebuild(w.A.tenant);
         await holds([w.A.tenant, w.B.tenant]);
 
@@ -1400,7 +1439,9 @@ describe.skipIf(!ADMIN_URL)(
           [w.A.tenant],
         );
         await post(w.A, books, d, "2026-04-20", [{ amount: 200 }]);
-        expect(await bucket(w.A.tenant, "2026-04-01", 3)).toMatchObject({
+        await expect(
+          bucket(w.A.tenant, "2026-04-01", 3),
+        ).resolves.toMatchObject({
           d: "1200",
           f: "50",
           n: "2",
@@ -1412,7 +1453,9 @@ describe.skipIf(!ADMIN_URL)(
           [w.A.tenant],
         );
         await post(w.A, books, e, "2026-04-21", [{ amount: 150 }]);
-        expect(await bucket(w.A.tenant, "2026-04-01", 9)).toMatchObject({
+        await expect(
+          bucket(w.A.tenant, "2026-04-01", 9),
+        ).resolves.toMatchObject({
           d: "950",
           n: "2",
           ready: true,
@@ -1490,7 +1533,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query(upOf(MONTHS));
-        expect(await catalog()).toEqual(live);
+        await expect(catalog()).resolves.toEqual(live);
       }));
 
     it("leaves the table empty after a Down, a write in the break and a second Up, so the bucket law is not complete; a refund before the rebuild fills its bucket on first touch and the rebuild makes the law complete", () =>
@@ -1511,8 +1554,8 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(upOf(MONTHS));
 
-        expect(await bucketsOf(w.A.tenant)).toEqual([]);
-        expect(await coverage(w.A.tenant)).toMatchObject({
+        await expect(bucketsOf(w.A.tenant)).resolves.toEqual([]);
+        await expect(coverage(w.A.tenant)).resolves.toMatchObject({
           complete: false,
           expected: 2,
           stored: 0,
@@ -1522,12 +1565,14 @@ describe.skipIf(!ADMIN_URL)(
         await entries(w.A, books, [
           { gift: missed.id, line: missed.lines[0]!, cents: -200 },
         ]);
-        expect(await bucket(w.A.tenant, "2026-07-01", 12)).toMatchObject({
+        await expect(
+          bucket(w.A.tenant, "2026-07-01", 12),
+        ).resolves.toMatchObject({
           d: "300",
           n: "1",
           ready: true,
         });
-        expect(await coverage(w.A.tenant)).toMatchObject({
+        await expect(coverage(w.A.tenant)).resolves.toMatchObject({
           complete: false,
           missing: 1,
           mismatched: 0,
@@ -1536,7 +1581,9 @@ describe.skipIf(!ADMIN_URL)(
         await rebuild(w.A.tenant);
         await rebuild(w.B.tenant);
         await holds([w.A.tenant, w.B.tenant]);
-        expect(await bucket(w.A.tenant, "2026-06-01", 12)).toMatchObject({
+        await expect(
+          bucket(w.A.tenant, "2026-06-01", 12),
+        ).resolves.toMatchObject({
           d: "1000",
           n: "1",
         });
@@ -1597,9 +1644,9 @@ describe.skipIf(!ADMIN_URL)(
         await donorLaw();
 
         const { month } = await giftMonth(gift);
-        expect(
-          await bucket(w.A.tenant, month, shardOf(s.giver.id)),
-        ).toMatchObject({ n: "2", ready: true });
+        await expect(
+          bucket(w.A.tenant, month, shardOf(s.giver.id)),
+        ).resolves.toMatchObject({ n: "2", ready: true });
 
         await db.query("ROLLBACK TO SAVEPOINT previous_release");
       }));
@@ -1656,10 +1703,10 @@ describe.skipIf(!ADMIN_URL)(
         ).rows as { id: string }[];
 
         for (const { id } of kept) {
-          expect(
-            await coverage(id),
+          await expect(
+            coverage(id),
             `the bucket law stays complete after cleanup for the kept organization ${id}`,
-          ).toMatchObject({ complete: true });
+          ).resolves.toMatchObject({ complete: true });
         }
       }
 
@@ -1752,15 +1799,17 @@ describe.skipIf(!ADMIN_URL)(
           await begin(c2);
           const pending = give(c2, fx.A, books, d2, "2026-08-04", 2000);
           pending.catch(() => undefined);
-          expect(
-            await waitsOn(watcher, two!.pid, one!.pid),
+          await expect(
+            waitsOn(watcher, two!.pid, one!.pid),
             "the second donor of the shard waits on the first's bucket",
-          ).toBe(true);
+          ).resolves.toBe(true);
           await c1.query("COMMIT");
           await pending;
           await c2.query("COMMIT");
           await holds([fx.A.tenant, fx.B.tenant]);
-          expect(await bucket(fx.A.tenant, "2026-08-01", 4)).toMatchObject({
+          await expect(
+            bucket(fx.A.tenant, "2026-08-01", 4),
+          ).resolves.toMatchObject({
             d: "3000",
             n: "2",
           });
@@ -1785,8 +1834,10 @@ describe.skipIf(!ADMIN_URL)(
           await begin(c1);
           await give(c1, fx.A, books, d2, "2026-09-01", 900);
           await c1.query("ROLLBACK");
-          expect(await bucket(fx.A.tenant, "2026-09-01", 4)).toBeUndefined();
-          expect(await donorRow()).toEqual(kept);
+          await expect(
+            bucket(fx.A.tenant, "2026-09-01", 4),
+          ).resolves.toBeUndefined();
+          await expect(donorRow()).resolves.toEqual(kept);
           expect(
             readInteger(
               readRow(
@@ -1827,12 +1878,16 @@ describe.skipIf(!ADMIN_URL)(
           await begin(c2);
           const rebuilt = c2.query(rebuildSql, [fx.A.tenant]);
           rebuilt.catch(() => undefined);
-          expect(await waitsOn(watcher, two!.pid, one!.pid)).toBe(true);
+          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
+            true,
+          );
           await c1.query("COMMIT");
           await rebuilt;
           await c2.query("COMMIT");
           await holds([fx.A.tenant, fx.B.tenant]);
-          expect(await bucket(fx.A.tenant, "2026-10-01", 6)).toMatchObject({
+          await expect(
+            bucket(fx.A.tenant, "2026-10-01", 6),
+          ).resolves.toMatchObject({
             d: "1200",
             n: "2",
           });
@@ -1842,12 +1897,16 @@ describe.skipIf(!ADMIN_URL)(
           await begin(c2);
           const posting = give(c2, fx.A, books, d, "2026-10-11", 300);
           posting.catch(() => undefined);
-          expect(await waitsOn(watcher, two!.pid, one!.pid)).toBe(true);
+          await expect(waitsOn(watcher, two!.pid, one!.pid)).resolves.toBe(
+            true,
+          );
           await c1.query("COMMIT");
           await posting;
           await c2.query("COMMIT");
           await holds([fx.A.tenant, fx.B.tenant]);
-          expect(await bucket(fx.A.tenant, "2026-10-01", 6)).toMatchObject({
+          await expect(
+            bucket(fx.A.tenant, "2026-10-01", 6),
+          ).resolves.toMatchObject({
             d: "1500",
             n: "3",
           });
@@ -1944,16 +2003,16 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           pending.catch(() => undefined);
-          expect(
-            await waitsOn(watcher, writing.pid, rebuilding.pid),
+          await expect(
+            waitsOn(watcher, writing.pid, rebuilding.pid),
             "the ledger statement waits on the earlier bucket the rebuild holds",
-          ).toBe(true);
+          ).resolves.toBe(true);
 
           await a.query("SET LOCAL lock_timeout = '500ms'");
-          expect(
-            await attempt(a, rebuildOf("2027-02-01"), [fx.A.tenant]),
+          await expect(
+            attempt(a, rebuildOf("2027-02-01"), [fx.A.tenant]),
             "the waiting statement has not created the later bucket, so the rebuild creates and locks it without waiting",
-          ).toMatchObject({ ok: true });
+          ).resolves.toMatchObject({ ok: true });
 
           await a.query("COMMIT");
           await pending;
@@ -2009,10 +2068,10 @@ describe.skipIf(!ADMIN_URL)(
 
           await begin(a);
           const gift = await header(fx.A, books, d, "2027-03-03", 600, {}, a);
-          expect(
-            await writerLocks(),
+          await expect(
+            writerLocks(),
             "the writer holds a ledger table and its organization's key, and no donor giving lock",
-          ).toEqual(["posted_gifts", "tenants"]);
+          ).resolves.toEqual(["posted_gifts", "tenants"]);
 
           await db.query("BEGIN");
           const down = await attempt(db, downOf(MONTHS));
@@ -2079,7 +2138,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("ROLLBACK");
           expect(downAgain).toMatchObject({ ok: true });
           expect(upAgain).toMatchObject({ ok: true });
-          expect(await shape()).toEqual(applied);
+          await expect(shape()).resolves.toEqual(applied);
           await holds([fx.A.tenant, fx.B.tenant]);
         } finally {
           await cleanup(seeded, clients);

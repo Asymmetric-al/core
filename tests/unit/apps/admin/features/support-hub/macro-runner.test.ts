@@ -254,7 +254,13 @@ describe("runSupportMacro", () => {
       { kind: "send_canned_response", cannedResponseId: CANNED.id },
     ]);
 
-    const onInsert = vi.fn();
+    const onInsert =
+      vi.fn<
+        NonNullable<
+          Parameters<typeof runSupportMacro>[0]["onCannedResponseInsert"]
+        >
+      >();
+
     await runSupportMacro({
       macro,
       conversation: CONVERSATION,

@@ -573,7 +573,9 @@ describe("ledger-backed dispatch recovery", () => {
         receipts: due.map((row) => [...row.event_ids]),
       }));
 
-      table.beforeDeadLetter = batch;
+      table.beforeDeadLetter = (patch, exactCount) => {
+        batch(patch, exactCount);
+      };
 
       const dispatcher = vi.fn(async ({ envelope }: WorkflowDispatchInput) => ({
         dispatched: true,

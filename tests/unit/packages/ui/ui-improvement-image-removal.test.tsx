@@ -28,7 +28,11 @@ describe("image removal follows the upload control state", () => {
 
   it("still permits removal when the control is enabled without submitting a form", () => {
     const onRemove = vi.fn<() => void>();
-    const onSubmit = vi.fn((event) => event.preventDefault());
+
+    const onSubmit = vi.fn((event: React.SubmitEvent<HTMLFormElement>) =>
+      event.preventDefault(),
+    );
+
     render(
       <form onSubmit={onSubmit}>
         <ImageUpload

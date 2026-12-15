@@ -426,7 +426,7 @@ function kit(c: Client) {
        values ('gift-files', $1, jsonb_build_object('size', $2::int, 'mimetype', 'application/pdf'))`,
       [row.storage_key, size],
     );
-    expect(await finish(row.id, row.claim_token, size)).toEqual({
+    await expect(finish(row.id, row.claim_token, size)).resolves.toEqual({
       outcome: "ready",
     });
   }
@@ -473,11 +473,13 @@ function kit(c: Client) {
     const first = await claim(1, 2);
     expect(first.map((row) => row.id)).toEqual([g.fileId]);
     expect(at(first, 0).attempt).toBe(1);
-    expect(await fail(at(first, 0).id, at(first, 0).claim_token)).toEqual({
+    await expect(
+      fail(at(first, 0).id, at(first, 0).claim_token),
+    ).resolves.toEqual({
       outcome: "pending",
       reason: "awaiting_render",
     });
-    expect(await fileState(g.fileId)).toMatchObject({
+    await expect(fileState(g.fileId)).resolves.toMatchObject({
       status: "pending",
       pending_reason: "awaiting_render",
       attempts: 1,
@@ -506,9 +508,9 @@ function kit(c: Client) {
       "update public.donations set refund_amount = 500 where tenant_id = $1 and id = $2",
       [side.tenant, g.donation],
     );
-    expect(await decision(g)).toBe("inconsistent");
-    expect(await claim(1, 2)).toEqual([]);
-    expect(await fileState(g.fileId)).toMatchObject({
+    await expect(decision(g)).resolves.toBe("inconsistent");
+    await expect(claim(1, 2)).resolves.toEqual([]);
+    await expect(fileState(g.fileId)).resolves.toMatchObject({
       status: "pending",
       pending_reason: "awaiting_render",
       attempts: 0,
@@ -519,7 +521,7 @@ function kit(c: Client) {
       "update public.donations set refund_amount = 0 where tenant_id = $1 and id = $2",
       [side.tenant, g.donation],
     );
-    expect(await decision(g)).toBe("current");
+    await expect(decision(g)).resolves.toBe("current");
     await c.query(
       `update public.gift_receipt_files
           set created_at = $2::timestamptz,
@@ -602,9 +604,9 @@ describe.skipIf(!ADMIN_URL)(
       const beforeB = await k.tenantSnapshot(B.tenant);
 
       const unchanged = async () => {
-        expect(await k.tenantSnapshot(B.tenant)).toEqual(beforeB);
-        expect(await k.mailCount(A.tenant)).toBe(0);
-        expect(await k.mailCount(B.tenant)).toBe(0);
+        await expect(k.tenantSnapshot(B.tenant)).resolves.toEqual(beforeB);
+        await expect(k.mailCount(A.tenant)).resolves.toBe(0);
+        await expect(k.mailCount(B.tenant)).resolves.toBe(0);
       };
 
       return { A, B, unchanged };
@@ -631,7 +633,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(second.map((row) => row.id)).toEqual([later.fileId]);
         expect(at(second, 0).attempt).toBe(1);
 
-        expect(await k.claim(1, 2)).toEqual([]);
+        await expect(k.claim(1, 2)).resolves.toEqual([]);
         await unchanged();
       }));
 
@@ -661,7 +663,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(third.map((row) => row.id)).toEqual([later.fileId]);
         expect(at(third, 0).attempt).toBe(1);
 
-        expect(await k.claim(1, 2)).toEqual([]);
+        await expect(k.claim(1, 2)).resolves.toEqual([]);
         await unchanged();
       }));
 
@@ -707,7 +709,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(third.map((row) => row.id)).toEqual([refused.fileId]);
         expect(at(third, 0).attempt).toBe(1);
 
-        expect(await k.claim(1, 2)).toEqual([]);
+        await expect(k.claim(1, 2)).resolves.toEqual([]);
         await unchanged();
       }));
 
@@ -745,7 +747,7 @@ describe.skipIf(!ADMIN_URL)(
         const second = await k.claim(1, 2);
         expect(second.map((row) => row.id)).toEqual([refusedLater.fileId]);
 
-        expect(await k.claim(1, 2)).toEqual([]);
+        await expect(k.claim(1, 2)).resolves.toEqual([]);
         await unchanged();
       }));
 
@@ -821,7 +823,7 @@ describe.skipIf(!ADMIN_URL)(
           await c.query("select set_config('search_path', $1, true)", [
             searchPath,
           ]);
-          expect(await claimCatalog(c)).toEqual(afterCatalog);
+          await expect(claimCatalog(c)).resolves.toEqual(afterCatalog);
 
           await parkForeignQueue(c);
           const { A } = await seedTwoTenants(c);
@@ -850,7 +852,7 @@ describe.skipIf(!ADMIN_URL)(
           await c.query("ROLLBACK");
         }
 
-        expect(await claimCatalog(c)).toEqual(afterCatalog);
+        await expect(claimCatalog(c)).resolves.toEqual(afterCatalog);
       }, 900_000);
 
       it("keeps owner, security mode, search_path, volatility, parallel mark, and grants identical before and after the forward migration", async () => {

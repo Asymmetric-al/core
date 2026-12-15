@@ -262,8 +262,12 @@ describe.each([
     h.deliver.mockClear();
 
     const cases: (() => void)[] = [
-      () => h.sole.mockResolvedValueOnce(null),
-      () => h.token.mockResolvedValueOnce(null),
+      () => {
+        h.sole.mockResolvedValueOnce(null);
+      },
+      () => {
+        h.token.mockResolvedValueOnce(null);
+      },
       () => {
         h.sole.mockResolvedValueOnce({
           membershipId: MEMBERSHIP_B,
@@ -271,7 +275,9 @@ describe.each([
         });
         h.sender.mockResolvedValueOnce(null);
       },
-      () => h.sole.mockRejectedValueOnce(new Error("down")),
+      () => {
+        h.sole.mockRejectedValueOnce(new Error("down"));
+      },
     ];
 
     for (const arrange of cases) {

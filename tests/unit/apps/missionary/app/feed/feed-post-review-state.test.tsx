@@ -74,7 +74,7 @@ function post(overrides: Partial<Post>): Post {
   } as unknown as Post;
 }
 
-function renderCard(entry: Post, onWithdraw = vi.fn()) {
+function renderCard(entry: Post, onWithdraw = vi.fn<() => void>()) {
   render(
     <PublishedPostCard
       post={entry}

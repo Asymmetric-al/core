@@ -488,15 +488,15 @@ describe.skipIf(!ADMIN_URL)(
           expect(run.stdout.trim().split("\n").at(-1)).toBe(
             "coverage: complete",
           );
-          expect(await coverage(org.side.tenant)).toMatchObject({
+          await expect(coverage(org.side.tenant)).resolves.toMatchObject({
             complete: true,
             expected_keys: 6,
             stored_keys: 6,
           });
 
           if (org === w.A) {
-            expect(await figures(w.B.side.tenant)).toEqual(untouched);
-            expect(await coverage(w.B.side.tenant)).toMatchObject({
+            await expect(figures(w.B.side.tenant)).resolves.toEqual(untouched);
+            await expect(coverage(w.B.side.tenant)).resolves.toMatchObject({
               complete: false,
               missing_keys: 3,
             });
@@ -505,7 +505,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const org of [w.A, w.B]) {
           await lateDonor(org.side);
-          expect(await coverage(org.side.tenant)).toMatchObject({
+          await expect(coverage(org.side.tenant)).resolves.toMatchObject({
             complete: true,
             expected_keys: 7,
             stored_keys: 7,
@@ -516,13 +516,13 @@ describe.skipIf(!ADMIN_URL)(
         for (const org of [w.A, w.B]) {
           const again = cli(org.side.tenant);
           expect(again.status, again.stdout + again.stderr).toBe(0);
-          expect(await figures(w.B.side.tenant)).toEqual(
+          await expect(figures(w.B.side.tenant)).resolves.toEqual(
             first[w.B.side.tenant],
           );
-          expect(await coverage(org.side.tenant)).toMatchObject({
+          await expect(coverage(org.side.tenant)).resolves.toMatchObject({
             complete: true,
           });
-          expect(await figures(org.side.tenant)).toEqual(
+          await expect(figures(org.side.tenant)).resolves.toEqual(
             first[org.side.tenant],
           );
         }
@@ -584,7 +584,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(resumed.status, resumed.lines.join("\n")).toBe(0);
           expect(resumed.batches).toBe(3);
-          expect(await coverage(t)).toMatchObject({
+          await expect(coverage(t)).resolves.toMatchObject({
             complete: true,
             expected_keys: 7,
             stored_keys: 7,
@@ -654,7 +654,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const other = await backfill(["--tenant-id", w.B.side.tenant]);
         expect(other.status).toBe(0);
-        expect(await coverage(w.B.side.tenant)).toMatchObject({
+        await expect(coverage(w.B.side.tenant)).resolves.toMatchObject({
           complete: true,
           expected_keys: 6,
         });
@@ -670,17 +670,17 @@ describe.skipIf(!ADMIN_URL)(
             [randomUUID(), t],
           );
 
-          expect(await coverage(t)).toMatchObject({
+          await expect(coverage(t)).resolves.toMatchObject({
             complete: false,
             expected_keys: 16,
             missing_keys: 8,
           });
-          expect(await coverage(w!.B.side.tenant)).toMatchObject({
+          await expect(coverage(w!.B.side.tenant)).resolves.toMatchObject({
             complete: true,
           });
 
           await rebuildAll(t);
-          expect(await coverage(t)).toMatchObject({
+          await expect(coverage(t)).resolves.toMatchObject({
             complete: true,
             expected_keys: 16,
             stored_keys: 16,
@@ -845,7 +845,9 @@ describe.skipIf(!ADMIN_URL)(
           unready: 0,
           mismatched: 0,
         });
-        expect(await coverage(w.B.tenant)).toMatchObject({ complete: true });
+        await expect(coverage(w.B.tenant)).resolves.toMatchObject({
+          complete: true,
+        });
         expect(
           (await figures(w.A.tenant)).find((r) => r.donor_id === s.giver.id),
         ).toMatchObject({
@@ -869,7 +871,7 @@ describe.skipIf(!ADMIN_URL)(
         await cleanup(w);
       }
 
-      expect(await previousRelease()).toEqual(current);
+      await expect(previousRelease()).resolves.toEqual(current);
     });
 
     it("runs beside posting, refund and correction on donors it has rebuilt and donors it has not: an open posting holds a batch's row until the batch meets 55P03, the retry after that posting commits succeeds, every write is counted once, the other organization is untouched and nothing deadlocks", async () => {
@@ -1003,8 +1005,12 @@ describe.skipIf(!ADMIN_URL)(
           named_gift_count: "0",
           ready: true,
         });
-        expect(await coverage(fx.B.tenant)).toEqual(otherBefore.coverage);
-        expect(await figures(fx.B.tenant)).toEqual(otherBefore.figures);
+        await expect(coverage(fx.B.tenant)).resolves.toEqual(
+          otherBefore.coverage,
+        );
+        await expect(figures(fx.B.tenant)).resolves.toEqual(
+          otherBefore.figures,
+        );
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end();
@@ -1033,12 +1039,12 @@ describe.skipIf(!ADMIN_URL)(
         const a = c.fx.A.tenant;
         const b = c.fx.B.tenant;
 
-        expect(await coverage(a)).toMatchObject({
+        await expect(coverage(a)).resolves.toMatchObject({
           complete: true,
           expected_keys: 4,
           stored_keys: 4,
         });
-        expect(await coverage(b)).toMatchObject({
+        await expect(coverage(b)).resolves.toMatchObject({
           complete: true,
           expected_keys: 2,
         });
@@ -1158,7 +1164,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("ROLLBACK TO SAVEPOINT calibrate");
         }
 
-        expect(await coverage(a)).toMatchObject({ complete: true });
+        await expect(coverage(a)).resolves.toMatchObject({ complete: true });
       }));
 
     it("keeps the check owner-only with its marks, refuses a missing or unknown organization, and never counts another organization's rows", () =>
@@ -1229,7 +1235,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect([removed.rowCount, changed.rowCount]).toEqual([1, 1]);
-        expect(await coverage(a)).toEqual(mine);
+        await expect(coverage(a)).resolves.toEqual(mine);
 
         const broken = {
           complete: false,
@@ -1242,13 +1248,13 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         expect(theirs.expected_keys).toBe(2);
-        expect(await coverage(b)).toEqual(broken);
+        await expect(coverage(b)).resolves.toEqual(broken);
 
         await db.query(
           "DELETE FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = $2",
           [a, c.zero],
         );
-        expect(await coverage(b)).toEqual(broken);
+        await expect(coverage(b)).resolves.toEqual(broken);
       }));
 
     it("closes the row type to PUBLIC and the four request roles, and its Down restores the catalog and every effective type privilege (D-18, AL-2681: the zero-rows migration's Down runs first and its Up last, newest outermost)", () =>
@@ -1268,7 +1274,7 @@ describe.skipIf(!ADMIN_URL)(
           .sort()
           .map((r) => ({ role: r, usage: false }));
 
-        expect(await usage()).toEqual(closed);
+        await expect(usage()).resolves.toEqual(closed);
         expect(
           (
             await db.query(
@@ -1313,20 +1319,20 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (await db.query("SELECT to_regprocedure($1) AS f", [CHECK])).rows,
         ).toEqual([{ f: null }]);
-        expect(await catalog()).toEqual(
+        await expect(catalog()).resolves.toEqual(
           live.filter(
             (x) => !x.startsWith("proc private.check_donor_giving_coverage("),
           ),
         );
-        expect(await usage()).toEqual(
+        await expect(usage()).resolves.toEqual(
           closed.map((r) => ({ ...r, usage: true })),
         );
 
         await db.query(upOf(MIGRATION));
-        expect(await catalog()).toEqual(live);
-        expect(await usage()).toEqual(closed);
+        await expect(catalog()).resolves.toEqual(live);
+        await expect(usage()).resolves.toEqual(closed);
         await db.query(upOf(ZERO_ROWS));
-        expect(await catalog()).toEqual(full);
+        await expect(catalog()).resolves.toEqual(full);
       }));
   },
 );

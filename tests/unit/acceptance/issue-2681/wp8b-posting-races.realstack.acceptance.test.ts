@@ -231,6 +231,8 @@ describe.skipIf(!ADMIN_URL)(
 
           await prepareCallerTx(s1, financeA);
 
+          let pending: ReturnType<typeof launch>;
+
           if (order === "approve_first") {
             await s1.query(
               "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
@@ -238,19 +240,11 @@ describe.skipIf(!ADMIN_URL)(
             );
             await prepareCallerTx(s2, financeA);
 
-            const pending = launch(
+            pending = launch(
               s2,
               "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
               [fx.A.tenant, gift.id, donor2, rev, "Relink loses"],
             );
-
-            const waited = await blockedBy(db, pid2);
-            await s1.query("COMMIT");
-            const res2 = await pending;
-            await s2.query("ROLLBACK");
-            expect(waited).toBe(true);
-            expect(res2.ok).toBe(false);
-            expect(res2.code).toBe("23514");
           } else {
             await s1.query(
               "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
@@ -258,20 +252,22 @@ describe.skipIf(!ADMIN_URL)(
             );
             await prepareCallerTx(s2, financeA);
 
-            const pending = launch(
+            pending = launch(
               s2,
               "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
               [fx.A.tenant, gift.id, rev, randomUUID(), "Approve stale"],
             );
-
-            const waited = await blockedBy(db, pid2);
-            await s1.query("COMMIT");
-            const res2 = await pending;
-            await s2.query("ROLLBACK");
-            expect(waited).toBe(true);
-            expect(res2.ok).toBe(false);
-            expect(res2.code).toBe("40001");
           }
+
+          const waited = await blockedBy(db, pid2);
+          await s1.query("COMMIT");
+          const res2 = await pending;
+          await s2.query("ROLLBACK");
+          expect(waited).toBe(true);
+          expect(res2).toMatchObject({
+            ok: false,
+            code: order === "approve_first" ? "23514" : "40001",
+          });
         }),
     );
 
@@ -295,6 +291,8 @@ describe.skipIf(!ADMIN_URL)(
 
           await prepareCallerTx(s1, financeA);
 
+          let pending: ReturnType<typeof launch>;
+
           if (order === "approve_first") {
             await s1.query(
               "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
@@ -308,19 +306,11 @@ describe.skipIf(!ADMIN_URL)(
             );
             await prepareCallerTx(s2, financeA);
 
-            const pending = launch(
+            pending = launch(
               s2,
               "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4, $5) AS r",
               [fx.A.tenant, gift.id, newSplit, rev, "Review loses"],
             );
-
-            const waited = await blockedBy(db, pid2);
-            await s1.query("COMMIT");
-            const res2 = await pending;
-            await s2.query("ROLLBACK");
-            expect(waited).toBe(true);
-            expect(res2.ok).toBe(false);
-            expect(res2.code).toBe("23514");
           } else {
             await s1.query(
               "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4, $5) AS r",
@@ -328,20 +318,22 @@ describe.skipIf(!ADMIN_URL)(
             );
             await prepareCallerTx(s2, financeA);
 
-            const pending = launch(
+            pending = launch(
               s2,
               "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
               [fx.A.tenant, gift.id, rev, randomUUID(), "Approve stale"],
             );
-
-            const waited = await blockedBy(db, pid2);
-            await s1.query("COMMIT");
-            const res2 = await pending;
-            await s2.query("ROLLBACK");
-            expect(waited).toBe(true);
-            expect(res2.ok).toBe(false);
-            expect(res2.code).toBe("40001");
           }
+
+          const waited = await blockedBy(db, pid2);
+          await s1.query("COMMIT");
+          const res2 = await pending;
+          await s2.query("ROLLBACK");
+          expect(waited).toBe(true);
+          expect(res2).toMatchObject({
+            ok: false,
+            code: order === "approve_first" ? "23514" : "40001",
+          });
         }),
     );
 
@@ -597,12 +589,14 @@ describe.skipIf(!ADMIN_URL)(
 
           await prepareCallerTx(leader, financeA);
 
-          const r1 = (
-            await leader.query(
-              "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
-              [fx.A.tenant, lg.id, lr, randomUUID(), "First gift of entity"],
-            )
-          ).rows[0]!.r as { receipt_number: number };
+          const r1 = readCommand(
+            (
+              await leader.query(
+                "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+                [fx.A.tenant, lg.id, lr, randomUUID(), "First gift of entity"],
+              )
+            ).rows[0],
+          );
 
           await prepareCallerTx(follower, financeA);
 

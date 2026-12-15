@@ -18,7 +18,10 @@ import { WebStudioNotFoundView } from "../../../../apps/admin/src/cms-ui/web-stu
 import { StudioNavRail } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-nav-rail";
 import { StudioTopBar } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar";
 
-import type { LinkAdapterProps } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/providers/RouterAdapter/index.js";
+import type {
+  LinkAdapterProps,
+  RouterAdapterRouter,
+} from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/providers/RouterAdapter/index.js";
 
 /**
  * Leaving Web Studio for Mission Control is a full document load (AL-2675,
@@ -29,7 +32,7 @@ import type { LinkAdapterProps } from "../../../../apps/admin/node_modules/@payl
  */
 
 const fixture = vi.hoisted(() => ({
-  push: vi.fn(),
+  push: vi.fn<RouterAdapterRouter["push"]>(),
   replace: vi.fn(),
   getPreference: vi.fn(async () => null),
   setPreference: vi.fn(),

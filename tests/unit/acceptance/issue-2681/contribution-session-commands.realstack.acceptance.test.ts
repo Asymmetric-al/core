@@ -266,7 +266,7 @@ describe.skipIf(!ADMIN_URL)(
           await postedGift(B, financeB),
         );
 
-        expect(await ledgerRow(rowA)).toMatchObject({
+        await expect(ledgerRow(rowA)).resolves.toMatchObject({
           status: "pending",
           dispatch_attempts: 0,
         });
@@ -287,7 +287,7 @@ describe.skipIf(!ADMIN_URL)(
           message: undefined,
         });
         expect(outcomeOf(first).outcome).toBe("recorded");
-        expect(await ledgerRow(rowA)).toEqual({
+        await expect(ledgerRow(rowA)).resolves.toEqual({
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: [`${CONTRIBUTION_RECEIPT_RESEND_EVENT}:${rowA}`],
@@ -314,7 +314,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(crossOrg.ok).toBe(false);
         expect(crossOrg.code).toBe("42501");
-        expect(await ledgerRow(rowB)).toMatchObject({
+        await expect(ledgerRow(rowB)).resolves.toMatchObject({
           status: "pending",
           dispatch_attempts: 0,
         });

@@ -213,7 +213,9 @@ describe("DataTableResponsive row keyboard", () => {
   });
 
   it("opens the row with Enter on the row itself", () => {
-    const onRowClick = vi.fn();
+    const onRowClick =
+      vi.fn<NonNullable<DataTableResponsiveProps<Gift>["onRowClick"]>>();
+
     renderTable({ onRowClick });
     const [, second] = bodyRows();
 

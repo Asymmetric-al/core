@@ -227,19 +227,19 @@ export class Stack {
     }
 
     this.closed = true;
-    await (this.connected ? this.db.end() : Promise.resolve()).finally(
-      async () => {
-        try {
-          if (this.created) {
-            await this.admin.query(
-              `DROP DATABASE ${this.database} WITH (FORCE)`,
-            );
-          }
-        } finally {
-          await this.admin.end();
+    const closing = this.connected ? this.db.end() : Promise.resolve();
+
+    try {
+      await closing;
+    } finally {
+      try {
+        if (this.created) {
+          await this.admin.query(`DROP DATABASE ${this.database} WITH (FORCE)`);
         }
-      },
-    );
+      } finally {
+        await this.admin.end();
+      }
+    }
   }
   policies() {
     return this.rows(`select policyname, permissive, roles::text[] as roles, cmd, qual, with_check

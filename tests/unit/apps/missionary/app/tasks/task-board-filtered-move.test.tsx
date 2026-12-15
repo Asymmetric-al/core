@@ -34,6 +34,7 @@ const hooks = vi.hoisted(() => ({
   moveTask: vi.fn(),
 }));
 
+const moves: Promise<void>[] = [];
 const board = vi.hoisted(() => ({ result: null as boolean | null }));
 
 vi.mock("@asym/lib/hooks", () => ({
@@ -63,21 +64,27 @@ vi.mock("@asym/missionary/components/task-kanban-board", () => ({
   TaskKanbanBoard: ({
     tasks,
     onMoveTask,
-  }: React.ComponentProps<typeof TaskKanbanBoard>) => (
-    <div>
-      <output aria-label="Shown task IDs">
-        {tasks.map((task) => task.id).join(",")}
-      </output>
-      <button
-        type="button"
-        onClick={async () => {
-          board.result = await onMoveTask("a", "not_started", 1);
-        }}
-      >
-        Move A after C
-      </button>
-    </div>
-  ),
+  }: React.ComponentProps<typeof TaskKanbanBoard>) => {
+    async function move() {
+      board.result = await onMoveTask("a", "not_started", 1);
+    }
+
+    return (
+      <div>
+        <output aria-label="Shown task IDs">
+          {tasks.map((task) => task.id).join(",")}
+        </output>
+        <button
+          type="button"
+          onClick={() => {
+            moves.push(move());
+          }}
+        >
+          Move A after C
+        </button>
+      </div>
+    );
+  },
 }));
 
 vi.mock("@asym/env", () => ({
@@ -153,6 +160,7 @@ test.each([
 
     fireEvent.click(screen.getByRole("button", { name: "Move A after C" }));
 
+    await Promise.all(moves.splice(0));
     await waitFor(() => expect(board.result).toBe(success));
     expect(hooks.moveTask.mock.calls).toEqual([["a", "not_started", 2]]);
     expect(hooks.tasks.map((task) => [task.id, task.sort_key])).toEqual([

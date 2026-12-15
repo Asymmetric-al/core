@@ -190,12 +190,12 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const c = await claimEvent(db, event.id);
-      expect(
-        await rpc("select public.defer_payment_event($1,$2) r", [
+      await expect(
+        rpc("select public.defer_payment_event($1,$2) r", [
           event.id,
           c.attempt,
         ]),
-      ).toMatchObject({ outcome: "deferred" });
+      ).resolves.toMatchObject({ outcome: "deferred" });
 
       const claim = await rpc(`select public.claim_deferred_${kind}($1) r`, [
         event.id,
@@ -271,7 +271,8 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         stageId: t.stageId,
-        untouched: async () => expect(await snapshot()).toEqual(before),
+        untouched: async () =>
+          await expect(snapshot()).resolves.toEqual(before),
       };
     }
 
@@ -507,13 +508,13 @@ describe.skipIf(!ADMIN_URL)(
           disputed,
           trigger,
         ] of expected) {
-          expect(await state(s)).toEqual({
+          await expect(state(s)).resolves.toEqual({
             status,
             review_reason: reason,
             refund_amount: refundAmount,
             payment: "completed",
           });
-          expect(await history(s)).toEqual([
+          await expect(history(s)).resolves.toEqual([
             {
               action: "staged_gift_closed_returned",
               user_id: null,
@@ -528,7 +529,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           ]);
           await expect(postingAnswer(s)).resolves.toBe(EXHAUSTED);
-          expect(await approve(s)).toMatchObject({
+          await expect(approve(s)).resolves.toMatchObject({
             ok: false,
             code: "23514",
             message: CLOSED,
@@ -581,7 +582,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
         for (const s of [c1, c2]) {
-          expect(await resend(s)).toMatchObject({
+          await expect(resend(s)).resolves.toMatchObject({
             ok: false,
             code: "23514",
             message: "unposted_line_based_receipt",
@@ -655,7 +656,9 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0],
         );
 
-        expect(await resend(c1, legacyDonation, legacyGift)).toMatchObject({
+        await expect(
+          resend(c1, legacyDonation, legacyGift),
+        ).resolves.toMatchObject({
           ok: false,
           code: "23514",
           message: "legacy_staged_gift_refused",
@@ -669,11 +672,11 @@ describe.skipIf(!ADMIN_URL)(
           "closed",
         );
 
-        expect(await ledgerRows(A.tenant)).toBe(0);
-        expect(await state(control)).toEqual(controlBefore);
+        await expect(ledgerRows(A.tenant)).resolves.toBe(0);
+        await expect(state(control)).resolves.toEqual(controlBefore);
         expect(controlBefore.status).toBe("needs_review");
-        expect(await history(control)).toEqual([]);
-        expect(await ledgerRows(B.tenant)).toBe(0);
+        await expect(history(control)).resolves.toEqual([]);
+        await expect(ledgerRows(B.tenant)).resolves.toBe(0);
       }));
 
     it("reopens a closed gift when a confirmed refund fails or a lost dispute is won, keeps the dispute hold so nothing posts silently, and blocks closure again", () =>
@@ -687,7 +690,7 @@ describe.skipIf(!ADMIN_URL)(
         await bTwin.untouched();
         await change(r1, "refund", 10_000, "failed", full.id);
         await bTwin.untouched();
-        expect(await state(r1)).toMatchObject({
+        await expect(state(r1)).resolves.toMatchObject({
           status: "needs_review",
           review_reason: "Refund failed after confirmation",
           refund_amount: 0,
@@ -700,7 +703,7 @@ describe.skipIf(!ADMIN_URL)(
         await bTwin.untouched();
         await change(r2, "refund", 4000, "failed", part.id);
         await bTwin.untouched();
-        expect(await state(r2)).toMatchObject({
+        await expect(state(r2)).resolves.toMatchObject({
           status: "needs_review",
           review_reason: "Refund failed after confirmation",
         });
@@ -711,7 +714,7 @@ describe.skipIf(!ADMIN_URL)(
         await bTwin.untouched();
         await change(r3, "dispute", 10_000, "won", dispute.id);
         await bTwin.untouched();
-        expect(await state(r3)).toMatchObject({
+        await expect(state(r3)).resolves.toMatchObject({
           status: "needs_review",
           review_reason: "held",
         });
@@ -737,12 +740,12 @@ describe.skipIf(!ADMIN_URL)(
           expect((await openHolds(s)).map((h) => h.reason)).toEqual([
             "dispute_review",
           ]);
-          expect(
-            await rpc("select public.auto_post_staged_gift($1) r", [s.stageId]),
-          ).not.toMatchObject({ outcome: "posted" });
+          await expect(
+            rpc("select public.auto_post_staged_gift($1) r", [s.stageId]),
+          ).resolves.not.toMatchObject({ outcome: "posted" });
         }
 
-        expect(await ledgerRows(A.tenant)).toBe(0);
+        await expect(ledgerRows(A.tenant)).resolves.toBe(0);
         await expect(closeTenant(await operator(), A.tenant)).resolves.toBe(
           "tenant_has_active_obligations",
         );
@@ -778,13 +781,13 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             outcomeOf(await closeCommand(s.finance, A.tenant, s.stageId)),
           ).toMatchObject({ status: before.status, changed: false });
-          expect(await history(s)).toEqual([]);
+          await expect(history(s)).resolves.toEqual([]);
           await expect(postingAnswer(s)).resolves.not.toBe(EXHAUSTED);
           await bTwin.untouched();
         }
 
         await expect(postingAnswer(partial)).resolves.toBe("posted");
-        expect(await ledgerRows(A.tenant)).toBe(0);
+        await expect(ledgerRows(A.tenant)).resolves.toBe(0);
       }));
 
     it("refuses posting and hold resolution on a closed gift, and closes a gift stuck open before this change on the sweep's refusal or on its last hold", () =>
@@ -796,17 +799,17 @@ describe.skipIf(!ADMIN_URL)(
         await change(closed, "dispute", 10_000, "lost");
         const [hold] = await openHolds(closed);
         expect(hold?.reason).toBe("dispute_review");
-        expect(await resolveHold(closed, hold!.id)).toMatchObject({
+        await expect(resolveHold(closed, hold!.id)).resolves.toMatchObject({
           ok: false,
           code: "23514",
           message: CLOSED,
         });
-        expect(await approve(closed)).toMatchObject({
+        await expect(approve(closed)).resolves.toMatchObject({
           ok: false,
           code: "23514",
           message: CLOSED,
         });
-        expect(await openHolds(closed)).toHaveLength(1);
+        await expect(openHolds(closed)).resolves.toHaveLength(1);
 
         const unheld = await stage(A, "StuckUnheld");
         await change(unheld, "refund", 6000, "succeeded");
@@ -828,11 +831,9 @@ describe.skipIf(!ADMIN_URL)(
             [A.tenant, "Enable sweep for stuck gift"],
           ),
         );
-        expect(
-          await rpc("select public.auto_post_staged_gift($1) r", [
-            unheld.stageId,
-          ]),
-        ).toMatchObject({ outcome: "refused", refusal: CLOSED });
+        await expect(
+          rpc("select public.auto_post_staged_gift($1) r", [unheld.stageId]),
+        ).resolves.toMatchObject({ outcome: "refused", refusal: CLOSED });
         expect((await state(unheld)).status).toBe("refunded");
         await bTwin.untouched();
         expect(
@@ -854,7 +855,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         const [heldHold] = await openHolds(held);
         outcomeOf(await resolveHold(held, heldHold!.id));
-        expect(await state(held)).toMatchObject({
+        await expect(state(held)).resolves.toMatchObject({
           status: "voided",
           review_reason: REASON.both,
         });
@@ -872,7 +873,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
 
-        expect(await ledgerRows(A.tenant)).toBe(0);
+        await expect(ledgerRows(A.tenant)).resolves.toBe(0);
       }));
 
     it("closes a stuck exhausted gift with two open holds only on its last hold, answers a retry of a resolved hold as already resolved, and still refuses an open hold on a closed gift", () =>
@@ -901,8 +902,8 @@ describe.skipIf(!ADMIN_URL)(
           open_holds: 1,
         });
         expect((await state(stuck)).status).toBe("needs_review");
-        expect(await history(stuck)).toHaveLength(closesBefore);
-        expect(await openHolds(stuck)).toEqual([
+        await expect(history(stuck)).resolves.toHaveLength(closesBefore);
+        await expect(openHolds(stuck)).resolves.toEqual([
           { id: dispute, reason: "dispute_review" },
         ]);
         await bTwin.untouched();
@@ -911,7 +912,7 @@ describe.skipIf(!ADMIN_URL)(
           hold_id: dispute,
           open_holds: 0,
         });
-        expect(await state(stuck)).toMatchObject({
+        await expect(state(stuck)).resolves.toMatchObject({
           status: "voided",
           review_reason: REASON.both,
         });
@@ -926,7 +927,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         for (const hold of [large, dispute]) {
-          expect(await resolveHold(stuck, hold)).toMatchObject({
+          await expect(resolveHold(stuck, hold)).resolves.toMatchObject({
             ok: false,
             code: "55000",
             message: "gift_hold_already_resolved",
@@ -948,7 +949,7 @@ describe.skipIf(!ADMIN_URL)(
           [refunded, late],
           [disputed, disputeHold!.id],
         ] as const) {
-          expect(await resolveHold(s, hold)).toMatchObject({
+          await expect(resolveHold(s, hold)).resolves.toMatchObject({
             ok: false,
             code: "23514",
             message: CLOSED,
@@ -957,7 +958,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await bTwin.untouched();
-        expect(await ledgerRows(A.tenant)).toBe(0);
+        await expect(ledgerRows(A.tenant)).resolves.toBe(0);
       }));
 
     it("gives staff one command that closes a stuck exhausted gift, leaves others alone, changes nothing twice and refuses anyone without the posting capability in the organization", () =>
@@ -972,7 +973,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.staged_gifts set status='needs_review', review_reason='held' where tenant_id=$1 and id=$2",
           [A.tenant, stuck.stageId],
         );
-        expect(await openHolds(stuck)).toEqual([]);
+        await expect(openHolds(stuck)).resolves.toEqual([]);
         const before = (await history(stuck)).length;
 
         const open = await stage(A, "PartlyRefunded");
@@ -1036,7 +1037,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           outcomeOf(await closeCommand(stuck.finance, A.tenant, stuck.stageId)),
         ).toMatchObject({ status: "refunded", changed: false });
-        expect(await history(stuck)).toHaveLength(before + 1);
+        await expect(history(stuck)).resolves.toHaveLength(before + 1);
         await bTwin.untouched();
 
         const answer = (r: Awaited<ReturnType<typeof closeCommand>>) => ({
@@ -1066,9 +1067,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           outcomeOf(await closeCommand(open.finance, A.tenant, open.stageId)),
         ).toMatchObject({ status: openBefore.status, changed: false });
-        expect(await state(open)).toEqual(openBefore);
-        expect(await history(open)).toEqual([]);
-        expect(await ledgerRows(A.tenant)).toBe(0);
+        await expect(state(open)).resolves.toEqual(openBefore);
+        await expect(history(open)).resolves.toEqual([]);
+        await expect(ledgerRows(A.tenant)).resolves.toBe(0);
       }));
 
     it("the route's approve arguments meet the exact returned-money refusal, and its close arguments then close the gift once, only in the caller's organization", () =>
@@ -1156,7 +1157,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "refunded",
           changed: false,
         });
-        expect(await ledgerRows(A.tenant)).toBe(0);
+        await expect(ledgerRows(A.tenant)).resolves.toBe(0);
       }));
 
     it("keeps the helpers off every request role, and its rollback restores the previous catalog exactly (the follow-up 20270210010000 patches resolve_gift_hold, so it is unwound first and re-applied last)", () =>
@@ -1175,20 +1176,22 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const fn of NEW_FUNCTIONS.slice(0, 4)) {
           for (const who of ["anon", "authenticated", "service_role"]) {
-            expect(await may(fn, who), `${who} ${fn}`).toBe(false);
+            await expect(may(fn, who), `${who} ${fn}`).resolves.toBe(false);
           }
         }
 
         for (const fn of NEW_FUNCTIONS.slice(0, 3)) {
-          expect(await may(fn, "tenant_guard")).toBe(true);
+          await expect(may(fn, "tenant_guard")).resolves.toBe(true);
         }
 
-        expect(await may(NEW_FUNCTIONS[3]!, "tenant_guard")).toBe(false);
+        await expect(may(NEW_FUNCTIONS[3]!, "tenant_guard")).resolves.toBe(
+          false,
+        );
 
         for (const fn of NEW_FUNCTIONS.slice(4)) {
-          expect(await may(fn, "authenticated")).toBe(true);
-          expect(await may(fn, "anon")).toBe(false);
-          expect(await may(fn, "service_role")).toBe(false);
+          await expect(may(fn, "authenticated")).resolves.toBe(true);
+          await expect(may(fn, "anon")).resolves.toBe(false);
+          await expect(may(fn, "service_role")).resolves.toBe(false);
         }
 
         const catalog = async () =>
@@ -1241,7 +1244,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const lost = await stage(A, "LostThenWon");
         const dispute = await change(lost, "dispute", 10_000, "lost");
-        expect(await state(lost)).toMatchObject({
+        await expect(state(lost)).resolves.toMatchObject({
           status: "voided",
           review_reason: REASON.dispute,
         });
@@ -1250,11 +1253,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(migrationSql(FOLLOW_UP_ROLLBACK));
         await db.query(migrationSql(ROLLBACK));
 
-        expect(await state(lost)).toMatchObject({
+        await expect(state(lost)).resolves.toMatchObject({
           status: "needs_review",
           review_reason: "held",
         });
-        expect(await rollbackRows(A.tenant)).toEqual([
+        await expect(rollbackRows(A.tenant)).resolves.toEqual([
           {
             resource_id: lost.stageId,
             user_id: null,
@@ -1268,7 +1271,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           },
         ]);
-        expect(await rollbackRows(B.tenant)).toEqual([]);
+        await expect(rollbackRows(B.tenant)).resolves.toEqual([]);
         await bTwin.untouched();
 
         await change(lost, "dispute", 10_000, "won", dispute.id);
@@ -1280,7 +1283,7 @@ describe.skipIf(!ADMIN_URL)(
 
         outcomeOf(await approve(lost));
         expect((await state(lost)).status).toBe("posted");
-        expect(await ledgerRows(A.tenant)).toBe(1);
+        await expect(ledgerRows(A.tenant)).resolves.toBe(1);
         await bTwin.untouched();
       }));
   },

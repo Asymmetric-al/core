@@ -178,7 +178,7 @@ describe("rich-text-editor/rich-text-editor", () => {
   });
 
   it("calls onChange with JSON when content changes", async () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<(value: string) => void>();
 
     render(
       <EditorRoot value="" onChange={onChange}>
@@ -197,7 +197,7 @@ describe("rich-text-editor/rich-text-editor", () => {
   });
 
   it("preserves formatted stored content through a real JSON to HTML round trip", () => {
-    const onRoundTrip = vi.fn();
+    const onRoundTrip = vi.fn<(before: unknown, after: unknown) => void>();
 
     const value = JSON.stringify({
       type: "doc",

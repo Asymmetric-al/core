@@ -146,12 +146,19 @@ function legacyRecord(
 }
 
 describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b, test 9)", () => {
-  let rpc: ReturnType<typeof vi.fn>;
+  type Rpc = (
+    fn: string,
+  ) => Promise<
+    | { data: object; error: null }
+    | { data: null; error: { code: string; message?: string } }
+  >;
+
+  let rpc: ReturnType<typeof vi.fn<Rpc>>;
 
   beforeEach(() => {
     vi.stubEnv("OPERATIONS_NAMES", OPS_HOST);
     h.auth.mockResolvedValue(auth());
-    rpc = vi.fn(async (fn: string) => {
+    rpc = vi.fn<Rpc>(async (fn: string) => {
       if (fn === "platform_operator_session") {
         return { data: { operator_id: OP_USER }, error: null };
       }

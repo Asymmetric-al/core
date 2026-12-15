@@ -266,17 +266,30 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
   it("answers a login with a record, one without or already linked, an outage opening the claim, a limited one, a suppressed one, one whose lease is held, an organization with no sender and a failed send with one status, body and headers, before any work that depends on the address", async () => {
     const cases: (() => void)[] = [
       () => undefined,
-      () => h.issue.mockResolvedValueOnce(null),
-      () =>
+      () => {
+        h.issue.mockResolvedValueOnce(null);
+      },
+      () => {
         h.answer.mockReturnValueOnce({
           data: null,
           error: { code: "57014", message: "canceling statement" },
-        }),
-      () => h.take.mockResolvedValueOnce(false),
-      () => h.consent.mockResolvedValueOnce({ allowed: false }),
-      () => h.lease.mockResolvedValueOnce(null),
-      () => h.sender.mockResolvedValueOnce(null),
-      () => h.deliver.mockResolvedValueOnce({ status: "failed", called: true }),
+        });
+      },
+      () => {
+        h.take.mockResolvedValueOnce(false);
+      },
+      () => {
+        h.consent.mockResolvedValueOnce({ allowed: false });
+      },
+      () => {
+        h.lease.mockResolvedValueOnce(null);
+      },
+      () => {
+        h.sender.mockResolvedValueOnce(null);
+      },
+      () => {
+        h.deliver.mockResolvedValueOnce({ status: "failed", called: true });
+      },
     ];
 
     const answers = [];

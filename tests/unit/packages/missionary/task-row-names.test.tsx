@@ -24,7 +24,10 @@ function makeTask(overrides: Partial<Task>): Task {
   };
 }
 
-function renderRows(tasks: Task[], onComplete = vi.fn()) {
+function renderRows(
+  tasks: Task[],
+  onComplete = vi.fn<(id: Task["id"]) => void>(),
+) {
   render(
     <>
       {tasks.map((task, index) => (

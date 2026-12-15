@@ -338,8 +338,8 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       .mockReturnValueOnce(late.promise);
 
     vi.stubGlobal("fetch", read);
-    const first = vi.fn();
-    const second = vi.fn();
+    const first = vi.fn<Parameters<typeof subscribeToClientAuthState>[0]>();
+    const second = vi.fn<Parameters<typeof subscribeToClientAuthState>[0]>();
     await setSignal("user-a");
     const stopFirst = subscribeToClientAuthState(first);
     await setSignal(personB.id);

@@ -8,6 +8,7 @@ import { runProviderOperation } from "../../../../../packages/api/src/donate/pro
 import type {
   PaymentProviderAdapter,
   PaymentProviderAnswer,
+  ProviderOperationLogEntry,
   ProviderOperationRpc,
   ProviderOperationRpcArgs,
   ProviderOperationRpcName,
@@ -536,7 +537,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     ]) {
       const { rpc, calls } = claimedRpc({ attempt: 3 }, { data: null, error });
       const { fake, adapter } = fakeAdapter(succeed());
-      const log = vi.fn();
+      const log = vi.fn<(entry: ProviderOperationLogEntry) => void>();
 
       const run = await runProviderOperation({
         rpc,
@@ -585,7 +586,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       errorCode: "stripe_timeout",
     });
 
-    const log = vi.fn();
+    const log = vi.fn<(entry: ProviderOperationLogEntry) => void>();
 
     const run = await runProviderOperation({
       rpc,

@@ -16,7 +16,7 @@ import { SupportCard } from "../../../../packages/missionary/components/home/hom
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   metrics: vi.fn(),
-  refetch: vi.fn(),
+  refetch: vi.fn<() => void>(),
 }));
 
 vi.mock("@asym/database/hooks", () => ({

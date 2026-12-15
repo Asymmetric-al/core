@@ -769,26 +769,25 @@ describe.skipIf(!ready)(
 
       const byEmail = ids.shownEmail!.slice(0, 12);
 
-      expect(await search(byEmail)).toEqual(
-        await todaySearch(fx.A.tenant, byEmail),
-      );
-      expect(await search(byEmail)).toEqual([ids.shownDonor]);
+      const matchedDonors = await search(byEmail);
+      expect(matchedDonors).toEqual(await todaySearch(fx.A.tenant, byEmail));
+      await expect(search(byEmail)).resolves.toEqual([ids.shownDonor]);
 
       const today = await todaySearch(fx.A.tenant, "zephyrine");
       expect(today).toEqual(
         [ids.shownDonor!, ids.leftDonor!, ids.recordDonor!].toSorted(),
       );
-      expect(await search("zephyrine")).toEqual(
+      await expect(search("zephyrine")).resolves.toEqual(
         today.filter((id) => id !== ids.leftDonor),
       );
-      expect(await search("Record Left")).toEqual([ids.leftDonor]);
+      await expect(search("Record Left")).resolves.toEqual([ids.leftDonor]);
 
-      expect(await todaySearch(fx.A.tenant, "quillon")).toEqual([
+      await expect(todaySearch(fx.A.tenant, "quillon")).resolves.toEqual([
         ids.hiddenDonor,
       ]);
-      expect(await search("quillon")).toEqual([]);
-      expect(await search("bobby")).toEqual([ids.hiddenDonor]);
-      expect(await search("Record Hidden")).toEqual([ids.hiddenDonor]);
+      await expect(search("quillon")).resolves.toEqual([]);
+      await expect(search("bobby")).resolves.toEqual([ids.hiddenDonor]);
+      await expect(search("Record Hidden")).resolves.toEqual([ids.hiddenDonor]);
     });
 
     it("donor login labels come from the member directory and every avatar is null", async () => {
@@ -1014,7 +1013,7 @@ describe.skipIf(!ready)(
             found.body.rows.map((row) => row.id),
             "the wildcard-only gift is not found",
           ).not.toContain(giftByIntent[wildcardOnlyIntent]);
-          expect(await listOfB()).toEqual(before);
+          await expect(listOfB()).resolves.toEqual(before);
         },
       );
 
@@ -1033,7 +1032,7 @@ describe.skipIf(!ready)(
           expect(
             donorIdsOf(found.body.rows as { donorId: string | null }[]),
           ).toEqual([donorByName[name]]);
-          expect(await listOfB()).toEqual(before);
+          await expect(listOfB()).resolves.toEqual(before);
         },
       );
 
@@ -1053,7 +1052,7 @@ describe.skipIf(!ready)(
             .map((name) => donorByName[name])
             .toSorted(),
         );
-        expect(await listOfB()).toEqual(before);
+        await expect(listOfB()).resolves.toEqual(before);
       });
 
       it("a search for a lone double quote answers 200 (it was a 5xx); B's list is unchanged", async () => {
@@ -1068,7 +1067,7 @@ describe.skipIf(!ready)(
         expect(
           donorIdsOf(found.body.rows as { donorId: string | null }[]),
         ).toEqual([donorByName[named.quote!]]);
-        expect(await listOfB()).toEqual(before);
+        await expect(listOfB()).resolves.toEqual(before);
       });
 
       async function pageThrough(sort: string) {
@@ -1130,7 +1129,7 @@ describe.skipIf(!ready)(
             ).toEqual([gift]);
           }
 
-          expect(await listOfB()).toEqual(before);
+          await expect(listOfB()).resolves.toEqual(before);
         },
       );
 
@@ -1180,7 +1179,7 @@ describe.skipIf(!ready)(
           returned.filter((id) => !whole.includes(id)),
           "every row is one of A's own",
         ).toEqual([]);
-        expect(await listOfB()).toEqual(rowsOfB);
+        await expect(listOfB()).resolves.toEqual(rowsOfB);
       });
 
       it.each([
@@ -1218,7 +1217,7 @@ describe.skipIf(!ready)(
 
           expect(refused.status).toBe(400);
           expect(refused.body).toMatchObject({ code: "INVALID_CURSOR" });
-          expect(await listOfB()).toEqual(before);
+          await expect(listOfB()).resolves.toEqual(before);
         },
       );
     });

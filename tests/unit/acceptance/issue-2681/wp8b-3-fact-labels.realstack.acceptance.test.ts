@@ -104,14 +104,16 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function orgFund(admin: Staff, side: Side, name: string) {
-      return outcomeOf(
-        await asCaller(
-          db,
-          admin,
-          "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
-          [side.tenant, side.entity, name],
+      return readRowId(
+        outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
+            [side.tenant, side.entity, name],
+          ),
         ),
-      ).id as string;
+      );
     }
 
     async function setting(admin: Staff, enabled: boolean) {
@@ -186,7 +188,13 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(rows).toHaveLength(1);
 
-      return rows[0]!.lines_snapshot as Record<string, unknown>[];
+      const snapshot = readRow(rows[0]).lines_snapshot;
+
+      if (!Array.isArray(snapshot)) {
+        throw new TypeError("Expected receipt snapshot lines");
+      }
+
+      return readRows(snapshot);
     }
 
     function expected(w: string, own: string, general: string) {
@@ -285,15 +293,17 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await role(db, null);
 
-        const defs = (
-          await db.query(
-            `SELECT p.oid::regprocedure::text AS fn, pg_get_functiondef(p.oid) AS def
+        const defs = readRows(
+          (
+            await db.query(
+              `SELECT p.oid::regprocedure::text AS fn, pg_get_functiondef(p.oid) AS def
                FROM pg_proc AS p
               WHERE p.oid IN ('tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)'::regprocedure,
                               'tenant_guard.auto_post_staged_gift(uuid,uuid)'::regprocedure)
               ORDER BY 1`,
-          )
-        ).rows as { fn: string; def: string }[];
+            )
+          ).rows,
+        ).map(({ fn, def }) => ({ fn: readText(fn), def: readText(def) }));
 
         expect(defs).toHaveLength(2);
 

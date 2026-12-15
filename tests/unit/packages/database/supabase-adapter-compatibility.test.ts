@@ -16,6 +16,7 @@ import {
 } from "../../../../packages/database/node_modules/@tanstack/db/dist/esm/index.js";
 import { QueryClient } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { z } from "../../../../packages/database/node_modules/zod";
+import type { QueryCollectionUtils } from "../../../../packages/database/node_modules/@tanstack/query-db-collection/dist/esm/index.js";
 
 const rowSchema = z.object({
   id: z.string(),
@@ -184,7 +185,11 @@ function table(
     removeChannel: async () => "ok",
   } as unknown as Supabase;
 
-  const collection = createCollection(
+  const collection = createCollection<
+    typeof rowSchema,
+    string | number,
+    QueryCollectionUtils<Row>
+  >(
     supabaseCollectionOptions({
       tableName,
       schema: rowSchema,
@@ -330,7 +335,7 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
       .mockImplementationOnce(async (...args) => {
         await acceptance;
 
-        return writeUpsert(...args);
+        await writeUpsert(...args);
       });
 
     const transaction = collection.insert(row("pending"));

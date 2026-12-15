@@ -28,6 +28,7 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Fixture, GiftOptions, Side, Staff } from "./wp8a-rest2a-harness";
 import {
+  readBoolean,
   readCommand,
   readRow,
   readRowId,
@@ -208,7 +209,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const answerOf = (a: Awaited<ReturnType<typeof launch>>) =>
-      a.ok ? (a.rows[0]!.r as Record<string, unknown>) : null;
+      a.ok ? readCommand(a.rows[0]) : null;
 
     async function race(
       leader: Client,
@@ -439,13 +440,16 @@ describe.skipIf(!ADMIN_URL)(
               b,
               async () => {
                 const done = await lead(a);
-                expect(done.ok, done.message).toBe(true);
+                expect(done.ok, done.ok ? undefined : done.message).toBe(true);
               },
               () => follow(b),
             );
 
             expect(result.waited).toBe(true);
-            expect(result.followed.ok, result.followed.message).toBe(true);
+            expect(
+              result.followed.ok,
+              result.followed.ok ? undefined : result.followed.message,
+            ).toBe(true);
             await expect(holdReasons(gift.id)).resolves.toEqual([
               "restricted_worker",
             ]);
@@ -511,7 +515,7 @@ describe.skipIf(!ADMIN_URL)(
               b,
               async () => {
                 const done = await lead(a);
-                expect(done.ok, done.message).toBe(true);
+                expect(done.ok, done.ok ? undefined : done.message).toBe(true);
               },
               () => follow(b),
             );
@@ -525,7 +529,10 @@ describe.skipIf(!ADMIN_URL)(
               ]);
               await expect(postedOf(gift.id)).resolves.toEqual([]);
             } else {
-              expect(result.followed.ok, result.followed.message).toBe(true);
+              expect(
+                result.followed.ok,
+                result.followed.ok ? undefined : result.followed.message,
+              ).toBe(true);
               await expect(postedOf(gift.id)).resolves.toHaveLength(1);
               expect(
                 (
@@ -659,12 +666,16 @@ describe.skipIf(!ADMIN_URL)(
           await settingOn(adminA);
           const workerA = await worker(db, fx.A, "standard");
 
-          const party = (
-            await db.query(
-              "SELECT party_id FROM public.missionaries WHERE id = $1",
-              [workerA],
-            )
-          ).rows[0]!.party_id as string;
+          const party = readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT party_id FROM public.missionaries WHERE id = $1",
+                  [workerA],
+                )
+              ).rows[0],
+            ).party_id,
+          );
 
           const gift = await committedPaidGift(fx.A, {
             lines: [
@@ -857,15 +868,17 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe("posted");
       });
 
-      const receipt = (
-        await db.query(
-          `SELECT f.id AS facts,f.posted_gift_id AS posted,r.id AS file,m.party_id AS party
+      const receipt = readRow(
+        (
+          await db.query(
+            `SELECT f.id AS facts,f.posted_gift_id AS posted,r.id AS file,m.party_id AS party
            FROM public.posted_gifts g JOIN public.gift_receipt_facts f ON (f.tenant_id,f.posted_gift_id)=(g.tenant_id,g.id)
            JOIN public.gift_receipt_files r ON (r.tenant_id,r.facts_id)=(f.tenant_id,f.id)
            JOIN public.missionaries m ON m.tenant_id=g.tenant_id AND m.id=$2 WHERE g.staged_gift_id=$1`,
-          [gift.id, workerId],
-        )
-      ).rows[0]!;
+            [gift.id, workerId],
+          )
+        ).rows[0],
+      );
 
       const restrict = async (client: Client) => {
         await prepareCallerTx(client, admin);
@@ -877,7 +890,12 @@ describe.skipIf(!ADMIN_URL)(
         );
       };
 
-      return { ...receipt, restrict };
+      return {
+        facts: readText(receipt.facts),
+        posted: readText(receipt.posted),
+        file: readText(receipt.file),
+        restrict,
+      };
     }
 
     it.each([true, false])(
@@ -890,9 +908,16 @@ describe.skipIf(!ADMIN_URL)(
             [receipt.file],
           );
 
-          const [file] = (
-            await db.query("SELECT public.gift_receipt_file_claim(1) AS r")
-          ).rows[0].r.rows;
+          const claim = readCommand(
+            (await db.query("SELECT public.gift_receipt_file_claim(1) AS r"))
+              .rows[0],
+          );
+
+          if (!Array.isArray(claim.rows)) {
+            throw new TypeError("Expected receipt file claims");
+          }
+
+          const file = readRow(claim.rows[0]);
 
           expect(file.id).toBe(receipt.file);
           await db.query(
@@ -918,7 +943,7 @@ describe.skipIf(!ADMIN_URL)(
             s2,
             async () => {
               const a = await first(s1);
-              expect(a.ok, a.message).toBe(true);
+              expect(a.ok, a.ok ? undefined : a.message).toBe(true);
 
               if (!restrictionFirst) {
                 expect(answerOf(a)).toEqual({ outcome: "ready" });
@@ -928,7 +953,10 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(result.waited).toBe(true);
-          expect(result.followed.ok, result.followed.message).toBe(true);
+          expect(
+            result.followed.ok,
+            result.followed.ok ? undefined : result.followed.message,
+          ).toBe(true);
 
           if (restrictionFirst) {
             expect(answerOf(result.followed)).toEqual({
@@ -1001,21 +1029,26 @@ describe.skipIf(!ADMIN_URL)(
             s2,
             async () => {
               const a = await first(s1);
-              expect(a.ok, a.message).toBe(true);
+              expect(a.ok, a.ok ? undefined : a.message).toBe(true);
             },
             () => second(s2),
           );
 
           expect(result.waited).toBe(true);
-          expect(result.followed.ok, result.followed.message).toBe(true);
+          expect(
+            result.followed.ok,
+            result.followed.ok ? undefined : result.followed.message,
+          ).toBe(true);
           await db.query("SELECT private.process_receipt_reissues(25)");
 
-          const rows = (
-            await db.query(
-              "SELECT fact_reason, total_amount_cents::int AS cents,lines_snapshot->0->>'label' AS label FROM public.gift_receipt_facts WHERE tenant_id=$1 AND posted_gift_id=$2 ORDER BY facts_version",
-              [fx.A.tenant, receipt.posted],
-            )
-          ).rows;
+          const rows = readRows(
+            (
+              await db.query(
+                "SELECT fact_reason, total_amount_cents::int AS cents,lines_snapshot->0->>'label' AS label FROM public.gift_receipt_facts WHERE tenant_id=$1 AND posted_gift_id=$2 ORDER BY facts_version",
+                [fx.A.tenant, receipt.posted],
+              )
+            ).rows,
+          );
 
           expect(rows.at(-1)).toEqual({
             fact_reason: "worker_restricted",
@@ -1028,13 +1061,17 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ).toHaveLength(1);
 
-          if (
-            (
-              await db.query(
-                "SELECT to_regprocedure('private.posted_receipt_claim_current(uuid,uuid)') IS NOT NULL AS installed",
-              )
-            ).rows[0].installed
-          ) {
+          const installed = readBoolean(
+            readRow(
+              (
+                await db.query(
+                  "SELECT to_regprocedure('private.posted_receipt_claim_current(uuid,uuid)') IS NOT NULL AS installed",
+                )
+              ).rows[0],
+            ).installed,
+          );
+
+          if (installed) {
             const proof = await db.query(
               `SELECT f.fact_reason,private.posted_receipt_claim_current($1,f.id) AS allowed,
               private.posted_receipt_claim_current($3,f.id) AS foreign_allowed
@@ -1042,13 +1079,18 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, receipt.posted, fx.B.tenant],
             );
 
-            expect(proof.rows.slice(0, -1).every((f) => !f.allowed)).toBe(true);
-            expect(proof.rows.at(-1)).toEqual({
+            const permissions = readRows(proof.rows);
+            expect(
+              permissions.slice(0, -1).every((f) => !readBoolean(f.allowed)),
+            ).toBe(true);
+            expect(permissions.at(-1)).toEqual({
               fact_reason: "worker_restricted",
               allowed: true,
               foreign_allowed: false,
             });
-            expect(proof.rows.every((f) => !f.foreign_allowed)).toBe(true);
+            expect(
+              permissions.every((f) => !readBoolean(f.foreign_allowed)),
+            ).toBe(true);
           }
         }),
     );

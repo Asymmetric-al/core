@@ -9,7 +9,7 @@ import {
   useStudioFullscreen,
 } from "../../../../apps/admin/components/studio/shell-navigation-guard";
 
-const push = vi.fn();
+const push = vi.fn<(href: string) => void>();
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 

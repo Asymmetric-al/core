@@ -399,12 +399,12 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const c = await claimEvent(client, event.id);
-      expect(
-        await rpcOn(client, "select public.defer_payment_event($1,$2) r", [
+      await expect(
+        rpcOn(client, "select public.defer_payment_event($1,$2) r", [
           event.id,
           c.attempt,
         ]),
-      ).toMatchObject({ outcome: "deferred" });
+      ).resolves.toMatchObject({ outcome: "deferred" });
 
       const claimed = await rpcOn(
         client,
@@ -685,7 +685,7 @@ describe.skipIf(!ADMIN_URL)(
         const s = await stage(A, "InheritsFirst", missionary);
         await restrict(party);
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "held"),
           labelRow(1, null, "label", false),
         ]);
@@ -694,7 +694,7 @@ describe.skipIf(!ADMIN_URL)(
         const [v1, v2] = await factsOf(s);
         expect(v2!.reason).toBe("worker_restricted");
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "superseded"),
           labelRow(1, 2, "first"),
         ]);
@@ -703,8 +703,8 @@ describe.skipIf(!ADMIN_URL)(
           due: 1,
           disposition: "opened",
         });
-        expect(await corrections(A.tenant, B.tenant)).toBe(0);
-        expect(await logsOf(A.tenant, B.tenant)).toBe(0);
+        await expect(corrections(A.tenant, B.tenant)).resolves.toBe(0);
+        await expect(logsOf(A.tenant, B.tenant)).resolves.toBe(0);
       }));
 
     it("hands an unsent money receipt to the label reissue, keeps the label mail path as it is, and writes no old correction row for an earlier sent receipt", () =>
@@ -720,9 +720,9 @@ describe.skipIf(!ADMIN_URL)(
           [sent],
         );
         await providerRefund(s, 2000);
-        expect(await corrections(A.tenant, B.tenant)).toBe(0);
+        await expect(corrections(A.tenant, B.tenant)).resolves.toBe(0);
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "superseded"),
           mailOnly(2, "refund", "money", "held"),
         ]);
@@ -732,7 +732,7 @@ describe.skipIf(!ADMIN_URL)(
         const [, v2, v3] = await factsOf(s);
         expect(v3!.reason).toBe("worker_restricted");
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "superseded"),
           mailOnly(2, "refund", "money", "superseded"),
           labelRow(2, 3, "money"),
@@ -743,8 +743,8 @@ describe.skipIf(!ADMIN_URL)(
           code: "40001",
           disposition: "staff",
         });
-        expect(await corrections(A.tenant, B.tenant)).toBe(0);
-        expect(await logsOf(A.tenant, B.tenant)).toBe(1);
+        await expect(corrections(A.tenant, B.tenant)).resolves.toBe(0);
+        await expect(logsOf(A.tenant, B.tenant)).resolves.toBe(1);
       }));
 
     it("keeps the money reason when a refund overtakes a waiting label task", () =>
@@ -755,7 +755,7 @@ describe.skipIf(!ADMIN_URL)(
         await restrict(party);
         await providerRefund(s, 2000);
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "superseded"),
           mailOnly(2, "refund", "money", "held"),
           labelRow(1, null, "label", false),
@@ -764,14 +764,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("select private.process_receipt_reissues(25)");
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "superseded"),
           mailOnly(2, "refund", "money", "superseded"),
           labelRow(1, null),
           labelRow(2, 3, "money"),
         ]);
-        expect(await corrections(A.tenant, B.tenant)).toBe(0);
-        expect(await logsOf(A.tenant, B.tenant)).toBe(0);
+        await expect(corrections(A.tenant, B.tenant)).resolves.toBe(0);
+        await expect(logsOf(A.tenant, B.tenant)).resolves.toBe(0);
       }));
 
     async function committedSetup<T>(build: () => Promise<T>): Promise<T> {
@@ -828,8 +828,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(pass.ok, pass.message).toBe(true);
         await s2.query("COMMIT");
 
-        expect(await factsOf(s)).toHaveLength(1);
-        expect(await queueOf(s)).toEqual([
+        await expect(factsOf(s)).resolves.toHaveLength(1);
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "held"),
           labelRow(1, null, "label", false),
         ]);
@@ -837,12 +837,12 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("ROLLBACK");
         await db.query("select private.process_receipt_reissues(25)");
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "superseded"),
           labelRow(1, 2, "first"),
         ]);
-        expect(await corrections(fx.A.tenant, fx.B.tenant)).toBe(0);
-        expect(await logsOf(fx.A.tenant, fx.B.tenant)).toBe(0);
+        await expect(corrections(fx.A.tenant, fx.B.tenant)).resolves.toBe(0);
+        await expect(logsOf(fx.A.tenant, fx.B.tenant)).resolves.toBe(0);
       } finally {
         await Promise.allSettled([
           s1.query("ROLLBACK").catch(() => undefined),
@@ -936,14 +936,14 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(pass.ok, pass.message).toBe(true);
             const write = startMoneyWrite(s2, s);
-            expect(await blockedBy(db, pid2)).toBe(true);
+            await expect(blockedBy(db, pid2)).resolves.toBe(true);
             await otherGiftNotBlocked(s3, other);
             await s1.query("COMMIT");
             const done = await write;
             expect(done.ok, done.message).toBe(true);
             await s2.query("COMMIT");
 
-            expect(await queueOf(s)).toEqual([
+            await expect(queueOf(s)).resolves.toEqual([
               mailOnly(1, "initial", "first", "superseded"),
               mailOnly(3, "refund", "money", "held"),
               labelRow(1, 2, "first"),
@@ -959,7 +959,7 @@ describe.skipIf(!ADMIN_URL)(
               "select private.process_receipt_reissues(25)",
             );
 
-            expect(await blockedBy(db, pid1)).toBe(true);
+            await expect(blockedBy(db, pid1)).resolves.toBe(true);
             await otherGiftNotBlocked(s3, other);
             await s2.query("COMMIT");
             const done = await pass;
@@ -967,7 +967,7 @@ describe.skipIf(!ADMIN_URL)(
             await s1.query("COMMIT");
             await db.query("select private.process_receipt_reissues(25)");
 
-            expect(await queueOf(s)).toEqual([
+            await expect(queueOf(s)).resolves.toEqual([
               mailOnly(1, "initial", "first", "superseded"),
               mailOnly(2, "refund", "money", "superseded"),
               labelRow(1, null),
@@ -975,8 +975,8 @@ describe.skipIf(!ADMIN_URL)(
             ]);
           }
 
-          expect(await corrections(fx.A.tenant, fx.B.tenant)).toBe(0);
-          expect(await logsOf(fx.A.tenant, fx.B.tenant)).toBe(0);
+          await expect(corrections(fx.A.tenant, fx.B.tenant)).resolves.toBe(0);
+          await expect(logsOf(fx.A.tenant, fx.B.tenant)).resolves.toBe(0);
         } finally {
           await Promise.allSettled(
             [s1, s2, s3].map((c) => c.query("ROLLBACK").catch(() => undefined)),
@@ -1046,7 +1046,7 @@ describe.skipIf(!ADMIN_URL)(
             await s1.query("BEGIN");
             await s1.query("SET LOCAL lock_timeout = '10s'");
             const pending = settle(s1);
-            expect(await blockedBy(db, pid1)).toBe(true);
+            await expect(blockedBy(db, pid1)).resolves.toBe(true);
             await otherGiftNotBlocked(s3, other);
             await s2.query("COMMIT");
             const done = await pending;
@@ -1062,12 +1062,12 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows,
           ).toEqual([{ status: "sent" }]);
-          expect(await queueOf(s)).toEqual([
+          await expect(queueOf(s)).resolves.toEqual([
             mailOnly(1, "initial", "first", "superseded"),
             mailOnly(2, "refund", "money", "held"),
           ]);
-          expect(await corrections(fx.A.tenant, fx.B.tenant)).toBe(0);
-          expect(await logsOf(fx.A.tenant, fx.B.tenant)).toBe(1);
+          await expect(corrections(fx.A.tenant, fx.B.tenant)).resolves.toBe(0);
+          await expect(logsOf(fx.A.tenant, fx.B.tenant)).resolves.toBe(1);
         } finally {
           await Promise.allSettled(
             [s1, s2, s3].map((c) => c.query("ROLLBACK").catch(() => undefined)),
@@ -1112,14 +1112,14 @@ describe.skipIf(!ADMIN_URL)(
         try {
           await client!.query("BEGIN");
           await client!.query(downSql(INHERITANCE));
-          expect(await catalogOf(client!)).toEqual(writers);
+          await expect(catalogOf(client!)).resolves.toEqual(writers);
           await client!.query(downSql(WRITERS));
-          expect(await catalogOf(client!)).toEqual(base);
+          await expect(catalogOf(client!)).resolves.toEqual(base);
         } finally {
           await client!.query("ROLLBACK").catch(() => undefined);
         }
 
-        expect(await catalogOf(client!)).toEqual(inheritance);
+        await expect(catalogOf(client!)).resolves.toEqual(inheritance);
       });
 
       it("resets inherited label reasons to label and leaves superseded targets superseded on the second Down, then removes all no-predecessor targets on the first Down", async () => {
@@ -1263,7 +1263,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
           controlB: [mailOnly(1, "initial", "first", "held")],
         });
-        expect(await counts()).toEqual({
+        await expect(counts()).resolves.toEqual({
           no_predecessor: 9,
           label_rows: 2,
           inherited_labels: 2,
@@ -1272,8 +1272,8 @@ describe.skipIf(!ADMIN_URL)(
         try {
           await client!.query("BEGIN");
           await client!.query(downSql(INHERITANCE));
-          expect(await catalogOf(client!)).toEqual(writers);
-          expect(await snapshotQueues()).toEqual({
+          await expect(catalogOf(client!)).resolves.toEqual(writers);
+          await expect(snapshotQueues()).resolves.toEqual({
             heldFirst: [mailOnly(1, "initial", "first", "held")],
             heldMoney: [
               mailOnly(1, "initial", "first", "superseded"),
@@ -1294,7 +1294,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
             controlB: [mailOnly(1, "initial", "first", "held")],
           });
-          expect(await counts()).toEqual({
+          await expect(counts()).resolves.toEqual({
             no_predecessor: 9,
             label_rows: 2,
             inherited_labels: 0,
@@ -1303,16 +1303,16 @@ describe.skipIf(!ADMIN_URL)(
           await client!.query("ROLLBACK").catch(() => undefined);
         }
 
-        expect(await catalogOf(client!)).toEqual(inheritance);
-        expect(await snapshotQueues()).toEqual(before);
+        await expect(catalogOf(client!)).resolves.toEqual(inheritance);
+        await expect(snapshotQueues()).resolves.toEqual(before);
 
         try {
           await client!.query("BEGIN");
           await client!.query(downSql(INHERITANCE));
-          expect(await catalogOf(client!)).toEqual(writers);
+          await expect(catalogOf(client!)).resolves.toEqual(writers);
           await client!.query(downSql(WRITERS));
-          expect(await catalogOf(client!)).toEqual(base);
-          expect(await snapshotQueues()).toEqual({
+          await expect(catalogOf(client!)).resolves.toEqual(base);
+          await expect(snapshotQueues()).resolves.toEqual({
             heldFirst: [],
             heldMoney: [],
             heldSource: [],
@@ -1320,7 +1320,7 @@ describe.skipIf(!ADMIN_URL)(
             inheritedMoney: [labelRow(2, 3, "label")],
             controlB: [],
           });
-          expect(await counts()).toEqual({
+          await expect(counts()).resolves.toEqual({
             no_predecessor: 0,
             label_rows: 2,
             inherited_labels: 0,
@@ -1329,8 +1329,8 @@ describe.skipIf(!ADMIN_URL)(
           await client!.query("ROLLBACK").catch(() => undefined);
         }
 
-        expect(await catalogOf(client!)).toEqual(inheritance);
-        expect(await snapshotQueues()).toEqual(before);
+        await expect(catalogOf(client!)).resolves.toEqual(inheritance);
+        await expect(snapshotQueues()).resolves.toEqual(before);
       });
     });
   },

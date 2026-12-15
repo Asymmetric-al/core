@@ -162,14 +162,14 @@ async function recordKeys(page: Page) {
   await page.evaluate(() => {
     const log: KeyRecord[] = [];
     (window as SpecWindow).__keyLog = log;
-    window.addEventListener("keydown", (event) =>
+    window.addEventListener("keydown", (event) => {
       log.push({
         key: event.key,
         ctrlKey: event.ctrlKey,
         shiftKey: event.shiftKey,
         defaultPrevented: event.defaultPrevented,
-      }),
-    );
+      });
+    });
   });
 }
 

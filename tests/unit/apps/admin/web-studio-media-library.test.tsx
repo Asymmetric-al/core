@@ -46,7 +46,11 @@ const photo = () =>
     type: "image/jpeg",
   });
 
-function openUpload(onUploaded = vi.fn()) {
+function openUpload(
+  onUploaded = vi.fn<
+    NonNullable<Parameters<typeof MediaUploadButton>[0]["onUploaded"]>
+  >(),
+) {
   render(<MediaUploadButton onUploaded={onUploaded} />);
   fireEvent.click(screen.getByRole("button", { name: "Upload image" }));
 

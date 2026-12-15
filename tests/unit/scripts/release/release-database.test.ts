@@ -2466,7 +2466,9 @@ describe("CMS role passwords through a hosted pooler", () => {
         clock.now += ms;
       },
       now: () => clock.now,
-      log: (line: string) => lines.push(line),
+      log: (line: string) => {
+        lines.push(line);
+      },
     };
   }
 

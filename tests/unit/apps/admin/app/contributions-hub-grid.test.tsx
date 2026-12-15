@@ -608,7 +608,11 @@ describe("Contributions hub grid", () => {
   });
 
   it("opens the row menu without also opening the gift", async () => {
-    const onSelectContribution = vi.fn();
+    const onSelectContribution =
+      vi.fn<
+        Parameters<typeof ContributionsMainBody>[0]["onSelectContribution"]
+      >();
+
     renderHub(rows, { onSelectContribution });
 
     const trigger = screen.getByRole("button", {

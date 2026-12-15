@@ -19,8 +19,14 @@ import {
   staff,
   worker,
 } from "./wp8a-rest2a-harness";
-import type { Row, Side, Staff } from "./wp8a-rest2a-harness";
-import { readRowId, readRows, readStagedGift } from "./postgres-result";
+import type { Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -76,25 +82,31 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function orgFund(admin: Staff, side: Side, name: string) {
-      return outcomeOf(
-        await asCaller(
-          db,
-          admin,
-          "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
-          [side.tenant, side.entity, name],
+      return readRowId(
+        outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
+            [side.tenant, side.entity, name],
+          ),
         ),
-      ).id as string;
+      );
     }
 
     async function restrict(admin: Staff, missionaryId: string) {
       await role(db, null);
 
-      const party = (
-        await db.query(
-          "SELECT party_id FROM public.missionaries WHERE id = $1",
-          [missionaryId],
-        )
-      ).rows[0].party_id as string;
+      const party = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT party_id FROM public.missionaries WHERE id = $1",
+              [missionaryId],
+            )
+          ).rows[0],
+        ).party_id,
+      );
 
       outcomeOf(
         await asCaller(
@@ -109,12 +121,14 @@ describe.skipIf(!ADMIN_URL)(
     async function stateOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT status, review_reason, updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0] as Row;
+      return readRow(
+        (
+          await db.query(
+            "SELECT status, review_reason, updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+            [giftId],
+          )
+        ).rows[0],
+      );
     }
 
     async function postedOf(giftId: string) {
@@ -131,7 +145,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function approve(finance: Staff, giftId: string) {
-      const rev = (await stateOf(giftId)).updated_at as string;
+      const rev = readText((await stateOf(giftId)).updated_at);
 
       return await asCaller(
         db,
@@ -259,15 +273,17 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await role(db, null);
 
-        const defs = (
-          await db.query(
-            `SELECT p.oid::regprocedure::text AS fn, pg_get_functiondef(p.oid) AS def
+        const defs = readRows(
+          (
+            await db.query(
+              `SELECT p.oid::regprocedure::text AS fn, pg_get_functiondef(p.oid) AS def
                FROM pg_proc AS p
               WHERE p.oid IN ('tenant_guard.money_apply_payment_event(uuid)'::regprocedure,
                               'tenant_guard.auto_post_staged_gift(uuid,uuid)'::regprocedure)
               ORDER BY 1`,
-          )
-        ).rows as { fn: string; def: string }[];
+            )
+          ).rows,
+        ).map(({ fn, def }) => ({ fn: readText(fn), def: readText(def) }));
 
         expect(defs.map((d) => d.fn)).toEqual([
           "tenant_guard.auto_post_staged_gift(uuid,uuid)",

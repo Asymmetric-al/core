@@ -170,7 +170,11 @@ async function senderAnswer(name: string, args: Record<string, unknown>) {
   return { data: row ? { ...STORED_SENDER, ...row } : null, error: null };
 }
 
-function rpcNames(rpc: ReturnType<typeof vi.fn>): unknown[] {
+type MailRpc = (
+  ...args: Parameters<typeof senderAnswer>
+) => ReturnType<typeof mailRpc>;
+
+function rpcNames(rpc: ReturnType<typeof vi.fn<MailRpc>>): string[] {
   return rpc.mock.calls.map(([name]) => name);
 }
 
@@ -183,7 +187,7 @@ const accepted = {
 
 describe("api/email/test-send", () => {
   let logs: Record<string, unknown>[];
-  let rpc: ReturnType<typeof vi.fn>;
+  let rpc: ReturnType<typeof vi.fn<MailRpc>>;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -207,12 +211,17 @@ describe("api/email/test-send", () => {
     });
     logs = [];
     const world = { logs, gift: () => undefined };
-    rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
-      const answer =
-        (await senderAnswer(name, args)) ?? (await mailRpc(world, name, args));
+    rpc = vi.fn<MailRpc>(
+      async (name: string, args: Record<string, unknown>) => {
+        const answer =
+          (await senderAnswer(name, args)) ??
+          (await mailRpc(world, name, args));
 
-      return answer ?? { data: null, error: { code: "42883", message: name } };
-    });
+        return (
+          answer ?? { data: null, error: { code: "42883", message: name } }
+        );
+      },
+    );
     getAdminClientMock.mockReturnValue({
       client: { from: fromMock, rpc },
       error: null,

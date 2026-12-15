@@ -92,12 +92,12 @@ function App() {
           List view
         </Button>
         <Button
-          onClick={() =>
+          onClick={() => {
             toast.message("Unrelated task update", {
               id: "kanban-fixture-unrelated",
               duration: Infinity,
-            })
-          }
+            });
+          }}
         >
           Show unrelated notice
         </Button>

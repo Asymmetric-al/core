@@ -208,14 +208,16 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function orgFund(admin: Staff, side: Side, name: string) {
-      return outcomeOf(
-        await asCaller(
-          db,
-          admin,
-          "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
-          [side.tenant, side.entity, name],
+      return readRowId(
+        outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
+            [side.tenant, side.entity, name],
+          ),
         ),
-      ).id as string;
+      );
     }
 
     async function setting(admin: Staff, enabled: boolean) {
@@ -340,7 +342,7 @@ describe.skipIf(!ADMIN_URL)(
 
       for (
         let page = 0;
-        page <= Math.ceil(backlog.rows[0].n / 25) + 1;
+        page <= Math.ceil(readInteger(readRow(backlog.rows[0]).n) / 25) + 1;
         page++
       ) {
         const rows = await claim(25, tenant);
@@ -394,12 +396,16 @@ describe.skipIf(!ADMIN_URL)(
     async function partyOf(workerId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT party_id FROM public.missionaries WHERE id = $1",
-          [workerId],
-        )
-      ).rows[0].party_id as string;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT party_id FROM public.missionaries WHERE id = $1",
+              [workerId],
+            )
+          ).rows[0],
+        ).party_id,
+      );
     }
 
     async function frozenWorker(side: Side, displayName: string) {
@@ -1724,12 +1730,16 @@ describe.skipIf(!ADMIN_URL)(
           await approved(financeA, giftId);
           await role(db, null);
 
-          const donorId = (
-            await db.query(
-              "SELECT donor_id FROM public.staged_gifts WHERE id=$1",
-              [giftId],
-            )
-          ).rows[0].donor_id as string;
+          const donorId = readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT donor_id FROM public.staged_gifts WHERE id=$1",
+                  [giftId],
+                )
+              ).rows[0],
+            ).donor_id,
+          );
 
           await db.query(
             `INSERT INTO public.email_send_logs
@@ -1811,12 +1821,16 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const insertSubmitting = async (giftId: string) => {
-          const donorId = (
-            await db.query(
-              "SELECT donor_id FROM public.staged_gifts WHERE id=$1",
-              [giftId],
-            )
-          ).rows[0].donor_id as string;
+          const donorId = readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT donor_id FROM public.staged_gifts WHERE id=$1",
+                  [giftId],
+                )
+              ).rows[0],
+            ).donor_id,
+          );
 
           return readRowId(
             (

@@ -28,11 +28,16 @@ import type {
   Attempt,
   Fixture,
   GiftOptions,
-  Row,
   Side,
   Staff,
 } from "./wp8a-rest2a-harness";
-import { readRow, readRows, readStagedGift } from "./postgres-result";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -168,7 +173,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(listed.ok).toBe(true);
 
-      return listed.rows.map((r) => r.id as string);
+      return listed.rows.map(readRowId);
     }
 
     async function dueOf(ours: string[]) {
@@ -178,12 +183,14 @@ describe.skipIf(!ADMIN_URL)(
     async function stateOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT status, review_reason, updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0] as Row;
+      return readRow(
+        (
+          await db.query(
+            "SELECT status, review_reason, updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+            [giftId],
+          )
+        ).rows[0],
+      );
     }
 
     async function postedOf(giftId: string) {
@@ -233,11 +240,11 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT details FROM public.audit_logs WHERE action = 'staged_gift_held' AND resource_id = $1",
           [giftId],
         )
-      ).rows.map((r) => r.details) as Row[];
+      ).rows.map((r) => readRow(readRow(r).details));
     }
 
     async function approve(finance: Staff, giftId: string) {
-      const rev = (await stateOf(giftId)).updated_at as string;
+      const rev = readText((await stateOf(giftId)).updated_at);
 
       return await asCaller(
         db,

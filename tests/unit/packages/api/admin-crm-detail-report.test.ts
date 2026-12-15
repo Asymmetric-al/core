@@ -205,9 +205,9 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
     ),
     from: vi.fn(
       (table: string) =>
-        new QueryBuilder(tables[table] ?? [], (columns) =>
-          selects.set(table, columns),
-        ),
+        new QueryBuilder(tables[table] ?? [], (columns) => {
+          selects.set(table, columns);
+        }),
     ),
   };
 }

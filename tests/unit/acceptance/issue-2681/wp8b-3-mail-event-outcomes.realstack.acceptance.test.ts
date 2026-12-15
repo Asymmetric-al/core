@@ -23,7 +23,14 @@ import {
   serviceClient,
 } from "./wp8b-3-p3-harness";
 import type { MailSide } from "./wp8b-3-p3-harness";
-import { readInteger, readRow, readText } from "./postgres-result";
+import {
+  readBoolean,
+  readCommand,
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job supplies its database",
@@ -67,7 +74,7 @@ function outcomeFixtures(db: Client, url: string) {
       [JSON.stringify(event)],
     );
 
-    return answer.rows[0].result;
+    return readRow(readRow(answer.rows[0]).result);
   };
 
   const event = (
@@ -91,7 +98,9 @@ function outcomeFixtures(db: Client, url: string) {
     const [log] = await recordsOf(db, s.tenant);
     expect(log?.status).toBe("sent");
 
-    return { s, p, id: log!.id, message: String(log!.resend_message_id) };
+    const { id, resend_message_id } = readRow(log);
+
+    return { s, p, id, message: String(resend_message_id) };
   };
 
   return { sides, side, inboundAddress, send, apply, event, receipt };
@@ -421,15 +430,17 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     ).toBe(1);
 
     const read = async () =>
-      (
-        await db.query(
-          "SELECT l.error_message,g.last_error_message,l.xmin::text AS delivery,g.xmin::text AS gift FROM public.email_send_logs l JOIN public.staged_gifts g ON g.id=l.staged_gift_id WHERE l.resend_message_id=$1",
-          [message],
-        )
-      ).rows;
+      readRows(
+        (
+          await db.query(
+            "SELECT l.error_message,g.last_error_message,l.xmin::text AS delivery,g.xmin::text AS gift FROM public.email_send_logs l JOIN public.staged_gifts g ON g.id=l.staged_gift_id WHERE l.resend_message_id=$1",
+            [message],
+          )
+        ).rows,
+      );
 
     const before = await read();
-    expect(before[0].error_message).toBe("quota");
+    expect(readRow(before[0]).error_message).toBe("quota");
     await apply(previous);
     await expect(read()).resolves.toEqual(before);
     await apply(
@@ -459,12 +470,14 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       }
 
       const versions = async () =>
-        (
-          await db.query(
-            "SELECT l.xmin::text AS delivery,g.xmin::text AS gift FROM public.email_send_logs l JOIN public.staged_gifts g ON g.id=l.staged_gift_id WHERE l.resend_message_id=$1",
-            [message],
-          )
-        ).rows;
+        readRows(
+          (
+            await db.query(
+              "SELECT l.xmin::text AS delivery,g.xmin::text AS gift FROM public.email_send_logs l JOIN public.staged_gifts g ON g.id=l.staged_gift_id WHERE l.resend_message_id=$1",
+              [message],
+            )
+          ).rows,
+        );
 
       const before = await versions();
       await apply(fresh);
@@ -554,27 +567,33 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     const recipient = await inboundAddress(owner);
 
     const store = async (tenant: string, id: string) =>
-      (
-        await db.query(
-          "SELECT public.mail_inbound_store($1::jsonb) AS answer",
-          [
-            JSON.stringify({
-              tenant_id: tenant,
-              to_recipients: [recipient],
-              resend_email_id: message,
-              event_id: id,
-            }),
-          ],
-        )
-      ).rows[0].answer;
+      readRow(
+        readRow(
+          (
+            await db.query(
+              "SELECT public.mail_inbound_store($1::jsonb) AS answer",
+              [
+                JSON.stringify({
+                  tenant_id: tenant,
+                  to_recipients: [recipient],
+                  resend_email_id: message,
+                  event_id: id,
+                }),
+              ],
+            )
+          ).rows[0],
+        ).answer,
+      );
 
     const holds = async () =>
-      (
-        await db.query(
-          "SELECT provider_event_id,cause FROM private.mail_event_holds WHERE message_id=$1",
-          [message],
-        )
-      ).rows;
+      readRows(
+        (
+          await db.query(
+            "SELECT provider_event_id,cause FROM private.mail_event_holds WHERE message_id=$1",
+            [message],
+          )
+        ).rows,
+      );
 
     try {
       await expect(store(owner.tenant, first)).resolves.toMatchObject({
@@ -703,17 +722,19 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     const recipient = await inboundAddress(owner);
 
     const store = async (tenant: string, id: string, older?: string) =>
-      (
-        await db.query("SELECT public.mail_inbound_store($1::jsonb) AS r", [
-          JSON.stringify({
-            tenant_id: tenant,
-            to_recipients: [recipient],
-            resend_email_id: message,
-            event_id: id,
-            legacy_event_id: older,
-          }),
-        ])
-      ).rows[0].r;
+      readCommand(
+        (
+          await db.query("SELECT public.mail_inbound_store($1::jsonb) AS r", [
+            JSON.stringify({
+              tenant_id: tenant,
+              to_recipients: [recipient],
+              resend_email_id: message,
+              event_id: id,
+              legacy_event_id: older,
+            }),
+          ])
+        ).rows[0],
+      );
 
     try {
       await store(owner.tenant, randomUUID());
@@ -810,12 +831,16 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
 
       for (let i = 0; i < 100 && !done; i++) {
-        blocked = (
-          await db.query("SELECT $1=ANY(pg_blocking_pids($2)) AS blocked", [
-            holder,
-            pid,
-          ])
-        ).rows[0].blocked;
+        blocked = readBoolean(
+          readRow(
+            (
+              await db.query("SELECT $1=ANY(pg_blocking_pids($2)) AS blocked", [
+                holder,
+                pid,
+              ])
+            ).rows[0],
+          ).blocked,
+        );
 
         if (blocked) {
           break;
@@ -922,7 +947,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           [aPid, bPid],
         );
 
-        if (r.rows[0].blocked) {
+        if (readBoolean(readRow(r.rows[0]).blocked)) {
           blocked = true;
           break;
         }
@@ -1155,11 +1180,13 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         );
 
       const releaseCounts = async () =>
-        (
-          await history.query(
-            "SELECT corrected::int, left_events::int FROM private.mail_failure_history_result",
-          )
-        ).rows;
+        readRows(
+          (
+            await history.query(
+              "SELECT corrected::int, left_events::int FROM private.mail_failure_history_result",
+            )
+          ).rows,
+        );
 
       const expectedCounts = [{ corrected: 2, left_events: beforeLeft + 1 }];
       await expect(releaseCounts()).resolves.toEqual(expectedCounts);
@@ -1185,11 +1212,17 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
   it("indexes precisely the delivery diagnostics selected by the scrub", async () => {
     const { s, id } = await receipt();
 
-    const {
-      rows: [index],
-    } = await db.query(
-      "SELECT pg_get_expr(indpred,indrelid) AS predicate FROM pg_index WHERE indexrelid='public.mail_scrub_event_errors'::regclass",
-    );
+    const index = {
+      predicate: readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT pg_get_expr(indpred,indrelid) AS predicate FROM pg_index WHERE indexrelid='public.mail_scrub_event_errors'::regclass",
+            )
+          ).rows[0],
+        ).predicate,
+      ),
+    };
 
     await db.query("BEGIN");
 
@@ -1207,15 +1240,17 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
             [id, code, reason],
           );
 
-          const {
-            rows: [match],
-          } = await db.query(
-            `SELECT (${index.predicate}) AS indexed FROM public.email_send_logs WHERE tenant_id=$1 AND id=$2`,
-            [s.tenant, id],
-          );
+          const indexed = readRow(
+            (
+              await db.query(
+                `SELECT (${index.predicate}) AS indexed FROM public.email_send_logs WHERE tenant_id=$1 AND id=$2`,
+                [s.tenant, id],
+              )
+            ).rows[0],
+          ).indexed;
 
           expect
-            .soft(match.indexed, [code, reason].join("/"))
+            .soft(indexed, [code, reason].join("/"))
             .toBe(code.startsWith("email.") && reason !== "550");
           await db.query("SELECT private.mail_addresses_scrub(500,3)");
 
@@ -1229,7 +1264,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
               readRow(after.rows[0]).error_message !== reason,
               [code, reason].join("/"),
             )
-            .toBe(match.indexed);
+            .toBe(indexed);
         }
       }
     } finally {
@@ -1315,12 +1350,16 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       let waiting = false;
 
       for (let attempt = 0; attempt < 150 && !waiting; attempt++) {
-        waiting = (
-          await db.query("SELECT $1 = ANY(pg_blocking_pids($2)) AS blocked", [
-            blocker,
-            pid,
-          ])
-        ).rows[0].blocked;
+        waiting = readBoolean(
+          readRow(
+            (
+              await db.query(
+                "SELECT $1 = ANY(pg_blocking_pids($2)) AS blocked",
+                [blocker, pid],
+              )
+            ).rows[0],
+          ).blocked,
+        );
 
         if (!waiting) {
           await new Promise((resolve) => {

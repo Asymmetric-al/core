@@ -1108,7 +1108,12 @@ describe.skipIf(!ADMIN_URL)(
             await expect(blockedBy(db, pid)).resolves.toBe(true);
           } finally {
             await writer.query("COMMIT");
-            await result.finally(() => settlement.query("ROLLBACK"));
+
+            try {
+              await result;
+            } finally {
+              await settlement.query("ROLLBACK");
+            }
           }
 
           await expect(result).resolves.toMatchObject({

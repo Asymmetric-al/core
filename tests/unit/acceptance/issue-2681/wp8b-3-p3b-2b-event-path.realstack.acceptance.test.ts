@@ -48,9 +48,12 @@ import {
 } from "../../../../packages/api/src/identity/auth-mail-store";
 import {
   readBoolean,
+  readCommand,
   readInteger,
   readRow,
   readRowId,
+  readRows,
+  readText,
 } from "./postgres-result";
 
 const {
@@ -923,11 +926,11 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(outcome).toMatchObject({ status: "sent", called: true });
-      const [record] = await recordsOf(db, s.tenant);
-      const messageId = String(record!.resend_message_id);
+      const record = readRow((await recordsOf(db, s.tenant))[0]);
+      const messageId = String(record.resend_message_id);
       messages.push(messageId);
 
-      return { record: record as Row, messageId, link, selector, verifier };
+      return { record, messageId, link, selector, verifier };
     };
 
     const receipt = async (s: MailSide) => {
@@ -938,11 +941,11 @@ describe.skipIf(!ADMIN_URL)(
         stagedGiftId: s.gift,
         mail: mailDeps(ADMIN_URL, p.send),
       });
-      const [record] = await recordsOf(db, s.tenant);
-      const messageId = String(record!.resend_message_id);
+      const record = readRow((await recordsOf(db, s.tenant))[0]);
+      const messageId = String(record.resend_message_id);
       messages.push(messageId);
 
-      return { record: record as Row, messageId };
+      return { record, messageId };
     };
 
     const eventRows = async (messageId: string) =>
@@ -954,7 +957,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY e.created_at, e.resend_event_id`,
           [messageId],
         )
-      ).rows.map((r) => r.row as Row);
+      ).rows.map((r) => readRow(readRow(r).row));
 
     const holdsOf = async (
       column: "message_id" | "provider_event_id",
@@ -967,7 +970,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE h.${column} = $1`,
           [value],
         )
-      ).rows.map((r) => r.row as Row);
+      ).rows.map((r) => readRow(readRow(r).row));
 
     const purgeExpiredHolds = async () => {
       const c = serviceClient(ADMIN_URL);
@@ -976,7 +979,9 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT count(*)::int AS n FROM private.mail_event_holds WHERE received_at < clock_timestamp() - interval '90 days'",
       );
 
-      const maxCalls = Math.ceil(count.rows[0].n / 500) + 1;
+      const maxCalls =
+        Math.ceil(readInteger(readRow(count.rows[0]).n) / 500) + 1;
+
       let total = 0;
 
       for (let call = 0; call < maxCalls; call++) {
@@ -1016,7 +1021,7 @@ describe.skipIf(!ADMIN_URL)(
           [rows],
         );
 
-        const step = result.rows[0].r as Row;
+        const step = readCommand(result.rows[0]);
 
         for (const key of Object.keys(totals) as (keyof typeof totals)[]) {
           totals[key] += Number(step[key]);
@@ -1035,16 +1040,18 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "SELECT pg_catalog.to_jsonb(h)::text AS row FROM private.mail_event_holds AS h",
         )
-      ).rows.map((r) => r.row as string);
+      ).rows.map((r) => readText(readRow(r).row));
 
     const suppressionsOf = async (tenant: string) =>
-      (
-        await db.query(
-          `SELECT email, suppression_type FROM public.email_suppressions
+      readRows(
+        (
+          await db.query(
+            `SELECT email, suppression_type FROM public.email_suppressions
             WHERE tenant_id = $1 ORDER BY suppression_type`,
-          [tenant],
-        )
-      ).rows;
+            [tenant],
+          )
+        ).rows,
+      );
 
     const eventsOf = async (tenant: string) =>
       readInteger(
@@ -1097,7 +1104,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT pg_catalog.to_jsonb(m) AS row FROM public.email_inbound_messages AS m WHERE m.resend_email_id = $1",
           [emailId],
         )
-      ).rows.map((r) => r.row as Row);
+      ).rows.map((r) => readRow(readRow(r).row));
 
     const dispatched = () =>
       dispatchMock.mock.calls.map(
@@ -1140,18 +1147,20 @@ describe.skipIf(!ADMIN_URL)(
       const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
 
+      let rows: unknown[];
+
       try {
         await c.query("BEGIN");
         await c.query(`SET LOCAL ROLE ${role}`);
-        const rows = (await c.query(sql, params)).rows;
-
-        return { rows, code: null as string | null };
+        rows = (await c.query(sql, params)).rows;
       } catch (error) {
         return { rows: [], code: (error as { code?: string }).code ?? "?" };
       } finally {
         await c.query("ROLLBACK").catch(() => undefined);
         await c.end();
       }
+
+      return { rows: readRows(rows), code: null };
     };
 
     beforeAll(async () => {
@@ -1621,12 +1630,14 @@ describe.skipIf(!ADMIN_URL)(
         resolutionSource: "record",
       });
 
-      const stored = (
-        await db.query(
-          "SELECT status, error_code, error_message, purpose FROM public.email_send_logs WHERE id = $1",
-          [row],
-        )
-      ).rows[0];
+      const stored = readRow(
+        (
+          await db.query(
+            "SELECT status, error_code, error_message, purpose FROM public.email_send_logs WHERE id = $1",
+            [row],
+          )
+        ).rows[0],
+      );
 
       expect(stored).toMatchObject({
         status: "bounced",
@@ -1913,12 +1924,16 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
       const metadata = async (id: string) =>
-        (
-          await db.query(
-            "SELECT metadata FROM public.email_send_logs WHERE id = $1",
-            [id],
-          )
-        ).rows[0].metadata as Row;
+        readRow(
+          readRow(
+            (
+              await db.query(
+                "SELECT metadata FROM public.email_send_logs WHERE id = $1",
+                [id],
+              )
+            ).rows[0],
+          ).metadata,
+        );
 
       await expect(metadata(testSend)).resolves.toEqual({
         source: "admin_test_send",
@@ -2077,13 +2092,15 @@ describe.skipIf(!ADMIN_URL)(
       expect(readRow(retained.rows[0]).n).toBe(1);
 
       const stored = async (tenant: string) =>
-        (
-          await db.query(
-            `SELECT email, suppression_type FROM public.email_suppressions
+        readRows(
+          (
+            await db.query(
+              `SELECT email, suppression_type FROM public.email_suppressions
               WHERE tenant_id = $1 ORDER BY suppression_type`,
-            [tenant],
-          )
-        ).rows;
+              [tenant],
+            )
+          ).rows,
+        );
 
       await expect(stored(named.tenant)).resolves.toEqual([
         { email: bare, suppression_type: "bounce" },
@@ -2127,13 +2144,17 @@ describe.skipIf(!ADMIN_URL)(
       const c = serviceClient(ADMIN_URL);
 
       for (const [index, spelling] of spellings.entries()) {
-        const written = (
-          await db.query(
-            `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source)
+        const written = readText(
+          readRow(
+            (
+              await db.query(
+                `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source)
              VALUES ($1, $2, $3, 'resend') RETURNING email`,
-            [s.tenant, spelling, types[index]],
-          )
-        ).rows[0].email as string;
+                [s.tenant, spelling, types[index]],
+              )
+            ).rows[0],
+          ).email,
+        );
 
         expect(written).toBe(key);
         await expect(suppressionKey(c as never, spelling)).resolves.toBe(

@@ -14,10 +14,12 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import type { CustomPromisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-const execFileAsync = promisify(execFile);
+const runFile: CustomPromisify<typeof execFile.__promisify__> = execFile;
+const execFileAsync = promisify(runFile);
 
 const require = createRequire(import.meta.url);
 const fixtures: string[] = [];
