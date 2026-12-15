@@ -14,6 +14,9 @@ import type {
   ProviderRefund,
 } from "../../donate/money-schedule";
 import { createStripePaymentAdapter } from "../../donate/provider-operations/stripe-adapter";
+import { createStripeRecurringAdapter } from "../../donate/recurring-operations/stripe-adapter";
+import { runRecurringOperation } from "../../donate/recurring-operations/run";
+import type { RecurringDispatchPort } from "../../donate/recurring-contract";
 import { createStripeClient } from "../../stripe/client";
 import { fetchConnectedAccountSnapshot } from "../../stripe/connect";
 import type { StripeConnectClient } from "../../stripe/connect";
@@ -314,9 +317,22 @@ export function scheduleRpc(): MoneyScheduleRpc {
 const createSchedulePaymentAdapter = () =>
   createStripePaymentAdapter({ secretKey: testKey() });
 
+export const recurringAdapter = () =>
+  createStripeRecurringAdapter({ secretKey: testKey() });
+
+export const recurringDispatch: RecurringDispatchPort = {
+  sendOperation: (opId) =>
+    runRecurringOperation({
+      rpc: scheduleRpc(),
+      adapter: recurringAdapter(),
+      opId,
+    }),
+};
+
 async function runWithAdminClient() {
   return await runMoneySchedule({
     rpc: scheduleRpc(),
+    ...(serverEnv.STRIPE_SECRET_KEY ? { recurringAdapter } : {}),
     paymentAdapter: createSchedulePaymentAdapter,
     accountReader: () => accountReaderFor(testKey()),
     paymentReader: () => paymentReaderFor(testKey()),
