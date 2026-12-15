@@ -1759,4 +1759,22 @@ describe("lint scopes through the real root config", () => {
     },
     2 * timeout,
   );
+
+  it(
+    "enforces oxc/no-accumulating-spread newly cleared from pending.json by RS-packages-api eve (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "oxc/no-accumulating-spread",
+          file: "packages/probe/no-accumulating-spread.ts",
+          fail: "export function collect(items: readonly string[]): string[] {\n  let result: string[] = [];\n\n  for (const item of items) {\n    result = [...result, item];\n  }\n\n  return result;\n}\n",
+          clean:
+            "export function collect(items: readonly string[]): string[] {\n  const result: string[] = [];\n\n  for (const item of items) {\n    result.push(item);\n  }\n\n  return result;\n}\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
 });

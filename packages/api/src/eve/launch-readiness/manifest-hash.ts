@@ -4,8 +4,11 @@ import {
   eveLaunchManifestDocumentSchema,
   normalizeEveLaunchManifest,
 } from "./schema";
+import type { EveLaunchManifestDocument } from "./types";
 
-export function hashEveLaunchManifest(document: unknown): string {
+export function hashEveLaunchManifest(
+  document: EveLaunchManifestDocument,
+): string {
   const parsed = eveLaunchManifestDocumentSchema.parse(document);
   const normalized = normalizeEveLaunchManifest(parsed);
 

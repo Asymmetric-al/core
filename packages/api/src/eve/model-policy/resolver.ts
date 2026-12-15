@@ -11,17 +11,24 @@ function addBudgetOverride(
   budget: EveModelBudget,
   overrides: EveModelBudgetOverride[],
 ): EveModelBudget {
-  return overrides.reduce(
-    (current, override) => ({
-      maxInputTokens: current.maxInputTokens + override.additionalInputTokens,
-      maxOutputTokens:
-        current.maxOutputTokens + override.additionalOutputTokens,
-      maxRequestsPerMinute:
-        current.maxRequestsPerMinute + override.additionalRequests,
-      maxUsdMicros: current.maxUsdMicros + override.additionalUsdMicros,
-    }),
-    budget,
-  );
+  let maxInputTokens = budget.maxInputTokens;
+  let maxOutputTokens = budget.maxOutputTokens;
+  let maxRequestsPerMinute = budget.maxRequestsPerMinute;
+  let maxUsdMicros = budget.maxUsdMicros;
+
+  for (const override of overrides) {
+    maxInputTokens += override.additionalInputTokens;
+    maxOutputTokens += override.additionalOutputTokens;
+    maxRequestsPerMinute += override.additionalRequests;
+    maxUsdMicros += override.additionalUsdMicros;
+  }
+
+  return {
+    maxInputTokens,
+    maxOutputTokens,
+    maxRequestsPerMinute,
+    maxUsdMicros,
+  };
 }
 
 export function resolveEveModelRole(input: {

@@ -5,6 +5,7 @@ import {
   createSessionEveAuditStore,
   traceEveAuditEvent,
 } from "@asym/api/eve/audit";
+import type { EveAuditJsonValue } from "@asym/api/eve/audit";
 import {
   cancelEveDynamicWorkflow,
   createEveDynamicWorkflowStepInput,
@@ -56,7 +57,7 @@ type WorkflowGuardInput = z.output<typeof workflowGuardInput>;
 async function auditGuardEvent(input: {
   action: string;
   auth: Parameters<typeof resolveEveSpecialistIdentity>[0];
-  evidence: unknown;
+  evidence: EveAuditJsonValue;
   result: "blocked" | "failed" | "started" | "succeeded";
   rootSessionId: string;
   target: string;

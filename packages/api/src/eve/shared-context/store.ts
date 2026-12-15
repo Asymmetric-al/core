@@ -22,8 +22,8 @@ import type { Json } from "@asym/database/types";
 
 const claimRowSchema = z
   .object({
-    id: z.string().uuid(),
-    tenant_id: z.string().uuid(),
+    id: z.uuid(),
+    tenant_id: z.uuid(),
     root_session_id: z.string(),
     session_id: z.string(),
     accountable_run_id: z.string(),
@@ -44,11 +44,11 @@ const claimRowSchema = z
 
 const conflictRowSchema = z
   .object({
-    id: z.string().uuid(),
-    tenant_id: z.string().uuid(),
+    id: z.uuid(),
+    tenant_id: z.uuid(),
     root_session_id: z.string(),
     field_path: z.string(),
-    claim_ids: z.array(z.string().uuid()),
+    claim_ids: z.array(z.uuid()),
     risk: z.enum(EVE_SHARED_CONTEXT_RISKS),
     created_at: z.string(),
   })
@@ -56,21 +56,25 @@ const conflictRowSchema = z
 
 const resolutionRowSchema = z
   .object({
-    id: z.string().uuid(),
-    tenant_id: z.string().uuid(),
-    conflict_id: z.string().uuid(),
+    id: z.uuid(),
+    tenant_id: z.uuid(),
+    conflict_id: z.uuid(),
     resolver_actor_id: z.string(),
     policy_id: z.string(),
-    selected_claim_ids: z.array(z.string().uuid()),
+    selected_claim_ids: z.array(z.uuid()),
     evidence: z.array(eveSharedContextEvidenceSchema),
     outcome: z.string(),
     created_at: z.string(),
   })
   .strict();
 
-function toClaim(row: unknown): EveSharedContextClaim {
-  const parsed = claimRowSchema.parse(row);
+type ClaimRow = z.output<typeof claimRowSchema>;
 
+type ConflictRow = z.output<typeof conflictRowSchema>;
+
+type ResolutionRow = z.output<typeof resolutionRowSchema>;
+
+function toClaim(parsed: ClaimRow): EveSharedContextClaim {
   return {
     id: parsed.id,
     tenantId: parsed.tenant_id,
@@ -92,9 +96,7 @@ function toClaim(row: unknown): EveSharedContextClaim {
   };
 }
 
-function toConflict(row: unknown): EveSharedContextConflict {
-  const parsed = conflictRowSchema.parse(row);
-
+function toConflict(parsed: ConflictRow): EveSharedContextConflict {
   return {
     id: parsed.id,
     tenantId: parsed.tenant_id,
@@ -106,9 +108,7 @@ function toConflict(row: unknown): EveSharedContextConflict {
   };
 }
 
-function toResolution(row: unknown): EveSharedContextResolution {
-  const parsed = resolutionRowSchema.parse(row);
-
+function toResolution(parsed: ResolutionRow): EveSharedContextResolution {
   return {
     id: parsed.id,
     tenantId: parsed.tenant_id,
@@ -185,7 +185,7 @@ async function loadResolutions(input: {
 
   return new Map(
     (data ?? []).map((row) => {
-      const resolution = toResolution(row);
+      const resolution = toResolution(resolutionRowSchema.parse(row));
 
       return [resolution.conflictId, resolution];
     }),
@@ -214,7 +214,7 @@ function createSharedContextReader(
         return null;
       }
 
-      const conflict = toConflict(data);
+      const conflict = toConflict(conflictRowSchema.parse(data));
 
       const resolutions = await loadResolutions({
         conflictIds: [conflict.id],
@@ -252,7 +252,9 @@ function createSharedContextReader(
         throw new Error(conflictsResult.error.message);
       }
 
-      const conflicts = (conflictsResult.data ?? []).map(toConflict);
+      const conflicts = (conflictsResult.data ?? []).map((row) =>
+        toConflict(conflictRowSchema.parse(row)),
+      );
 
       const resolutions = await loadResolutions({
         conflictIds: conflicts.map((conflict) => conflict.id),
@@ -262,7 +264,9 @@ function createSharedContextReader(
 
       return {
         rootSessionId,
-        claims: (claimsResult.data ?? []).map(toClaim),
+        claims: (claimsResult.data ?? []).map((row) =>
+          toClaim(claimRowSchema.parse(row)),
+        ),
         conflicts: conflicts.map((conflict) => ({
           ...conflict,
           resolution: resolutions.get(conflict.id),

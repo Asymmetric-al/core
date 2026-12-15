@@ -21,12 +21,14 @@ export interface EveGithubMonitorCommentInput {
 
 export interface EveGithubMonitorCommentDependencies {
   auditStore: EveAuditStore;
-  consultPolicy(input: {
+  consultPolicy: (input: {
     identity: EveVerifiedAuditIdentity;
     targetKey: string;
-  }): Promise<EvePolicyConsultResult>;
+  }) => Promise<EvePolicyConsultResult>;
   governanceStore: EveGovernanceStore;
-  postComment(input: EveGithubMonitorCommentInput & { body: string }): Promise<{
+  postComment: (
+    input: EveGithubMonitorCommentInput & { body: string },
+  ) => Promise<{
     resourceId?: string;
     resourceUrl?: string;
   }>;

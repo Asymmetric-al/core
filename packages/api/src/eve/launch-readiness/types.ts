@@ -68,6 +68,19 @@ export const EVE_LAUNCH_REVERSAL_CHECK_IDS = [
 export type EveLaunchReversalCheckId =
   (typeof EVE_LAUNCH_REVERSAL_CHECK_IDS)[number];
 
+export const EVE_LAUNCH_RUNBOOK_IDS = [
+  "activation",
+  "approvals_and_budgets",
+  "audit_and_replay",
+  "emergency_and_kill_switches",
+  "notifications",
+  "retention_and_holds",
+  "rollback_and_recovery",
+  "state_inspection",
+] as const;
+
+export type EveLaunchRunbookId = (typeof EVE_LAUNCH_RUNBOOK_IDS)[number];
+
 export const EVE_LAUNCH_RUNBOOKS = {
   activation: "docs/guides/operations/eve-launch.md",
   approvals_and_budgets: "docs/guides/operations/eve-launch.md",
@@ -77,9 +90,7 @@ export const EVE_LAUNCH_RUNBOOKS = {
   retention_and_holds: "docs/guides/operations/eve-launch.md",
   rollback_and_recovery: "docs/guides/operations/eve-emergency.md",
   state_inspection: "docs/guides/operations/eve-launch.md",
-} as const;
-
-export type EveLaunchRunbookId = keyof typeof EVE_LAUNCH_RUNBOOKS;
+} as const satisfies Record<EveLaunchRunbookId, string>;
 
 export const EVE_LAUNCH_CANARY_IDS = [
   "state_visible",
@@ -205,7 +216,7 @@ export interface EveLaunchRecord {
   activatedAt: string;
   activatedByProfileId: string;
   canaryDeadline: string;
-  canaryResults?: Record<EveLaunchCanaryId, boolean>;
+  canaryResults?: Record<string, boolean>;
   closedAt?: string;
   id: string;
   manifestId: string;

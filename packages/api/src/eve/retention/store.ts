@@ -25,8 +25,8 @@ const categorySchema = z.object({
 });
 
 const artifactSchema = z.object({
-  id: z.string().uuid(),
-  run_id: z.string().uuid().nullable(),
+  id: z.uuid(),
+  run_id: z.uuid().nullable(),
   category: z.string(),
   artifact_kind: z.enum(EVE_ARTIFACT_KINDS),
   redacted_summary: z.string(),
@@ -39,7 +39,7 @@ const artifactSchema = z.object({
 });
 
 const holdSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   hold_type: z.enum(EVE_RETENTION_HOLD_TYPES),
   scope_type: z.enum(EVE_RETENTION_SCOPE_TYPES),
   target_id: z.string(),
@@ -50,17 +50,23 @@ const holdSchema = z.object({
 });
 
 const lifecycleSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   action: z.string(),
   target_type: z.string(),
   target_id: z.string(),
-  detail: z.record(z.string(), z.unknown()),
+  detail: z.record(z.string(), z.json()),
   created_at: z.string(),
 });
 
-function mapCategory(value: unknown): EveRetentionCategory {
-  const row = categorySchema.parse(value);
+type CategoryRow = z.output<typeof categorySchema>;
 
+type ArtifactRow = z.output<typeof artifactSchema>;
+
+type HoldRow = z.output<typeof holdSchema>;
+
+type LifecycleRow = z.output<typeof lifecycleSchema>;
+
+function mapCategory(row: CategoryRow): EveRetentionCategory {
   return {
     category: row.category,
     retentionDays: row.retention_days,
@@ -69,9 +75,7 @@ function mapCategory(value: unknown): EveRetentionCategory {
   };
 }
 
-function mapArtifact(value: unknown, nowMs: number): EveReplayArtifact {
-  const row = artifactSchema.parse(value);
-
+function mapArtifact(row: ArtifactRow, nowMs: number): EveReplayArtifact {
   const abandoned =
     row.status === "upload_pending" && Date.parse(row.expires_at) <= nowMs;
 
@@ -90,9 +94,7 @@ function mapArtifact(value: unknown, nowMs: number): EveReplayArtifact {
   };
 }
 
-function mapHold(value: unknown): EveRetentionHold {
-  const row = holdSchema.parse(value);
-
+function mapHold(row: HoldRow): EveRetentionHold {
   return {
     id: row.id,
     holdType: row.hold_type,
@@ -105,9 +107,7 @@ function mapHold(value: unknown): EveRetentionHold {
   };
 }
 
-function mapLifecycle(value: unknown): EveRetentionLifecycleEvent {
-  const row = lifecycleSchema.parse(value);
-
+function mapLifecycle(row: LifecycleRow): EveRetentionLifecycleEvent {
   return {
     id: row.id,
     action: row.action,
@@ -136,8 +136,8 @@ export async function loadEveRetentionAdminView(input: {
           "read_eve_retention_categories_for_session",
           { p_tenant_id: input.tenantId },
         )
-      : input
-          .supabaseAdmin!.from("eve_retention_categories")
+      : client
+          .from("eve_retention_categories")
           .select("category, retention_days, metadata_only, description")
           .order("category"),
     client
@@ -184,10 +184,16 @@ export async function loadEveRetentionAdminView(input: {
   const nowMs = Date.now();
 
   return {
-    categories: categoryRows.map(mapCategory),
-    artifacts: (artifacts.data ?? []).map((row) => mapArtifact(row, nowMs)),
-    holds: (holds.data ?? []).map(mapHold),
-    lifecycle: (lifecycle.data ?? []).map(mapLifecycle),
+    categories: categoryRows.map((row) =>
+      mapCategory(categorySchema.parse(row)),
+    ),
+    artifacts: (artifacts.data ?? []).map((row) =>
+      mapArtifact(artifactSchema.parse(row), nowMs),
+    ),
+    holds: (holds.data ?? []).map((row) => mapHold(holdSchema.parse(row))),
+    lifecycle: (lifecycle.data ?? []).map((row) =>
+      mapLifecycle(lifecycleSchema.parse(row)),
+    ),
     expiredRecords: {
       count: expired.count ?? 0,
       newestAt: newest

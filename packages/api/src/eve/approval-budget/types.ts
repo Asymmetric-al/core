@@ -127,7 +127,7 @@ export interface EvePolicyDecisionRecord {
   createdAt: string;
   decision: EvePolicyDecision;
   id: string;
-  reason: EvePolicyDecisionReason | string;
+  reason: string;
   targetKey: string;
   trustZone: EveRecordedTrustZone;
   writeClass: EveRecordedWriteClass;

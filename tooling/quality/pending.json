@@ -560,11 +560,6 @@
     "count": 5
   },
   {
-    "rule": "oxc/no-accumulating-spread",
-    "task": "RS-oxc",
-    "count": 3
-  },
-  {
     "rule": "playwright/no-networkidle",
     "workspace": "tests",
     "task": "RS-tests",

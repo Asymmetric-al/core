@@ -9,6 +9,11 @@ const severityRank: Record<EveEngineeringFindingSeverity, number> = {
   critical: 3,
 };
 
+export interface EveNotificationGateDecision {
+  allowed: boolean;
+  reason: string;
+}
+
 export function evaluateEveNotificationGate(input: {
   config: EveNotificationChannelConfig;
   governance: EveGovernanceSnapshot;
@@ -16,7 +21,7 @@ export function evaluateEveNotificationGate(input: {
   now: string;
   sourcePolicyVersion: number;
   expiresAt: string;
-}): { allowed: boolean; reason: string } {
+}): EveNotificationGateDecision {
   if (!input.config.enabled) {
     return { allowed: false, reason: "channel_disabled" };
   }
