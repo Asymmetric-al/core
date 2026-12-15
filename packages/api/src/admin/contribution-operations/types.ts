@@ -173,15 +173,6 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     contributionId: string;
     stagedGiftId: string;
   }) => Promise<{ status: string; sendLogId?: string | null }>;
-  approveStagedGift?: (input: {
-    tenantId: string;
-    contributionId: string;
-    stagedGiftId: string;
-    actorProfileId: string | null;
-    note?: string | null;
-    expectedStagedGiftUpdatedAt?: string | null;
-    idempotencyKey?: string | null;
-  }) => Promise<unknown>;
   relinkDonor?: (input: {
     tenantId: string;
     contributionId: string;

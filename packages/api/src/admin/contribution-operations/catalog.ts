@@ -328,6 +328,12 @@ export function getContributionReceiptSendBlock(input: {
   return null;
 }
 
+export const RETURNED_GIFT_REFUSAL =
+  "Pre-posted reversals exhaust gift balance.";
+
+export const RETURNED_GIFT_MESSAGE =
+  "This gift's money has all gone back, so it cannot be posted. It is closed and stays out of the totals.";
+
 export interface PostingCommandRefusalDescriptor {
   status: number;
   message: string;
@@ -357,8 +363,12 @@ export const POSTING_COMMAND_REFUSAL_MAP: Readonly<
   },
   staged_gift_refunded_or_closed: {
     status: 409,
-    message:
-      "This gift has already been refunded, voided, or closed, so it cannot be approved or posted. It remains received and not counted.",
+    message: RETURNED_GIFT_MESSAGE,
+    stale: true,
+  },
+  [RETURNED_GIFT_REFUSAL]: {
+    status: 409,
+    message: RETURNED_GIFT_MESSAGE,
     stale: true,
   },
   staged_gift_held: {
