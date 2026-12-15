@@ -442,7 +442,14 @@ function seedMisses(seeds: readonly Seed[]): string[] {
   const directory = policyFixture();
 
   directories.push(directory);
-  writeProgram(directory, "packages/probe");
+
+  const programs = new Set(
+    seeds.flatMap((seed) => (seed.typed ? [path.dirname(seed.file)] : [])),
+  );
+
+  for (const workspace of programs) {
+    writeProgram(directory, workspace);
+  }
 
   const launcher = path.join(directory, "tooling/quality/lint.mts");
 
@@ -1510,7 +1517,7 @@ describe("lint scopes through the real root config", () => {
         },
         {
           rule: "typescript/no-duplicate-type-constituents",
-          file: "packages/probe/duplicate-type-constituents.ts",
+          file: "packages/api/duplicate-type-constituents.ts",
           typed: true,
           fail: "export type Label = string | string;\n",
           clean: "export type Label = string;\n",
