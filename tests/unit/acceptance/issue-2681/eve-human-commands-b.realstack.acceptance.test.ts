@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -41,7 +41,7 @@ type Options = {
   requestId?: string;
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

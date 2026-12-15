@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 
@@ -34,7 +34,7 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Contact, Line, Side } from "./wp8a-rest1-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

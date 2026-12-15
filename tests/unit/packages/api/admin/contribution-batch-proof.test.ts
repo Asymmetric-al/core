@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { NextResponse } from "next/server";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
@@ -15,7 +15,7 @@ vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
   requireFreshProof: proof,
 }));
 
-it("answers 400 to a refund batch before any proof or write, because the batch API sends receipts only", async () => {
+test("answers 400 to a refund batch before any proof or write, because the batch API sends receipts only", async () => {
   const { POST } =
     await import("../../../../../packages/api/src/admin/contribution-batches/route");
 
@@ -74,7 +74,7 @@ it("answers 400 to a refund batch before any proof or write, because the batch A
   expect(proof).not.toHaveBeenCalled();
 });
 
-it("requires each HTTP entry to the contribution action or batch engine to use the refund proof gate, except the batch route, which sends receipts only and reaches no refund or posted-gift change", () => {
+test("requires each HTTP entry to the contribution action or batch engine to use the refund proof gate, except the batch route, which sends receipts only and reaches no refund or posted-gift change", () => {
   const checked: string[] = [];
   const resendOnly = path.join("admin", "contribution-batches", "route.ts");
 

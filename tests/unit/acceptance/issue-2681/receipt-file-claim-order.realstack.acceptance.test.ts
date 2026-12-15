@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path, { resolve } from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   isLoopbackDatabaseUrl,
@@ -29,7 +29,7 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Line, Side } from "./wp8a-rest2a-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -168,7 +168,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
     }
   };
 
-  const admin = new pg.Client({ connectionString: adminUrl });
+  const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
   let created = false;
 
@@ -216,7 +216,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
   }
 }
 
-async function claimCatalog(client: pg.Client): Promise<CatalogRow[]> {
+async function claimCatalog(client: Client): Promise<CatalogRow[]> {
   return (
     await client.query<CatalogRow>(
       `select n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as sig,
@@ -246,7 +246,7 @@ function marksOnly(rows: readonly CatalogRow[]): CatalogMarks[] {
   return rows.map(({ def: _def, ...marks }) => marks);
 }
 
-async function parkForeignQueue(c: pg.Client, excludeTenants: string[] = []) {
+async function parkForeignQueue(c: Client, excludeTenants: string[] = []) {
   await role(c, null);
 
   await c.query(
@@ -300,7 +300,7 @@ async function parkForeignQueue(c: pg.Client, excludeTenants: string[] = []) {
   );
 }
 
-function kit(c: pg.Client) {
+function kit(c: Client) {
   async function rpc(sql: string, args: unknown[] = []) {
     await role(c, null);
     await c.query(
@@ -585,7 +585,7 @@ function kit(c: pg.Client) {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 receipt file claim order: due render retries claim in turn ahead of newer files and behind older ones; admission-refused rows wait behind class 1 (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const k = kit(db);
 
     beforeAll(() => db.connect());
@@ -751,7 +751,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("replay, Down, and catalog marks", () => {
       let replay: Awaited<ReturnType<typeof openReplay>> | null = null;
-      let client: pg.Client | null = null;
+      let client: Client | null = null;
       let beforeCatalog: CatalogRow[] = [];
       let afterCatalog: CatalogRow[] = [];
 
@@ -761,7 +761,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const opened = await openReplay(String(ADMIN_URL), MIGRATION);
-        const c = new pg.Client({ connectionString: opened.url });
+        const c = new Client({ connectionString: opened.url });
 
         try {
           await c.connect();

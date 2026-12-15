@@ -8,7 +8,7 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   PersonnelProfile,
   PersonnelProfileActions,
@@ -146,7 +146,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([
+test.each([
   ["Care thread", "Care thread update"],
   ["Private notes", "Private care note"],
 ])(
@@ -190,7 +190,7 @@ it.each([
   },
 );
 
-it("locks the contact fields while a contact is being saved", () => {
+test("locks the contact fields while a contact is being saved", () => {
   const { rerender } = render(<PersonnelProfileActions personnel={person} />);
   fireEvent.click(screen.getByRole("button", { name: "Log contact" }));
   pending.value = true;
@@ -207,7 +207,7 @@ it("locks the contact fields while a contact is being saved", () => {
   ).toBe(true);
 });
 
-it.each([
+test.each([
   ["Care thread", "Care thread update", "Post update"],
   ["Private notes", "Private care note", "Save note"],
 ])(
@@ -238,7 +238,7 @@ it.each([
   },
 );
 
-it("opens a contact form instead of fabricating a check-in; retains notes after failure", async () => {
+test("opens a contact form instead of fabricating a check-in; retains notes after failure", async () => {
   log.mockRejectedValueOnce(new Error("Offline"));
   render(<PersonnelProfileActions personnel={person} />);
   fireEvent.click(screen.getByRole("button", { name: "Log contact" }));
@@ -261,7 +261,7 @@ it("opens a contact form instead of fabricating a check-in; retains notes after 
   });
 });
 
-it("shows unassessed signals without meters and keeps plain contact text literal", () => {
+test("shows unassessed signals without meters and keeps plain contact text literal", () => {
   const json = JSON.stringify({
     type: "doc",
     content: [
@@ -290,7 +290,7 @@ it("shows unassessed signals without meters and keeps plain contact text literal
   expect(screen.getByText(/<not markup>/)).toBeTruthy();
 });
 
-it("reads legacy HTML activity as plain text without rendering stored markup", () => {
+test("reads legacy HTML activity as plain text without rendering stored markup", () => {
   const { container } = render(
     <PersonnelProfile
       personnel={person}
@@ -318,7 +318,7 @@ it("reads legacy HTML activity as plain text without rendering stored markup", (
   ).toBeTruthy();
 });
 
-it("shows only thread posts oldest first and rejects empty editor documents", () => {
+test("shows only thread posts oldest first and rejects empty editor documents", () => {
   render(
     <PersonnelProfile
       personnel={person}
@@ -345,7 +345,7 @@ it("shows only thread posts oldest first and rejects empty editor documents", ()
   ).toBe(true);
 });
 
-it("keeps thread posts and private notes in compact type at every width", () => {
+test("keeps thread posts and private notes in compact type at every width", () => {
   const json = JSON.stringify({
     type: "doc",
     content: [
@@ -370,7 +370,7 @@ it("keeps thread posts and private notes in compact type at every width", () => 
   }
 });
 
-it("selects and clears a goal target date with the shared calendar", async () => {
+test("selects and clears a goal target date with the shared calendar", async () => {
   render(
     <PersonnelProfile personnel={person} activities={[]} privateNotes={[]} />,
   );
@@ -427,7 +427,7 @@ it("selects and clears a goal target date with the shared calendar", async () =>
   );
 });
 
-it("uses real goal IDs and updates the selected saved cadence", async () => {
+test("uses real goal IDs and updates the selected saved cadence", async () => {
   render(
     <PersonnelProfile
       personnel={person}
@@ -497,7 +497,7 @@ it("uses real goal IDs and updates the selected saved cadence", async () => {
   expect(screen.getByLabelText("Target date (optional)")).toBeTruthy();
 });
 
-it("names each goal button after its goal and keeps the pressed one focusable while saving", () => {
+test("names each goal button after its goal and keeps the pressed one focusable while saving", () => {
   const goals = [
     {
       id: "goal-1",
@@ -546,7 +546,7 @@ it("names each goal button after its goal and keeps the pressed one focusable wh
   expect(document.activeElement).toBe(markDone);
 });
 
-it("keeps focus on a completed goal's button when the list moves it to the end", async () => {
+test("keeps focus on a completed goal's button when the list moves it to the end", async () => {
   const careGoal = (title: string, status: "active" | "completed") => ({
     id: `goal-${title}`,
     personnelId: "member",
@@ -590,7 +590,7 @@ it("keeps focus on a completed goal's button when the list moves it to the end",
   expect(document.activeElement).toBe(reopen);
 });
 
-it("says what is wrong with the contact interval and lets Add schedule show it", async () => {
+test("says what is wrong with the contact interval and lets Add schedule show it", async () => {
   render(
     <PersonnelProfile personnel={person} activities={[]} privateNotes={[]} />,
   );
@@ -623,7 +623,7 @@ it("says what is wrong with the contact interval and lets Add schedule show it",
   );
 });
 
-it("shows the contact interval error once the field is left invalid", () => {
+test("shows the contact interval error once the field is left invalid", () => {
   render(
     <PersonnelProfile personnel={person} activities={[]} privateNotes={[]} />,
   );
@@ -637,7 +637,7 @@ it("shows the contact interval error once the field is left invalid", () => {
   expect(days.getAttribute("aria-invalid")).toBe("true");
 });
 
-it("reads legacy private-note HTML without changing literal angle brackets", () => {
+test("reads legacy private-note HTML without changing literal angle brackets", () => {
   render(
     <PersonnelProfile
       personnel={person}
@@ -664,7 +664,7 @@ it("reads legacy private-note HTML without changing literal angle brackets", () 
   expect(screen.queryByText(/bad\(\)/)).toBeNull();
 });
 
-it("preserves literal <img> text in saved care activities and detects HTML entity-encoded custody src attributes", () => {
+test("preserves literal <img> text in saved care activities and detects HTML entity-encoded custody src attributes", () => {
   const custodyId = "33333333-3333-4333-8333-333333333333";
   const literalImgText = "Explained <img> tags & Outlook rendering";
   const encodedCustodyHtml = `<p>Encoded</p><img alt="encoded-photo" src="/api/media/${custodyId}?variant&#61;w320"/>`;
@@ -686,7 +686,7 @@ it("preserves literal <img> text in saved care activities and detects HTML entit
   expect(viewer.getAttribute("data-image-policy")).toBe("care");
 });
 
-it("renders imported custody HTML images through RichTextViewer across care thread, care activities, and private notes", () => {
+test("renders imported custody HTML images through RichTextViewer across care thread, care activities, and private notes", () => {
   const custodyId = "33333333-3333-4333-8333-333333333333";
   const threadHtml = `<p>Thread note</p><img alt="thread-photo" src="/api/media/${custodyId}"/>`;
   const activityHtml = `<p>Visit photo</p><img alt="visit-photo" src="/api/media/${custodyId}?variant="/>`;

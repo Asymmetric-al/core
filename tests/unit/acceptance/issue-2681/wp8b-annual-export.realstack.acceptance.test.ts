@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -18,7 +18,7 @@ import type { Side } from "./wp8a-rest1-harness";
 const sql =
   "SELECT * FROM public.donor_annual_activity($1::integer) ORDER BY page_number";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the annual export database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );

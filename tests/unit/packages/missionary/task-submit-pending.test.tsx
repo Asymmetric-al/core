@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
 import type { Task } from "../../../../packages/missionary/types";
 
@@ -73,7 +73,7 @@ const task: Task = {
   updated_at: "2026-10-03T00:00:00Z",
 };
 
-it.each([
+test.each([
   { editing: false, action: "Create Task", pending: "Creating task…" },
   { editing: true, action: "Update Task", pending: "Updating task…" },
 ])(
@@ -137,7 +137,7 @@ async function openTaskDialog() {
   return title;
 }
 
-it("parks focus on the form while saving, then returns it to Create Task on failure", async () => {
+test("parks focus on the form while saving, then returns it to Create Task on failure", async () => {
   let finish!: (value: { data: null; error: { message: string } }) => void;
   mutation.single.mockReturnValueOnce(
     new Promise((resolve) => {
@@ -163,7 +163,7 @@ it("parks focus on the form while saving, then returns it to Create Task on fail
   );
 });
 
-it("moves focus to the title when validation stops the save", async () => {
+test("moves focus to the title when validation stops the save", async () => {
   const title = await openTaskDialog();
   const save = screen.getByRole("button", { name: "Create Task", exact: true });
   save.focus();

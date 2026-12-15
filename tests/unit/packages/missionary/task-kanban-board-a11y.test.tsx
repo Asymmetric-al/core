@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { TaskKanbanBoard } from "../../../../packages/missionary/components/task-kanban-board";
 
@@ -231,7 +231,7 @@ async function pickUp(name: string) {
   return handle;
 }
 
-it("tells keyboard users that the left and right arrows change column", async () => {
+test("tells keyboard users that the left and right arrows change column", async () => {
   render(<Board />);
   const handle = screen.getByRole("button", { name: "Move Call Anna" });
   await waitFor(() =>
@@ -247,7 +247,7 @@ it("tells keyboard users that the left and right arrows change column", async ()
   expect(instructions).toMatch(/escape/i);
 });
 
-it("names the task, its column and its position when a card is picked up", async () => {
+test("names the task, its column and its position when a card is picked up", async () => {
   render(<Board />);
   await pickUp("Move Email Ben");
 
@@ -256,7 +256,7 @@ it("names the task, its column and its position when a card is picked up", async
   );
 });
 
-it("says which column and position a card moves to, then where it was dropped", async () => {
+test("says which column and position a card moves to, then where it was dropped", async () => {
   const onMoveTask = vi.fn().mockResolvedValue(true);
   render(<Board onMoveTask={onMoveTask} />);
   await pickUp("Move Call Anna");
@@ -280,7 +280,7 @@ it("says which column and position a card moves to, then where it was dropped", 
   );
 });
 
-it("says where a cancelled card went back to", async () => {
+test("says where a cancelled card went back to", async () => {
   const onMoveTask = vi.fn().mockResolvedValue(true);
   render(<Board onMoveTask={onMoveTask} />);
   await pickUp("Move Call Anna");
@@ -298,7 +298,7 @@ it("says where a cancelled card went back to", async () => {
   expect(onMoveTask).not.toHaveBeenCalled();
 });
 
-it.each([
+test.each([
   ["Mark done: Call Anna", "Reopen: Call Anna"],
   ["Reopen: Call Anna", "Mark done: Call Anna"],
 ])(
@@ -324,7 +324,7 @@ it.each([
   },
 );
 
-it("leaves focus alone when completing fails and when the card moves later", async () => {
+test("leaves focus alone when completing fails and when the card moves later", async () => {
   const controls = React.createRef<Controls>();
   render(<Board saves={false} controls={controls} />);
   const button = screen.getByRole("button", { name: "Mark done: Call Anna" });
@@ -354,7 +354,7 @@ async function dropCallAnnaInWaiting(drop = press) {
   drop(" ");
 }
 
-it.each([
+test.each([
   ["saved", true],
   ["failed", false],
 ])(
@@ -392,7 +392,7 @@ it.each([
   },
 );
 
-it("moves focus to the card's new handle when the saved move reaches the board after the drop", async () => {
+test("moves focus to the card's new handle when the saved move reaches the board after the drop", async () => {
   const controls = React.createRef<Controls>();
   const onMoveTask = vi.fn().mockResolvedValue(true);
   render(<Board controls={controls} onMoveTask={onMoveTask} />);
@@ -417,7 +417,7 @@ it("moves focus to the card's new handle when the saved move reaches the board a
   );
 });
 
-it("does not take focus back when the saved move arrives after the user moved on", async () => {
+test("does not take focus back when the saved move arrives after the user moved on", async () => {
   const controls = React.createRef<Controls>();
   const onMoveTask = vi.fn().mockResolvedValue(true);
   render(<Board controls={controls} onMoveTask={onMoveTask} />);
@@ -435,7 +435,7 @@ it("does not take focus back when the saved move arrives after the user moved on
   expect(document.activeElement).toBe(elsewhere);
 });
 
-it("keeps focus on the handle after a same-column keyboard drop", async () => {
+test("keeps focus on the handle after a same-column keyboard drop", async () => {
   const onMoveTask = vi.fn().mockResolvedValue(true);
   render(<Board onMoveTask={onMoveTask} />);
   const handle = await pickUp("Move Call Anna");

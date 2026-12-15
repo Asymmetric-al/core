@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 
 import { loadWorkflowDocument } from "./helpers/workflow-yaml";
 import type { WorkflowStep } from "./helpers/workflow-yaml";
@@ -76,14 +76,14 @@ function uploadedPaths(): string[] {
   return uploads;
 }
 
-it("caps each auth-mail case at four minutes and gives it one attempt", () => {
+test("caps each auth-mail case at four minutes and gives it one attempt", () => {
   expect(config.timeout).toBeGreaterThan(0);
   expect(config.timeout).toBeLessThanOrEqual(240_000);
   expect(config.retries).toBe(0);
   expect(config.workers).toBe(1);
 });
 
-it("summarizes a timed-out mail case with its project and a local-stack rerun", async () => {
+test("summarizes a timed-out mail case with its project and a local-stack rerun", async () => {
   const scratch = mkdtempSync(path.join(tmpdir(), "mail-summary-"));
   const summary = path.join(scratch, "summary.md");
 

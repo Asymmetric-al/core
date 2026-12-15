@@ -7,7 +7,7 @@ import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 
 import {
   ChartLegend,
@@ -31,7 +31,7 @@ vi.mock(
 
 const root = process.cwd();
 
-it("does not let external marker allowances hide misspelled variants", async () => {
+test("does not let external marker allowances hide misspelled variants", async () => {
   const engine = eslint();
 
   const [result] = await engine.lintText(

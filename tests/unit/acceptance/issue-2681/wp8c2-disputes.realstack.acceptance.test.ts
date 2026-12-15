@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { describe, it, beforeAll, afterAll, expect } from "vitest";
+import { describe, it, test, beforeAll, afterAll, expect } from "vitest";
 import {
   ADMIN_URL,
   blockedBy,
@@ -36,7 +36,7 @@ import {
 import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 

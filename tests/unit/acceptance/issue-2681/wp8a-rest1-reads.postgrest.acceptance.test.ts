@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   GUARD_TEST_REVOKES,
@@ -84,7 +84,7 @@ vi.mock("next/cache", () => ({
   cacheTag: vi.fn(),
 }));
 
-it.runIf(required && !ready)(
+test.runIf(required && !ready)(
   "local-supabase supplies the stack's URL, database, service key and anon key (fails, never skips)",
   () => expect(ready).toBe(true),
 );

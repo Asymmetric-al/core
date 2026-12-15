@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import { DonorsPageViewProvider } from "../../../../apps/missionary/app/donors/use-donors-page-view";
@@ -121,7 +121,7 @@ function startRetry() {
   return { view, button };
 }
 
-it("keeps focus on Try again while partners reload, then lands on the list heading", () => {
+test("keeps focus on Try again while partners reload, then lands on the list heading", () => {
   const { view, button } = startRetry();
   fixture.isLoading = false;
   fixture.rows = [partner];
@@ -134,7 +134,7 @@ it("keeps focus on Try again while partners reload, then lands on the list headi
 });
 
 // The error view is a motion element, whose ref passes the hand-off's cleanup on.
-it("lands on the list heading when partners recover on their own while an unpressed Try again has focus", () => {
+test("lands on the list heading when partners recover on their own while an unpressed Try again has focus", () => {
   const view = render(page());
   const button = screen.getByRole("button", { name: "Try again" });
   act(() => button.focus());
@@ -149,7 +149,7 @@ it("lands on the list heading when partners recover on their own while an unpres
   );
 });
 
-it("leaves focus on Try again when partners still can't load", () => {
+test("leaves focus on Try again when partners still can't load", () => {
   const { view, button } = startRetry();
   fixture.isLoading = false;
   fixture.error = new Error("Still failing");
@@ -159,7 +159,7 @@ it("leaves focus on Try again when partners still can't load", () => {
   expect(screen.getByRole("alert").textContent).toContain("Still failing");
 });
 
-it("frees Try again and announces again when a refetch over loaded partners fails with the same message", async () => {
+test("frees Try again and announces again when a refetch over loaded partners fails with the same message", async () => {
   // A refetch over loaded data never turns isLoading on, and the view model
   // passes the error on as its message, so only the refresh settling ends it.
   let settle = () => {};
@@ -202,7 +202,7 @@ it("frees Try again and announces again when a refetch over loaded partners fail
   expect(fixture.invalidate).toHaveBeenCalledWith(client, "donors");
 });
 
-it("still lands on the list heading when the loaded partners render after the refresh settles", async () => {
+test("still lands on the list heading when the loaded partners render after the refresh settles", async () => {
   fixture.rows = [partner];
   fixture.error = new Error("Failed to load donors (500)");
   const view = render(page());

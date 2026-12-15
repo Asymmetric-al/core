@@ -1,7 +1,7 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { UNADMITTED_TABLE_GRANTS_SQL } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
@@ -92,7 +92,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const id = () => randomUUID();
   const [A, B, PA, PB, MA] = [id(), id(), id(), id(), id()];
   const [DA1, DA2, DB] = [id(), id(), id()];

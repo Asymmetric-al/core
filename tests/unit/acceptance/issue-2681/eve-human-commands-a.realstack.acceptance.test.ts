@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -59,12 +59,12 @@ function mappingText(file: string) {
   return text.slice(start, end + "\n$$;".length);
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-it("the capability mapping is replaced with one row added and its parallel mark stated, and nothing else changed", () => {
+test("the capability mapping is replaced with one row added and its parallel mark stated, and nothing else changed", () => {
   const before = mappingText(MAPPING_BEFORE).split("\n");
   const after = mappingText(MIGRATION).split("\n");
   const added = after.filter((line) => !before.includes(line));

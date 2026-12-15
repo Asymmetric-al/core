@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   buildReportSeries,
@@ -29,7 +29,7 @@ afterAll(() => {
   }
 });
 
-it("includes the first-response sample count", () => {
+test("includes the first-response sample count", () => {
   const series = buildReportSeries(buildRequest({ slice: "first-response" }), {
     conversations: [
       buildConversation({ firstRespondedAt: "2026-04-15T12:05:00.000Z" }),
@@ -43,7 +43,7 @@ it("includes the first-response sample count", () => {
   ).toBe(1);
 });
 
-it("counts everyone waiting now, not only conversations started in the range", () => {
+test("counts everyone waiting now, not only conversations started in the range", () => {
   const series = buildReportSeries(
     buildRequest({ slice: "customer-waiting" }),
     {

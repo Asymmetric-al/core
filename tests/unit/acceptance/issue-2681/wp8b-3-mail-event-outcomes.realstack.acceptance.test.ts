@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import type { QueryResult } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
@@ -24,7 +24,7 @@ import {
 } from "./wp8b-3-p3-harness";
 import type { MailSide } from "./wp8b-3-p3-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job supplies its database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );

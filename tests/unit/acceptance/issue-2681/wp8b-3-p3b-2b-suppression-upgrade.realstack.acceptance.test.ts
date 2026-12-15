@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 
 import { evaluateEmailConsentRecord } from "../../../../packages/api/src/email/consent";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
@@ -20,12 +20,12 @@ afterAll(async () => {
   await replay?.close();
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migration job supplies its database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
 
-it.runIf(ADMIN_URL)(
+test.runIf(ADMIN_URL)(
   "the first event-path migration commits all readable suppressions together",
   async () => {
     const locker = new Client({ connectionString: replay.url });

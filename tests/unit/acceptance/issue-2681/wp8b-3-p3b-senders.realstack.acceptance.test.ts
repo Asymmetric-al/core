@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { laneChannel } from "./notification-lane-harness";
 import {
@@ -36,7 +36,7 @@ import { prepareEveNotificationEnvelope } from "../../../../packages/api/src/eve
 import { finding } from "../../packages/api/eve-notification-test-fixture";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

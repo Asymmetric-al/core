@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import LocationsPage from "../../../../../../apps/admin/app/(app)/mobilize/locations/page-client";
 import { LocationEditor } from "../../../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
@@ -111,7 +111,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("explains unavailable project links and preserves an existing relationship on save", async () => {
+test("explains unavailable project links and preserves an existing relationship on save", async () => {
   render(
     <LocationEditor
       isOpen
@@ -138,7 +138,7 @@ it("explains unavailable project links and preserves an existing relationship on
   );
 });
 
-it("offers partner markers and clears an incompatible relationship when changing type", async () => {
+test("offers partner markers and clears an incompatible relationship when changing type", async () => {
   render(
     <LocationEditor
       isOpen
@@ -322,7 +322,7 @@ describe("Locations list tab", () => {
   });
 });
 
-it("switches from List to Map to place a pin and clears pick mode on List or the toggle", async () => {
+test("switches from List to Map to place a pin and clears pick mode on List or the toggle", async () => {
   render(<LocationsPage />);
   const list = screen.getByRole("tab", { name: "List" });
   fireEvent.mouseDown(list);
@@ -341,7 +341,7 @@ it("switches from List to Map to place a pin and clears pick mode on List or the
   expect(place.getAttribute("aria-pressed")).toBe("false");
 });
 
-it("shows map loading, a retryable failure and the first-location action", async () => {
+test("shows map loading, a retryable failure and the first-location action", async () => {
   queryState.isLoading = true;
   const { rerender } = render(<LocationsPage />);
   expect(screen.getByRole("status").textContent).toBe("Loading locations…");
@@ -363,7 +363,7 @@ it("shows map loading, a retryable failure and the first-location action", async
   ).resolves.toBeTruthy();
 });
 
-it("preserves a failed save and lets the same draft retry", async () => {
+test("preserves a failed save and lets the same draft retry", async () => {
   upsert.mockRejectedValueOnce(new Error("Save failed"));
   const close = vi.fn<() => void>();
   render(
@@ -383,7 +383,7 @@ it("preserves a failed save and lets the same draft retry", async () => {
   await waitFor(() => expect(close).toHaveBeenCalledWith(false));
 });
 
-it("keeps a failed delete confirmation open for retry", async () => {
+test("keeps a failed delete confirmation open for retry", async () => {
   remove.mockRejectedValueOnce(new Error("Delete failed"));
   render(<LocationsPage />);
   fireEvent.mouseDown(screen.getByRole("tab", { name: "List" }));

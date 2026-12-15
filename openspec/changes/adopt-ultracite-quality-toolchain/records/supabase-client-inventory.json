@@ -5061,7 +5061,7 @@
   {
     "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
     "scope": "test",
-    "line": 210,
+    "line": 211,
     "column": 21,
     "kind": "call",
     "name": "userClient",
@@ -5070,7 +5070,7 @@
   {
     "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
     "scope": "test",
-    "line": 220,
+    "line": 221,
     "column": 21,
     "kind": "call",
     "name": "userClient",
@@ -5079,7 +5079,7 @@
   {
     "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
     "scope": "test",
-    "line": 230,
+    "line": 231,
     "column": 15,
     "kind": "call",
     "name": "anonClient",
@@ -5088,19 +5088,19 @@
   {
     "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
     "scope": "test",
-    "line": 322,
+    "line": 323,
     "column": 22,
     "kind": "assertion",
     "name": "as Record<string, unknown>[]",
     "database": "untyped",
     "reads": [
-      "tests/integration/api-contract/tenant-isolation.live.test.ts:253 from(*)"
+      "tests/integration/api-contract/tenant-isolation.live.test.ts:254 from(*)"
     ]
   },
   {
     "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
     "scope": "test",
-    "line": 608,
+    "line": 609,
     "column": 22,
     "kind": "call",
     "name": "claimsClient",
@@ -5109,7 +5109,7 @@
   {
     "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
     "scope": "test",
-    "line": 641,
+    "line": 642,
     "column": 25,
     "kind": "call",
     "name": "userClient",
@@ -5118,7 +5118,7 @@
   {
     "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
     "scope": "test",
-    "line": 648,
+    "line": 649,
     "column": 26,
     "kind": "call",
     "name": "claimsClient",
@@ -5127,7 +5127,7 @@
   {
     "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
     "scope": "test",
-    "line": 687,
+    "line": 688,
     "column": 25,
     "kind": "call",
     "name": "claimsClient",
@@ -5136,7 +5136,7 @@
   {
     "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
     "scope": "test",
-    "line": 707,
+    "line": 708,
     "column": 22,
     "kind": "call",
     "name": "claimsClient",
@@ -5145,7 +5145,7 @@
   {
     "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
     "scope": "test",
-    "line": 736,
+    "line": 737,
     "column": 18,
     "kind": "call",
     "name": "claimsClient",

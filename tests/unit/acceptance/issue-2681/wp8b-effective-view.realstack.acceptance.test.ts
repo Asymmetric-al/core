@@ -10,7 +10,7 @@ import {
   freshState,
   stub as receiptClient,
 } from "../../packages/api/admin/contribution-receipt-stub";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
@@ -62,7 +62,7 @@ vi.mock("../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: () => "fixture",
 }));
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

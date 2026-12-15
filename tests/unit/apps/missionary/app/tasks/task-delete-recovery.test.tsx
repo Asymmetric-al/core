@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
@@ -102,7 +102,7 @@ async function openDeleteConfirmation() {
   return { dialog, trigger };
 }
 
-it("keeps the same task confirmation open with an error when deletion returns false", async () => {
+test("keeps the same task confirmation open with an error when deletion returns false", async () => {
   tasks.deleteTask.mockResolvedValue(false);
   render(<TasksPage />);
   const { dialog } = await openDeleteConfirmation();
@@ -116,7 +116,7 @@ it("keeps the same task confirmation open with an error when deletion returns fa
   expect(tasks.deleteTask).toHaveBeenCalledExactlyOnceWith(task.id);
 });
 
-it.each(["false", "rejection", "throw"])(
+test.each(["false", "rejection", "throw"])(
   "announces a %s deletion failure and retries the same task successfully",
   async (result) => {
     if (result === "false") {
@@ -154,7 +154,7 @@ it.each(["false", "rejection", "throw"])(
   },
 );
 
-it("keeps one pending deletion focused and prevents Cancel or Escape from abandoning it", async () => {
+test("keeps one pending deletion focused and prevents Cancel or Escape from abandoning it", async () => {
   let finish = (_success: boolean) => {};
 
   tasks.deleteTask.mockImplementation(
@@ -199,7 +199,7 @@ it("keeps one pending deletion focused and prevents Cancel or Escape from abando
   expect(tasks.deleteTask).toHaveBeenCalledOnce();
 });
 
-it.each(["Cancel", "Escape"])(
+test.each(["Cancel", "Escape"])(
   "%s preserves the task without deletion and restores its actions trigger",
   async (action) => {
     render(<TasksPage />);
@@ -222,7 +222,7 @@ it.each(["Cancel", "Escape"])(
   },
 );
 
-it("closes only after successful deletion and focuses Add Task after the row is removed", async () => {
+test("closes only after successful deletion and focuses Add Task after the row is removed", async () => {
   let finish = (_success: boolean) => {};
 
   tasks.deleteTask.mockImplementation(
@@ -257,7 +257,7 @@ it("closes only after successful deletion and focuses Add Task after the row is 
   expect(tasks.deleteTask).toHaveBeenCalledOnce();
 });
 
-it("recovers focus when refreshed task data removes the row from the active filter", async () => {
+test("recovers focus when refreshed task data removes the row from the active filter", async () => {
   const view = render(<TasksPage />);
   const { dialog, trigger } = await openDeleteConfirmation();
   tasks.data = [{ ...task, status: "completed" }];

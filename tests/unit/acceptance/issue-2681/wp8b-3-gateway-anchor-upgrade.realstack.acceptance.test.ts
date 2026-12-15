@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
@@ -22,12 +22,12 @@ async function inventory(db: Client) {
   return rows.map((r) => r.item);
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
 
-it.runIf(ADMIN_URL)(
+test.runIf(ADMIN_URL)(
   "the documented pre-cutover rollback restores the prior worker grants, policies and objects",
   async () => {
     const header = readFileSync(

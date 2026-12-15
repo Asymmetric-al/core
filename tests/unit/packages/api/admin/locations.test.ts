@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
@@ -139,7 +139,7 @@ beforeEach(() => {
   });
 });
 
-it("GET reads locations on the session inside the caller's tenant and names workers through the staff directory reader", async () => {
+test("GET reads locations on the session inside the caller's tenant and names workers through the staff directory reader", async () => {
   const response = await GET(
     new NextRequest("https://example.test/api/admin/locations", {
       headers: { authorization: "Bearer test-token" },
@@ -172,7 +172,7 @@ it("GET reads locations on the session inside the caller's tenant and names work
   expect(mocks.getAdminClient).not.toHaveBeenCalled();
 });
 
-it("GET refuses a donor before reading anything", async () => {
+test("GET refuses a donor before reading anything", async () => {
   mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
 
   const response = await GET(
@@ -186,7 +186,7 @@ it("GET refuses a donor before reading anything", async () => {
   expect(mocks.sessionRpc).not.toHaveBeenCalled();
 });
 
-it.each(["partner", "custom"])(
+test.each(["partner", "custom"])(
   "POST sends %s markers to the tenant-bound command, which clears the relationship",
   async (type) => {
     const response = await POST(
@@ -213,7 +213,7 @@ it.each(["partner", "custom"])(
   },
 );
 
-it("answers 404 when the command finds no location in the caller's tenant", async () => {
+test("answers 404 when the command finds no location in the caller's tenant", async () => {
   mocks.sessionRpc.mockResolvedValue({
     data: null,
     error: { code: "P0002", message: "Location not found." },

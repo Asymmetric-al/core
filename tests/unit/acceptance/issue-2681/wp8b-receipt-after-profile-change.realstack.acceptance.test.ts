@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
@@ -39,7 +39,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: h.getAdminClient,
 }));
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the frozen receipt database",
   () => expect(ADMIN_URL).not.toBe(""),
 );

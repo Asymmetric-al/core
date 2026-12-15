@@ -25,7 +25,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 
@@ -270,7 +270,7 @@ type CreatedUser = {
   cookieHeader: string;
 };
 
-it.runIf(required && !configured)(
+test.runIf(required && !configured)(
   "local-supabase supplies WP6_MEDIA_IT settings (fails, never skips)",
   () => {
     expect(configured).toBe(true);

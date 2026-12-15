@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
 import { storedMailLink } from "./wp8b-3-auth-mail-sources";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -134,7 +134,7 @@ const CLEAN = {
   raw_event: {},
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -554,7 +554,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
   });
 });
 
-it.runIf(ADMIN_URL)(
+test.runIf(ADMIN_URL)(
   "AL-2681 E1: a recipient without a connected organization is held by the store itself",
   async () => {
     const email = randomUUID();
@@ -594,7 +594,7 @@ it.runIf(ADMIN_URL)(
   },
 );
 
-it.runIf(ADMIN_URL)(
+test.runIf(ADMIN_URL)(
   "resolves the complete mailbox corpus despite a contradictory received_for",
   async () => {
     const migration = "20261221020000_inbound_mail_organization.sql";
@@ -685,7 +685,7 @@ it.runIf(ADMIN_URL)(
   240_000,
 );
 
-it.runIf(ADMIN_URL)(
+test.runIf(ADMIN_URL)(
   "a suppression rewrite preserves the base reader's mailbox comparison",
   async () => {
     const db = new Client({ connectionString: ADMIN_URL });

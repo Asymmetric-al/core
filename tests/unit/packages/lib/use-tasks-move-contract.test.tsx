@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { getFullTaskMoveIndex } from "../../../../packages/lib/hooks/task-move-index";
 import { useTasks } from "../../../../packages/lib/hooks/use-tasks";
@@ -108,7 +108,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.each<{
+test.each<{
   name: string;
   status: TaskStatus;
   index: number;
@@ -189,7 +189,7 @@ it.each<{
   },
 );
 
-it.each(["denied", "network"] as const)(
+test.each(["denied", "network"] as const)(
   "restores the original tasks without a duplicate toast after a %s save failure",
   async (failure) => {
     const { result } = await loadedTasks();
@@ -219,7 +219,7 @@ it.each(["denied", "network"] as const)(
   },
 );
 
-it("does not submit a missing task", async () => {
+test("does not submit a missing task", async () => {
   const { result } = await loadedTasks();
   await act(async () => {
     await expect(
@@ -230,7 +230,7 @@ it("does not submit a missing task", async () => {
   expect(result.current.tasks).toEqual(tasks);
 });
 
-it("persists a filtered move after the last shown sibling in the full column", async () => {
+test("persists a filtered move after the last shown sibling in the full column", async () => {
   const rows: Task[] = [
     {
       ...tasks[0]!,
@@ -413,7 +413,7 @@ const visibilityFilters = [
   },
 ];
 
-it.each(
+test.each(
   filteredMoves.flatMap((scenario) =>
     visibilityFilters.map((filter) => ({
       ...scenario,
@@ -488,7 +488,7 @@ it.each(
   },
 );
 
-it.each([-1, 0.5, 99])(
+test.each([-1, 0.5, 99])(
   "rejects a stale or invalid displayed position %s without changing input",
   (index) => {
     const before = structuredClone(tasks);

@@ -8,7 +8,6 @@ import {
   beforeEach,
   describe,
   expect,
-  it as vitestIt,
   test,
   vi,
 } from "vitest";
@@ -133,12 +132,12 @@ const tracked =
   };
 
 const it = Object.assign(
-  (name: string, body: () => Promise<void>) => vitestIt(name, tracked(body)),
+  (name: string, body: () => Promise<void>) => test(name, tracked(body)),
   {
     each:
       <T>(cases: readonly T[]) =>
       (name: string, body: (value: T) => Promise<void>) =>
-        vitestIt.each(cases)(name, tracked(body)),
+        test.each(cases)(name, tracked(body)),
   },
 );
 

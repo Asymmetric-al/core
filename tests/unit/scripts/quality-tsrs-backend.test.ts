@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -118,7 +118,7 @@ const locations = [
   { name: "outside repository", cwd: tmpdir() },
 ];
 
-it.each(locations)(
+test.each(locations)(
   "reports the typed finding from $name",
   { timeout },
   ({ cwd }) => {
@@ -139,7 +139,7 @@ it.each(locations)(
   },
 );
 
-it.each(locations)(
+test.each(locations)(
   "records the real backend invocation from $name",
   { timeout },
   ({ cwd }) => {
@@ -169,7 +169,7 @@ it.each(locations)(
   },
 );
 
-it(
+test(
   "reports a narrowing cast and a cast from any without asking for a comment",
   { timeout },
   () => {
@@ -199,7 +199,7 @@ it(
   },
 );
 
-it(
+test(
   "reports a void of a call that returns nothing and a void of a value, but not a void of a promise",
   { timeout },
   () => {
@@ -236,14 +236,14 @@ it(
   },
 );
 
-it("does not report the typed rule without --typed", { timeout }, () => {
+test("does not report the typed rule without --typed", { timeout }, () => {
   const result = invoke(["--format", "json", source]);
   expect(result.status, result.output).toBe(0);
   expect(JSON.parse(result.stdout)).toMatchObject({ number_of_files: 1 });
   expect(result.stdout).not.toContain(rule);
 });
 
-it(
+test(
   "treats a rejected tsconfig as a tool failure even alongside a finding",
   { timeout },
   () => {
@@ -266,7 +266,7 @@ it(
   },
 );
 
-it(
+test(
   "keeps JS rules and the bundled plugin active without TS rules or ESLint suppressions",
   { timeout },
   () => {
@@ -288,7 +288,7 @@ it(
   },
 );
 
-it("reports an absent selected backend as tool failure", { timeout }, () => {
+test("reports an absent selected backend as tool failure", { timeout }, () => {
   const result = invoke(
     ["--typed", source],
     root,
@@ -300,7 +300,7 @@ it("reports an absent selected backend as tool failure", { timeout }, () => {
   expect(result.output).toContain("absent-tsrs-lint");
 });
 
-it(
+test(
   "preserves a started backend's failure instead of counting a finding",
   { timeout },
   () => {
@@ -317,7 +317,7 @@ it(
   },
 );
 
-it.each([
+test.each([
   { name: "text", format: [] },
   { name: "JSON", format: ["--format", "json"] },
 ])(
@@ -355,7 +355,7 @@ const backendFailures = [
   "Failed to find tsgolint executable. Go profiling requires the `oxlint-tsgolint` package.",
 ];
 
-it.each(
+test.each(
   backendFailures.flatMap((message) => [
     { line: message, form: "bare" },
     { line: `  x ${message}`, form: "as a diagnostic" },
@@ -376,7 +376,7 @@ const findingReport = (line: string) =>
     "   `----",
   ].join("\n");
 
-it("matches a backend failure printed beside a finding as a tool failure", () => {
+test("matches a backend failure printed beside a finding as a tool failure", () => {
   const output = [
     findingReport(" 1 | debugger;"),
     'Error running type-aware linter: "exit status: exit status: 1"',
@@ -386,7 +386,7 @@ it("matches a backend failure printed beside a finding as a tool failure", () =>
   expect(toolFailure.test(output)).toBe(true);
 });
 
-it("does not match a backend message quoted in a source snippet", () => {
+test("does not match a backend message quoted in a source snippet", () => {
   const output = [
     findingReport(
       ' 1 | debugger; const quoted = "Error running type-aware linter";',
@@ -397,7 +397,7 @@ it("does not match a backend message quoted in a source snippet", () => {
   expect(toolFailure.test(output)).toBe(false);
 });
 
-it("runs the pinned TSRS version", { timeout }, () => {
+test("runs the pinned TSRS version", { timeout }, () => {
   const result = spawnSync(
     join(root, "node_modules/.bin", bin("tsrs")),
     ["--version"],
@@ -408,7 +408,7 @@ it("runs the pinned TSRS version", { timeout }, () => {
   expect(result.stdout).toMatch(/\btsrs 7\.1\.0-beta\.tsrs7\b/);
 });
 
-it("has no alternate type-aware backend installed", { timeout }, () => {
+test("has no alternate type-aware backend installed", { timeout }, () => {
   for (const name of ["oxlint-tsgolint", "@oxlint-tsgolint"]) {
     expect(existsSync(join(root, "node_modules", name))).toBe(false);
   }

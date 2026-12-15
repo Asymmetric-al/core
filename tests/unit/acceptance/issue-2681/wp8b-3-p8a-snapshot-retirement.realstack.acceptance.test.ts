@@ -13,7 +13,7 @@ import {
 } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 
@@ -382,7 +382,7 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
   });
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the snapshot retirement database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );

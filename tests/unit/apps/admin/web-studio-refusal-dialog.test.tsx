@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 
 /**
  * A Web Studio REST call the server refuses (an ended session, no usable
@@ -105,7 +105,7 @@ async function save() {
   return response!;
 }
 
-it("says nothing while calls succeed", async () => {
+test("says nothing while calls succeed", async () => {
   openDocument();
   await act(async () => {
     await window.fetch("/web-studio/api/pages?limit=10");
@@ -113,7 +113,7 @@ it("says nothing while calls succeed", async () => {
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
-it("opens one dialog with a Reload action when a call is refused, and leaves the response to Payload", async () => {
+test("opens one dialog with a Reload action when a call is refused, and leaves the response to Payload", async () => {
   openDocument();
   const response = await save();
 
@@ -131,7 +131,7 @@ it("opens one dialog with a Reload action when a call is refused, and leaves the
   expect(reload).toHaveBeenCalledOnce();
 });
 
-it("opens it only once in a document", async () => {
+test("opens it only once in a document", async () => {
   openDocument();
   await save();
   await waitFor(() =>
@@ -149,7 +149,7 @@ it("opens it only once in a document", async () => {
 // Council round 2, CR5: once the person has closed the dialog, one notice
 // stays, and refused autosaves raise no toast on every pause.
 
-it("keeps one notice with a Reload action once the dialog is closed", () => {
+test("keeps one notice with a Reload action once the dialog is closed", () => {
   openDocument();
   const notice = screen.getByRole("status");
   expect(notice.textContent).toContain(MESSAGE);
@@ -158,7 +158,7 @@ it("keeps one notice with a Reload action once the dialog is closed", () => {
   expect(reload).toHaveBeenCalledOnce();
 });
 
-it("hands Payload a refused autosave without a message, so it raises no toast per pause; an explicit save keeps it", async () => {
+test("hands Payload a refused autosave without a message, so it raises no toast per pause; an explicit save keeps it", async () => {
   openDocument();
   let autosave: Response | undefined;
   await act(async () => {

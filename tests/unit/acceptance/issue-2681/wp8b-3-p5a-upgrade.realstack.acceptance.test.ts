@@ -1,5 +1,5 @@
 import { Client } from "pg";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -12,12 +12,12 @@ import {
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
 
-it.runIf(ADMIN_URL)(
+test.runIf(ADMIN_URL)(
   "upgrades historical corrections using dated receipt evidence, leaving unknown decisions unresolved",
   async () => {
     const migration = "20261227010000_receipt_claim_decision.sql";

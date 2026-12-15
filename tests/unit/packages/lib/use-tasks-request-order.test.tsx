@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { useTasks } from "../../../../packages/lib/hooks/use-tasks";
 
@@ -56,7 +56,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("keeps the post-save refresh after auth bootstrap starts the initial fetch", async () => {
+test("keeps the post-save refresh after auth bootstrap starts the initial fetch", async () => {
   auth.id = null;
   const older = pendingResponse();
   const newer = pendingResponse();
@@ -92,7 +92,7 @@ it("keeps the post-save refresh after auth bootstrap starts the initial fetch", 
   expect(result.current.error).toBeNull();
 });
 
-it("keeps the newest refresh result when an older empty response arrives last", async () => {
+test("keeps the newest refresh result when an older empty response arrives last", async () => {
   const older = pendingResponse();
   const newer = pendingResponse();
   fetchMock
@@ -131,7 +131,7 @@ it("keeps the newest refresh result when an older empty response arrives last", 
   ]);
 });
 
-it("ignores an older failure while the newest refresh is pending", async () => {
+test("ignores an older failure while the newest refresh is pending", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const older = pendingResponse();
   const newer = pendingResponse();
@@ -161,7 +161,7 @@ it("ignores an older failure while the newest refresh is pending", async () => {
   expect(result.current.loading).toBe(false);
 });
 
-it("preserves the newest error when an older success arrives afterward", async () => {
+test("preserves the newest error when an older success arrives afterward", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const older = pendingResponse();
   const newer = pendingResponse();

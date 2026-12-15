@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { POST as brandPOST } from "../../../../../packages/api/src/admin/sites/brand";
 import {
   createSitePost,
@@ -931,7 +931,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
   });
 });
 
-it.each([
+test.each([
   ["SESSION_EXPIRED", 401, null],
   ["FRESH_PROOF_REQUIRED", 403, "required"],
 ] as const)(

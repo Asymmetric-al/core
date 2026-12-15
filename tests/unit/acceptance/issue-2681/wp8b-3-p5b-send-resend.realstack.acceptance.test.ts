@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import type { QueryResult } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -40,7 +40,7 @@ vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
   withPlatformOperation: (handler: unknown) => handler,
 }));
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the receipt delivery database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );

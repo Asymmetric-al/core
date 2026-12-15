@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import {
@@ -12,7 +12,7 @@ import {
   WORKER,
 } from "./review-queue-fixture";
 
-it("keeps the notice that a rejection could not be confirmed on the page when the refresh removes its update from the queue (WP7 1b fix round, V3)", async () => {
+test("keeps the notice that a rejection could not be confirmed on the page when the refresh removes its update from the queue (WP7 1b fix round, V3)", async () => {
   const { faults, queue } = stubServer();
   faults.push("lost");
   mount();
@@ -399,7 +399,7 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
   });
 });
 
-it.each([
+test.each([
   ["Don’t approve Clinic opens", "Don’t approve", false],
   ["Withdraw Term two begins", "Withdraw update", true],
   ["Publication policy for Lee", "Save policy", false],

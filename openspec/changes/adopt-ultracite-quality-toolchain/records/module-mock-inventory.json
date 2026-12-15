@@ -2375,7 +2375,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/notification-lane-sweep.realstack.acceptance.test.ts",
-      "line": 45,
+      "line": 46,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2385,7 +2385,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/notification-lane-sweep.realstack.acceptance.test.ts",
-      "line": 72,
+      "line": 73,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2395,7 +2395,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/notification-lane-sweep.realstack.acceptance.test.ts",
-      "line": 103,
+      "line": 104,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2405,7 +2405,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8a-p2r2a-live.realstack.acceptance.test.ts",
-      "line": 30,
+      "line": 31,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2415,7 +2415,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8a-p2r2a-live.realstack.acceptance.test.ts",
-      "line": 32,
+      "line": 33,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2425,7 +2425,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8a-p2r2a-live.realstack.acceptance.test.ts",
-      "line": 41,
+      "line": 42,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2435,7 +2435,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8a-p2r2a-live.realstack.acceptance.test.ts",
-      "line": 47,
+      "line": 48,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2445,7 +2445,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8a-p2r2a-live.realstack.acceptance.test.ts",
-      "line": 51,
+      "line": 52,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2495,7 +2495,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts",
-      "line": 27,
+      "line": 26,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2505,7 +2505,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts",
-      "line": 31,
+      "line": 30,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2515,7 +2515,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts",
-      "line": 36,
+      "line": 35,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2525,7 +2525,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts",
-      "line": 50,
+      "line": 49,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2535,7 +2535,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 49,
+      "line": 48,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2545,7 +2545,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 53,
+      "line": 52,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2555,7 +2555,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 61,
+      "line": 60,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2565,7 +2565,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 75,
+      "line": 74,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2575,7 +2575,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 85,
+      "line": 84,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2585,7 +2585,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 92,
+      "line": 91,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2595,7 +2595,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 102,
+      "line": 101,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2605,7 +2605,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-      "line": 112,
+      "line": 111,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

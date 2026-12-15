@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -35,7 +35,7 @@ const APPLY_SQL = "SELECT public.apply_account_event($1, 1, NULL) AS r";
 const outcomeOf = (a: Awaited<ReturnType<typeof launch>>) =>
   a.ok ? (a.rows[0]!.r as { outcome: string }).outcome : said(a);
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

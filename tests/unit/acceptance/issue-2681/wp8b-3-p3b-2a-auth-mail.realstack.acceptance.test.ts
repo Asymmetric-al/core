@@ -7,7 +7,7 @@ import {
   storedMailInvitation,
   storedMailChange,
 } from "./wp8b-3-auth-mail-sources";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -163,7 +163,7 @@ function recording(inner: ReturnType<typeof serviceClient>) {
   return { log, client };
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

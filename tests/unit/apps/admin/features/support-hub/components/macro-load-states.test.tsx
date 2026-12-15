@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RunMacroPopover } from "../../../../../../../apps/admin/features/support-hub/components/macros/RunMacroPopover";
 
 const source = vi.hoisted(() => ({
@@ -41,14 +41,14 @@ beforeEach(() =>
   Object.assign(source, { isLoading: false, isReady: true, isError: false }),
 );
 
-it("links successful empty macros to setup", () => {
+test("links successful empty macros to setup", () => {
   render(<RunMacroPopover conversation={{ id: "conversation" } as never} />);
   expect(
     screen.getByRole("link", { name: "Set up macros" }).getAttribute("href"),
   ).toBe("/support/settings/macros");
 });
 
-it("retries errors instead of claiming no macros exist", () => {
+test("retries errors instead of claiming no macros exist", () => {
   source.isError = true;
   render(<RunMacroPopover conversation={{ id: "conversation" } as never} />);
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -56,7 +56,7 @@ it("retries errors instead of claiming no macros exist", () => {
   expect(screen.queryByRole("link", { name: "Set up macros" })).toBeNull();
 });
 
-it("announces loading without empty setup guidance", () => {
+test("announces loading without empty setup guidance", () => {
   source.isLoading = true;
   source.isReady = false;
   render(<RunMacroPopover conversation={{ id: "conversation" } as never} />);

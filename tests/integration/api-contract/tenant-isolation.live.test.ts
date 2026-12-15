@@ -50,6 +50,7 @@ import {
   describe,
   expect,
   it,
+  test,
   onTestFinished,
 } from "vitest";
 
@@ -533,7 +534,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
     return result;
   }
 
-  it("finds the tenant tables to sweep", () => {
+  test("finds the tenant tables to sweep", () => {
     expect(tables.length).toBeGreaterThan(20);
     expect(tables.map((t) => t.table)).toEqual(
       expect.arrayContaining([
@@ -602,7 +603,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
   // The negative tests below use tenant A's subject, whose own token passes
   // the guard (the per-caller test), so each failure is the changed claim's.
 
-  it("a token whose subject is not the user does not pass the identity guard", async () => {
+  test("a token whose subject is not the user does not pass the identity guard", async () => {
     const claims = await claimsOfUser(db, a.userId);
 
     const stranger = claimsClient(
@@ -624,7 +625,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
     ).toContain(`its own profiles row ${a.userId} is not visible`);
   });
 
-  it("requires the fixture staff token to identify its provider session", async () => {
+  test("requires the fixture staff token to identify its provider session", async () => {
     expect(new URL(stack.postgrestUrl).hostname).toBe("127.0.0.1");
 
     const installed = await db.query(
@@ -683,7 +684,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
     return { ...claims, app_metadata: appMetadata };
   }
 
-  it("a token with the user's subject and another tenant's claim does not pass the identity guard", async () => {
+  test("a token with the user's subject and another tenant's claim does not pass the identity guard", async () => {
     const wrongTenant = claimsClient(
       stack,
       await claimsWithTenant(b.tenantId),
@@ -703,7 +704,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
     ).toEqual([claimGateProblem(a.tenantId)]);
   });
 
-  it("a token with the user's subject and no tenant claim does not pass the identity guard", async () => {
+  test("a token with the user's subject and no tenant claim does not pass the identity guard", async () => {
     const noTenant = claimsClient(stack, await claimsWithTenant(undefined));
     const problems = await identityProblems(noTenant, a.userId, a.tenantId);
     console.info(
@@ -725,7 +726,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
    * this test, so read its message before concluding that the seed user now
    * resolves a tenant.
    */
-  it("the seed user's requests name no tenant, so its user is not swept", async () => {
+  test("the seed user's requests name no tenant, so its user is not swept", async () => {
     const claims = await claimsOfUser(db, SEED_USER_A);
     onTestFinished(async () => {
       await db.query("delete from auth.sessions where id=$1 and user_id=$2", [
@@ -769,7 +770,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
     });
   });
 
-  it("anon reads no tenant row, and is refused the post tables and locations", async () => {
+  test("anon reads no tenant row, and is refused the post tables and locations", async () => {
     const result = await sweep(callers.anon);
     expect(
       REQUIRED_EVIDENCE.refusedToAnon.filter(

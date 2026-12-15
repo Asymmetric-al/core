@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -161,7 +161,7 @@ const BUCKETS = `SELECT currency, month_start::text AS month, shard::int AS shar
     fee_cover_cents::text AS f, gift_count::text AS n, ready, updated_at::text AS at
   FROM private.giving_month WHERE tenant_id = $1 ORDER BY currency, month_start, shard`;
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -169,7 +169,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 giving month upkeep: every month bucket equals the posted ledger after every write, and the owner can rebuild and check it",
   { timeout: 300_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -1597,7 +1597,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      async function cleanup(fx: Fixture | undefined, clients: pg.Client[]) {
+      async function cleanup(fx: Fixture | undefined, clients: Client[]) {
         for (const c of clients) {
           await c.query("ROLLBACK").catch(() => undefined);
           await c.end().catch(() => undefined);
@@ -1632,14 +1632,14 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      async function open(n: number, into: pg.Client[]) {
-        const mine: pg.Client[] = [];
+      async function open(n: number, into: Client[]) {
+        const mine: Client[] = [];
 
         try {
-          const opened: { c: pg.Client; pid: number }[] = [];
+          const opened: { c: Client; pid: number }[] = [];
 
           for (let i = 0; i < n; i += 1) {
-            const c = new pg.Client({ connectionString: ADMIN_URL });
+            const c = new Client({ connectionString: ADMIN_URL });
             mine.push(c);
             await c.connect();
             opened.push({
@@ -1661,7 +1661,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      async function waitsOn(watcher: pg.Client, pid: number, on: number) {
+      async function waitsOn(watcher: Client, pid: number, on: number) {
         for (let i = 0; i < 400; i += 1) {
           const blockers = (
             await watcher.query("SELECT pg_blocking_pids($1) AS b", [pid])
@@ -1679,13 +1679,13 @@ describe.skipIf(!ADMIN_URL)(
         return false;
       }
 
-      async function begin(c: pg.Client, timeout = "10s") {
+      async function begin(c: Client, timeout = "10s") {
         await c.query("BEGIN");
         await c.query(`SET LOCAL lock_timeout = '${timeout}'`);
       }
 
       async function give(
-        c: pg.Client,
+        c: Client,
         side: Side,
         books: Books,
         donorId: string,
@@ -1699,7 +1699,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("serializes two donors of one shard in one month without a lost update, lets a donor of another shard pass within a 1s lock wait, and undoes the ledger and both tables on a rollback", async () => {
         let seeded: Fixture | undefined;
-        const clients: pg.Client[] = [];
+        const clients: Client[] = [];
 
         try {
           const { fx, books } = await committedWorld();
@@ -1766,7 +1766,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("runs a bucket rebuild and a posting into that bucket in either order without a lost update or a deadlock", async () => {
         let seeded: Fixture | undefined;
-        const clients: pg.Client[] = [];
+        const clients: Client[] = [];
 
         const rebuildSql =
           "SELECT private.rebuild_giving_month_bucket($1, 'usd', '2026-10-01', 6::smallint)";
@@ -1817,7 +1817,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("lets the donor giving rebuild run within a 1s lock wait while a month rebuild holds its buckets", async () => {
         let seeded: Fixture | undefined;
-        const clients: pg.Client[] = [];
+        const clients: Client[] = [];
 
         try {
           const { fx, books } = await committedWorld();
@@ -1850,7 +1850,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("makes one ledger statement over an existing bucket and a missing later bucket wait on the existing one before it creates the later one, so a rebuild that has locked the first and not yet filled it creates and locks the second without waiting and no write or rebuild deadlocks", async () => {
         let seeded: Fixture | undefined;
-        const clients: pg.Client[] = [];
+        const clients: Client[] = [];
 
         try {
           const { fx, books } = await committedWorld();
@@ -1931,7 +1931,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("makes the Up wait for a ledger writer that is open and holds no donor giving row, so it stops with 55P03 at its 2s lock wait and changes nothing, while the Down already waits on the writer's key lock on its organization; each applies once the writer commits", async () => {
         let seeded: Fixture | undefined;
-        const clients: pg.Client[] = [];
+        const clients: Client[] = [];
 
         const shape = async () =>
           (

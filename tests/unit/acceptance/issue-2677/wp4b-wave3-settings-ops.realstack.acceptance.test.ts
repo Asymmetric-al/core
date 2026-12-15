@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 import { custodyImagePath } from "@asym/database/media-address";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   CALLER_MAIL_HUB_ALLOWED_EXPORTS,
@@ -120,7 +120,7 @@ function outsideFunctionBodies(sql: string) {
     .join("\n");
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

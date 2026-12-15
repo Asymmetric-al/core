@@ -7,7 +7,7 @@ import {
   renderHook,
   screen,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import {
   EveSectionEmpty,
@@ -20,7 +20,7 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-it("announces a successful empty result in the shared Empty composition", () => {
+test("announces a successful empty result in the shared Empty composition", () => {
   render(
     <EveSectionEmpty
       title="No records."
@@ -30,7 +30,7 @@ it("announces a successful empty result in the shared Empty composition", () => 
   expect(screen.getByRole("status").textContent).toContain("No records.");
 });
 
-it("resolves the requested hash again once its data is ready", () => {
+test("resolves the requested hash again once its data is ready", () => {
   window.history.replaceState(null, "", "/settings/eve#eve-audit");
   const target = document.createElement("section");
   target.id = "eve-audit";

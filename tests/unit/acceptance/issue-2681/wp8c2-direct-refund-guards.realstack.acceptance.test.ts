@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   leftovers,
@@ -29,7 +29,7 @@ import {
 import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { createProviderSession } from "../shared/provider-session";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the direct refund guard database",
   () => expect(ADMIN_URL).not.toBe(""),
 );

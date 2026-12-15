@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { fixture, policies } from "./fixtures";
 import { resolveProjection } from "../../../../../packages/api/src/projection/index";
@@ -363,7 +363,7 @@ describe("value and authority preservation", () => {
   });
 });
 
-it("refuses inherited policy-set bindings rather than treating prototype metadata as a ceiling", () => {
+test("refuses inherited policy-set bindings rather than treating prototype metadata as a ceiling", () => {
   const x = fixture();
 
   const inherited = Object.assign(
@@ -376,7 +376,7 @@ it("refuses inherited policy-set bindings rather than treating prototype metadat
   });
 });
 
-it("refuses a non-data whole-container prototype instead of serializing inherited private content", () => {
+test("refuses a non-data whole-container prototype instead of serializing inherited private content", () => {
   const x = fixture();
 
   const address = Object.assign(

@@ -9,6 +9,7 @@ import {
   describe,
   expect,
   it,
+  test as vitestTest,
   vi,
 } from "vitest";
 
@@ -27,7 +28,7 @@ import {
 } from "../../../../packages/api/src/email/gateway";
 import type { MailSubmission } from "../../../../packages/api/src/email/gateway";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+vitestTest.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );

@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
-import pg from "pg";
+import * as pg from "pg";
 import { expect } from "vitest";
 
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";

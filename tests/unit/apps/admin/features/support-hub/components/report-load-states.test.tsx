@@ -7,7 +7,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ReportSummaryCards } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportSummaryCards";
 import { OverviewReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/OverviewReport";
 import { InboxReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/InboxReport";
@@ -136,23 +136,26 @@ function startRetry() {
   return retry;
 }
 
-it.each([OverviewReport, InboxReport, AgentsReport, LabelsReport, TeamsReport])(
-  "blocks fabricated zero series and export when %s fails",
-  (Surface) => {
-    Object.assign(state, { isError: true, isLoading: false });
-    state.refetch.mockClear();
-    render(<Surface />);
-    expect(screen.getByRole("button", { name: "Export" })).toHaveProperty(
-      "disabled",
-      true,
-    );
-    expect(screen.queryAllByText("0")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(state.refetch).toHaveBeenCalledWith();
-  },
-);
+test.each([
+  OverviewReport,
+  InboxReport,
+  AgentsReport,
+  LabelsReport,
+  TeamsReport,
+])("blocks fabricated zero series and export when %s fails", (Surface) => {
+  Object.assign(state, { isError: true, isLoading: false });
+  state.refetch.mockClear();
+  render(<Surface />);
+  expect(screen.getByRole("button", { name: "Export" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  expect(screen.queryAllByText("0")).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(state.refetch).toHaveBeenCalledWith();
+});
 
-it.each(surfaces)(
+test.each(surfaces)(
   "says it is trying again, then focuses the %o report's first heading once it loads",
   async (Surface, heading) => {
     const settle = holdRefetches();
@@ -173,7 +176,7 @@ it.each(surfaces)(
   },
 );
 
-it("focuses the loaded heading when the report settles before the retry promise", async () => {
+test("focuses the loaded heading when the report settles before the retry promise", async () => {
   const settle = holdRefetches();
   const { rerender } = render(<LabelsReport />);
   startRetry();
@@ -185,7 +188,7 @@ it("focuses the loaded heading when the report settles before the retry promise"
   await settle([{ isError: false }]);
 });
 
-it.each(surfaces)(
+test.each(surfaces)(
   "announces a repeat %o failure again and puts focus back on Try again",
   async (Surface) => {
     const settle = holdRefetches();
@@ -214,7 +217,7 @@ it.each(surfaces)(
   },
 );
 
-it("leaves focus where the person moved it while the retry ran", async () => {
+test("leaves focus where the person moved it while the retry ran", async () => {
   const settle = holdRefetches();
 
   const page = () => (
@@ -234,21 +237,24 @@ it("leaves focus where the person moved it while the retry ran", async () => {
   expect(document.activeElement).toBe(elsewhere);
 });
 
-it.each([OverviewReport, InboxReport, AgentsReport, LabelsReport, TeamsReport])(
-  "keeps export disabled while %s loads",
-  (Surface) => {
-    Object.assign(state, { isError: false, isLoading: true });
-    render(<Surface />);
-    expect(screen.getByRole("button", { name: "Export" })).toHaveProperty(
-      "disabled",
-      true,
-    );
-    expect(screen.getByRole("status")).toBeTruthy();
-    expect(screen.queryAllByText("0")).toHaveLength(0);
-  },
-);
+test.each([
+  OverviewReport,
+  InboxReport,
+  AgentsReport,
+  LabelsReport,
+  TeamsReport,
+])("keeps export disabled while %s loads", (Surface) => {
+  Object.assign(state, { isError: false, isLoading: true });
+  render(<Surface />);
+  expect(screen.getByRole("button", { name: "Export" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  expect(screen.getByRole("status")).toBeTruthy();
+  expect(screen.queryAllByText("0")).toHaveLength(0);
+});
 
-it.each([
+test.each([
   [OverviewReport, 3],
   [InboxReport, 4],
 ] as const)(
@@ -266,7 +272,7 @@ it.each([
   },
 );
 
-it("hides Overview card helpers computed from placeholder data while loading", () => {
+test("hides Overview card helpers computed from placeholder data while loading", () => {
   Object.assign(state, { isError: false, isLoading: true });
   render(<OverviewReport />);
 
@@ -278,7 +284,7 @@ it("hides Overview card helpers computed from placeholder data while loading", (
   expect(summary.queryByText("None resolved in this range")).toBeNull();
 });
 
-it("marks each summary card not available when its totals fail", () => {
+test("marks each summary card not available when its totals fail", () => {
   render(
     <ReportSummaryCards
       isError

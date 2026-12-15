@@ -9,7 +9,7 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   QueryClient,
@@ -145,7 +145,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([1440, 390])(
+test.each([1440, 390])(
   "keeps actual selected-partner gift records and actions visible at %ipx",
   async (width) => {
     vi.stubGlobal("innerWidth", width);
@@ -202,7 +202,7 @@ it.each([1440, 390])(
   },
 );
 
-it("names the partner's gift table instead of leaving a generic label", async () => {
+test("names the partner's gift table instead of leaving a generic label", async () => {
   vi.stubGlobal("innerWidth", 1440);
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -224,7 +224,7 @@ it("names the partner's gift table instead of leaving a generic label", async ()
   expect(giving.queryByRole("region", { name: "Data table" })).toBeNull();
 });
 
-it("reveals keyboard-focused detail tabs within their horizontal rail without moving the page", async () => {
+test("reveals keyboard-focused detail tabs within their horizontal rail without moving the page", async () => {
   vi.stubGlobal("innerWidth", 390);
   vi.stubGlobal("scrollY", 240);
   const pageScroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});

@@ -11,7 +11,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import { WebStudioNotFoundView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/WebStudioNotFoundView";
@@ -138,7 +138,7 @@ function loadsDocument(link: HTMLElement): boolean {
   );
 }
 
-it("keeps a link inside Web Studio a client navigation (the control)", () => {
+test("keeps a link inside Web Studio a client navigation (the control)", () => {
   render(
     withRouter(
       <StudioTopBar sectionLabel="Pages" currentLabel="Local CMS Home" />,
@@ -151,14 +151,14 @@ it("keeps a link inside Web Studio a client navigation (the control)", () => {
   });
 });
 
-it("loads Mission Control as a document from the top bar's link", () => {
+test("loads Mission Control as a document from the top bar's link", () => {
   render(withRouter(<StudioTopBar sectionLabel="Pages" />));
   const link = screen.getByRole("link", { name: "Mission Control" });
   expect(link.getAttribute("href")).toBe("/");
   expect(loadsDocument(link)).toBe(true);
 });
 
-it("loads Mission Control as a document from the account menu", async () => {
+test("loads Mission Control as a document from the account menu", async () => {
   render(withRouter(<StudioTopBar sectionLabel="Pages" />));
   fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
 
@@ -170,7 +170,7 @@ it("loads Mission Control as a document from the account menu", async () => {
   expect(loadsDocument(item)).toBe(true);
 });
 
-it("loads Mission Control as a document from the phone navigation", async () => {
+test("loads Mission Control as a document from the phone navigation", async () => {
   render(withRouter(<StudioNavRail />));
   fireEvent.click(
     screen.getByRole("button", { name: "Open studio navigation" }),
@@ -197,14 +197,14 @@ it("loads Mission Control as a document from the phone navigation", async () => 
   expect(fixture.serverFunction).not.toHaveBeenCalled();
 });
 
-it("loads Mission Control as a document from the not-found page", () => {
+test("loads Mission Control as a document from the not-found page", () => {
   render(withRouter(<WebStudioNotFoundView />));
   const link = screen.getByRole("link", { name: "Back to Mission Control" });
   expect(link.getAttribute("href")).toBe("/");
   expect(loadsDocument(link)).toBe(true);
 });
 
-it("leaves no client link to Mission Control anywhere in Web Studio", () => {
+test("leaves no client link to Mission Control anywhere in Web Studio", () => {
   const roots = ["apps/admin/src/cms-ui", "apps/admin/app/(payload)"];
   const offenders: string[] = [];
 

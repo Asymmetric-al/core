@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, expect, it, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   checkPathCase,
@@ -287,7 +287,7 @@ test.each([
   expect(run("sample.js").status).toBe(expected);
 });
 
-it.each([
+test.each([
   ["outside CI", undefined],
   ["in CI", "true"],
 ])(
@@ -323,7 +323,7 @@ test.each(["default", "json"])(
   },
 );
 
-it("returns 0 for a clean file", { timeout }, () => {
+test("returns 0 for a clean file", { timeout }, () => {
   const result = run("--format", "json", "sample.js");
   expect(result.status, result.output).toBe(0);
   expect(JSON.parse(result.stdout)).toMatchObject({
@@ -332,7 +332,7 @@ it("returns 0 for a clean file", { timeout }, () => {
   });
 });
 
-it(
+test(
   "defaults to its own repository even when started outside",
   { timeout },
   () => {
@@ -348,7 +348,7 @@ it(
   },
 );
 
-it("applies a safe fix only when --fix is requested", { timeout }, () => {
+test("applies a safe fix only when --fix is requested", { timeout }, () => {
   config('export default { rules: { "object-shorthand": "error" } };');
   const original = "export function test(value) { return { value: value }; }\n";
   sample(original);
@@ -361,7 +361,7 @@ it("applies a safe fix only when --fix is requested", { timeout }, () => {
   );
 });
 
-it.each(["warn", "error"])(
+test.each(["warn", "error"])(
   "returns 1 for a %s finding",
   { timeout },
   (level) => {
@@ -373,7 +373,7 @@ it.each(["warn", "error"])(
   },
 );
 
-it.for(["default", "json"])(
+test.for(["default", "json"])(
   "returns 2 for a failed fix write (%s)",
   { timeout },
   (format, { skip }) => {
@@ -417,7 +417,7 @@ it.for(["default", "json"])(
   },
 );
 
-it(
+test(
   "does not classify a quoted plugin error in a source snippet as a crash",
   { timeout },
   () => {
@@ -428,7 +428,7 @@ it(
   },
 );
 
-it.each([
+test.each([
   { args: [], ci: false },
   { args: ["--format", "json"], ci: false },
   { args: [], ci: true },
@@ -455,14 +455,14 @@ it.each([
   },
 );
 
-it("returns 2 with the config loader's error", { timeout }, () => {
+test("returns 2 with the config loader's error", { timeout }, () => {
   config('throw new Error("fixture config failure");');
   const result = run("sample.js");
   expect(result.status, result.output).toBe(2);
   expect(result.output).toContain("fixture config failure");
 });
 
-it("classifies a JSON report larger than 64 MiB", { timeout }, () => {
+test("classifies a JSON report larger than 64 MiB", { timeout }, () => {
   const statements = "debugger;\n".repeat(10_000);
 
   for (let index = 0; index < 24; index += 1) {
@@ -492,33 +492,37 @@ it("classifies a JSON report larger than 64 MiB", { timeout }, () => {
   expect(parsed).toHaveProperty("diagnostics.length", 240_000);
 });
 
-it("returns 2 when Oxlint cannot start", { timeout }, () => {
+test("returns 2 when Oxlint cannot start", { timeout }, () => {
   unlinkSync(join(repo, "node_modules/.bin", bin("oxlint")));
   const result = run("sample.js");
   expect(result.status, result.output).toBe(2);
   expect(result.output).toMatch(/oxlint/i);
 });
 
-it("returns 2 when the selected typed backend is missing", { timeout }, () => {
-  const result = invoke(
-    ["--typed", "sample.js"],
-    repo,
-    script,
-    join(repo, "missing-backend"),
-  );
+test(
+  "returns 2 when the selected typed backend is missing",
+  { timeout },
+  () => {
+    const result = invoke(
+      ["--typed", "sample.js"],
+      repo,
+      script,
+      join(repo, "missing-backend"),
+    );
 
-  expect(result.status, result.output).toBe(2);
-  expect(result.output).toContain("missing-backend");
-});
+    expect(result.status, result.output).toBe(2);
+    expect(result.output).toContain("missing-backend");
+  },
+);
 
-it("refuses implicit root suppressions", { timeout }, () => {
+test("refuses implicit root suppressions", { timeout }, () => {
   writeFileSync(join(repo, "oxlint-suppressions.json"), "{}");
   const result = run("sample.js");
   expect(result.status, result.output).toBe(2);
   expect(result.stderr).toContain("oxlint-suppressions.json");
 });
 
-it.each([
+test.each([
   "--fix-suggestions",
   "--fix-dangerously",
   "--suppress-all",
@@ -535,13 +539,13 @@ it.each([
   );
 });
 
-it("refuses a path outside the repository", { timeout }, () => {
+test("refuses a path outside the repository", { timeout }, () => {
   const result = run("..");
   expect(result.status, result.output).toBe(2);
   expect(result.stderr).toMatch(/outside/i);
 });
 
-it(
+test(
   "refuses paths through a directory link outside the repository",
   { timeout },
   () => {
@@ -552,7 +556,7 @@ it(
   },
 );
 
-it.each([
+test.each([
   { tracked: false, paths: ["parent"] },
   { tracked: true, paths: ["."] },
   { tracked: false, paths: [] },
@@ -586,7 +590,7 @@ it.each([
   },
 );
 
-it(
+test(
   "refuses an external file link before starting a fix",
   { timeout },
   (context) => {
@@ -627,7 +631,7 @@ it(
   },
 );
 
-it.for(["default", "json"])(
+test.for(["default", "json"])(
   "returns 2 when Oxlint cannot read a file (%s)",
   { timeout },
   (format, context) => {
@@ -670,7 +674,7 @@ it.for(["default", "json"])(
   },
 );
 
-it(
+test(
   "refuses a tracked file replaced by an external link",
   { timeout },
   (context) => {
@@ -717,7 +721,7 @@ it(
   },
 );
 
-it("refuses to fix through a supplied link path", { timeout }, () => {
+test("refuses to fix through a supplied link path", { timeout }, () => {
   const outside = mkdtempSync(join(tmpdir(), "quality-link-target-"));
 
   try {
@@ -739,7 +743,7 @@ it("refuses to fix through a supplied link path", { timeout }, () => {
   }
 });
 
-it(
+test(
   "fixes a selected directory without rejecting ignored or out-of-scope links",
   { timeout },
   () => {
@@ -772,7 +776,7 @@ it(
   },
 );
 
-it(
+test(
   "uses the same bounded thread count for Oxlint and Rayon",
   { timeout },
   () => {
@@ -834,7 +838,7 @@ test(
   },
 );
 
-it(
+test(
   "ignores nested configs and fails on an explicit path that matches no file",
   { timeout },
   () => {

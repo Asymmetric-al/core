@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 import {
   FilterTextInput,
   FilterNumberInput,
@@ -15,7 +15,7 @@ import {
 
 afterEach(cleanup);
 
-it("names a text filter and preserves its change payload", () => {
+test("names a text filter and preserves its change payload", () => {
   const onChange = vi.fn<() => void>();
   render(
     <FilterTextInput
@@ -74,7 +74,7 @@ describe.each([
   });
 });
 
-it("names and focuses saved-view renaming while preserving the update payload", async () => {
+test("names and focuses saved-view renaming while preserving the update payload", async () => {
   const { SavedFilters } =
     await import("../../../../packages/ui/components/shadcn/data-table/filters/saved-filters");
 
@@ -117,7 +117,7 @@ it("names and focuses saved-view renaming while preserving the update payload", 
   expect(onUpdate).toHaveBeenCalledWith("view-1", "Active partners", undefined);
 });
 
-it("forwards native accessible names through input-group public controls", async () => {
+test("forwards native accessible names through input-group public controls", async () => {
   const { InputGroup, InputGroupInput, InputGroupTextarea } =
     await import("../../../../packages/ui/components/shadcn/input-group");
 

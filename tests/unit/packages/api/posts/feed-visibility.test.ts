@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, test, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { GET, POST } from "../../../../../packages/api/src/posts/index";
 import { FEED_POST_SELECT } from "../../../../../packages/api/src/posts/select";
@@ -336,7 +336,7 @@ describe("AL-2678 r2a (F5): no proxy or browser keeps the feed, so a restriction
   });
 });
 
-it("stores only supported legacy formatting and applies the same policy to rows on read", async () => {
+test("stores only supported legacy formatting and applies the same policy to rows on read", async () => {
   const content =
     '<p title="a<b<c" style="color:red">News <strong>today</strong><video></video></p>';
 
