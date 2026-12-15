@@ -442,7 +442,7 @@
   "apps/missionary/app/donors/page.tsx": 3,
   "apps/missionary/app/donors/use-donors-page-view.tsx": 3,
   "apps/missionary/app/feed/feed-follow-requests.tsx": 13,
-  "apps/missionary/app/feed/feed-model.ts": 6,
+  "apps/missionary/app/feed/feed-model.ts": 4,
   "apps/missionary/app/feed/feed-post-card.tsx": 4,
   "apps/missionary/app/feed/use-worker-feed-page-view.ts": 22,
   "apps/missionary/app/feed/worker-feed-page-client.tsx": 15,
