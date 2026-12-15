@@ -32,7 +32,7 @@ const OP = 'import { withOperation } from "../shared/with-operation";\n';
 const PLATFORM =
   'import { withPlatformOperation } from "../shared/with-operation";\n';
 
-const FILE = "packages/api/src/admin/contribution-batches/route.ts";
+const FILE = "packages/api/src/receipt-files/staff-route.ts";
 const KIND = "operation_admin_context";
 
 const lines = (text: string, file = "packages/api/src/admin/x.ts") =>
@@ -806,7 +806,7 @@ const evaluate = (
   );
 
 describe("evaluateServiceRoleClientGate", () => {
-  it("passes when the real count equals the entry and the entry is within the ceiling", () => {
+  it("passes when the real count equals the entry and the entry is within the ceiling (AL-2681: the two-site fixture is the receipt-files staff route, because the contribution-batches route left the ceiling for the caller's session)", () => {
     const result = evaluate(sites(2), [entry()]);
     expect(result.failures).toEqual([]);
     expect(result).toMatchObject({ ok: true, files: 1 });
@@ -860,7 +860,7 @@ describe("evaluateServiceRoleClientGate", () => {
 
     expect(result.failures).toEqual([
       expect.stringMatching(
-        /^REEXPORT operation_admin_context .*contribution-batches\/route\.ts:1: .*never allowlisted/,
+        /^REEXPORT operation_admin_context .*receipt-files\/staff-route\.ts:1: .*never allowlisted/,
       ),
     ]);
   });

@@ -1,14 +1,14 @@
 {
   "summary": {
-    "total": 2585,
-    "moduleMocks": 2585,
+    "total": 2587,
+    "moduleMocks": 2587,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1967,
-      "external-boundary": 617,
+      "core-internal": 1968,
+      "external-boundary": 618,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2559, "packages/api": 26 },
+    "byWorkspace": { "tests": 2561, "packages/api": 26 },
     "byExternalSpecifier": {
       "@supabase/ssr": 86,
       "next/navigation": 85,
@@ -16,7 +16,7 @@
       "next/headers": 74,
       "@supabase/supabase-js": 58,
       "next/cache": 41,
-      "next/server": 32,
+      "next/server": 33,
       "next/link": 26,
       "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js": 19,
       "pg": 17,
@@ -2755,7 +2755,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
-      "line": 54,
+      "line": 57,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2765,7 +2765,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
-      "line": 64,
+      "line": 67,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2775,7 +2775,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
-      "line": 105,
+      "line": 108,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3285,7 +3285,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/contribution-batch-continuation.test.ts",
-      "line": 20,
+      "line": 18,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3295,7 +3295,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/contribution-batch-continuation.test.ts",
-      "line": 25,
+      "line": 23,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3305,7 +3305,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/contribution-batch-continuation.test.ts",
-      "line": 29,
+      "line": 27,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3345,7 +3345,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/contribution-gift-holds.test.tsx",
-      "line": 19,
+      "line": 21,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3355,7 +3355,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/contribution-gift-holds.test.tsx",
-      "line": 29,
+      "line": 31,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17445,7 +17445,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-batch-proof.test.ts",
-      "line": 14,
+      "line": 15,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17464,8 +17464,18 @@
       "category": "core-internal"
     },
     {
-      "file": "tests/unit/packages/api/admin/contribution-batches-tenant-selection.test.ts",
-      "line": 6,
+      "file": "tests/unit/packages/api/admin/contribution-batches.test.ts",
+      "line": 11,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "next/server",
+      "category": "external-boundary"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-batches.test.ts",
+      "line": 18,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17474,8 +17484,18 @@
       "category": "core-internal"
     },
     {
-      "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
+      "file": "tests/unit/packages/api/admin/contribution-batches.test.ts",
       "line": 27,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/workflows/inngest/client",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
+      "line": 31,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17485,7 +17505,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 59,
+      "line": 63,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17495,7 +17515,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 72,
+      "line": 76,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17505,7 +17525,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 80,
+      "line": 84,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17515,7 +17535,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 82,
+      "line": 86,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
