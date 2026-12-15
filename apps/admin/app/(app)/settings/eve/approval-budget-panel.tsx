@@ -1,6 +1,6 @@
 "use client";
 
-import { EVE_POLICY_ACTION_IDS } from "@asym/api/eve/approval-budget";
+import { EVE_POLICY_ACTION_IDS } from "@asym/api/eve/approval-budget/types";
 import {
   eveApprovalBudgetAnswerSchema,
   eveApprovalBudgetReceiptSchema,

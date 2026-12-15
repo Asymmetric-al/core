@@ -1,18 +1,17 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
-import { EMPTY_REACT_EMAIL_DESIGN } from "@asym/email/email-builder-types";
+import {
+  EMPTY_REACT_EMAIL_DESIGN,
+  isRecord,
+} from "@asym/email/email-builder-types";
 import type {
   EmailStudioDesignDocument,
   EmailStudioEditorHandle,
   EmailStudioExportOptions,
   EmailStudioExportResult,
 } from "@asym/email/email-builder-types";
-import type {
-  EmailJsonObject,
-  EmailJsonPrimitive,
-  EmailJsonValue,
-} from "@asym/email/types";
+import type { EmailJsonObject } from "@asym/email/types";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { composeReactEmail } from "@react-email/editor/core";
 import { StarterKit as ReactEmailStarterKit } from "@react-email/editor/extensions";
@@ -32,7 +31,7 @@ import type { Ref } from "react";
 import { Progress } from "@asym/ui/components/shadcn/progress";
 import { cn } from "@asym/ui/lib/utils";
 
-import { isObjectValue, isText } from "../../lib/guards";
+import { isText } from "../../lib/guards";
 import { EditorAccessibility } from "./editor-accessibility";
 import { createMergeTagNode, MergeTagExtension } from "./merge-tag-extension";
 import {
@@ -71,159 +70,6 @@ const EMPTY_EDITOR_CONTENT: JSONContent = {
   content: [],
 };
 
-function isPlainRecord(value: unknown): value is object {
-  return isObjectValue(value) && !Array.isArray(value);
-}
-
-function isJSONMark(
-  value: unknown,
-): value is NonNullable<JSONContent["marks"]>[number] {
-  if (!isPlainRecord(value) || !("type" in value) || !isText(value.type)) {
-    return false;
-  }
-
-  if (
-    "attrs" in value &&
-    value.attrs !== undefined &&
-    !isPlainRecord(value.attrs)
-  ) {
-    return false;
-  }
-
-  return true;
-}
-
-function isJSONContent(value: unknown): value is JSONContent {
-  if (!isPlainRecord(value)) {
-    return false;
-  }
-
-  if ("type" in value && value.type !== undefined && !isText(value.type)) {
-    return false;
-  }
-
-  if ("text" in value && value.text !== undefined && !isText(value.text)) {
-    return false;
-  }
-
-  if (
-    "attrs" in value &&
-    value.attrs !== undefined &&
-    !isPlainRecord(value.attrs)
-  ) {
-    return false;
-  }
-
-  if (
-    "content" in value &&
-    value.content !== undefined &&
-    (!Array.isArray(value.content) || !value.content.every(isJSONContent))
-  ) {
-    return false;
-  }
-
-  if (
-    "marks" in value &&
-    value.marks !== undefined &&
-    (!Array.isArray(value.marks) || !value.marks.every(isJSONMark))
-  ) {
-    return false;
-  }
-
-  return true;
-}
-
-function isEditorContent(value: unknown): value is Content {
-  return (
-    value === null ||
-    isText(value) ||
-    isJSONContent(value) ||
-    (Array.isArray(value) && value.every(isJSONContent))
-  );
-}
-
-function isEmailJsonPrimitive(value: unknown): value is EmailJsonPrimitive {
-  return (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  );
-}
-
-function isEmailJsonValue(value: unknown): value is EmailJsonValue {
-  if (isEmailJsonPrimitive(value)) {
-    return true;
-  }
-
-  if (Array.isArray(value)) {
-    return value.every(isEmailJsonValue);
-  }
-
-  if (!isPlainRecord(value)) {
-    return false;
-  }
-
-  return Object.values(value).every(
-    (entry) => entry === undefined || isEmailJsonValue(entry),
-  );
-}
-
-function isDesignJSONContent(
-  value: EmailStudioDesignDocument,
-): value is JSONContent {
-  if ("type" in value && value.type !== undefined && !isText(value.type)) {
-    return false;
-  }
-
-  if ("text" in value && value.text !== undefined && !isText(value.text)) {
-    return false;
-  }
-
-  if (
-    "attrs" in value &&
-    value.attrs !== undefined &&
-    !isPlainRecord(value.attrs)
-  ) {
-    return false;
-  }
-
-  if (
-    "content" in value &&
-    value.content !== undefined &&
-    (!Array.isArray(value.content) || !value.content.every(isJSONContent))
-  ) {
-    return false;
-  }
-
-  if (
-    "marks" in value &&
-    value.marks !== undefined &&
-    (!Array.isArray(value.marks) || !value.marks.every(isJSONMark))
-  ) {
-    return false;
-  }
-
-  return true;
-}
-
-function isValidEmailDesignObject(
-  value: JSONContent | undefined,
-): value is EmailJsonObject {
-  if (
-    value === undefined ||
-    value === null ||
-    typeof value !== "object" ||
-    Array.isArray(value)
-  ) {
-    return false;
-  }
-
-  return Object.values(value).every(
-    (entry) => entry === undefined || isEmailJsonValue(entry),
-  );
-}
-
 function normalizeInitialDesign(
   design: ReactEmailEditorProps["initialDesign"],
 ): Content {
@@ -231,21 +77,30 @@ function normalizeInitialDesign(
     return EMPTY_EDITOR_CONTENT;
   }
 
+  let content: unknown = design;
+
   if (isText(design)) {
     try {
-      const parsed: unknown = JSON.parse(design);
-
-      return isEditorContent(parsed) ? parsed : EMPTY_EDITOR_CONTENT;
+      content = JSON.parse(design);
     } catch {
       return EMPTY_EDITOR_CONTENT;
     }
   }
 
-  return isDesignJSONContent(design) ? design : EMPTY_EDITOR_CONTENT;
+  if (
+    content === null ||
+    isText(content) ||
+    isRecord(content) ||
+    (Array.isArray(content) && content.every(isRecord))
+  ) {
+    return content;
+  }
+
+  return EMPTY_EDITOR_CONTENT;
 }
 
 function toEmailDesignObject(value: JSONContent | undefined): EmailJsonObject {
-  return isValidEmailDesignObject(value) ? value : EMPTY_REACT_EMAIL_DESIGN;
+  return isRecord(value) ? value : EMPTY_REACT_EMAIL_DESIGN;
 }
 
 function applyLoadedDesign(

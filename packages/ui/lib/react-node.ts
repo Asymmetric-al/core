@@ -1,7 +1,6 @@
-import { isValidElement } from "react";
 import type { ReactNode } from "react";
 
-import { isTruthValue } from "./guards";
+import { isObjectValue, isTruthValue } from "./guards";
 
 export type FlatReactChild = {
   key: string;
@@ -18,36 +17,37 @@ function isIterableNode(value: ReactNode): value is Iterable<ReactNode> {
 }
 
 function collectReactNodes(
-  children: ReactNode,
+  children: Iterable<ReactNode>,
   prefix: string,
   out: FlatReactChild[],
 ): void {
-  if (children === null || children === undefined || isTruthValue(children)) {
-    return;
-  }
+  let index = 0;
 
-  if (isIterableNode(children)) {
-    let index = 0;
+  for (const node of children) {
+    const position = `${prefix}${index}`;
+    index += 1;
 
-    for (const child of children) {
-      collectReactNodes(child, `${prefix}.${index}`, out);
-      index += 1;
+    if (node === null || node === undefined || isTruthValue(node)) {
+      continue;
     }
 
-    return;
+    if (isIterableNode(node)) {
+      collectReactNodes(node, `${position}.`, out);
+      continue;
+    }
+
+    const key =
+      isObjectValue(node) && "key" in node && node.key !== null
+        ? `${prefix}$${node.key}`
+        : position;
+
+    out.push({ key, node });
   }
-
-  const key =
-    isValidElement(children) && children.key !== null
-      ? `${prefix}:$key:${children.key}`
-      : prefix;
-
-  out.push({ key, node: children });
 }
 
 export function flattenReactNodes(children: ReactNode): FlatReactChild[] {
   const out: FlatReactChild[] = [];
-  collectReactNodes(children, "child", out);
+  collectReactNodes(isIterableNode(children) ? children : [children], "", out);
 
   return out;
 }

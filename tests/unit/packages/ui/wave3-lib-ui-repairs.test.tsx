@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { createRef, useLayoutEffect } from "react";
+import { createPortal } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DataGridSelectionBar } from "../../../../packages/ui/components/data-grid-panel/data-grid-selection-bar";
@@ -24,6 +25,7 @@ import {
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
+  InputGroupText,
 } from "../../../../packages/ui/components/shadcn/input-group";
 import {
   RetainedDraftProvider,
@@ -62,6 +64,71 @@ describe("Wave 3 packages/ui behavior preservation", () => {
       expect(items[1]?.node).toBe("");
       expect(items[2]?.node).toBe("alpha");
       expect(new Set(items.map((item) => item.key)).size).toBe(6);
+    });
+
+    it("keeps explicit keys local to their sibling list and separate from positions", () => {
+      const named = <span key="0">Named</span>;
+      const portal = createPortal("Note", document.body, "note");
+
+      const before = flattenReactNodes([
+        ["implicit", named, portal],
+        [named],
+        <span key="0.$0">Literal path</span>,
+      ]);
+
+      const after = flattenReactNodes([
+        ["implicit", portal, named],
+        [named],
+        <span key="0.$0">Literal path</span>,
+      ]);
+
+      expect(new Set(before.map(({ key }) => key)).size).toBe(5);
+      expect(after[0]?.key).toBe(before[0]?.key);
+      expect(after[1]?.key).toBe(before[2]?.key);
+      expect(after[2]?.key).toBe(before[1]?.key);
+      expect(flattenReactNodes(named)[0]?.key).toBe(
+        flattenReactNodes([null, named])[0]?.key,
+      );
+    });
+
+    it("preserves focused actions and edited controls when keyed siblings reorder", () => {
+      const onClear = vi.fn<() => void>();
+
+      function bar(reordered: boolean) {
+        const actions = [
+          <Button key="other">Other</Button>,
+          <Button key="save">Save</Button>,
+        ];
+
+        const controls = [
+          <input key="other" aria-label="Other" />,
+          <input key="note" aria-label="Note" />,
+        ];
+
+        return (
+          <DataGridSelectionBar count={2} onClear={onClear}>
+            {reordered ? actions.reverse() : actions}
+            {reordered ? controls.reverse() : controls}
+          </DataGridSelectionBar>
+        );
+      }
+
+      const view = render(bar(false));
+      const save = screen.getByRole("button", { name: "Save" });
+      const note = screen.getByRole("textbox", { name: "Note" });
+      fireEvent.change(note, { target: { value: "Unsaved" } });
+      save.focus();
+      view.rerender(bar(true));
+
+      expect(screen.getByRole("button", { name: "Save" })).toBe(save);
+      expect(document.activeElement).toBe(save);
+      expect(screen.getByRole("textbox", { name: "Note" })).toBe(note);
+      expect(screen.getByDisplayValue("Unsaved")).toBe(note);
+
+      note.focus();
+      view.rerender(bar(false));
+      expect(document.activeElement).toBe(note);
+      expect(screen.getByDisplayValue("Unsaved")).toBe(note);
     });
 
     it("computes MetricGrid data-count and column classes accurately with nested and conditional cards", () => {
@@ -338,9 +405,152 @@ describe("Wave 3 packages/ui behavior preservation", () => {
       expect(first).toHaveBeenCalledTimes(2);
       expect(second).not.toHaveBeenCalled();
     });
+
+    it("keeps priority on handler changes and releases both presses and repeats on unmount", () => {
+      const first = vi.fn<() => void>();
+      const previous = vi.fn<() => void>();
+      const latest = vi.fn<() => void>();
+
+      const view = render(
+        <>
+          <ShortcutNode keys="mod+m" onRun={first} />
+          <ShortcutNode keys="mod+m" onRun={previous} />
+        </>,
+      );
+
+      view.rerender(
+        <>
+          <ShortcutNode keys="mod+m" onRun={first} />
+          <ShortcutNode keys="mod+m" onRun={latest} />
+        </>,
+      );
+      view.rerender(
+        <>
+          <ShortcutNode keys="mod+m" onRun={previous} />
+          <ShortcutNode keys="mod+m" onRun={latest} />
+        </>,
+      );
+
+      const press = { key: "m", ctrlKey: true };
+      const repeat = { ...press, repeat: true };
+      expect(fireEvent.keyDown(document.body, press)).toBe(false);
+      expect(fireEvent.keyDown(document.body, repeat)).toBe(false);
+      expect(latest).toHaveBeenCalledTimes(2);
+      expect(first).not.toHaveBeenCalled();
+      expect(previous).not.toHaveBeenCalled();
+      view.unmount();
+      expect(fireEvent.keyDown(document.body, press)).toBe(true);
+      expect(fireEvent.keyDown(document.body, repeat)).toBe(true);
+      expect(latest).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe("InputGroupAddon click delegation and ref forwarding", () => {
+    it("runs the caller's keyboard handler first and honors cancellation", () => {
+      const order: string[] = [];
+      render(
+        <InputGroup>
+          <InputGroupAddon
+            tabIndex={0}
+            aria-label="Amount prefix"
+            onKeyDown={(event) => {
+              order.push(event.key);
+
+              if (event.key === "Enter") {
+                event.preventDefault();
+              }
+            }}
+          >
+            USD
+          </InputGroupAddon>
+          <InputGroupInput
+            aria-label="Amount"
+            onFocus={() => {
+              order.push("focus");
+            }}
+          />
+        </InputGroup>,
+      );
+
+      const addon = screen.getByRole("group", { name: "Amount prefix" });
+      addon.focus();
+      fireEvent.keyDown(addon, { key: "Enter" });
+      expect(document.activeElement).toBe(addon);
+      fireEvent.keyDown(addon, { key: " " });
+      expect(order).toEqual(["Enter", " ", "focus"]);
+      expect(document.activeElement).toBe(screen.getByRole("textbox"));
+    });
+
+    it("delegates focus when a child prevents its default action but still bubbles", () => {
+      const order: string[] = [];
+      render(
+        <InputGroup
+          onClick={() => {
+            order.push("group");
+          }}
+        >
+          <InputGroupAddon>
+            <InputGroupText onClick={(event) => event.stopPropagation()}>
+              Stop
+            </InputGroupText>
+            <InputGroupText onClick={(event) => event.preventDefault()}>
+              Cancel
+            </InputGroupText>
+            <InputGroupText
+              onClick={() => {
+                order.push("child");
+              }}
+            >
+              Focus
+            </InputGroupText>
+          </InputGroupAddon>
+          <InputGroupInput
+            aria-label="Query"
+            onFocus={() => {
+              order.push("input");
+            }}
+          />
+        </InputGroup>,
+      );
+
+      fireEvent.click(screen.getByText("Stop"));
+      expect(order).toEqual([]);
+      const input = screen.getByRole("textbox");
+      fireEvent.click(screen.getByText("Focus"));
+      expect(order).toEqual(["child", "input", "group"]);
+      expect(document.activeElement).toBe(input);
+      input.blur();
+      expect(fireEvent.click(screen.getByText("Cancel"))).toBe(false);
+      expect(order).toEqual(["child", "input", "group", "input", "group"]);
+      expect(document.activeElement).toBe(input);
+    });
+
+    it("supports Enter and Space on a focusable addon without taking a nested button's keys", () => {
+      render(
+        <InputGroup>
+          <InputGroupAddon tabIndex={0} aria-label="Search prefix">
+            <InputGroupButton>Options</InputGroupButton>
+          </InputGroupAddon>
+          <InputGroupInput aria-label="Query" />
+        </InputGroup>,
+      );
+
+      const addon = screen.getByRole("group", { name: "Search prefix" });
+      const button = screen.getByRole("button", { name: "Options" });
+      const input = screen.getByRole("textbox");
+      button.focus();
+      fireEvent.keyDown(button, { key: "Enter" });
+      expect(document.activeElement).toBe(button);
+      addon.focus();
+      fireEvent.keyDown(addon, { key: "Escape" });
+      expect(document.activeElement).toBe(addon);
+      fireEvent.keyDown(addon, { key: "Enter" });
+      expect(document.activeElement).toBe(input);
+      addon.focus();
+      fireEvent.keyDown(addon, { key: " " });
+      expect(document.activeElement).toBe(input);
+    });
+
     it("focuses sibling input on addon click, ignores addon button clicks, and forwards refs", () => {
       const addonObjectRef = createRef<HTMLDivElement>();
       const buttonClick = vi.fn<() => void>();
@@ -359,6 +569,7 @@ describe("Wave 3 packages/ui behavior preservation", () => {
 
       const input = screen.getByRole("textbox", { name: "Search query" });
       expect(addonObjectRef.current).toBeInstanceOf(HTMLDivElement);
+      expect(addonObjectRef.current?.tabIndex).toBe(-1);
 
       fireEvent.click(screen.getByText("Search"));
       expect(document.activeElement).toBe(input);
@@ -405,14 +616,19 @@ describe("Wave 3 packages/ui behavior preservation", () => {
 
   describe("useRetainedDraft update and save lifecycle", () => {
     it("updates, saves with rebase, and blocks writes when writable is false", () => {
-      let current: ReturnType<
-        typeof useRetainedDraft<{ body: string }>
-      > | null = null;
+      const draft =
+        createRef<ReturnType<typeof useRetainedDraft<{ body: string }>>>();
+
+      function reloadBlocked() {
+        return !window.dispatchEvent(
+          new Event("beforeunload", { cancelable: true }),
+        );
+      }
 
       function Consumer() {
         const state = useRetainedDraft<{ body: string }>("wave3-note");
         useLayoutEffect(() => {
-          current = state;
+          draft.current = state;
         }, [state]);
 
         return (
@@ -432,25 +648,28 @@ describe("Wave 3 packages/ui behavior preservation", () => {
         </RetainedDraftProvider>,
       );
 
+      expect(reloadBlocked()).toBe(false);
       act(() => {
-        current?.update({ body: "first draft" });
+        expect(draft.current?.update({ body: "first draft" })).toBeUndefined();
       });
 
       expect(screen.getByTestId("draft-body").textContent).toBe("first draft");
-      expect(current?.dirty).toBe(true);
+      expect(draft.current?.dirty).toBe(true);
+      expect(reloadBlocked()).toBe(true);
 
-      let savedHandle: ReturnType<NonNullable<typeof current>["beginSave"]> =
-        null;
+      let savedHandle: ReturnType<
+        NonNullable<typeof draft.current>["beginSave"]
+      > = null;
 
       act(() => {
-        savedHandle = current?.beginSave() ?? null;
+        savedHandle = draft.current?.beginSave() ?? null;
       });
 
       expect(savedHandle).not.toBeNull();
 
       act(() => {
         if (savedHandle) {
-          current?.finishSave(
+          draft.current?.finishSave(
             savedHandle,
             true,
             (val) => ({ body: `${val.body} (saved)` }),
@@ -462,7 +681,8 @@ describe("Wave 3 packages/ui behavior preservation", () => {
       expect(screen.getByTestId("draft-body").textContent).toBe(
         "first draft (saved)",
       );
-      expect(current?.dirty).toBe(false);
+      expect(draft.current?.dirty).toBe(false);
+      expect(reloadBlocked()).toBe(false);
 
       rerender(
         <RetainedDraftProvider owner={owner} writable={false}>
@@ -471,9 +691,12 @@ describe("Wave 3 packages/ui behavior preservation", () => {
       );
 
       act(() => {
-        current?.update({ body: "blocked write" });
+        expect(
+          draft.current?.update({ body: "blocked write" }),
+        ).toBeUndefined();
       });
 
+      expect(reloadBlocked()).toBe(false);
       expect(screen.getByTestId("draft-body").textContent).toBe(
         "first draft (saved)",
       );

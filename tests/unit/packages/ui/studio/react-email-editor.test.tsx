@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import React, { useRef, useState } from "react";
+import React, { createRef, useRef, useState } from "react";
 import {
   cleanup,
   fireEvent,
@@ -8,12 +8,30 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { EmailStudioEditorHandle } from "../../../../../packages/email/email-builder-types";
+import type { EmailJsonObject } from "../../../../../packages/email/types";
+import {
+  createDocument,
+  getSchema,
+} from "../../../../../packages/ui/node_modules/@tiptap/core";
+import type {
+  Content,
+  Extensions,
+} from "../../../../../packages/ui/node_modules/@tiptap/core";
 
 const { editorState } = vi.hoisted(() => ({
   editorState: {
+    receiveContent: vi.fn<(content: Content, extensions: Extensions) => void>(),
     getJSONMock: vi.fn(),
     getEmailMock: vi.fn(),
     setContentMock: vi.fn(),
@@ -80,9 +98,9 @@ vi.mock("next/dynamic", async () => {
 
   const MockEmailEditor = React.forwardRef(function MockEmailEditor(
     props: {
-      content: unknown;
+      content: Content;
       className?: string;
-      extensions?: unknown[];
+      extensions: Extensions;
       onReady?: () => void;
       onUpdate?: (editor: { getJSON: () => unknown }) => void;
       onUploadImage?: (file: File) => Promise<{ url: string }>;
@@ -124,6 +142,7 @@ vi.mock("next/dynamic", async () => {
     }));
 
     React.useEffect(() => {
+      editorState.receiveContent(props.content, props.extensions);
       editorState.extensions = props.extensions;
       editorState.onUploadImage = props.onUploadImage;
 
@@ -286,6 +305,124 @@ describe("@asym/ui ReactEmailEditor", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it("keeps populated documents with nullable node and mark fields on initial load and reload", async () => {
+    const ref = createRef<EmailStudioEditorHandle>();
+
+    const design = {
+      type: "doc",
+      attrs: null,
+      metadata: { revision: 0, flags: [false, null] },
+      content: [
+        {
+          type: "paragraph",
+          attrs: null,
+          content: [
+            {
+              type: "text",
+              marks: [{ type: "bold", attrs: null }],
+              text: "Spring report",
+            },
+            { type: "text", marks: null, text: " from the field" },
+          ],
+        },
+        { type: "paragraph", content: null },
+      ],
+    };
+
+    const stored = JSON.stringify(design);
+    const onDesignUpdate = vi.fn<(value: EmailJsonObject) => void>();
+    editorState.getJSONMock.mockReturnValue(structuredClone(design));
+
+    const { rerender } = render(
+      <EmailStudioEditor
+        ref={ref}
+        initialDesign={design}
+        onDesignUpdate={onDesignUpdate}
+      />,
+    );
+
+    const editor = await screen.findByTestId("mock-react-email-editor");
+    expect(editor.getAttribute("data-content")).toBe(stored);
+    expect(onDesignUpdate).toHaveBeenCalledWith(design);
+    await expect(ref.current?.exportDesign()).resolves.toStrictEqual(design);
+
+    rerender(<EmailStudioEditor ref={ref} initialDesign={stored} />);
+    expect(editor.getAttribute("data-content")).toBe(stored);
+    ref.current?.loadDesign(stored);
+    expect(editorState.setContentMock).toHaveBeenCalledExactlyOnceWith(design, {
+      emitUpdate: false,
+    });
+    ref.current?.loadDesign(design);
+    expect(editorState.setContentMock).toHaveBeenLastCalledWith(design, {
+      emitUpdate: false,
+    });
+    ref.current?.loadDesign(JSON.stringify(design.content));
+    expect(editorState.setContentMock).toHaveBeenLastCalledWith(
+      design.content,
+      {
+        emitUpdate: false,
+      },
+    );
+  });
+
+  it("parses saved JSON and preserves provider-specific records", async () => {
+    const valid = JSON.stringify({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "Hi" }] }],
+    });
+
+    const { rerender } = render(<ReactEmailEditor initialDesign={valid} />);
+    const editor = await screen.findByTestId("mock-react-email-editor");
+    expect(editor.getAttribute("data-content")).toBe(valid);
+
+    rerender(<ReactEmailEditor initialDesign={{ type: 42 }} />);
+    expect(editor.getAttribute("data-content")).toBe('{"type":42}');
+    rerender(<ReactEmailEditor initialDesign="{not valid json" />);
+    expect(editor.getAttribute("data-content")).toBe(
+      '{"type":"doc","content":[]}',
+    );
+  });
+
+  it("returns an empty document for updates and exports without an editor snapshot", async () => {
+    editorState.getJSONMock.mockReturnValue(undefined);
+    const onDesignUpdate = vi.fn<(value: EmailJsonObject) => void>();
+    const ref = createRef<EmailStudioEditorHandle>();
+    render(<ReactEmailEditor ref={ref} onDesignUpdate={onDesignUpdate} />);
+    await waitFor(() =>
+      expect(onDesignUpdate).toHaveBeenCalledWith({ type: "doc", content: [] }),
+    );
+    await expect(ref.current?.exportDesign()).resolves.toEqual({
+      type: "doc",
+      content: [],
+    });
+  });
+
+  it.each([
+    { name: "non-content number", stored: "123", text: "" },
+    {
+      name: "paragraph with nullable attributes",
+      stored: JSON.stringify({
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            attrs: null,
+            content: [{ type: "text", text: "Field news" }],
+          },
+        ],
+      }),
+      text: "Field news",
+    },
+  ])("retains the text Tiptap renders for a $name", ({ stored, text }) => {
+    render(<ReactEmailEditor initialDesign={stored} />);
+    const input = editorState.receiveContent.mock.lastCall;
+    assert.isDefined(input);
+    const [content, extensions] = input;
+    expect(createDocument(content, getSchema(extensions)).textContent).toBe(
+      text,
+    );
   });
 
   it("exports React Email HTML and text through the neutral editor handle", async () => {

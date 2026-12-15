@@ -1,6 +1,6 @@
 "use client";
 
-import { EVE_LAUNCH_CANARY_IDS } from "@asym/api/eve/launch-readiness";
+import { EVE_LAUNCH_CANARY_IDS } from "@asym/api/eve/launch-readiness/types";
 import { eveLaunchReadinessAnswerSchema } from "@asym/api/eve/launch-readiness/answer";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
@@ -46,7 +46,7 @@ import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
 import type {
   EveLaunchManifestDocument,
   EveLaunchPermission,
-} from "@asym/api/eve/launch-readiness";
+} from "@asym/api/eve/launch-readiness/types";
 import type { EveLaunchReadinessAnswer } from "@asym/api/eve/launch-readiness/answer";
 import type { LocaleFormatters } from "@asym/lib/hooks/use-locale-format";
 

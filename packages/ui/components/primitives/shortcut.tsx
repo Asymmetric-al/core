@@ -7,7 +7,6 @@ import {
 } from "@ui-sdk/core/shortcuts";
 import {
   shortcuts,
-  useShortcut as useSdkShortcut,
   useShortcutHint as useSdkShortcutHint,
 } from "@ui-sdk/react/shortcuts";
 import { useEffect, useRef, useSyncExternalStore } from "react";
@@ -151,8 +150,6 @@ function claimedByRegion(keys: string) {
 // run the ones that ask to repeat.
 type HeldShortcut = {
   keys: string;
-  allowInInput?: boolean;
-  description?: string;
   takes: () => boolean;
   repeat: (event: KeyboardEvent) => void;
 };
@@ -205,21 +202,17 @@ export function useShortcut(
   options: ShortcutOptions = {},
 ) {
   const claimKeys = keys && options.within ? keysId(keys) : null;
-  const latest = useRef(options);
+  const latest = useRef({ options, handler });
   useEffect(() => {
-    latest.current = options;
+    latest.current = { options, handler };
   });
-
-  const takes = () =>
-    canRun(latest.current) &&
-    (Boolean(latest.current.within) || !keys || !claimedByRegion(keysId(keys)));
 
   useEffect((): (() => void) | undefined => {
     if (!claimKeys) {
       return undefined;
     }
 
-    const claim = () => canRun(latest.current);
+    const claim = () => canRun(latest.current.options);
     const claims = regionClaims.get(claimKeys) ?? new Set();
     regionClaims.set(claimKeys, claims.add(claim));
 
@@ -228,10 +221,6 @@ export function useShortcut(
     };
   }, [claimKeys]);
 
-  const latestRun = useRef({ takes, handler });
-  useEffect(() => {
-    latestRun.current = { takes, handler };
-  });
   const { allowInInput, description } = options;
   // Registered again whenever UI SDK registers the shortcut again, so a held
   // key picks among same-key shortcuts in the order the first press did.
@@ -240,24 +229,34 @@ export function useShortcut(
       return undefined;
     }
 
-    return holdKeys({
+    const takes = () =>
+      canRun(latest.current.options) &&
+      (Boolean(latest.current.options.within) ||
+        !claimedByRegion(keysId(keys)));
+
+    const run = (event: KeyboardEvent) => latest.current.handler(event);
+
+    const release = holdKeys({
       keys,
-      allowInInput,
-      description,
-      takes: () => latestRun.current.takes(),
+      takes,
       repeat: (event) => {
-        if (latest.current.repeat) {
-          latestRun.current.handler(event);
+        if (latest.current.options.repeat) {
+          run(event);
         }
       },
     });
-  }, [keys, allowInInput, description]);
 
-  useSdkShortcut(keys, handler, {
-    allowInInput: options.allowInInput,
-    description: options.description,
-    when: takes,
-  });
+    const unregister = shortcuts.register(keys, run, {
+      allowInInput,
+      description,
+      when: takes,
+    });
+
+    return () => {
+      release();
+      unregister();
+    };
+  }, [keys, allowInInput, description]);
 }
 
 const subscribeToNothing = () => () => undefined;

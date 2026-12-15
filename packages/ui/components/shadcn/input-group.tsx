@@ -1,5 +1,6 @@
 "use client";
 
+import { mergeProps } from "@base-ui/react/merge-props";
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
 import * as React from "react";
@@ -61,70 +62,44 @@ const inputGroupAddonVariants = cva(
   },
 );
 
-function isRefCallback<T>(
-  ref: React.Ref<T> | undefined,
-): ref is React.RefCallback<T> {
-  return typeof ref === "function";
-}
-
-function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null) {
-  if (isRefCallback(ref)) {
-    return ref(value);
+function focusGroupInput(event: React.MouseEvent<HTMLDivElement>) {
+  if (event.target instanceof Element && event.target.closest("button")) {
+    return;
   }
 
-  if (ref) {
-    ref.current = value;
-  }
+  event.currentTarget.parentElement?.querySelector("input")?.focus();
 }
 
 function InputGroupAddon({
   className,
   align = "inline-start",
-  ref,
+  onClick = focusGroupInput,
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
-  const addonRef = React.useRef<HTMLDivElement | null>(null);
-  const hasCustomClick = props.onClick !== undefined;
-
-  const setAddonRef = React.useCallback(
-    (node: HTMLDivElement | null) => {
-      addonRef.current = node;
-
-      return assignRef(ref, node);
+  const addonProps = mergeProps<"div">(
+    {
+      onClick,
+      onKeyDown(event) {
+        if (
+          !event.defaultPrevented &&
+          event.target === event.currentTarget &&
+          (event.key === "Enter" || event.key === " ")
+        ) {
+          event.preventDefault();
+          event.currentTarget.click();
+        }
+      },
     },
-    [ref],
+    props,
   );
-
-  React.useEffect((): (() => void) | undefined => {
-    const addon = addonRef.current;
-
-    if (!addon || hasCustomClick) {
-      return undefined;
-    }
-
-    const focusInput = (event: MouseEvent) => {
-      if (event.target instanceof Element && event.target.closest("button")) {
-        return;
-      }
-
-      addon.parentElement?.querySelector("input")?.focus();
-    };
-
-    addon.addEventListener("click", focusInput);
-
-    return () => {
-      addon.removeEventListener("click", focusInput);
-    };
-  }, [hasCustomClick]);
 
   return (
     <div
-      ref={setAddonRef}
       role="group"
       data-slot="input-group-addon"
       data-align={align}
       className={cn(inputGroupAddonVariants({ align }), className)}
-      {...props}
+      {...addonProps}
     />
   );
 }

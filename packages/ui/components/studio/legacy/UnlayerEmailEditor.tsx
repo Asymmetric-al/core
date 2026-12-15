@@ -13,6 +13,7 @@ import {
   DEFAULT_PDF_MERGE_TAGS,
 } from "@asym/config/pdf-studio";
 import type { PDFStudioFullConfig } from "@asym/config/pdf-studio";
+import { isRecord } from "@asym/email/email-builder-types";
 import { Mail, FileText, Loader2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
@@ -31,19 +32,13 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { Progress } from "@asym/ui/components/shadcn/progress";
 import { cn } from "@asym/ui/lib/utils";
 
-import { isObjectValue, isText } from "../../../lib/guards";
-
 import type {
   UnlayerDesignJSON,
   UnlayerExportHTML,
   UnlayerMergeTags,
   UnlayerAppearance,
 } from "@asym/email/email-studio-types";
-import type {
-  EmailJsonObject,
-  EmailJsonPrimitive,
-  EmailJsonValue,
-} from "@asym/email/types";
+import type { EmailJsonObject } from "@asym/email/types";
 import type { EditorRef, EmailEditorProps } from "react-email-editor";
 
 type StudioConfig = EmailStudioFullConfig | PDFStudioFullConfig;
@@ -71,133 +66,42 @@ const EmailEditor = dynamic<
   loading: () => null,
 });
 
-function isExportChunksCandidate(value: unknown): value is {
-  body?: unknown;
-  css?: unknown;
-  js?: unknown;
-  fonts?: unknown;
-} {
-  return isObjectValue(value) && !Array.isArray(value);
-}
-
-function isEmailJsonPrimitive(value: unknown): value is EmailJsonPrimitive {
-  return (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  );
-}
-
-function isEmailJsonValue(value: unknown): value is EmailJsonValue {
-  if (isEmailJsonPrimitive(value)) {
-    return true;
-  }
-
-  if (Array.isArray(value)) {
-    return value.every(isEmailJsonValue);
-  }
-
-  if (!isObjectValue(value)) {
-    return false;
-  }
-
-  return Object.values(value).every(
-    (entry) => entry === undefined || isEmailJsonValue(entry),
-  );
-}
-
-function toEmailJsonValues(
-  values: UnlayerTemplateJson["body"]["values"],
-): EmailJsonObject {
-  const output: EmailJsonObject = {};
-
-  for (const [key, rawValue] of Object.entries(values)) {
-    const candidate: unknown = rawValue;
-
-    if (candidate === undefined || isEmailJsonValue(candidate)) {
-      output[key] = candidate;
-    }
-  }
-
-  return output;
-}
-
-function toUnlayerDesignJson(template: UnlayerTemplateJson): UnlayerDesignJSON {
-  const body: UnlayerDesignJSON["body"] = {
-    rows: template.body.rows,
-    values: toEmailJsonValues(template.body.values),
+type LegacyUnlayerDesign = Omit<UnlayerDesignJSON, "body"> & {
+  body: Omit<UnlayerDesignJSON["body"], "values"> & {
+    values?: EmailJsonObject;
   };
+};
 
-  if (template.body.id !== undefined) {
-    body.id = template.body.id;
-  }
-
-  if (template.body.headers !== undefined) {
-    body.headers = template.body.headers;
-  }
-
-  if (template.body.footers !== undefined) {
-    body.footers = template.body.footers;
-  }
-
-  const design: UnlayerDesignJSON = { body };
-
-  if (template.counters !== undefined) {
-    design.counters = template.counters;
-  }
-
-  if (template.schemaVersion !== undefined) {
-    design.schemaVersion = template.schemaVersion;
-  }
-
-  return design;
-}
-
-function toUnlayerExportHtml(
-  data: UnlayerExportHtmlCallbackData,
-): UnlayerExportHTML {
-  const result: UnlayerExportHTML = {
-    design: toUnlayerDesignJson(data.design),
-    html: data.html,
+type LegacyHtmlExport = {
+  design: LegacyUnlayerDesign;
+  html: string;
+  chunks?: Omit<NonNullable<UnlayerExportHTML["chunks"]>, "fonts"> & {
+    fonts?: (string | EmailJsonObject)[];
   };
+};
 
-  const rawChunks: unknown = data.chunks;
+type UnlayerPdfCallbackData = Parameters<
+  Parameters<UnlayerEditorInstance["exportPdf"]>[0]
+>[0];
 
-  if (isExportChunksCandidate(rawChunks)) {
-    const chunks: NonNullable<UnlayerExportHTML["chunks"]> = {
-      body: isText(rawChunks.body) ? rawChunks.body : "",
-      css: isText(rawChunks.css) ? rawChunks.css : "",
-    };
-
-    if (isText(rawChunks.js)) {
-      chunks.js = rawChunks.js;
-    }
-
-    if (Array.isArray(rawChunks.fonts)) {
-      const fonts: string[] = [];
-
-      for (const entry of rawChunks.fonts) {
-        const candidate: unknown = entry;
-
-        if (isText(candidate)) {
-          fonts.push(candidate);
-        } else if (isObjectValue(candidate)) {
-          if ("url" in candidate && isText(candidate.url)) {
-            fonts.push(candidate.url);
-          } else if ("value" in candidate && isText(candidate.value)) {
-            fonts.push(candidate.value);
-          }
-        }
-      }
-
-      chunks.fonts = fonts;
-    }
-
-    result.chunks = chunks;
+function toUnlayerDesignJson(
+  template: UnlayerTemplateJson,
+): LegacyUnlayerDesign {
+  if (!isRecord(template.body) || !Array.isArray(template.body.rows)) {
+    throw new Error("Invalid Unlayer design body");
   }
 
-  return result;
+  const { values, ...body } = template.body;
+
+  if (values === undefined) {
+    return { ...template, body };
+  }
+
+  if (!isRecord(values)) {
+    throw new Error("Invalid Unlayer design values");
+  }
+
+  return { ...template, body: { ...template.body, values } };
 }
 
 const EMBED_SCRIPT_URL = "https://editor.unlayer.com/embed.js?2";
@@ -238,7 +142,7 @@ const DEFAULT_BLANK_DESIGN: UnlayerDesignJSON = {
 };
 
 export interface UnlayerPdfExportResult {
-  design: UnlayerDesignJSON;
+  design: LegacyUnlayerDesign;
   url: string | null;
 }
 
@@ -247,11 +151,11 @@ export interface PdfExportOptions {
 }
 
 export interface LegacyUnlayerEditorHandle {
-  exportHtml: (options?: ExportOptions) => Promise<UnlayerExportHTML>;
+  exportHtml: (options?: ExportOptions) => Promise<LegacyHtmlExport>;
   exportPdf: (options?: PdfExportOptions) => Promise<UnlayerPdfExportResult>;
-  exportDesign: () => Promise<UnlayerDesignJSON>;
-  loadDesign: (design: UnlayerDesignJSON) => void;
-  saveDesign: () => Promise<UnlayerDesignJSON>;
+  exportDesign: () => Promise<LegacyUnlayerDesign>;
+  loadDesign: (design: LegacyUnlayerDesign) => void;
+  saveDesign: () => Promise<LegacyUnlayerDesign>;
   setMergeTags: (mergeTags: UnlayerMergeTags) => void;
   showPreview: (device: "desktop" | "mobile") => void;
   undo: () => void;
@@ -267,14 +171,14 @@ interface ExportOptions {
 
 export interface LegacyUnlayerEmailEditorProps {
   mode?: "email" | "web" | "popup" | "document";
-  initialDesign?: UnlayerDesignJSON;
+  initialDesign?: LegacyUnlayerDesign;
   projectId?: number;
   editorId?: string;
   onReady?: (config: StudioConfig) => void;
   onLoad?: () => void;
   onDesignUpdate?: (design: UnlayerDesignJSON) => void;
-  onSave?: (data: { design: UnlayerDesignJSON; html: string }) => void;
-  onExport?: (data: UnlayerExportHTML) => void;
+  onSave?: (data: { design: LegacyUnlayerDesign; html: string }) => void;
+  onExport?: (data: LegacyHtmlExport) => void;
   className?: string;
   minHeight?: string;
   appearance?: Partial<UnlayerAppearance>;
@@ -309,9 +213,9 @@ function useLegacyUnlayerController({
   projectIdProp: number | undefined;
   appearance: Partial<UnlayerAppearance> | undefined;
   mergeTags: UnlayerMergeTags | undefined;
-  onExport: ((data: UnlayerExportHTML) => void) | undefined;
+  onExport: ((data: LegacyHtmlExport) => void) | undefined;
   onSave:
-    | ((data: { design: UnlayerDesignJSON; html: string }) => void)
+    | ((data: { design: LegacyUnlayerDesign; html: string }) => void)
     | undefined;
   ref: Ref<LegacyUnlayerEditorHandle> | undefined;
 }) {
@@ -322,7 +226,7 @@ function useLegacyUnlayerController({
   >("mounting");
 
   const designLoadedRef = useRef(false);
-  const pendingDesignRef = useRef<UnlayerDesignJSON | null>(null);
+  const pendingDesignRef = useRef<LegacyUnlayerDesign | null>(null);
 
   const [readyEditor, setReadyEditor] = useState<UnlayerEditorInstance | null>(
     null,
@@ -401,75 +305,66 @@ function useLegacyUnlayerController({
   const loadingLabel = isDocumentMode ? "document" : "email";
 
   const exportHtml = useCallback(
-    (options?: ExportOptions): Promise<UnlayerExportHTML> =>
-      new Promise((resolve, reject) => {
-        const unlayer = emailEditorRef.current?.editor;
+    async (options?: ExportOptions): Promise<LegacyHtmlExport> => {
+      const unlayer = emailEditorRef.current?.editor;
 
-        if (!unlayer) {
-          reject(new Error("Editor not ready"));
+      if (!unlayer) {
+        throw new Error("Editor not ready");
+      }
 
-          return;
-        }
+      const data = await new Promise<UnlayerExportHtmlCallbackData>(
+        (resolve) => {
+          unlayer.exportHtml(resolve, {
+            minify: options?.minify ?? studioConfig.export.minifyHtml,
+            cleanup: options?.cleanup ?? studioConfig.export.cleanupCss,
+            mergeTags: options?.mergeTags,
+          });
+        },
+      );
 
-        const exportOptions = {
-          minify: options?.minify ?? studioConfig.export.minifyHtml,
-          cleanup: options?.cleanup ?? studioConfig.export.cleanupCss,
-          mergeTags: options?.mergeTags,
-        };
+      const payload = { ...data, design: toUnlayerDesignJson(data.design) };
+      onExport?.(payload);
 
-        unlayer.exportHtml((data) => {
-          const payload = toUnlayerExportHtml(data);
-          resolve(payload);
-          onExport?.(payload);
-        }, exportOptions);
-      }),
+      return payload;
+    },
     [onExport, studioConfig.export],
   );
 
   const exportPdf = useCallback(
-    (options?: PdfExportOptions): Promise<UnlayerPdfExportResult> =>
-      new Promise((resolve, reject) => {
-        const unlayer = emailEditorRef.current?.editor;
+    async (options?: PdfExportOptions): Promise<UnlayerPdfExportResult> => {
+      const unlayer = emailEditorRef.current?.editor;
 
-        if (!unlayer) {
-          reject(new Error("Editor not ready"));
+      if (!unlayer) {
+        throw new Error("Editor not ready");
+      }
 
-          return;
-        }
+      const data = await new Promise<UnlayerPdfCallbackData>((resolve) => {
+        unlayer.exportPdf(
+          resolve,
+          options?.mergeTags ? { mergeTags: options.mergeTags } : undefined,
+        );
+      });
 
-        const exportOptions = options?.mergeTags
-          ? { mergeTags: options.mergeTags }
-          : undefined;
-
-        unlayer.exportPdf((data) => {
-          resolve({
-            design: toUnlayerDesignJson(data.design),
-            url: data.url,
-          });
-        }, exportOptions);
-      }),
+      return { ...data, design: toUnlayerDesignJson(data.design) };
+    },
     [],
   );
 
-  const exportDesign = useCallback(
-    (): Promise<UnlayerDesignJSON> =>
-      new Promise((resolve, reject) => {
-        const unlayer = emailEditorRef.current?.editor;
+  const exportDesign = useCallback(async (): Promise<LegacyUnlayerDesign> => {
+    const unlayer = emailEditorRef.current?.editor;
 
-        if (!unlayer) {
-          reject(new Error("Editor not ready"));
+    if (!unlayer) {
+      throw new Error("Editor not ready");
+    }
 
-          return;
-        }
+    const design = await new Promise<UnlayerTemplateJson>((resolve) => {
+      unlayer.saveDesign(resolve);
+    });
 
-        unlayer.saveDesign((design) => {
-          resolve(toUnlayerDesignJson(design));
-        });
-      }),
-    [],
-  );
+    return toUnlayerDesignJson(design);
+  }, []);
 
-  const loadDesign = useCallback((design: UnlayerDesignJSON) => {
+  const loadDesign = useCallback((design: LegacyUnlayerDesign) => {
     const unlayer = emailEditorRef.current?.editor;
 
     if (unlayer && designLoadedRef.current) {
@@ -479,26 +374,24 @@ function useLegacyUnlayerController({
     }
   }, []);
 
-  const saveDesign = useCallback(async (): Promise<UnlayerDesignJSON> => {
+  const saveDesign = useCallback(async (): Promise<LegacyUnlayerDesign> => {
     const unlayer = emailEditorRef.current?.editor;
 
     if (!unlayer) {
       throw new Error("Editor not ready");
     }
 
-    return await new Promise((resolve) => {
-      unlayer.exportHtml(
-        (data) => {
-          const payload = toUnlayerExportHtml(data);
-          onSave?.({ design: payload.design, html: payload.html });
-          resolve(payload.design);
-        },
-        {
-          minify: studioConfig.export.minifyHtml,
-          cleanup: studioConfig.export.cleanupCss,
-        },
-      );
+    const data = await new Promise<UnlayerExportHtmlCallbackData>((resolve) => {
+      unlayer.exportHtml(resolve, {
+        minify: studioConfig.export.minifyHtml,
+        cleanup: studioConfig.export.cleanupCss,
+      });
     });
+
+    const design = toUnlayerDesignJson(data.design);
+    onSave?.({ design, html: data.html });
+
+    return design;
   }, [onSave, studioConfig.export]);
 
   const setMergeTags = useCallback((tags: UnlayerMergeTags) => {
