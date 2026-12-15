@@ -23,6 +23,25 @@ import type {
 
 const now = new Date("2026-04-11T00:00:00Z");
 
+const routineFollowup: CarePersonnel = {
+  id: "p-2",
+  name: "Routine Followup",
+  location: "Accra",
+  timezone: "Africa/Accra",
+  status: "Healthy",
+  lastCheckIn: "2026-02-20T00:00:00Z",
+  initials: "RF",
+  role: "Role",
+  region: "Africa",
+  healthSignals: {
+    emotional: 60,
+    spiritual: 60,
+    physical: 60,
+    financial: 60,
+  },
+  careGaps: [],
+};
+
 const personnel: CarePersonnel[] = [
   {
     id: "p-1",
@@ -43,24 +62,7 @@ const personnel: CarePersonnel[] = [
     careGaps: [],
     manualAttention: true,
   },
-  {
-    id: "p-2",
-    name: "Routine Followup",
-    location: "Accra",
-    timezone: "Africa/Accra",
-    status: "Healthy",
-    lastCheckIn: "2026-02-20T00:00:00Z",
-    initials: "RF",
-    role: "Role",
-    region: "Africa",
-    healthSignals: {
-      emotional: 60,
-      spiritual: 60,
-      physical: 60,
-      financial: 60,
-    },
-    careGaps: [],
-  },
+  routineFollowup,
   {
     id: "p-3",
     name: "Never Met",
@@ -197,6 +199,36 @@ describe("member care derivations", () => {
     expect(
       getUpcomingBirthdays(people, new Date("2026-04-11T12:00:00")),
     ).toEqual([people[1], people[0]]);
+  });
+
+  it("orders birthdays that wrap into the new year after the ones still to come", () => {
+    const people = [
+      { ...routineFollowup, id: "january", birthDate: "1990-01-03" },
+      { ...routineFollowup, id: "december", birthDate: "1990-12-30" },
+      { ...routineFollowup, id: "unreadable", birthDate: "not a date" },
+      { ...routineFollowup, id: "missing" },
+    ];
+
+    expect(
+      getUpcomingBirthdays(people, new Date("2026-12-28T12:00:00"), 14).map(
+        (person) => person.id,
+      ),
+    ).toEqual(["december", "january"]);
+  });
+
+  it("orders flagged people, then crisis, then at risk, then lapsed contact", () => {
+    const people: CarePersonnel[] = [
+      { ...routineFollowup, id: "lapsed" },
+      { ...routineFollowup, id: "at-risk", status: "At Risk" },
+      { ...routineFollowup, id: "crisis", status: "Crisis" },
+      { ...routineFollowup, id: "flagged", manualAttention: true },
+    ];
+
+    expect(
+      getAttentionGaps({ personnel: people, activities: [], now }).map(
+        (gap) => gap.personnelId,
+      ),
+    ).toEqual(["flagged", "crisis", "at-risk", "lapsed"]);
   });
 
   it("uses the later valid logged contact or check-in, ignoring thread posts", () => {

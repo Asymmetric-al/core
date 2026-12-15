@@ -121,7 +121,9 @@ export function CannedResponseList() {
                     <SettingsIconButton
                       label={`Delete ${row.title}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(row)}
+                      onClick={() => {
+                        handleDelete(row).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>

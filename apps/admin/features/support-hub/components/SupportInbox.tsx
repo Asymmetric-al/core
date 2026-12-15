@@ -11,6 +11,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { cn } from "@asym/ui/lib/utils";
 import { AlertCircle } from "lucide-react";
 import * as React from "react";
+import { z } from "zod";
 
 import { ForYouNotice } from "./alerts/ForYouNotice";
 import { SupportAgentSetupNotice } from "./alerts/SupportAgentSetupNotice";
@@ -47,73 +48,227 @@ import { SavedViewsBar } from "./views/SavedViewsBar";
 
 import type { SupportConversation } from "../types";
 
-/**
- * Top-level workspace for the donor-care inbox. Reads URL state via
- * `useSupportInboxState` and feeds the same filtered conversations to the
- * board and the table.
- *
- * Below lg the open conversation is a `Sheet` from the right. From lg, with
- * a conversation open, the grid splits 7/5 between the inbox and the detail
- * pane.
- *
- * `SupportNowProvider` keeps every relative-time render pure under the React
- * Compiler purity rule (no `Date.now()` or `new Date()` in render bodies).
- */
-export function SupportInbox() {
-  return (
-    <SupportNowProvider>
-      <SupportCommandPaletteProvider>
-        <SupportFailureRecoveryProvider>
-          <SupportInboxSelection />
-        </SupportFailureRecoveryProvider>
-      </SupportCommandPaletteProvider>
-    </SupportNowProvider>
+function conversationControl(
+  root: HTMLElement,
+  id: string,
+): HTMLElement | null {
+  // Board cards, and the table's cards on narrow screens.
+  for (const card of root.querySelectorAll<HTMLElement>(
+    "[data-conversation-id]",
+  )) {
+    if (card.dataset.conversationId === id) {
+      return (
+        card.querySelector<HTMLElement>(ROW_PRIMARY) ??
+        card.querySelector("button")
+      );
+    }
+  }
+
+  for (const row of root.querySelectorAll<HTMLElement>("tr[data-row-id]")) {
+    if (row.dataset.rowId === id) {
+      return row.querySelector<HTMLElement>(ROW_PRIMARY);
+    }
+  }
+
+  return null;
+}
+
+function listItems(list: HTMLElement): HTMLElement[] {
+  return [...list.children].filter(
+    (child): child is HTMLElement =>
+      child instanceof HTMLElement &&
+      child.matches(`${GRID_ROW}, [data-conversation-id]`),
   );
 }
 
-function SupportInboxSelection() {
-  const { state } = useSupportInboxState();
-  const currentAgentId = useCurrentSupportAgentId();
-  const agents = useSupportAgents();
-  const savedViews = useSupportSavedViews();
-  const conversations = useSupportConversations();
+function itemConversationId(item: HTMLElement): string | undefined {
+  return (
+    item.dataset.rowId ??
+    item.dataset.conversationId ??
+    item.querySelector<HTMLElement>("[data-conversation-id]")?.dataset
+      .conversationId
+  );
+}
 
-  const [setupNoticePlacement, setSetupNoticePlacement] = React.useState<
-    "before-stats" | "after-inbox" | null
-  >(null);
+// The conversation still in the list, else the one now at its index, else
+// the one before it.
+function idInPlace(
+  list: HTMLElement,
+  id: string,
+  index: number,
+): string | undefined {
+  const items = list.isConnected ? listItems(list) : [];
 
-  const showSetupNotice =
-    !currentAgentId && agents.isReady && savedViews.isReady;
+  const item =
+    items.find((entry) => itemConversationId(entry) === id) ??
+    items[index] ??
+    items[index - 1];
 
-  if (setupNoticePlacement === null) {
-    const setupIsLoading =
-      !currentAgentId &&
-      !agents.isError &&
-      !savedViews.isError &&
-      (agents.isLoading || savedViews.isLoading);
+  return item ? itemConversationId(item) : undefined;
+}
 
-    if (setupIsLoading) {
-      return <SupportInboxSkeleton />;
-    }
+function laneOf(list: HTMLElement): HTMLElement | null {
+  return list.isConnected ? list.closest<HTMLElement>(BOARD_LANE) : null;
+}
 
-    setSetupNoticePlacement(showSetupNotice ? "before-stats" : "after-inbox");
+// The card of the conversation the sheet showed, which e or s may have moved
+// to another lane. If that one left the list: the one now in its place, else
+// the one before it, else the lane.
+function sheetReturnTarget(
+  root: HTMLElement | null,
+  place: SheetPlace | null,
+): HTMLElement | null {
+  if (!root || !place) {
+    return null;
   }
 
+  const card = conversationControl(root, place.id);
+
+  if (card || !place.list) {
+    return card;
+  }
+
+  const targetId = idInPlace(place.list, place.id, place.index);
+
   return (
-    <SupportSnoozeMenuRequestProvider
-      selectedConversationId={state.selectedConversationId}
-    >
-      <SupportInboxBody
-        currentAgentId={currentAgentId}
-        conversations={conversations}
-        agentSetup={{
-          visible: showSetupNotice,
-          canManageAll: savedViews.access.canManageAll,
-        }}
-        setupNoticeAfterInbox={setupNoticePlacement === "after-inbox"}
-      />
-    </SupportSnoozeMenuRequestProvider>
+    (targetId ? conversationControl(root, targetId) : null) ??
+    laneOf(place.list)
   );
+}
+
+// A conversation's card or row, the list it sits in, and its place there.
+function itemPlace(root: HTMLElement | null, id: string) {
+  const control = root ? conversationControl(root, id) : null;
+
+  const item =
+    control?.closest<HTMLElement>(GRID_ROW) ??
+    control?.closest<HTMLElement>("[data-conversation-id]");
+
+  const list = item?.parentElement;
+
+  if (!item || !list) {
+    return null;
+  }
+
+  return { item, list, index: listItems(list).indexOf(item) };
+}
+
+// Only a card or row that holds focus has a place to hand focus on from.
+function listPlace(
+  root: HTMLElement | null,
+  conversation: SupportConversation | undefined,
+  to: SupportConversation["status"],
+): ListPlace | null {
+  if (!conversation) {
+    return null;
+  }
+
+  const place = itemPlace(root, conversation.id);
+
+  if (!place?.item.contains(document.activeElement)) {
+    return null;
+  }
+
+  return {
+    id: conversation.id,
+    status: conversation.status,
+    to,
+    list: place.list,
+    index: place.index,
+  };
+}
+
+// A card, row or lane, brought on screen below what covers the top.
+function focusInList(element: HTMLElement, topOffset: number) {
+  element.focus({ preventScroll: true });
+
+  const item =
+    element.closest(
+      '[data-conversation-id], tr, [data-slot="data-grid-panel-row"]',
+    ) ?? element;
+
+  item.scrollIntoView?.({ block: "nearest" });
+  // The app header, and on the board the sticky filters, cover the top.
+  const top = item.getBoundingClientRect().top;
+
+  if (top < topOffset) {
+    window.scrollBy({ top: top - topOffset });
+  }
+}
+
+function focusConversation(
+  root: HTMLElement | null,
+  id: string,
+  topOffset: number,
+) {
+  const control = root ? conversationControl(root, id) : null;
+
+  if (control) {
+    focusInList(control, topOffset);
+  }
+}
+
+function focusFirst(candidates: Iterable<HTMLElement>): boolean {
+  for (const candidate of candidates) {
+    candidate.focus();
+
+    if (document.activeElement === candidate) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+// The view toggles show from sm up, the view select on phones.
+function focusViewControl(root: HTMLElement | null) {
+  if (!root) {
+    return;
+  }
+
+  if (
+    focusFirst(
+      root.querySelectorAll<HTMLElement>(
+        '[aria-selected="true"], [aria-pressed="true"]',
+      ),
+    )
+  ) {
+    return;
+  }
+
+  focusFirst(
+    [
+      ...root.querySelectorAll<HTMLElement>(
+        "button, input, select, [tabindex]",
+      ),
+    ].filter((element) => element.tabIndex >= 0),
+  );
+}
+
+const failedRead = z.object({ isError: z.literal(true) });
+
+function refetchFailed(result: PromiseSettledResult<unknown>): boolean {
+  if (result.status === "rejected") {
+    return true;
+  }
+
+  return failedRead.safeParse(result.value).success;
+}
+
+function clampIndex(value: number, length: number): number {
+  if (length === 0) {
+    return 0;
+  }
+
+  if (value < 0) {
+    return length - 1;
+  }
+
+  if (value >= length) {
+    return 0;
+  }
+
+  return value;
 }
 
 function SupportInboxBody({
@@ -216,17 +371,21 @@ function SupportInboxBody({
     matching: filteredConversations.data.length,
   });
 
-  const retry = () => {
-    retryFocusRef.current = true;
-    void Promise.allSettled([
+  const settleRetry = async () => {
+    const results = await Promise.allSettled([
       conversations.refetch(),
       filteredConversations.refetch(),
-    ]).then((results) => {
-      // Still failing: Try again stays, so a later recovery must not move focus.
-      if (results.some(refetchFailed)) {
-        retryFocusRef.current = false;
-      }
-    });
+    ]);
+
+    // Still failing: Try again stays, so a later recovery must not move focus.
+    if (results.some(refetchFailed)) {
+      retryFocusRef.current = false;
+    }
+  };
+
+  const retry = () => {
+    retryFocusRef.current = true;
+    settleRetry().catch(globalThis.reportError);
   };
 
   // The open conversation's side pane, or its phone sheet, holding focus.
@@ -251,14 +410,13 @@ function SupportInboxBody({
       (row: SupportConversation) => row.id === state.selectedConversationId,
     );
 
-    const nextIndex = clampIndex(
-      currentIndex === -1
-        ? direction > 0
-          ? 0
-          : list.length - 1
-        : currentIndex + direction,
-      list.length,
-    );
+    let target = currentIndex + direction;
+
+    if (currentIndex === -1) {
+      target = direction > 0 ? 0 : list.length - 1;
+    }
+
+    const nextIndex = clampIndex(target, list.length);
 
     const nextId = list[nextIndex]?.id;
 
@@ -320,7 +478,7 @@ function SupportInboxBody({
       noteMove(conversation, "resolved");
     }
 
-    void resolveConversation(conversation);
+    resolveConversation(conversation).catch(globalThis.reportError);
   };
 
   const handleOpenSnoozeMenu = () => {
@@ -541,6 +699,46 @@ function SupportInboxBody({
     />
   );
 
+  let inboxContent: React.ReactNode = (
+    <SupportTableView
+      conversations={filteredConversations.data}
+      isLoading={isLoading}
+      selectedConversationId={state.selectedConversationId}
+      onSelectConversation={handleSelectConversation}
+    />
+  );
+
+  if (contentState === "error") {
+    inboxContent = null;
+  } else if (contentState === "no-conversations") {
+    inboxContent = (
+      <SupportInboxEmptyState
+        title="No conversations yet"
+        description="Conversations will appear here when someone contacts a support inbox."
+        settingsHref="/support/settings/inbox"
+      />
+    );
+  } else if (contentState === "no-matches") {
+    inboxContent = (
+      <SupportInboxEmptyState onResetFilters={handleResetFilters} />
+    );
+  } else if (state.layout === "board") {
+    inboxContent = (
+      <SupportBoardView
+        conversations={filteredConversations.data}
+        selectedConversationId={state.selectedConversationId}
+        onSelectConversation={handleSelectConversation}
+        // The board's own move takes over from an earlier e or s, and
+        // focus follows the card it moves.
+        onMoveStart={() => {
+          leavingRef.current = null;
+        }}
+        nowIso={nowIso}
+        laneScrollOffset={laneScrollOffset}
+      />
+    );
+  }
+
   return (
     <div
       ref={inboxRef}
@@ -630,36 +828,7 @@ function SupportInboxBody({
               </AlertDescription>
             </Alert>
           ) : null}
-          {contentState === "error" ? null : contentState ===
-            "no-conversations" ? (
-            <SupportInboxEmptyState
-              title="No conversations yet"
-              description="Conversations will appear here when someone contacts a support inbox."
-              settingsHref="/support/settings/inbox"
-            />
-          ) : contentState === "no-matches" ? (
-            <SupportInboxEmptyState onResetFilters={handleResetFilters} />
-          ) : state.layout === "board" ? (
-            <SupportBoardView
-              conversations={filteredConversations.data}
-              selectedConversationId={state.selectedConversationId}
-              onSelectConversation={handleSelectConversation}
-              // The board's own move takes over from an earlier e or s, and
-              // focus follows the card it moves.
-              onMoveStart={() => {
-                leavingRef.current = null;
-              }}
-              nowIso={nowIso}
-              laneScrollOffset={laneScrollOffset}
-            />
-          ) : (
-            <SupportTableView
-              conversations={filteredConversations.data}
-              isLoading={isLoading}
-              selectedConversationId={state.selectedConversationId}
-              onSelectConversation={handleSelectConversation}
-            />
-          )}
+          {inboxContent}
         </div>
 
         {isDesktop && state.selectedConversationId ? (
@@ -694,6 +863,75 @@ function SupportInboxBody({
   );
 }
 
+function SupportInboxSelection() {
+  const { state } = useSupportInboxState();
+  const currentAgentId = useCurrentSupportAgentId();
+  const agents = useSupportAgents();
+  const savedViews = useSupportSavedViews();
+  const conversations = useSupportConversations();
+
+  const [setupNoticePlacement, setSetupNoticePlacement] = React.useState<
+    "before-stats" | "after-inbox" | null
+  >(null);
+
+  const showSetupNotice =
+    !currentAgentId && agents.isReady && savedViews.isReady;
+
+  if (setupNoticePlacement === null) {
+    const setupIsLoading =
+      !currentAgentId &&
+      !agents.isError &&
+      !savedViews.isError &&
+      (agents.isLoading || savedViews.isLoading);
+
+    if (setupIsLoading) {
+      return <SupportInboxSkeleton />;
+    }
+
+    setSetupNoticePlacement(showSetupNotice ? "before-stats" : "after-inbox");
+  }
+
+  return (
+    <SupportSnoozeMenuRequestProvider
+      selectedConversationId={state.selectedConversationId}
+    >
+      <SupportInboxBody
+        currentAgentId={currentAgentId}
+        conversations={conversations}
+        agentSetup={{
+          visible: showSetupNotice,
+          canManageAll: savedViews.access.canManageAll,
+        }}
+        setupNoticeAfterInbox={setupNoticePlacement === "after-inbox"}
+      />
+    </SupportSnoozeMenuRequestProvider>
+  );
+}
+
+/**
+ * Top-level workspace for the donor-care inbox. Reads URL state via
+ * `useSupportInboxState` and feeds the same filtered conversations to the
+ * board and the table.
+ *
+ * Below lg the open conversation is a `Sheet` from the right. From lg, with
+ * a conversation open, the grid splits 7/5 between the inbox and the detail
+ * pane.
+ *
+ * `SupportNowProvider` keeps every relative-time render pure under the React
+ * Compiler purity rule (no `Date.now()` or `new Date()` in render bodies).
+ */
+export function SupportInbox() {
+  return (
+    <SupportNowProvider>
+      <SupportCommandPaletteProvider>
+        <SupportFailureRecoveryProvider>
+          <SupportInboxSelection />
+        </SupportFailureRecoveryProvider>
+      </SupportCommandPaletteProvider>
+    </SupportNowProvider>
+  );
+}
+
 /** The app header is 3rem (`top-12`) tall. */
 const APP_HEADER_HEIGHT = 48;
 
@@ -701,31 +939,6 @@ const ROW_PRIMARY = `[${DATA_GRID_ROW_PRIMARY_ATTRIBUTE}]`;
 const GRID_ROW = 'tr[data-row-id], [data-slot="data-grid-panel-row"]';
 const CONVERSATION_SHEET = '[data-slot="sheet-content"]';
 const BOARD_LANE = 'section[tabindex="-1"]';
-
-function conversationControl(
-  root: HTMLElement,
-  id: string,
-): HTMLElement | null {
-  // Board cards, and the table's cards on narrow screens.
-  for (const card of root.querySelectorAll<HTMLElement>(
-    "[data-conversation-id]",
-  )) {
-    if (card.dataset.conversationId === id) {
-      return (
-        card.querySelector<HTMLElement>(ROW_PRIMARY) ??
-        card.querySelector("button")
-      );
-    }
-  }
-
-  for (const row of root.querySelectorAll<HTMLElement>("tr[data-row-id]")) {
-    if (row.dataset.rowId === id) {
-      return row.querySelector<HTMLElement>(ROW_PRIMARY);
-    }
-  }
-
-  return null;
-}
 
 // A conversation's card or row, the list it sits in, its place there, and
 // the status e or s moves it to.
@@ -743,205 +956,4 @@ interface SheetPlace {
   id: string;
   list: HTMLElement | null;
   index: number;
-}
-
-// The card of the conversation the sheet showed, which e or s may have moved
-// to another lane. If that one left the list: the one now in its place, else
-// the one before it, else the lane.
-function sheetReturnTarget(
-  root: HTMLElement | null,
-  place: SheetPlace | null,
-): HTMLElement | null {
-  if (!root || !place) {
-    return null;
-  }
-
-  const card = conversationControl(root, place.id);
-
-  if (card || !place.list) {
-    return card;
-  }
-
-  const targetId = idInPlace(place.list, place.id, place.index);
-
-  return (
-    (targetId ? conversationControl(root, targetId) : null) ??
-    laneOf(place.list)
-  );
-}
-
-function listItems(list: HTMLElement): HTMLElement[] {
-  return Array.from(list.children).filter(
-    (child): child is HTMLElement =>
-      child instanceof HTMLElement &&
-      child.matches(`${GRID_ROW}, [data-conversation-id]`),
-  );
-}
-
-function itemConversationId(item: HTMLElement): string | undefined {
-  return (
-    item.dataset.rowId ??
-    item.dataset.conversationId ??
-    item.querySelector<HTMLElement>("[data-conversation-id]")?.dataset
-      .conversationId
-  );
-}
-
-// A conversation's card or row, the list it sits in, and its place there.
-function itemPlace(root: HTMLElement | null, id: string) {
-  const control = root ? conversationControl(root, id) : null;
-
-  const item =
-    control?.closest<HTMLElement>(GRID_ROW) ??
-    control?.closest<HTMLElement>("[data-conversation-id]");
-
-  const list = item?.parentElement;
-
-  if (!item || !list) {
-    return null;
-  }
-
-  return { item, list, index: listItems(list).indexOf(item) };
-}
-
-// Only a card or row that holds focus has a place to hand focus on from.
-function listPlace(
-  root: HTMLElement | null,
-  conversation: SupportConversation | undefined,
-  to: SupportConversation["status"],
-): ListPlace | null {
-  if (!conversation) {
-    return null;
-  }
-
-  const place = itemPlace(root, conversation.id);
-
-  if (!place?.item.contains(document.activeElement)) {
-    return null;
-  }
-
-  return {
-    id: conversation.id,
-    status: conversation.status,
-    to,
-    list: place.list,
-    index: place.index,
-  };
-}
-
-// The conversation still in the list, else the one now at its index, else
-// the one before it.
-function idInPlace(
-  list: HTMLElement,
-  id: string,
-  index: number,
-): string | undefined {
-  const items = list.isConnected ? listItems(list) : [];
-
-  const item =
-    items.find((entry) => itemConversationId(entry) === id) ??
-    items[index] ??
-    items[index - 1];
-
-  return item ? itemConversationId(item) : undefined;
-}
-
-function laneOf(list: HTMLElement): HTMLElement | null {
-  return list.isConnected ? list.closest<HTMLElement>(BOARD_LANE) : null;
-}
-
-function focusConversation(
-  root: HTMLElement | null,
-  id: string,
-  topOffset: number,
-) {
-  const control = root ? conversationControl(root, id) : null;
-
-  if (control) {
-    focusInList(control, topOffset);
-  }
-}
-
-// A card, row or lane, brought on screen below what covers the top.
-function focusInList(element: HTMLElement, topOffset: number) {
-  element.focus({ preventScroll: true });
-
-  const item =
-    element.closest(
-      '[data-conversation-id], tr, [data-slot="data-grid-panel-row"]',
-    ) ?? element;
-
-  item.scrollIntoView?.({ block: "nearest" });
-  // The app header, and on the board the sticky filters, cover the top.
-  const top = item.getBoundingClientRect().top;
-
-  if (top < topOffset) {
-    window.scrollBy({ top: top - topOffset });
-  }
-}
-
-function focusFirst(candidates: Iterable<HTMLElement>): boolean {
-  for (const candidate of candidates) {
-    candidate.focus();
-
-    if (document.activeElement === candidate) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-// The view toggles show from sm up, the view select on phones.
-function focusViewControl(root: HTMLElement | null) {
-  if (!root) {
-    return;
-  }
-
-  if (
-    focusFirst(
-      root.querySelectorAll<HTMLElement>(
-        '[aria-selected="true"], [aria-pressed="true"]',
-      ),
-    )
-  ) {
-    return;
-  }
-
-  focusFirst(
-    Array.from(
-      root.querySelectorAll<HTMLElement>("button, input, select, [tabindex]"),
-    ).filter((element) => element.tabIndex >= 0),
-  );
-}
-
-function refetchFailed(result: PromiseSettledResult<unknown>): boolean {
-  if (result.status === "rejected") {
-    return true;
-  }
-
-  const value = result.value;
-
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "isError" in value &&
-    value.isError === true
-  );
-}
-
-function clampIndex(value: number, length: number): number {
-  if (length === 0) {
-    return 0;
-  }
-
-  if (value < 0) {
-    return length - 1;
-  }
-
-  if (value >= length) {
-    return 0;
-  }
-
-  return value;
 }

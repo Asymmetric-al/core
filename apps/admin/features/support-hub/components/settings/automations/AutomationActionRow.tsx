@@ -43,6 +43,55 @@ interface AutomationActionRowProps {
   onRemove: () => void;
 }
 
+function defaultForKind(
+  kind: SupportAutomationAction["kind"],
+): SupportAutomationAction {
+  switch (kind) {
+    case "assign_agent": {
+      return { kind: "assign_agent", agentId: "" };
+    }
+
+    case "assign_team": {
+      return { kind: "assign_team", teamId: "" };
+    }
+
+    case "add_label": {
+      return { kind: "add_label", labelId: "" };
+    }
+
+    case "set_priority": {
+      return { kind: "set_priority", priority: "high" };
+    }
+
+    case "set_status": {
+      return { kind: "set_status", status: "pending" };
+    }
+
+    case "snooze": {
+      return { kind: "snooze", hours: 24 };
+    }
+
+    case "mark_escalated": {
+      return { kind: "mark_escalated" };
+    }
+
+    case "run_macro": {
+      return { kind: "run_macro", macroId: "" };
+    }
+
+    default: {
+      const _exhaustive: never = kind;
+
+      return { kind: "mark_escalated" };
+    }
+  }
+}
+
+/** An action kind as staff read it, in sentence case. */
+export function labelForKind(kind: SupportAutomationAction["kind"]): string {
+  return AUTOMATION_ACTION_LABELS[kind];
+}
+
 export function AutomationActionRow({
   action,
   index,
@@ -299,53 +348,4 @@ export function AutomationActionRow({
       ) : null}
     </li>
   );
-}
-
-function defaultForKind(
-  kind: SupportAutomationAction["kind"],
-): SupportAutomationAction {
-  switch (kind) {
-    case "assign_agent": {
-      return { kind: "assign_agent", agentId: "" };
-    }
-
-    case "assign_team": {
-      return { kind: "assign_team", teamId: "" };
-    }
-
-    case "add_label": {
-      return { kind: "add_label", labelId: "" };
-    }
-
-    case "set_priority": {
-      return { kind: "set_priority", priority: "high" };
-    }
-
-    case "set_status": {
-      return { kind: "set_status", status: "pending" };
-    }
-
-    case "snooze": {
-      return { kind: "snooze", hours: 24 };
-    }
-
-    case "mark_escalated": {
-      return { kind: "mark_escalated" };
-    }
-
-    case "run_macro": {
-      return { kind: "run_macro", macroId: "" };
-    }
-
-    default: {
-      const _exhaustive: never = kind;
-
-      return { kind: "mark_escalated" };
-    }
-  }
-}
-
-/** An action kind as staff read it, in sentence case. */
-export function labelForKind(kind: SupportAutomationAction["kind"]): string {
-  return AUTOMATION_ACTION_LABELS[kind];
 }

@@ -58,6 +58,51 @@ function notificationPreferencesChanged(
   return editablePreferenceKeys.some((key) => baseline[key] !== current[key]);
 }
 
+/**
+ * A plain statement of the alerts Support Hub does not send yet. It holds no
+ * controls: a switch for an alert nothing sends would change nothing.
+ */
+function UnavailableAlerts() {
+  return (
+    <SettingsPanel
+      title="Not available yet"
+      description="Support Hub does not send these alerts, so there is nothing to turn on or off."
+    >
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
+        <li>Email when a teammate mentions you in a private note</li>
+        <li>Email when a conversation is assigned to you</li>
+        <li>A daily digest email of donor conversations</li>
+        <li>In-app alerts when a teammate mentions you</li>
+      </ul>
+    </SettingsPanel>
+  );
+}
+
+function PrefRow({
+  label,
+  description,
+  value,
+  onChange,
+}: {
+  label: string;
+  description: string;
+  value: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div className="px-3 py-2">
+      <SettingsRow
+        control
+        orientation="inline"
+        label={label}
+        description={description}
+      >
+        <Switch checked={value} onCheckedChange={onChange} aria-label={label} />
+      </SettingsRow>
+    </div>
+  );
+}
+
 export function NotificationPreferencesForm() {
   const agentsQuery = useSupportAgents();
   const agents = agentsQuery.data;
@@ -227,56 +272,13 @@ export function NotificationPreferencesForm() {
           isDirty={isDirty}
           isSaving={save.isPending}
           savedLabel={existing ? "Saved" : "Using default preferences"}
-          onSave={handleSave}
+          onSave={() => {
+            handleSave().catch(globalThis.reportError);
+          }}
           onCancel={() => setDraft(existing ?? null)}
         />
       </SettingsPanel>
       <UnavailableAlerts />
     </>
-  );
-}
-
-/**
- * A plain statement of the alerts Support Hub does not send yet. It holds no
- * controls: a switch for an alert nothing sends would change nothing.
- */
-function UnavailableAlerts() {
-  return (
-    <SettingsPanel
-      title="Not available yet"
-      description="Support Hub does not send these alerts, so there is nothing to turn on or off."
-    >
-      <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
-        <li>Email when a teammate mentions you in a private note</li>
-        <li>Email when a conversation is assigned to you</li>
-        <li>A daily digest email of donor conversations</li>
-        <li>In-app alerts when a teammate mentions you</li>
-      </ul>
-    </SettingsPanel>
-  );
-}
-
-function PrefRow({
-  label,
-  description,
-  value,
-  onChange,
-}: {
-  label: string;
-  description: string;
-  value: boolean;
-  onChange: (next: boolean) => void;
-}) {
-  return (
-    <div className="px-3 py-2">
-      <SettingsRow
-        control
-        orientation="inline"
-        label={label}
-        description={description}
-      >
-        <Switch checked={value} onCheckedChange={onChange} aria-label={label} />
-      </SettingsRow>
-    </div>
   );
 }

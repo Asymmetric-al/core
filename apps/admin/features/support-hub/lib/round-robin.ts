@@ -18,51 +18,6 @@ const DEFAULT_LOAD_STATUSES: readonly SupportConversation["status"][] = [
   "pending",
 ];
 
-/**
- * Pure round-robin selector. Picks the agent with the lowest active
- * conversation count (ties broken by agent id alphabetically). Returns
- * `null` when no agent qualifies.
- *
- * The function recomputes the rotation from live data on every call, so the
- * future server-side scheduler can reuse the same logic without a persisted
- * cursor (see the "Phase 6 follow-up list" in
- * `docs/features/support-hub/phase-05-productivity.md`).
- */
-export function selectNextRoundRobinAgent({
-  conversations,
-  agents,
-  inboxId = null,
-  excludeAgentIds = [],
-  loadStatuses = DEFAULT_LOAD_STATUSES,
-}: RoundRobinInput): SupportAssignee | null {
-  const excludeSet = new Set(excludeAgentIds);
-  const eligibleAgents = agents.filter((agent) => !excludeSet.has(agent.id));
-
-  if (eligibleAgents.length === 0) {
-    return null;
-  }
-
-  const loadCounts = computeLoadCounts(
-    conversations,
-    inboxId,
-    loadStatuses,
-    eligibleAgents,
-  );
-
-  const sorted = Array.from(eligibleAgents).sort((left, right) => {
-    const leftLoad = loadCounts.get(left.id) ?? 0;
-    const rightLoad = loadCounts.get(right.id) ?? 0;
-
-    if (leftLoad !== rightLoad) {
-      return leftLoad - rightLoad;
-    }
-
-    return left.id.localeCompare(right.id);
-  });
-
-  return sorted[0] ?? null;
-}
-
 function computeLoadCounts(
   conversations: SupportConversation[],
   inboxId: string | null,
@@ -99,4 +54,49 @@ function computeLoadCounts(
   }
 
   return counts;
+}
+
+/**
+ * Pure round-robin selector. Picks the agent with the lowest active
+ * conversation count (ties broken by agent id alphabetically). Returns
+ * `null` when no agent qualifies.
+ *
+ * The function recomputes the rotation from live data on every call, so the
+ * future server-side scheduler can reuse the same logic without a persisted
+ * cursor (see the "Phase 6 follow-up list" in
+ * `docs/features/support-hub/phase-05-productivity.md`).
+ */
+export function selectNextRoundRobinAgent({
+  conversations,
+  agents,
+  inboxId = null,
+  excludeAgentIds = [],
+  loadStatuses = DEFAULT_LOAD_STATUSES,
+}: RoundRobinInput): SupportAssignee | null {
+  const excludeSet = new Set(excludeAgentIds);
+  const eligibleAgents = agents.filter((agent) => !excludeSet.has(agent.id));
+
+  if (eligibleAgents.length === 0) {
+    return null;
+  }
+
+  const loadCounts = computeLoadCounts(
+    conversations,
+    inboxId,
+    loadStatuses,
+    eligibleAgents,
+  );
+
+  const sorted = [...eligibleAgents].sort((left, right) => {
+    const leftLoad = loadCounts.get(left.id) ?? 0;
+    const rightLoad = loadCounts.get(right.id) ?? 0;
+
+    if (leftLoad !== rightLoad) {
+      return leftLoad - rightLoad;
+    }
+
+    return left.id.localeCompare(right.id);
+  });
+
+  return sorted[0] ?? null;
 }

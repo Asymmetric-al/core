@@ -18,7 +18,6 @@ import { DEFAULT_SUPPORT_INBOX_ROUTE_STATE } from "../types/route-state";
 import type { SupportInboxRouteState } from "../types/route-state";
 
 import type {
-  SupportConversationStatus,
   SupportInboxLayout,
   SupportInboxSection,
   SupportInboxView,
@@ -97,9 +96,7 @@ export function useSupportInboxState(): SupportInboxRouteStateApi {
     () => ({
       view: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.view],
       layout: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.layout],
-      status: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.status] as
-        | SupportConversationStatus
-        | "all",
+      status: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.status],
       q: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.q],
       labelSlugs: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.label],
       assignee: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.assignee],
@@ -147,13 +144,13 @@ export function useSupportInboxState(): SupportInboxRouteStateApi {
         update[SUPPORT_INBOX_SEARCH_PARAM_KEYS.section] = next.section;
       }
 
-      void setParams(update);
+      setParams(update).catch(globalThis.reportError);
     },
     [setParams],
   );
 
   const resetState = React.useCallback(() => {
-    void setParams({
+    setParams({
       [SUPPORT_INBOX_SEARCH_PARAM_KEYS.view]:
         DEFAULT_SUPPORT_INBOX_ROUTE_STATE.view,
       [SUPPORT_INBOX_SEARCH_PARAM_KEYS.layout]:
@@ -168,7 +165,7 @@ export function useSupportInboxState(): SupportInboxRouteStateApi {
       [SUPPORT_INBOX_SEARCH_PARAM_KEYS.selectedConversationId]: "",
       [SUPPORT_INBOX_SEARCH_PARAM_KEYS.section]:
         DEFAULT_SUPPORT_INBOX_ROUTE_STATE.section,
-    });
+    }).catch(globalThis.reportError);
   }, [setParams]);
 
   return { state, setState, resetState };
@@ -189,7 +186,7 @@ export function parseSupportInboxRouteState(
       return raw[0] ?? null;
     }
 
-    return typeof raw === "string" ? raw : null;
+    return raw ?? null;
   };
 
   function pickEnum<TValue extends string>(
@@ -199,7 +196,7 @@ export function parseSupportInboxRouteState(
   ): TValue {
     const value = single(key);
 
-    return values.includes(value as TValue) ? (value as TValue) : fallback;
+    return values.find((option) => option === value) ?? fallback;
   }
 
   const view = pickEnum<SupportInboxView>(
@@ -217,7 +214,7 @@ export function parseSupportInboxRouteState(
   const status = pickEnum<StatusParserValue>(
     SUPPORT_INBOX_SEARCH_PARAM_KEYS.status,
     STATUS_PARSER_VALUES,
-    DEFAULT_SUPPORT_INBOX_ROUTE_STATE.status as StatusParserValue,
+    DEFAULT_SUPPORT_INBOX_ROUTE_STATE.status,
   );
 
   const section = pickEnum<SupportInboxSection>(
@@ -245,7 +242,7 @@ export function parseSupportInboxRouteState(
   return {
     view,
     layout,
-    status: status as SupportConversationStatus | "all",
+    status,
     q,
     labelSlugs,
     assignee,

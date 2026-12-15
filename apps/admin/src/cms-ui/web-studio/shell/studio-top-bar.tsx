@@ -34,6 +34,7 @@ import {
   UserRound,
   UserRoundCog,
 } from "lucide-react";
+import type { AuthenticatedUser } from "payload";
 import { formatAdminURL } from "payload/shared";
 
 import { getEnabledWebStudioCollections } from "../collections/config";
@@ -52,12 +53,10 @@ type StudioTopBarProps = {
   className?: string;
 };
 
-function resolveUserLabel(user: unknown): string | null {
-  if (user && typeof user === "object" && "email" in user && user.email) {
-    return String(user.email);
-  }
-
-  return null;
+function resolveUserLabel(
+  user: AuthenticatedUser | null | undefined,
+): string | null {
+  return user?.email || null;
 }
 
 /**
@@ -160,7 +159,7 @@ function StudioUserMenu() {
           <DropdownMenuItem
             onClick={() => {
               clearPayloadClipboard();
-              void signOutClientSession();
+              signOutClientSession().catch(globalThis.reportError);
             }}
           >
             <LogOut aria-hidden="true" />

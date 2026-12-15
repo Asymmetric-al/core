@@ -3,7 +3,7 @@
 import * as React from "react";
 
 interface QuickActionsSlotProps {
-  children?: React.ReactNode;
+  children?: React.ReactElement;
 }
 
 /**

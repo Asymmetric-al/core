@@ -27,11 +27,13 @@ export function SettingsToolbar({
   savedLabel = "Saved",
   className,
 }: SettingsToolbarProps) {
-  const status = isSaving
-    ? "Saving…"
-    : isDirty
-      ? "You have unsaved changes."
-      : savedLabel;
+  let status = savedLabel;
+
+  if (isSaving) {
+    status = "Saving…";
+  } else if (isDirty) {
+    status = "You have unsaved changes.";
+  }
 
   return (
     <div

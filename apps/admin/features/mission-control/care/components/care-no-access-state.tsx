@@ -9,12 +9,14 @@ import {
 } from "@asym/ui/components/shadcn/alert";
 import { ButtonLink } from "@asym/ui/components/shadcn/button";
 
-export function isCareAccessDeniedError(error: unknown): boolean {
+export function isCareAccessDeniedError(
+  error: unknown,
+): error is { status: 403 } {
   return (
     typeof error === "object" &&
     error !== null &&
     "status" in error &&
-    (error as { status?: unknown }).status === 403
+    error.status === 403
   );
 }
 

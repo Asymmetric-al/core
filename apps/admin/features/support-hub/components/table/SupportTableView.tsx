@@ -45,6 +45,65 @@ interface SupportTableViewProps {
   onSelectConversation: (id: string) => void;
 }
 
+function SupportConversationMobileRow({
+  row,
+  isOpen,
+  onOpen,
+}: {
+  row: DataGridRow<SupportConversation>;
+  /** This conversation is the one open in the detail pane. */
+  isOpen: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const conversation = row.original;
+
+  const donor =
+    conversation.externalContactName ?? conversation.externalContactEmail;
+
+  return (
+    // The subject control stretches over the card, so the whole card opens it.
+    <div
+      data-conversation-id={conversation.id}
+      className="relative rounded-md transition-colors hover:bg-accent/40 has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+    >
+      <Item variant="outline" size="sm" render={<div />}>
+        {/* Above the stretched subject control, so it stays clickable. */}
+        <span className="relative z-10 flex pt-0.5">
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(checked) => row.toggleSelected(checked)}
+            aria-label={`Select ${selectionLabel(conversation)}`}
+          />
+        </span>
+        <ItemContent className="min-w-0 gap-1">
+          <DataGridRowPrimary
+            className="flex-col items-start gap-0.5 text-left after:absolute after:inset-0"
+            aria-current={isOpen}
+            onClick={() => onOpen(conversation.id)}
+          >
+            <span className="truncate text-xs text-muted-foreground">
+              {donor}
+            </span>
+            <span className="line-clamp-2 text-sm font-medium">
+              {conversation.subject}
+            </span>
+          </DataGridRowPrimary>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <StatusCell status={conversation.status} />
+            <span>{PRIORITY_LABELS[conversation.priority]} priority</span>
+            <span className="tabular-nums">
+              <RelativeTime value={conversation.lastMessageAt} compact />
+            </span>
+            {conversation.escalatedAt ? (
+              <span className="text-destructive">Escalated</span>
+            ) : null}
+          </div>
+        </ItemContent>
+      </Item>
+    </div>
+  );
+}
+
 /**
  * Donor-care conversations on Core's shared ReUI grid (the same panel as
  * CRM and Contributions): search, sortable headers, column visibility,
@@ -171,64 +230,5 @@ export function SupportTableView({
       />
       {overlays}
     </SupportOpenConversationProvider>
-  );
-}
-
-function SupportConversationMobileRow({
-  row,
-  isOpen,
-  onOpen,
-}: {
-  row: DataGridRow<SupportConversation>;
-  /** This conversation is the one open in the detail pane. */
-  isOpen: boolean;
-  onOpen: (id: string) => void;
-}) {
-  const conversation = row.original;
-
-  const donor =
-    conversation.externalContactName ?? conversation.externalContactEmail;
-
-  return (
-    // The subject control stretches over the card, so the whole card opens it.
-    <div
-      data-conversation-id={conversation.id}
-      className="relative rounded-md transition-colors hover:bg-accent/40 has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
-    >
-      <Item variant="outline" size="sm" render={<div />}>
-        {/* Above the stretched subject control, so it stays clickable. */}
-        <span className="relative z-10 flex pt-0.5">
-          <Checkbox
-            checked={row.getIsSelected()}
-            onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
-            aria-label={`Select ${selectionLabel(conversation)}`}
-          />
-        </span>
-        <ItemContent className="min-w-0 gap-1">
-          <DataGridRowPrimary
-            className="flex-col items-start gap-0.5 text-left after:absolute after:inset-0"
-            aria-current={isOpen}
-            onClick={() => onOpen(conversation.id)}
-          >
-            <span className="truncate text-xs text-muted-foreground">
-              {donor}
-            </span>
-            <span className="line-clamp-2 text-sm font-medium">
-              {conversation.subject}
-            </span>
-          </DataGridRowPrimary>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <StatusCell status={conversation.status} />
-            <span>{PRIORITY_LABELS[conversation.priority]} priority</span>
-            <span className="tabular-nums">
-              <RelativeTime value={conversation.lastMessageAt} compact />
-            </span>
-            {conversation.escalatedAt ? (
-              <span className="text-destructive">Escalated</span>
-            ) : null}
-          </div>
-        </ItemContent>
-      </Item>
-    </div>
   );
 }

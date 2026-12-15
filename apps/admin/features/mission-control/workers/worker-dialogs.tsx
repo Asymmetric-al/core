@@ -120,6 +120,10 @@ type FieldName =
 
 type Problem = { field: FieldName; message: string; focus: string };
 
+type RestrictBody = Extract<WorkerCommand, { kind: "restrict" }>["body"];
+
+type LiftBody = Extract<WorkerCommand, { kind: "lift" }>["body"];
+
 function useFieldErrors() {
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
 
@@ -132,7 +136,7 @@ function useFieldErrors() {
     const first = problems[0];
 
     if (first) {
-      document.getElementById(first.focus)?.focus();
+      document.querySelector<HTMLElement>(`[id="${first.focus}"]`)?.focus();
     }
 
     return problems.length === 0;
@@ -144,10 +148,9 @@ function useFieldErrors() {
         return current;
       }
 
-      const next = { ...current };
-      delete next[field];
-
-      return next;
+      return Object.fromEntries(
+        Object.entries(current).filter(([key]) => key !== field),
+      );
     });
 
   return { errors, check, clear, reset: () => setErrors({}) };
@@ -158,9 +161,9 @@ const reasonProblem = (reason: string, id: string): Problem[] =>
     ? [{ field: "reason", message: REASON_MISSING, focus: id }]
     : [];
 
-function messageOf(error: unknown) {
-  return error instanceof WorkerRequestError || isUnknownOutcome(error)
-    ? error.message
+function messageOf(cause: unknown) {
+  return cause instanceof WorkerRequestError || isUnknownOutcome(cause)
+    ? cause.message
     : FAILURE_TEXT;
 }
 
@@ -169,9 +172,21 @@ type Reread = Pick<
   "afterWriteError" | "held" | "holds" | "write" | "readFailed" | "readAgain"
 >;
 
+type LatchTarget = { thing: string } | { thingNow: () => string };
+
+const WHOLE_TARGET: LatchTarget = { thing: WHOLE };
+
+function latchedWrite(reread: Reread | undefined, target: LatchTarget) {
+  if ("thingNow" in target) {
+    return reread?.write;
+  }
+
+  return reread?.held(target.thing) ? reread.holds[target.thing] : undefined;
+}
+
 function useLatchedSubmit(
   reread?: Reread,
-  thing: string | (() => string) = WHOLE,
+  target: LatchTarget = WHOLE_TARGET,
   shownBy?: (thing: string) => AccountsFor,
 ) {
   const inFlightRef = useRef(false);
@@ -191,7 +206,7 @@ function useLatchedSubmit(
       await action();
     } catch (error_) {
       if (reread && isUnconfirmedWrite(error_)) {
-        const written = typeof thing === "string" ? thing : thing();
+        const written = "thingNow" in target ? target.thingNow() : target.thing;
         reread.afterWriteError(error_, written, shownBy?.(written));
       } else {
         setError(messageOf(error_));
@@ -202,12 +217,7 @@ function useLatchedSubmit(
     }
   };
 
-  const write =
-    typeof thing === "string"
-      ? reread?.held(thing)
-        ? reread.holds[thing]
-        : undefined
-      : reread?.write;
+  const write = latchedWrite(reread, target);
 
   return {
     inFlightRef,
@@ -333,7 +343,7 @@ function ActionDialog({
   triggerLabel: string;
   triggerVariant?: "outline" | "default";
   title: string;
-  description?: ReactNode;
+  description?: string;
   submitLabel: string;
   latch: Latch;
   heldTitle?: string;
@@ -429,7 +439,7 @@ function useCommandDialog(worker: Worker, read: ReadSource) {
     read,
   );
 
-  const latch = useLatchedSubmit(reread, SECURITY_CHANGE);
+  const latch = useLatchedSubmit(reread, { thing: SECURITY_CHANGE });
   const fields = useFieldErrors();
   const command = useWorkerCommand(worker.assignmentId);
 
@@ -551,10 +561,12 @@ export function ConfirmLevelDialog({
           return;
         }
 
-        void dialog.send({
-          kind: "confirm",
-          body: { level: worker.securityLevel, reason: dialog.reason },
-        });
+        dialog
+          .send({
+            kind: "confirm",
+            body: { level: worker.securityLevel, reason: dialog.reason },
+          })
+          .catch(globalThis.reportError);
       }}
     >
       <ReasonField
@@ -603,6 +615,14 @@ export function RestrictDialog({
     !worker.publicAlias &&
     normalizesToNothing(alias);
 
+  let aliasHelp = "Required for a restricted or high-risk worker.";
+
+  if (dialog.latch.held) {
+    aliasHelp = "Leave empty to keep the alias that is stored.";
+  } else if (worker.publicAlias) {
+    aliasHelp = `Leave empty to keep ${worker.publicAlias}.`;
+  }
+
   const openChange = (next: boolean) => {
     if (next) {
       choose(worker.securityLevel);
@@ -641,15 +661,21 @@ export function RestrictDialog({
           return;
         }
 
-        void dialog.send({
-          kind: "restrict",
-          body: {
-            ...(level === worker.securityLevel ? {} : { level }),
-            ...(normalizesToNothing(alias) ? {} : { alias }),
-            ...(doNotPublish ? { doNotPublish: true as const } : {}),
-            reason: dialog.reason,
-          },
-        });
+        const body: RestrictBody = { reason: dialog.reason };
+
+        if (level !== worker.securityLevel) {
+          body.level = level;
+        }
+
+        if (!normalizesToNothing(alias)) {
+          body.alias = alias;
+        }
+
+        if (doNotPublish) {
+          body.doNotPublish = true;
+        }
+
+        dialog.send({ kind: "restrict", body }).catch(globalThis.reportError);
       }}
     >
       <LevelChoice
@@ -679,13 +705,7 @@ export function RestrictDialog({
             dialog.fields.clear("alias");
           }}
         />
-        <FieldDescription id={`${id}-alias-help`}>
-          {dialog.latch.held
-            ? "Leave empty to keep the alias that is stored."
-            : worker.publicAlias
-              ? `Leave empty to keep ${worker.publicAlias}.`
-              : "Required for a restricted or high-risk worker."}
-        </FieldDescription>
+        <FieldDescription id={`${id}-alias-help`}>{aliasHelp}</FieldDescription>
         {dialog.fields.errors.alias ? (
           <FieldError id={`${id}-alias-error`}>
             {dialog.fields.errors.alias}
@@ -699,7 +719,7 @@ export function RestrictDialog({
             checked={doNotPublish}
             disabled={dialog.latch.pending}
             aria-describedby={`${id}-dnp-note`}
-            onCheckedChange={(checked) => setDoNotPublish(checked === true)}
+            onCheckedChange={(checked) => setDoNotPublish(checked)}
           />
           <FieldContent>
             <FieldLabel htmlFor={`${id}-dnp`}>Do not publish</FieldLabel>
@@ -791,14 +811,17 @@ export function LiftDialog({
           return;
         }
 
-        void dialog.send({
-          kind: "lift",
-          body: {
-            ...(level ? { level } : {}),
-            ...(clear ? { clearDoNotPublish: true as const } : {}),
-            reason: dialog.reason,
-          },
-        });
+        const body: LiftBody = { reason: dialog.reason };
+
+        if (level) {
+          body.level = level;
+        }
+
+        if (clear) {
+          body.clearDoNotPublish = true;
+        }
+
+        dialog.send({ kind: "lift", body }).catch(globalThis.reportError);
       }}
     >
       {levels.length > 0 ? (
@@ -832,7 +855,7 @@ export function LiftDialog({
                 : undefined
             }
             onCheckedChange={(checked) => {
-              setClear(checked === true);
+              setClear(checked);
               dialog.fields.clear("level");
             }}
           />
@@ -900,14 +923,16 @@ export function RevealDialog({ worker }: { worker: Worker }) {
           return;
         }
 
-        void latch.run(async () => {
-          const revealed = await revealWorkerIdentity(
-            worker.assignmentId,
-            reason,
-          );
+        latch
+          .run(async () => {
+            const revealed = await revealWorkerIdentity(
+              worker.assignmentId,
+              reason,
+            );
 
-          setIdentity(revealed);
-        });
+            setIdentity(revealed);
+          })
+          .catch(globalThis.reportError);
       }}
     >
       {identity ? (
@@ -1051,12 +1076,13 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
   const firstEntity = entities[0];
   const retryId = `${id}-entities-retry`;
 
-  const entityFocus =
-    listFailed || listEmpty
-      ? retryId
-      : firstEntity
-        ? `${id}-entity-${firstEntity.id}`
-        : `${id}-reason`;
+  let entityFocus = `${id}-reason`;
+
+  if (listFailed || listEmpty) {
+    entityFocus = retryId;
+  } else if (firstEntity) {
+    entityFocus = `${id}-entity-${firstEntity.id}`;
+  }
 
   const focusAfterPending = useRef<string | null>(null);
   useEffect(() => {
@@ -1064,7 +1090,9 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
       return;
     }
 
-    document.getElementById(focusAfterPending.current)?.focus();
+    document
+      .querySelector<HTMLElement>(`[id="${focusAfterPending.current}"]`)
+      ?.focus();
     focusAfterPending.current = null;
   }, [latch.pending]);
 
@@ -1089,6 +1117,74 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
   const needsAlias =
     (level === "restricted" || level === "high_risk") && !filled(form.alias);
 
+  let entityArea: ReactNode = (
+    <div className="flex flex-col gap-2 text-sm">
+      <p className="font-medium">Legal entity</p>
+      <p className="text-muted-foreground" role="status">
+        {firstEntity?.name}
+      </p>
+    </div>
+  );
+
+  if (listLoading) {
+    entityArea = (
+      <Field data-invalid={listError ? true : undefined}>
+        <p role="status" className="text-sm text-muted-foreground">
+          {ENTITIES_LOADING}
+        </p>
+        {listError ? <FieldError>{listError}</FieldError> : null}
+      </Field>
+    );
+  } else if (listFailed || listEmpty) {
+    entityArea = (
+      <Field data-invalid={fields.errors.legalEntity ? true : undefined}>
+        <div
+          role={listFailed ? "alert" : undefined}
+          className="flex flex-wrap items-center gap-2 text-sm"
+        >
+          <span>{listFailed ? ENTITIES_FAILED : ENTITIES_NONE}</span>
+          <Button
+            id={retryId}
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={entitiesQuery.isFetching}
+            aria-describedby={
+              fields.errors.legalEntity ? `${id}-entities-error` : undefined
+            }
+            onClick={() => {
+              fields.clear("legalEntity");
+              entitiesQuery.refetch().catch(globalThis.reportError);
+            }}
+          >
+            {ENTITIES_RETRY}
+          </Button>
+        </div>
+        {fields.errors.legalEntity ? (
+          <FieldError id={`${id}-entities-error`}>
+            {fields.errors.legalEntity}
+          </FieldError>
+        ) : null}
+      </Field>
+    );
+  } else if (choosesEntity) {
+    entityArea = (
+      <EntityChoice
+        id={`${id}-entity`}
+        entities={entities}
+        value={entity}
+        onChange={(next) => {
+          setChosenEntity(next);
+          fields.clear("legalEntity");
+        }}
+        disabled={latch.pending}
+        error={
+          fields.errors.legalEntity ?? (entityGone ? ENTITY_GONE : undefined)
+        }
+      />
+    );
+  }
+
   return (
     <ActionDialog
       trigger="Add worker"
@@ -1108,6 +1204,30 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
         setOpen(next);
       }}
       onSubmit={() => {
+        const entityProblems: Problem[] = [];
+
+        if (listLoading) {
+          entityProblems.push({
+            field: "legalEntityList",
+            message: ENTITIES_LOADING_PROBLEM,
+            focus: `${id}-reason`,
+          });
+        } else if (listFailed || listEmpty) {
+          entityProblems.push({
+            field: "legalEntity",
+            message: listFailed
+              ? ENTITIES_FAILED_PROBLEM
+              : ENTITIES_NONE_PROBLEM,
+            focus: retryId,
+          });
+        } else if (choosesEntity && entity === null) {
+          entityProblems.push({
+            field: "legalEntity",
+            message: entityGone ? ENTITY_GONE : ENTITY_MISSING,
+            focus: entityFocus,
+          });
+        }
+
         const problems: Problem[] = [
           ...(filled(form.displayName)
             ? []
@@ -1136,33 +1256,7 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
                 },
               ]
             : []),
-          ...(listLoading
-            ? [
-                {
-                  field: "legalEntityList" as const,
-                  message: ENTITIES_LOADING_PROBLEM,
-                  focus: `${id}-reason`,
-                },
-              ]
-            : listFailed || listEmpty
-              ? [
-                  {
-                    field: "legalEntity" as const,
-                    message: listFailed
-                      ? ENTITIES_FAILED_PROBLEM
-                      : ENTITIES_NONE_PROBLEM,
-                    focus: retryId,
-                  },
-                ]
-              : choosesEntity && entity === null
-                ? [
-                    {
-                      field: "legalEntity" as const,
-                      message: entityGone ? ENTITY_GONE : ENTITY_MISSING,
-                      focus: entityFocus,
-                    },
-                  ]
-                : []),
+          ...entityProblems,
           ...reasonProblem(reason, `${id}-reason`),
         ];
 
@@ -1173,50 +1267,63 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
         const body: CreateWorkerBody = {
           displayName: form.displayName,
           legalName: form.legalName,
-          ...(filled(form.realCountry)
-            ? { realCountry: form.realCountry }
-            : {}),
-          ...(filled(form.preciseLocation)
-            ? { preciseLocation: form.preciseLocation }
-            : {}),
-          ...(level ? { level } : {}),
-          ...(filled(form.alias) ? { alias: form.alias } : {}),
-          ...(entity === null ? {} : { legalEntityId: entity }),
           reason,
         };
 
-        void latch.run(async () => {
-          try {
-            await create.mutateAsync(body);
-          } catch (error) {
-            if (
-              error instanceof WorkerRequestError &&
-              error.code !== null &&
-              ENTITY_REFUSALS.has(error.code)
-            ) {
-              setChosenEntity(null);
-              const reread = await entitiesQuery.refetch();
-              const shown = reread.isError ? undefined : reread.data?.[0];
-              focusAfterPending.current = shown
-                ? `${id}-entity-${shown.id}`
-                : retryId;
-              fields.check([
-                {
-                  field: "legalEntity",
-                  message: error.message,
-                  focus: focusAfterPending.current,
-                },
-              ]);
+        if (filled(form.realCountry)) {
+          body.realCountry = form.realCountry;
+        }
 
-              return;
+        if (filled(form.preciseLocation)) {
+          body.preciseLocation = form.preciseLocation;
+        }
+
+        if (level) {
+          body.level = level;
+        }
+
+        if (filled(form.alias)) {
+          body.alias = form.alias;
+        }
+
+        if (entity !== null) {
+          body.legalEntityId = entity;
+        }
+
+        latch
+          .run(async () => {
+            try {
+              await create.mutateAsync(body);
+            } catch (error) {
+              if (
+                error instanceof WorkerRequestError &&
+                error.code !== null &&
+                ENTITY_REFUSALS.has(error.code)
+              ) {
+                setChosenEntity(null);
+                const reread = await entitiesQuery.refetch();
+                const shown = reread.isError ? undefined : reread.data?.[0];
+                focusAfterPending.current = shown
+                  ? `${id}-entity-${shown.id}`
+                  : retryId;
+                fields.check([
+                  {
+                    field: "legalEntity",
+                    message: error.message,
+                    focus: focusAfterPending.current,
+                  },
+                ]);
+
+                return;
+              }
+
+              throw error;
             }
 
-            throw error;
-          }
-
-          reset();
-          setOpen(false);
-        });
+            reset();
+            setOpen(false);
+          })
+          .catch(globalThis.reportError);
       }}
     >
       <TextField
@@ -1260,66 +1367,7 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
         />
       </div>
       <div className="-mx-1 h-24 shrink-0 overflow-y-auto px-1 wrap-anywhere">
-        {listLoading ? (
-          <Field data-invalid={listError ? true : undefined}>
-            <p role="status" className="text-sm text-muted-foreground">
-              {ENTITIES_LOADING}
-            </p>
-            {listError ? <FieldError>{listError}</FieldError> : null}
-          </Field>
-        ) : listFailed || listEmpty ? (
-          <Field data-invalid={fields.errors.legalEntity ? true : undefined}>
-            <div
-              role={listFailed ? "alert" : undefined}
-              className="flex flex-wrap items-center gap-2 text-sm"
-            >
-              <span>{listFailed ? ENTITIES_FAILED : ENTITIES_NONE}</span>
-              <Button
-                id={retryId}
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={entitiesQuery.isFetching}
-                aria-describedby={
-                  fields.errors.legalEntity ? `${id}-entities-error` : undefined
-                }
-                onClick={() => {
-                  fields.clear("legalEntity");
-                  void entitiesQuery.refetch();
-                }}
-              >
-                {ENTITIES_RETRY}
-              </Button>
-            </div>
-            {fields.errors.legalEntity ? (
-              <FieldError id={`${id}-entities-error`}>
-                {fields.errors.legalEntity}
-              </FieldError>
-            ) : null}
-          </Field>
-        ) : choosesEntity ? (
-          <EntityChoice
-            id={`${id}-entity`}
-            entities={entities}
-            value={entity}
-            onChange={(next) => {
-              setChosenEntity(next);
-              fields.clear("legalEntity");
-            }}
-            disabled={latch.pending}
-            error={
-              fields.errors.legalEntity ??
-              (entityGone ? ENTITY_GONE : undefined)
-            }
-          />
-        ) : (
-          <div className="flex flex-col gap-2 text-sm">
-            <p className="font-medium">Legal entity</p>
-            <p className="text-muted-foreground" role="status">
-              {firstEntity?.name}
-            </p>
-          </div>
-        )}
+        {entityArea}
       </div>
       <LevelChoice
         id={`${id}-level`}
@@ -1358,10 +1406,9 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
 
 const INVITATIONS_READ: ReadSource<MembershipInvitationSummary[]> = {
   refetch: () =>
-    readInvitations().then(
-      (data) => ({ isSuccess: true, data }),
-      () => ({ isSuccess: false }),
-    ),
+    readInvitations()
+      .then((data) => ({ isSuccess: true, data }))
+      .catch(() => ({ isSuccess: false })),
 };
 
 function inviteThing(email: string) {
@@ -1387,7 +1434,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
       invitationQueryKey(worker.assignmentId),
       INVITATIONS_READ,
     ),
-    () => inviteThing(email),
+    { thingNow: () => inviteThing(email) },
     listCannotShowWhoseInvitation,
   );
 
@@ -1404,25 +1451,26 @@ export function InviteDialog({ worker }: { worker: Worker }) {
   };
 
   const mailed = created?.delivery ?? null;
+  let title = `Invite ${worker.displayName} to sign in`;
+
+  let description =
+    "They accept with the account of this address and open their own record, with no claim step.";
+
+  if (mailed === "mailed") {
+    title = "Invitation sent";
+    description =
+      "They accept from the email, on the organization’s own address.";
+  } else if (mailed === "not-mailed") {
+    title = notMailedTitle(created?.reason);
+    description = notMailedLine(created?.reason);
+  }
 
   return (
     <ActionDialog
       trigger="Invite to sign in"
       triggerLabel={`Invite to sign in: ${worker.displayName}`}
-      title={
-        mailed === "mailed"
-          ? "Invitation sent"
-          : mailed === "not-mailed"
-            ? notMailedTitle(created?.reason)
-            : `Invite ${worker.displayName} to sign in`
-      }
-      description={
-        mailed === "mailed"
-          ? "They accept from the email, on the organization’s own address."
-          : mailed === "not-mailed"
-            ? notMailedLine(created?.reason)
-            : "They accept with the account of this address and open their own record, with no claim step."
-      }
+      title={title}
+      description={description}
       submitLabel={latch.pending ? "Creating…" : "Create invitation"}
       latch={latch}
       heldTitle="Invitation may have been created"
@@ -1457,9 +1505,13 @@ export function InviteDialog({ worker }: { worker: Worker }) {
           return;
         }
 
-        void latch.run(async () => {
-          setCreated(await invite.mutateAsync({ email: email.trim(), reason }));
-        });
+        latch
+          .run(async () => {
+            setCreated(
+              await invite.mutateAsync({ email: email.trim(), reason }),
+            );
+          })
+          .catch(globalThis.reportError);
       }}
     >
       <p role="status" className={mailed === "mailed" ? "text-sm" : "sr-only"}>
@@ -1467,13 +1519,14 @@ export function InviteDialog({ worker }: { worker: Worker }) {
           ? `We’ve emailed ${created?.invitation.email ?? ""} a link to accept the invitation. It works once, until the invitation expires.`
           : ""}
       </p>
-      {mailed === "mailed" ? null : mailed === "not-mailed" ? (
+      {mailed === "not-mailed" ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription>
             {notMailedSentence(created?.reason)}
           </AlertDescription>
         </Alert>
-      ) : (
+      ) : null}
+      {mailed === null ? (
         <>
           <TextField
             id={`${id}-email`}
@@ -1500,7 +1553,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
             error={fields.errors.reason}
           />
         </>
-      )}
+      ) : null}
     </ActionDialog>
   );
 }

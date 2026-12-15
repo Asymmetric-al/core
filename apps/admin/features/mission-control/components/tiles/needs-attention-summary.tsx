@@ -33,7 +33,13 @@ export function NeedsAttentionSummary() {
         role="status"
       >
         <span>Couldn&apos;t check Needs attention.</span>
-        <Button variant="ghost" size="sm" onClick={() => void query.refetch()}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            query.refetch().catch(globalThis.reportError);
+          }}
+        >
           Retry
         </Button>
       </div>

@@ -21,6 +21,7 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { ChevronRight } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useMemo } from "react";
+import type { ReactNode } from "react";
 
 import { CreateWorkerDialog } from "./worker-dialogs";
 import { WorkerBadges } from "./worker-display";
@@ -182,6 +183,67 @@ export function WorkersDirectory() {
     (worker) => !unreviewedOnly || isUnreviewed(worker),
   );
 
+  let listArea: ReactNode = (
+    <DataTableResponsive
+      columns={columns}
+      data={shown}
+      label={unreviewedOnly ? "Unreviewed workers" : "Workers"}
+      getRowId={(worker) => worker.assignmentId}
+      searchColumnId="displayName"
+      searchPlaceholder="Search workers"
+      mobileCardConfig={{
+        renderCard: ({ original }) => (
+          <WorkerCard worker={original} unreviewedOnly={unreviewedOnly} />
+        ),
+      }}
+      initialState={{ pagination: { pageIndex: 0, pageSize: PAGE_SIZE } }}
+      config={{
+        enableRowSelection: false,
+        enableColumnVisibility: false,
+        enableSorting: false,
+        enableFilters: true,
+        enablePagination: true,
+        enableKeyboardNavigation: false,
+      }}
+    />
+  );
+
+  if (workers.isError) {
+    listArea = (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+        <span>Workers could not be loaded.</span>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            workers.refetch().catch(globalThis.reportError);
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  } else if (workers.isPending) {
+    listArea = (
+      <div className="flex flex-col gap-2" aria-hidden="true">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
+      </div>
+    );
+  } else if (shown.length === 0) {
+    listArea = (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>
+            {unreviewedOnly
+              ? "No worker's security level is waiting for review."
+              : "No workers yet."}
+          </EmptyTitle>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+
   return (
     <PageShell
       title={WORKERS_TITLE}
@@ -195,59 +257,7 @@ export function WorkersDirectory() {
     >
       <div className="flex flex-col gap-4">
         <ReviewFilter unreviewedOnly={unreviewedOnly} />
-        {workers.isError ? (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center gap-2 text-sm"
-          >
-            <span>Workers could not be loaded.</span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void workers.refetch()}
-            >
-              Try again
-            </Button>
-          </div>
-        ) : workers.isPending ? (
-          <div className="flex flex-col gap-2" aria-hidden="true">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-          </div>
-        ) : shown.length === 0 ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyTitle>
-                {unreviewedOnly
-                  ? "No worker's security level is waiting for review."
-                  : "No workers yet."}
-              </EmptyTitle>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <DataTableResponsive
-            columns={columns}
-            data={shown}
-            label={unreviewedOnly ? "Unreviewed workers" : "Workers"}
-            getRowId={(worker) => worker.assignmentId}
-            searchColumnId="displayName"
-            searchPlaceholder="Search workers"
-            mobileCardConfig={{
-              renderCard: ({ original }) => (
-                <WorkerCard worker={original} unreviewedOnly={unreviewedOnly} />
-              ),
-            }}
-            initialState={{ pagination: { pageIndex: 0, pageSize: PAGE_SIZE } }}
-            config={{
-              enableRowSelection: false,
-              enableColumnVisibility: false,
-              enableSorting: false,
-              enableFilters: true,
-              enablePagination: true,
-              enableKeyboardNavigation: false,
-            }}
-          />
-        )}
+        {listArea}
       </div>
     </PageShell>
   );

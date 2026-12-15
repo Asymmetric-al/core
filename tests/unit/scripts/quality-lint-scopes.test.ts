@@ -1716,4 +1716,22 @@ describe("lint scopes through the real root config", () => {
     },
     2 * timeout,
   );
+
+  it(
+    "enforces jsx-a11y/no-redundant-roles, which RS-apps-admin cleared from pending.json (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "jsx-a11y/no-redundant-roles",
+          file: "packages/probe/redundant-role.tsx",
+          fail: 'export function Modules() {\n  return (\n    <ul role="list" aria-label="Modules">\n      <li>Care</li>\n    </ul>\n  );\n}\n',
+          clean:
+            'export function Modules() {\n  return (\n    <ul aria-label="Modules">\n      <li>Care</li>\n    </ul>\n  );\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
 });
