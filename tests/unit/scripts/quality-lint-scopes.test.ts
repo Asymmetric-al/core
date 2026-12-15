@@ -442,7 +442,14 @@ function seedMisses(seeds: readonly Seed[]): string[] {
   const directory = policyFixture();
 
   directories.push(directory);
-  writeProgram(directory, "packages/probe");
+
+  const programs = new Set(
+    seeds.filter((seed) => seed.typed).map((seed) => path.dirname(seed.file)),
+  );
+
+  for (const workspace of programs) {
+    writeProgram(directory, workspace);
+  }
 
   const launcher = path.join(directory, "tooling/quality/lint.mts");
 
@@ -1741,7 +1748,7 @@ describe("lint scopes through the real root config", () => {
       const seeds: readonly Seed[] = [
         {
           rule: "eslint/logical-assignment-operators",
-          file: "packages/probe/rs-api-admin-ops-logical-assignment.ts",
+          file: "packages/api/rs-api-admin-ops-logical-assignment.ts",
           fail: 'export function fallback(initial: string | undefined): string {\n  let value = initial;\n\n  value = value ?? "default";\n\n  return value;\n}\n',
           clean:
             'export function fallback(initial: string | undefined): string {\n  let value = initial;\n\n  value ??= "default";\n\n  return value;\n}\n',
@@ -1776,5 +1783,131 @@ describe("lint scopes through the real root config", () => {
       expect(seedMisses(seeds)).toEqual([]);
     },
     timeout,
+  );
+
+  it(
+    "runs the released admin rules in the Admin workspace with pending applied (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "anti-slop/no-chained-type-assertions",
+          file: "apps/admin/anti-slop-no-chained-type-assertions.ts",
+          fail: "export function price(amount: number) { return amount as unknown as string; }\n",
+          clean:
+            "export function price(amount: number) { return String(amount); }\n",
+        },
+        {
+          rule: "anti-slop/no-runtime-typeof",
+          file: "apps/admin/anti-slop-no-runtime-typeof.ts",
+          fail: "export function label(active: boolean) { return typeof active; }\n",
+          clean:
+            "export function label(active: boolean) { return active ? 'Active' : 'Inactive'; }\n",
+        },
+        {
+          rule: "anti-slop/no-unknown-returns",
+          file: "apps/admin/anti-slop-no-unknown-returns.ts",
+          fail: "export function fiscalYear(): unknown { return 2026; }\n",
+          clean: "export function fiscalYear(): number { return 2026; }\n",
+        },
+        {
+          rule: "eslint/no-shadow",
+          file: "apps/admin/eslint-no-shadow.ts",
+          fail: "const level = 2; export function adjust(level: number) { return level + 1; } export { level };\n",
+          clean:
+            "export const level = 2;\n\nexport function adjust(input: number) { return input + level; }\n",
+        },
+        {
+          rule: "typescript/no-base-to-string",
+          file: "apps/admin/typescript-no-base-to-string.ts",
+          typed: true,
+          fail: "export function badge(input: { id: string }) { return String(input); }\n",
+          clean:
+            "export function badge(input: { id: string }) { return input.id; }\n",
+        },
+        {
+          rule: "typescript/no-deprecated",
+          file: "apps/admin/typescript-no-deprecated.ts",
+          typed: true,
+          fail: "/** @deprecated Use the record ID. */\nconst oldId = 'id';\nexport const id = oldId;\n",
+          clean: "export const id = 'id';\n",
+        },
+        {
+          rule: "typescript/no-unnecessary-type-assertion",
+          file: "apps/admin/typescript-no-unnecessary-type-assertion.ts",
+          typed: true,
+          fail: "export function amount(value: number) { return value as number; }\n",
+          clean: "export function amount(value: number) { return value; }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-argument",
+          file: "apps/admin/typescript-no-unsafe-argument.ts",
+          typed: true,
+          fail: "export function read(text: string) { return Math.round(JSON.parse(text)); }\n",
+          clean:
+            "export function read(text: string) { return Math.round(Number(text)); }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-assignment",
+          file: "apps/admin/typescript-no-unsafe-assignment.ts",
+          typed: true,
+          fail: "export function read(text: string) { const result = JSON.parse(text); return result; }\n",
+          clean:
+            "export function read(text: string) { const result: number = Number(text);\n\n  return result; }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-member-access",
+          file: "apps/admin/typescript-no-unsafe-member-access.ts",
+          typed: true,
+          fail: "export function read(text: string) { return JSON.parse(text).label; }\n",
+          clean:
+            "export function read(value: { label: string }) { return value.label; }\n",
+        },
+        {
+          rule: "typescript/unbound-method",
+          file: "apps/admin/typescript-unbound-method.ts",
+          typed: true,
+          fail: "export function nameOf(input: { name(): string }) { return input.name; }\n",
+          clean:
+            "export function nameOf(input: { name: () => string }) { return () => input.name(); }\n",
+        },
+        {
+          rule: "unicorn/prefer-dom-node-remove",
+          file: "apps/admin/unicorn-prefer-dom-node-remove.ts",
+          fail: "export function clear(parent: Element, child: Element) { parent.removeChild(child); }\n",
+          clean: "export function clear(child: Element) { child.remove(); }\n",
+        },
+        {
+          rule: "unicorn/prefer-query-selector",
+          file: "apps/admin/unicorn-prefer-query-selector.ts",
+          fail: "export function find() { return document.getElementById('target'); }\n",
+          clean:
+            "export function find() { return document.querySelector('#target'); }\n",
+        },
+        {
+          rule: "unicorn/prefer-spread",
+          file: "apps/admin/unicorn-prefer-spread.ts",
+          fail: "export function names(values: string[]) { return values.concat('last'); }\n",
+          clean:
+            "export function names(values: string[]) { return [...values, 'last']; }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-call",
+          file: "apps/admin/typescript-no-unsafe-call.ts",
+          typed: true,
+          fail: "export function read(text: string) { return JSON.parse(text)(); }\n",
+          clean:
+            "export function read(load: () => string) { return load(); }\n",
+        },
+        {
+          rule: "unicorn/no-useless-undefined",
+          file: "apps/admin/unicorn-no-useless-undefined.ts",
+          fail: "export function reset(clear: () => void) {\n  clear();\n\n  return undefined;\n}\n",
+          clean: "export function reset(clear: () => void) {\n  clear();\n}\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
   );
 });
