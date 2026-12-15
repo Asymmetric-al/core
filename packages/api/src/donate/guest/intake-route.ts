@@ -5,11 +5,12 @@ import { isProtectedDeployment } from "@asym/env/target-env";
 
 import { isGuestGivingOpen } from "./giving-open";
 import { createGuestIntakeHandler } from "./intake-handler";
+import type { GuestActor } from "./intake-handler";
+import { createRecurringIntakeHandler } from "./recurring-intake-handler";
 import type {
-  GuestActor,
-  GuestIntakeCommand,
-  GuestIntakeRpc,
-} from "./intake-handler";
+  RecurringRpc,
+  RecurringCommand,
+} from "./recurring-intake-handler";
 import { providerUnavailable } from "../../auth/sign-in-answers";
 import {
   paymentClientSecret,
@@ -17,7 +18,7 @@ import {
   sendFirstPayment,
 } from "../../workflows/functions/money-schedule";
 
-export function serviceGivingRpc(): GuestIntakeRpc | null {
+export function serviceGivingRpc(): RecurringRpc | null {
   const { client, error } = getAdminClient();
 
   if (error || !client) {
@@ -28,7 +29,7 @@ export function serviceGivingRpc(): GuestIntakeRpc | null {
     const { data, error: rpcError } = await (
       client as unknown as {
         rpc: (
-          name: GuestIntakeCommand,
+          name: RecurringCommand,
           params: Record<string, unknown>,
         ) => Promise<{
           data: unknown;
@@ -68,7 +69,7 @@ export async function sessionGiver(): Promise<GuestActor | null> {
   };
 }
 
-export const POST = createGuestIntakeHandler({
+const admission = {
   enabled: () => isGuestGivingOpen(),
   challengeSecret: () => serverEnv.TURNSTILE_SECRET_KEY,
   testingChallengeAllowed: () =>
@@ -78,7 +79,65 @@ export const POST = createGuestIntakeHandler({
     }),
   rpc: serviceGivingRpc,
   resolveActor: sessionGiver,
+};
+
+const once = createGuestIntakeHandler({
+  ...admission,
   sendFirst: sendFirstPayment,
   clientSecret: paymentClientSecret,
   readPayment: (input) => paymentStateFor(input),
 });
+
+export const recurringPOST = createRecurringIntakeHandler({
+  ...admission,
+  dispatch: {
+    async sendOperation(opId) {
+      const schedule = await import("../../workflows/functions/money-schedule");
+
+      if (
+        "sendRecurringOperation" in schedule &&
+        typeof schedule.sendRecurringOperation === "function"
+      ) {
+        return schedule.sendRecurringOperation(opId);
+      }
+
+      throw new Error("Recurring operations unavailable");
+    },
+  },
+  invoices: {
+    async retrieveInvoiceClientSecret({ account, invoiceId, timeoutMs }) {
+      const { createStripeClient } = await import("../../stripe/client");
+
+      const { assertStripeTestModeKey } =
+        await import("../../stripe/test-mode-key");
+
+      const stripe = createStripeClient(
+        assertStripeTestModeKey(serverEnv.STRIPE_SECRET_KEY ?? ""),
+        { timeout: timeoutMs, maxNetworkRetries: 0 },
+      );
+
+      const invoice = await stripe.invoices.retrieve(
+        invoiceId,
+        { expand: ["confirmation_secret"] },
+        { stripeAccount: account },
+      );
+
+      if (
+        invoice.id !== invoiceId ||
+        invoice.livemode ||
+        invoice.status !== "open" ||
+        invoice.confirmation_secret?.type !== "payment_intent"
+      ) {
+        return null;
+      }
+
+      return invoice.confirmation_secret.client_secret;
+    },
+  },
+});
+
+export async function POST(request: Request) {
+  return new URL(request.url).searchParams.get("cadence") === "monthly"
+    ? recurringPOST(request)
+    : once(request);
+}

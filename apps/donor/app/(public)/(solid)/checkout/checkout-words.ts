@@ -72,8 +72,7 @@ export const CHECKOUT_WORDS = {
     "The card check was cancelled, so your card wasn't charged. You can try again.",
   lostConnection:
     "We lost the connection before we could confirm your payment. Reload this page to see whether your gift went through before you try again.",
-  monthly:
-    "Monthly giving isn't available online yet. You can give once now instead.",
+  monthly: "Give monthly",
   chooseDesignation:
     "Choose a missionary or project to give to, then come back to give.",
   toMissionary: "Your gift goes to a missionary of this ministry.",
@@ -503,4 +502,17 @@ export function paymentStateNotice(payment: HeldPayment): CheckoutNotice {
   }
 
   return { tone: "error", text: CHECKOUT_WORDS.notStarted };
+}
+
+export function monthlyTerms(
+  amount: string,
+  dates: { todayDate: string; nextDate: string; thenDates: [string, string] },
+) {
+  const show = (date: string) =>
+    new Intl.DateTimeFormat("en-US", {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    }).format(new Date(`${date}T00:00:00Z`));
+
+  return `By giving monthly, you authorize one charge of ${amount} today (${show(dates.todayDate)}) and ${amount} each month until you cancel. Your next three gift dates are ${show(dates.nextDate)}, ${show(dates.thenDates[0])} and ${show(dates.thenDates[1])} (UTC). Changes made on a gift date apply next month.`;
 }

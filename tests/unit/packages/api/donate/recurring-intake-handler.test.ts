@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
+import { createRecurringIntakeHandler } from "../../../../../packages/api/src/donate/guest/recurring-intake-handler";
+import type { RecurringRpc } from "../../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import { digestGiftInputs } from "../../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key";
 
 it("never resumes a one-time confirmation for otherwise identical monthly terms", async () => {
@@ -13,7 +15,188 @@ it("never resumes a one-time confirmation for otherwise identical monthly terms"
     contact: { email: "donor@example.test" },
     sourceSiteId: null,
   };
+
   const monthly = { ...once, monthly: true };
 
-  expect(await digestGiftInputs(monthly)).not.toBe(await digestGiftInputs(once));
+  expect(await digestGiftInputs(monthly)).not.toBe(
+    await digestGiftInputs(once),
+  );
+});
+
+function testCheckout() {
+  const actor = {
+    user_id: randomUUID(),
+    email: "verified@example.test",
+    email_confirmed: true,
+  };
+
+  const body = {
+    key: randomUUID(),
+    surface: "website",
+    mode: "guest",
+    cadence: "monthly",
+    lines: [
+      { fundId: randomUUID(), amountCents: 6000 },
+      { missionaryId: randomUUID(), amountCents: 4000 },
+    ],
+    paymentMethod: "card",
+    isAnonymous: false,
+    coverFees: true,
+    contact: { email: "guest@example.test" },
+    challengeToken: "test",
+  };
+
+  const first = {
+    outcome: "created",
+    group_id: randomUUID(),
+    cohort_id: randomUUID(),
+    op_id: randomUUID(),
+    amount_cents: 10_330,
+    currency: "usd",
+    giving_tz: "UTC",
+    anchor_date: "2027-01-31",
+    provider_account_id: "acct_monthly",
+    sub_id: null,
+    latest_invoice_id: null,
+    status: "pending",
+  };
+
+  const linked = {
+    ...first,
+    outcome: "replayed",
+    sub_id: "sub_monthly",
+    latest_invoice_id: "in_monthly",
+  };
+
+  const sendOperation = vi.fn(async (_op: string) => null);
+  const retrieveInvoiceClientSecret = vi.fn(async () => "confirmation");
+  const verifyChallenge = vi.fn(async () => ({ ok: true as const }));
+
+  const rpc = vi
+    .fn<RecurringRpc>()
+    .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+    .mockResolvedValueOnce({ data: first, error: null })
+    .mockResolvedValue({ data: linked, error: null });
+
+  const post = createRecurringIntakeHandler({
+    enabled: () => true,
+    challengeSecret: () => "test",
+    verifyChallenge,
+    rpc: () => rpc,
+    resolveActor: async () => actor,
+    dispatch: { sendOperation },
+    invoices: { retrieveInvoiceClientSecret },
+  });
+
+  const submit = (
+    changes: Record<string, unknown> = {},
+    host = "give.example.org",
+  ) =>
+    post(
+      new Request(`https://${host}/api/donate/recurring`, {
+        method: "POST",
+        headers: { host, "x-forwarded-for": "198.51.100.4" },
+        body: JSON.stringify({ ...body, ...changes }),
+      }),
+    );
+
+  return {
+    submit,
+    rpc,
+    body,
+    actor,
+    first,
+    linked,
+    sendOperation,
+    retrieveInvoiceClientSecret,
+    verifyChallenge,
+  };
+}
+
+it("quotes the fee once for two lines and retrieves only the linked invoice on its connected account", async () => {
+  const t = testCheckout();
+  const response = await t.submit({ actor: t.actor });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    intakeId: t.first.group_id,
+    amountCents: 10_330,
+    connectedAccountId: "acct_monthly",
+    clientSecret: "confirmation",
+    anchorDate: "2027-01-31",
+  });
+  expect(t.rpc.mock.calls[0]?.[0]).toBe("take_intake_attempt");
+  expect(t.rpc.mock.calls[1]).toMatchObject([
+    "begin_recurring_gift",
+    { p_actor: null, p_fee: 330, p_cadence: "monthly", p_key: t.body.key },
+  ]);
+  expect(t.rpc.mock.calls[2]).toEqual(t.rpc.mock.calls[1]);
+  expect(t.sendOperation).toHaveBeenCalledExactlyOnceWith(t.first.op_id);
+  expect(t.retrieveInvoiceClientSecret).toHaveBeenCalledExactlyOnceWith({
+    account: "acct_monthly",
+    invoiceId: "in_monthly",
+    timeoutMs: 5000,
+  });
+});
+
+it("anchors signed-in intake and throttling to the same worker and verified session", async () => {
+  const t = testCheckout();
+  const lines = [...t.body.lines].reverse();
+
+  const response = await t.submit(
+    { mode: "signed_in", surface: "donor_account", lines },
+    "give.asymmetric.al",
+  );
+
+  expect(response.status).toBe(200);
+  const anchor = lines[0]!.missionaryId;
+  expect(t.rpc.mock.calls[0]).toMatchObject([
+    "signed_in_gift_for_worker",
+    { p_missionary_id: anchor, p_step: "limit", p_request: { actor: t.actor } },
+  ]);
+  expect(t.rpc.mock.calls[1]).toMatchObject([
+    "signed_in_recurring_gift_for_worker",
+    {
+      p_missionary_id: anchor,
+      p_req: { actor: t.actor, contact: { email: t.actor.email } },
+    },
+  ]);
+});
+
+it("never sends again after the subscription is linked", async () => {
+  const t = testCheckout();
+  t.rpc
+    .mockReset()
+    .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+    .mockResolvedValue({ data: t.linked, error: null });
+  expect((await t.submit()).status).toBe(200);
+  expect(t.sendOperation).not.toHaveBeenCalled();
+});
+
+it("withholds confirmation after an uncertain send", async () => {
+  const t = testCheckout();
+  t.sendOperation.mockRejectedValueOnce(new Error("timeout"));
+  expect((await t.submit()).status).toBe(409);
+  expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+});
+
+it("stops before intake on a refused attempt", async () => {
+  const t = testCheckout();
+  t.rpc.mockReset().mockResolvedValueOnce({
+    data: { admitted: false, bucket: "address", retry_after_seconds: 60 },
+    error: null,
+  });
+  expect((await t.submit()).status).toBe(429);
+  expect(t.rpc).toHaveBeenCalledOnce();
+  expect(t.sendOperation).not.toHaveBeenCalled();
+});
+
+it.each([
+  { cadence: "weekly" },
+  { paymentMethod: "ach" },
+  { challengeToken: "" },
+  { mode: "signed_in" },
+])("refuses incompatible or unverified terms %j", async (changes) => {
+  const t = testCheckout();
+  expect((await t.submit(changes)).status).toBe(400);
+  expect(t.rpc).not.toHaveBeenCalled();
 });
