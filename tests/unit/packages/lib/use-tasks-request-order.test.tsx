@@ -62,7 +62,13 @@ test("keeps task fields on read and create, and still parses acknowledgements fo
     sort_key: 0,
     description: "",
     notes: null,
-    donor: { id: "donor-fixture", name: "", email: null, avatar_url: null },
+    donor: {
+      id: "donor-fixture",
+      name: "",
+      email: null,
+      avatar_url: null,
+      extra: "kept",
+    },
     metadata: { attempts: 0 },
   };
 
@@ -92,6 +98,29 @@ test("keeps task fields on read and create, and still parses acknowledgements fo
   expect(result.current.tasks).toStrictEqual([next, task]);
   await act(async () => {
     await expect(result.current.deleteTask(next.id)).resolves.toBe(true);
+  });
+  expect(result.current.tasks).toStrictEqual([task]);
+});
+
+test("keeps a null donor email and extra fields on a created task", async () => {
+  const task = {
+    ...created,
+    donor: { id: "donor-fixture", name: "Anonymous", email: null, extra: 0 },
+    metadata: { attempts: 0 },
+  };
+
+  fetchMock.mockResolvedValueOnce(Response.json({ task }, { status: 201 }));
+  const { result } = renderHook(() => useTasks({ autoFetch: false }));
+
+  await act(async () => {
+    await expect(
+      result.current.createTask({
+        title: created.title,
+        task_type: created.task_type,
+        priority: created.priority,
+        status: created.status,
+      }),
+    ).resolves.toStrictEqual(task);
   });
   expect(result.current.tasks).toStrictEqual([task]);
 });

@@ -5,10 +5,12 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   within,
 } from "@testing-library/react";
-import { createRef, useLayoutEffect } from "react";
+import { createRef, Suspense, useLayoutEffect } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -32,7 +34,11 @@ import {
   createDraftResource,
   useRetainedDraft,
 } from "../../../../packages/ui/hooks/retained-draft";
-import { flattenReactNodes } from "../../../../packages/ui/lib/react-node";
+import { useFlatReactNodes } from "../../../../packages/ui/lib/react-node";
+
+function flattenReactNodes(children: ReactNode) {
+  return renderHook(() => useFlatReactNodes(children)).result.current;
+}
 
 afterEach(() => {
   cleanup();
@@ -130,6 +136,61 @@ describe("Wave 3 packages/ui behavior preservation", () => {
       view.rerender(bar(false));
       expect(document.activeElement).toBe(note);
       expect(screen.getByDisplayValue("Unsaved")).toBe(note);
+    });
+
+    it("waits for promised cards before choosing the grid layout", async () => {
+      let showCards: () => void;
+
+      const cards = new Promise<ReactElement[]>((resolve) => {
+        showCards = () => {
+          resolve([
+            <MetricCard key="open" label="Open" value="4" />,
+            <MetricCard key="done" label="Done" value="9" />,
+          ]);
+        };
+      });
+
+      await act(async () => {
+        render(
+          <Suspense fallback="Loading metrics">
+            <MetricGrid label="Promised metrics">{cards}</MetricGrid>
+          </Suspense>,
+        );
+      });
+      expect(screen.getByText("Loading metrics")).toBeTruthy();
+      await act(async () => {
+        showCards();
+        await cards;
+      });
+
+      const region = screen.getByRole("region", { name: "Promised metrics" });
+
+      expect(region.getAttribute("data-count")).toBe("2");
+    });
+
+    it("keeps a promised action inside the selected record toolbar", async () => {
+      const action = Promise.resolve(
+        <Button key="save">Save selection</Button>,
+      );
+
+      await act(async () => {
+        render(
+          <Suspense fallback="Loading actions">
+            <DataGridSelectionBar count={2} onClear={vi.fn<() => void>()}>
+              {[null, action]}
+            </DataGridSelectionBar>
+          </Suspense>,
+        );
+        await action;
+      });
+
+      const toolbar = screen.getByRole("toolbar", {
+        name: "Selected record actions",
+      });
+
+      expect(
+        within(toolbar).getByRole("button", { name: "Save selection" }),
+      ).toBeTruthy();
     });
 
     it("computes MetricGrid data-count and column classes accurately with nested and conditional cards", () => {
