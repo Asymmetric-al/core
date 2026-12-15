@@ -1,49 +1,36 @@
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { entryAt } from "../fixtures/defined";
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../fixtures/fake-supabase-client";
+import { NAME_MAX_CODE_POINTS } from "../../src/admin/sites/contract";
+import { readPublicSite } from "../../src/cms/public";
 
 const HOST = "site-a.localhost:3168";
 const SITE_ID = "00000000-0000-4000-8000-0000000000b1";
 const GEN = 3;
 
-const state = vi.hoisted(() => ({
-  answer: { data: [] as unknown, error: null as unknown },
+type RpcAnswer = { data: unknown; error: unknown };
+
+const rpcArgsSchema = z.record(z.string(), z.string());
+
+type SiteTestState = {
+  answer: RpcAnswer;
+  stalled: boolean;
+  calls: { fn: string; args: Record<string, string> }[];
+  signals: AbortSignal[];
+};
+
+const state: SiteTestState = {
+  answer: { data: [], error: null },
   stalled: false,
-  calls: [] as { fn: string; args: Record<string, unknown> }[],
-  signals: [] as AbortSignal[],
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string, args: Record<string, unknown>) => {
-      state.calls.push({ fn, args });
-
-      const answer = state.stalled
-        ? new Promise<never>(() => undefined)
-        : Promise.resolve(state.answer);
-
-      return Object.assign(answer, {
-        abortSignal: (signal: AbortSignal) => {
-          state.signals.push(signal);
-
-          return answer;
-        },
-      });
-    },
-  }),
-}));
-
-vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
-
-const { NAME_MAX_CODE_POINTS } = await import("../../src/admin/sites/contract");
-const { readPublicSite } = await import("../../src/cms/public");
+  calls: [],
+  signals: [],
+};
 
 const menu = (items: unknown[]) => ({ label: "Main", items });
 
@@ -66,9 +53,40 @@ beforeEach(() => {
   state.stalled = false;
   state.calls = [];
   state.signals = [];
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const fn = postgrestRequestUrl(input).pathname.replace(
+        /^\/rest\/v1\/rpc\//,
+        "",
+      );
+
+      const args = await parsePostgrestJsonBody(init, rpcArgsSchema);
+      state.calls.push({ fn, args });
+
+      if (init?.signal) {
+        state.signals.push(init.signal);
+      }
+
+      if (state.stalled) {
+        return await new Promise<Response>(() => {});
+      }
+
+      if (state.answer.error !== null && state.answer.error !== undefined) {
+        return Response.json(state.answer.error, { status: 500 });
+      }
+
+      return Response.json(state.answer.data);
+    },
+  );
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
@@ -98,7 +116,7 @@ describe("readPublicSite", () => {
           site_id: SITE_ID,
           generation: GEN,
           navigation: menu([
-            { label: "Run this", href: "javascript:alert(1)" },
+            { label: "Run this", href: ["javascript", "alert(1)"].join(":") },
             { label: "", href: "/empty-label" },
             { label: "   ", href: "/blank-label" },
             { label: "Bell\u0007", href: "/control" },
@@ -322,6 +340,6 @@ describe("readPublicSite", () => {
     const outcome = readPublicSite(HOST);
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
     await expect(outcome).resolves.toBeNull();
-    expect(state.signals[0]!.aborted).toBe(true);
+    expect(entryAt(state.signals, 0).aborted).toBe(true);
   });
 });

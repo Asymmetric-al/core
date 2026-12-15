@@ -2,25 +2,39 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
+import { defined, entryAt } from "../fixtures/defined";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../fixtures/fake-supabase-client";
 import {
   buildMissionaryDonorRows,
   getMissionaryDonorRows,
 } from "../../src/missionary-portal/donors";
 
-const manifest = JSON.parse(
-  readFileSync(
-    path.resolve(
-      import.meta.dirname,
-      "../../../../docs/security/field-policies/manifest.json",
+const manifestSchema = z.object({
+  record_types: z.object({
+    donors: z.record(
+      z.string(),
+      z.object({ category: z.string(), missionary: z.string() }),
     ),
-    "utf-8",
+  }),
+});
+
+const manifest = manifestSchema.parse(
+  JSON.parse(
+    readFileSync(
+      path.resolve(
+        import.meta.dirname,
+        "../../../../docs/security/field-policies/manifest.json",
+      ),
+      "utf-8",
+    ),
   ),
-) as {
-  record_types: {
-    donors: Record<string, { category: string; missionary: string }>;
-  };
-};
+);
 
 const MANIFEST_MISSIONARY_DONOR_POLICIES = Object.entries(
   manifest.record_types.donors,
@@ -259,7 +273,7 @@ describe("buildMissionaryDonorRows", () => {
       ],
       pledges: [
         {
-          ...pledges[1]!,
+          ...entryAt(pledges, 1),
           id: "pledge-since",
           donor_id: "donor-since",
           start_date: "2026-03-01",
@@ -293,7 +307,7 @@ describe("buildMissionaryDonorRows", () => {
   });
 
   function expectRedactedDonorRow(id: string, rawFragments: string[]) {
-    const row = rows.find((r) => r.id === id)!;
+    const row = defined(rows.find((r) => r.id === id));
     expect(row.name).toBe("Anonymous partner");
     expect(row.email).toBe("");
     expect(row.phone).toBe("");
@@ -360,7 +374,7 @@ describe("buildMissionaryDonorRows", () => {
   });
 
   it("redacts donors with empty, null, or missing giving_preferences", () => {
-    expectRedactedDonorRow("donor-D", [
+    const donorD = expectRedactedDonorRow("donor-D", [
       "Clara Empty",
       "clara.empty@example.com",
       "555-0300",
@@ -372,7 +386,8 @@ describe("buildMissionaryDonorRows", () => {
       "empty-prefs-tag",
       "Called Clara Empty",
     ]);
-    expectRedactedDonorRow("donor-E", [
+
+    const donorE = expectRedactedDonorRow("donor-E", [
       "Null Prefs",
       "null.prefs@example.com",
       "555-0400",
@@ -384,7 +399,8 @@ describe("buildMissionaryDonorRows", () => {
       "null-prefs-tag",
       "Called Null Prefs",
     ]);
-    expectRedactedDonorRow("donor-F", [
+
+    const donorF = expectRedactedDonorRow("donor-F", [
       "Missing Prefs",
       "missing.prefs@example.com",
       "555-0500",
@@ -396,10 +412,16 @@ describe("buildMissionaryDonorRows", () => {
       "missing-prefs-tag",
       "Called Missing Prefs",
     ]);
+
+    expect([
+      donorD.is_anonymous,
+      donorE.is_anonymous,
+      donorF.is_anonymous,
+    ]).toEqual([true, true, true]);
   });
 
   it("shows the named (consented) donor in full", () => {
-    const b = rows.find((r) => r.id === "donor-B")!;
+    const b = defined(rows.find((r) => r.id === "donor-B"));
     expect(b.name).toBe("Blaise Pascal");
     expect(b.email).toBe("blaise@example.com");
     expect(b.phone).toBe("+1-555-0200");
@@ -493,7 +515,7 @@ describe("buildMissionaryDonorRows", () => {
   });
 
   it("normalizes persisted frequency, gift type, and activity status values for presentation", () => {
-    const rows = buildMissionaryDonorRows({
+    const normalizedRows = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
       donors: [
         {
@@ -531,8 +553,8 @@ describe("buildMissionaryDonorRows", () => {
       ],
     });
 
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
+    expect(normalizedRows).toHaveLength(1);
+    expect(normalizedRows[0]).toMatchObject({
       frequency: "Monthly",
       activities: [
         expect.objectContaining({
@@ -560,90 +582,172 @@ type FakeQueryResult = {
   error: { message: string } | null;
 };
 
-class FakeSupabaseQuery {
-  readonly operations: {
-    method: string;
-    column?: string;
-    value?: unknown;
-    values?: unknown[];
-    from?: number;
-    to?: number;
-  }[] = [];
+type RecordedQueryOperation = {
+  method: string;
+  column?: string;
+  value?: unknown;
+  values?: unknown[];
+  from?: number;
+  to?: number;
+};
 
-  constructor(
-    readonly table: string,
-    private readonly result: FakeQueryResult,
-  ) {}
+type RecordedQuery = {
+  readonly table: string;
+  readonly operations: RecordedQueryOperation[];
+};
 
-  select(_columns: string) {
-    this.operations.push({ method: "select" });
+const partnersRpcArgsSchema = z.object({
+  p_limit: z.number().optional(),
+  p_offset: z.number().optional(),
+});
 
-    return this;
+const activitiesRpcArgsSchema = z
+  .object({
+    p_donor_ids: z.array(z.string()),
+  })
+  .strict();
+
+type OrderClauseValue = {
+  ascending: boolean;
+  nullsFirst?: boolean;
+};
+
+function parseRange(
+  url: URL,
+  headers: Headers,
+): { from: number; to: number } | null {
+  const offsetParam = url.searchParams.get("offset");
+  const limitParam = url.searchParams.get("limit");
+
+  if (offsetParam !== null && limitParam !== null) {
+    const from = Number(offsetParam);
+    const length = Number(limitParam);
+
+    if (Number.isFinite(from) && Number.isFinite(length)) {
+      return { from, to: from + length - 1 };
+    }
   }
 
-  eq(column: string, value: unknown) {
-    this.operations.push({ method: "eq", column, value });
+  const rangeHeader = headers.get("range");
 
-    return this;
+  if (!rangeHeader) {
+    return null;
   }
 
-  in(column: string, values: unknown[]) {
-    this.operations.push({ method: "in", column, values });
+  const parts = rangeHeader.split("-");
 
-    return this;
+  if (parts.length !== 2) {
+    return null;
   }
 
-  is(column: string, value: unknown) {
-    this.operations.push({ method: "is", column, value });
+  const from = Number(parts[0]);
+  const to = Number(parts[1]);
 
-    return this;
+  if (!Number.isFinite(from) || !Number.isFinite(to)) {
+    return null;
   }
 
-  order(column: string, options?: unknown) {
-    this.operations.push({ method: "order", column, value: options });
+  return { from, to };
+}
 
-    return this;
+function parseOrderClauses(orderParam: string): RecordedQueryOperation[] {
+  return orderParam
+    .split(",")
+    .filter((clause) => clause.length > 0)
+    .map((clause) => {
+      const [column, direction, nulls] = clause.split(".");
+
+      const value: OrderClauseValue = {
+        ascending: direction !== "desc",
+      };
+
+      if (nulls === "nullsfirst") {
+        value.nullsFirst = true;
+      } else if (nulls === "nullslast") {
+        value.nullsFirst = false;
+      }
+
+      return { method: "order", column, value };
+    });
+}
+
+function parsePostgrestOperations(
+  url: URL,
+  headers: Headers,
+): RecordedQueryOperation[] {
+  const operations: RecordedQueryOperation[] = [];
+  const range = parseRange(url, headers);
+
+  if (url.searchParams.has("select")) {
+    operations.push({ method: "select" });
   }
 
-  range(from: number, to: number) {
-    this.operations.push({ method: "range", from, to });
+  const orderParam = url.searchParams.get("order");
 
-    return this;
+  if (orderParam) {
+    operations.push(...parseOrderClauses(orderParam));
   }
 
-  limit(value: number) {
-    this.operations.push({ method: "limit", value });
+  for (const [key, rawValue] of url.searchParams.entries()) {
+    if (key === "select" || key === "order" || key === "offset") {
+      continue;
+    }
 
-    return this;
+    if (key === "limit") {
+      if (!range) {
+        operations.push({ method: "limit", value: Number(rawValue) });
+      }
+
+      continue;
+    }
+
+    if (rawValue.startsWith("eq.")) {
+      operations.push({ method: "eq", column: key, value: rawValue.slice(3) });
+      continue;
+    }
+
+    if (rawValue.startsWith("is.")) {
+      operations.push({ method: "is", column: key, value: rawValue.slice(3) });
+      continue;
+    }
+
+    if (rawValue.startsWith("in.(") && rawValue.endsWith(")")) {
+      const inner = rawValue.slice(4, -1);
+
+      const values =
+        inner.length === 0
+          ? []
+          : inner.split(",").map((entry) => entry.replace(/^"(.*)"$/, "$1"));
+
+      operations.push({ method: "in", column: key, values });
+    }
   }
 
-  then<TResult1 = FakeQueryResult, TResult2 = never>(
-    onfulfilled?:
-      | ((value: FakeQueryResult) => TResult1 | PromiseLike<TResult1>)
-      | null,
-    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
-  ) {
-    const rangeOperation = this.operations.find(
-      (operation) => operation.method === "range",
-    );
-
-    const data =
-      this.result.data && rangeOperation
-        ? this.result.data.slice(
-            rangeOperation.from,
-            (rangeOperation.to ?? -1) + 1,
-          )
-        : this.result.data;
-
-    return Promise.resolve({ ...this.result, data }).then(
-      onfulfilled,
-      onrejected,
-    );
+  if (range) {
+    operations.push({ method: "range", from: range.from, to: range.to });
   }
+
+  return operations;
+}
+
+function respondWithResult(
+  result: FakeQueryResult,
+  range: { from: number; to: number } | null,
+): Response {
+  if (result.error) {
+    return Response.json(result.error, { status: 400 });
+  }
+
+  const data =
+    result.data && range
+      ? result.data.slice(range.from, range.to + 1)
+      : result.data;
+
+  return Response.json(data);
 }
 
 function expectNoOperation(
-  query: FakeSupabaseQuery,
+  query: RecordedQuery,
   expected: {
     method: string;
     column?: string;
@@ -660,9 +764,88 @@ function expectNoOperation(
 }
 
 function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
-  const queries: Record<string, FakeSupabaseQuery> = {};
-  let activityPage: unknown;
-  let partnersRpcArgs: Record<string, unknown> | undefined;
+  const queries: Record<string, RecordedQuery> = {};
+  let activityPage: string[] | undefined;
+  let partnersRpcArgs: z.infer<typeof partnersRpcArgsSchema> | undefined;
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const url = postgrestRequestUrl(input);
+
+    const headers = new Headers(
+      input instanceof Request ? input.headers : init?.headers,
+    );
+
+    const range = parseRange(url, headers);
+
+    if (url.pathname.startsWith("/rest/v1/rpc/")) {
+      const name = url.pathname.slice("/rest/v1/rpc/".length);
+
+      if (name === "missionary_own_workspace_record") {
+        return Response.json({ id: missionaryProfileId });
+      }
+
+      if (name === "missionary_own_partners") {
+        const parsedArgs = await parsePostgrestJsonBody(
+          init,
+          partnersRpcArgsSchema,
+        );
+
+        partnersRpcArgs = parsedArgs;
+        const base = defined(results.donors);
+        const pLimit = parsedArgs.p_limit;
+        const pOffset = parsedArgs.p_offset ?? 0;
+
+        const sliced =
+          base.data && pLimit !== undefined
+            ? base.data.slice(pOffset, pOffset + pLimit)
+            : base.data;
+
+        queries.donors = {
+          table: "donors",
+          operations: parsePostgrestOperations(url, headers),
+        };
+
+        return respondWithResult({ ...base, data: sliced }, range);
+      }
+
+      if (name === "missionary_posted_effective_lines") {
+        return Response.json([]);
+      }
+
+      if (name !== "missionary_own_donor_activities") {
+        throw new Error(`Unexpected RPC ${name}`);
+      }
+
+      const parsedArgs = await parsePostgrestJsonBody(
+        init,
+        activitiesRpcArgsSchema,
+      );
+
+      activityPage = parsedArgs.p_donor_ids;
+
+      queries.donor_activities = {
+        table: "donor_activities",
+        operations: parsePostgrestOperations(url, headers),
+      };
+
+      return respondWithResult(defined(results.donor_activities), range);
+    }
+
+    const table = url.pathname.slice("/rest/v1/".length);
+
+    const result =
+      results[table] ??
+      (table === "field_policies"
+        ? { data: MANIFEST_MISSIONARY_DONOR_POLICIES, error: null }
+        : undefined);
+
+    queries[table] = {
+      table,
+      operations: parsePostgrestOperations(url, headers),
+    };
+
+    return respondWithResult(defined(result), range);
+  });
 
   return {
     queries,
@@ -672,74 +855,7 @@ function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
     get partnersRpcArgs() {
       return partnersRpcArgs;
     },
-    client: {
-      rpc(name: string, args?: Record<string, unknown>) {
-        if (name === "missionary_own_workspace_record") {
-          return {
-            select: () => ({
-              maybeSingle: async () => ({
-                data: { id: missionaryProfileId },
-                error: null,
-              }),
-            }),
-          };
-        }
-
-        if (name === "missionary_own_partners") {
-          partnersRpcArgs = args;
-          const base = results.donors!;
-
-          const pLimit =
-            typeof args?.p_limit === "number" ? args.p_limit : undefined;
-
-          const pOffset =
-            typeof args?.p_offset === "number" ? args.p_offset : 0;
-
-          const sliced =
-            base.data && pLimit !== undefined
-              ? base.data.slice(pOffset, pOffset + pLimit)
-              : base.data;
-
-          const query = new FakeSupabaseQuery("donors", {
-            ...base,
-            data: sliced,
-          });
-
-          queries.donors = query;
-
-          return query;
-        }
-
-        if (name === "missionary_posted_effective_lines") {
-          return {
-            range: async () => ({
-              data: [],
-              error: null,
-            }),
-          };
-        }
-
-        expect(name).toBe("missionary_own_donor_activities");
-        activityPage = args?.p_donor_ids;
-        expect(args).toEqual({
-          p_donor_ids: expect.any(Array),
-        });
-
-        return this.from("donor_activities");
-      },
-      from(table: string) {
-        const result =
-          results[table] ??
-          (table === "field_policies"
-            ? { data: MANIFEST_MISSIONARY_DONOR_POLICIES, error: null }
-            : undefined);
-
-        const query = new FakeSupabaseQuery(table, result!);
-        queries[table] = query;
-
-        return query;
-      },
-    },
+    client,
   };
 }
 
@@ -796,7 +912,7 @@ describe("getMissionaryDonorRows", () => {
     });
 
     const page = await getMissionaryDonorRows({
-      sessionClient: fake.client as never,
+      sessionClient: fake.client,
       assignmentId: "assignment-1",
       profileId: missionaryProfileId,
       tenantId: "tenant-1",
@@ -811,7 +927,7 @@ describe("getMissionaryDonorRows", () => {
     expect(page.hasMore).toBe(true);
     expect(page.nextOffset).toBe(2);
 
-    const donorB = page.donors.find((donor) => donor.id === "donor-B")!;
+    const donorB = defined(page.donors.find((donor) => donor.id === "donor-B"));
     expect(donorB.activities).toEqual([
       expect.objectContaining({
         id: "act-B",
@@ -828,8 +944,8 @@ describe("getMissionaryDonorRows", () => {
     ]);
 
     expect(fake.partnersRpcArgs).toEqual({ p_limit: 3, p_offset: 0 });
-    expectNoOperation(fake.queries.donors!, { method: "range" });
-    expect(fake.queries.donors!.operations).toEqual(
+    expectNoOperation(defined(fake.queries.donors), { method: "range" });
+    expect(defined(fake.queries.donors).operations).toEqual(
       expect.arrayContaining([
         {
           method: "order",
@@ -839,26 +955,26 @@ describe("getMissionaryDonorRows", () => {
         { method: "order", column: "id", value: { ascending: true } },
       ]),
     );
-    expectNoOperation(fake.queries.donor_activities!, {
+    expectNoOperation(defined(fake.queries.donor_activities), {
       method: "eq",
       column: "tenant_id",
     });
     expect(fake.activityPage).toEqual(["donor-B", "donor-C"]);
-    expect(fake.queries.donor_pledges!.operations).toContainEqual({
+    expect(defined(fake.queries.donor_pledges).operations).toContainEqual({
       method: "eq",
       column: "tenant_id",
       value: "tenant-1",
     });
-    expectNoOperation(fake.queries.donor_pledges!, {
+    expectNoOperation(defined(fake.queries.donor_pledges), {
       method: "eq",
       column: "missionary.profile_id",
     });
-    expect(fake.queries.donor_pledges!.operations).toContainEqual({
+    expect(defined(fake.queries.donor_pledges).operations).toContainEqual({
       method: "eq",
       column: "missionary_id",
       value: missionaryProfileId,
     });
-    expect(fake.queries.donor_pledges!.operations).toContainEqual({
+    expect(defined(fake.queries.donor_pledges).operations).toContainEqual({
       method: "in",
       column: "donor_id",
       values: ["donor-B", "donor-C"],
@@ -871,7 +987,7 @@ describe("getMissionaryDonorRows", () => {
     });
 
     await getMissionaryDonorRows({
-      sessionClient: fake.client as never,
+      sessionClient: fake.client,
       assignmentId: "assignment-1",
       profileId: missionaryProfileId,
       tenantId: "tenant-1",
@@ -880,7 +996,7 @@ describe("getMissionaryDonorRows", () => {
     });
 
     expect(
-      fake.queries.donors!.operations.filter(
+      defined(fake.queries.donors).operations.filter(
         (operation) => operation.method === "order",
       ),
     ).toEqual([
@@ -911,7 +1027,7 @@ describe("getMissionaryDonorRows", () => {
 
     await expect(
       getMissionaryDonorRows({
-        sessionClient: fake.client as never,
+        sessionClient: fake.client,
         assignmentId: "assignment-1",
         profileId: missionaryProfileId,
         tenantId: "tenant-1",
@@ -940,7 +1056,7 @@ describe("getMissionaryDonorRows", () => {
     });
 
     const page = await getMissionaryDonorRows({
-      sessionClient: fake.client as never,
+      sessionClient: fake.client,
       assignmentId: "assignment-1",
       profileId: missionaryProfileId,
       tenantId: "tenant-1",
@@ -949,7 +1065,7 @@ describe("getMissionaryDonorRows", () => {
     });
 
     expect(page.donors).toHaveLength(1);
-    const row = page.donors[0]!;
+    const row = entryAt(page.donors, 0);
     expect(row.name).toBe("Blaise Pascal");
     expect(row.address).toEqual({});
     expect(row.title).toBeUndefined();

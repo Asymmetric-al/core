@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { strictTableClient } from "../fixtures/strict-table-client";
+
+const idRowsSchema = z.array(z.object({ id: z.string() }));
 
 const gifts = [
   { id: "g1", tenant_id: "tenant-b", amount: 9, gift_date: null },
@@ -106,7 +109,7 @@ describe("strict table fake", () => {
 
   it("compares numbers and dates with gt, gte, lt and lte, and never matches a NULL cell", async () => {
     const ids = async (query: PromiseLike<{ data: unknown }>) =>
-      ((await query).data as { id: string }[]).map((row) => row.id);
+      idRowsSchema.parse((await query).data).map((row) => row.id);
 
     const from = () => strictTableClient({ gifts }).from("gifts").select("id");
     await expect(ids(from().gte("amount", 10))).resolves.toEqual(["g2", "g4"]);

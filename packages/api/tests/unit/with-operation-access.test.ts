@@ -5,12 +5,19 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { withOperation } from "../../src/shared/with-operation";
 
 import type * as AuthModule from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
 import type { AuthMembership } from "@asym/auth/permissions";
+
+const invalidInputErrorSchema = z.object({
+  error: z.string(),
+  code: z.string(),
+  requestId: z.string(),
+});
 
 const h = vi.hoisted(() => ({ auth: vi.fn() }));
 
@@ -198,10 +205,15 @@ describe("authenticated mutation admission", () => {
       const wrongType = await submit({ "content-type": "text/plain" }, "{}");
       expect(wrongType.status).toBe(415);
       expect(wrongType.headers.get("cache-control")).toBe("no-store");
-      await expect(wrongType.json()).resolves.toEqual({
+
+      const wrongTypeBody = invalidInputErrorSchema.parse(
+        await wrongType.json(),
+      );
+
+      expect(wrongTypeBody).toEqual({
         error: "Check the form and try again.",
         code: "INVALID_INPUT",
-        requestId: expect.any(String),
+        requestId: wrongTypeBody.requestId,
       });
       const untyped = await submit({}, "{}");
       expect(untyped.status).toBe(415);

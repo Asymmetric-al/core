@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   ANONYMOUS_DONOR_LABEL,
@@ -11,6 +12,11 @@ import {
   redactGiftForMissionary,
   redactTaskDonorForMissionary,
 } from "../../src/missionary-portal/redaction";
+import type { RecipientAnonymitySignal } from "../../src/missionary-portal/redaction";
+
+const manifestSchema = z.object({
+  exports: z.record(z.string(), z.string()),
+});
 
 /**
  * TDD — missionary/public redaction (DONOR_ANONYMITY_GUEST_GIVING_SPEC §7.2/§7.3).
@@ -119,10 +125,14 @@ describe("AL-2678 WP5 part 2-r2s: a donor whose Party, or a Party of the same lo
   );
 
   it("a signal without the key hides", () => {
-    const signal = {
+    const signal: RecipientAnonymitySignal = {
       givingPreferences: { defaultAnonymousToRecipient: false },
-    } as unknown as Parameters<typeof isAnonymousToRecipient>[0];
+      restrictedParty: undefined,
+    };
 
+    Reflect.deleteProperty(signal, "restrictedParty");
+
+    expect("restrictedParty" in signal).toBe(false);
     expect(isAnonymousToRecipient(signal)).toBe(true);
   });
 
@@ -296,9 +306,11 @@ describe("redactTaskDonorForMissionary", () => {
 
 describe("AL-2678 WP5 part 2-r2s: the seam the package exports is server-only, as the package's other server seams are", () => {
   it("the export @asym/api/missionary-portal/redaction names this file, whose first line imports server-only", () => {
-    const manifest = JSON.parse(
-      readFileSync(new URL("../../package.json", import.meta.url), "utf-8"),
-    ) as { exports: Record<string, unknown> };
+    const manifest = manifestSchema.parse(
+      JSON.parse(
+        readFileSync(new URL("../../package.json", import.meta.url), "utf-8"),
+      ),
+    );
 
     expect(manifest.exports["./missionary-portal/redaction"]).toBe(
       "./src/missionary-portal/redaction.ts",

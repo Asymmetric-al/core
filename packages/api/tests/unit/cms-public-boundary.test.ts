@@ -3,6 +3,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+const packageManifestSchema = z.object({
+  exports: z.record(z.string(), z.string()).optional(),
+  dependencies: z.record(z.string(), z.string()).optional(),
+});
 
 /**
  * Structural boundary guards for the public-content contract package
@@ -95,10 +101,9 @@ describe("public-content contract package boundary", () => {
   it("is exported as @asym/api/cms/public with the server-only dependency", () => {
     const packageJsonPath = path.join(packageDir, "../../../package.json");
 
-    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf-8")) as {
-      exports?: Record<string, string>;
-      dependencies?: Record<string, string>;
-    };
+    const packageJson = packageManifestSchema.parse(
+      JSON.parse(readFileSync(packageJsonPath, "utf-8")),
+    );
 
     expect(packageJson.exports?.["./cms/public"]).toBe(
       "./src/cms/public/index.ts",

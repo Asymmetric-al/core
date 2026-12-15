@@ -1,20 +1,22 @@
 import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { vi } from "vitest";
-import { ZodError } from "zod";
+import { ZodError, z } from "zod";
 
 import {
-  UnsupportedLedgerQuery,
+  UnsupportedLedgerQueryError,
   WorkflowLedgerTable,
 } from "./workflow-ledger-table";
 import type {
   DeferredInbox,
+  FixtureContext,
   FixtureInput,
   FixtureRow as Row,
   InboxFault,
   InboxMessage,
 } from "./workflow-ledger-table";
+import { defined, entryAt } from "../fixtures/defined";
 import { envelopeInvalidMessage } from "../../src/workflows/envelope-guard";
 import { workflowEventEnvelopeSchema } from "../../src/workflows/events";
 import { inngest } from "../../src/workflows/inngest/client";
@@ -32,6 +34,7 @@ import {
   DispatchRecoveryRunError,
   runDispatchRecoveryScan,
 } from "../../src/workflows/recovery";
+import type { DispatchRecoveryScanSummary } from "../../src/workflows/recovery";
 
 import type {
   WorkflowDispatchInput,
@@ -452,18 +455,16 @@ function keyOf(tenant: string, key: string) {
   return `${tenant}/${key}`;
 }
 
-function requestInput(command: Request): FixtureInput {
+function requestContext(command: Request): FixtureContext {
   const payload = command.payload;
-  let context: Record<string, unknown>;
 
   switch (payload) {
     case "empty": {
-      context = {};
-      break;
+      return {};
     }
 
     case "routing": {
-      context = {
+      return {
         partition: command.variant,
         active: true,
         origin: "manual",
@@ -472,86 +473,142 @@ function requestInput(command: Request): FixtureInput {
         requestedBy: `staff-${command.variant}`,
         resumedByRouteId: `route-${command.variant}`,
       };
-      break;
     }
 
     case "signedAttachment": {
-      context = {
+      return {
         attachmentUrl: `https://example.invalid/file?X-Amz-Signature=${marker}`,
       };
-      break;
     }
 
     case "signedUrl":
     case "presignedLink":
     case "signedDownloadUrl": {
-      context = {
+      return {
         [payload]: `https://example.invalid/file?X-Amz-Signature=${marker}`,
       };
-      break;
     }
 
     case "paymentInternals": {
-      context = { payment: { processorReference: marker } };
-      break;
+      return { payment: { processorReference: marker } };
     }
 
     case "fullRecordArray": {
-      context = { record: [marker] };
-      break;
+      return { record: [marker] };
     }
 
     case "nestedRecord": {
-      context = { record: { id: marker, amount: 37 } };
-      break;
+      return { record: { id: marker, amount: 37 } };
     }
 
     case "crmList": {
-      context = { contacts: [{ id: marker }] };
-      break;
+      return { contacts: [{ id: marker }] };
     }
 
     case "longValue": {
-      context = { content: marker.repeat(12) };
-      break;
+      return { content: marker.repeat(12) };
     }
 
     case "manyKeys": {
-      context = Object.fromEntries(
+      return Object.fromEntries(
         Array.from({ length: 17 }, (_, i) => [`field${i}`, marker]),
       );
-      break;
     }
 
     case "longKey": {
-      context = { ["x".repeat(65)]: marker };
-      break;
+      return { ["x".repeat(65)]: marker };
     }
 
     case "emptyKey": {
-      context = { "": marker };
-      break;
+      return { "": marker };
+    }
+
+    case "emailBody":
+    case "renderedHtml":
+    case "clientSecret":
+    case "bankAccount":
+    case "attachmentBytes":
+    case "document":
+    case "rawPayload":
+    case "accessToken":
+    case "password":
+    case "credential":
+    case "signature":
+    case "raw":
+    case "iban":
+    case "routingNumber":
+    case "accountNumber":
+    case "card":
+    case "ssn": {
+      return { [payload]: marker };
     }
 
     default: {
-      context = { [payload]: marker };
+      throw new TypeError(`unmodelled payload ${String(payload)}`);
     }
   }
+}
 
+function toCreateDispatchRequestInput(
+  input: FixtureInput,
+): CreateDispatchRequestInput {
+  const dispatchInput: CreateDispatchRequestInput = {
+    tenantId: input.tenantId,
+    productArea: input.productArea,
+    workflowName: input.workflowName,
+    subject: input.subject,
+    idempotencyKey: input.idempotencyKey,
+    context: {},
+  };
+
+  Object.assign(dispatchInput, { context: input.context });
+
+  return dispatchInput;
+}
+
+function toStoredRequestRow(row: Row): WorkflowDispatchRequestRow {
+  const stored: WorkflowDispatchRequestRow = {
+    id: row.id,
+    tenant_id: row.tenant_id,
+    product_area: row.product_area,
+    workflow_name: row.workflow_name,
+    subject_type: row.subject_type,
+    subject_id: row.subject_id,
+    idempotency_key: row.idempotency_key,
+    schema_version: row.schema_version,
+    status: row.status,
+    dispatch_attempts: row.dispatch_attempts,
+    next_attempt_at: row.next_attempt_at,
+    last_error_code: null,
+    last_error_message: null,
+    event_ids: row.event_ids,
+    context: {},
+    dispatched_at: row.dispatched_at,
+    dead_letter_at: row.dead_letter_at,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+
+  Object.assign(stored, { context: row.context });
+
+  return stored;
+}
+
+function requestInput(command: Request): FixtureInput {
   return {
-    tenantId: tenants[command.tenant]!,
+    tenantId: entryAt(tenants, command.tenant),
     idempotencyKey: `key-${command.key}`,
     productArea: command.area ?? "email",
     workflowName: `${command.area ?? "email"}/process-${command.key}`,
     subject: { type: "outbox", id: `subject-${command.key}` },
-    context,
+    context: requestContext(command),
   };
 }
 
 const rowKey = (row: Row) => keyOf(row.tenant_id, row.idempotency_key);
 
 const commandKey = (cmd: Request) =>
-  keyOf(tenants[cmd.tenant]!, `key-${cmd.key}`);
+  keyOf(entryAt(tenants, cmd.tenant), `key-${cmd.key}`);
 
 const fixtureId = (prefix: string, n: number) =>
   prefix + String(n).padStart(12, "0");
@@ -568,7 +625,7 @@ function inboxAt(plan: History) {
 
         return {
           id: fixtureId("eeeeeeee-eeee-4eee-8eee-", n),
-          tenant_id: tenants[(n - 1) % 2]!,
+          tenant_id: entryAt(tenants, (n - 1) % 2),
           resend_email_id: `email-${n}`,
           initial_dispatch_request_id: null,
         };
@@ -581,7 +638,7 @@ function inboxAt(plan: History) {
 
         return {
           id: fixtureId("ffffffff-ffff-4fff-8fff-", n),
-          tenant_id: tenants[(n - 1) % 2]!,
+          tenant_id: entryAt(tenants, (n - 1) % 2),
           connection_verified_at: new Date(epoch).toISOString(),
           resend_api_key_encrypted: "unreadable-stored-key",
         };
@@ -600,23 +657,21 @@ const outcomeOf = (id: unknown) => `record the outcome of ${String(id)}`;
 
 function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
   return failures.map((failure) => {
-    const entry: Record<string, unknown> = { ...failure };
-
-    switch (entry.operation) {
+    switch (failure.operation) {
       case "dispatch-request": {
-        return sendOf(entry.requestId);
+        return sendOf(failure.requestId);
       }
 
       case "dispatch-message": {
-        return sendOf(entry.messageId);
+        return sendOf(failure.messageId);
       }
 
       case "release-claim": {
-        return releaseOf(entry.requestId);
+        return releaseOf(failure.requestId);
       }
 
       case "record-inbound-outcome": {
-        return outcomeOf(entry.settingsId);
+        return outcomeOf(failure.settingsId);
       }
 
       case "scan-inbox": {
@@ -636,7 +691,7 @@ function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
       }
 
       default: {
-        return `an unrecognized entry ${JSON.stringify(entry)}`;
+        return `an unrecognized entry ${JSON.stringify(failure)}`;
       }
     }
   });
@@ -648,9 +703,11 @@ function explainsHandoffs(
   failure: Step["failureOperation"],
 ) {
   const owed = new Set(
-    calls
-      .filter((call) => call.send === "throw")
-      .map((call) => sendOf(call.input.envelope.dispatchRequestId)),
+    calls.flatMap((call) =>
+      call.send === "throw"
+        ? [sendOf(call.input.envelope.dispatchRequestId)]
+        : [],
+    ),
   );
 
   if (failure === "read") {
@@ -683,7 +740,7 @@ async function runDispatch(
 
   const steps: Step[] = [];
   let clock = epoch;
-  let receipt = 0;
+  const receipts = { issued: 0 };
 
   function expectedEnvelopeDiagnostic(candidate: unknown): string | null {
     const parsed = workflowEventEnvelopeSchema.safeParse(candidate);
@@ -699,13 +756,15 @@ async function runDispatch(
       return error.issues.some((issue) => issue.path[0] === "context");
     }
 
-    const diagnostic = error instanceof Error ? error.message : error;
+    const diagnostic = z
+      .string()
+      .min(1)
+      .safeParse(error instanceof Error ? error.message : error);
 
     return (
-      typeof diagnostic === "string" &&
-      diagnostic.length > 0 &&
-      (/^workflow_envelope_invalid\b/.test(diagnostic) ||
-        (expectedDiagnostic !== null && diagnostic === expectedDiagnostic))
+      diagnostic.success &&
+      (/^workflow_envelope_invalid\b/.test(diagnostic.data) ||
+        (expectedDiagnostic !== null && diagnostic.data === expectedDiagnostic))
     );
   }
 
@@ -715,11 +774,11 @@ async function runDispatch(
   const handoffsOnly = plan.every(
     (cmd) =>
       cmd.kind === "request" ||
-      (!cmd.releaseRefused?.length &&
-        !cmd.claimsTakenOver?.length &&
-        !cmd.messages &&
-        !cmd.deferred &&
-        !cmd.inboxFault),
+      ((cmd.releaseRefused ?? []).length === 0 &&
+        (cmd.claimsTakenOver ?? []).length === 0 &&
+        (cmd.messages ?? 0) === 0 &&
+        (cmd.deferred ?? 0) === 0 &&
+        cmd.inboxFault === undefined),
   );
 
   try {
@@ -755,7 +814,7 @@ async function runDispatch(
         table.claimsTakenOver.add(tenants[tenant]);
       }
 
-      table.inbox.push(...inbox[index]!.messages);
+      table.inbox.push(...entryAt(inbox, index).messages);
 
       const waitingForDispatch = table.inbox.some(
         (message) => message.initial_dispatch_request_id === null,
@@ -764,7 +823,11 @@ async function runDispatch(
       table.now = new Date(
         command.kind === "scan" && waitingForDispatch ? scanTime + 1 : clock,
       ).toISOString();
-      table.deferredInboxes.splice(0, Infinity, ...inbox[index]!.deferred);
+      table.deferredInboxes.splice(
+        0,
+        Infinity,
+        ...entryAt(inbox, index).deferred,
+      );
       table.inboxFault =
         command.kind === "scan" ? (command.inboxFault ?? null) : null;
       table.fault = command.fault;
@@ -781,13 +844,13 @@ async function runDispatch(
         }
       };
 
-      if (
-        command.kind === "scan" &&
-        command.rivalDeliveryTenant !== undefined
-      ) {
+      const rivalTenant =
+        command.kind === "scan" ? command.rivalDeliveryTenant : undefined;
+
+      if (rivalTenant !== undefined) {
         const target = table.rows.find(
           (row) =>
-            row.tenant_id === tenants[command.rivalDeliveryTenant!] &&
+            row.tenant_id === tenants[rivalTenant] &&
             row.idempotency_key === "key-0",
         );
 
@@ -809,7 +872,7 @@ async function runDispatch(
 
         const ids =
           command.send === "accept"
-            ? [`event-${++receipt}`, `ack-${receipt}`]
+            ? [`event-${++receipts.issued}`, `ack-${receipts.issued}`]
             : [];
 
         calls.push({
@@ -868,7 +931,7 @@ async function runDispatch(
       let thrown: string | null = null;
       let validationRejected = false;
       let expectedDiagnostic: string | null = null;
-      let scanAnswer: unknown = null;
+      let scanAnswer: DispatchRecoveryScanSummary | null = null;
       let reported: string[] | null = null;
 
       try {
@@ -878,7 +941,7 @@ async function runDispatch(
           if (command.storedOnly === "disabled") {
             await createOrReuseDispatchRequest(
               client,
-              input as CreateDispatchRequestInput,
+              toCreateDispatchRequestInput(input),
             );
           } else if (command.storedOnly === "future") {
             table.seedStored(input, new Date(clock + 90_000).toISOString());
@@ -887,19 +950,22 @@ async function runDispatch(
 
             if (command.preexisting) {
               const seeded = mapWorkflowDispatchRequestRow(
-                table.seedStored(input) as WorkflowDispatchRequestRow,
+                toStoredRequestRow(table.seedStored(input)),
               );
 
-              expectedDiagnostic = expectedEnvelopeDiagnostic({
+              const storedEnvelope = {
                 tenantId: seeded.tenantId,
                 workflowName: seeded.workflowName,
                 schemaVersion: 1,
                 subject: seeded.subject,
                 dispatchRequestId: seeded.id,
-                ...(Object.keys(seeded.context).length > 0
-                  ? { context: seeded.context }
-                  : {}),
-              });
+              };
+
+              expectedDiagnostic = expectedEnvelopeDiagnostic(
+                Object.keys(seeded.context).length > 0
+                  ? { ...storedEnvelope, context: seeded.context }
+                  : storedEnvelope,
+              );
               result = await dispatchLedgerRequest(
                 { client, dispatcher },
                 seeded,
@@ -910,11 +976,11 @@ async function runDispatch(
                 workflowName: input.workflowName,
                 schemaVersion: 1,
                 subject: input.subject,
-                ...(input.context ? { context: input.context } : {}),
+                context: input.context,
               });
               result = await requestWorkflowDispatch(
                 { client, dispatcher },
-                input as CreateDispatchRequestInput,
+                toCreateDispatchRequestInput(input),
               );
             }
 
@@ -960,6 +1026,7 @@ async function runDispatch(
           ) {
             throw new Error(
               `unexplained recovery failure: ${JSON.stringify(error.failures)}`,
+              { cause: error },
             );
           }
         }
@@ -974,8 +1041,8 @@ async function runDispatch(
           );
 
         if (
-          error instanceof UnsupportedLedgerQuery ||
-          (error instanceof TypeError && !table.failureOperation)
+          error instanceof UnsupportedLedgerQueryError ||
+          (error instanceof TypeError && table.failureOperation === null)
         ) {
           throw error;
         }
@@ -983,7 +1050,7 @@ async function runDispatch(
         if (
           error !== injected &&
           !aggregate &&
-          !table.failureOperation &&
+          table.failureOperation === null &&
           !foreign &&
           !invalid
         ) {
@@ -1026,12 +1093,28 @@ async function runDispatch(
   }
 }
 
+function isRun(value: unknown): value is Run {
+  return (
+    value instanceof Object &&
+    "steps" in value &&
+    Array.isArray(value.steps) &&
+    (!("crash" in value) ||
+      z.string().optional().safeParse(value.crash).success)
+  );
+}
+
 function readRun(trace: Trace): Run {
-  if (trace.length !== 1 || trace[0]?.checkpoint !== "history") {
+  const [only] = trace;
+
+  if (
+    trace.length !== 1 ||
+    only?.checkpoint !== "history" ||
+    !isRun(only.value)
+  ) {
     return { steps: [], crash: "missing history" };
   }
 
-  return trace[0].value as Run;
+  return only.value;
 }
 
 function completed(trace: Trace, plan: History, law: string) {
@@ -1061,7 +1144,7 @@ function dispatchStates(plan: History, trace: Trace) {
   const { steps } = readRun(trace);
 
   for (const [i, step] of steps.entries()) {
-    const cmd = plan[i]!;
+    const cmd = entryAt(plan, i);
 
     if (step.storageFailed) {
       states.add("storage failure");
@@ -1171,13 +1254,16 @@ function requestedKeys(plan: History) {
 }
 
 function signaled(step: Step) {
-  return Boolean(
-    step.thrown ||
-    (step.answer?.error && step.answer.error !== EXECUTOR_REFUSAL) ||
-    (step.scanAnswer &&
-      typeof step.scanAnswer === "object" &&
-      "error" in step.scanAnswer &&
-      step.scanAnswer.error),
+  const scanError =
+    step.scanAnswer instanceof Object && "error" in step.scanAnswer
+      ? step.scanAnswer.error
+      : null;
+
+  return (
+    Boolean(
+      step.thrown ||
+      (step.answer?.error && step.answer.error !== EXECUTOR_REFUSAL),
+    ) || Boolean(scanError)
   );
 }
 
@@ -1196,7 +1282,7 @@ function checkIntent(
   const ids = new Map<string, string>();
 
   for (const [i, step] of readRun(trace).steps.entries()) {
-    const cmd = plan[i]!;
+    const cmd = entryAt(plan, i);
 
     if (
       cmd.kind === "request" &&
@@ -1206,7 +1292,7 @@ function checkIntent(
     }
 
     const keys = step.rows.map(rowKey);
-    const { required, possible } = expected[i]!;
+    const { required, possible } = entryAt(expected, i);
 
     if (
       required.some((key) => !keys.includes(key)) ||
@@ -1302,7 +1388,7 @@ function checkEnvelopes(
   const recorded = new Map<string, FixtureInput>();
 
   for (const [i, step] of readRun(trace).steps.entries()) {
-    const cmd = plan[i]!;
+    const cmd = entryAt(plan, i);
     const origin = origins[i];
 
     if (
@@ -1373,10 +1459,19 @@ const payloadHistories = {
   runs: 20,
   fixedSeeds: [20_261_204],
   fixed: [
-    ...payloads.filter(forbidden).map((payload) => ({
-      name: `reject ${payload} before and after storage`,
-      history: { commands: [request(0, 0, "accept", payload)], payload },
-    })),
+    ...payloads.flatMap((payload) =>
+      forbidden(payload)
+        ? [
+            {
+              name: `reject ${payload} before and after storage`,
+              history: {
+                commands: [request(0, 0, "accept", payload)],
+                payload,
+              },
+            },
+          ]
+        : [],
+    ),
     {
       name: "storage unavailable for a prohibited request",
       history: {
@@ -1418,14 +1513,13 @@ const recordedEnvelopeHistories = {
 };
 
 function envelopeStates(plan: History, trace: Trace) {
-  const stored = readRun(trace).steps.at(-1)?.calls[0];
+  const context = readRun(trace).steps.at(-1)?.calls[0]?.row?.context;
   const cmd = plan.at(-1);
 
   return cmd?.kind === "request" &&
     cmd.preexisting &&
-    stored?.row?.context !== null &&
-    typeof stored?.row?.context === "object" &&
-    Object.keys(stored.row.context).length
+    context instanceof Object &&
+    Object.keys(context).length > 0
     ? ["stored routing context"]
     : [];
 }
@@ -1441,7 +1535,7 @@ function payloadStates(plan: History, trace: Trace) {
   const reached = new Set<string>();
 
   for (const [i, step] of readRun(trace).steps.entries()) {
-    const command = plan[i]!;
+    const command = entryAt(plan, i);
 
     if (
       command.kind === "request" &&
@@ -1473,7 +1567,7 @@ function checkPayload(plan: History, trace: Trace, rejected: boolean[]) {
   }
 
   for (const [i, step] of readRun(trace).steps.entries()) {
-    const cmd = plan[i]!;
+    const cmd = entryAt(plan, i);
     const prior = readRun(trace).steps[i - 1]?.rows ?? [];
 
     if (rejected[i] && cmd.kind === "request") {
@@ -1566,7 +1660,7 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
   const receipts = new Map<string, string[]>();
 
   for (const [i, step] of steps.entries()) {
-    const cmd = plan[i]!;
+    const cmd = entryAt(plan, i);
 
     for (const [id, ids] of receipts) {
       const row = step.rows.find((item) => item.id === id);
@@ -1761,6 +1855,21 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
   return pass;
 }
 
+function foundStatus(
+  rival: ReturnType<typeof rivalMoves>,
+  call: Call | undefined,
+) {
+  if (rival.parked) {
+    return "dead_letter";
+  }
+
+  if (rival.moved) {
+    return "failed";
+  }
+
+  return call?.row?.status;
+}
+
 function checkCounts(plan: History, trace: Trace, outcomes: Send[]) {
   const law = "attempt count";
   const incomplete = completed(trace, plan, law);
@@ -1772,7 +1881,7 @@ function checkCounts(plan: History, trace: Trace, outcomes: Send[]) {
   const { steps } = readRun(trace);
 
   for (const [i, step] of steps.entries()) {
-    const cmd = plan[i]!;
+    const cmd = entryAt(plan, i);
 
     const before = new Map(
       (steps[i - 1]?.rows ?? []).map((row) => [row.id, row]),
@@ -1785,11 +1894,7 @@ function checkCounts(plan: History, trace: Trace, outcomes: Send[]) {
         ? rivalMoves(cmd, step)
         : { refusals: 0, parked: false, moved: false };
 
-      const found = rival.parked
-        ? "dead_letter"
-        : rival.moved
-          ? "failed"
-          : call?.row?.status;
+      const found = foundStatus(rival, call);
 
       const rise =
         row.dispatch_attempts -
@@ -1818,7 +1923,6 @@ function checkCounts(plan: History, trace: Trace, outcomes: Send[]) {
       }
 
       const rejected =
-        !call &&
         cmd.kind === "request" &&
         rowKey(row) === commandKey(cmd) &&
         step.validationRejected &&
@@ -1863,7 +1967,7 @@ function checkDuplicates(
 
       const key = rowKey(call.row);
 
-      if (!expected[i]!.possible.includes(key)) {
+      if (!entryAt(expected, i).possible.includes(key)) {
         return violation(
           "history",
           "dedupe identity has no requested key",
@@ -1932,6 +2036,24 @@ const recoveryCases: fc.Arbitrary<Recovery> = fc.record(
   { requiredKeys: ["first", "second", "scans"] },
 );
 
+function scenarioCommands(scenario: Recovery["scenario"]): History {
+  if (scenario === "neighbors") {
+    return [
+      { ...request(0, 1), area: "donations", storedOnly: "disabled" },
+      { ...request(1, 2), area: "donations", storedOnly: "future" },
+    ];
+  }
+
+  if (scenario === "storage") {
+    return [
+      { ...scan(1), fault: "read" },
+      { ...scan(1), fault: "deadLetter" },
+    ];
+  }
+
+  return [];
+}
+
 function resolveRecovery(history: Recovery): History {
   const initial = (tenant: number, send: Recovery["first"]): Request => ({
     ...request(tenant, 0, send === "disabled" ? "accept" : send),
@@ -1939,18 +2061,7 @@ function resolveRecovery(history: Recovery): History {
     ...(send === "disabled" && { storedOnly: "disabled" }),
   });
 
-  const extra: History =
-    history.scenario === "neighbors"
-      ? [
-          { ...request(0, 1), area: "donations", storedOnly: "disabled" },
-          { ...request(1, 2), area: "donations", storedOnly: "future" },
-        ]
-      : history.scenario === "storage"
-        ? [
-            { ...scan(1), fault: "read" },
-            { ...scan(1), fault: "deadLetter" },
-          ]
-        : [];
+  const extra = scenarioCommands(history.scenario);
 
   return [
     {
@@ -1971,7 +2082,7 @@ function resolveRecovery(history: Recovery): History {
       ? [
           {
             ...scan(1),
-            rivalDeliveryTenant: history.scans[0]!.held === 1 ? 1 : 0,
+            rivalDeliveryTenant: entryAt(history.scans, 0).held === 1 ? 1 : 0,
           },
         ]
       : []),
@@ -2033,7 +2144,7 @@ const recoveryHistories = {
         second: "refuse",
         scans: [
           scan(2, "refuse", 0),
-          scan(2, "accept", -1, base.scans[0]!.delay),
+          scan(2, "accept", -1, entryAt(base.scans, 0).delay),
           scan(4),
           ...base.scans.slice(0, 2),
         ],
@@ -2113,7 +2224,8 @@ function recoveryStates(plan: History, trace: Trace) {
       }
 
       const origin = plan.find(
-        (cmd) => cmd.kind === "request" && commandKey(cmd) === rowKey(row),
+        (candidate) =>
+          candidate.kind === "request" && commandKey(candidate) === rowKey(row),
       );
 
       if (
@@ -2216,7 +2328,7 @@ function recoveryObligations(plan: History, trace: Trace) {
       const prior = steps[i - 1]?.rows ?? [];
 
       for (const [key, item] of outstanding) {
-        const row = prior.find((row) => rowKey(row) === key);
+        const row = prior.find((candidate) => rowKey(candidate) === key);
 
         if (row && Date.parse(row.next_attempt_at) > step.at) {
           continue;
@@ -2239,7 +2351,8 @@ function recoveryObligations(plan: History, trace: Trace) {
             !step.storageFailed &&
             (!held ||
               step.rows.some(
-                (row) => rowKey(row) === key && row.status === "dead_letter",
+                (stored) =>
+                  rowKey(stored) === key && stored.status === "dead_letter",
               ))
           ) {
             outstanding.delete(key);
@@ -2289,8 +2402,8 @@ function checkRecovery(
   }
 
   for (const [i, step] of readRun(trace).steps.entries()) {
-    const cmd = plan[i]!;
-    const wanted = expected[i]!;
+    const cmd = entryAt(plan, i);
+    const wanted = entryAt(expected, i);
 
     if (step.storageFailed && !signaled(step)) {
       return violation("history", "recovery concealed a storage error", law);
@@ -2706,7 +2819,7 @@ const claimOf = (tenant: string, type: string, id: string) =>
 function sentAs(steps: Step[], i: number) {
   const prior = new Set((steps[i - 1]?.rows ?? []).map((row) => row.id));
 
-  return steps[i]!.calls.map((call) => {
+  return entryAt(steps, i).calls.map((call) => {
     const id = call.input.envelope.dispatchRequestId ?? "";
 
     return prior.has(id)
@@ -2720,7 +2833,7 @@ function reportStates(plan: History, trace: Trace) {
   const { steps } = readRun(trace);
 
   for (const [i, step] of steps.entries()) {
-    const cmd = plan[i]!;
+    const cmd = entryAt(plan, i);
 
     if (cmd.kind !== "scan") {
       continue;
@@ -2741,7 +2854,7 @@ function reportStates(plan: History, trace: Trace) {
       (cmd.inboxFault !== "outcome" || Boolean(cmd.deferred));
 
     for (const [j, call] of step.calls.entries()) {
-      const inbound = sent[j]!.startsWith("message:");
+      const inbound = entryAt(sent, j).startsWith("message:");
       const tenant = call.input.envelope.tenantId;
       const release = refused.has(tenant) || takenOver.has(tenant);
       const thrown = call.send === "throw";
@@ -2773,7 +2886,7 @@ function reportStates(plan: History, trace: Trace) {
       states.add(SETTINGS_UNREADABLE);
     }
 
-    if (cmd.inboxFault === "outcome" && cmd.deferred) {
+    if (cmd.inboxFault === "outcome" && (cmd.deferred ?? 0) > 0) {
       states.add(OUTCOME_UNRECORDED);
     }
 
@@ -2808,7 +2921,7 @@ function reportStates(plan: History, trace: Trace) {
       }
     }
 
-    const kept = new Set(steps[i - 1]?.remainingClaims ?? []);
+    const kept = new Set(steps[i - 1]?.remainingClaims);
 
     if (
       (steps[i - 1]?.rows ?? []).some(
@@ -2837,7 +2950,7 @@ function reportObligations(plan: History, trace: Trace) {
       return { sends: [], failed: [], held: [...held].sort() };
     }
 
-    waiting.push(...inbox[i]!.messages);
+    waiting.push(...entryAt(inbox, i).messages);
 
     const unreleased = new Set<string>(
       [...(cmd.releaseRefused ?? []), ...(cmd.claimsTakenOver ?? [])].map(
@@ -2873,7 +2986,7 @@ function reportObligations(plan: History, trace: Trace) {
     }
 
     if (cmd.inboxFault === "outcome") {
-      for (const settings of inbox[i]!.deferred) {
+      for (const settings of entryAt(inbox, i).deferred) {
         failed.add(outcomeOf(settings.id));
       }
     }
@@ -2954,9 +3067,9 @@ function checkReport(
   const { steps } = readRun(trace);
 
   for (const [i, step] of steps.entries()) {
-    const owed = expected[i]!;
+    const owed = entryAt(expected, i);
 
-    if (plan[i]!.kind !== "scan") {
+    if (entryAt(plan, i).kind !== "scan") {
       continue;
     }
 
@@ -3094,7 +3207,10 @@ oracleProperty({
       law: "durable intent",
       history: { constructed: "unavailable storage" },
       corrupt: changeTrace((steps) => {
-        steps[2]!.calls.push({ ...steps[1]!.calls[0]!, afterFailedRead: true });
+        entryAt(steps, 2).calls.push({
+          ...entryAt(entryAt(steps, 1).calls, 0),
+          afterFailedRead: true,
+        });
       }),
     },
     {
@@ -3102,7 +3218,7 @@ oracleProperty({
       law: "durable intent",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        const step = steps[4]!;
+        const step = entryAt(steps, 4);
         const target = step.calls.find((call) => call.send === "throw")?.row;
 
         if (
@@ -3120,7 +3236,7 @@ oracleProperty({
       law: "durable intent",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        steps[0]!.calls[0]!.row = null;
+        entryAt(entryAt(steps, 0).calls, 0).row = null;
       }),
     },
   ],
@@ -3153,7 +3269,7 @@ oracleProperty({
       law: "duplicate handoff",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        steps[3]!.calls.push(steps[2]!.calls[0]!);
+        entryAt(steps, 3).calls.push(entryAt(entryAt(steps, 2).calls, 0));
       }),
     },
     {
@@ -3161,7 +3277,7 @@ oracleProperty({
       law: "duplicate handoff",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        steps[1]!.calls.push(steps[1]!.calls[0]!);
+        entryAt(steps, 1).calls.push(entryAt(entryAt(steps, 1).calls, 0));
       }),
     },
     {
@@ -3169,8 +3285,10 @@ oracleProperty({
       law: "duplicate handoff",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        steps[1]!.calls[0]!.input.dedupeId =
-          steps[0]!.calls[0]!.input.dedupeId!;
+        entryAt(entryAt(steps, 1).calls, 0).input.dedupeId = entryAt(
+          entryAt(steps, 0).calls,
+          0,
+        ).input.dedupeId;
       }),
     },
   ],
@@ -3204,7 +3322,7 @@ oracleProperty({
       law: "recorded acceptance",
       history: { constructed: RIVAL_BEFORE_OUTCOME },
       corrupt: changeTrace((steps) => {
-        steps[0]!.answer!.outcome = "pending";
+        defined(entryAt(steps, 0).answer).outcome = "pending";
       }),
     },
     {
@@ -3212,7 +3330,7 @@ oracleProperty({
       law: "recorded acceptance",
       history: { constructed: "unavailable storage" },
       corrupt: changeTrace((steps) => {
-        const step = steps[3]!;
+        const step = entryAt(steps, 3);
 
         if (step.failureOperation !== "update" || !step.calls.length) {
           throw new Error("the outcome record needs to fail after a send");
@@ -3227,7 +3345,7 @@ oracleProperty({
       law: "recorded acceptance",
       history: { constructed: "unavailable storage" },
       corrupt: changeTrace((steps) => {
-        const step = steps[4]!;
+        const step = entryAt(steps, 4);
 
         if (
           step.failureOperation !== "update" ||
@@ -3245,7 +3363,7 @@ oracleProperty({
       law: "recorded acceptance",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        const step = steps[1]!;
+        const step = entryAt(steps, 1);
         step.calls = [];
         step.answer = null;
       }),
@@ -3255,7 +3373,7 @@ oracleProperty({
       law: "recorded acceptance",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        steps[0]!.answer!.ids = ["fake-receipt"];
+        defined(entryAt(steps, 0).answer).ids = ["fake-receipt"];
       }),
     },
     {
@@ -3263,7 +3381,7 @@ oracleProperty({
       law: "recorded acceptance",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        steps[1]!.answer!.status = "failed";
+        defined(entryAt(steps, 1).answer).status = "failed";
       }),
     },
     {
@@ -3271,9 +3389,9 @@ oracleProperty({
       law: "recorded acceptance",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        const step = steps[0]!;
+        const step = entryAt(steps, 0);
         step.calls = [];
-        step.rows[0]!.status = "pending";
+        entryAt(step.rows, 0).status = "pending";
         step.answer = { outcome: "dispatched", error: null };
       }),
     },
@@ -3282,7 +3400,10 @@ oracleProperty({
       law: "recorded acceptance",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        steps[0]!.answer = { outcome: "already_dispatched", error: null };
+        entryAt(steps, 0).answer = {
+          outcome: "already_dispatched",
+          error: null,
+        };
       }),
     },
     {
@@ -3290,10 +3411,13 @@ oracleProperty({
       law: "recorded acceptance",
       history: { constructed: SECOND_WRITER },
       corrupt: changeTrace((steps) => {
-        const row = steps[0]!.rows[0]!;
+        const row = entryAt(entryAt(steps, 0).rows, 0);
         row.status = "failed";
         row.event_ids = [];
-        steps[0]!.answer = { outcome: "failed", error: "executor refused" };
+        entryAt(steps, 0).answer = {
+          outcome: "failed",
+          error: "executor refused",
+        };
       }),
     },
     {
@@ -3301,7 +3425,7 @@ oracleProperty({
       law: "recorded acceptance",
       history: { constructed: SECOND_WRITER_BEFORE_RECORD },
       corrupt: changeTrace((steps) => {
-        const step = steps[1]!;
+        const step = entryAt(steps, 1);
         step.answer = {
           ...(step.answer ?? { error: null }),
           status: "pending",
@@ -3313,7 +3437,7 @@ oracleProperty({
       law: "recorded acceptance",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        steps[1]!.answer!.error = "executor refused";
+        defined(entryAt(steps, 1).answer).error = "executor refused";
       }),
     },
     {
@@ -3321,9 +3445,10 @@ oracleProperty({
       law: "recorded acceptance",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        steps[1]!.rows.find((row) => row.status === "dispatched")!.status =
-          "failed";
-        steps[1]!.answer!.status = "failed";
+        defined(
+          entryAt(steps, 1).rows.find((row) => row.status === "dispatched"),
+        ).status = "failed";
+        defined(entryAt(steps, 1).answer).status = "failed";
       }),
     },
     {
@@ -3331,9 +3456,10 @@ oracleProperty({
       law: "recorded acceptance",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        steps[1]!.rows.find((row) => row.status === "dispatched")!.event_ids =
-          [];
-        steps[1]!.answer!.ids = [];
+        defined(
+          entryAt(steps, 1).rows.find((row) => row.status === "dispatched"),
+        ).event_ids = [];
+        defined(entryAt(steps, 1).answer).ids = [];
       }),
     },
   ],
@@ -3341,7 +3467,7 @@ oracleProperty({
 
 function countedRow(steps: Step[], step: number, tenant: number, key: number) {
   const row = steps[step]?.rows.find(
-    (item) => rowKey(item) === keyOf(tenants[tenant]!, `key-${key}`),
+    (item) => rowKey(item) === keyOf(entryAt(tenants, tenant), `key-${key}`),
   );
 
   if (!row) {
@@ -3444,8 +3570,8 @@ oracleProperty({
       law: "row envelope",
       history: { constructed: "stored routing fields" },
       corrupt: changeTrace((steps) => {
-        const call = steps.at(-1)!.calls[0]!;
-        call.row!.context = { partition: 97 };
+        const call = entryAt(defined(steps.at(-1)).calls, 0);
+        defined(call.row).context = { partition: 97 };
         call.input.envelope.context = { partition: 97 };
       }),
     },
@@ -3454,7 +3580,8 @@ oracleProperty({
       law: "row envelope",
       history: { constructed: "stored routing fields" },
       corrupt: changeTrace((steps) => {
-        steps.at(-1)!.calls[0]!.input.envelope.tenantId = tenants[1];
+        entryAt(defined(steps.at(-1)).calls, 0).input.envelope.tenantId =
+          tenants[1];
       }),
     },
   ],
@@ -3490,7 +3617,7 @@ oracleProperty({
       law: "rejected content",
       history: { constructed: "new and previously stored content" },
       corrupt: changeTrace((steps) => {
-        const step = steps[5]!;
+        const step = entryAt(steps, 5);
         step.validationRejected = false;
         step.answer = null;
         step.thrown = "Error: unexpected failure";
@@ -3501,7 +3628,7 @@ oracleProperty({
       law: "rejected content",
       history: { fixed: "storage unavailable for a prohibited request" },
       corrupt: changeTrace((steps) => {
-        const step = steps[0]!;
+        const step = entryAt(steps, 0);
         step.storageFailed = true;
         step.failureOperation = "insert";
         step.validationRejected = false;
@@ -3514,8 +3641,8 @@ oracleProperty({
       law: "rejected content",
       history: { fixed: "storage unavailable for a prohibited request" },
       corrupt: changeTrace((steps) => {
-        const step = steps[0]!;
-        const rejection = steps[1]!;
+        const step = entryAt(steps, 0);
+        const rejection = entryAt(steps, 1);
 
         if (!rejection.validationRejected || !signaled(rejection)) {
           throw new Error("the healthy insert needs a validation diagnostic");
@@ -3533,7 +3660,7 @@ oracleProperty({
       law: "rejected content",
       history: { fixed: "reject emailBody before and after storage" },
       corrupt: changeTrace((steps) => {
-        steps[0]!.returnedContext = { emailBody: marker };
+        entryAt(steps, 0).returnedContext = { emailBody: marker };
       }),
     },
     {
@@ -3541,7 +3668,7 @@ oracleProperty({
       law: "rejected content",
       history: { constructed: "new and previously stored content" },
       corrupt: changeTrace((steps) => {
-        steps[6]!.scanAnswer = { error: marker };
+        entryAt(steps, 6).scanAnswer = { error: marker };
       }),
     },
     {
@@ -3549,7 +3676,10 @@ oracleProperty({
       law: "rejected content",
       history: { constructed: "new and previously stored content" },
       corrupt: changeTrace((steps) => {
-        steps[5]!.answer!.diagnostics = { code: null, message: marker };
+        defined(entryAt(steps, 5).answer).diagnostics = {
+          code: null,
+          message: marker,
+        };
       }),
     },
     {
@@ -3557,7 +3687,7 @@ oracleProperty({
       law: "rejected content",
       history: { constructed: "new and previously stored content" },
       corrupt: changeTrace((steps) => {
-        steps[5]!.writes.push({ context: { clientSecret: marker } });
+        entryAt(steps, 5).writes.push({ context: { clientSecret: marker } });
       }),
     },
     {
@@ -3565,7 +3695,7 @@ oracleProperty({
       law: "rejected content",
       history: { constructed: "new and previously stored content" },
       corrupt: changeTrace((steps) => {
-        steps[5]!.calls.push(steps[1]!.calls[0]!);
+        entryAt(steps, 5).calls.push(entryAt(entryAt(steps, 1).calls, 0));
       }),
     },
   ],
@@ -3605,8 +3735,10 @@ oracleProperty({
       law: "claimed bounded recovery",
       history: { constructed: RIVAL_BEFORE_PARK },
       corrupt: changeTrace((steps) => {
-        const step = steps.find((item) => item.rivalDelivery)!;
-        step.rows.find((row) => row.id === step.rivalDelivery)!.event_ids = [];
+        const step = defined(steps.find((item) => item.rivalDelivery));
+        defined(
+          step.rows.find((row) => row.id === step.rivalDelivery),
+        ).event_ids = [];
       }),
     },
     {
@@ -3614,7 +3746,7 @@ oracleProperty({
       law: "claimed bounded recovery",
       history: { constructed: "claims and the last attempt" },
       corrupt: changeTrace((steps) => {
-        steps[4]!.calls.push(steps[2]!.calls[0]!);
+        entryAt(steps, 4).calls.push(entryAt(entryAt(steps, 2).calls, 0));
       }),
     },
     {
@@ -3622,9 +3754,13 @@ oracleProperty({
       law: "claimed bounded recovery",
       history: { constructed: SECOND_WRITER_BUDGET },
       corrupt: changeTrace((steps) => {
-        steps[2]!.rows.find((row) => row.status === "dead_letter")!.status =
-          "failed";
-        steps[2]!.calls.push({ ...steps[0]!.calls[0]!, claimed: true });
+        defined(
+          entryAt(steps, 2).rows.find((row) => row.status === "dead_letter"),
+        ).status = "failed";
+        entryAt(steps, 2).calls.push({
+          ...entryAt(entryAt(steps, 0).calls, 0),
+          claimed: true,
+        });
       }),
     },
     {
@@ -3632,7 +3768,7 @@ oracleProperty({
       law: "claimed bounded recovery",
       history: { constructed: "claims and the last attempt" },
       corrupt: changeTrace((steps) => {
-        steps[2]!.calls[0]!.claimed = false;
+        entryAt(entryAt(steps, 2).calls, 0).claimed = false;
       }),
     },
     {
@@ -3640,7 +3776,7 @@ oracleProperty({
       law: "claimed bounded recovery",
       history: { constructed: "claims and the last attempt" },
       corrupt: changeTrace((steps) => {
-        const row = steps[0]!.rows.find(
+        const row = entryAt(steps, 0).rows.find(
           (item) => item.status === "failed" || item.status === "pending",
         );
 
@@ -3690,7 +3826,7 @@ oracleProperty({
       law: "reported recovery failures",
       history: { constructed: BATCH_FAILED },
       corrupt: changeTrace((steps) => {
-        steps[3]!.reported = [PARK_BATCH];
+        entryAt(steps, 3).reported = [PARK_BATCH];
       }),
     },
     {
@@ -3698,8 +3834,8 @@ oracleProperty({
       law: "reported recovery failures",
       history: { constructed: NO_BATCH },
       corrupt: changeTrace((steps) => {
-        steps[1]!.thrown = "unexpected batch failure";
-        steps[1]!.reported = [PARK_BATCH];
+        entryAt(steps, 1).thrown = "unexpected batch failure";
+        entryAt(steps, 1).reported = [PARK_BATCH];
       }),
     },
     {
@@ -3709,7 +3845,7 @@ oracleProperty({
         constructed: "thrown handoffs whose claim release is refused",
       },
       corrupt: changeTrace((steps) => {
-        steps[3]!.reported = reportedOf(steps[3]!).filter(
+        entryAt(steps, 3).reported = reportedOf(entryAt(steps, 3)).filter(
           (step) => !step.startsWith(releaseOf("")),
         );
       }),
@@ -3721,7 +3857,7 @@ oracleProperty({
         constructed: "thrown handoffs whose claim release is refused",
       },
       corrupt: changeTrace((steps) => {
-        steps[3]!.calls = steps[3]!.calls.slice(0, 1);
+        entryAt(steps, 3).calls = entryAt(steps, 3).calls.slice(0, 1);
       }),
     },
     {
@@ -3731,7 +3867,7 @@ oracleProperty({
         constructed: "thrown handoffs whose claim release is refused",
       },
       corrupt: changeTrace((steps) => {
-        steps[3]!.remainingClaims.push(
+        entryAt(steps, 3).remainingClaims.push(
           claimOf(tenants[1], "outbox", "subject-1"),
         );
       }),
@@ -3742,18 +3878,18 @@ oracleProperty({
       history: { constructed: "inbound handoffs that throw" },
       corrupt: changeTrace((steps) => {
         for (const step of steps) {
-          const request = step.rows.find(
+          const inbound = step.rows.find(
             (row) =>
               row.subject_type === "email_inbound_message" &&
               step.reported?.includes(releaseOf(row.id)),
           );
 
-          if (!request) {
+          if (!inbound) {
             continue;
           }
 
-          const index = reportedOf(step).indexOf(releaseOf(request.id));
-          reportedOf(step)[index] = releaseOf(request.subject_id);
+          const index = reportedOf(step).indexOf(releaseOf(inbound.id));
+          reportedOf(step)[index] = releaseOf(inbound.subject_id);
 
           return;
         }
@@ -3766,7 +3902,7 @@ oracleProperty({
       law: "reported recovery failures",
       history: { constructed: SETTINGS_UNREADABLE },
       corrupt: changeTrace((steps) => {
-        steps[2]!.reported = [READ_INBOX];
+        entryAt(steps, 2).reported = [READ_INBOX];
       }),
     },
     {
@@ -3774,8 +3910,8 @@ oracleProperty({
       law: "reported recovery failures",
       history: { constructed: OUTCOME_UNRECORDED },
       corrupt: changeTrace((steps) => {
-        steps[1]!.reported = null;
-        steps[1]!.thrown = null;
+        entryAt(steps, 1).reported = null;
+        entryAt(steps, 1).thrown = null;
       }),
     },
     {
@@ -3785,9 +3921,12 @@ oracleProperty({
         constructed: "finished handoffs whose claim release is refused",
       },
       corrupt: changeTrace((steps) => {
-        const call = steps[4]!.calls.find((item) => item.send === "refuse")!;
-        steps[4]!.reported = [
-          ...(steps[4]!.reported ?? []),
+        const call = defined(
+          entryAt(steps, 4).calls.find((item) => item.send === "refuse"),
+        );
+
+        entryAt(steps, 4).reported = [
+          ...(entryAt(steps, 4).reported ?? []),
           sendOf(call.input.envelope.dispatchRequestId),
         ];
       }),
@@ -3797,8 +3936,8 @@ oracleProperty({
       law: "reported recovery failures",
       history: { constructed: INBOX_UNREADABLE },
       corrupt: changeTrace((steps) => {
-        steps[2]!.reported = [];
-        steps[2]!.thrown = "the scan ended in error";
+        entryAt(steps, 2).reported = [];
+        entryAt(steps, 2).thrown = "the scan ended in error";
       }),
     },
   ],

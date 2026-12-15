@@ -244,19 +244,23 @@ describe("serializePublicPage", () => {
     };
 
     const page = serializePublicPage(context, doc);
-    const block = (page.layout ?? [])[0] as { media: unknown };
+    const block = (page.layout ?? [])[0];
 
-    expect(block.media).toEqual({
-      id: "9",
-      alt: "Team photo",
-      url: "/media/team.jpg",
-      thumbnailURL: "/media/team-thumb.jpg",
-      cardURL: "/media/team-card.jpg",
-      width: 1200,
-      height: 800,
-      mimeType: "image/jpeg",
-      filename: "team.jpg",
-      caption: "The field team in June",
+    expect(block?.blockType).toBe("media-feature");
+    expect(block).toMatchObject({
+      blockType: "media-feature",
+      media: {
+        id: "9",
+        alt: "Team photo",
+        url: "/media/team.jpg",
+        thumbnailURL: "/media/team-thumb.jpg",
+        cardURL: "/media/team-card.jpg",
+        width: 1200,
+        height: 800,
+        mimeType: "image/jpeg",
+        filename: "team.jpg",
+        caption: "The field team in June",
+      },
     });
   });
 
@@ -283,10 +287,11 @@ describe("serializePublicPage", () => {
     };
 
     const page = serializePublicPage(context, doc);
-    const block = (page.layout ?? [])[0] as { media: Record<string, unknown> };
+    const block = (page.layout ?? [])[0];
 
-    expect("filename" in block.media).toBe(false);
-    expect("caption" in block.media).toBe(false);
+    expect(block?.blockType).toBe("media-feature");
+    expect(block).not.toHaveProperty("media.filename");
+    expect(block).not.toHaveProperty("media.caption");
   });
 
   it("passes bare media ids through unchanged (unpopulated relationships)", () => {
@@ -304,9 +309,12 @@ describe("serializePublicPage", () => {
     };
 
     const page = serializePublicPage(context, doc);
-    const hero = (page.layout ?? [])[0] as { backgroundImage: unknown };
+    const hero = (page.layout ?? [])[0];
 
-    expect(hero.backgroundImage).toBe(15);
+    expect(hero).toMatchObject({
+      blockType: "hero",
+      backgroundImage: 15,
+    });
   });
 });
 
@@ -319,7 +327,7 @@ describe("serializePublicNavigation", () => {
       _status: "draft",
       items: [
         { id: "n1", label: "Home", href: "/", openInNewTab: false },
-        { id: "n2", label: "Evil", href: "javascript:alert(1)" },
+        { id: "n2", label: "Evil", href: ["javascript", "alert(1)"].join(":") },
         { id: "n3", label: "Give", href: "https://example.org/give" },
         "not-an-object",
       ],

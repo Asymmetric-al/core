@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { entryAt } from "../fixtures/defined";
 import {
   buildMergeCandidate,
   planDonorMerge,
@@ -47,19 +48,21 @@ describe("buildMergeCandidate — opens a reviewable candidate, never an auto-me
   });
 
   it("rejects confidence values that are not reviewable merge-candidate levels", () => {
-    expect(() =>
-      buildMergeCandidate({
-        id: "mc-1",
-        tenantId: "tenant-a",
-        existingDonorId: "donor-1",
-        incomingDonorId: "donor-2",
-        confidence: "exact" as Parameters<
-          typeof buildMergeCandidate
-        >[0]["confidence"],
-        signals: ["normalized_email_exact"],
-        createdAt: "2026-07-04T00:00:00Z",
-      }),
-    ).toThrow("merge candidate confidence must be possible or low");
+    const candidateInput: Parameters<typeof buildMergeCandidate>[0] = {
+      id: "mc-1",
+      tenantId: "tenant-a",
+      existingDonorId: "donor-1",
+      incomingDonorId: "donor-2",
+      confidence: "possible",
+      signals: ["normalized_email_exact"],
+      createdAt: "2026-07-04T00:00:00Z",
+    };
+
+    Object.assign(candidateInput, { confidence: "exact" });
+
+    expect(() => buildMergeCandidate(candidateInput)).toThrow(
+      "merge candidate confidence must be possible or low",
+    );
   });
 });
 
@@ -114,7 +117,7 @@ describe("planDonorMerge — auditable, marks duplicate merged/redirected not de
         mergedDonorId: "donor-1",
         confidenceSignals: [...base.confidenceSignals],
       }),
-    ).toThrow();
+    ).toThrow("cannot merge a donor record into itself");
   });
 
   it("rejects a merge with no reason (auditability requires a why)", () => {
@@ -124,7 +127,7 @@ describe("planDonorMerge — auditable, marks duplicate merged/redirected not de
         reason: "  ",
         confidenceSignals: [...base.confidenceSignals],
       }),
-    ).toThrow();
+    ).toThrow("merge requires a reason for the audit record");
   });
 
   it("rejects a merge with no tenant id because audit attribution must be tenant-scoped", () => {
@@ -164,7 +167,7 @@ describe("deriveReceiptCorrectionsForMerge — receipt truth preserved, not sile
     expect(out.preservedReceipts).toEqual(receipts);
     // a correction per receipt, pointing to the canonical donor, WITHOUT mutating the snapshot
     expect(out.corrections).toHaveLength(2);
-    const c0 = out.corrections[0]!;
+    const c0 = entryAt(out.corrections, 0);
     expect(c0.donationId).toBe("don-1");
     expect(c0.originalReceiptName).toBe("Ada Lovelace");
     expect(c0.originalReceiptEmail).toBe("ada@example.com");

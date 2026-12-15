@@ -1691,4 +1691,29 @@ describe("lint scopes through the real root config", () => {
     },
     2 * timeout,
   );
+
+  it(
+    "enforces unicorn/no-useless-fallback-in-spread and vitest/prefer-called-once, which RS-packages-api tests cleared from pending.json (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "unicorn/no-useless-fallback-in-spread",
+          file: "packages/probe/no-useless-fallback-in-spread.ts",
+          fail: "type Item = { id: string };\n\nexport function copy(input?: Item) {\n  return { ...(input || {}) };\n}\n",
+          clean:
+            "type Item = { id: string };\n\nexport function copy(input?: Item) {\n  return { ...input };\n}\n",
+        },
+        {
+          rule: "vitest/prefer-called-once",
+          file: "packages/api/tests/unit/rs-api-prefer-called-once.test.ts",
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("calls once", () => {\n  const spy = vi.fn();\n  spy();\n  expect(spy).toHaveBeenCalledTimes(1);\n});\n',
+          clean:
+            'import { expect, test, vi } from "vitest";\n\ntest("calls once", () => {\n  const spy = vi.fn();\n  spy();\n  expect(spy).toHaveBeenCalledOnce();\n});\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
 });

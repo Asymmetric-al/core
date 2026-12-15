@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../fixtures/fake-supabase-client";
 import {
   createOrReuseDispatchRequest,
   dispatchLedgerRequest,
@@ -7,9 +13,12 @@ import {
   requestWorkflowDispatch,
 } from "../../src/workflows/ledger";
 import type {
+  RequestWorkflowDispatchDeps,
   WorkflowDispatchRequest,
   WorkflowDispatchRequestRow,
 } from "../../src/workflows/ledger";
+
+import type { Json } from "@asym/database/types";
 
 /**
  * Interface tests for the Workflow Dispatch Ledger. The ledger is driven
@@ -109,6 +118,17 @@ interface LedgerFakeOptions {
   outcomeAnswers?: OutcomeAnswer[];
 }
 
+const jsonValueSchema: z.ZodType<Json> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValueSchema),
+    z.record(z.string(), jsonValueSchema),
+  ]),
+);
+
 /**
  * Chainable fake for the admin Supabase client, supporting the exact calls
  * the ledger makes:
@@ -117,42 +137,82 @@ interface LedgerFakeOptions {
  *   rpc("record_workflow_dispatch_outcome", args)
  */
 function createLedgerClientFake(options: LedgerFakeOptions = {}) {
-  const upsertMaybeSingle = vi
-    .fn()
-    .mockResolvedValue(options.upsertResult ?? queryResult());
+  const from = vi.fn<(table: string) => void>();
 
-  const upsert = vi.fn().mockReturnValue({
-    select: vi.fn().mockReturnValue({ maybeSingle: upsertMaybeSingle }),
-  });
+  const upsert =
+    vi.fn<
+      (
+        payload: Json,
+        opts: { onConflict: string | null; ignoreDuplicates: boolean },
+      ) => void
+    >();
 
+  const select = vi.fn<(columns: string | null) => void>();
+  const selectEq = vi.fn<(column: string, value: string) => void>();
   const singleQueue = [...(options.singleResults ?? [])];
-
-  const single = vi
-    .fn()
-    .mockResolvedValue(singleQueue.shift() ?? queryResult());
-
-  const selectEq = vi.fn();
-  selectEq.mockReturnValue({ eq: selectEq, single });
-  const select = vi.fn().mockReturnValue({ eq: selectEq });
-
-  const from = vi.fn().mockReturnValue({ upsert, select });
-
   const outcomeQueue = [...(options.outcomeAnswers ?? [])];
 
-  const rpc = vi.fn().mockResolvedValue(
-    outcomeQueue.shift() ?? {
-      data: null,
-      error: null,
-    },
-  );
+  const rpc = vi.fn<(name: string, args: Json) => void>();
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const url = postgrestRequestUrl(input);
+    const method = init?.method ?? "GET";
+    const headers = new Headers(init?.headers);
+
+    if (url.pathname.startsWith("/rest/v1/rpc/")) {
+      const name = url.pathname.replace(/^\/rest\/v1\/rpc\//, "");
+      const args = await parsePostgrestJsonBody(init, jsonValueSchema);
+      rpc(name, args);
+      const answer = outcomeQueue.shift() ?? { data: null, error: null };
+
+      if (answer.error) {
+        return Response.json(answer.error, { status: 500 });
+      }
+
+      return Response.json(answer.data ?? null);
+    }
+
+    const table = url.pathname.replace(/^\/rest\/v1\//, "");
+    from(table);
+
+    if (method === "POST") {
+      const prefer = headers.get("prefer") ?? "";
+      upsert(await parsePostgrestJsonBody(init, jsonValueSchema), {
+        onConflict: url.searchParams.get("on_conflict"),
+        ignoreDuplicates: prefer.includes("resolution=ignore-duplicates"),
+      });
+      const answer = options.upsertResult ?? queryResult();
+
+      if (answer.error) {
+        return Response.json(answer.error, { status: 500 });
+      }
+
+      return Response.json(answer.data === null ? [] : [answer.data]);
+    }
+
+    select(url.searchParams.get("select"));
+
+    for (const [key, value] of url.searchParams.entries()) {
+      if (key !== "select" && value.startsWith("eq.")) {
+        selectEq(key, value.slice(3));
+      }
+    }
+
+    const answer = singleQueue.shift() ?? queryResult();
+
+    if (answer.error) {
+      return Response.json(answer.error, { status: 500 });
+    }
+
+    return Response.json(answer.data);
+  });
 
   return {
-    client: { from, rpc } as never,
+    client,
     from,
     upsert,
     select,
     selectEq,
-    single,
     rpc,
   };
 }
@@ -205,11 +265,8 @@ describe("Workflow Dispatch Ledger row mapping", () => {
   });
 
   it("defaults missing event ids and context so consumers never see null", () => {
-    const row = {
-      ...ledgerRow(),
-      event_ids: null,
-      context: null,
-    } as unknown as WorkflowDispatchRequestRow;
+    const row: WorkflowDispatchRequestRow = ledgerRow();
+    Object.assign(row, { event_ids: null, context: null });
 
     const request = mapWorkflowDispatchRequestRow(row);
 
@@ -261,7 +318,7 @@ describe("Workflow Dispatch Ledger idempotent upsert", () => {
     expect(result.reused).toBe(true);
     expect(result.request.status).toBe("failed");
     expect(result.request.dispatchAttempts).toBe(2);
-    expect(fake.upsert).toHaveBeenCalledTimes(1);
+    expect(fake.upsert).toHaveBeenCalledOnce();
     expect(fake.selectEq).toHaveBeenCalledWith("tenant_id", TENANT_ID);
     expect(fake.selectEq).toHaveBeenCalledWith(
       "idempotency_key",
@@ -308,7 +365,9 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
       ],
     });
 
-    const dispatcher = vi.fn().mockResolvedValue(ACCEPTED);
+    const dispatcher = vi
+      .fn<NonNullable<RequestWorkflowDispatchDeps["dispatcher"]>>()
+      .mockResolvedValue(ACCEPTED);
 
     const result = await dispatchLedgerRequest(
       { client: fake.client, dispatcher },
@@ -319,17 +378,18 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.error).toBeNull();
     expect(result.request.dispatchAttempts).toBe(3);
     expect(result.request.eventIds).toEqual(["evt-9"]);
-    expect(dispatcher).toHaveBeenCalledWith({
+    expect(dispatcher).toHaveBeenCalledOnce();
+    const dispatchCall = dispatcher.mock.calls[0]?.[0];
+    expect(dispatchCall).toMatchObject({
       name: "donations/saga.recovery.requested",
       dedupeId: `donations/saga.recovery.requested:${REQUEST_ID}`,
-      envelope: expect.objectContaining({
+      envelope: {
         tenantId: TENANT_ID,
         dispatchRequestId: REQUEST_ID,
         subject: { type: "donation_saga_outbox", id: "outbox-1" },
-      }),
+      },
     });
-    expect(fake.rpc).toHaveBeenCalledTimes(1);
-    expect(fake.rpc).toHaveBeenCalledWith(OUTCOME_COMMAND, {
+    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith(OUTCOME_COMMAND, {
       p_request_id: REQUEST_ID,
       p_dispatched: true,
       p_event_ids: ["evt-9"],
@@ -367,8 +427,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.error).toBe("connect ECONNREFUSED");
     expect(result.request.status).toBe("failed");
     expect(result.request.dispatchAttempts).toBe(3);
-    expect(fake.rpc).toHaveBeenCalledTimes(1);
-    expect(fake.rpc).toHaveBeenCalledWith(OUTCOME_COMMAND, {
+    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith(OUTCOME_COMMAND, {
       p_request_id: REQUEST_ID,
       p_dispatched: false,
       p_event_ids: null,
@@ -381,9 +440,25 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
   });
 
   it.each([
-    ["an error the executor attached to an accepted send", ACCEPTED],
-    ["event ids the executor returned with a refused send", REFUSED],
-  ])("leaves out %s", async (_what, base) => {
+    [
+      "an error the executor attached to an accepted send",
+      ACCEPTED,
+      {
+        p_event_ids: ["evt-stray"],
+        p_error_code: null,
+        p_error_message: null,
+      },
+    ],
+    [
+      "event ids the executor returned with a refused send",
+      REFUSED,
+      {
+        p_event_ids: null,
+        p_error_code: "workflow_dispatch_failed",
+        p_error_message: "stray diagnostic",
+      },
+    ],
+  ])("leaves out %s", async (_what, base, expectedFields) => {
     const fake = createLedgerClientFake({
       outcomeAnswers: [
         answered(
@@ -406,17 +481,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
 
     expect(fake.rpc).toHaveBeenCalledWith(
       OUTCOME_COMMAND,
-      base.dispatched
-        ? expect.objectContaining({
-            p_event_ids: ["evt-stray"],
-            p_error_code: null,
-            p_error_message: null,
-          })
-        : expect.objectContaining({
-            p_event_ids: null,
-            p_error_code: "workflow_dispatch_failed",
-            p_error_message: "stray diagnostic",
-          }),
+      expect.objectContaining(expectedFields),
     );
   });
 
@@ -445,7 +510,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.error).toBeNull();
     expect(result.request.status).toBe("dispatched");
     expect(result.request.eventIds).toEqual(["evt-winner"]);
-    expect(fake.rpc).toHaveBeenCalledTimes(1);
+    expect(fake.rpc).toHaveBeenCalledOnce();
     expect(fake.from).not.toHaveBeenCalled();
   });
 
@@ -470,7 +535,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.error).toBe("connect ECONNREFUSED");
     expect(result.request.status).toBe("dead_letter");
     expect(result.request.dispatchAttempts).toBe(10);
-    expect(fake.rpc).toHaveBeenCalledTimes(1);
+    expect(fake.rpc).toHaveBeenCalledOnce();
   });
 
   it("refuses the handoff when the persisted context fails envelope validation", async () => {
@@ -488,16 +553,32 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.outcome).toBe("failed");
     expect(result.error).toMatch(/workflow_envelope_invalid/);
     expect(dispatcher).not.toHaveBeenCalled();
-    expect(fake.rpc).toHaveBeenCalledTimes(1);
-    expect(fake.rpc).toHaveBeenCalledWith(OUTCOME_COMMAND, {
+    expect(fake.rpc).toHaveBeenCalledOnce();
+    expect(fake.rpc.mock.calls[0]?.[0]).toBe(OUTCOME_COMMAND);
+
+    const outcomeCallArgs = z
+      .object({
+        p_request_id: z.string(),
+        p_dispatched: z.boolean(),
+        p_event_ids: z.null(),
+        p_error_code: z.string(),
+        p_error_message: z.string(),
+        p_retry_backoff_seconds: z.number(),
+        p_attempt_already_counted: z.boolean(),
+      })
+      .parse(fake.rpc.mock.calls[0]?.[1]);
+
+    expect(outcomeCallArgs).toMatchObject({
       p_request_id: REQUEST_ID,
       p_dispatched: false,
       p_event_ids: null,
       p_error_code: "workflow_dispatch_failed",
-      p_error_message: expect.stringMatching(/workflow_envelope_invalid/),
       p_retry_backoff_seconds: 60,
       p_attempt_already_counted: false,
     });
+    expect(outcomeCallArgs.p_error_message).toMatch(
+      /workflow_envelope_invalid/,
+    );
   });
 
   it.each([
@@ -522,7 +603,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
       ).rejects.toThrow(
         new Error("workflow_dispatch_request_update_failed: deadlock detected"),
       );
-      expect(fake.rpc).toHaveBeenCalledTimes(1);
+      expect(fake.rpc).toHaveBeenCalledOnce();
     },
   );
 

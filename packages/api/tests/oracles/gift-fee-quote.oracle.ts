@@ -1,6 +1,6 @@
 import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
 import type { Observation, Verdict } from "@tanstack/oracles";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   GiftProcessingFeePolicyError,
@@ -92,10 +92,18 @@ function coverMayOverflow(rate: Rate, gift: number): boolean {
 
 type Owed = { rate: Rate; gift: number; refusalAllowed: boolean };
 
-const seenAt = (trace: readonly Observation[], checkpoint: string) =>
-  trace.find((observation) => observation.checkpoint === checkpoint)?.value as
-    | Outcome
-    | undefined;
+const valueAt = (trace: readonly Observation[], checkpoint: string) =>
+  trace.find((observation) => observation.checkpoint === checkpoint)?.value;
+
+const isOutcome = (value: unknown): value is Outcome =>
+  value instanceof Object &&
+  ("quote" in value || "refused" in value || "crash" in value);
+
+const seenAt = (trace: readonly Observation[], checkpoint: string) => {
+  const value = valueAt(trace, checkpoint);
+
+  return isOutcome(value) ? value : undefined;
+};
 
 const replaceAt = (
   trace: readonly Observation[],
@@ -546,11 +554,11 @@ const ACH_COVER_EDGE = "an ACH gift covered exactly at the cap";
 const COVER_PAST_THE_SAFE_LIMIT = "a covered charge past the safe limit";
 
 const coveredStates = (request: GiftRequest): string[] => [
-  ...safeChargeEdges
-    .filter(
-      (edge) => edge.method === request.method && edge.gift === request.gift,
-    )
-    .map((edge) => edge.name),
+  ...safeChargeEdges.flatMap((edge) =>
+    edge.method === request.method && edge.gift === request.gift
+      ? [edge.name]
+      : [],
+  ),
   ...(request.gift === 10_000 && request.method === "card"
     ? [ADR_FIGURE_COVERED]
     : []),
@@ -587,7 +595,7 @@ function checkCoverNetsGift(
     return violation("quoted", "no quote", "gross-up");
   }
 
-  const shape = differs(
+  const grossUpGap = differs(
     "quoted",
     "gross-up",
     { gift: quote.gift, cover: quote.cover, coverFees: quote.coverFees },
@@ -599,8 +607,8 @@ function checkCoverNetsGift(
     "the cover is not the charge less the gift",
   );
 
-  if (shape !== undefined) {
-    return shape;
+  if (grossUpGap !== undefined) {
+    return grossUpGap;
   }
 
   if (!Number.isSafeInteger(quote.charged)) {
@@ -809,23 +817,28 @@ const quoteCardAndWallet = (
     wallet: outcomeOf(request.gift, request.coverFees, "wallet"),
   });
 
-const observedPair = (trace: readonly Observation[]) =>
-  trace.find((observation) => observation.checkpoint === "quoted")?.value as
-    | { card: Outcome; wallet: Outcome }
-    | undefined;
+const observedPair = (trace: readonly Observation[]) => {
+  const value = valueAt(trace, "quoted");
+
+  return value instanceof Object &&
+    "card" in value &&
+    "wallet" in value &&
+    isOutcome(value.card) &&
+    isOutcome(value.wallet)
+    ? { card: value.card, wallet: value.wallet }
+    : undefined;
+};
 
 function withWallet(trace: readonly Observation[], change: Partial<QuoteSeen>) {
   const pair = observedPair(trace);
   const wallet = quoteOf(pair?.wallet);
 
-  if (pair === undefined || wallet === undefined) {
-    return undefined;
-  }
-
-  return replaceAt(trace, "quoted", {
-    ...pair,
-    wallet: { quote: { ...wallet, ...change } },
-  });
+  return pair === undefined || wallet === undefined
+    ? undefined
+    : replaceAt(trace, "quoted", {
+        ...pair,
+        wallet: { quote: { ...wallet, ...change } },
+      });
 }
 
 function checkWalletAsCard(

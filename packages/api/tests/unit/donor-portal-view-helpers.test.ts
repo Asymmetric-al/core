@@ -56,12 +56,12 @@ describe("buildDonorSettingsPatch", () => {
   });
 
   it("rejects unsupported runtime keys through the strict schema", () => {
-    expect(() =>
-      buildDonorSettingsPatch({
-        firstName: "Ada",
-        email: "ada@example.com",
-      } as unknown as Parameters<typeof buildDonorSettingsPatch>[0]),
-    ).toThrow();
+    const payload = {
+      firstName: "Ada",
+      email: "ada@example.com",
+    };
+
+    expect(() => buildDonorSettingsPatch(payload)).toThrow(/Unrecognized key/);
   });
 
   it("omits undefined fields (only sends what changed/present)", () => {

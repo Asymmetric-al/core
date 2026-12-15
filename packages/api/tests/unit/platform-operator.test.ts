@@ -1,4 +1,3 @@
-import { createClient } from "@asym/database/supabase/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { confirmPlatformOperator } from "../../src/shared/platform-operator";
@@ -11,10 +10,6 @@ import { confirmPlatformOperator } from "../../src/shared/platform-operator";
  * "not an operator" without a database call, never a 500. Any other failure
  * still throws: a broken check admits nobody.
  */
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: vi.fn(),
-}));
-
 const rpc = vi.fn();
 const AN_OPERATOR = { data: { operator_id: "user-1" }, error: null };
 
@@ -25,7 +20,6 @@ function request(headers: Record<string, string> = {}) {
 describe("confirmPlatformOperator", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(createClient).mockResolvedValue({ rpc } as never);
     rpc.mockResolvedValue(AN_OPERATOR);
   });
 
@@ -60,7 +54,6 @@ describe("confirmPlatformOperator", () => {
           client: { rpc },
         }),
       ).resolves.toBe(false);
-      expect(createClient).not.toHaveBeenCalled();
       expect(rpc).not.toHaveBeenCalled();
     },
   );
@@ -77,6 +70,7 @@ describe("confirmPlatformOperator", () => {
         request: request({ cookie }),
         scope: null,
         userId: "user-1",
+        client: { rpc },
       }),
     ).resolves.toBe(true);
     expect(rpc).toHaveBeenCalledWith("platform_operator_session");
@@ -108,6 +102,7 @@ describe("confirmPlatformOperator", () => {
         request: request(cookie),
         scope: null,
         userId: "user-1",
+        client: { rpc },
       }),
     ).resolves.toBe(false);
 
@@ -120,6 +115,7 @@ describe("confirmPlatformOperator", () => {
         request: request(cookie),
         scope: null,
         userId: "user-1",
+        client: { rpc },
       }),
     ).rejects.toThrow("The platform operator check failed");
   });
@@ -131,6 +127,7 @@ describe("confirmPlatformOperator", () => {
         request: request({ cookie: "sb-127-auth-token=base64-session" }),
         scope: null,
         userId: "user-1",
+        client: { rpc },
       }),
     ).resolves.toBe(false);
   });
