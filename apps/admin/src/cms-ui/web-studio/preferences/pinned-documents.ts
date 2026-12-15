@@ -1,4 +1,15 @@
 import { formatAdminURL, PREFERENCE_KEYS } from "payload/shared";
+import { z } from "zod";
+
+import {
+  isJsonBodyArray,
+  isJsonBodyRecord,
+  isNumber,
+  isObjectValue,
+  isString,
+} from "../../../../lib/value-guards";
+
+import type { JsonBodyValue } from "../../../../lib/value-guards";
 
 /**
  * Payload 4 keeps each user's pins in the `pinned-documents` preference as
@@ -29,29 +40,26 @@ export function pinnedDocumentsURL({
 export const pinnedDocumentKey = ({ id, collectionSlug }: PinnedDocumentRef) =>
   `${collectionSlug}:${String(id)}`;
 
+const pinnedPreferenceResponseSchema = z.object({
+  value: z.json().optional(),
+});
+
 /** Valid, de-duplicated pins from a stored preference value. */
-export function getPinnedItems(value: unknown): PinnedDocumentRef[] {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    !Array.isArray((value as { items?: unknown }).items)
-  ) {
+export function getPinnedItems(value: JsonBodyValue): PinnedDocumentRef[] {
+  if (!isJsonBodyRecord(value) || !isJsonBodyArray(value.items)) {
     return [];
   }
 
   const seen = new Set<string>();
 
-  return (value as { items: unknown[] }).items.flatMap((item) => {
-    if (!item || typeof item !== "object") {
+  return value.items.flatMap((item) => {
+    if (!isJsonBodyRecord(item)) {
       return [];
     }
 
-    const { id, collectionSlug } = item as Partial<PinnedDocumentRef>;
+    const { id, collectionSlug } = item;
 
-    if (
-      typeof collectionSlug !== "string" ||
-      (typeof id !== "string" && typeof id !== "number")
-    ) {
+    if (!isString(collectionSlug) || (!isString(id) && !isNumber(id))) {
       return [];
     }
 
@@ -76,9 +84,11 @@ export async function readPinnedDocuments(
     throw new Error("Unable to read pins");
   }
 
-  const preference = (await response.json()) as { value?: unknown };
+  const parsed = pinnedPreferenceResponseSchema.safeParse(
+    await response.json(),
+  );
 
-  return getPinnedItems(preference.value);
+  return parsed.success ? getPinnedItems(parsed.data.value) : [];
 }
 
 async function savePinnedDocuments(url: string, items: PinnedDocumentRef[]) {
@@ -121,11 +131,9 @@ export async function updatePinnedDocument({
   };
 
   // Same lock name as Payload's widget, so the two never interleave writes.
-  if (typeof navigator !== "undefined" && navigator.locks) {
-    await navigator.locks.request(`payload:pinned-documents:${url}`, update);
-  } else {
-    await update();
-  }
+  await (typeof navigator !== "undefined" && isObjectValue(navigator.locks)
+    ? navigator.locks.request(`payload:pinned-documents:${url}`, update)
+    : update());
 }
 
 /** React Query key for the Studio home's Payload dashboard lists. */

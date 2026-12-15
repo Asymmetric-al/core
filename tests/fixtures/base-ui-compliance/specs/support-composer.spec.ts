@@ -188,9 +188,12 @@ async function watchFocusLoss(page: Page) {
     spec.__focusLosses = losses;
     const pending = () => spec.__sendPending === true;
 
-    const describe = (node: EventTarget | null) =>
+    const readAriaLabel = (element: Element) =>
+      element.getAttribute("aria-label");
+
+    const describeNode = (node: EventTarget | null) =>
       node instanceof Element
-        ? `${node.tagName.toLowerCase()} "${node.getAttribute("aria-label") ?? node.textContent?.trim().slice(0, 40) ?? ""}"`
+        ? `${node.tagName.toLowerCase()} "${readAriaLabel(node) ?? node.textContent?.trim().slice(0, 40) ?? ""}"`
         : String(node);
 
     document.addEventListener(
@@ -199,7 +202,7 @@ async function watchFocusLoss(page: Page) {
         if (event.relatedTarget === null) {
           losses.push({
             pending: pending(),
-            what: `focus left ${describe(event.target)} for the page`,
+            what: `focus left ${describeNode(event.target)} for the page`,
           });
         }
       },
@@ -321,6 +324,20 @@ async function sendHeld(
     "focus fell to the page while the send landed",
   ).toEqual([]);
   expect(api.sends(kind)).toHaveLength(sentBefore + 1);
+}
+
+async function tabUntilFocused(
+  page: Page,
+  target: Locator,
+  maxPresses: number,
+) {
+  for (let presses = 0; presses < maxPresses; presses += 1) {
+    if (await target.evaluate((node) => node === document.activeElement)) {
+      break;
+    }
+
+    await page.keyboard.press("Tab");
+  }
 }
 
 for (const viewport of VIEWPORTS) {
@@ -513,13 +530,7 @@ for (const viewport of VIEWPORTS) {
     await page.keyboard.type("Sent the receipt again");
     await expect(addNote).toBeEnabled();
 
-    for (let presses = 0; presses < 8; presses += 1) {
-      if (await addNote.evaluate((node) => node === document.activeElement)) {
-        break;
-      }
-
-      await page.keyboard.press("Tab");
-    }
+    await tabUntilFocused(page, addNote, 8);
 
     await expect(addNote).toBeFocused();
     await sendHeld(page, api, {

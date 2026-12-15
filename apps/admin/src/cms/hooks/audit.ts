@@ -5,12 +5,21 @@ import type {
   CollectionAfterDeleteHook,
 } from "payload";
 
-export const logCmsChangeAudit: CollectionAfterChangeHook = async (args) => {
+type AuditDocument = {
+  id: number | string;
+  _status?: string | null;
+};
+
+export const logCmsChangeAudit: CollectionAfterChangeHook<AuditDocument> = (
+  args,
+) => {
   const { collection, doc, operation, previousDoc, req } = args;
   const context = getTenantContext(req);
+  const previousStatus = previousDoc?._status;
+  const currentStatus = doc?._status;
 
   const changedPublishState =
-    previousDoc?._status !== doc?._status && doc?._status === "published";
+    previousStatus !== currentStatus && currentStatus === "published";
 
   req.payload.logger.info({
     event: "cms.collection.change",
@@ -27,7 +36,9 @@ export const logCmsChangeAudit: CollectionAfterChangeHook = async (args) => {
   return doc;
 };
 
-export const logCmsDeleteAudit: CollectionAfterDeleteHook = async (args) => {
+export const logCmsDeleteAudit: CollectionAfterDeleteHook<AuditDocument> = (
+  args,
+) => {
   const { collection, doc, req } = args;
   const context = getTenantContext(req);
 

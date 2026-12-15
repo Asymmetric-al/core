@@ -3,9 +3,23 @@ import {
   filterStateOfGroups,
 } from "@asym/ui/components/shadcn/data-table";
 import { isFieldDisabled } from "payload/shared";
+import { z } from "zod";
 
+import {
+  isBoolean,
+  isFiniteNumber,
+  isJsonBodyArray,
+  isJsonBodyRecord,
+  isNumber,
+  isPlainObject,
+  isString,
+} from "../../../../../../lib/value-guards";
 import { columnLabel } from "./payload-list-grid";
 
+import type {
+  JsonBodyObject,
+  JsonBodyValue,
+} from "../../../../../../lib/value-guards";
 import type {
   AdvancedFilterState,
   FilterCondition,
@@ -14,7 +28,7 @@ import type {
   FilterOption,
   FilterValue,
 } from "@asym/ui/components/shadcn/data-table";
-import type { Where } from "payload";
+import type { ClientField, Where, WhereField } from "payload";
 
 /**
  * Bridges Core's shared filter builder and Payload's list query.
@@ -28,21 +42,52 @@ import type { Where } from "payload";
  * state to and from Payload's `where`.
  */
 
-type PayloadFieldLike = {
-  type?: string;
-  name?: string;
-  label?: unknown;
-  hasMany?: boolean;
-  options?: unknown[];
-  relationTo?: string | string[];
-  fields?: unknown[];
-  tabs?: unknown[];
-  admin?: {
-    hidden?: boolean;
-    /** Payload 4: `true`, or per area (`filter`, `groupBy`, `column`). */
-    disabled?: unknown;
-  } | null;
-};
+const fieldLabelSchema = z.union([
+  z.string(),
+  z.record(z.string(), z.string().optional().catch(undefined)),
+  z.literal(false),
+]);
+
+type FieldLabel = z.infer<typeof fieldLabelSchema>;
+
+const fieldOptionSchema = z.union([
+  z.string(),
+  z.object({
+    label: fieldLabelSchema.optional().catch(undefined),
+    value: z.string(),
+  }),
+]);
+
+type FieldOptionEntry = z.infer<typeof fieldOptionSchema>;
+
+const payloadFieldLikeSchema = z.object({
+  type: z.string().optional().catch(undefined),
+  name: z.string().optional().catch(undefined),
+  label: fieldLabelSchema.optional().catch(undefined),
+  hasMany: z.boolean().optional().catch(undefined),
+  options: z
+    .array(fieldOptionSchema.optional().catch(undefined))
+    .optional()
+    .catch(undefined),
+  relationTo: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .catch(undefined),
+  fields: z.array(z.unknown()).optional().catch(undefined),
+  tabs: z.array(z.unknown()).optional().catch(undefined),
+  admin: z
+    .object({
+      hidden: z.boolean().optional().catch(undefined),
+      /** Payload 4: `true`, or per area (`filter`, `groupBy`, `column`). */
+      disabled: z.unknown().optional(),
+    })
+    .nullish()
+    .catch(undefined),
+});
+
+type PayloadFieldLike = z.infer<typeof payloadFieldLikeSchema>;
+
+export type PayloadFilterFieldInput = ClientField | JsonBodyValue;
 
 const TEXT_OPERATORS: FilterOperator[] = [
   "contains",
@@ -111,16 +156,15 @@ function humanize(name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function readLabel(label: unknown, fallback: string): string {
-  if (typeof label === "string" && label.trim()) {
+function readLabel(label: FieldLabel | undefined, fallback: string): string {
+  if (isString(label) && label.trim()) {
     return label;
   }
 
-  if (label && typeof label === "object") {
-    const record = label as Record<string, unknown>;
-    const value = record.en ?? Object.values(record)[0];
+  if (label !== false && label !== undefined && !isString(label)) {
+    const value = label.en ?? Object.values(label)[0];
 
-    if (typeof value === "string" && value.trim()) {
+    if (isString(value) && value.trim()) {
       return value;
     }
   }
@@ -128,23 +172,21 @@ function readLabel(label: unknown, fallback: string): string {
   return humanize(fallback);
 }
 
-function readOptions(options: unknown[] | undefined): FilterOption[] {
+function readOptions(
+  options: readonly (FieldOptionEntry | undefined)[] | undefined,
+): FilterOption[] {
   return (options ?? []).flatMap((option) => {
-    if (typeof option === "string") {
+    if (option === undefined) {
+      return [];
+    }
+
+    if (isString(option)) {
       return [{ label: humanize(option), value: option }];
     }
 
-    if (option && typeof option === "object") {
-      const { label, value } = option as { label?: unknown; value?: unknown };
-
-      if (typeof value !== "string") {
-        return [];
-      }
-
-      return [{ label: readLabel(label, value), value }];
-    }
-
-    return [];
+    return [
+      { label: readLabel(option.label, option.value), value: option.value },
+    ];
   });
 }
 
@@ -155,8 +197,9 @@ export type RelationshipFilterOptions = Readonly<
 
 function toDefinition(
   field: PayloadFieldLike,
-  relationshipOptions: RelationshipFilterOptions = {},
+  relationshipOptions?: RelationshipFilterOptions,
 ): FilterFieldDefinition | null {
+  const optionsByField = relationshipOptions ?? {};
   const { name, type } = field;
 
   if (!name || !type) {
@@ -173,8 +216,8 @@ function toDefinition(
 
   // A relationship to one collection filters by the related document (its
   // id); a polymorphic relationship has no single list to choose from.
-  if (type === "relationship" && typeof field.relationTo === "string") {
-    const options = [...(relationshipOptions[name] ?? [])];
+  if (type === "relationship" && isString(field.relationTo)) {
+    const options = [...(optionsByField[name] ?? [])];
 
     return field.hasMany
       ? {
@@ -238,16 +281,20 @@ function toDefinition(
  * unnamed tabs) are flattened; named tabs and groups nest their fields under
  * their own name, so they are not top-level paths.
  */
-function topLevelFields(fields: readonly unknown[]): PayloadFieldLike[] {
+function topLevelFields(
+  fields: readonly PayloadFilterFieldInput[],
+): PayloadFieldLike[] {
   const out: PayloadFieldLike[] = [];
 
   const visit = (list: readonly unknown[]) => {
     for (const raw of list) {
-      if (!raw || typeof raw !== "object") {
+      const parsed = payloadFieldLikeSchema.safeParse(raw);
+
+      if (!parsed.success) {
         continue;
       }
 
-      const field = raw as PayloadFieldLike;
+      const field = parsed.data;
 
       if (field.type && LAYOUT_TYPES.has(field.type) && !field.name) {
         visit(field.fields ?? []);
@@ -256,10 +303,10 @@ function topLevelFields(fields: readonly unknown[]): PayloadFieldLike[] {
 
       if (field.type === "tabs") {
         for (const tab of field.tabs ?? []) {
-          const { name, fields: tabFields } = (tab ?? {}) as PayloadFieldLike;
+          const parsedTab = payloadFieldLikeSchema.safeParse(tab);
 
-          if (!name) {
-            visit(tabFields ?? []);
+          if (parsedTab.success && !parsedTab.data.name) {
+            visit(parsedTab.data.fields ?? []);
           }
         }
 
@@ -278,7 +325,7 @@ function topLevelFields(fields: readonly unknown[]): PayloadFieldLike[] {
 }
 
 function collect(
-  fields: unknown[],
+  fields: readonly PayloadFilterFieldInput[],
   into: FilterFieldDefinition[],
   relationshipOptions: RelationshipFilterOptions,
 ): void {
@@ -293,19 +340,22 @@ function collect(
 
 /** The filterable top-level fields of a collection, for `FilterBuilder`. */
 export function payloadFilterFields(
-  fields: readonly unknown[],
+  fields: readonly PayloadFilterFieldInput[],
   {
     hasDrafts,
-    relationshipOptions = {},
+    relationshipOptions,
   }: { hasDrafts: boolean; relationshipOptions?: RelationshipFilterOptions },
 ): FilterFieldDefinition[] {
   const definitions: FilterFieldDefinition[] = [];
+
   collect(
-    fields.filter(
-      (field) => (field as PayloadFieldLike | null)?.name !== "_status",
-    ),
+    fields.filter((field) => {
+      const parsed = payloadFieldLikeSchema.safeParse(field);
+
+      return !parsed.success || parsed.data.name !== "_status";
+    }),
     definitions,
-    relationshipOptions,
+    relationshipOptions ?? {},
   );
 
   if (hasDrafts) {
@@ -337,12 +387,12 @@ function endOfDay(value: Date): Date {
   return day;
 }
 
-function asDate(value: FilterValue): Date | null {
+function asDate(value: FilterValue | JsonBodyValue): Date | null {
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value;
   }
 
-  if (typeof value === "string" && value) {
+  if (isString(value) && value) {
     const parsed = new Date(value);
 
     return Number.isNaN(parsed.getTime()) ? null : parsed;
@@ -351,44 +401,79 @@ function asDate(value: FilterValue): Date | null {
   return null;
 }
 
-function asNumber(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+function asNumber(value: FilterValue | JsonBodyValue): number | null {
+  return isFiniteNumber(value) ? value : null;
+}
+
+function numberOperatorWhereField(
+  operator: FilterOperator,
+  value: number,
+): WhereField | null {
+  if (operator === "equals") {
+    return { equals: value };
+  }
+
+  if (operator === "not_equals") {
+    return { not_equals: value };
+  }
+
+  if (operator === "gt") {
+    return { greater_than: value };
+  }
+
+  if (operator === "gte") {
+    return { greater_than_equal: value };
+  }
+
+  if (operator === "lt") {
+    return { less_than: value };
+  }
+
+  if (operator === "lte") {
+    return { less_than_equal: value };
+  }
+
+  return null;
 }
 
 /** One condition as a Payload operator object, or null while incomplete. */
 function toOperatorObject(
   condition: FilterCondition,
   definition: FilterFieldDefinition,
-): Record<string, unknown> | null {
+): WhereField | null {
   const { operator, value } = condition;
 
-  switch (operator) {
-    case "is_empty": {
-      return { exists: false };
-    }
+  if (operator === "is_empty") {
+    return { exists: false };
+  }
 
-    case "is_not_empty": {
-      return { exists: true };
-    }
+  if (operator === "is_not_empty") {
+    return { exists: true };
+  }
 
-    case "is_true": {
-      return { equals: true };
-    }
+  if (operator === "is_true") {
+    return { equals: true };
+  }
 
-    case "is_false": {
-      return { equals: false };
-    }
-
-    default: {
-      break;
-    }
+  if (operator === "is_false") {
+    return { equals: false };
   }
 
   if (definition.type === "date") {
     if (operator === "between") {
-      const range = (value ?? {}) as { from?: unknown; to?: unknown };
-      const from = asDate((range.from ?? null) as FilterValue);
-      const to = asDate((range.to ?? null) as FilterValue);
+      if (!isPlainObject(value)) {
+        return null;
+      }
+
+      const from =
+        "from" in value && (value.from instanceof Date || isString(value.from))
+          ? asDate(value.from)
+          : null;
+
+      const to =
+        "to" in value && (value.to instanceof Date || isString(value.to))
+          ? asDate(value.to)
+          : null;
 
       if (!from || !to) {
         return null;
@@ -406,34 +491,36 @@ function toOperatorObject(
       return null;
     }
 
-    switch (operator) {
-      case "before": {
-        return { less_than: startOfDay(day).toISOString() };
-      }
-
-      case "after": {
-        return { greater_than: endOfDay(day).toISOString() };
-      }
-
-      case "on_or_before": {
-        return { less_than_equal: endOfDay(day).toISOString() };
-      }
-
-      case "on_or_after": {
-        return { greater_than_equal: startOfDay(day).toISOString() };
-      }
-
-      default: {
-        return null;
-      }
+    if (operator === "before") {
+      return { less_than: startOfDay(day).toISOString() };
     }
+
+    if (operator === "after") {
+      return { greater_than: endOfDay(day).toISOString() };
+    }
+
+    if (operator === "on_or_before") {
+      return { less_than_equal: endOfDay(day).toISOString() };
+    }
+
+    if (operator === "on_or_after") {
+      return { greater_than_equal: startOfDay(day).toISOString() };
+    }
+
+    return null;
   }
 
   if (definition.type === "number") {
     if (operator === "between") {
-      const range = (value ?? {}) as { min?: unknown; max?: unknown };
-      const min = asNumber(range.min);
-      const max = asNumber(range.max);
+      if (!isPlainObject(value)) {
+        return null;
+      }
+
+      const min =
+        "min" in value && isFiniteNumber(value.min) ? value.min : null;
+
+      const max =
+        "max" in value && isFiniteNumber(value.max) ? value.max : null;
 
       if (min === null || max === null) {
         return null;
@@ -448,16 +535,7 @@ function toOperatorObject(
       return null;
     }
 
-    const key = {
-      equals: "equals",
-      not_equals: "not_equals",
-      gt: "greater_than",
-      gte: "greater_than_equal",
-      lt: "less_than",
-      lte: "less_than_equal",
-    }[operator as string];
-
-    return key ? { [key]: number } : null;
+    return numberOperatorWhereField(operator, number);
   }
 
   if (operator === "in" || operator === "not_in") {
@@ -465,33 +543,36 @@ function toOperatorObject(
       ? value.filter((item) => item !== "")
       : [];
 
-    return list.length > 0 ? { [operator]: list } : null;
+    if (list.length === 0) {
+      return null;
+    }
+
+    return operator === "in" ? { in: list } : { not_in: list };
   }
 
-  const text = typeof value === "string" ? value.trim() : "";
+  const text = isString(value) ? value.trim() : "";
 
   if (!text) {
     return null;
   }
 
-  switch (operator) {
-    case "equals":
-    case "not_equals": {
-      return { [operator]: text };
-    }
-
-    case "contains": {
-      return { like: text };
-    }
-
-    case "not_contains": {
-      return { not_like: text };
-    }
-
-    default: {
-      return null;
-    }
+  if (operator === "equals") {
+    return { equals: text };
   }
+
+  if (operator === "not_equals") {
+    return { not_equals: text };
+  }
+
+  if (operator === "contains") {
+    return { like: text };
+  }
+
+  if (operator === "not_contains") {
+    return { not_like: text };
+  }
+
+  return null;
 }
 
 /**
@@ -508,16 +589,14 @@ export function filterStateToWhere(
   const byId = new Map(definitions.map((field) => [field.id, field]));
 
   const groups = filterGroupsOf(state).flatMap((group) => {
-    const clauses = group.conditions.flatMap((condition) => {
+    const clauses: Where[] = group.conditions.flatMap((condition) => {
       const definition = byId.get(condition.field);
 
       const operatorObject = definition
         ? toOperatorObject(condition, definition)
         : null;
 
-      return operatorObject
-        ? [{ [condition.field]: operatorObject } as Where]
-        : [];
+      return operatorObject ? [{ [condition.field]: operatorObject }] : [];
     });
 
     return clauses.length > 0 ? [{ and: clauses }] : [];
@@ -526,33 +605,72 @@ export function filterStateToWhere(
   return groups.length > 0 ? { or: groups } : {};
 }
 
-const DATE_READERS: Record<string, FilterOperator> = {
-  less_than: "before",
-  greater_than: "after",
-  less_than_equal: "on_or_before",
-  greater_than_equal: "on_or_after",
-};
+function readDateOperator(key: string): FilterOperator | null {
+  switch (key) {
+    case "less_than": {
+      return "before";
+    }
 
-const NUMBER_READERS: Record<string, FilterOperator> = {
-  equals: "equals",
-  not_equals: "not_equals",
-  greater_than: "gt",
-  greater_than_equal: "gte",
-  less_than: "lt",
-  less_than_equal: "lte",
-};
+    case "greater_than": {
+      return "after";
+    }
+
+    case "less_than_equal": {
+      return "on_or_before";
+    }
+
+    case "greater_than_equal": {
+      return "on_or_after";
+    }
+
+    default: {
+      return null;
+    }
+  }
+}
+
+function readNumberOperator(key: string): FilterOperator | null {
+  switch (key) {
+    case "equals": {
+      return "equals";
+    }
+
+    case "not_equals": {
+      return "not_equals";
+    }
+
+    case "greater_than": {
+      return "gt";
+    }
+
+    case "greater_than_equal": {
+      return "gte";
+    }
+
+    case "less_than": {
+      return "lt";
+    }
+
+    case "less_than_equal": {
+      return "lte";
+    }
+
+    default: {
+      return null;
+    }
+  }
+}
 
 function readCondition(
   field: string,
-  operatorObject: unknown,
+  operatorObject: JsonBodyValue,
   definition: FilterFieldDefinition,
 ): Omit<FilterCondition, "id"> | null {
-  if (!operatorObject || typeof operatorObject !== "object") {
+  if (!isJsonBodyRecord(operatorObject)) {
     return null;
   }
 
-  const entries = Object.entries(operatorObject as Record<string, unknown>);
-  const keys = entries.map(([key]) => key).sort();
+  const entries = Object.entries(operatorObject);
 
   const make = (operator: FilterOperator, value: FilterValue) => ({
     field,
@@ -561,22 +679,20 @@ function readCondition(
   });
 
   if (
-    keys.length === 2 &&
-    keys[0] === "greater_than_equal" &&
-    keys[1] === "less_than_equal"
+    entries.length === 2 &&
+    "greater_than_equal" in operatorObject &&
+    "less_than_equal" in operatorObject
   ) {
-    const record = operatorObject as Record<string, unknown>;
-
     if (definition.type === "date") {
-      const from = asDate(record.greater_than_equal as FilterValue);
-      const to = asDate(record.less_than_equal as FilterValue);
+      const from = asDate(operatorObject.greater_than_equal);
+      const to = asDate(operatorObject.less_than_equal);
 
       return from && to ? make("between", { from, to }) : null;
     }
 
     if (definition.type === "number") {
-      const min = asNumber(record.greater_than_equal);
-      const max = asNumber(record.less_than_equal);
+      const min = asNumber(operatorObject.greater_than_equal);
+      const max = asNumber(operatorObject.less_than_equal);
 
       return min !== null && max !== null
         ? make("between", { min, max })
@@ -586,31 +702,33 @@ function readCondition(
     return null;
   }
 
-  if (entries.length !== 1) {
+  const firstEntry = entries[0];
+
+  if (entries.length !== 1 || !firstEntry) {
     return null;
   }
 
-  const [[key, value]] = entries as [[string, unknown]];
+  const [key, value] = firstEntry;
 
-  if (key === "exists" && typeof value === "boolean") {
+  if (key === "exists" && isBoolean(value)) {
     return make(value ? "is_not_empty" : "is_empty", null);
   }
 
   if (definition.type === "boolean") {
-    return key === "equals" && typeof value === "boolean"
+    return key === "equals" && isBoolean(value)
       ? make(value ? "is_true" : "is_false", null)
       : null;
   }
 
   if (definition.type === "date") {
-    const operator = DATE_READERS[key];
-    const day = asDate(value as FilterValue);
+    const operator = readDateOperator(key);
+    const day = asDate(value);
 
     return operator && day ? make(operator, day) : null;
   }
 
   if (definition.type === "number") {
-    const operator = NUMBER_READERS[key];
+    const operator = readNumberOperator(key);
     const number = asNumber(value);
 
     return operator && number !== null ? make(operator, number) : null;
@@ -618,16 +736,16 @@ function readCondition(
 
   // Choices hold string values; Payload's numeric document ids (from a link
   // or a saved preference) read as the same choice.
-  const choice = (item: unknown) =>
-    typeof item === "number" &&
+  const choice = (item: JsonBodyValue): JsonBodyValue =>
+    isNumber(item) &&
     (definition.type === "select" || definition.type === "multi-select")
       ? String(item)
       : item;
 
-  if ((key === "in" || key === "not_in") && Array.isArray(value)) {
+  if ((key === "in" || key === "not_in") && isJsonBodyArray(value)) {
     const items = value.map(choice);
 
-    if (!items.every((item): item is string => typeof item === "string")) {
+    if (!items.every((item): item is string => isString(item))) {
       return null;
     }
 
@@ -636,7 +754,7 @@ function readCondition(
 
   const text = choice(value);
 
-  if (typeof text !== "string") {
+  if (!isString(text)) {
     return null;
   }
 
@@ -661,24 +779,31 @@ function readCondition(
   }
 }
 
+type ReadClausesResult = {
+  pairs: [string, JsonBodyValue][];
+  lossy: boolean;
+};
+
+type ReadWhereResult = {
+  state: AdvancedFilterState;
+  exact: boolean;
+};
+
 /**
  * The field clauses of a list of where clauses. A clause that nests its own
  * `and`/`or` cannot be shown as one flat row, so it marks the read as lossy.
  */
-function readClauses(clauses: unknown[]): {
-  pairs: [string, unknown][];
-  lossy: boolean;
-} {
+function readClauses(clauses: readonly JsonBodyValue[]): ReadClausesResult {
   let lossy = false;
 
   const pairs = clauses.flatMap((clause) => {
-    if (!clause || typeof clause !== "object") {
+    if (!isJsonBodyRecord(clause)) {
       lossy = true;
 
       return [];
     }
 
-    return Object.entries(clause as Record<string, unknown>).filter(([key]) => {
+    return Object.entries(clause).filter(([key]) => {
       const nested = key === "and" || key === "or";
 
       if (nested) {
@@ -693,48 +818,44 @@ function readClauses(clauses: unknown[]): {
 }
 
 function readWhere(
-  where: unknown,
+  where: Where | JsonBodyValue,
   definitions: readonly FilterFieldDefinition[],
-): { state: AdvancedFilterState; exact: boolean } {
+): ReadWhereResult {
   const byId = new Map(definitions.map((field) => [field.id, field]));
   // The where as an OR of AND groups of field clauses: Payload's own shape,
   // which the grouped builder shows group by group.
-  let pairGroups: [string, unknown][][] = [];
+  let pairGroups: [string, JsonBodyValue][][] = [];
   let exact = true;
 
-  if (where && typeof where === "object") {
-    const record = where as { or?: unknown; and?: unknown };
-
+  if (isJsonBodyRecord(where)) {
     // A clause beside an `or` or `and` list (a root `_status` next to the
     // groups, a key next to a group's `and`) has no row in the builder;
     // editing would silently drop it, so such a where is not editable.
-    const besideList = (value: unknown, list: "or" | "and") =>
-      Object.keys(value as Record<string, unknown>).some((key) => key !== list);
+    const besideList = (value: JsonBodyObject, list: "or" | "and") =>
+      Object.keys(value).some((key) => key !== list);
 
-    const clauseGroups = Array.isArray(record.or)
-      ? record.or.map((group) => {
-          const and = (group as { and?: unknown } | null)?.and;
+    const clauseGroups: (readonly JsonBodyValue[])[] = isJsonBodyArray(where.or)
+      ? where.or.map((group): readonly JsonBodyValue[] => {
+          if (isJsonBodyRecord(group) && isJsonBodyArray(group.and)) {
+            if (besideList(group, "and")) {
+              exact = false;
+            }
 
-          if (!Array.isArray(and)) {
-            return [group];
+            return group.and;
           }
 
-          if (besideList(group, "and")) {
-            exact = false;
-          }
-
-          return and;
+          return [group];
         })
-      : [Array.isArray(record.and) ? record.and : [where]];
+      : [isJsonBodyArray(where.and) ? where.and : [where]];
 
-    if (Array.isArray(record.or) && besideList(record, "or")) {
+    if (isJsonBodyArray(where.or) && besideList(where, "or")) {
       exact = false;
     }
 
     if (
-      !Array.isArray(record.or) &&
-      Array.isArray(record.and) &&
-      besideList(record, "and")
+      !isJsonBodyArray(where.or) &&
+      isJsonBodyArray(where.and) &&
+      besideList(where, "and")
     ) {
       exact = false;
     }
@@ -786,7 +907,7 @@ function readWhere(
  * check `canEditWhere` before letting the builder rewrite such a where.
  */
 export function whereToFilterState(
-  where: unknown,
+  where: Where | JsonBodyValue,
   definitions: readonly FilterFieldDefinition[],
 ): AdvancedFilterState {
   return readWhere(where, definitions).state;
@@ -799,7 +920,7 @@ export function whereToFilterState(
  * offers to clear it instead.
  */
 export function canEditWhere(
-  where: unknown,
+  where: Where | JsonBodyValue,
   definitions: readonly FilterFieldDefinition[],
 ): boolean {
   return readWhere(where, definitions).exact;
@@ -828,13 +949,15 @@ export interface GroupByFieldOption {
 
 /** The fields a collection's list can be grouped by, for the Group by menu. */
 export function payloadGroupByFields(
-  fields: readonly unknown[],
+  fields: readonly PayloadFilterFieldInput[],
   { hasDrafts }: { hasDrafts: boolean },
 ): GroupByFieldOption[] {
   const options = topLevelFields(
-    fields.filter(
-      (field) => (field as PayloadFieldLike | null)?.name !== "_status",
-    ),
+    fields.filter((field) => {
+      const parsed = payloadFieldLikeSchema.safeParse(field);
+
+      return !parsed.success || parsed.data.name !== "_status";
+    }),
   ).flatMap((field) =>
     field.name &&
     field.type &&

@@ -186,15 +186,19 @@ export async function requireWebStudioAccess(
         }).find((choice) => choice.assignmentId === assignment.assignmentId)
           ?.prefix || "/";
 
+  const baseScope: DocumentScope = {
+    userId: signedIn.userId,
+    tenantId: assignment.tenantId,
+    assignmentId: assignment.assignmentId,
+    addressPrefix: "",
+    sessionSignal: await readServerSessionSignal(),
+  };
+
+  const scope: DocumentScope =
+    generation === null ? baseScope : { ...baseScope, generation };
+
   return {
-    scope: {
-      userId: signedIn.userId,
-      tenantId: assignment.tenantId,
-      assignmentId: assignment.assignmentId,
-      addressPrefix: "",
-      ...(generation === null ? {} : { generation }),
-      sessionSignal: await readServerSessionSignal(),
-    },
+    scope,
     organization: {
       name:
         signedIn.organizationNames.get(assignment.tenantId) ??
@@ -225,10 +229,15 @@ export async function readWebStudioSelection(): Promise<WebStudioSelectionState>
     return { kind: "none" };
   }
 
-  return {
+  const selected: Extract<WebStudioSelectionState, { kind: "selected" }> = {
     kind: "selected",
     tenantId: decision.assignment.tenantId,
     assignmentId: decision.assignment.assignmentId,
-    ...(generation === null ? {} : { generation }),
   };
+
+  if (generation !== null) {
+    selected.generation = generation;
+  }
+
+  return selected;
 }

@@ -27,6 +27,12 @@ import type { Side, Staff } from "./wp8a-rest1-harness";
 const MIGRATION =
   "supabase/migrations/20270188010000_al2681_worker_ledger_pages.sql";
 
+const LATER_MIGRATION =
+  "supabase/migrations/20270194010000_al2681_worker_partner_figures.sql";
+
+const NEWEST_MIGRATION =
+  "supabase/migrations/20270200010000_al2681_worker_hidden_donor_rules.sql";
+
 const PREDECESSOR_MIGRATION =
   "supabase/migrations/20270138010000_wp4b_wave2a_portals.sql";
 
@@ -66,10 +72,10 @@ const predecessorSql = between(
   "$$;",
 );
 
-const migration = () => readFileSync(MIGRATION, "utf-8");
+const migration = (file = MIGRATION) => readFileSync(file, "utf-8");
 
-const upBody = () => {
-  const sql = migration();
+const upBody = (file = MIGRATION) => {
+  const sql = migration(file);
 
   return sql.slice(
     sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
@@ -77,8 +83,8 @@ const upBody = () => {
   );
 };
 
-const downBody = () =>
-  migration()
+const downBody = (file = MIGRATION) =>
+  migration(file)
     .match(
       /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
     )?.[1]
@@ -1233,6 +1239,13 @@ describe.skipIf(!ADMIN_URL)(
           [revokedWorker.assignment],
         );
 
+        const revokedAtWorker = await member(A, "missionary");
+        await role(db, null);
+        await db.query(
+          "UPDATE authz.memberships SET revoked_at = now() WHERE id = $1",
+          [revokedAtWorker.assignment],
+        );
+
         const refusedCallers: [string, Staff, Record<string, string> | null][] =
           [
             [
@@ -1269,6 +1282,14 @@ describe.skipIf(!ADMIN_URL)(
               {
                 "x-asym-tenant": A.tenant,
                 "x-asym-assignment": revokedWorker.assignment,
+              },
+            ],
+            [
+              "missionary membership with revoked_at set",
+              revokedAtWorker,
+              {
+                "x-asym-tenant": A.tenant,
+                "x-asym-assignment": revokedAtWorker.assignment,
               },
             ],
             [
@@ -1598,7 +1619,173 @@ describe.skipIf(!ADMIN_URL)(
         expect(page2.calls[8]!.rowCount).toBe(3);
       }));
 
-    it("restores predecessor reader definition, owner and grants on Down and reapplies Up cleanly", () =>
+    it("walks the page in (date, gift, line) descending order and reads the reader in date descending, gift ascending, fund, worker and line order; put in the reader's order the page equals the reader row by row on the shared columns, restricted donor included", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const finance = await staff(db, A, "finance");
+        const field = await member(A, "missionary");
+        const named = (await member(A, "donor")).donor!;
+        const restrictedGiver = await member(A, "donor");
+        const fee = await feeFund(db, A);
+
+        const workerFund = await createFund(
+          A,
+          "Order Worker Fund",
+          field.worker!,
+        );
+
+        const otherFund = await createFund(A, "Order Other Fund");
+
+        await role(db, null);
+        await db.query(
+          `UPDATE public.parties
+              SET security_level = 'restricted',
+                  security_level_source = 'manual',
+                  public_alias = 'Protected Supporter'
+            WHERE id = $1`,
+          [restrictedGiver.party],
+        );
+
+        for (const [donor, dayOffset, anonymous] of [
+          [named, 1, false],
+          [restrictedGiver.donor!, 1, false],
+          [named, 1, true],
+          [restrictedGiver.donor!, 2, false],
+          [named, 3, false],
+        ] as const) {
+          await post(
+            A,
+            donor,
+            [
+              { worker: field.worker!, amount: 1000 + dayOffset * 10 },
+              { fund: workerFund, amount: 500 + dayOffset },
+              { fund: fee, fee: true, amount: 90 },
+            ],
+            { kind: "manual", day: dayOffset, anonymous },
+          );
+        }
+
+        const moved = await post(
+          A,
+          restrictedGiver.donor!,
+          [{ fund: otherFund, amount: 720 }],
+          { kind: "manual", day: 2 },
+        );
+
+        await successor(A, moved.id, finance, "fund_correction", {
+          line: moved.lines[0],
+          from: otherFund,
+          fund: workerFund,
+        });
+
+        const columns = `tenant_id, posted_gift_id, fund_id, missionary_id, legal_entity_id, donor_id, is_anonymous,
+                         gift_date::text AS gift_date, currency, effective_amount_cents::text AS effective_amount_cents,
+                         recorded_outside_asym`;
+
+        const page = (await walkWorkerPages(field, null, 3)).rows;
+        assertStrictlyDescending(page);
+
+        const reader = await readAs(
+          field,
+          `SELECT ${columns} FROM public.missionary_posted_effective_lines()`,
+        );
+
+        const nullsLast = (a: string | null, b: string | null) =>
+          a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? -1 : 1;
+
+        const inReaderOrder = [...page].sort(
+          (a, b) =>
+            (a.gift_date === b.gift_date
+              ? 0
+              : a.gift_date > b.gift_date
+                ? -1
+                : 1) ||
+            nullsLast(a.posted_gift_id, b.posted_gift_id) ||
+            nullsLast(a.fund_id, b.fund_id) ||
+            nullsLast(a.missionary_id, b.missionary_id) ||
+            a.line_number - b.line_number,
+        );
+
+        const shared = (row: Record<string, unknown>) => ({
+          tenant_id: row.tenant_id,
+          posted_gift_id: row.posted_gift_id,
+          fund_id: row.fund_id,
+          missionary_id: row.missionary_id,
+          legal_entity_id: row.legal_entity_id,
+          donor_id: row.donor_id,
+          is_anonymous: row.is_anonymous,
+          gift_date: row.gift_date,
+          currency: row.currency,
+          effective_amount_cents: row.effective_amount_cents,
+          recorded_outside_asym: row.recorded_outside_asym,
+        });
+
+        expect(page).toHaveLength(11);
+        expect(reader.map(shared)).toEqual(inReaderOrder.map(shared));
+        expect(
+          page.filter((row) => row.donor_id === restrictedGiver.donor),
+        ).toEqual([]);
+        expect(
+          page.filter((row) => row.is_anonymous && row.donor_id === null),
+        ).toHaveLength(7);
+      }));
+
+    it("answers the running release's range-paged call of missionary_posted_effective_lines with the same rows as a direct call", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const field = await member(A, "missionary");
+        const giver = (await member(A, "donor")).donor!;
+
+        for (const dayOffset of [1, 1, 2, 3, 4]) {
+          await post(
+            A,
+            giver,
+            [
+              { worker: field.worker!, amount: 700 + dayOffset },
+              { worker: field.worker!, amount: 300 },
+            ],
+            { kind: "manual", day: dayOffset, anonymous: dayOffset === 2 },
+          );
+        }
+
+        const releaseCall = (limit: number, offset: number) =>
+          readAs(
+            field,
+            `WITH pgrst_source AS (
+               SELECT pgrst_call.*
+                 FROM public.missionary_posted_effective_lines() AS pgrst_call
+             )
+             SELECT pg_catalog.count(_postgrest_t) AS page_total,
+                    COALESCE(pg_catalog.json_agg(_postgrest_t), '[]') AS body
+               FROM (SELECT pgrst_source.* FROM pgrst_source LIMIT $1 OFFSET $2) AS _postgrest_t`,
+            [limit, offset],
+          );
+
+        const direct = (
+          await readAs(
+            field,
+            `SELECT COALESCE(pg_catalog.json_agg(t), '[]') AS body
+               FROM (SELECT * FROM public.missionary_posted_effective_lines()) AS t`,
+          )
+        )[0].body as unknown[];
+
+        expect(direct).toHaveLength(10);
+
+        const [first] = await releaseCall(1000, 0);
+        expect(Number(first.page_total)).toBe(10);
+        expect(first.body).toEqual(direct);
+
+        const walked: unknown[] = [];
+
+        for (let offset = 0; offset < 20; offset += 3) {
+          const [paged] = await releaseCall(3, offset);
+          walked.push(...(paged.body as unknown[]));
+        }
+
+        expect(walked).toEqual(direct);
+      }));
+
+    it("restores predecessor reader definition, owner and grants on Down, after the two later migrations' Downs in reverse order, and reapplies the three Ups in order", () =>
       inTx(db, async () => {
         const state = async () =>
           (
@@ -1625,6 +1812,14 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("RELEASE SAVEPOINT predecessor_state");
         expect(prior.reader).not.toEqual(live.reader);
 
+        const newestDown = downBody(NEWEST_MIGRATION);
+        expect(newestDown).toBeTruthy();
+        await db.query(newestDown!);
+
+        const laterDown = downBody(LATER_MIGRATION);
+        expect(laterDown).toBeTruthy();
+        await db.query(laterDown!);
+
         const down = downBody();
         expect(down).toBeTruthy();
         await db.query(down!);
@@ -1634,6 +1829,8 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await db.query(upBody());
+        await db.query(upBody(LATER_MIGRATION));
+        await db.query(upBody(NEWEST_MIGRATION));
         expect(await state()).toEqual(live);
       }));
   },

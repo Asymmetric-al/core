@@ -1,11 +1,13 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { parseJsonResponse } from "../http/parse-json-response";
 import { getQueryClient } from "../providers/query-client";
+import type { JsonObject } from "../types/json";
 
 export type MissionaryPortalTask = {
   id: string;
@@ -44,7 +46,7 @@ export type MissionaryPortalSnapshot = {
     missionField: string | null;
     location: string | null;
     coverUrl: string | null;
-    socialLinks: Record<string, unknown>;
+    socialLinks: JsonObject;
   };
   support: {
     goalCents: number | null;
@@ -104,6 +106,10 @@ export type MissionaryPortalSnapshot = {
   };
 };
 
+const pendingFollowRequestsResponseSchema = z.looseObject({
+  requests: z.array(z.unknown()).optional(),
+});
+
 const MISSIONARY_PORTAL_QUERY_KEY = ["missionary", "portal"] as const;
 
 export async function fetchMissionaryPortalSnapshot(): Promise<MissionaryPortalSnapshot> {
@@ -153,8 +159,9 @@ export function usePendingFollowRequestCount({
         },
       );
 
-      const payload = await parseJsonResponse<{ requests?: unknown[] }>(
+      const payload = await parseJsonResponse(
         response,
+        pendingFollowRequestsResponseSchema,
       );
 
       return payload.requests?.length ?? 0;

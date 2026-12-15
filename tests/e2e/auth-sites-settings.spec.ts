@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { z } from "zod";
 
 import { waitForOverlayOpen } from "./helpers/overlay";
 
@@ -23,6 +24,29 @@ const MEMBER_CARE_EMAIL = "member-care@givehope.test";
 const fixtureName = `E2E Axe ${randomUUID().slice(0, 8)}`;
 let fixtureSiteId: string | null = null;
 
+const errorCodeSchema = z.object({ code: z.string() });
+
+function requireValue<T>(value: T | undefined | null, label: string): T {
+  if (value === undefined || value === null) {
+    throw new Error(`Expected ${label}.`);
+  }
+
+  return value;
+}
+
+function requireEnv() {
+  return requireValue(env, "auth-mail environment");
+}
+
+async function reopenCreateDialogIfClosed(page: Page, create: Locator) {
+  if (!(await create.isVisible())) {
+    await page
+      .getByRole("region", { name: "Sites" })
+      .getByRole("button", { name: "Create Site" })
+      .click();
+  }
+}
+
 type SiteRow = {
   id: string;
   name: string;
@@ -32,36 +56,36 @@ type SiteRow = {
 
 async function sitesOf(tenant: string): Promise<SiteRow[]> {
   return await withOwner(
-    env!,
+    requireEnv(),
     async (db) =>
       (
-        await db.query(
+        await db.query<SiteRow>(
           "select id::text, name, status, is_default from public.sites where tenant_id = $1 order by is_default desc, name, id",
           [tenant],
         )
-      ).rows as SiteRow[],
+      ).rows,
   );
 }
 
 async function brandOf(tenant: string): Promise<string | null> {
-  return await withOwner(env!, async (db) => {
-    const { rows } = await db.query(
+  return await withOwner(requireEnv(), async (db) => {
+    const { rows } = await db.query<{ display_name: string | null }>(
       "select display_name from public.donor_account_brands where tenant_id = $1",
       [tenant],
     );
 
-    return (rows[0]?.display_name as string | undefined) ?? null;
+    return rows[0]?.display_name ?? null;
   });
 }
 
 async function statusOf(siteId: string): Promise<string | null> {
-  return await withOwner(env!, async (db) => {
-    const { rows } = await db.query(
+  return await withOwner(requireEnv(), async (db) => {
+    const { rows } = await db.query<{ status: string }>(
       "select status from public.sites where id = $1",
       [siteId],
     );
 
-    return (rows[0]?.status as string | undefined) ?? null;
+    return rows[0]?.status ?? null;
   });
 }
 
@@ -123,14 +147,19 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
     }
 
     fixtureSiteId = await withOwner(env, async (db) => {
-      const { rows } = await db.query(
+      const { rows } = await db.query<{ id: string }>(
         "insert into public.sites (tenant_id, name) values ($1, $2) returning id::text",
         [DEMO, fixtureName],
       );
 
-      return rows[0]!.id as string;
+      return requireValue(rows[0], "inserted site row").id;
     });
-    const baseURL = test.info().project.use.baseURL!;
+
+    const baseURL = requireValue(
+      test.info().project.use.baseURL,
+      "project baseURL",
+    );
+
     await warmUpRoutes(baseURL, [
       "/login",
       `/${DEMO}`,
@@ -138,6 +167,10 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
       `/${DEMO}/settings/sites`,
       "/api/admin/sites",
     ]);
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
   });
 
   test.afterAll(async () => {
@@ -148,10 +181,6 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
     await withOwner(env, async (db) => {
       await db.query("delete from public.sites where id = $1", [fixtureSiteId]);
     });
-  });
-
-  test.beforeEach(async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 900 });
   });
 
   test("J1: the demo owner creates, deactivates, reactivates and renames, each shown as the database holds it", async ({
@@ -176,11 +205,12 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
 
       await expect(table).toBeVisible();
 
-      const [defaultSite] = await sitesOf(DEMO);
-      expect(defaultSite!.is_default).toBe(true);
+      const [defaultSiteRaw] = await sitesOf(DEMO);
+      const defaultSite = requireValue(defaultSiteRaw, "default demo site");
+      expect(defaultSite.is_default).toBe(true);
       await expect(
         table.getByRole("row").nth(1).getByRole("cell").first(),
-      ).toHaveText(defaultSite!.name);
+      ).toHaveText(defaultSite.name);
       await expect(
         page.getByRole("textbox", { name: "Donor account name" }),
       ).toHaveValue(originalBrand ?? "");
@@ -205,12 +235,7 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
         .getByRole("button", { name: "Done" })
         .click();
 
-      if (!(await create.isVisible())) {
-        await page
-          .getByRole("region", { name: "Sites" })
-          .getByRole("button", { name: "Create Site" })
-          .click();
-      }
+      await reopenCreateDialogIfClosed(page, create);
 
       await create.getByLabel("Site name").fill(name);
       await create.getByRole("button", { name: "Create Site" }).dblclick();
@@ -220,8 +245,9 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
       ).toBeVisible();
       const created = (await sitesOf(DEMO)).filter((s) => s.name === name);
       expect(created).toHaveLength(1);
-      const siteId = created[0]!.id;
-      expect(created[0]!.status).toBe("active");
+      const createdSite = requireValue(created[0], "created site");
+      const siteId = createdSite.id;
+      expect(createdSite.status).toBe("active");
 
       await page
         .getByRole("button", { name: `Deactivate ${name}`, exact: true })
@@ -270,7 +296,7 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
         page.getByRole("textbox", { name: "Donor account name" }),
       ).toHaveValue(newBrand);
     } finally {
-      await withOwner(env!, async (db) => {
+      await withOwner(requireEnv(), async (db) => {
         await db.query(
           "delete from public.sites where tenant_id = $1 and name = $2",
           [DEMO, name],
@@ -318,7 +344,9 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
     expect(await seriousViolations(page, '[role="alertdialog"]')).toEqual([]);
     await confirm.getByRole("button", { name: "Cancel" }).click();
     await expect(confirm).toBeHidden();
-    expect(await statusOf(fixtureSiteId!)).toBe("active");
+    expect(await statusOf(requireValue(fixtureSiteId, "fixtureSiteId"))).toBe(
+      "active",
+    );
   });
 
   test("J3: both dialogs open and close from the keyboard and give focus back", async ({
@@ -357,7 +385,9 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
     await page.keyboard.press("Escape");
     await expect(confirm).toBeHidden();
     await expect(deactivate).toBeFocused();
-    expect(await statusOf(fixtureSiteId!)).toBe("active");
+    expect(await statusOf(requireValue(fixtureSiteId, "fixtureSiteId"))).toBe(
+      "active",
+    );
   });
 
   test("J4: a Member Care worker sees no Sites link, the no-access note, and a 403 from the read", async ({
@@ -394,7 +424,12 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
     page,
   }) => {
     const demoSites = await sitesOf(DEMO);
-    const target = demoSites.find((site) => site.is_default)!;
+
+    const target = requireValue(
+      demoSites.find((site) => site.is_default),
+      "default demo site",
+    );
+
     await signIn(page, SEEDED.morgan.email, SEEDED_PASSWORD);
     await openSites(page, SECOND);
     await proveStaffPassword(page, SEEDED_PASSWORD);
@@ -424,7 +459,9 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
     });
 
     expect(reply.status()).toBe(404);
-    expect((await reply.json()).code).toBe("SITE_NOT_FOUND");
+    expect(errorCodeSchema.parse(await reply.json()).code).toBe(
+      "SITE_NOT_FOUND",
+    );
     expect(await statusOf(target.id)).toBe(target.status);
   });
 });

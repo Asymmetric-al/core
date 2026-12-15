@@ -15944,6 +15944,10 @@ export type Database = {
         Args: { p_fund_id: string; p_reason: string; p_tenant_id: string };
         Returns: Json;
       };
+      close_returned_staged_gift: {
+        Args: { p_staged_gift_id: string; p_tenant_id: string };
+        Returns: Json;
+      };
       compare_provider_payments: {
         Args: { p_account_id: string; p_page: Json };
         Returns: Json;
@@ -19705,6 +19709,27 @@ export type Database = {
           p_to_exclusive: string;
         };
         Returns: Json;
+      };
+      staff_giving_report_members: {
+        Args: {
+          p_after_gift_id?: string;
+          p_after_source?: string;
+          p_currency: string;
+          p_filters?: Json;
+          p_from: string;
+          p_group_id: string;
+          p_slice: string;
+          p_take?: number;
+          p_to_exclusive: string;
+        };
+        Returns: {
+          amount_cents: number;
+          canonical_date: string;
+          currency: string;
+          donation_id: string;
+          gift_id: string;
+          source: string;
+        }[];
       };
       staff_post_authors: {
         Args: { p_post_ids: string[] };

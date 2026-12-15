@@ -3,6 +3,8 @@
 import { ReferenceId } from "./reference-id";
 import { documentReferenceOf, useReferenceLabels } from "./reference-labels";
 
+import type { JsonBodyObject } from "../../../../../../lib/value-guards";
+
 const NO_ACCESSORS: readonly string[] = [];
 
 /**
@@ -14,7 +16,7 @@ const NO_ACCESSORS: readonly string[] = [];
 export function DocumentReference({
   data,
 }: {
-  data: Record<string, unknown> | null | undefined;
+  data: JsonBodyObject | null | undefined;
 }) {
   const reference = documentReferenceOf(data);
 

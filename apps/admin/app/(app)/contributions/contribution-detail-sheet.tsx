@@ -67,30 +67,22 @@ import {
   ContributionReceiptStatus,
   ContributionStatusBadge,
 } from "./contribution-status";
-import { CorrectionApprovalPanel } from "./correction-approval-panel";
-import type {
-  ContributionCorrectionRequestView,
-  GiftWriteHold,
-} from "./correction-approval-panel";
 import { formatPaymentMethod } from "./data";
 import { GiftHoldsPanel } from "./gift-holds-panel";
 import type { GiftHoldView } from "./gift-holds-panel";
 import { effectiveContributionStatus } from "./hub-model";
+import { PostedGiftApprovalPanel } from "./posted-gift-approval-panel";
 import {
   ReceiptFileField,
   LinkedReceiptResendForm,
 } from "./receipt-file-field";
-import {
-  correctionDecisionThing,
-  heldWriteTitle,
-} from "./unknown-outcome-title";
+import { heldWriteTitle } from "./unknown-outcome-title";
 
-import type { Contribution } from "./types";
+import type { Contribution, GiftWriteHold } from "./types";
 import type {
   ContributionActionAvailability,
   ContributionCrmPostState,
   ContributionProviderProof,
-  ContributionReceiptDeliveryView,
 } from "@asym/api/admin/contribution-operations";
 import type {
   ContributionDesignationFundType,
@@ -364,21 +356,11 @@ interface ContributionDetailSheetProps {
     } | null;
     providerRecurrenceWithoutAgreement: boolean;
   };
-  /**
-   * Correction requests for this gift (AL-263). Pending requests the viewer
-   * can decide render an inline approval panel.
-   */
   postedChangeIntakeId?: string | null;
-  correctionRequests?: ContributionCorrectionRequestView[];
   detailRevision?: string | null;
-  stagedGiftUpdatedAt?: string | null;
-  /** Updated receipt delivery context for receipt-affecting corrections. */
-  receiptDelivery?: ContributionReceiptDeliveryView | null;
   receiptFileVisible?: boolean;
   correctedReceiptPending?: boolean;
   writeHold?: GiftWriteHold;
-  /** Called after a correction request decision succeeds. */
-  onDecided?: () => void;
   giftHolds?: readonly GiftHoldView[];
   canResolveGiftHolds?: boolean;
 }
@@ -557,16 +539,12 @@ export function ContributionDetailSheet({
   crmPostState,
   recurring,
   postedChangeIntakeId,
-  correctionRequests,
   detailRevision,
-  stagedGiftUpdatedAt,
-  receiptDelivery,
   receiptFileVisible = false,
   correctedReceiptPending = false,
   receiptAttempt = null,
   hasLegacyCorrectionReceipt = false,
   writeHold,
-  onDecided,
   giftHolds,
   canResolveGiftHolds = false,
 }: ContributionDetailSheetProps) {
@@ -656,14 +634,7 @@ export function ContributionDetailSheet({
   const unconfirmed: UnconfirmedFigures = {
     status: writeHold?.unavailable ?? false,
     refunded: held("refund"),
-    amount:
-      held("amount_correction") ||
-      (correctionRequests ?? []).some(
-        (request) =>
-          request.actionType === "amount_correction" &&
-          request.status === "pending" &&
-          held(correctionDecisionThing("approve", request.id)),
-      ),
+    amount: held("amount_correction"),
     receipt: held("resend_receipt"),
     importReview: held("approve_staged_gift"),
   };
@@ -718,16 +689,12 @@ export function ContributionDetailSheet({
 
         <GiftHoldsPanel holds={giftHolds} canResolve={canResolveGiftHolds} />
 
-        {/* ---- Correction approvals (AL-263) ---- */}
-        <ContributionCorrectionSection
-          postedChangeIntakeId={postedChangeIntakeId}
-          correctionRequests={correctionRequests}
-          detailRevision={detailRevision}
-          stagedGiftUpdatedAt={stagedGiftUpdatedAt}
-          receiptDelivery={receiptDelivery}
-          writeHold={writeHold}
-          onDecided={onDecided}
-        />
+        {postedChangeIntakeId && (
+          <PostedGiftApprovalPanel
+            key={postedChangeIntakeId}
+            donationId={postedChangeIntakeId}
+          />
+        )}
 
         <ContributionDetailsGrid
           formatDate={formatDate}
@@ -1661,38 +1628,6 @@ function ReceiptAction({
         </AlertDialog>
       ) : null}
     </>
-  );
-}
-
-function ContributionCorrectionSection({
-  postedChangeIntakeId,
-  correctionRequests,
-  detailRevision,
-  stagedGiftUpdatedAt,
-  receiptDelivery,
-  writeHold,
-  onDecided,
-}: {
-  postedChangeIntakeId: ContributionDetailSheetProps["postedChangeIntakeId"];
-  correctionRequests: ContributionDetailSheetProps["correctionRequests"];
-  detailRevision: ContributionDetailSheetProps["detailRevision"];
-  stagedGiftUpdatedAt: ContributionDetailSheetProps["stagedGiftUpdatedAt"];
-  receiptDelivery: ContributionDetailSheetProps["receiptDelivery"];
-  writeHold: ContributionDetailSheetProps["writeHold"];
-  onDecided: ContributionDetailSheetProps["onDecided"];
-}) {
-  return (
-    (postedChangeIntakeId || Boolean(correctionRequests?.length)) && (
-      <CorrectionApprovalPanel
-        postedChangeIntakeId={postedChangeIntakeId}
-        correctionRequests={correctionRequests ?? []}
-        detailRevision={detailRevision}
-        stagedGiftUpdatedAt={stagedGiftUpdatedAt}
-        receiptDelivery={receiptDelivery}
-        writeHold={writeHold}
-        onDecided={onDecided}
-      />
-    )
   );
 }
 

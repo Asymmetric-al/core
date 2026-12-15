@@ -116,11 +116,8 @@ describe("api/admin/contributions/model", () => {
         notes: "VIP partner",
       },
       profile: {
-        display_name: null,
-        first_name: "Alice",
-        last_name: "Johnson",
-        email: "alice@example.com",
-        avatar_url: "https://example.com/avatar.png",
+        display_name: "Alice J.",
+        email: "alice-login@example.com",
       },
       fund: {
         id: "fund-1",
@@ -146,6 +143,62 @@ describe("api/admin/contributions/model", () => {
     expect(row.missionaryName).toBe("John Martinez");
     expect(row.donorType).toBe("foundation");
     expect(row.organizationName).toBe("Alice Foundation");
+    expect(row.donorEmail).toBe("alice@example.com");
+  });
+
+  it("answers donorAvatar null: a staff session cannot read a login's avatar, and the list falls back to initials (AL-2681 Q3 second ruling)", () => {
+    const row = buildContributionGridRow({
+      donation: {
+        id: "donation-3",
+        donor_id: "donor-3",
+        missionary_id: null,
+        fund_id: null,
+        amount: 100,
+        currency: "usd",
+        status: "completed",
+        donation_type: "one_time",
+        payment_method: "card",
+        is_recurring: false,
+        recurring_interval: null,
+        notes: null,
+        stripe_payment_intent_id: null,
+        gift_date: "2026-04-08",
+        campaign_id: null,
+        pledge_id: null,
+        processed_at: null,
+        completed_at: null,
+        failed_at: null,
+        error_code: null,
+        error_message: null,
+        stripe_charge_id: null,
+        refunded_at: null,
+        refund_amount: 0,
+        source: "direct",
+        created_at: "2026-04-08T10:00:00.000Z",
+        updated_at: "2026-04-08T12:00:00.000Z",
+      },
+      donor: {
+        id: "donor-3",
+        name: null,
+        email: null,
+        phone: null,
+        type: null,
+        location: null,
+        organization: null,
+        notes: null,
+      },
+      profile: {
+        display_name: "Directory Name",
+        email: "login@example.com",
+        avatar_url: "https://example.com/avatar.png",
+      } as never,
+      fund: null,
+      missionary: null,
+    });
+
+    expect(row).toHaveProperty("donorAvatar", null);
+    expect(row.donorName).toBe("Directory Name");
+    expect(row.donorEmail).toBe("login@example.com");
   });
 
   it("falls back gracefully for anonymous and sparse rows", () => {
@@ -248,7 +301,6 @@ describe("api/admin/contributions/model", () => {
       status: "posted",
       review_reason: null,
       receipt_status: "sent",
-      receipt_send_log_id: null,
       crm_post_status: "posted",
     };
 
@@ -330,7 +382,6 @@ describe("api/admin/contributions/model", () => {
         status: "posted",
         review_reason: null,
         receipt_status: "sent",
-        receipt_send_log_id: null,
         crm_post_status: "posted",
       },
       refundBasis: { originalAmountCents: 10_000 },

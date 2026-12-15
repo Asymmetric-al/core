@@ -1021,6 +1021,23 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
+      "Design L2: Next.js Turbopack bundles leave import.meta.dirname undefined at runtime, so bundled Next.js app modules derive dirname from import.meta.url.",
+    override: {
+      files: [
+        "apps/admin/payload.config.ts",
+        ...apps.flatMap((dir) => [
+          `${dir}/app/${source}`,
+          `${dir}/src/${source}`,
+          `${dir}/components/${source}`,
+          `${dir}/features/${source}`,
+          `${dir}/lib/${source}`,
+        ]),
+      ],
+      rules: { "unicorn/prefer-import-meta-properties": "off" },
+    },
+  },
+  {
+    reason:
       "Design L2: the vendored ReUI grid keeps the incumbent checks except the nine upstream hook dependency lists.",
     override: {
       files: vendoredGrid,

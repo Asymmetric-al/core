@@ -159,7 +159,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the donor Party contract after r5b (W5-R2, amended; D-18: r5b drops donors_fill_party_after_insert_temp and sets donors.party_id NOT NULL)", () => {
-      it("D-18 (AL-2678 r5b drops donors_fill_party_after_insert_temp and its function; AL-2678 worker-keys expand drops zz_wp5_assignment_key_{insert,update} once commands write ministry_assignment_id directly): only the provenance trigger zy_donor_email_provenance, an AFTER ROW definer owned by postgres that writes only private.donor_email_provenance, remains on donors", async () => {
+      it("D-18 (AL-2678 r5b drops donors_fill_party_after_insert_temp and its function; AL-2678 worker-keys expand drops zz_wp5_assignment_key_{insert,update} once commands write ministry_assignment_id directly; AL-2681 donor giving zero rows adds donors_donor_giving and donors_donor_giving_delete): the provenance trigger zy_donor_email_provenance, an AFTER ROW definer owned by postgres that writes only private.donor_email_provenance, and the two donor giving triggers, definers owned by postgres that write only private.donor_giving and name no Party, are the only triggers on donors", async () => {
         const r =
           await db.query(`select t.tgname, t.tgtype, p.prosecdef, pg_get_userbyid(p.proowner) owner, p.proconfig
         from pg_trigger t join pg_proc p on p.oid = t.tgfoid
@@ -167,11 +167,61 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(r.rows).toEqual([
           {
+            tgname: "donors_donor_giving",
+            tgtype: 4,
+            prosecdef: true,
+            owner: "postgres",
+            proconfig: ['search_path=""'],
+          },
+          {
+            tgname: "donors_donor_giving_delete",
+            tgtype: 11,
+            prosecdef: true,
+            owner: "postgres",
+            proconfig: ['search_path=""'],
+          },
+          {
             tgname: "zy_donor_email_provenance",
             tgtype: 21,
             prosecdef: true,
             owner: "postgres",
             proconfig: ['search_path=""'],
+          },
+        ]);
+
+        const giving = await db.query(`select p.proname, p.prosrc
+        from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+       where t.tgrelid = 'public.donors'::regclass and not t.tgisinternal
+         and t.tgname in ('donors_donor_giving', 'donors_donor_giving_delete') order by p.proname`);
+
+        expect(
+          giving.rows.map((row) => ({
+            proname: row.proname,
+            namesParty: /part(?:y|ies)/i.test(row.prosrc),
+            writesDonorGiving:
+              /\b(?:insert\s+into|delete\s+from)\s+private\.donor_giving\b/i.test(
+                row.prosrc,
+              ),
+            writesElsewhere:
+              /\b(?:insert\s+into|delete\s+from|merge\s+into|truncate|update\s+\w)/i.test(
+                row.prosrc.replaceAll(
+                  /\b(?:insert\s+into|delete\s+from)\s+private\.donor_giving\b/gi,
+                  "",
+                ),
+              ),
+          })),
+        ).toEqual([
+          {
+            proname: "donor_giving_after_donors",
+            namesParty: false,
+            writesDonorGiving: true,
+            writesElsewhere: false,
+          },
+          {
+            proname: "donor_giving_before_donor_delete",
+            namesParty: false,
+            writesDonorGiving: true,
+            writesElsewhere: false,
           },
         ]);
         expect(

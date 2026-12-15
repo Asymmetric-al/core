@@ -1,11 +1,14 @@
+import { isObjectValue } from "../../lib/value-guards";
 import {
   payloadSessionRoleIssueCodeOf,
   requirePayloadRuntimeSession,
 } from "./payload-database-config";
+
 import type {
   PayloadDatabaseSessionClient,
   PayloadSessionRoleIssueCode,
 } from "./payload-database-config";
+import type { BasePayload } from "payload";
 
 export type PayloadPoolVerdict =
   | "runtime"
@@ -30,10 +33,27 @@ const VERDICT_OF_ISSUE: Record<
   "session-role-query-timeout": "unchecked",
 };
 
-function verdictOf(error: unknown, otherwise: PayloadPoolVerdict) {
-  const code = payloadSessionRoleIssueCodeOf(error);
+function verdictOf(cause: unknown, otherwise: PayloadPoolVerdict) {
+  const code = payloadSessionRoleIssueCodeOf(cause);
 
   return code ? VERDICT_OF_ISSUE[code] : otherwise;
+}
+
+function isPayloadSessionPool(value: unknown): value is PayloadSessionPool {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "connect" in value &&
+    typeof value.connect === "function"
+  );
+}
+
+function readDbPool(db: BasePayload["db"]): PayloadSessionPool | undefined {
+  if (!isObjectValue(db) || !("pool" in db)) {
+    return undefined;
+  }
+
+  return isPayloadSessionPool(db.pool) ? db.pool : undefined;
 }
 
 export async function readPayloadPoolVerdict(
@@ -66,7 +86,7 @@ export async function readAdminPayloadPoolVerdict(): Promise<PayloadPoolVerdict>
   try {
     const { getPayloadClient } = await import("./get-payload");
     const payload = await getPayloadClient();
-    pool = (payload.db as unknown as { pool?: PayloadSessionPool }).pool;
+    pool = readDbPool(payload.db);
   } catch (error) {
     return verdictOf(error, "unavailable");
   }

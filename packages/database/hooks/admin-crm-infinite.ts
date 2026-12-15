@@ -6,6 +6,10 @@ import * as React from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { runDetached } from "../detached";
+import { readErrorBody } from "../http/parse-json-response";
+
+import { readListFilter, readTextFilter } from "./column-filters";
 import { useGridStaging } from "./use-grid-staging";
 
 import type { AdminCrmListResponse, CrmGridRow } from "@asym/database/types";
@@ -71,13 +75,6 @@ function mapSortField(sorting: SortingState) {
   }
 }
 
-function getColumnFilterValue(
-  columnFilters: ColumnFiltersState,
-  id: string,
-): unknown {
-  return columnFilters.find((filter) => filter.id === id)?.value;
-}
-
 function buildCrmSearchParams({
   columnFilters,
   sorting,
@@ -94,44 +91,32 @@ function buildCrmSearchParams({
   searchParams.set("sort", sort.sort);
   searchParams.set("dir", sort.dir);
 
-  const nameSearch = getColumnFilterValue(columnFilters, "displayName");
+  const nameSearch = readTextFilter(columnFilters, "displayName")?.trim();
 
-  if (typeof nameSearch === "string" && nameSearch.trim()) {
-    searchParams.set("q", nameSearch.trim());
+  if (nameSearch !== undefined && nameSearch !== "") {
+    searchParams.set("q", nameSearch);
   }
 
-  const recordTypes = getColumnFilterValue(columnFilters, "recordType");
-
-  if (Array.isArray(recordTypes)) {
-    for (const t of recordTypes) {
-      searchParams.append("recordType", String(t));
-    }
+  for (const recordType of readListFilter(columnFilters, "recordType")) {
+    searchParams.append("recordType", recordType);
   }
 
-  const statuses = getColumnFilterValue(columnFilters, "lifecycleStatus");
-
-  if (Array.isArray(statuses)) {
-    for (const s of statuses) {
-      searchParams.append("status", String(s));
-    }
+  for (const status of readListFilter(columnFilters, "lifecycleStatus")) {
+    searchParams.append("status", status);
   }
 
-  const tags = getColumnFilterValue(columnFilters, "tags");
-
-  if (Array.isArray(tags)) {
-    for (const tag of tags) {
-      searchParams.append("tag", String(tag));
-    }
+  for (const tag of readListFilter(columnFilters, "tags")) {
+    searchParams.append("tag", tag);
   }
 
-  const portal = getColumnFilterValue(columnFilters, "portalAccessLabel");
+  const portal = readListFilter(columnFilters, "portalAccessLabel");
 
-  if (Array.isArray(portal) && portal.length === 1) {
-    const v = String(portal[0]);
+  if (portal.length === 1) {
+    const [choice] = portal;
 
-    if (v === "linked") {
+    if (choice === "linked") {
       searchParams.set("hasPortal", "true");
-    } else if (v === "none") {
+    } else if (choice === "none") {
       searchParams.set("hasPortal", "false");
     }
   }
@@ -169,12 +154,12 @@ async function fetchCrmPage({
   });
 
   if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
+    const { error } = await readErrorBody(response);
 
     throw new Error(
-      payload?.error || `Failed to load CRM records (${response.status})`,
+      error === undefined || error === ""
+        ? `Failed to load CRM records (${response.status})`
+        : error,
     );
   }
 
@@ -280,9 +265,11 @@ export function useAdminCrmRecordsInfiniteGrid(
     [loadedRowsQuery.data],
   );
 
+  const { refetch: refetchRecords } = infiniteQuery;
+
   const refresh = React.useCallback(async () => {
-    await infiniteQuery.refetch();
-  }, [infiniteQuery]);
+    await refetchRecords();
+  }, [refetchRecords]);
 
   return {
     columnFilters,
@@ -292,7 +279,7 @@ export function useAdminCrmRecordsInfiniteGrid(
     isLoading: infiniteQuery.isPending && rows.length === 0,
     loadMore: () => {
       if (infiniteQuery.hasNextPage && !infiniteQuery.isFetchingNextPage) {
-        void infiniteQuery.fetchNextPage();
+        runDetached(infiniteQuery.fetchNextPage());
       }
     },
     onFiltersChange: setColumnFilters,

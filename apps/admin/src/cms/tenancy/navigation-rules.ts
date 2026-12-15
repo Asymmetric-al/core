@@ -1,3 +1,9 @@
+import {
+  isJsonBodyArray,
+  isJsonBodyRecord,
+  isString,
+} from "../../../lib/value-guards";
+
 import type { FieldRefusal } from "./refusal";
 import type { DocumentRule } from "./tenant-scoped";
 
@@ -34,11 +40,12 @@ export function isSafeExternalHref(href: string): boolean {
 
 export const navigationItemsRule: DocumentRule = ({ merged }) => {
   const refusals: FieldRefusal[] = [];
-  const items = Array.isArray(merged.items) ? merged.items : [];
-  items.forEach((item: unknown, index: number) => {
-    const row = (item ?? {}) as Record<string, unknown>;
-    const hasPage = row.page !== null && row.page !== undefined;
-    const hasHref = row.href !== null && row.href !== undefined;
+  const items = isJsonBodyArray(merged.items) ? merged.items : [];
+
+  items.forEach((item, index) => {
+    const row = isJsonBodyRecord(item) ? item : null;
+    const hasPage = row !== null && row.page !== null && row.page !== undefined;
+    const hasHref = row !== null && row.href !== null && row.href !== undefined;
     const path = `items.${index}`;
 
     if (hasPage === hasHref) {
@@ -51,10 +58,7 @@ export const navigationItemsRule: DocumentRule = ({ merged }) => {
       return;
     }
 
-    if (
-      hasHref &&
-      (typeof row.href !== "string" || !isSafeExternalHref(row.href))
-    ) {
+    if (hasHref && (!isString(row.href) || !isSafeExternalHref(row.href))) {
       refusals.push({
         path: `${path}.href`,
         message: "Enter a full web address starting with https:// or http://.",

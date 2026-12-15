@@ -25,10 +25,12 @@ import { buildTenantPrefix } from "../../packages/auth/tenant-address";
 
 const TENANT_HOME = buildTenantPrefix(AUTH_MAIL_TENANT_ID, null);
 
-const SURFACES: Record<
-  string,
-  { membership: AuthMailMembership; homePath: string }
-> = {
+interface RecoverySurface {
+  membership: AuthMailMembership;
+  homePath: string;
+}
+
+const SURFACES = {
   "auth-mail-donor": {
     membership: { role: "donor" },
     homePath: "/donor-dashboard",
@@ -45,10 +47,27 @@ const SURFACES: Record<
     membership: { role: "missionary", tenantId: AUTH_MAIL_TENANT_ID },
     homePath: TENANT_HOME,
   },
-};
+} satisfies Record<string, RecoverySurface>;
 
 const env = readAuthMailEnv();
 const mail = coreMailFor(env, () => [AUTH_MAIL_TENANT_ID]);
+
+function getSurface(projectName: string): RecoverySurface | undefined {
+  return Object.entries(SURFACES).find(([name]) => name === projectName)?.[1];
+}
+
+function requireRecoveryRun(projectName: string, baseURL: string | undefined) {
+  const surface = getSurface(projectName);
+  test.skip(!surface, "Runs only under playwright.auth-mail.config.ts.");
+  test.skip(!env, "Needs a local Supabase stack.");
+  test.skip(!baseURL, "Needs a baseURL.");
+
+  if (!surface || !env || !baseURL) {
+    throw new Error("Missing password recovery run configuration");
+  }
+
+  return { surface, activeEnv: env, baseURL };
+}
 
 async function expectTenantPage(page: Page, homePath: string) {
   if (homePath !== TENANT_HOME) {
@@ -64,7 +83,7 @@ async function expectTenantPage(page: Page, homePath: string) {
 
 test.beforeAll(async () => {
   const { project } = test.info();
-  const surface = SURFACES[project.name];
+  const surface = getSurface(project.name);
 
   if (env && surface && project.use.baseURL) {
     await warmUpRoutes(project.use.baseURL, [
@@ -80,25 +99,23 @@ test("a recovery link mailed by the organization ends signed in with the new pas
   page,
   baseURL,
 }, testInfo) => {
-  const surface = SURFACES[testInfo.project.name];
-  test.skip(!surface, "Runs only under playwright.auth-mail.config.ts.");
-  test.skip(!env, "Needs a local Supabase stack.");
-
-  if (!surface || !env || !baseURL) {
-    return;
-  }
+  const {
+    surface,
+    activeEnv,
+    baseURL: activeBaseURL,
+  } = requireRecoveryRun(testInfo.project.name, baseURL);
 
   const email = uniqueTestEmail(`wp0b-recovery-${surface.membership.role}`);
   const oldPassword = "old recovery phrase";
   const newPassword = "new recovery phrase";
 
-  const userId = await createConfirmedUser(env, {
+  const userId = await createConfirmedUser(activeEnv, {
     email,
     password: oldPassword,
     membership: surface.membership,
   });
 
-  const home = new URL(surface.homePath, baseURL).toString();
+  const home = new URL(surface.homePath, activeBaseURL).toString();
 
   try {
     await page.goto("/login");
@@ -115,10 +132,10 @@ test("a recovery link mailed by the organization ends signed in with the new pas
     const sent = await mail.link(email);
     expect(sent.subject).toBe("Reset your password");
     expect(new URL(sent.link).origin, "the link opens on this app").toBe(
-      new URL(baseURL).origin,
+      new URL(activeBaseURL).origin,
     );
 
-    const pressing = await browser.newContext({ baseURL });
+    const pressing = await browser.newContext({ baseURL: activeBaseURL });
 
     try {
       const press = await pressing.newPage();
@@ -131,13 +148,17 @@ test("a recovery link mailed by the organization ends signed in with the new pas
       await expect(press).toHaveURL(home);
       await expectTenantPage(press, surface.homePath);
 
-      expect(await passwordSignInStatus(env, email, newPassword)).toBe(200);
-      expect(await passwordSignInStatus(env, email, oldPassword)).toBe(400);
+      expect(await passwordSignInStatus(activeEnv, email, newPassword)).toBe(
+        200,
+      );
+      expect(await passwordSignInStatus(activeEnv, email, oldPassword)).toBe(
+        400,
+      );
     } finally {
       await pressing.close();
     }
 
-    const fresh = await browser.newContext({ baseURL });
+    const fresh = await browser.newContext({ baseURL: activeBaseURL });
 
     try {
       const signIn = await fresh.newPage();
@@ -158,6 +179,6 @@ test("a recovery link mailed by the organization ends signed in with the new pas
       await fresh.close();
     }
   } finally {
-    await deleteUser(env, userId);
+    await deleteUser(activeEnv, userId);
   }
 });

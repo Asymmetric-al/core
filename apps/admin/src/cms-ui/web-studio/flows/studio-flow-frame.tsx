@@ -17,11 +17,12 @@ import { AlertCircle } from "lucide-react";
 import { useId, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { isString } from "../../../../lib/value-guards";
 import { Link } from "../routing";
 import { StudioLayout } from "../shell/studio-layout";
 
 import type { SearchableSelectOption } from "@asym/ui/components/shadcn/searchable-select";
-import type { FormEvent, ReactNode } from "react";
+import type { ReactNode, SubmitEvent } from "react";
 
 /**
  * One focused create step: a single centred card with a title, one-line
@@ -48,7 +49,7 @@ export function StudioFlowFrame({
   currentLabel: string;
   title: string;
   description: string;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
   children: ReactNode;
   error: string | null;
   cancelHref: string;
@@ -177,16 +178,26 @@ export function useStudioFieldErrors<K extends string>(
   const [errors, setErrors] = useState<Partial<Record<K, string>>>({});
 
   const report = (next: Partial<Record<K, string>>): boolean => {
-    const invalid = (Object.keys(fieldIds) as K[]).filter((key) => next[key]);
-    // Commit first so the field is already marked invalid when focused.
-    flushSync(() => setErrors(next));
-    const first = invalid[0];
+    const messages = new Map(Object.entries(next));
+    const invalidIds: string[] = [];
 
-    if (first) {
-      document.getElementById(fieldIds[first])?.focus();
+    for (const [key, elementId] of Object.entries(fieldIds)) {
+      const message = messages.get(key);
+
+      if (isString(message) && message.length > 0 && isString(elementId)) {
+        invalidIds.push(elementId);
+      }
     }
 
-    return invalid.length === 0;
+    // Commit first so the field is already marked invalid when focused.
+    flushSync(() => setErrors(next));
+    const [first] = invalidIds;
+
+    if (first) {
+      document.querySelector<HTMLElement>(`[id="${first}"]`)?.focus();
+    }
+
+    return invalidIds.length === 0;
   };
 
   const clear = (key: K) => {
@@ -195,10 +206,7 @@ export function useStudioFieldErrors<K extends string>(
         return current;
       }
 
-      const next = { ...current };
-      delete next[key];
-
-      return next;
+      return { ...current, [key]: undefined };
     });
   };
 

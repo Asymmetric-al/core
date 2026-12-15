@@ -145,18 +145,18 @@ function refreshedSession(refreshToken) {
   const expiresAt = Math.floor(Date.now() / 1000) + 6 * 3600;
 
   const accessToken = [
-    { alg: "HS256", typ: "JWT" },
-    {
-      sub: userId,
-      exp: expiresAt,
-      aud: "authenticated",
-      role: "authenticated",
-      session_id: randomUUID(),
-    },
-  ]
-    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
-    .concat("stub-not-a-real-signature")
-    .join(".");
+    ...[
+      { alg: "HS256", typ: "JWT" },
+      {
+        sub: userId,
+        exp: expiresAt,
+        aud: "authenticated",
+        role: "authenticated",
+        session_id: randomUUID(),
+      },
+    ].map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")),
+    "stub-not-a-real-signature",
+  ].join(".");
 
   return {
     access_token: accessToken,
@@ -190,19 +190,19 @@ function sessionFor(person) {
   const expiresAt = Math.floor(Date.now() / 1000) + 6 * 3600;
 
   const accessToken = [
-    { alg: "HS256", typ: "JWT" },
-    {
-      sub: person.userId,
-      exp: expiresAt,
-      aud: "authenticated",
-      role: "authenticated",
-      email: `${person.userId}@example.test`,
-      session_id: randomUUID(),
-    },
-  ]
-    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
-    .concat("stub-not-a-real-signature")
-    .join(".");
+    ...[
+      { alg: "HS256", typ: "JWT" },
+      {
+        sub: person.userId,
+        exp: expiresAt,
+        aud: "authenticated",
+        role: "authenticated",
+        email: `${person.userId}@example.test`,
+        session_id: randomUUID(),
+      },
+    ].map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")),
+    "stub-not-a-real-signature",
+  ].join(".");
 
   return {
     access_token: accessToken,
@@ -385,14 +385,18 @@ const server = http.createServer((req, res) => {
       const body = raw ? JSON.parse(raw) : {};
       const grant = url.searchParams.get("grant_type");
 
-      const signingIn =
-        grant === "password"
-          ? USERS.get(String(body.email ?? "").replace(/@example\.test$/, ""))
-          : grant === "refresh_token"
-            ? USERS.get(
-                String(body.refresh_token ?? "").replace(/^stub-refresh-/, ""),
-              )
-            : null;
+      let signingIn = null;
+
+      if (grant === "password") {
+        signingIn =
+          USERS.get(String(body.email ?? "").replace(/@example\.test$/, "")) ??
+          null;
+      } else if (grant === "refresh_token") {
+        signingIn =
+          USERS.get(
+            String(body.refresh_token ?? "").replace(/^stub-refresh-/, ""),
+          ) ?? null;
+      }
 
       if (!signingIn) {
         return send(res, 400, {

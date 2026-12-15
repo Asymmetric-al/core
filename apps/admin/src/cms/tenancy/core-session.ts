@@ -1,5 +1,4 @@
 import { readHasLiveSiteHead } from "@asym/api/cms/publish/reads";
-import type { PublishReadClient } from "@asym/api/cms/publish/reads";
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
 import {
   sessionCookieClient,
@@ -11,6 +10,7 @@ import {
 } from "@asym/lib/payments/checkout-designations";
 import { createServerClient } from "@supabase/ssr";
 
+import { isString } from "../../../lib/value-guards";
 import { readEditingActor } from "../access/tenant-context";
 
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
@@ -24,8 +24,24 @@ export type CoreSession = {
   tenantId: string;
 };
 
+type CoreSessionClientOptions = ReturnType<
+  typeof sessionCookieClient
+>["options"] & {
+  global?: {
+    headers?: Record<string, string>;
+  };
+};
+
+function createDefaultCoreSessionClient(
+  url: string,
+  anonKey: string,
+  options: CoreSessionClientOptions,
+) {
+  return createServerClient<Database>(url, anonKey, options);
+}
+
 type Dependencies = {
-  createClient?: typeof createServerClient;
+  createClient?: typeof createDefaultCoreSessionClient;
 };
 
 function parseCookieHeader(header: string | null | undefined) {
@@ -67,7 +83,7 @@ export async function openCoreSession(
 
   const cookies = parseCookieHeader(req.headers?.get("cookie"));
 
-  if (cookies.length === 0 || !req.headers) {
+  if (cookies.length === 0) {
     return null;
   }
 
@@ -81,19 +97,18 @@ export async function openCoreSession(
     return null;
   }
 
-  const client = (dependencies.createClient ?? createServerClient)<Database>(
-    url,
-    anonKey,
-    {
-      ...sessionCookieClient(policy, { getAll: () => cookies }).options,
-      global: {
-        headers: requestScopeHeaders({
-          tenantId: actor.tenantId,
-          assignmentId: actor.assignmentId,
-        }),
-      },
+  const createClient =
+    dependencies.createClient ?? createDefaultCoreSessionClient;
+
+  const client = createClient(url, anonKey, {
+    ...sessionCookieClient(policy, { getAll: () => cookies }).options,
+    global: {
+      headers: requestScopeHeaders({
+        tenantId: actor.tenantId,
+        assignmentId: actor.assignmentId,
+      }),
     },
-  );
+  });
 
   const { data } = await client.auth.getSession();
 
@@ -140,9 +155,9 @@ export async function readMediaCustody(
   }
 
   if (
-    typeof data.id !== "string" ||
-    typeof data.tenant_id !== "string" ||
-    typeof data.status !== "string" ||
+    !isString(data.id) ||
+    !isString(data.tenant_id) ||
+    !isString(data.status) ||
     data.tenant_id.toLowerCase() !== session.tenantId.toLowerCase()
   ) {
     return { kind: "unreadable" };
@@ -230,16 +245,14 @@ export async function readFund(
 
   return {
     id: row.id.toLowerCase(),
-    name: typeof row.public_name === "string" ? row.public_name : null,
-    description:
-      typeof row.public_description === "string"
-        ? row.public_description
-        : null,
-    isActive: row.is_active === true,
-    missionaryId:
-      typeof row.missionary_id === "string"
-        ? row.missionary_id.toLowerCase()
-        : null,
+    name: isString(row.public_name) ? row.public_name : null,
+    description: isString(row.public_description)
+      ? row.public_description
+      : null,
+    isActive: row.is_active,
+    missionaryId: isString(row.missionary_id)
+      ? row.missionary_id.toLowerCase()
+      : null,
   };
 }
 
@@ -258,8 +271,9 @@ export async function readPublishHosts(
 
   if (Array.isArray(data)) {
     for (const row of data) {
-      const normalized =
-        typeof row?.host === "string" ? normalizeCoreHost(row.host) : null;
+      const normalized = isString(row?.host)
+        ? normalizeCoreHost(row.host)
+        : null;
 
       if (normalized) {
         hosts.add(normalized);
@@ -293,9 +307,9 @@ export async function readLiveSitePages(
   if (Array.isArray(data)) {
     for (const row of data) {
       if (
-        typeof row?.doc_id === "string" &&
+        isString(row?.doc_id) &&
         row.doc_id.length > 0 &&
-        typeof row?.path === "string" &&
+        isString(row?.path) &&
         row.path.length > 0
       ) {
         paths.set(row.doc_id.toLowerCase(), row.path);
@@ -311,12 +325,9 @@ export async function hasLiveSiteHead(
   docKind: "page" | "navigation",
   docId: string,
 ): Promise<"live" | "publishing" | "clear" | "unreadable"> {
-  return await readHasLiveSiteHead(
-    session.client as unknown as PublishReadClient,
-    {
-      tenantId: session.tenantId,
-      docKind,
-      docId,
-    },
-  );
+  return await readHasLiveSiteHead(session.client, {
+    tenantId: session.tenantId,
+    docKind,
+    docId,
+  });
 }

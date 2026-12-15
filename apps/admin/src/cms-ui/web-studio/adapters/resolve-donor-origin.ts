@@ -4,15 +4,6 @@ function stripTrailingSlash(origin: string) {
   return origin.replace(/\/$/, "");
 }
 
-/**
- * Donor app origin for Web Studio preview (Payload `GeneratePreviewURL`, native live preview, etc.).
- *
- * Precedence: `NEXT_PUBLIC_DONOR_URL` → `DONOR_APP_URL` → dev default.
- */
-export function resolveDonorOrigin(): string {
-  return resolveConfiguredDonorOrigin() ?? DEFAULT_DONOR_ORIGIN;
-}
-
 export function resolveConfiguredDonorOrigin(): string | null {
   const fromPublic = process.env.NEXT_PUBLIC_DONOR_URL;
 
@@ -27,4 +18,13 @@ export function resolveConfiguredDonorOrigin(): string | null {
   }
 
   return null;
+}
+
+/**
+ * Donor app origin for Web Studio preview (Payload `GeneratePreviewURL`, native live preview, etc.).
+ *
+ * Precedence: `NEXT_PUBLIC_DONOR_URL` → `DONOR_APP_URL` → dev default.
+ */
+export function resolveDonorOrigin(): string {
+  return resolveConfiguredDonorOrigin() ?? DEFAULT_DONOR_ORIGIN;
 }

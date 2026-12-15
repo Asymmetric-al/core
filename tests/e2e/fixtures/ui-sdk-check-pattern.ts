@@ -4,11 +4,12 @@
 
 // Only `packages/ui` installs UI SDK, so its testing kit is reached by file.
 import { checkPattern } from "../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
+import type { Pattern } from "../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 
 // A local type, not a `declare global`, so this file never has to agree with
 // the conformance fixture's own global declaration of `window.__checkPattern`.
 type CheckPatternWindow = Window & {
-  __checkPattern?: (selector: string, pattern: string) => Promise<string[]>;
+  __checkPattern?: (selector: string, pattern: Pattern) => Promise<string[]>;
 };
 
 // Resolves to the problems `checkPattern` lists, one per entry, with the
@@ -22,7 +23,7 @@ type CheckPatternWindow = Window & {
   }
 
   try {
-    await checkPattern(root, pattern as Parameters<typeof checkPattern>[1]);
+    await checkPattern(root, pattern);
 
     return [];
   } catch (error) {

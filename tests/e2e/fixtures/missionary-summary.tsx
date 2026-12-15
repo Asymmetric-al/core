@@ -32,6 +32,10 @@ function MissionarySummaryFixture() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
-  <MissionarySummaryFixture />,
-);
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Missing #root mount element.");
+}
+
+createRoot(root).render(<MissionarySummaryFixture />);

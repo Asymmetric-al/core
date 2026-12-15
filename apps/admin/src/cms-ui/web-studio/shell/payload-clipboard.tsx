@@ -5,17 +5,19 @@ import {
   registerSessionChangeCleanup,
 } from "@asym/auth/client-session";
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useRef } from "react";
 
 import { CLIPBOARD_RESET_COOKIE } from "../../../cms/clipboard-reset";
 
 export const PAYLOAD_CLIPBOARD_KEY = "_payloadClipboard";
 
+const ignoreStorageError = () => undefined;
+
 export function clearPayloadClipboard(): void {
   try {
     globalThis.localStorage?.removeItem(PAYLOAD_CLIPBOARD_KEY);
   } catch {
-    return;
+    ignoreStorageError();
   }
 }
 
@@ -43,7 +45,15 @@ export function PayloadClipboardReset() {
 
 function PayloadClipboardMarkReader() {
   const pathname = useRoutePathname();
+  const lastCheckedPathname = useRef<string | null>(null);
+
   useEffect(() => {
+    if (lastCheckedPathname.current === pathname) {
+      return;
+    }
+
+    lastCheckedPathname.current = pathname;
+
     if (takeClipboardResetMark()) {
       clearPayloadClipboard();
     }

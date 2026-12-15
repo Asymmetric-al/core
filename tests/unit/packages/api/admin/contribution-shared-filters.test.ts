@@ -243,7 +243,6 @@ describe("admin/contribution-shared/filters", () => {
       stagedGift: {
         ...stagedGift,
         review_reason: null,
-        receipt_send_log_id: null,
       },
       corrections,
     });

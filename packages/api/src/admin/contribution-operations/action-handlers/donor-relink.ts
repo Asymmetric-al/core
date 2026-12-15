@@ -10,7 +10,6 @@ import {
   providerIdempotencyKey,
   requireDependency,
   requireNonEmptyString,
-  sendCorrectionNotification,
 } from "../action-runtime";
 import { directContributionCapabilityForAction } from "../permissions";
 
@@ -76,18 +75,10 @@ export async function executeDonorRelink<TContribution>(
     }),
   );
 
-  const notification = await sendCorrectionNotification(input, {
-    auditEventId,
-    correctionId,
-    beforeSummary: relink.before ?? null,
-    afterSummary: relink.after ?? { donorId },
-  });
-
   return {
     canonicalContribution: await loadCanonicalContribution(input),
     auditEventId,
     correctionId,
-    notification,
-    taskIds: notification.taskIds ?? [],
+    taskIds: [],
   };
 }

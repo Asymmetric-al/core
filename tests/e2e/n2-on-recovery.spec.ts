@@ -30,7 +30,7 @@ function linkRow(selector: string) {
 }
 
 async function exactHeaders(response: Response, nonce: string) {
-  const expected: Record<string, string> = {
+  const expected = {
     ...Object.fromEntries(
       Object.entries(DOORWAY_HEADERS).map(([name, value]) => [
         name.toLowerCase(),
@@ -61,14 +61,30 @@ function savePerson(email: string): Saved {
     `SELECT id || '|' || encrypted_password FROM auth.users WHERE email = ${quote(email)}`,
   ).split("|");
 
+  if (!id) {
+    throw new Error(`Missing user id for ${email}`);
+  }
+
   return {
-    id: id!,
+    id,
     hash: hash ?? "",
     hadEpoch:
       sql(
         `SELECT count(*) FROM private.login_link_epochs WHERE user_id = '${id}'`,
       ) !== "0",
   };
+}
+
+function seedSignInWindow(email: string): string {
+  const windowStart = sql(
+    `INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ('account', ${accountDigest(email)}, date_bin(INTERVAL '15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00'), 10) ON CONFLICT (kind, key_digest, window_start) DO UPDATE SET hits = 10 RETURNING window_start::text`,
+  ).split("\n")[0];
+
+  if (!windowStart) {
+    throw new Error(`Missing sign-in window start for ${email}`);
+  }
+
+  return windowStart;
 }
 
 function restorePerson(email: string, saved: Saved) {
@@ -146,13 +162,24 @@ async function recoverOnName(
   await expect.poll(() => mine().length, { timeout: 60_000 }).toBe(1);
   expect(mail.stub.refused, "every mail request was well formed").toEqual([]);
   const [sent] = mine();
-  expect(sent!.authorization).toBe(`Bearer ${mail.senderKey}`);
-  expect(sent!.body.to).toEqual([person.email]);
-  expect(sent!.body.from).toBe(`${SENDER_NAME} <${SENDER}>`);
-  expect(sent!.body.subject).toBe("Reset your password");
-  const link = /open this link: (\S+)/.exec(sent!.body.text)?.[1] ?? "";
+
+  if (!sent) {
+    throw new Error(`Expected recovery email for ${person.email}`);
+  }
+
+  expect(sent.authorization).toBe(`Bearer ${mail.senderKey}`);
+  expect(sent.body.to).toEqual([person.email]);
+  expect(sent.body.from).toBe(`${SENDER_NAME} <${SENDER}>`);
+  expect(sent.body.subject).toBe("Reset your password");
+  const link = /open this link: (\S+)/.exec(sent.body.text)?.[1] ?? "";
   const url = new URL(link);
-  expect(url.origin).toBe(new URL(process.env.N2_ON_BASE_URL!).origin);
+  const baseUrl = process.env.N2_ON_BASE_URL;
+
+  if (!baseUrl) {
+    throw new Error("Missing N2_ON_BASE_URL");
+  }
+
+  expect(url.origin).toBe(new URL(baseUrl).origin);
   expect(url.hostname).toBe(NAME);
   const path = url.pathname;
   const selector = path.slice(`${person.base}/auth/link/`.length);
@@ -160,8 +187,13 @@ async function recoverOnName(
   expect(selector).toMatch(/^[A-Za-z0-9_-]{43}$/);
   const [, verifier] = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(url.hash) ?? [];
   expect(verifier, "the fragment carries the verifier").toBeTruthy();
-  expect(sent!.idempotencyKey).toBe(`auth-link:${selector}`);
-  expect(sent!.body.html).toContain(`href="${link}"`);
+
+  if (!verifier) {
+    throw new Error("Expected verifier in link hash");
+  }
+
+  expect(sent.idempotencyKey).toBe(`auth-link:${selector}`);
+  expect(sent.body.html).toContain(`href="${link}"`);
 
   const issued = linkRow(selector);
   expect(issued).toMatchObject({
@@ -170,16 +202,21 @@ async function recoverOnName(
     surface: person.surface,
     kind: "recovery",
   });
-  expect(issued.row).not.toContain(verifier!);
+  expect(issued.row).not.toContain(verifier);
 
   const looking = await (await fresh()).newPage();
   const look = await looking.goto(path);
   expect(look?.status()).toBe(200);
-  const html = (await look?.text()) ?? "";
+
+  if (!look) {
+    throw new Error(`Expected doorway response for ${path}`);
+  }
+
+  const html = await look.text();
   const nonce = /<script nonce="([^"]+)">/.exec(html)?.[1] ?? "";
   expect(nonce).not.toBe("");
   expect(html).toContain(`<style nonce="${nonce}">`);
-  await exactHeaders(look!, nonce);
+  await exactHeaders(look, nonce);
 
   const head = await asking.evaluate(async (target) => {
     const response = await fetch(target, { method: "HEAD" });
@@ -231,7 +268,7 @@ async function recoverOnName(
   });
 
   for (const cookie of held) {
-    expect(cookie.value, cookie.name).not.toContain(verifier!);
+    expect(cookie.value, cookie.name).not.toContain(verifier);
   }
 
   const password = `N2on-new-${randomBytes(12).toString("base64url")}`;
@@ -253,11 +290,23 @@ async function recoverOnName(
     "the browser that pressed holds a session for the person",
   ).toBe(person.email);
 
-  const stored = await press.evaluate(() =>
-    JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
-  );
+  const stored = await press.evaluate(() => {
+    const readStorage = (storage: Storage) =>
+      Object.fromEntries(
+        Array.from({ length: storage.length }, (_, index) =>
+          storage.key(index),
+        ).flatMap((key) =>
+          key === null ? [] : ([[key, storage.getItem(key)]] as const),
+        ),
+      );
 
-  expect(stored).not.toContain(verifier!);
+    return JSON.stringify([
+      readStorage(localStorage),
+      readStorage(sessionStorage),
+    ]);
+  });
+
+  expect(stored).not.toContain(verifier);
   expect(stored).not.toContain(password);
   const home = await press.goto(person.home);
   expect(home?.ok(), "the person's home answers OK").toBe(true);
@@ -328,9 +377,7 @@ test("donor recovery on the organization's name goes through the donor doorway t
   const contexts: BrowserContext[] = [];
 
   try {
-    const window = sql(
-      `INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ('account', ${accountDigest(DONOR_EMAIL)}, date_bin(INTERVAL '15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00'), 10) ON CONFLICT (kind, key_digest, window_start) DO UPDATE SET hits = 10 RETURNING window_start::text`,
-    ).split("\n")[0]!;
+    const window = seedSignInWindow(DONOR_EMAIL);
 
     const password = await recoverOnName(browser, contexts, {
       email: DONOR_EMAIL,

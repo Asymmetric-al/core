@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-2681: the refund, dispute, hold and posting commands close an unposted line-based gift whose whole amount went back, and the receipt resend command reads whether a refunded gift ever had a receipt."
+  ],
+  "entries": [
+    "private.lock_staged_gift_payment(uuid,uuid) EXECUTE",
+    "private.receipt_resend_has_source(uuid,uuid) EXECUTE",
+    "private.settle_returned_staged_gift(uuid,uuid,text,uuid) EXECUTE"
+  ]
+}

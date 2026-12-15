@@ -23,6 +23,12 @@ const MIGRATION =
 const UPKEEP =
   "supabase/migrations/20270187010000_al2681_donor_giving_upkeep.sql";
 
+const BACKFILL =
+  "supabase/migrations/20270196010000_al2681_donor_giving_backfill.sql";
+
+const ZERO_ROWS =
+  "supabase/migrations/20270197010000_al2681_donor_giving_zero_rows.sql";
+
 const TABLE = "private.donor_giving";
 const SNAPSHOT = "private.compute_donor_giving_snapshot(uuid,uuid[])";
 const REBUILD = "private.rebuild_donor_giving(uuid,uuid,integer)";
@@ -498,7 +504,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    it("creates the private table with no row of its own, forced under row security with no policy, owned by postgres and closed to every request role (D-18, AL-2681: the upkeep migration adds the four ledger triggers, so a row exists only where the ledger's own writes created it)", () =>
+    it("creates the private table with no row of its own, forced under row security with no policy, owned by postgres and closed to every request role (D-18, AL-2681: the upkeep migration adds the four ledger triggers and the zero-rows migration a ready row at zero for each new donor, so a row without a posted gift in its currency is always such a row)", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -508,7 +514,12 @@ describe.skipIf(!ADMIN_URL)(
              (SELECT count(*)::int FROM pg_policy p WHERE p.polrelid = c.oid) AS policies,
              (SELECT count(*)::int FROM private.donor_giving d WHERE NOT EXISTS (
                 SELECT 1 FROM public.posted_gifts g
-                 WHERE g.tenant_id = d.tenant_id AND g.donor_id = d.donor_id AND g.currency = d.currency)) AS rows
+                 WHERE g.tenant_id = d.tenant_id AND g.donor_id = d.donor_id AND g.currency = d.currency)
+                AND NOT (d.ready AND d.designated_cents = 0 AND d.fee_cover_cents = 0 AND d.gift_count = 0
+                  AND d.named_designated_cents = 0 AND d.named_fee_cover_cents = 0 AND d.named_gift_count = 0
+                  AND d.last_gift_date IS NULL AND d.last_gift_id IS NULL AND d.last_designated_cents IS NULL
+                  AND d.last_fee_cover_cents IS NULL AND d.named_last_gift_date IS NULL AND d.named_last_gift_id IS NULL
+                  AND d.named_last_designated_cents IS NULL AND d.named_last_fee_cover_cents IS NULL)) AS rows
            FROM pg_class c WHERE c.oid = to_regclass($1)`,
           [TABLE],
         );
@@ -526,17 +537,31 @@ describe.skipIf(!ADMIN_URL)(
 
         const triggers = await db.query(
           `SELECT t.tgname FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
-            WHERE NOT t.tgisinternal AND p.prosrc ~ 'donor_giving' ORDER BY 1`,
+            WHERE NOT t.tgisinternal AND p.prosrc ~ 'donor_giving' AND (t.tgtype & 1) = 0 ORDER BY 1`,
         );
 
-        expect(triggers.rows).toEqual(
+        expect(
+          triggers.rows,
+          "D-18, AL-2681: the zero-rows migration adds the statement trigger on donors",
+        ).toEqual(
           [
+            "donors_donor_giving",
             "posted_gift_entries_donor_giving",
             "posted_gift_lines_donor_giving",
             "posted_gift_successors_donor_giving",
             "posted_gifts_donor_giving",
           ].map((tgname) => ({ tgname })),
         );
+
+        const rowTriggers = await db.query(
+          `SELECT t.tgname, t.tgtype::int AS type FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+            WHERE NOT t.tgisinternal AND p.prosrc ~ 'donor_giving' AND (t.tgtype & 1) = 1 ORDER BY 1`,
+        );
+
+        expect(
+          rowTriggers.rows,
+          "the one row trigger is the zero-rows migration's BEFORE DELETE on donors",
+        ).toEqual([{ tgname: "donors_donor_giving_delete", type: 11 }]);
 
         for (const name of REQUEST_ROLES) {
           const privileges = await db.query(
@@ -776,18 +801,12 @@ describe.skipIf(!ADMIN_URL)(
         await rebuildAll(f.A.tenant);
         expect(await stamped(f.B.tenant)).toEqual(other);
 
-        const first = await summaries(f.A.tenant);
+        const first = await stamped(f.A.tenant);
+        expect(first.length).toBeGreaterThan(0);
         await db.query("SELECT pg_sleep(0.01)");
         await rebuildAll(f.B.tenant);
 
-        expect(await summaries(f.A.tenant)).toEqual(first);
-
-        const stamps = await db.query(
-          "SELECT count(DISTINCT updated_at)::int AS n FROM private.donor_giving WHERE tenant_id = $1",
-          [f.A.tenant],
-        );
-
-        expect(stamps.rows[0].n).toBeGreaterThan(0);
+        expect(await stamped(f.A.tenant)).toEqual(first);
 
         expect(await summary(f.B.tenant, f.otherGiver, "usd")).toEqual({
           ...zero(f.otherGiver, "usd"),
@@ -917,7 +936,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("pages donors in key order, returns the last key of each batch and null at the end, and is idempotent", () =>
+    it("pages donors in key order, returns the last key of each batch and null at the end, and is idempotent (D-18, AL-2681: donor creation now writes each donor's row, so the rows are removed first to page donors that predate it, as a backfill meets them)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         await usd(A);
@@ -937,6 +956,12 @@ describe.skipIf(!ADMIN_URL)(
 
         const outsider = await donor(B);
 
+        const predating = await db.query(
+          "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])",
+          [[A.tenant, B.tenant]],
+        );
+
+        expect(predating.rowCount).toBe(keys.length + 1);
         expect(await rebuild(A.tenant, null, 2)).toBe(keys[1]);
         expect((await summaries(A.tenant)).map((r) => r.donor_id)).toEqual(
           keys.slice(0, 2),
@@ -990,7 +1015,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await rebuild(A.tenant, null, 1000)).toBeNull();
       }));
 
-    it("refuses negative parts, named parts above the whole, a last gift without gifts, an infinite date and a donor of another organization", () =>
+    it("refuses negative parts, named parts above the whole, a last gift without gifts, an infinite date and a donor of another organization (D-18, AL-2681: the accepted row uses a currency with no legal entity, because the donor already has its usd row from creation)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const mine = await donor(A);
@@ -1140,7 +1165,7 @@ describe.skipIf(!ADMIN_URL)(
           db,
           `INSERT INTO private.donor_giving (tenant_id, donor_id, currency, designated_cents, gift_count,
              last_gift_date, last_gift_id, last_designated_cents, last_fee_cover_cents)
-           VALUES ($1, $2, 'usd', 100, 1, '2026-01-01', $3, 100, 0) RETURNING ready`,
+           VALUES ($1, $2, 'eur', 100, 1, '2026-01-01', $3, 100, 0) RETURNING ready`,
           [A.tenant, mine, gift],
         );
 
@@ -1159,7 +1184,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("locks each batch's rows before it reads any line, entry or successor of the ledger", () =>
+    it("locks each batch's rows before it reads any line, entry or successor of the ledger (D-18, AL-2681: the settings are reset only after the rebuild returns, so cleanup on an aborted transaction never hides the rebuild's own error)", () =>
       inTx(db, async () => {
         const f = await ledger();
 
@@ -1202,15 +1227,21 @@ describe.skipIf(!ADMIN_URL)(
           SET LOCAL client_min_messages='log'; SET LOCAL auto_explain.log_min_duration=0`);
         db.on("notice", collect);
 
+        let rebuilt = false;
+
         try {
           await db.query("SELECT private.rebuild_donor_giving($1, NULL, 200)", [
             f.A.tenant,
           ]);
+          rebuilt = true;
         } finally {
           db.off("notice", collect);
-          await db.query(
-            "SET LOCAL auto_explain.log_min_duration=-1; SET LOCAL client_min_messages='notice'",
-          );
+
+          if (rebuilt) {
+            await db.query(
+              "SET LOCAL auto_explain.log_min_duration=-1; SET LOCAL client_min_messages='notice'",
+            );
+          }
         }
 
         const lock = logged.findIndex((s) => s.lock);
@@ -1235,23 +1266,36 @@ describe.skipIf(!ADMIN_URL)(
         expect(ledgerReads.filter((s) => s.i < lock)).toEqual([]);
       }));
 
-    it("waits for a writer holding a donor's row and then replaces what that writer committed", async () => {
+    it("waits for a writer holding a donor's row and then replaces what that writer committed (D-18, AL-2681: a server-side lock timeout bounds the waiting rebuild, and cleanup releases the writer, settles the pending rebuild and rolls back, so a failed step never hangs or hides its own error; clients connect and the organizations are seeded and committed inside the protected block)", async () => {
       const other = new pg.Client({ connectionString: ADMIN_URL });
       const watcher = new pg.Client({ connectionString: ADMIN_URL });
-      await other.connect();
-      await watcher.connect();
-      await role(db, null);
-      const fx = await seedTwoTenants(db);
+      let fx: Awaited<ReturnType<typeof seedTwoTenants>> | undefined;
+      let key = "";
 
       try {
-        await usd(fx.A);
-        const key = await donor(fx.A);
-        expect(await rebuild(fx.A.tenant)).toBe(key);
+        await other.connect();
+        await watcher.connect();
+        await role(db, null);
+        await db.query("BEGIN");
+
+        try {
+          const seeded = await seedTwoTenants(db);
+          await usd(seeded.A);
+          key = await donor(seeded.A);
+          expect(await rebuild(seeded.A.tenant)).toBe(key);
+          await db.query("COMMIT");
+          fx = seeded;
+        } catch (error) {
+          await db.query("ROLLBACK");
+          throw error;
+        }
+
+        const tenant = fx.A.tenant;
 
         await other.query("BEGIN");
         await other.query(
           "SELECT 1 FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = $2 FOR UPDATE",
-          [fx.A.tenant, key],
+          [tenant, key],
         );
 
         await db.query("BEGIN");
@@ -1262,7 +1306,7 @@ describe.skipIf(!ADMIN_URL)(
           const timedOut = await attempt(
             db,
             "SELECT private.rebuild_donor_giving($1, NULL, 200)",
-            [fx.A.tenant],
+            [tenant],
           );
 
           expect(timedOut).toMatchObject({ ok: false, code: "55P03" });
@@ -1273,18 +1317,21 @@ describe.skipIf(!ADMIN_URL)(
         await other.query(
           `UPDATE private.donor_giving SET designated_cents = 999, named_designated_cents = 999, ready = false
             WHERE tenant_id = $1 AND donor_id = $2`,
-          [fx.A.tenant, key],
+          [tenant, key],
         );
 
         const pid = (await db.query("SELECT pg_backend_pid() AS pid")).rows[0]
           .pid as number;
 
         await db.query("BEGIN");
+        await db.query("SET LOCAL lock_timeout = '60s'");
+
+        let pending: Promise<pg.QueryResult> | undefined;
 
         try {
-          const pending = db.query(
+          pending = db.query(
             "SELECT private.rebuild_donor_giving($1, NULL, 200)::text AS last",
-            [fx.A.tenant],
+            [tenant],
           );
 
           let waiting = false;
@@ -1301,26 +1348,29 @@ describe.skipIf(!ADMIN_URL)(
           expect(waiting).toBe(true);
           await other.query("COMMIT");
           expect((await pending).rows[0].last).toBe(key);
-          expect(await summary(fx.A.tenant, key, "usd")).toEqual(
-            zero(key, "usd"),
-          );
+          expect(await summary(tenant, key, "usd")).toEqual(zero(key, "usd"));
         } finally {
+          await other.query("ROLLBACK").catch(() => undefined);
+          await pending?.catch(() => undefined);
           await db.query("ROLLBACK");
         }
       } finally {
         await other.query("ROLLBACK").catch(() => undefined);
-        await other.end();
-        await watcher.end();
-        await role(db, null);
-        await db.query(
-          "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])",
-          [[fx.A.tenant, fx.B.tenant]],
-        );
-        await removeTwoTenants(db, fx);
+        await other.end().catch(() => undefined);
+        await watcher.end().catch(() => undefined);
+
+        if (fx) {
+          await role(db, null);
+          await db.query(
+            "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])",
+            [[fx.A.tenant, fx.B.tenant]],
+          );
+          await removeTwoTenants(db, fx);
+        }
       }
     });
 
-    it("drops exactly the table, its keys and indexes and both functions on Down, and reapplies Up to the same catalog (D-18, AL-2681: the upkeep migration's Down runs first and its Up last, because its triggers and functions depend on this table)", () =>
+    it("drops exactly the table, its keys and indexes and both functions on Down, and reapplies Up to the same catalog (D-18, AL-2681: the zero-rows, backfill and upkeep migrations' Downs run first and their Ups last, newest outermost, because their check, triggers and functions depend on this table)", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -1362,10 +1412,16 @@ describe.skipIf(!ADMIN_URL)(
           true,
         );
 
+        const zeroRowsDown = downBody(ZERO_ROWS);
+        const backfillDown = downBody(BACKFILL);
         const upkeepDown = downBody(UPKEEP);
         const down = downBody();
+        expect(zeroRowsDown).toBeTruthy();
+        expect(backfillDown).toBeTruthy();
         expect(upkeepDown).toBeTruthy();
         expect(down).toBeTruthy();
+        await db.query(zeroRowsDown!);
+        await db.query(backfillDown!);
         await db.query(upkeepDown!);
         await db.query(down!);
 
@@ -1382,6 +1438,8 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(upBody());
         await db.query(upBody(UPKEEP));
+        await db.query(upBody(BACKFILL));
+        await db.query(upBody(ZERO_ROWS));
         expect(await catalog()).toEqual(live);
       }));
   },

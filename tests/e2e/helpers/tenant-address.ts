@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
+import { z } from "zod";
+
 import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
 import {
   createE2EAuthCookieValue,
@@ -25,6 +27,40 @@ import type { BrowserContext, Page } from "@playwright/test";
  * addresses and read them back through these helpers.
  */
 
+const TENANT_NAMES: ReadonlyMap<string, string> = new Map(
+  Object.entries(fixtures.tenantNames),
+);
+
+const fixtureMembershipSchema = z.object({
+  id: z.string(),
+  tenantId: z.string(),
+  role: z.enum(["donor", "missionary", "staff"]),
+  staffRole: z
+    .enum(["finance", "mobilizer", "development", "hr", "member_care"])
+    .nullable(),
+  isTenantAdmin: z.boolean(),
+});
+
+const fixturePersonSchema = z.object({
+  userId: z.string(),
+  role: z.enum(["donor", "missionary", "admin", "staff", "super_admin"]),
+  memberships: z.array(fixtureMembershipSchema),
+});
+
+interface StubControlBody {
+  membershipId?: string;
+}
+
+declare global {
+  interface Window {
+    next?: {
+      router?: {
+        push: (href: string) => void;
+      };
+    };
+  }
+}
+
 export const TENANTS = fixtures.tenants;
 
 /**
@@ -34,9 +70,17 @@ export const TENANTS = fixtures.tenants;
  * which has no rows behind it to name.
  */
 export function organizationLabel(tenantId: string): string {
-  return signsInThroughStub
-    ? (fixtures.tenantNames as Record<string, string>)[tenantId]!
-    : `Organization ${tenantId.slice(0, 8)}…${tenantId.slice(-4)}`;
+  if (!signsInThroughStub) {
+    return `Organization ${tenantId.slice(0, 8)}…${tenantId.slice(-4)}`;
+  }
+
+  const name = TENANT_NAMES.get(tenantId);
+
+  if (!name) {
+    throw new Error(`Unknown fixture tenant id: ${tenantId}`);
+  }
+
+  return name;
 }
 
 export const DEMO_TENANT_PREFIX = `/${DEMO_TENANT_ID}`;
@@ -65,12 +109,12 @@ export function routePathname(url: string | URL): string {
 
 export type FixturePerson = keyof typeof fixtures.people;
 
-export function fixturePerson(name: FixturePerson) {
-  return fixtures.people[name] as {
-    userId: string;
-    role: E2EAuthSession["role"];
-    memberships: E2EAuthMembership[];
-  };
+export function fixturePerson(name: FixturePerson): {
+  userId: string;
+  role: E2EAuthSession["role"];
+  memberships: E2EAuthMembership[];
+} {
+  return fixturePersonSchema.parse(fixtures.people[name]);
 }
 
 /**
@@ -82,6 +126,29 @@ const STUB_URL = process.env.E2E_SUPABASE_STUB_URL ?? null;
 
 export const signsInThroughStub = STUB_URL !== null;
 
+function requireStubUrl(): string {
+  if (!STUB_URL) {
+    throw new Error("E2E_SUPABASE_STUB_URL is required for stub sessions.");
+  }
+
+  return STUB_URL;
+}
+
+async function stubControl(
+  route: "reset" | "revoke",
+  body: StubControlBody = {},
+) {
+  const response = await fetch(new URL(`/__stub/${route}`, requireStubUrl()), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    throw new Error(`stub ${route}: ${response.status}`);
+  }
+}
+
 /** A Supabase session cookie the stub accepts; the token is not signed. */
 async function addStubSession(
   context: BrowserContext,
@@ -91,18 +158,18 @@ async function addStubSession(
   const expiresAt = Math.floor(Date.now() / 1000) + 6 * 3600;
 
   const accessToken = [
-    { alg: "HS256", typ: "JWT" },
-    {
-      sub: userId,
-      exp: expiresAt,
-      aud: "authenticated",
-      role: "authenticated",
-      session_id: randomUUID(),
-    },
-  ]
-    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
-    .concat("stub-not-a-real-signature")
-    .join(".");
+    ...[
+      { alg: "HS256", typ: "JWT" },
+      {
+        sub: userId,
+        exp: expiresAt,
+        aud: "authenticated",
+        role: "authenticated",
+        session_id: randomUUID(),
+      },
+    ].map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")),
+    "stub-not-a-real-signature",
+  ].join(".");
 
   const session = {
     access_token: accessToken,
@@ -121,7 +188,7 @@ async function addStubSession(
     },
   };
 
-  const ref = new URL(STUB_URL!).hostname.split(".")[0];
+  const ref = new URL(requireStubUrl()).hostname.split(".")[0];
   await context.addCookies([
     {
       name: `sb-${ref}-auth-token`,
@@ -149,10 +216,16 @@ export async function signInAs(
     return;
   }
 
+  const primaryMembership = person.memberships[0];
+
+  if (!primaryMembership) {
+    throw new Error(`Fixture person ${name} has no memberships.`);
+  }
+
   const value = await createE2EAuthCookieValue({
     userId: person.userId,
     role: person.role,
-    tenantId: person.memberships[0]!.tenantId,
+    tenantId: primaryMembership.tenantId,
     memberships: person.memberships,
   });
 
@@ -192,13 +265,12 @@ export async function revokeMembership(
     (membership) => membership.id !== membershipId,
   );
 
+  const primaryMembership = memberships[0];
+
   // The bypass identity names its first row as its tenant, so one must be
   // left, and the one named must go (JR13); revoking a person's only row is
   // the stub's case alone.
-  if (
-    memberships.length === 0 ||
-    memberships.length === person.memberships.length
-  ) {
+  if (!primaryMembership || memberships.length === person.memberships.length) {
     throw new Error(
       `revokeMembership: ${name} must keep a row and lose ${membershipId}; on the development bypass a person's only row cannot be revoked`,
     );
@@ -210,7 +282,7 @@ export async function revokeMembership(
       value: await createE2EAuthCookieValue({
         userId: person.userId,
         role: person.role,
-        tenantId: memberships[0]!.tenantId,
+        tenantId: primaryMembership.tenantId,
         memberships,
       }),
       url: baseURL,
@@ -224,18 +296,6 @@ export async function revokeMembership(
 export async function restoreRevokedMemberships() {
   if (signsInThroughStub) {
     await stubControl("reset");
-  }
-}
-
-async function stubControl(route: "reset" | "revoke", body: object = {}) {
-  const response = await fetch(new URL(`/__stub/${route}`, STUB_URL!), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-
-  if (!response.ok) {
-    throw new Error(`stub ${route}: ${response.status}`);
   }
 }
 
@@ -267,9 +327,7 @@ export function trackDocumentLoads(page: Page): string[] {
 /** Pushes a soft navigation through the app's client router. */
 export async function softNavigate(page: Page, href: string) {
   await page.evaluate((target) => {
-    const next = (
-      window as unknown as { next?: { router?: { push(href: string): void } } }
-    ).next;
+    const next = window.next;
 
     if (!next?.router) {
       throw new Error("The client router is not exposed.");
@@ -321,14 +379,18 @@ export async function withServerBoundToLoopbackLiteral(
           throw new Error(`No production server answered on ${baseURL}.`);
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 500));
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 500);
+        });
       }
     }
 
     await run(baseURL);
   } finally {
     try {
-      process.kill(-server.pid!, "SIGTERM");
+      if (server.pid !== undefined) {
+        process.kill(-server.pid, "SIGTERM");
+      }
     } catch {
       // Already stopped.
     }

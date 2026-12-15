@@ -3040,6 +3040,60 @@ PostgREST to reload its schema cache.
 
 On a fresh database, replay every forward migration in order instead.
 
+### Donor giving backfill
+
+`20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check
+`private.check_donor_giving_coverage`, but no migration fills
+`private.donor_giving`: the ledger triggers keep a donor's row current only
+from that donor's next ledger write. Fill it with
+`scripts/db/backfill-donor-giving.mjs`, by hand, after the release has
+migrated the database and before any reader moves to the table. No reader may
+move until the script ends with `coverage: complete` for every organization.
+The job does not run it. It covers posted gifts only; reconciling legacy
+donations is a separate procedure.
+
+Connect as [Connecting as the job does](#connecting-as-the-job-does) says, on
+the session pooler's port `5432`. The script refuses the transaction pooler's
+port `6543`. Give the address in `BACKFILL_DATABASE_URL` and the project ref
+in `BACKFILL_SUPABASE_PROJECT_REF`, never on the command line; the password
+stays in `PGPASSWORD`:
+
+```sh
+export BACKFILL_DATABASE_URL="$DB" BACKFILL_SUPABASE_PROJECT_REF=<ref>
+node scripts/db/backfill-donor-giving.mjs --all-tenants
+```
+
+Each batch of donors (`--batch-size`, 200 by default) is one committed
+transaction that waits at most `--lock-timeout` milliseconds (2000) for a
+row lock and holds nothing after it commits. A batch that meets a
+serialization failure, a lock timeout or a deadlock (`40001`, `55P03`,
+`40P01`) runs again, up to `--max-retries` times (5); any other error stops
+the run. To stop, press Ctrl+C: the run stops between batches, prints the
+last committed donor and exits non-zero. Resume one organization with
+`--tenant-id <uuid> --after-donor <uuid>` as printed, or simply run the same
+command again: a second pass changes nothing.
+
+At the end the script calls `private.check_donor_giving_coverage` for each
+organization under `--check-timeout` milliseconds (300000). It prints counts
+and IDs only, never a name or an amount. A complete organization prints
+`complete=true` with `missing=0 extra=0 unready=0 mismatched=0`, the last line
+is `coverage: complete` and the script exits `0`. Anything else, including a
+check that runs past its timeout ("not verified"), exits non-zero. To check
+again without rebuilding, add `--verify-only`.
+
+Donor creation writes each new donor a ready row at zero in every currency of
+its organization's legal entities, so a donor created after a run needs no
+second run. A currency added to an organization later gets its rows not by a
+trigger: run the script again for that organization. After any Down and a
+second apply of the upkeep migration on a real environment, run the backfill
+job again before any reader trusts the table. The backfill job is not started
+while the upkeep migration is being rolled back or applied again; a run that
+overlapped one is run again from the start afterwards. An apply of the upkeep
+migration that fails with `40P01` or `55P03` has left nothing behind; it is run
+again. If the zero-rows migration (`20270197010000`) is itself rolled back,
+donors created before it is applied again have no stored row; the backfill job
+is run again after it is applied again.
+
 ### The database's certificate
 
 Every connection the job opens to a hosted database checks the server's

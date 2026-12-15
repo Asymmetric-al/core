@@ -1,9 +1,12 @@
 import { getTenantContext } from "./access/tenant-context";
+import { idOf } from "./tenancy/reference-id";
 
+import type { JsonBodyValue } from "../../lib/value-guards";
 import type {
   Access,
   Collection,
   CollectionBeforeChangeHook,
+  CollectionSlug,
   PayloadRequest,
   SanitizedConfig,
   Where,
@@ -55,21 +58,23 @@ export const LOCKED_DOCUMENTS_SLUG = "payload-locked-documents";
 
 type Id = number | string;
 
-type Relation = { relationTo?: string; value?: unknown } | null | undefined;
+type Relation =
+  | { relationTo?: string; value?: JsonBodyValue }
+  | null
+  | undefined;
 
-const idOf = (value: unknown): string | null => {
-  if (value && typeof value === "object" && "id" in value) {
-    return String((value as { id: Id }).id);
-  }
-
-  return value === null || value === undefined ? null : String(value);
+type LockedDocumentData = {
+  id: Id;
+  document?: Relation;
+  globalSlug?: string;
+  user?: { relationTo: string; value: Id };
 };
 
 /** The field that names a document's organization, or `null` for a collection with none. */
-function organizationField(
+function organizationCollection(
   req: PayloadRequest,
   collectionSlug: string,
-): string | null {
+): { slug: CollectionSlug; field: string } | null {
   const collections = req.payload.collections as Record<
     string,
     Collection | undefined
@@ -85,7 +90,9 @@ function organizationField(
     collection.config.flattenedFields.map((field) => field.name),
   );
 
-  return names.has("tenant") ? "tenant" : null;
+  return names.has("tenant")
+    ? { slug: collection.config.slug, field: "tenant" }
+    : null;
 }
 
 /**
@@ -98,25 +105,25 @@ async function documentsInOrganization(
   ids: Id[],
 ): Promise<Set<string>> {
   const tenantId = getTenantContext(req).tenantId;
-  const field = organizationField(req, collectionSlug);
+  const target = organizationCollection(req, collectionSlug);
 
-  if (!req.user || !tenantId || !field || ids.length === 0) {
+  if (!req.user || !tenantId || !target || ids.length === 0) {
     return new Set();
   }
 
   const where: Where = {
-    and: [{ id: { in: ids } }, { [field]: { equals: tenantId } }],
+    and: [{ id: { in: ids } }, { [target.field]: { equals: tenantId } }],
   };
 
-  const { docs } = (await req.payload.find({
-    collection: collectionSlug as never,
+  const { docs } = await req.payload.find({
+    collection: target.slug,
     depth: 0,
     limit: 0,
     pagination: false,
     overrideAccess: false,
     req,
     where,
-  })) as { docs: { id: Id }[] };
+  });
 
   return new Set(docs.map((doc) => String(doc.id)));
 }
@@ -205,16 +212,14 @@ export const noLockCreate: Access = () => false;
  * writing it, and stays on its own document: the body can neither hand it to
  * someone else nor move it to another document.
  */
-export const lockHeldByCaller: CollectionBeforeChangeHook = ({
-  data,
-  operation,
-  req,
-}) => {
+export const lockHeldByCaller: CollectionBeforeChangeHook<
+  LockedDocumentData
+> = ({ data, operation, req }) => {
   if (!req.user) {
     return data;
   }
 
-  const next: Record<string, unknown> = {
+  const next: Partial<LockedDocumentData> = {
     ...data,
     user: { relationTo: req.user.collection, value: req.user.id },
   };
@@ -254,10 +259,12 @@ export function withOrganizationLocks<Args extends object, Result>(
 
     const inOrganization =
       !lock.globalSlug &&
-      Boolean(lock.req && lock.collectionSlug) &&
+      lock.req !== undefined &&
+      lock.collectionSlug !== undefined &&
+      lock.collectionSlug.length > 0 &&
       lock.id !== undefined &&
       lock.id !== null &&
-      (await canLockDocument(lock.req!, lock.collectionSlug!, lock.id));
+      (await canLockDocument(lock.req, lock.collectionSlug, lock.id));
 
     return await handler(
       inOrganization

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { reloadDocument } from "./document-reload";
 
 /**
@@ -47,7 +49,7 @@ function fnv1a32(input: string, seed: number): string {
   let hash = seed >>> 0;
 
   for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
+    hash ^= input.codePointAt(i) ?? 0;
     hash = Math.imul(hash, 0x01_00_01_93) >>> 0;
   }
 
@@ -58,16 +60,29 @@ export function opaqueReloadAddressKey(href: string): string {
   return `h:${fnv1a32(href, 0x81_1c_9d_c5)}${fnv1a32(`${href.length}:${href}`, 0x01_00_01_93)}`;
 }
 
-function readClaims(key: string, now: number): Record<string, number> {
-  const raw = window.sessionStorage.getItem(key);
-  const parsed: unknown = raw ? JSON.parse(raw) : null;
-  const claims: Record<string, number> = {};
+const storedClaimsSchema = z.record(
+  z.string(),
+  z.number().nullable().catch(null),
+);
 
-  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-    for (const [entryKey, at] of Object.entries(parsed)) {
-      if (typeof at === "number" && now - at < RELOAD_CLAIM_MS) {
-        claims[entryKey] = at;
-      }
+const navigationEntrySchema = z.object({ type: z.string().min(1) });
+
+function readClaims(key: string, now: number): Map<string, number> {
+  const raw = window.sessionStorage.getItem(key);
+
+  const stored = storedClaimsSchema.safeParse(
+    raw === null || raw === "" ? null : JSON.parse(raw),
+  );
+
+  const claims = new Map<string, number>();
+
+  if (!stored.success) {
+    return claims;
+  }
+
+  for (const [entryKey, at] of Object.entries(stored.data)) {
+    if (at !== null && now - at < RELOAD_CLAIM_MS) {
+      claims.set(entryKey, at);
     }
   }
 
@@ -81,11 +96,10 @@ function readClaims(key: string, now: number): Record<string, number> {
  */
 function loadedByReload(): boolean | null {
   try {
-    const [entry] = performance.getEntriesByType(
-      "navigation",
-    ) as PerformanceNavigationTiming[];
+    const [entry] = performance.getEntriesByType("navigation");
+    const navigation = navigationEntrySchema.safeParse(entry);
 
-    return entry?.type ? entry.type === "reload" : null;
+    return navigation.success ? navigation.data.type === "reload" : null;
   } catch {
     return null;
   }
@@ -113,7 +127,7 @@ export function claimDocumentReload(
     if (cause === "refused") {
       const marker = opaqueReloadAddressKey(href);
 
-      if (marker in claims) {
+      if (claims.has(marker)) {
         return false;
       }
 
@@ -124,12 +138,15 @@ export function claimDocumentReload(
 
     const newCrossing = loadedByReload() === false;
 
-    if (href in claims && !newCrossing) {
+    if (claims.has(href) && !newCrossing) {
       return false;
     }
 
-    claims[href] = now;
-    window.sessionStorage.setItem(key, JSON.stringify(claims));
+    claims.set(href, now);
+    window.sessionStorage.setItem(
+      key,
+      JSON.stringify(Object.fromEntries(claims)),
+    );
 
     return true;
   } catch {
@@ -153,9 +170,9 @@ export function pruneRefusedDocumentReloadClaims(
   currentHref: string | null = typeof window === "undefined"
     ? null
     : window.location.href,
-): void {
+): boolean {
   if (typeof window === "undefined") {
-    return;
+    return false;
   }
 
   try {
@@ -164,18 +181,19 @@ export function pruneRefusedDocumentReloadClaims(
     const claims = readClaims(key, now);
     const marker = currentHref ? opaqueReloadAddressKey(currentHref) : null;
 
-    if (marker && marker in claims) {
-      window.sessionStorage.setItem(
-        key,
-        JSON.stringify({ [marker]: claims[marker] }),
-      );
+    const kept = marker === null ? undefined : claims.get(marker);
 
-      return;
+    if (marker !== null && kept !== undefined) {
+      window.sessionStorage.setItem(key, JSON.stringify({ [marker]: kept }));
+
+      return true;
     }
 
     window.sessionStorage.removeItem(key);
+
+    return false;
   } catch {
-    return;
+    return false;
   }
 }
 

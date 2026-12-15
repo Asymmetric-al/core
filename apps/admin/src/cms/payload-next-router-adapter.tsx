@@ -18,8 +18,9 @@ import {
 } from "next/navigation";
 import React from "react";
 
-import { loadDocument } from "./web-studio-document-load";
+import { isString } from "../../lib/value-guards";
 import { StudioFlowLoading } from "../cms-ui/web-studio/flows/studio-flow-loading";
+import { loadDocument } from "./web-studio-document-load";
 
 import type { RouterAdapterContextValue } from "@payloadcms/ui";
 import type { LinkAdapterProps } from "payload";
@@ -89,6 +90,30 @@ function stripStudioBasePath(href: string): string {
   return href;
 }
 
+export function isWebStudioPageAddress(href: string, current: string): boolean {
+  let url: URL;
+  let here: URL;
+
+  try {
+    here = new URL(current);
+    url = new URL(href, here);
+  } catch {
+    return false;
+  }
+
+  if (url.origin !== here.origin) {
+    return false;
+  }
+
+  const base = appBasePath();
+
+  if (base && !hasBasePrefix(url.pathname, base)) {
+    return false;
+  }
+
+  return isWebStudioPagePath(appPathname(url.pathname));
+}
+
 function isPayloadRouterStudioTarget(href: string, current: string): boolean {
   if (isWebStudioPageAddress(href, current)) {
     return true;
@@ -121,30 +146,6 @@ function documentLoadHref(href: string): string {
   }
 
   return withAppBasePath(href);
-}
-
-export function isWebStudioPageAddress(href: string, current: string): boolean {
-  let url: URL;
-  let here: URL;
-
-  try {
-    here = new URL(current);
-    url = new URL(href, here);
-  } catch {
-    return false;
-  }
-
-  if (url.origin !== here.origin) {
-    return false;
-  }
-
-  const base = appBasePath();
-
-  if (base && !hasBasePrefix(url.pathname, base)) {
-    return false;
-  }
-
-  return isWebStudioPagePath(appPathname(url.pathname));
 }
 
 /**
@@ -217,13 +218,24 @@ const NextLinkAdapter: React.FC<LinkAdapterProps> = ({
   </TenantLink>
 );
 
-export const NextRouterAdapter: React.FC<{ children: React.ReactNode }> = ({
-  children,
-}) => (
-  <React.Suspense fallback={<StudioFlowLoading />}>
-    <NextRouterAdapterProvider>{children}</NextRouterAdapterProvider>
-  </React.Suspense>
-);
+function normalizeParams(
+  params: ReturnType<typeof useNextParams>,
+): RouterAdapterContextValue["params"] {
+  const normalized: RouterAdapterContextValue["params"] = {};
+
+  for (const [key, value] of Object.entries(params)) {
+    if (isString(value)) {
+      normalized[key] = value;
+      continue;
+    }
+
+    if (Array.isArray(value) && value.every(isString)) {
+      normalized[key] = value;
+    }
+  }
+
+  return normalized;
+}
 
 function NextRouterAdapterProvider({
   children,
@@ -240,12 +252,12 @@ function NextRouterAdapterProvider({
 
   const router = React.useMemo<RouterAdapterContextValue["router"]>(
     () => ({
-      back: nextRouter.back,
+      back: () => nextRouter.back(),
       push: (href, options) =>
         isPayloadRouterStudioTarget(href, window.location.href)
           ? nextRouter.push(stripStudioBasePath(href), options)
           : loadDocument(documentLoadHref(href), { replace: false }),
-      refresh: nextRouter.refresh,
+      refresh: () => nextRouter.refresh(),
       replace: (href, options) =>
         isPayloadRouterStudioTarget(href, window.location.href)
           ? nextRouter.replace(stripStudioBasePath(href), options)
@@ -270,24 +282,10 @@ function NextRouterAdapterProvider({
   return <RouterAdapterContext value={value}>{children}</RouterAdapterContext>;
 }
 
-function normalizeParams(
-  params: ReturnType<typeof useNextParams>,
-): RouterAdapterContextValue["params"] {
-  const normalized: RouterAdapterContextValue["params"] = {};
-
-  for (const [key, value] of Object.entries(params)) {
-    if (typeof value === "string") {
-      normalized[key] = value;
-      continue;
-    }
-
-    if (
-      Array.isArray(value) &&
-      value.every((entry) => typeof entry === "string")
-    ) {
-      normalized[key] = value;
-    }
-  }
-
-  return normalized;
-}
+export const NextRouterAdapter: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => (
+  <React.Suspense fallback={<StudioFlowLoading />}>
+    <NextRouterAdapterProvider>{children}</NextRouterAdapterProvider>
+  </React.Suspense>
+);

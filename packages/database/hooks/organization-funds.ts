@@ -4,6 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { readErrorText } from "../http/parse-json-response";
+
 import type { CrmReportPeriod } from "./admin-crm-report";
 import type {
   OrganizationFundGiftsResponse,
@@ -24,12 +26,8 @@ class OrganizationFundsRequestError extends Error {
 }
 
 async function readFailure(response: Response, fallback: string) {
-  const payload = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-
   return new OrganizationFundsRequestError(
-    payload?.error ?? `${fallback} (${response.status})`,
+    await readErrorText(response, `${fallback} (${response.status})`),
     response.status,
   );
 }
@@ -92,7 +90,7 @@ async function fetchGifts(
   return (await response.json()) as OrganizationFundGiftsResponse;
 }
 
-function retryServerFailures(failureCount: number, error: unknown) {
+function retryServerFailures(failureCount: number, error: Error) {
   if (error instanceof OrganizationFundsRequestError && error.status < 500) {
     return false;
   }

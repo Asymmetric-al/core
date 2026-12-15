@@ -1,12 +1,17 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 export const ADMIN_CRM_TAG_OPTIONS_QUERY_KEY = [
   "admin-crm-tag-options",
 ] as const;
+
+const tagOptionsSchema = z.object({
+  tags: z.array(z.string().nullable().catch(null)).catch([]),
+});
 
 async function fetchAdminCrmTagOptions(
   signal?: AbortSignal,
@@ -21,11 +26,9 @@ async function fetchAdminCrmTagOptions(
     throw new Error(`Failed to load CRM tags (${response.status})`);
   }
 
-  const payload = (await response.json()) as { tags?: unknown };
+  const { tags } = tagOptionsSchema.parse(await response.json());
 
-  return Array.isArray(payload.tags)
-    ? payload.tags.filter((tag): tag is string => typeof tag === "string")
-    : [];
+  return tags.filter((tag) => tag !== null);
 }
 
 /**

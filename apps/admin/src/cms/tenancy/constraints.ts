@@ -1,4 +1,5 @@
 import { sql } from "@payloadcms/db-postgres";
+import { getTableColumns } from "@payloadcms/db-postgres/drizzle";
 import {
   check,
   foreignKey,
@@ -7,6 +8,10 @@ import {
 } from "@payloadcms/db-postgres/drizzle/pg-core";
 
 import type { postgresAdapter } from "@payloadcms/db-postgres";
+import type {
+  AnyPgColumn,
+  PgTable,
+} from "@payloadcms/db-postgres/drizzle/pg-core";
 
 const UUID_TEXT =
   "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
@@ -18,8 +23,8 @@ export type TenantConstraint = {
   definition: string;
 };
 
-const tenantCheck = (column: string) =>
-  `CHECK (((${column} IS NOT NULL) AND ((${column})::text ~ '${UUID_TEXT}'::text)))`;
+const tenantCheck = (columnName: string) =>
+  `CHECK (((${columnName} IS NOT NULL) AND ((${columnName})::text ~ '${UUID_TEXT}'::text)))`;
 
 export const TENANT_CONSTRAINTS: readonly TenantConstraint[] = Object.freeze([
   {
@@ -100,43 +105,41 @@ export const TENANT_CONSTRAINTS: readonly TenantConstraint[] = Object.freeze([
   },
 ]);
 
-type Columns = Record<string, { name?: string }>;
+type Columns = Record<string, AnyPgColumn>;
 
 type SchemaHook = NonNullable<
   Parameters<typeof postgresAdapter>[0]["afterSchemaInit"]
 >[number];
 
-function column(columns: Columns, name: string) {
+type ConstraintBuilder =
+  | ReturnType<typeof check>
+  | ReturnType<ReturnType<typeof unique>["on"]>
+  | ReturnType<ReturnType<typeof uniqueIndex>["on"]>
+  | ReturnType<typeof foreignKey>;
+
+function column(columns: Columns, name: string): AnyPgColumn {
   const found = Object.values(columns).find(
-    (candidate) => candidate?.name === name,
+    (candidate) => candidate.name === name,
   );
 
   if (!found) {
     throw new Error(`cms constraint: no column ${name}`);
   }
 
-  return found as never;
-}
-
-function tableColumns(table: unknown): Columns {
-  const symbol = Object.getOwnPropertySymbols(table).find((candidate) =>
-    candidate.description?.includes("Columns"),
-  );
-
-  if (!symbol) {
-    throw new Error("cms constraint: table has no columns");
-  }
-
-  return (table as Record<symbol, Columns>)[symbol] as Columns;
+  return found;
 }
 
 const rawCheck = (name: string, definition: string) =>
   check(name, sql.raw(definition.replace(/^CHECK \((.*)\)$/s, "$1")));
 
 export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
-  const tables = schema.tables as Record<string, unknown>;
-  const presentations = tables.site_presentations;
-  const presentationColumns = tableColumns(presentations);
+  const presentations = schema.tables.site_presentations;
+
+  if (!presentations) {
+    throw new Error("cms constraint: missing table site_presentations");
+  }
+
+  const presentationColumns = getTableColumns<PgTable>(presentations);
   const presentationId = column(presentationColumns, "id");
   const presentationTenant = column(presentationColumns, "tenant");
   const byTable = new Map<string, TenantConstraint[]>();
@@ -148,11 +151,17 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
   }
 
   for (const [tableName, constraints] of byTable) {
+    const targetTable = schema.tables[tableName];
+
+    if (!targetTable) {
+      throw new Error(`cms constraint: missing table ${tableName}`);
+    }
+
     extendTable({
-      table: tables[tableName] as never,
-      extraConfig: (t: Columns) =>
-        Object.fromEntries(
-          constraints.map((constraint) => {
+      table: targetTable,
+      extraConfig: (t: Columns): Record<string, ConstraintBuilder> => {
+        const entries: [string, ConstraintBuilder][] = constraints.map(
+          (constraint) => {
             switch (constraint.kind) {
               case "check": {
                 return [
@@ -204,8 +213,11 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
                 );
               }
             }
-          }),
-        ),
+          },
+        );
+
+        return Object.fromEntries(entries);
+      },
     });
   }
 
