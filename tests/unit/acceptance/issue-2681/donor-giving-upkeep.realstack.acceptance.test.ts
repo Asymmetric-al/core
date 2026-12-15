@@ -1556,6 +1556,52 @@ describe.skipIf(!ADMIN_URL)(
         expect(await catalog()).toEqual(withMonths);
       }));
 
+    it("refuses its own Down with 2BP01 while the giving month migration's objects exist and leaves the maintainer and the row type in place, as the giving month migration's header tells the operator: that migration is rolled back first and applied again last", () =>
+      inTx(db, async () => {
+        await role(db, null);
+
+        const present = async () =>
+          (
+            await db.query(
+              `SELECT to_regprocedure($1) IS NOT NULL AS maintainer,
+                      to_regtype('private.donor_giving_change') IS NOT NULL AS change,
+                      to_regclass('private.giving_month') IS NOT NULL AS months`,
+              [MAINTAIN],
+            )
+          ).rows[0];
+
+        expect(await present()).toEqual({
+          maintainer: true,
+          change: true,
+          months: true,
+        });
+
+        const refused = await attempt(db, downOf(UPKEEP));
+        expect(refused).toMatchObject({ ok: false, code: "2BP01" });
+        expect(refused.message).toContain("donor_giving_change");
+        expect(await present(), "the refused Down changed nothing").toEqual({
+          maintainer: true,
+          change: true,
+          months: true,
+        });
+
+        const months = read(MONTHS);
+
+        const header = months
+          .slice(0, months.indexOf("-- Down begins"))
+          .replaceAll(/\n-- ?/g, " ");
+
+        for (const sentence of [
+          "Roll this file back before 20270187010000",
+          "apply them again in the order 20270187010000, then this file",
+          "2BP01",
+        ]) {
+          expect(header, "the header names the rollback order").toContain(
+            sentence,
+          );
+        }
+      }));
+
     describe("two clients", () => {
       async function committed<T>(fn: () => Promise<T>) {
         await db.query("BEGIN");
@@ -1587,10 +1633,6 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await role(db, null);
-        await db.query(
-          "DELETE FROM private.giving_month WHERE tenant_id = ANY($1::uuid[])",
-          [[fx.A.tenant, fx.B.tenant]],
-        );
         await db.query(
           "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])",
           [[fx.A.tenant, fx.B.tenant]],
@@ -2099,10 +2141,6 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           await role(db, null);
-          await db.query(
-            "DELETE FROM private.giving_month WHERE tenant_id = ANY($1::uuid[])",
-            [[fx.A.tenant, fx.B.tenant]],
-          );
           await db.query(
             "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])",
             [[fx.A.tenant, fx.B.tenant]],

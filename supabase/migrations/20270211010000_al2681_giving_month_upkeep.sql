@@ -1,3 +1,4 @@
+-- LOCK-REVIEWED: issue=AL-2681 Up takes SHARE ROW EXCLUSIVE on posted_gifts, posted_gift_lines, posted_gift_successors and posted_gift_entries, waiting at most its 2s lock wait for ledger writers already open, and holds them only until this file commits, which replaces one function and creates empty objects. No scan, no rewrite, no row changed.
 -- AL-2681 / AL-2671. Monthly giving per organization, currency, calendar
 -- month and shard, kept by the database in private.giving_month. The table
 -- is created empty. It is a copy that can always be rebuilt from the posted
@@ -24,22 +25,31 @@
 -- Single pass: the upkeep is one call at the end of
 -- private.maintain_donor_giving, which the four ledger statement triggers
 -- already run, with the per-gift changes that function has already worked
--- out. No new trigger, no second reduction of a gift and no lock on a ledger
--- table. That function is replaced whole, every mark restated; its owner and
--- grants are kept by PostgreSQL. Before the replacement this file takes
--- SHARE ROW EXCLUSIVE on private.donor_giving, bounded by the short lock
--- wait, so a writer already holding donor giving rows finishes first. Creating
--- the table with its key to public.tenants also takes SHARE ROW EXCLUSIVE on
--- public.tenants, behind the same lock wait, until this file commits: an
--- update or delete of an organization waits for the file, while reads and
--- FOR SHARE and FOR UPDATE row locks on it go on. A writer already inside the
--- old body when the replacement commits does not touch the month table:
--- nothing reads that table yet, and the months backfill heals it.
+-- out. No new trigger and no second reduction of a gift. That function is
+-- replaced whole, every mark restated; its owner and grants are kept by
+-- PostgreSQL. Before the replacement this file takes SHARE ROW EXCLUSIVE on
+-- the four ledger tables, in the order the writers take them (posted_gifts,
+-- posted_gift_lines, posted_gift_successors, posted_gift_entries), then on
+-- private.donor_giving. Each lock waits for every open transaction that has
+-- written to its table, at most the 2s lock wait; on a busy database the
+-- file stops there with 55P03, changes nothing and is run again. Once the
+-- file holds them, every transaction that wrote a ledger row before has
+-- ended, and every later ledger write waits until this file commits and then
+-- runs the new body, so no gift is written under the previous body after a
+-- bucket can exist. A writer that holds a later ledger table and then asks for an
+-- earlier one while the file waits ends one of the two with 40P01, which is
+-- run again. Creating the table with its key to public.tenants also takes
+-- SHARE ROW EXCLUSIVE on public.tenants, behind the same lock wait, until
+-- this file commits: an update or delete of an organization waits for the
+-- file, while reads and FOR SHARE and FOR UPDATE row locks on it go on.
 --
 -- Upkeep: the changed buckets are created if missing (not ready) and locked
--- in (currency, month, shard) order, after the donor giving rows the same
--- statement locked in (donor, currency) order, so the lock order is the same
--- for every writer and for the rebuild. A bucket that is not ready, or that a
+-- one at a time in (currency, month, shard) order, each created and locked
+-- before the next is touched, after the donor giving rows the same statement
+-- locked in (donor, currency) order. The rebuild creates and locks its
+-- buckets the same way, so the lock order is the same for every writer and
+-- for the rebuild: no statement holds a bucket it created while it waits for
+-- one that sorts before it. A bucket that is not ready, or that a
 -- gift's before image cannot be trusted for, is filled from the whole ledger
 -- under its lock and the statement's delta is not added again. A ready bucket
 -- gets the summed delta; a result below zero stops the statement with 23514,
@@ -59,9 +69,24 @@
 -- only.
 --
 -- Down restores private.maintain_donor_giving from 20270187010000 and drops
--- the six new functions and the table. A later Up creates the table empty
+-- the six new functions and the table. It takes no lock on a ledger table:
+-- dropping the table takes ACCESS EXCLUSIVE on public.tenants, which waits,
+-- at most the same 2s, for every open transaction that holds any lock on
+-- that table, and every writer that has written a ledger row holds one, from
+-- that row's key to public.tenants. So no writer is inside the body the Down
+-- removes when the Down commits. A later Up creates the table empty
 -- again, so the months backfill must run again after any Down and Up of this
 -- file or of 20270187010000.
+--
+-- Roll this file back before 20270187010000, and apply them again in the
+-- order 20270187010000, then this file. private.maintain_giving_month takes
+-- that file's row type private.donor_giving_change, so while this file's
+-- objects exist the Down of 20270187010000 stops with 2BP01 ("cannot drop
+-- type private.donor_giving_change because other objects depend on it") and
+-- changes nothing; this file's Up applied before 20270187010000 stops with
+-- 42704 because the type does not exist. Applying 20270187010000 again
+-- creates its row type with USAGE for PUBLIC, the default for a new type,
+-- until 20270196010000, which takes it away, is applied again too.
 -- Down begins
 -- BEGIN;
 -- SET LOCAL lock_timeout = '2s';
@@ -407,8 +432,10 @@ REVOKE ALL ON FUNCTION private.compute_giving_month_bucket(uuid,text,date,smalli
 -- Applies one statement's gift changes, as private.maintain_donor_giving has
 -- worked them out, to the month buckets of one organization. Only changes to
 -- a summed figure, or with an untrusted before image, take part. The buckets
--- are created if missing and locked in (currency, month, shard) order; a row
--- deleted by a rebuild between the two is created again once. A bucket that
+-- are created if missing and locked one at a time in (currency, month, shard)
+-- order, as the rebuild does, so the statement never holds a bucket it
+-- created while it waits for one that sorts before it; a row deleted by a
+-- rebuild between the insert and the lock is created again once. A bucket that
 -- is not ready, or that holds an untrusted change, is filled from the whole
 -- ledger and its delta is not added; a ready bucket gets the summed delta,
 -- refused with 23514 below zero.
@@ -426,8 +453,7 @@ DECLARE
   v_fee_cover bigint[];
   v_gifts bigint[];
   v_inexact boolean[];
-  v_locked bigint;
-  v_attempt integer := 0;
+  v_attempt integer;
   v_bucket record;
 BEGIN
   IF p_tenant_id IS NULL OR p_changes IS NULL THEN
@@ -459,34 +485,28 @@ BEGIN
     RETURN;
   END IF;
 
-  LOOP
-    INSERT INTO private.giving_month (tenant_id, currency, month_start, shard)
-    SELECT p_tenant_id, k.currency, k.month_start, k.shard
-      FROM ROWS FROM (pg_catalog.unnest(v_currencies), pg_catalog.unnest(v_months), pg_catalog.unnest(v_shards))
-           AS k(currency, month_start, shard)
-     ORDER BY 2, 3, 4
-    ON CONFLICT (tenant_id, currency, month_start, shard) DO NOTHING;
+  FOR i IN 1 .. pg_catalog.cardinality(v_currencies) LOOP
+    v_attempt := 0;
 
-    SELECT pg_catalog.count(*) INTO v_locked
-      FROM (
-        SELECT 1
-          FROM private.giving_month AS gm
-         WHERE gm.tenant_id = p_tenant_id
-           AND (gm.currency, gm.month_start, gm.shard) IN (
-                 SELECT k.currency, k.month_start, k.shard
-                   FROM ROWS FROM (pg_catalog.unnest(v_currencies), pg_catalog.unnest(v_months),
-                                   pg_catalog.unnest(v_shards)) AS k(currency, month_start, shard))
-         ORDER BY gm.currency, gm.month_start, gm.shard
-           FOR UPDATE
-      ) AS l;
+    LOOP
+      INSERT INTO private.giving_month (tenant_id, currency, month_start, shard)
+      VALUES (p_tenant_id, v_currencies[i], v_months[i], v_shards[i])
+      ON CONFLICT (tenant_id, currency, month_start, shard) DO NOTHING;
 
-    EXIT WHEN v_locked = pg_catalog.cardinality(v_currencies);
+      PERFORM 1
+         FROM private.giving_month AS gm
+        WHERE gm.tenant_id = p_tenant_id AND gm.currency = v_currencies[i]
+          AND gm.month_start = v_months[i] AND gm.shard = v_shards[i]
+          FOR UPDATE;
 
-    v_attempt := v_attempt + 1;
+      EXIT WHEN FOUND;
 
-    IF v_attempt > 1 THEN
-      RAISE EXCEPTION 'A giving month row is missing after it was created.' USING ERRCODE = '55000';
-    END IF;
+      v_attempt := v_attempt + 1;
+
+      IF v_attempt > 1 THEN
+        RAISE EXCEPTION 'A giving month row is missing after it was created.' USING ERRCODE = '55000';
+      END IF;
+    END LOOP;
   END LOOP;
 
   FOR v_bucket IN
@@ -823,8 +843,13 @@ ALTER FUNCTION private.check_giving_month_coverage(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.check_giving_month_coverage(uuid)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
--- Writers that already hold donor giving rows finish before the maintainer
--- is replaced; a later writer runs the new body.
+-- Ledger writers that are already open finish before the maintainer is
+-- replaced, the tables taken in the order the writers take them; a later
+-- writer waits for this file and runs the new body.
+LOCK TABLE public.posted_gifts IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.posted_gift_lines IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.posted_gift_successors IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.posted_gift_entries IN SHARE ROW EXCLUSIVE MODE;
 LOCK TABLE private.donor_giving IN SHARE ROW EXCLUSIVE MODE;
 
 -- private.maintain_donor_giving as 20270187010000 created it, replaced whole

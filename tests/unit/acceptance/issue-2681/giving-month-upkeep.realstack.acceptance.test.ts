@@ -1244,6 +1244,82 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("walks the rebuild one bucket per batch with its cursor, across shards and into the next month in (currency, month, shard) order, until it answers an empty batch, and leaves the bucket law complete", () =>
+      inTx(db, async () => {
+        const w = await world();
+        const books = await usd(w.A);
+        const d = await donor(w.A, 3);
+        const e = await donor(w.A, 9);
+
+        await post(w.A, books, d, "2026-04-05", [
+          { amount: 1000 },
+          { amount: 50, fee: true },
+        ]);
+        await post(w.A, books, e, "2026-04-06", [{ amount: 800 }]);
+
+        const emptied = await post(w.A, books, d, "2026-05-07", [
+          { amount: 300 },
+        ]);
+
+        const [line] = emptied.lines;
+
+        if (!line) {
+          throw new Error("the May gift has no line");
+        }
+
+        await entries(w.A, books, [{ gift: emptied.id, line, cents: -300 }]);
+        await role(db, null);
+        await db.query(
+          "DELETE FROM private.giving_month WHERE tenant_id = $1",
+          [w.A.tenant],
+        );
+
+        const batch = async (
+          cursor: [string | null, string | null, number | null],
+        ) =>
+          (
+            await db.query(
+              "SELECT currency, month_start::text AS month, shard::int AS shard FROM private.rebuild_giving_month($1, $2, $3::date, $4::smallint, 1)",
+              [w.A.tenant, ...cursor],
+            )
+          ).rows as { currency: string; month: string; shard: number }[];
+
+        const walked: [string, string, number][] = [];
+
+        let cursor: [string | null, string | null, number | null] = [
+          null,
+          null,
+          null,
+        ];
+
+        for (let i = 0; i < 3; i += 1) {
+          const [next] = await batch(cursor);
+
+          if (!next) {
+            break;
+          }
+
+          walked.push([next.currency, next.month, next.shard]);
+          cursor = [next.currency, next.month, next.shard];
+        }
+
+        expect(walked).toEqual([
+          ["usd", "2026-04-01", 3],
+          ["usd", "2026-04-01", 9],
+          ["usd", "2026-05-01", 3],
+        ]);
+        expect(
+          await batch(cursor),
+          "the batch after the last bucket is empty",
+        ).toEqual([]);
+        await holds([w.A.tenant, w.B.tenant]);
+        expect(await bucket(w.A.tenant, "2026-05-01", 3)).toMatchObject({
+          d: "0",
+          n: "0",
+          ready: true,
+        });
+      }));
+
     it("fails closed with 23514 and rolls the ledger entry back when a ready bucket would fall below zero, and fills an unready or missing bucket from the whole ledger on first touch without adding the delta twice", () =>
       inTx(db, async () => {
         const w = await world();
@@ -1521,43 +1597,68 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      async function cleanup(fx: Fixture, clients: pg.Client[]) {
+      async function cleanup(fx: Fixture | undefined, clients: pg.Client[]) {
         for (const c of clients) {
           await c.query("ROLLBACK").catch(() => undefined);
           await c.end().catch(() => undefined);
         }
 
         await db.query("ROLLBACK").catch(() => undefined);
+
+        if (!fx) {
+          return;
+        }
+
         await role(db, null);
         const tenants = [fx.A.tenant, fx.B.tenant];
-        await db.query(
-          "DELETE FROM private.giving_month WHERE tenant_id = ANY($1::uuid[])",
-          [tenants],
-        );
         await db.query(
           "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])",
           [tenants],
         );
         await removeTwoTenants(db, fx);
+
+        const kept = (
+          await db.query(
+            "SELECT id::text AS id FROM public.tenants WHERE id = ANY($1::uuid[]) ORDER BY 1",
+            [tenants],
+          )
+        ).rows as { id: string }[];
+
+        for (const { id } of kept) {
+          expect(
+            await coverage(id),
+            `the bucket law stays complete after cleanup for the kept organization ${id}`,
+          ).toMatchObject({ complete: true });
+        }
       }
 
-      async function open(n: number) {
-        const list = Array.from(
-          { length: n },
-          () => new pg.Client({ connectionString: ADMIN_URL }),
-        );
+      async function open(n: number, into: pg.Client[]) {
+        const mine: pg.Client[] = [];
 
-        for (const c of list) {
-          await c.connect();
+        try {
+          const opened: { c: pg.Client; pid: number }[] = [];
+
+          for (let i = 0; i < n; i += 1) {
+            const c = new pg.Client({ connectionString: ADMIN_URL });
+            mine.push(c);
+            await c.connect();
+            opened.push({
+              c,
+              pid: (await c.query("SELECT pg_backend_pid() AS pid")).rows[0]
+                .pid as number,
+            });
+          }
+
+          into.push(...mine);
+
+          return opened;
+        } catch (error) {
+          for (const c of mine) {
+            await c.end().catch(() => undefined);
+          }
+
+          throw error;
         }
-
-        return await Promise.all(
-          list.map(async (c) => ({
-            c,
-            pid: (await c.query("SELECT pg_backend_pid() AS pid")).rows[0]
-              .pid as number,
-          })),
-        );
       }
 
       async function waitsOn(watcher: pg.Client, pid: number, on: number) {
@@ -1595,12 +1696,14 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       it("serializes two donors of one shard in one month without a lost update, lets a donor of another shard pass within a 1s lock wait, and undoes the ledger and both tables on a rollback", async () => {
-        const { fx, books } = await committedWorld();
-        const [one, two, watch] = await open(3);
-        const [c1, c2, watcher] = [one!.c, two!.c, watch!.c];
-        let pending: Promise<unknown> | undefined;
+        let seeded: Fixture | undefined;
+        const clients: pg.Client[] = [];
 
         try {
+          const { fx, books } = await committedWorld();
+          seeded = fx;
+          const [one, two, watch] = await open(3, clients);
+          const [c1, c2, watcher] = [one!.c, two!.c, watch!.c];
           const d1 = await donor(fx.A, 4);
           const d2 = await donor(fx.A, 4);
           const d3 = await donor(fx.A, 11);
@@ -1608,7 +1711,8 @@ describe.skipIf(!ADMIN_URL)(
           await begin(c1);
           await give(c1, fx.A, books, d1, "2026-08-03", 1000);
           await begin(c2);
-          pending = give(c2, fx.A, books, d2, "2026-08-04", 2000);
+          const pending = give(c2, fx.A, books, d2, "2026-08-04", 2000);
+          pending.catch(() => undefined);
           expect(
             await waitsOn(watcher, two!.pid, one!.pid),
             "the second donor of the shard waits on the first's bucket",
@@ -1654,23 +1758,22 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(0);
           await holds([fx.A.tenant, fx.B.tenant]);
         } finally {
-          await c1.query("ROLLBACK").catch(() => undefined);
-          await pending?.catch(() => undefined);
-          await cleanup(fx, [c1, c2, watcher]);
+          await cleanup(seeded, clients);
         }
       });
 
       it("runs a bucket rebuild and a posting into that bucket in either order without a lost update or a deadlock", async () => {
-        const { fx, books } = await committedWorld();
-        const [one, two, watch] = await open(3);
-        const [c1, c2, watcher] = [one!.c, two!.c, watch!.c];
+        let seeded: Fixture | undefined;
+        const clients: pg.Client[] = [];
 
         const rebuildSql =
           "SELECT private.rebuild_giving_month_bucket($1, 'usd', '2026-10-01', 6::smallint)";
 
-        let pending: Promise<unknown> | undefined;
-
         try {
+          const { fx, books } = await committedWorld();
+          seeded = fx;
+          const [one, two, watch] = await open(3, clients);
+          const [c1, c2, watcher] = [one!.c, two!.c, watch!.c];
           const d = await donor(fx.A, 6);
           await committed(() =>
             post(fx.A, books, d, "2026-10-02", [{ amount: 1000 }]),
@@ -1679,10 +1782,11 @@ describe.skipIf(!ADMIN_URL)(
           await begin(c1);
           await give(c1, fx.A, books, d, "2026-10-10", 200);
           await begin(c2);
-          pending = c2.query(rebuildSql, [fx.A.tenant]);
+          const rebuilt = c2.query(rebuildSql, [fx.A.tenant]);
+          rebuilt.catch(() => undefined);
           expect(await waitsOn(watcher, two!.pid, one!.pid)).toBe(true);
           await c1.query("COMMIT");
-          await pending;
+          await rebuilt;
           await c2.query("COMMIT");
           await holds([fx.A.tenant, fx.B.tenant]);
           expect(await bucket(fx.A.tenant, "2026-10-01", 6)).toMatchObject({
@@ -1693,10 +1797,11 @@ describe.skipIf(!ADMIN_URL)(
           await begin(c1);
           await c1.query(rebuildSql, [fx.A.tenant]);
           await begin(c2);
-          pending = give(c2, fx.A, books, d, "2026-10-11", 300);
+          const posting = give(c2, fx.A, books, d, "2026-10-11", 300);
+          posting.catch(() => undefined);
           expect(await waitsOn(watcher, two!.pid, one!.pid)).toBe(true);
           await c1.query("COMMIT");
-          await pending;
+          await posting;
           await c2.query("COMMIT");
           await holds([fx.A.tenant, fx.B.tenant]);
           expect(await bucket(fx.A.tenant, "2026-10-01", 6)).toMatchObject({
@@ -1704,18 +1809,19 @@ describe.skipIf(!ADMIN_URL)(
             n: "3",
           });
         } finally {
-          await c1.query("ROLLBACK").catch(() => undefined);
-          await pending?.catch(() => undefined);
-          await cleanup(fx, [c1, c2, watcher]);
+          await cleanup(seeded, clients);
         }
       });
 
       it("lets the donor giving rebuild run within a 1s lock wait while a month rebuild holds its buckets", async () => {
-        const { fx, books } = await committedWorld();
-        const [one, two] = await open(2);
-        const [c1, c2] = [one!.c, two!.c];
+        let seeded: Fixture | undefined;
+        const clients: pg.Client[] = [];
 
         try {
+          const { fx, books } = await committedWorld();
+          seeded = fx;
+          const [one, two] = await open(2, clients);
+          const [c1, c2] = [one!.c, two!.c];
           const d = await donor(fx.A, 1);
           const e = await donor(fx.A, 14);
           await committed(async () => {
@@ -1736,7 +1842,204 @@ describe.skipIf(!ADMIN_URL)(
           await c1.query("COMMIT");
           await holds([fx.A.tenant, fx.B.tenant]);
         } finally {
-          await cleanup(fx, [c1, c2]);
+          await cleanup(seeded, clients);
+        }
+      });
+
+      it("makes one ledger statement over an existing bucket and a missing later bucket wait on the existing one before it creates the later one, so a rebuild that has locked the first and not yet filled it creates and locks the second without waiting and no write or rebuild deadlocks", async () => {
+        let seeded: Fixture | undefined;
+        const clients: pg.Client[] = [];
+
+        try {
+          const { fx, books } = await committedWorld();
+          seeded = fx;
+          const [rebuilding, writing, watching] = await open(3, clients);
+
+          if (!rebuilding || !writing || !watching) {
+            throw new Error("three clients did not open");
+          }
+
+          const [a, b, watcher] = [rebuilding.c, writing.c, watching.c];
+          const d = await donor(fx.A, 5);
+
+          const [jan, feb] = await committed(async () => [
+            await post(fx.A, books, d, "2027-01-04", [{ amount: 900 }]),
+            await post(fx.A, books, d, "2027-02-04", [{ amount: 800 }]),
+          ]);
+
+          if (!jan || !feb) {
+            throw new Error("two gifts were not posted");
+          }
+
+          await role(db, null);
+          await db.query(
+            "DELETE FROM private.giving_month WHERE tenant_id = $1 AND month_start = '2027-02-01'",
+            [fx.A.tenant],
+          );
+
+          const rebuildOf = (month: string) =>
+            `SELECT private.rebuild_giving_month_bucket($1, 'usd', '${month}', 5::smallint)`;
+
+          await begin(a);
+          expect(
+            (
+              await a.query(
+                "SELECT ready FROM private.giving_month WHERE tenant_id = $1 AND currency = 'usd' AND month_start = '2027-01-01' AND shard = 5 FOR UPDATE",
+                [fx.A.tenant],
+              )
+            ).rows,
+            "the rebuild has locked the earlier bucket and not yet filled it",
+          ).toEqual([{ ready: true }]);
+          await begin(b);
+
+          const pending = b.query(
+            `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,
+               currency,entry_kind,amount_delta_cents,source_key)
+             SELECT l.tenant_id,l.posted_gift_id,l.id,l.legal_entity_id,l.currency,'refund_reversal',-100,gen_random_uuid()::text
+               FROM public.posted_gift_lines l WHERE l.id = ANY($1::uuid[])`,
+            [[jan.lines[0], feb.lines[0]]],
+          );
+
+          pending.catch(() => undefined);
+          expect(
+            await waitsOn(watcher, writing.pid, rebuilding.pid),
+            "the ledger statement waits on the earlier bucket the rebuild holds",
+          ).toBe(true);
+
+          await a.query("SET LOCAL lock_timeout = '500ms'");
+          expect(
+            await attempt(a, rebuildOf("2027-02-01"), [fx.A.tenant]),
+            "the waiting statement has not created the later bucket, so the rebuild creates and locks it without waiting",
+          ).toMatchObject({ ok: true });
+
+          await a.query("COMMIT");
+          await pending;
+          await b.query("COMMIT");
+          await holds([fx.A.tenant, fx.B.tenant]);
+          expect(
+            (await bucketsOf(fx.A.tenant)).map((x) => [x.month, x.shard, x.d]),
+          ).toEqual([
+            ["2027-01-01", 5, "800"],
+            ["2027-02-01", 5, "700"],
+          ]);
+        } finally {
+          await cleanup(seeded, clients);
+        }
+      });
+
+      it("makes the Up wait for a ledger writer that is open and holds no donor giving row, so it stops with 55P03 at its 2s lock wait and changes nothing, while the Down already waits on the writer's key lock on its organization; each applies once the writer commits", async () => {
+        let seeded: Fixture | undefined;
+        const clients: pg.Client[] = [];
+
+        const shape = async () =>
+          (
+            await db.query(
+              `SELECT to_regclass('private.giving_month') IS NOT NULL AS months,
+                      md5(pg_get_functiondef($1::regprocedure)) AS maintainer`,
+              [MAINTAIN],
+            )
+          ).rows[0] as { months: boolean; maintainer: string };
+
+        try {
+          const { fx, books } = await committedWorld();
+          seeded = fx;
+          const [writing] = await open(1, clients);
+
+          if (!writing) {
+            throw new Error("the writer did not open");
+          }
+
+          const a = writing.c;
+          const d = await donor(fx.A, 2);
+          await role(db, null);
+          const applied = await shape();
+
+          const writerLocks = async () =>
+            (
+              await db.query(
+                `SELECT array_agg(DISTINCT c.relname::text ORDER BY c.relname::text) AS names
+                   FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+                  WHERE l.pid = $1 AND c.relname IN ('donor_giving', 'posted_gifts', 'tenants')`,
+                [writing.pid],
+              )
+            ).rows[0].names as string[] | null;
+
+          await begin(a);
+          const gift = await header(fx.A, books, d, "2027-03-03", 600, {}, a);
+          expect(
+            await writerLocks(),
+            "the writer holds a ledger table and its organization's key, and no donor giving lock",
+          ).toEqual(["posted_gifts", "tenants"]);
+
+          await db.query("BEGIN");
+          const down = await attempt(db, downOf(MONTHS));
+          const afterDown = await shape();
+          await db.query("ROLLBACK");
+          expect(
+            down,
+            "the Down waits for the open ledger writer and stops at its own lock wait",
+          ).toMatchObject({ ok: false, code: "55P03" });
+          expect(afterDown, "the Down changed nothing").toEqual(applied);
+
+          const upkeep = read(UPKEEP);
+
+          const start = upkeep.indexOf(
+            "CREATE FUNCTION private.maintain_donor_giving(",
+          );
+
+          await db.query("BEGIN");
+          await db.query(
+            "ALTER TABLE private.giving_month RENAME TO giving_month_aside",
+          );
+          await db.query(
+            "ALTER INDEX private.giving_month_pkey RENAME TO giving_month_aside_pkey",
+          );
+
+          for (const [fn] of FUNCTIONS) {
+            await db.query(
+              `ALTER FUNCTION ${fn} RENAME TO ${fn.slice("private.".length, fn.indexOf("("))}_aside`,
+            );
+          }
+
+          await db.query(
+            upkeep
+              .slice(
+                start,
+                upkeep.indexOf("\nEND $$;", start) + "\nEND $$;".length,
+              )
+              .replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION"),
+          );
+          const removed = await shape();
+          const up = await attempt(db, upOf(MONTHS));
+          const afterUp = await shape();
+          await db.query("ROLLBACK");
+          expect(
+            removed,
+            "this file's objects are moved aside and the previous maintainer is back",
+          ).toMatchObject({ months: false });
+          expect(removed.maintainer).not.toBe(applied.maintainer);
+          expect(
+            up,
+            "the Up waits for the open ledger writer and stops at its own lock wait",
+          ).toMatchObject({ ok: false, code: "55P03" });
+          expect(
+            afterUp,
+            "the Up changed nothing: the old maintainer and no month table",
+          ).toEqual(removed);
+
+          await lines(fx.A, books, gift, [{ amount: 600 }], a);
+          await a.query("COMMIT");
+
+          await db.query("BEGIN");
+          const downAgain = await attempt(db, downOf(MONTHS));
+          const upAgain = await attempt(db, upOf(MONTHS));
+          await db.query("ROLLBACK");
+          expect(downAgain).toMatchObject({ ok: true });
+          expect(upAgain).toMatchObject({ ok: true });
+          expect(await shape()).toEqual(applied);
+          await holds([fx.A.tenant, fx.B.tenant]);
+        } finally {
+          await cleanup(seeded, clients);
         }
       });
     });

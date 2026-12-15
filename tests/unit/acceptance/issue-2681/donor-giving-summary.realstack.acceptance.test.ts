@@ -1365,10 +1365,6 @@ describe.skipIf(!ADMIN_URL)(
         if (fx) {
           await role(db, null);
           await db.query(
-            "DELETE FROM private.giving_month WHERE tenant_id = ANY($1::uuid[])",
-            [[fx.A.tenant, fx.B.tenant]],
-          );
-          await db.query(
             "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])",
             [[fx.A.tenant, fx.B.tenant]],
           );
