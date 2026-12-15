@@ -134,7 +134,7 @@ async function post<T>(
     body: JSON.stringify({ method, args }),
   });
 
-  return readAnswer(response, schema);
+  return await readAnswer(response, schema);
 }
 
 async function readImportBatch(args: ReadImportBatchArgs): Promise<Status> {
@@ -148,7 +148,7 @@ async function readImportBatch(args: ReadImportBatchArgs): Promise<Status> {
     headers: { accept: "application/json" },
   });
 
-  return readAnswer(response, statusSchema);
+  return await readAnswer(response, statusSchema);
 }
 
 export const importApi: ImportApi = {
