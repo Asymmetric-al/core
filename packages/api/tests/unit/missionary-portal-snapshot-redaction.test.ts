@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { defined, entryAt } from "../fixtures/defined";
 import {
   buildMissionaryPortalSnapshot,
   mapMissionaryTask,
@@ -356,9 +357,7 @@ describe("buildMissionaryPortalSnapshot redaction", () => {
 
 describe("mapMissionaryTask redaction (also covers standalone task endpoints)", () => {
   it("redacts the joined donor when that donor is anonymous", () => {
-    const t = mapMissionaryTask(
-      tasks[0] as Parameters<typeof mapMissionaryTask>[0],
-    );
+    const t = mapMissionaryTask(entryAt(tasks, 0));
 
     expect(t.donor?.name).toBe("Anonymous partner");
     expect(t.donor?.email).toBeNull();
@@ -366,11 +365,9 @@ describe("mapMissionaryTask redaction (also covers standalone task endpoints)", 
   });
 
   it("keeps the joined donor when the task reader names that donor to the worker (AL-2671 lane A4b: the reader's flag, not the preferences)", () => {
-    const task = tasks.find((candidate) => candidate.id === "task-B")!;
+    const task = defined(tasks.find((candidate) => candidate.id === "task-B"));
 
-    const mapped = mapMissionaryTask(
-      task as Parameters<typeof mapMissionaryTask>[0],
-    );
+    const mapped = mapMissionaryTask(task);
 
     expect(mapped.donor).toMatchObject({
       id: "donor-B",
@@ -382,11 +379,9 @@ describe("mapMissionaryTask redaction (also covers standalone task endpoints)", 
 
   it("redacts joined donors when giving_preferences are empty, null, or missing", () => {
     for (const id of ["task-D", "task-E", "task-F"]) {
-      const task = tasks.find((candidate) => candidate.id === id)!;
+      const task = defined(tasks.find((candidate) => candidate.id === id));
 
-      const mapped = mapMissionaryTask(
-        task as Parameters<typeof mapMissionaryTask>[0],
-      );
+      const mapped = mapMissionaryTask(task);
 
       expect(mapped.donor?.name).toBe("Anonymous partner");
       expect(mapped.donor?.email).toBeNull();

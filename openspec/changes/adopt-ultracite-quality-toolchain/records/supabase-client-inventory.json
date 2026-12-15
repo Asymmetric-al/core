@@ -3507,9 +3507,46 @@
     "database": "generated"
   },
   {
+    "file": "packages/api/tests/fixtures/fake-supabase-client.ts",
+    "scope": "fixture",
+    "line": 8,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/fixtures/fake-supabase-client.ts",
+    "scope": "fixture",
+    "line": 9,
+    "column": 10,
+    "kind": "factory",
+    "name": "createServerClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "packages/api/tests/fixtures/missionary-donors-client.ts",
+    "scope": "fixture",
+    "line": 179,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "createDonorListClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/fixtures/missionary-donors-client.ts",
+    "scope": "fixture",
+    "line": 188,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
     "file": "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
     "scope": "test",
-    "line": 678,
+    "line": 508,
     "column": 18,
     "kind": "call",
     "name": "client",
@@ -3518,10 +3555,541 @@
   {
     "file": "packages/api/tests/oracles/workflow-ledger-table.ts",
     "scope": "test",
-    "line": 1099,
+    "line": 827,
     "column": 3,
     "kind": "wrapper",
     "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/admin-source-codes.test.ts",
+    "scope": "test",
+    "line": 87,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "makeFakeSession",
+    "database": "structural"
+  },
+  {
+    "file": "packages/api/tests/unit/admin-source-codes.test.ts",
+    "scope": "test",
+    "line": 128,
+    "column": 31,
+    "kind": "call",
+    "name": "makeFakeSession",
+    "database": "structural"
+  },
+  {
+    "file": "packages/api/tests/unit/admin-source-codes.test.ts",
+    "scope": "test",
+    "line": 183,
+    "column": 31,
+    "kind": "call",
+    "name": "makeFakeSession",
+    "database": "structural"
+  },
+  {
+    "file": "packages/api/tests/unit/admin-source-codes.test.ts",
+    "scope": "test",
+    "line": 261,
+    "column": 31,
+    "kind": "call",
+    "name": "makeFakeSession",
+    "database": "structural"
+  },
+  {
+    "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
+    "scope": "test",
+    "line": 597,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "createFakeSupabaseAdmin",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
+    "scope": "test",
+    "line": 598,
+    "column": 10,
+    "kind": "call",
+    "name": "createDonorListClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
+    "scope": "test",
+    "line": 607,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseAdmin",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
+    "scope": "test",
+    "line": 728,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseAdmin",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
+    "scope": "test",
+    "line": 756,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseAdmin",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
+    "scope": "test",
+    "line": 784,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseAdmin",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/money-settlement.test.ts",
+    "scope": "test",
+    "line": 11,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "fake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/money-settlement.test.ts",
+    "scope": "test",
+    "line": 14,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/money-settlement.test.ts",
+    "scope": "test",
+    "line": 29,
+    "column": 16,
+    "kind": "call",
+    "name": "fake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/money-settlement.test.ts",
+    "scope": "test",
+    "line": 44,
+    "column": 41,
+    "kind": "call",
+    "name": "fake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/money-settlement.test.ts",
+    "scope": "test",
+    "line": 52,
+    "column": 9,
+    "kind": "call",
+    "name": "fake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/support-canned-response-conflict.test.ts",
+    "scope": "test",
+    "line": 16,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "failingUpsertSession",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/support-canned-response-conflict.test.ts",
+    "scope": "test",
+    "line": 20,
+    "column": 25,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/support-canned-response-conflict.test.ts",
+    "scope": "test",
+    "line": 60,
+    "column": 38,
+    "kind": "call",
+    "name": "failingUpsertSession",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/support-canned-response-conflict.test.ts",
+    "scope": "test",
+    "line": 80,
+    "column": 29,
+    "kind": "call",
+    "name": "failingUpsertSession",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/support-canned-response-validation.test.ts",
+    "scope": "test",
+    "line": 46,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "createSessionClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/support-canned-response-validation.test.ts",
+    "scope": "test",
+    "line": 47,
+    "column": 10,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/support-canned-response-validation.test.ts",
+    "scope": "test",
+    "line": 92,
+    "column": 44,
+    "kind": "call",
+    "name": "createSessionClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/with-operation.test.ts",
+    "scope": "test",
+    "line": 114,
+    "column": 25,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/with-operation.test.ts",
+    "scope": "test",
+    "line": 118,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "createFakeOperatorSessionClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/with-operation.test.ts",
+    "scope": "test",
+    "line": 119,
+    "column": 10,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/with-operation.test.ts",
+    "scope": "test",
+    "line": 174,
+    "column": 7,
+    "kind": "call",
+    "name": "createFakeOperatorSessionClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-claims.test.ts",
+    "scope": "test",
+    "line": 35,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "fakeClaimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-claims.test.ts",
+    "scope": "test",
+    "line": 47,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-claims.test.ts",
+    "scope": "test",
+    "line": 77,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClaimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-claims.test.ts",
+    "scope": "test",
+    "line": 102,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClaimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-claims.test.ts",
+    "scope": "test",
+    "line": 115,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClaimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-claims.test.ts",
+    "scope": "test",
+    "line": 123,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClaimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-claims.test.ts",
+    "scope": "test",
+    "line": 131,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClaimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-claims.test.ts",
+    "scope": "test",
+    "line": 139,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClaimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-claims.test.ts",
+    "scope": "test",
+    "line": 149,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClaimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-claims.test.ts",
+    "scope": "test",
+    "line": 165,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClaimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-claims.test.ts",
+    "scope": "test",
+    "line": 180,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClaimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-claims.test.ts",
+    "scope": "test",
+    "line": 191,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClaimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-claims.test.ts",
+    "scope": "test",
+    "line": 202,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClaimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 148,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 166,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 317,
+    "column": 20,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 390,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 416,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 440,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 452,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 465,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 515,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 572,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 599,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 628,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 652,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 683,
+    "column": 20,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 704,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 733,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 778,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 797,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 817,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/tests/unit/workflow-ledger.test.ts",
+    "scope": "test",
+    "line": 850,
+    "column": 18,
+    "kind": "call",
+    "name": "createLedgerClientFake",
     "database": "generated"
   },
   {

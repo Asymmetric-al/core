@@ -1,21 +1,21 @@
 {
   "summary": {
-    "total": 2596,
-    "moduleMocks": 2596,
+    "total": 2585,
+    "moduleMocks": 2585,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1973,
-      "external-boundary": 622,
+      "core-internal": 1967,
+      "external-boundary": 617,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2559, "packages/api": 37 },
+    "byWorkspace": { "tests": 2559, "packages/api": 26 },
     "byExternalSpecifier": {
       "@supabase/ssr": 86,
       "next/navigation": 85,
       "sonner": 76,
       "next/headers": 74,
-      "@supabase/supabase-js": 61,
-      "next/cache": 43,
+      "@supabase/supabase-js": 58,
+      "next/cache": 41,
       "next/server": 32,
       "next/link": 26,
       "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js": 19,
@@ -65,7 +65,7 @@
   "entries": [
     {
       "file": "packages/api/tests/oracles/eve-operator-only.oracle.ts",
-      "line": 108,
+      "line": 117,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -75,7 +75,7 @@
     },
     {
       "file": "packages/api/tests/oracles/eve-operator-only.oracle.ts",
-      "line": 112,
+      "line": 121,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -85,7 +85,7 @@
     },
     {
       "file": "packages/api/tests/oracles/eve-operator-only.oracle.ts",
-      "line": 120,
+      "line": 129,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -95,7 +95,7 @@
     },
     {
       "file": "packages/api/tests/oracles/eve-operator-only.oracle.ts",
-      "line": 125,
+      "line": 134,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -105,7 +105,7 @@
     },
     {
       "file": "packages/api/tests/oracles/eve-operator-only.oracle.ts",
-      "line": 127,
+      "line": 136,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -115,7 +115,7 @@
     },
     {
       "file": "packages/api/tests/unit/admin-source-codes.test.ts",
-      "line": 13,
+      "line": 65,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -125,7 +125,7 @@
     },
     {
       "file": "packages/api/tests/unit/cleanup-demo-users.test.ts",
-      "line": 14,
+      "line": 17,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -135,7 +135,7 @@
     },
     {
       "file": "packages/api/tests/unit/cleanup-demo-users.test.ts",
-      "line": 16,
+      "line": 19,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -144,87 +144,7 @@
       "category": "core-internal"
     },
     {
-      "file": "packages/api/tests/unit/cms-public-frames.test.ts",
-      "line": 16,
-      "column": 1,
-      "workspace": "packages/api",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/config",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/api/tests/unit/cms-public-frames.test.ts",
-      "line": 24,
-      "column": 1,
-      "workspace": "packages/api",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@supabase/supabase-js",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/api/tests/unit/cms-public-frames.test.ts",
-      "line": 44,
-      "column": 1,
-      "workspace": "packages/api",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/cache",
-      "category": "external-boundary"
-    },
-    {
       "file": "packages/api/tests/unit/cms-public-release.test.ts",
-      "line": 22,
-      "column": 1,
-      "workspace": "packages/api",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/config",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/api/tests/unit/cms-public-release.test.ts",
-      "line": 30,
-      "column": 1,
-      "workspace": "packages/api",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@supabase/supabase-js",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/api/tests/unit/cms-public-release.test.ts",
-      "line": 54,
-      "column": 1,
-      "workspace": "packages/api",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/cache",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/api/tests/unit/cms-public-site.test.ts",
-      "line": 15,
-      "column": 1,
-      "workspace": "packages/api",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/config",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/api/tests/unit/cms-public-site.test.ts",
-      "line": 23,
-      "column": 1,
-      "workspace": "packages/api",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@supabase/supabase-js",
-      "category": "external-boundary"
-    },
-    {
-      "file": "packages/api/tests/unit/cms-public-site.test.ts",
       "line": 43,
       "column": 1,
       "workspace": "packages/api",
@@ -235,7 +155,7 @@
     },
     {
       "file": "packages/api/tests/unit/media-store.test.ts",
-      "line": 775,
+      "line": 826,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -245,7 +165,7 @@
     },
     {
       "file": "packages/api/tests/unit/missionary-directory.test.ts",
-      "line": 4,
+      "line": 8,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -255,7 +175,7 @@
     },
     {
       "file": "packages/api/tests/unit/missionary-task-sort-key.test.ts",
-      "line": 16,
+      "line": 26,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -264,8 +184,8 @@
       "category": "core-internal"
     },
     {
-      "file": "packages/api/tests/unit/platform-operator.test.ts",
-      "line": 14,
+      "file": "packages/api/tests/unit/posts-comments-auth.test.ts",
+      "line": 25,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -275,17 +195,7 @@
     },
     {
       "file": "packages/api/tests/unit/posts-comments-auth.test.ts",
-      "line": 19,
-      "column": 1,
-      "workspace": "packages/api",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/server",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/api/tests/unit/posts-comments-auth.test.ts",
-      "line": 23,
+      "line": 29,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -295,7 +205,7 @@
     },
     {
       "file": "packages/api/tests/unit/stripe-connect-onboarding.test.ts",
-      "line": 29,
+      "line": 98,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -304,28 +214,8 @@
       "category": "core-internal"
     },
     {
-      "file": "packages/api/tests/unit/support-canned-response-conflict.test.ts",
-      "line": 15,
-      "column": 1,
-      "workspace": "packages/api",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/auth/context",
-      "category": "core-internal"
-    },
-    {
-      "file": "packages/api/tests/unit/support-canned-response-validation.test.ts",
-      "line": 5,
-      "column": 1,
-      "workspace": "packages/api",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../src/admin/support-hub/adapter",
-      "category": "core-internal"
-    },
-    {
       "file": "packages/api/tests/unit/support-run-macro-messages.test.ts",
-      "line": 12,
+      "line": 14,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -335,7 +225,7 @@
     },
     {
       "file": "packages/api/tests/unit/with-operation-access.test.ts",
-      "line": 17,
+      "line": 24,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -345,7 +235,7 @@
     },
     {
       "file": "packages/api/tests/unit/with-operation-access.test.ts",
-      "line": 22,
+      "line": 29,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -355,7 +245,7 @@
     },
     {
       "file": "packages/api/tests/unit/with-operation-access.test.ts",
-      "line": 26,
+      "line": 33,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -365,7 +255,7 @@
     },
     {
       "file": "packages/api/tests/unit/with-operation-access.test.ts",
-      "line": 30,
+      "line": 37,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -375,7 +265,7 @@
     },
     {
       "file": "packages/api/tests/unit/with-operation.test.ts",
-      "line": 21,
+      "line": 34,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -385,7 +275,7 @@
     },
     {
       "file": "packages/api/tests/unit/with-operation.test.ts",
-      "line": 26,
+      "line": 39,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -395,7 +285,7 @@
     },
     {
       "file": "packages/api/tests/unit/with-operation.test.ts",
-      "line": 45,
+      "line": 56,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -405,7 +295,7 @@
     },
     {
       "file": "packages/api/tests/unit/with-operation.test.ts",
-      "line": 51,
+      "line": 62,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -415,7 +305,7 @@
     },
     {
       "file": "packages/api/tests/unit/with-operation.test.ts",
-      "line": 55,
+      "line": 66,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",
@@ -425,7 +315,7 @@
     },
     {
       "file": "packages/api/tests/unit/with-operation.test.ts",
-      "line": 65,
+      "line": 76,
       "column": 1,
       "workspace": "packages/api",
       "kind": "module-mock",

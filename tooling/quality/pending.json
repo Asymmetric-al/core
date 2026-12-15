@@ -450,12 +450,6 @@
   },
   {
     "rule": "import/first",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 17
-  },
-  {
-    "rule": "import/first",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 276
@@ -793,12 +787,6 @@
   },
   {
     "rule": "typescript/no-unsafe-call",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 2
-  },
-  {
-    "rule": "typescript/no-unsafe-call",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 730
@@ -1072,12 +1060,6 @@
     "count": 9
   },
   {
-    "rule": "unicorn/no-useless-fallback-in-spread",
-    "workspace": "packages/api",
-    "task": "RS-unicorn",
-    "count": 1
-  },
-  {
     "rule": "unicorn/no-useless-spread",
     "task": "RS-unicorn",
     "count": 52
@@ -1220,33 +1202,15 @@
   },
   {
     "rule": "vitest/consistent-test-it",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 4
-  },
-  {
-    "rule": "vitest/consistent-test-it",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 1079
   },
   {
     "rule": "vitest/expect-expect",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 1
-  },
-  {
-    "rule": "vitest/expect-expect",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 138
-  },
-  {
-    "rule": "vitest/no-conditional-expect",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 30
   },
   {
     "rule": "vitest/no-conditional-expect",
@@ -1265,12 +1229,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 9
-  },
-  {
-    "rule": "vitest/prefer-called-once",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 7
   },
   {
     "rule": "vitest/prefer-called-with",
@@ -1323,12 +1281,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 1
-  },
-  {
-    "rule": "vitest/require-to-throw-message",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 22
   },
   {
     "rule": "vitest/require-to-throw-message",

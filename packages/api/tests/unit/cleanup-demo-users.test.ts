@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, test, vi } from "vitest";
+import { z } from "zod";
+
+import * as route from "../../src/auth/cleanup-demo-users";
 
 /**
  * TDD — finding 06 Gap 1: the cleanup-demo-users endpoint deletes users via the
@@ -17,9 +20,16 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
 
-import * as route from "../../src/auth/cleanup-demo-users";
+const responseBody = z.looseObject({});
 
-it("exposes the destructive cleanup only as POST", () => {
+const membershipArgs = z.object({ p_user_id: z.string() });
+
+const donorlessArgs = z.object({
+  p_tenant_id: z.string(),
+  p_user_id: z.string(),
+});
+
+test("exposes the destructive cleanup only as POST", () => {
   expect(Object.keys(route)).toEqual(["POST"]);
 });
 
@@ -92,7 +102,7 @@ describe("api/auth/cleanup-demo-users — fail-closed auth (finding 06 Gap 1)", 
     const { deleteUser } = mockAdminNoUsers();
 
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
-    const body = await res.json();
+    const body = responseBody.parse(await res.json());
 
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
@@ -112,11 +122,9 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
   function mockAdmin({ failPlain = false } = {}) {
     const deleteUser = vi.fn(async (id: string) => ({
       error:
-        id === LOCKED
+        id === LOCKED || failPlain
           ? { message: "Database error deleting user" }
-          : failPlain
-            ? { message: "Database error deleting user" }
-            : null,
+          : null,
     }));
 
     const rpc = vi.fn(async (fn: string) => {
@@ -131,55 +139,60 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
     });
 
     const from = vi.fn((table: string) => {
-      const filters: Record<string, unknown> = {};
+      const equals = new Map<string, string>();
+      const lists = new Map<string, string[]>();
 
-      const builder = {
-        select: () => builder,
-        eq: (column: string, value: unknown) => {
-          filters[column] = value;
-
-          return builder;
-        },
-        in: (column: string, values: string[]) => {
-          filters[column] = values;
-
-          return builder;
-        },
-        then: (resolve: (value: unknown) => void) => {
-          if (table === "account_links") {
-            return resolve({
-              data:
-                filters.user_id === LOCKED
-                  ? [{ party_id: LOCKED_PARTY, tenant_id: DEFAULT_TENANT }]
-                  : [],
-              error: null,
-            });
-          }
-
-          if (table === "missionaries") {
-            return resolve({
-              data: (filters.party_id as string[] | undefined)?.includes(
-                LOCKED_PARTY,
-              )
-                ? [{ id: MISSIONARY }]
+      const compute = () => {
+        if (table === "account_links") {
+          return {
+            data:
+              equals.get("user_id") === LOCKED
+                ? [{ party_id: LOCKED_PARTY, tenant_id: DEFAULT_TENANT }]
                 : [],
-              error: null,
-            });
-          }
+            error: null,
+          };
+        }
 
-          if (table === "donors") {
-            return resolve({ data: [], error: null });
-          }
+        if (table === "missionaries") {
+          return {
+            data: lists.get("party_id")?.includes(LOCKED_PARTY)
+              ? [{ id: MISSIONARY }]
+              : [],
+            error: null,
+          };
+        }
 
-          const named =
-            table === "donations" &&
-            (filters.missionary_id as string[] | undefined)?.includes(
-              MISSIONARY,
-            );
+        if (table === "donors") {
+          return { data: [], error: null };
+        }
 
-          return resolve({ count: named ? 1 : 0, error: null });
-        },
+        const named =
+          table === "donations" &&
+          lists.get("missionary_id")?.includes(MISSIONARY);
+
+        return { count: named ? 1 : 0, error: null };
       };
+
+      const builder = Object.assign(
+        new Promise<ReturnType<typeof compute>>((resolve) => {
+          queueMicrotask(() => {
+            resolve(compute());
+          });
+        }),
+        {
+          select: () => builder,
+          eq: (column: string, value: string) => {
+            equals.set(column, value);
+
+            return builder;
+          },
+          in: (column: string, values: string[]) => {
+            lists.set(column, values);
+
+            return builder;
+          },
+        },
+      );
 
       return builder;
     });
@@ -217,7 +230,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
   it("keeps a demo account whose missionary money named, says why, and deletes the rest", async () => {
     const { deleteUser } = mockAdmin();
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
-    const body = await res.json();
+    const body = responseBody.parse(await res.json());
     expect(res.status).toBe(200);
     expect(body).toMatchObject({
       success: true,
@@ -249,9 +262,10 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
     const deleteUser = vi.fn(async () => ({ error: null }));
     const synthParty = (userId: string) => `party-for-${userId}`;
 
-    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const rpc = vi.fn(async (fn: string, args: unknown) => {
       if (fn === "user_membership_tenants") {
-        const tenant = spec.profileTenants?.[args.p_user_id as string];
+        const tenant =
+          spec.profileTenants?.[membershipArgs.parse(args).p_user_id];
 
         return { data: tenant ? [tenant] : [], error: null };
       }
@@ -260,103 +274,111 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
         return { data: null, error: { message: `unexpected ${fn}` } };
       }
 
+      const actor = donorlessArgs.parse(args);
+
       return {
-        data: spec.donorless?.[`${args.p_tenant_id}/${args.p_user_id}`] ?? [],
+        data: spec.donorless?.[`${actor.p_tenant_id}/${actor.p_user_id}`] ?? [],
         error: null,
       };
     });
 
     const from = vi.fn((table: string) => {
-      const filters: Record<string, unknown> = {};
+      const equals = new Map<string, string>();
+      const lists = new Map<string, string[]>();
 
-      const builder = {
-        select: () => builder,
-        eq: (column: string, value: unknown) => {
-          filters[column] = value;
+      const compute = () => {
+        const userId = equals.get("user_id");
+        const profileId = equals.get("profile_id") ?? "";
+        const profileRowId = equals.get("id") ?? "";
+        const partyIds = lists.get("party_id");
 
-          return builder;
-        },
-        in: (column: string, values: string[]) => {
-          filters[column] = values;
+        if (table === "account_links") {
+          const explicit =
+            (userId === undefined ? undefined : spec.links?.[userId]) ?? [];
 
-          return builder;
-        },
-        then: (resolve: (value: unknown) => void) => {
-          if (table === "account_links") {
-            const userId = filters.user_id as string;
-            const explicit = spec.links?.[userId] ?? [];
+          const synthesized =
+            userId !== undefined &&
+            explicit.length === 0 &&
+            (Boolean(spec.missionaries?.[userId]) ||
+              Boolean(spec.donors?.[userId]))
+              ? [{ party_id: synthParty(userId), tenant_id: DEFAULT_TENANT }]
+              : null;
 
-            const needsSynth =
-              explicit.length === 0 &&
-              (spec.missionaries?.[userId] || spec.donors?.[userId]);
+          return { data: synthesized ?? explicit, error: null };
+        }
 
-            return resolve({
-              data: needsSynth
-                ? [{ party_id: synthParty(userId), tenant_id: DEFAULT_TENANT }]
-                : explicit,
-              error: null,
-            });
-          }
+        if (table === "donors" && profileId !== "") {
+          const id = spec.legacyDonors?.[profileId];
 
-          if (table === "donors" && filters.profile_id) {
-            const id = spec.legacyDonors?.[filters.profile_id as string];
+          return { data: id ? [{ id }] : [], error: null };
+        }
 
-            return resolve({ data: id ? [{ id }] : [], error: null });
-          }
+        if (table === "missionaries" && profileId !== "") {
+          const id = spec.legacyMissionaries?.[profileId];
 
-          if (table === "missionaries" && filters.profile_id) {
-            const id = spec.legacyMissionaries?.[filters.profile_id as string];
+          return { data: id ? [{ id }] : [], error: null };
+        }
 
-            return resolve({ data: id ? [{ id }] : [], error: null });
-          }
+        if (table === "profiles" && profileRowId !== "") {
+          const tenantId = spec.legacyProfileTenants?.[profileRowId] ?? null;
 
-          if (table === "profiles" && filters.id) {
-            const tenantId =
-              spec.legacyProfileTenants?.[filters.id as string] ?? null;
+          return {
+            data: tenantId ? [{ tenant_id: tenantId }] : [],
+            error: null,
+          };
+        }
 
-            return resolve({
-              data: tenantId ? [{ tenant_id: tenantId }] : [],
-              error: null,
-            });
-          }
+        if (table === "donors" && partyIds) {
+          const data = [
+            ...partyIds
+              .map((party) => spec.partyDonors?.[party])
+              .filter(Boolean)
+              .map((id) => ({ id })),
+            ...Object.entries(spec.donors ?? {})
+              .filter(([donorUser]) => partyIds.includes(synthParty(donorUser)))
+              .map(([, id]) => ({ id })),
+          ];
 
-          if (table === "donors" && filters.party_id) {
-            const partyIds = filters.party_id as string[];
+          return { data, error: null };
+        }
 
-            const data = [
-              ...partyIds
-                .map((party) => spec.partyDonors?.[party])
-                .filter(Boolean)
-                .map((id) => ({ id })),
-              ...Object.entries(spec.donors ?? {})
-                .filter(([userId]) => partyIds.includes(synthParty(userId)))
-                .map(([, id]) => ({ id })),
-            ];
-
-            return resolve({ data, error: null });
-          }
-
-          if (table === "missionaries" && filters.party_id) {
-            const partyIds = filters.party_id as string[];
-
-            const data = Object.entries(spec.missionaries ?? {})
-              .filter(([userId]) => partyIds.includes(synthParty(userId)))
-              .map(([, id]) => ({ id }));
-
-            return resolve({ data, error: null });
-          }
-
-          const hit = spec.named.some(
-            (n) =>
-              n.table === table &&
-              ((filters[n.column] as string[] | undefined) ?? []).includes(
-                n.id,
-              ),
+        if (table === "missionaries" && partyIds) {
+          const data = Object.entries(spec.missionaries ?? {}).flatMap(
+            ([missionaryUser, id]) =>
+              partyIds.includes(synthParty(missionaryUser)) ? [{ id }] : [],
           );
 
-          return resolve({ count: hit ? 1 : 0, error: null });
-        },
+          return { data, error: null };
+        }
+
+        const hit = spec.named.some(
+          (n) =>
+            n.table === table && (lists.get(n.column) ?? []).includes(n.id),
+        );
+
+        return { count: hit ? 1 : 0, error: null };
       };
+
+      const builder = Object.assign(
+        new Promise<ReturnType<typeof compute>>((resolve) => {
+          queueMicrotask(() => {
+            resolve(compute());
+          });
+        }),
+        {
+          select: () => builder,
+          eq: (column: string, value: string) => {
+            equals.set(column, value);
+
+            return builder;
+          },
+          in: (column: string, values: string[]) => {
+            lists.set(column, values);
+
+            return builder;
+          },
+        },
+      );
 
       return builder;
     });
@@ -481,7 +503,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
     });
 
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
-    const body = await res.json();
+    const body = responseBody.parse(await res.json());
     expect(res.status).toBe(200);
     expect(body).toMatchObject({
       success: true,
@@ -557,7 +579,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
     });
 
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
-    const body = await res.json();
+    const body = responseBody.parse(await res.json());
     expect(res.status).toBe(200);
     expect(body).toMatchObject({ success: true, deletedIds: [PLAIN] });
     expect(body.retained).toBeUndefined();
@@ -623,7 +645,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
   it("fails the run with a sanitized error when an account without giving history could not be deleted (AL-2671)", async () => {
     mockAdmin({ failPlain: true });
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
-    const body = await res.json();
+    const body = responseBody.parse(await res.json());
     expect(res.status).toBe(500);
     expect(body.success).toBe(false);
     expect(body.errors).toEqual([
