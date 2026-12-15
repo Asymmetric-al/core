@@ -1610,7 +1610,7 @@
   {
     "file": "packages/api/src/donate/guest/intake-route.ts",
     "scope": "production",
-    "line": 21,
+    "line": 115,
     "column": 29,
     "kind": "call",
     "name": "getAdminClient",
@@ -1619,7 +1619,7 @@
   {
     "file": "packages/api/src/donate/guest/intake-route.ts",
     "scope": "production",
-    "line": 45,
+    "line": 129,
     "column": 26,
     "kind": "call",
     "name": "createClient",
@@ -1628,26 +1628,16 @@
   {
     "file": "packages/api/src/donate/public-organization-funds.ts",
     "scope": "production",
-    "line": 54,
+    "line": 74,
     "column": 18,
     "kind": "call",
     "name": "createAnonymousClient",
     "database": "generated"
   },
   {
-    "file": "packages/api/src/donations/index.ts",
-    "scope": "production",
-    "line": 130,
-    "column": 10,
-    "kind": "assertion",
-    "name": "as DonationRpcRow[]",
-    "database": "structural",
-    "reads": ["packages/api/src/donations/index.ts:97 rpc(donor_own_donations)"]
-  },
-  {
     "file": "packages/api/src/donor-portal/index.ts",
     "scope": "production",
-    "line": 142,
+    "line": 171,
     "column": 23,
     "kind": "call",
     "name": "commandClient",
@@ -2416,7 +2406,7 @@
   {
     "file": "packages/api/src/giving/receipts.ts",
     "scope": "production",
-    "line": 516,
+    "line": 527,
     "column": 23,
     "kind": "call",
     "name": "mailClient",
@@ -2425,7 +2415,7 @@
   {
     "file": "packages/api/src/giving/receipts.ts",
     "scope": "production",
-    "line": 689,
+    "line": 697,
     "column": 26,
     "kind": "call",
     "name": "mailClient",
@@ -2434,7 +2424,7 @@
   {
     "file": "packages/api/src/giving/receipts.ts",
     "scope": "production",
-    "line": 784,
+    "line": 792,
     "column": 5,
     "kind": "call",
     "name": "mailClient",
@@ -2877,42 +2867,6 @@
     "database": "generated"
   },
   {
-    "file": "packages/api/src/missionaries/metrics.ts",
-    "scope": "production",
-    "line": 206,
-    "column": 13,
-    "kind": "assertion",
-    "name": "as { id?: unknown }",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/missionaries/metrics.ts:185 rpc(staff_resolve_metrics_worker)"
-    ]
-  },
-  {
-    "file": "packages/api/src/missionaries/metrics.ts",
-    "scope": "production",
-    "line": 207,
-    "column": 10,
-    "kind": "assertion",
-    "name": "as StaffWorkerRow",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/missionaries/metrics.ts:185 rpc(staff_resolve_metrics_worker)"
-    ]
-  },
-  {
-    "file": "packages/api/src/missionaries/metrics.ts",
-    "scope": "production",
-    "line": 698,
-    "column": 12,
-    "kind": "assertion",
-    "name": "as { id?: unknown; is_anonymous_to_recipient?: unknown; }[]",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/missionaries/metrics.ts:681 rpc(staff_donor_recipient_anonymity)"
-    ]
-  },
-  {
     "file": "packages/api/src/operator/history.ts",
     "scope": "production",
     "line": 7,
@@ -3095,7 +3049,7 @@
   {
     "file": "packages/api/src/receipt-files/donor-route.ts",
     "scope": "production",
-    "line": 187,
+    "line": 206,
     "column": 58,
     "kind": "call",
     "name": "getAdminClient",
@@ -3412,8 +3366,8 @@
   {
     "file": "packages/api/src/stripe/connect-webhook.ts",
     "scope": "production",
-    "line": 206,
-    "column": 56,
+    "line": 168,
+    "column": 47,
     "kind": "call",
     "name": "getAdminClient",
     "database": "generated"
@@ -3421,8 +3375,8 @@
   {
     "file": "packages/api/src/stripe/payment-events-webhook.ts",
     "scope": "production",
-    "line": 206,
-    "column": 56,
+    "line": 191,
+    "column": 47,
     "kind": "call",
     "name": "getAdminClient",
     "database": "generated"
@@ -3484,7 +3438,7 @@
   {
     "file": "packages/api/src/workflows/functions/dispatch-recovery-scan.ts",
     "scope": "production",
-    "line": 25,
+    "line": 46,
     "column": 24,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
@@ -3493,7 +3447,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 27,
+    "line": 34,
     "column": 1,
     "kind": "wrapper",
     "name": "getWorkflowAdminClient",
@@ -3502,7 +3456,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 28,
+    "line": 35,
     "column": 10,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
@@ -3511,7 +3465,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 90,
+    "line": 94,
     "column": 24,
     "kind": "call",
     "name": "getWorkflowAdminClient",
@@ -3520,7 +3474,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 115,
+    "line": 119,
     "column": 28,
     "kind": "call",
     "name": "getWorkflowAdminClient",
@@ -3529,7 +3483,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 146,
+    "line": 150,
     "column": 24,
     "kind": "call",
     "name": "getWorkflowAdminClient",
@@ -3538,7 +3492,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 172,
+    "line": 176,
     "column": 26,
     "kind": "call",
     "name": "getWorkflowAdminClient",
@@ -3547,7 +3501,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 197,
+    "line": 201,
     "column": 24,
     "kind": "call",
     "name": "getWorkflowAdminClient",
@@ -3556,7 +3510,7 @@
   {
     "file": "packages/api/src/workflows/functions/mail-schedule.ts",
     "scope": "production",
-    "line": 7,
+    "line": 12,
     "column": 18,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
@@ -3565,7 +3519,7 @@
   {
     "file": "packages/api/src/workflows/functions/money-schedule.ts",
     "scope": "production",
-    "line": 206,
+    "line": 467,
     "column": 18,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
@@ -3583,7 +3537,7 @@
   {
     "file": "packages/api/src/workflows/functions/website-recheck.ts",
     "scope": "production",
-    "line": 158,
+    "line": 163,
     "column": 28,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
