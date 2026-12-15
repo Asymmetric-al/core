@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
 import {
   QueryClient,
@@ -204,7 +204,7 @@ function setup({
   return { fetchMock, stored: () => stored };
 }
 
-it("lists pinned documents with Studio names and the lists' status words (D-18: WP6 part 2b retires the giving-pages collection; navigation keeps a Studio name)", async () => {
+test("lists pinned documents with Studio names and the lists' status words (D-18: WP6 part 2b retires the giving-pages collection; navigation keeps a Studio name)", async () => {
   setup();
   const region = screen.getByRole("region", { name: "Your documents" });
 
@@ -224,13 +224,13 @@ it("lists pinned documents with Studio names and the lists' status words (D-18: 
   });
 });
 
-it("names the tab list after the card heading", async () => {
+test("names the tab list after the card heading", async () => {
   setup();
   await screen.findByRole("list", { name: "Pinned documents" });
   expect(screen.getByRole("tablist", { name: "Your documents" })).toBeTruthy();
 });
 
-it("unpins through Payload's pinned-documents preference and refreshes", async () => {
+test("unpins through Payload's pinned-documents preference and refreshes", async () => {
   const { stored } = setup();
   fireEvent.click(
     await screen.findByRole("button", { name: "Unpin Year-End Giving" }),
@@ -247,7 +247,7 @@ it("unpins through Payload's pinned-documents preference and refreshes", async (
   );
 });
 
-it("keeps focus on Unpin while it saves, then hands it to the next row", async () => {
+test("keeps focus on Unpin while it saves, then hands it to the next row", async () => {
   const save = Promise.withResolvers<void>();
   setup({ savePin: save.promise });
 
@@ -274,7 +274,7 @@ it("keeps focus on Unpin while it saves, then hands it to the next row", async (
   );
 });
 
-it("hands focus to the previous row, then the tab panel when the list empties", async () => {
+test("hands focus to the previous row, then the tab panel when the list empties", async () => {
   setup();
 
   const last = await screen.findByRole("button", {
@@ -297,7 +297,7 @@ it("hands focus to the previous row, then the tab panel when the list empties", 
   );
 });
 
-it("switches to the user's recently viewed documents", async () => {
+test("switches to the user's recently viewed documents", async () => {
   setup();
   await screen.findByRole("list", { name: "Pinned documents" });
   fireEvent.click(screen.getByRole("tab", { name: "Recently viewed" }));
@@ -318,7 +318,7 @@ it("switches to the user's recently viewed documents", async () => {
   });
 });
 
-it("shows the two access-checked initial pages while browser reads are pending", async () => {
+test("shows the two access-checked initial pages while browser reads are pending", async () => {
   const pendingRead = Promise.withResolvers<unknown>();
   fixture.serverFunction.mockReturnValue(pendingRead.promise);
   fixture.initialDocuments.mockImplementation(async ({ type }) => {
@@ -354,7 +354,7 @@ it("shows the two access-checked initial pages while browser reads are pending",
   expect(screen.queryByRole("link", { name: "Year-End Giving" })).toBeNull();
 });
 
-it("explains where pinning happens when nothing is pinned", async () => {
+test("explains where pinning happens when nothing is pinned", async () => {
   setup({ pinned: [], storedPins: [] });
   const title = await screen.findByText("No pinned documents");
   expect(
@@ -368,7 +368,7 @@ it("explains where pinning happens when nothing is pinned", async () => {
   expect(screen.queryByRole("button", { name: /Pin documents/ })).toBeNull();
 });
 
-it("shows only what the access-checked read returns, never a stored pin", async () => {
+test("shows only what the access-checked read returns, never a stored pin", async () => {
   fixture.serverFunction.mockImplementation(async () => ({
     items: [],
     page: 1,
@@ -401,7 +401,7 @@ it("shows only what the access-checked read returns, never a stored pin", async 
   expect(region.innerHTML).not.toContain("other-9");
 });
 
-it("shows an inline error with Retry when the lists cannot load", async () => {
+test("shows an inline error with Retry when the lists cannot load", async () => {
   setup({ failLoad: true });
   const alert = await screen.findByRole("alert");
   expect(within(alert).getByText("Couldn't load documents")).toBeTruthy();
@@ -434,7 +434,7 @@ async function pressRetryAfterFailedLoad() {
   return { retry, retried };
 }
 
-it("keeps focus on Retry while a failed load retries, then hands it to the documents", async () => {
+test("keeps focus on Retry while a failed load retries, then hands it to the documents", async () => {
   const { retry, retried } = await pressRetryAfterFailedLoad();
   await act(async () =>
     retried.resolve({ items: PINNED, page: 1, totalDocs: PINNED.length }),
@@ -444,7 +444,7 @@ it("keeps focus on Retry while a failed load retries, then hands it to the docum
   expect(document.activeElement).toBe(within(list).getAllByRole("link")[0]);
 });
 
-it("keeps focus on Retry when the retry fails again", async () => {
+test("keeps focus on Retry when the retry fails again", async () => {
   const { retry, retried } = await pressRetryAfterFailedLoad();
   await act(async () => retried.reject(new Error("offline")));
   await waitFor(() =>
@@ -455,7 +455,7 @@ it("keeps focus on Retry when the retry fails again", async () => {
   expect(screen.getByText("Couldn't load documents")).toBeTruthy();
 });
 
-it("moves back to the last page when unpinning empties the current one", async () => {
+test("moves back to the last page when unpinning empties the current one", async () => {
   let pinned: DashboardDocument[] = Array.from({ length: 6 }, (_, index) => ({
     ...PINNED[0]!,
     id: index + 1,
@@ -537,7 +537,7 @@ it("moves back to the last page when unpinning empties the current one", async (
   });
 });
 
-it("keeps Previous on a page another session emptied", async () => {
+test("keeps Previous on a page another session emptied", async () => {
   // Page 2 had pins when it was opened; they were unpinned elsewhere.
   let total = 6;
   fixture.serverFunction.mockImplementation(
@@ -649,7 +649,7 @@ function renderPages({
   );
 }
 
-it("keeps the page, pager and focus on screen while the next page loads", async () => {
+test("keeps the page, pager and focus on screen while the next page loads", async () => {
   const pageTwo = Promise.withResolvers<void>();
   renderPages({ total: 7, loadPage: () => pageTwo.promise });
   const status = await screen.findByText("Page 1 of 2");
@@ -680,7 +680,7 @@ it("keeps the page, pager and focus on screen while the next page loads", async 
   expect(next.hasAttribute("disabled")).toBe(false);
 });
 
-it("never shows one tab's documents under the other while it loads", async () => {
+test("never shows one tab's documents under the other while it loads", async () => {
   const recents = Promise.withResolvers<void>();
   renderPages({ total: 2, loadPage: () => recents.promise });
   await screen.findByRole("link", { name: "Doc 1" });
@@ -691,7 +691,7 @@ it("never shows one tab's documents under the other while it loads", async () =>
   await within(panel).findByRole("link", { name: /Clinic photo/ });
 });
 
-it("moves focus to Retry when the next page fails to load", async () => {
+test("moves focus to Retry when the next page fails to load", async () => {
   renderPages({
     total: 7,
     loadPage: () => Promise.reject(new Error("offline")),

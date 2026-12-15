@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("@asym/database/hooks", () => ({
   useDonorHistoryTransactions: () => ({
@@ -56,7 +56,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("names each filter menu button by its filter as well as its value", async () => {
+test("names each filter menu button by its filter as well as its value", async () => {
   render(<DonorHistoryPage />);
   expect(
     screen.getByRole("button", { name: "Type: All types" }).textContent,

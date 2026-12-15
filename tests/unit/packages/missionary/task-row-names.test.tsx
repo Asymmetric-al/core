@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { TaskRow } from "../../../../packages/missionary/components/task-row";
 
@@ -43,7 +43,7 @@ function renderRows(tasks: Task[], onComplete = vi.fn()) {
   return onComplete;
 }
 
-it("names each row's actions menu for its own task", async () => {
+test("names each row's actions menu for its own task", async () => {
   renderRows([
     makeTask({}),
     makeTask({ id: "task-2", title: "Email Ben", task_type: "email" }),
@@ -62,7 +62,7 @@ it("names each row's actions menu for its own task", async () => {
 
 // A real checkbox: the name stays put and the checked state says whether the
 // task is complete, so unchecking a finished task is what reopens it.
-it("names the completion checkbox the same way for open and finished tasks", () => {
+test("names the completion checkbox the same way for open and finished tasks", () => {
   const onComplete = renderRows([
     makeTask({}),
     makeTask({ id: "task-2", title: "Thank Cara", status: "completed" }),

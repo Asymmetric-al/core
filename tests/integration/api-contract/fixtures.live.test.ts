@@ -4,7 +4,7 @@
  * next one. The failure is injected at the fixture's last write (the fund)
  * through a client that otherwise passes every query to the real database.
  */
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 
 import { createTenantFixture, removeTenantFixture } from "./fixtures";
 import { adminDatabase, describeLive } from "./live-stack";
@@ -65,7 +65,7 @@ describeLive("tenant fixture cleanup", (stack) => {
     });
   }
 
-  it("removes every row it wrote when a later write fails, then rethrows (D-18, AL-2678: the fixture's missionary names a Party, its login is linked to that Party as the migration's backfill links it, and its task carries the tenant, so the Parties and the link are removed and counted too)", async () => {
+  test("removes every row it wrote when a later write fails, then rethrows (D-18, AL-2678: the fixture's missionary names a Party, its login is linked to that Party as the migration's backfill links it, and its task carries the tenant, so the Parties and the link are removed and counted too)", async () => {
     await expect(
       createTenantFixture(failingAt('"public"."funds"'), "Cleanup"),
     ).rejects.toThrow(/injected failure at "public"."funds"/);

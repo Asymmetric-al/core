@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "protects restricted CRM notes using the selected tenant assignment on the joined chain",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
@@ -57,7 +57,7 @@ it.skipIf(!ADMIN_URL)(
  * though they could read tenant B's under their tenant B row; and a
  * restricted tenant A note follows the flag of the row they selected.
  */
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "keeps a person with rows in two tenants to the selected tenant's notes, and a restricted note to the selected row's flag",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });

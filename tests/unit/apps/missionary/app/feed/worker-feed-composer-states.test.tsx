@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const view = vi.hoisted(() => ({
   canWrite: true,
@@ -150,7 +150,7 @@ function renderReadOnly() {
   return notice;
 }
 
-it("sets the read-only notice in the composer's content, in the card's muted small text", () => {
+test("sets the read-only notice in the composer's content, in the card's muted small text", () => {
   const notice = renderReadOnly();
   expect(notice.getAttribute("role")).toBe("status");
   // Inside the content spacing, ahead of the controls it describes.
@@ -162,7 +162,7 @@ it("sets the read-only notice in the composer's content, in the card's muted sma
   );
 });
 
-it("makes the title read-only and says why when write access is revoked", () => {
+test("makes the title read-only and says why when write access is revoked", () => {
   const notice = renderReadOnly();
 
   const title = screen.getByRole<HTMLInputElement>("textbox", {
@@ -174,7 +174,7 @@ it("makes the title read-only and says why when write access is revoked", () => 
   expect(describedBy(title)).toContain(notice.id);
 });
 
-it("disables the type of update when write access is revoked", () => {
+test("disables the type of update when write access is revoked", () => {
   renderReadOnly();
   const group = screen.getByRole("group", { name: "Type of update" });
   const chips = within(group).getAllByRole<HTMLButtonElement>("button");
@@ -187,7 +187,7 @@ it("disables the type of update when write access is revoked", () => {
   expect(view.setPostType).not.toHaveBeenCalled();
 });
 
-it("shows the kept draft read-only at full strength, described by the notice", async () => {
+test("shows the kept draft read-only at full strength, described by the notice", async () => {
   const notice = renderReadOnly();
 
   const editor = await screen.findByRole("textbox", {
@@ -204,7 +204,7 @@ it("shows the kept draft read-only at full strength, described by the notice", a
   expect(document.querySelector(".opacity-50")).toBeNull();
 });
 
-it("keeps Save draft and Publish in the read-only editor, reachable but unusable, and says why", async () => {
+test("keeps Save draft and Publish in the read-only editor, reachable but unusable, and says why", async () => {
   const notice = renderReadOnly();
   await screen.findByRole("textbox", { name: "Ministry post content" });
   // A read-only editor drops its formatting controls; its actions row stays.
@@ -229,7 +229,7 @@ it("keeps Save draft and Publish in the read-only editor, reachable but unusable
   expect(view.handlePost).not.toHaveBeenCalled();
 });
 
-it("keeps the kept draft's word count readable while read-only", async () => {
+test("keeps the kept draft's word count readable while read-only", async () => {
   renderReadOnly();
   await screen.findByRole("textbox", { name: "Ministry post content" });
   const count = screen.getByText("5 words");
@@ -238,7 +238,7 @@ it("keeps the kept draft's word count readable while read-only", async () => {
   expect(count.closest('[data-slot="editor-toolbar"]')).not.toBeNull();
 });
 
-it("counts the read-only draft's words as the editor does", async () => {
+test("counts the read-only draft's words as the editor does", async () => {
   // Paragraphs part words; a mark inside a word does not.
   view.postContent = JSON.stringify({
     type: "doc",
@@ -265,7 +265,7 @@ it("counts the read-only draft's words as the editor does", async () => {
   expect(screen.getByText("7 words")).toBeTruthy();
 });
 
-it("keeps Save draft in place, and focused, when write access is revoked under it", async () => {
+test("keeps Save draft in place, and focused, when write access is revoked under it", async () => {
   view.postContent = "<p>The clinic opens on Monday.</p>";
   const { rerender } = render(<WorkerFeed />);
   const save = await screen.findByRole("button", { name: "Save draft" });
@@ -280,7 +280,7 @@ it("keeps Save draft in place, and focused, when write access is revoked under i
   expect(document.activeElement).toBe(save);
 });
 
-it("keeps the audience and photo controls focusable but unusable, and says why", () => {
+test("keeps the audience and photo controls focusable but unusable, and says why", () => {
   const notice = renderReadOnly();
 
   const audience = screen.getByRole<HTMLButtonElement>("button", {
@@ -308,7 +308,7 @@ it("keeps the audience and photo controls focusable but unusable, and says why",
   expect(screen.getByAltText("Attached photo 1")).toBeTruthy();
 });
 
-it("leaves the composer usable and undescribed while write access holds", async () => {
+test("leaves the composer usable and undescribed while write access holds", async () => {
   view.selectedMedia = [{ url: "/test-photo.png", type: "image" }];
   render(<WorkerFeed />);
   expect(screen.queryByText(/read-only/)).toBeNull();
@@ -339,7 +339,7 @@ it("leaves the composer usable and undescribed while write access holds", async 
   expect(view.setSelectedMedia).toHaveBeenCalledOnce();
 });
 
-it("says in the composer that a save went through and the update needs a refresh, with a button that refreshes it, and keeps the writing (WP7 1b fix round, V1)", () => {
+test("says in the composer that a save went through and the update needs a refresh, with a button that refreshes it, and keeps the writing (WP7 1b fix round, V1)", () => {
   const message =
     "Your last save went through. Refresh this update before you edit it again.";
 
@@ -364,7 +364,7 @@ it("says in the composer that a save went through and the update needs a refresh
   ).toBe(true);
 });
 
-it("keeps the hold's status region in the composer before any hold, so the hold's words are announced when they arrive (WP7 1d, item 18)", () => {
+test("keeps the hold's status region in the composer before any hold, so the hold's words are announced when they arrive (WP7 1d, item 18)", () => {
   const message =
     "Your last save went through. Refresh this update before you edit it again.";
 
@@ -379,7 +379,7 @@ it("keeps the hold's status region in the composer before any hold, so the hold'
   expect(region.textContent).toBe(message);
 });
 
-it("offers to reload an update whose stored words changed, with a button that loads it (WP7 1d, item 15)", () => {
+test("offers to reload an update whose stored words changed, with a button that loads it (WP7 1d, item 15)", () => {
   view.editingPostId = "draft-1";
   view.saveHold = {
     message:
@@ -393,7 +393,7 @@ it("offers to reload an update whose stored words changed, with a button that lo
   expect(view.refreshHeldUpdate).toHaveBeenCalledOnce();
 });
 
-it("does not tell a writer whose update is held to save a draft first, since that save would be held too (WP7 1d, item 15)", () => {
+test("does not tell a writer whose update is held to save a draft first, since that save would be held too (WP7 1d, item 15)", () => {
   view.editingPostId = "draft-1";
   view.saveHold = {
     message:
@@ -410,7 +410,7 @@ it("does not tell a writer whose update is held to save a draft first, since tha
   expect(dialog.textContent).not.toContain("Save a draft first");
 });
 
-it.each([false, true])(
+test.each([false, true])(
   "WP7 1e, issue 2850 item 30: a held page offers no save: Save draft and Publish are disabled while the hold stands (changed %s)",
   (changed) => {
     view.editingPostId = "draft-1";
@@ -439,7 +439,7 @@ it.each([false, true])(
   },
 );
 
-it("moves focus to the composer heading when editing is cancelled", () => {
+test("moves focus to the composer heading when editing is cancelled", () => {
   view.editingPostId = "post-1";
   render(<WorkerFeed />);
   const cancel = screen.getByRole("button", { name: "Cancel editing" });

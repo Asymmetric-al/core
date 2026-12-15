@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   contributionBatchIdFromToken,
@@ -205,7 +205,7 @@ describe("contribution batch identity", () => {
   });
 });
 
-it("rejects a replay whose posted refund amount or confirmed reason changes", async () => {
+test("rejects a replay whose posted refund amount or confirmed reason changes", async () => {
   const record = { id: SEEDED_GIFT, payload: { amount: 3500 } };
 
   const base = {
@@ -237,7 +237,7 @@ it("rejects a replay whose posted refund amount or confirmed reason changes", as
   ).rejects.toThrow(/different batch/);
 });
 
-it("calls the selected staff session once per posted batch item with the same key on retry", async () => {
+test("calls the selected staff session once per posted batch item with the same key on retry", async () => {
   const calls: Record<string, unknown>[] = [];
 
   const send = async (
@@ -300,7 +300,7 @@ it("calls the selected staff session once per posted batch item with the same ke
   ).rejects.toThrow("Select a staff assignment");
 });
 
-it("executes the previewed fund transfer when the designation is whitespace", async () => {
+test("executes the previewed fund transfer when the designation is whitespace", async () => {
   const payload = { designation: " \t ", fundId: BATCH_ID, revision: 0 };
 
   const plan = createContributionBatchPreview({

@@ -25,7 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import * as H from "./privileges-harness";
 
@@ -74,7 +74,7 @@ afterAll(() =>
 
 const manifest = (): Manifest => structuredClone(gate.loadManifest());
 
-it("classifies derived CRM report fields for bulk Mission Control export, not as a public table", () => {
+test("classifies derived CRM report fields for bulk Mission Control export, not as a public table", () => {
   // D-18: projection-only report fields must increase policy coverage without blessing a physical relation.
   const m = manifest();
 
@@ -118,7 +118,7 @@ it("classifies derived CRM report fields for bulk Mission Control export, not as
   );
 });
 
-it("classifies ministry_profile_revisions so projected columns match donor, missionary and public projections while staff columns stay on mission_control (AL-2680 R14)", () => {
+test("classifies ministry_profile_revisions so projected columns match donor, missionary and public projections while staff columns stay on mission_control (AL-2680 R14)", () => {
   const m = manifest();
 
   const rows = gate

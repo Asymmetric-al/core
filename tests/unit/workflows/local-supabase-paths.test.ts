@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   localSupabaseStarts,
@@ -392,7 +392,7 @@ describe("AL-2973 issue 3013: the dispatch outcome Data API proof starts when it
   });
 });
 
-it.each([
+test.each([
   "apps/admin/src/cms/collections/pages.ts",
   "apps/admin/src/cms-ui/editor.tsx",
   "tests/e2e/helpers/cms-local-login.ts",

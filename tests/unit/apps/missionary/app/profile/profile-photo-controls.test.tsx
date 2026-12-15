@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const uploads = vi.hoisted(() => ({ submitters: [] as unknown[] }));
 
@@ -63,7 +63,7 @@ function show(
   );
 }
 
-it("offers one clear way to change the profile picture", () => {
+test("offers one clear way to change the profile picture", () => {
   show("/api/media/11111111-1111-4111-8111-111111111111");
   expect(uploads.submitters).toEqual([expect.any(Function)]);
   expect(
@@ -72,12 +72,12 @@ it("offers one clear way to change the profile picture", () => {
   expect(screen.getByRole("button", { name: "Change photo" })).toBeTruthy();
 });
 
-it("asks for a first photo when there is none", () => {
+test("asks for a first photo when there is none", () => {
   show("");
   expect(screen.getByRole("button", { name: "Upload photo" })).toBeTruthy();
 });
 
-it.each([
+test.each([
   ["submitted", "Waiting for review"],
   ["approved", "Approved"],
   ["rejected", "Rejected"],
@@ -87,7 +87,7 @@ it.each([
   expect(screen.getByRole("status").textContent).toContain(label);
 });
 
-it.each(["submitted", "approved"] as const)(
+test.each(["submitted", "approved"] as const)(
   "offers a withdraw control for a %s revision and calls onWithdraw",
   (state) => {
     const onWithdraw = vi.fn();
@@ -101,7 +101,7 @@ it.each(["submitted", "approved"] as const)(
   },
 );
 
-it.each(["rejected", "withdrawn", ""] as const)(
+test.each(["rejected", "withdrawn", ""] as const)(
   "omits the withdraw control for a %s revision",
   (state) => {
     show("", state, {
@@ -114,7 +114,7 @@ it.each(["rejected", "withdrawn", ""] as const)(
   },
 );
 
-it("offers an explicit Submit for review control when withdrawn or rejected", () => {
+test("offers an explicit Submit for review control when withdrawn or rejected", () => {
   const onSubmitPublicProfile = vi.fn();
   show("", "withdrawn", {
     revisionId: "50000000-0000-4000-8000-000000000001",
@@ -124,7 +124,7 @@ it("offers an explicit Submit for review control when withdrawn or rejected", ()
   expect(onSubmitPublicProfile).toHaveBeenCalledOnce();
 });
 
-it("marks existing stored story or tagline as not yet submitted for review when no revision exists yet (R6)", () => {
+test("marks existing stored story or tagline as not yet submitted for review when no revision exists yet (R6)", () => {
   const onSubmitPublicProfile = vi.fn();
   show("", "", {
     bio: "Four hundred words stored before this release.",

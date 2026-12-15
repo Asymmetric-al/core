@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { formatLastContact } from "../../../../../../../apps/admin/features/mission-control/care/components/care-display";
 import {
@@ -6,7 +6,7 @@ import {
   formatDate,
 } from "../../../../../../../apps/admin/features/mission-control/care/utils";
 
-it.each([null, "", "invalid"])(
+test.each([null, "", "invalid"])(
   "treats %s as no contact rather than NaN or the epoch",
   (value) => {
     expect(daysSince(value)).toBeNull();
@@ -15,7 +15,7 @@ it.each([null, "", "invalid"])(
   },
 );
 
-it("supports both timestamps and date-only values as calendar days", () => {
+test("supports both timestamps and date-only values as calendar days", () => {
   const now = new Date("2026-11-11T12:00:00");
   expect(daysSince("2026-11-10T23:00:00", now)).toBe(1);
   expect(daysSince("2026-11-10", now)).toBe(1);

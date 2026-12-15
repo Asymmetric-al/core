@@ -15,7 +15,7 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -25,7 +25,7 @@ const CALL = `select ${FN}($1::uuid, $2::uuid, $3::jsonb, $4::text)`;
 /** The conflict code the edit handler turns into 409. */
 const CHANGED = "40001";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

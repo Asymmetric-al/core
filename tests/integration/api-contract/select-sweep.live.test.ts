@@ -8,7 +8,7 @@
  */
 import path from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { createTenantFixture, removeTenantFixture } from "./fixtures";
 import { KNOWN_SELECT_DEFECTS } from "./known-defects";
@@ -64,7 +64,7 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
   const resolved = sites.filter((s) => s.table && s.select !== null);
   const unresolved = sites.filter((s) => !(s.table && s.select !== null));
 
-  it("executes every resolvable select through PostgREST without an error", async () => {
+  test("executes every resolvable select through PostgREST without an error", async () => {
     const client = serviceClient(stack);
     const groups = new Map<string, SelectSite[]>();
 
@@ -181,7 +181,7 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
     ).toEqual([]);
   });
 
-  it("serves only the exposed schemas, as the hosted Data API does", async () => {
+  test("serves only the exposed schemas, as the hosted Data API does", async () => {
     const { error } = await serviceClient(stack)
       .schema("authz")
       .from("memberships")

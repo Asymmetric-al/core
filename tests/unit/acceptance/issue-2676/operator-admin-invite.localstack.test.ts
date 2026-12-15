@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 
@@ -23,7 +23,7 @@ const NO_SECOND_FACTOR =
 const NOT_OPERATOR = "platform: the caller is not a platform operator";
 const GENERIC_INVITE_REFUSAL = "Invitation is invalid or no longer available";
 
-it.runIf(REQUIRED && !READY)(
+test.runIf(REQUIRED && !READY)(
   "requires local Supabase stack values for operator admin invitation proof",
   () => expect(READY).toBe(true),
 );

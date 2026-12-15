@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { fetchStudioMissionaries } from "../../../../apps/admin/src/cms-ui/web-studio/flows/studio-missionaries";
 
@@ -15,7 +15,7 @@ vi.mock("@asym/database/own-api", async (importOriginal) => ({
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("reads every offset, including the empty page after an exact multiple", async () => {
+test("reads every offset, including the empty page after an exact multiple", async () => {
   const fetchMock = vi.fn(async (url: string) => {
     const offset = Number(new URLSearchParams(url.split("?")[1]).get("offset"));
 
@@ -43,7 +43,7 @@ it("reads every offset, including the empty page after an exact multiple", async
   });
 });
 
-it.each(["http", "missing rows"])(
+test.each(["http", "missing rows"])(
   "rejects the full directory when a later page fails: %s",
   async (failure) => {
     vi.stubGlobal(

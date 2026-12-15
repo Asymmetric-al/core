@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import type { ComponentProps } from "react";
 import { ReportLineChart } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportLineChart";
@@ -16,7 +16,7 @@ const series = {
 
 afterEach(cleanup);
 
-it.each([ReportLineChart, ReportBarChart])(
+test.each([ReportLineChart, ReportBarChart])(
   "does not call a zero-filled ready series activity in %s",
   (Chart) => {
     render(<Chart title="Activity" series={series} />);
@@ -24,7 +24,7 @@ it.each([ReportLineChart, ReportBarChart])(
   },
 );
 
-it.each([ReportLineChart, ReportBarChart])(
+test.each([ReportLineChart, ReportBarChart])(
   "gives %s a named figure, data summary and visible caveat",
   (Chart) => {
     render(
@@ -48,7 +48,7 @@ it.each([ReportLineChart, ReportBarChart])(
   },
 );
 
-it.each([ReportLineChart, ReportBarChart])(
+test.each([ReportLineChart, ReportBarChart])(
   "does not offer a retry without a handler in %s",
   (Chart) => {
     render(<Chart title="Activity" series={series} isError />);
@@ -57,7 +57,7 @@ it.each([ReportLineChart, ReportBarChart])(
   },
 );
 
-it.each([ReportLineChart, ReportBarChart])(
+test.each([ReportLineChart, ReportBarChart])(
   "retries %s rather than displaying zero data on error",
   (Chart) => {
     const retry = vi.fn();

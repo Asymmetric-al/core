@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import * as React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { SlaPolicyList } from "../../../../../../../apps/admin/features/support-hub/components/settings/sla/SlaPolicyList";
 import {
@@ -123,7 +123,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("moves focus to the next row after a confirmed delete removes the row", async () => {
+test("moves focus to the next row after a confirmed delete removes the row", async () => {
   stubApi();
   renderList();
   await openConfirm("Urgent");
@@ -135,7 +135,7 @@ it("moves focus to the next row after a confirmed delete removes the row", async
   );
 });
 
-it("ignores whichever popup the page opened earlier", async () => {
+test("ignores whichever popup the page opened earlier", async () => {
   stubApi();
   renderList();
   const edit = await screen.findByRole("button", { name: "Edit Standard" });
@@ -154,7 +154,7 @@ it("ignores whichever popup the page opened earlier", async () => {
   );
 });
 
-it("moves focus to the previous row after deleting the last row", async () => {
+test("moves focus to the previous row after deleting the last row", async () => {
   stubApi();
   renderList();
   await openConfirm("VIP");
@@ -166,7 +166,7 @@ it("moves focus to the previous row after deleting the last row", async () => {
   );
 });
 
-it("moves focus to the empty state's create button once the list is empty", async () => {
+test("moves focus to the empty state's create button once the list is empty", async () => {
   stubApi(["Standard"]);
   renderList();
   await openConfirm("Standard");
@@ -178,7 +178,7 @@ it("moves focus to the empty state's create button once the list is empty", asyn
   );
 });
 
-it("returns focus to the Delete button after Cancel", async () => {
+test("returns focus to the Delete button after Cancel", async () => {
   stubApi();
   renderList();
   const remove = await openConfirm("Urgent");
@@ -189,7 +189,7 @@ it("returns focus to the Delete button after Cancel", async () => {
   await waitFor(() => expect(document.activeElement).toBe(remove));
 });
 
-it("returns focus to the Delete button after a failed delete is cancelled", async () => {
+test("returns focus to the Delete button after a failed delete is cancelled", async () => {
   stubApi(undefined, { failDelete: true });
   renderList();
   const remove = await openConfirm("Urgent");
@@ -206,7 +206,7 @@ it("returns focus to the Delete button after a failed delete is cancelled", asyn
 
 // Safari and macOS Firefox do not focus a clicked button, so focus is still
 // wherever it was before the click.
-it("uses the clicked Delete button when the click did not focus it", async () => {
+test("uses the clicked Delete button when the click did not focus it", async () => {
   stubApi();
   renderList();
   screen.getByRole("button", { name: "Unrelated shell control" }).focus();
@@ -280,7 +280,7 @@ async function deleteGifts(removal: Removal) {
   return remove;
 }
 
-it("treats native list items as rows", async () => {
+test("treats native list items as rows", async () => {
   await deleteGifts("before-close");
   await waitFor(() =>
     expect(document.activeElement).toBe(
@@ -289,7 +289,7 @@ it("treats native list items as rows", async () => {
   );
 });
 
-it("follows the next row when the row is removed just after the dialog closes", async () => {
+test("follows the next row when the row is removed just after the dialog closes", async () => {
   await deleteGifts("after-close");
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Delete Gifts" })).toBeNull(),
@@ -301,7 +301,7 @@ it("follows the next row when the row is removed just after the dialog closes", 
   );
 });
 
-it("keeps focus on the Delete button when a confirmed action leaves the row", async () => {
+test("keeps focus on the Delete button when a confirmed action leaves the row", async () => {
   const remove = await deleteGifts("never");
   await waitFor(() => expect(document.activeElement).toBe(remove));
 });
@@ -335,7 +335,7 @@ function OnlyLabelDialog() {
   );
 }
 
-it("moves focus into the surrounding dialog after deleting its only row", async () => {
+test("moves focus into the surrounding dialog after deleting its only row", async () => {
   render(
     <ConfirmProvider>
       <OnlyLabelDialog />
@@ -394,7 +394,7 @@ function RowWithUntabbableControls({ late }: { late: boolean }) {
   );
 }
 
-it("skips hidden and untabbable controls when following a row removed after close", async () => {
+test("skips hidden and untabbable controls when following a row removed after close", async () => {
   render(
     <ConfirmProvider>
       <RowWithUntabbableControls late />
@@ -415,7 +415,7 @@ it("skips hidden and untabbable controls when following a row removed after clos
   );
 });
 
-it("stops following the opener once the person interacts again", async () => {
+test("stops following the opener once the person interacts again", async () => {
   const remove = await deleteGifts("never");
   await waitFor(() => expect(document.activeElement).toBe(remove));
   // The person clicks empty page space: focus leaves for <body> without a

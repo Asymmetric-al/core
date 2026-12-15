@@ -27,7 +27,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { totp } from "../../../e2e/helpers/totp";
 
@@ -43,7 +43,7 @@ const NO_SECOND_FACTOR =
 
 const NOT_OPERATOR = "platform: the caller is not a platform operator";
 
-it.runIf(REQUIRED && !READY)(
+test.runIf(REQUIRED && !READY)(
   "the runner passes the stack's values (fails, never skips)",
   () => expect(READY).toBe(true),
 );
@@ -71,7 +71,7 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
   };
 }
 
-it("aborts stalled stack HTTP calls", async () => {
+test("aborts stalled stack HTTP calls", async () => {
   const expired = AbortSignal.abort(
     new DOMException("deadline", "TimeoutError"),
   );
@@ -169,7 +169,7 @@ async function cleanupProofUsers(
   }
 }
 
-it("recovers an unrecorded login and attempts every cleanup after a failed operator deletion", async () => {
+test("recovers an unrecorded login and attempts every cleanup after a failed operator deletion", async () => {
   const removed: string[] = [];
 
   const cleanup = cleanupProofUsers(

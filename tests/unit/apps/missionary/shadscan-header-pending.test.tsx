@@ -9,7 +9,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const session = vi.hoisted(() => ({ signOut: vi.fn() }));
 
@@ -60,7 +60,7 @@ afterEach(() => {
 
 // Sign-out lives in the account menu (the workspace bar has none). It stays
 // pending until the session operation finishes.
-it("keeps sign-out pending until the session operation finishes", async () => {
+test("keeps sign-out pending until the session operation finishes", async () => {
   let finish = () => {};
 
   session.signOut.mockImplementation(
@@ -92,7 +92,7 @@ it("keeps sign-out pending until the session operation finishes", async () => {
   });
 });
 
-it("offers settings and help from the account menu", async () => {
+test("offers settings and help from the account menu", async () => {
   render(<SidebarAccountMenu roleLabel="Missionary" />);
   fireEvent.click(
     screen.getByRole("button", { name: "Account menu for Jordan Hale" }),
@@ -109,7 +109,7 @@ it("offers settings and help from the account menu", async () => {
   ).toBe("/help/about");
 });
 
-it("opens the keyboard shortcuts from the account menu, showing their Shift+? key", async () => {
+test("opens the keyboard shortcuts from the account menu, showing their Shift+? key", async () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {

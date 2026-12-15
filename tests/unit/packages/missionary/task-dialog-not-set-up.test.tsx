@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
 
@@ -96,7 +96,7 @@ const saveRefused = () =>
       : Response.json(NOT_SET_UP, { status: 409 }),
   );
 
-it("2884 F5: a save refused as not set up hands the answer to the page with no toast; under the notice the dialog is gone, and when the page comes back it shows what was typed for the same task (red: the dialog closed itself, so the page could not bring it back)", async () => {
+test("2884 F5: a save refused as not set up hands the answer to the page with no toast; under the notice the dialog is gone, and when the page comes back it shows what was typed for the same task (red: the dialog closed itself, so the page could not bring it back)", async () => {
   saveRefused();
   render(<Page task={task} />);
   const title = await screen.findByRole("textbox", { name: /Title/ });
@@ -118,7 +118,7 @@ it("2884 F5: a save refused as not set up hands the answer to the page with no t
   ).toBe("Call the Lees");
 });
 
-it("2884 F5: a new task's typed title comes back with the page, and only Cancel empties it (red: opening reset the form)", async () => {
+test("2884 F5: a new task's typed title comes back with the page, and only Cancel empties it (red: opening reset the form)", async () => {
   saveRefused();
   render(<Page />);
   const title = await screen.findByRole("textbox", { name: /Title/ });
@@ -141,7 +141,7 @@ it("2884 F5: a new task's typed title comes back with the page, and only Cancel 
   ).toBe("");
 });
 
-it("2884 F4: the dialog's read of partners refused as not set up reaches the page's notice once and is not asked again (red: the read was asked again and again with the dialog open)", async () => {
+test("2884 F4: the dialog's read of partners refused as not set up reaches the page's notice once and is not asked again (red: the read was asked again and again with the dialog open)", async () => {
   boundary.fetch.mockImplementation(async () =>
     Response.json(NOT_SET_UP, { status: 409 }),
   );
@@ -153,7 +153,7 @@ it("2884 F4: the dialog's read of partners refused as not set up reaches the pag
   expect(reads()).toHaveLength(1);
 });
 
-it("2884 F4: any other failure of that read is shown in the dialog with a way to try again, and is not retried by itself (red: retried in a loop and said nothing)", async () => {
+test("2884 F4: any other failure of that read is shown in the dialog with a way to try again, and is not retried by itself (red: retried in a loop and said nothing)", async () => {
   boundary.fetch.mockImplementation(async () =>
     Response.json({ error: "down" }, { status: 500 }),
   );
@@ -172,7 +172,7 @@ it("2884 F4: any other failure of that read is shown in the dialog with a way to
   );
 });
 
-it("2884 F4: the read is abandoned when the dialog closes (red: it ran on with nothing to show it)", async () => {
+test("2884 F4: the read is abandoned when the dialog closes (red: it ran on with nothing to show it)", async () => {
   let signal: AbortSignal | undefined;
   boundary.fetch.mockImplementation(
     (_path: string, init?: RequestInit) =>

@@ -2,11 +2,11 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 
 import { request } from "@playwright/test";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { siteOf } from "../../e2e/helpers/web-studio";
 
-it("finds the fixture Site after a single connection reset", async () => {
+test("finds the fixture Site after a single connection reset", async () => {
   let requests = 0;
 
   const server = createServer((incoming, response) => {

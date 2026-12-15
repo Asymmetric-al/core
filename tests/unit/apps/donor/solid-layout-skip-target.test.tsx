@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { siteConfig } from "@asym/config/site-client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import PublicLayout from "../../../../apps/donor/app/(public)/layout";
 
@@ -49,7 +49,7 @@ function renderLayout() {
   return container;
 }
 
-it.each([
+test.each([
   { when: "in its static shell", streamed: false },
   { when: "once the Site's header streams in", streamed: true },
 ])(

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
 const signalOf = (person: string) => `session-of-${person}`;
 
@@ -76,7 +76,7 @@ afterAll(() => {
   document.cookie = `${SIGNAL}=; max-age=0; path=/`;
 });
 
-it("sends no REST call and no server function once another person signed in, and answers the refusal in the browser (D-18, AL-2671 N6 PR 1: the other person shows in the tab signal)", async () => {
+test("sends no REST call and no server function once another person signed in, and answers the refusal in the browser (D-18, AL-2671 N6 PR 1: the other person shows in the tab signal)", async () => {
   signInBrowserAs(PERSON_A);
 
   const { WebStudioDocument } =

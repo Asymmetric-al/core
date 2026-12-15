@@ -7,7 +7,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import NoAccessPage from "../../../../../apps/admin/app/(auth)/no-access/page";
 
@@ -35,7 +35,7 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
-it("draws both exits as buttons, not plain text links", () => {
+test("draws both exits as buttons, not plain text links", () => {
   render(<NoAccessPage />);
 
   expect(screen.getByRole("heading", { name: "No access" })).toBeTruthy();
@@ -47,7 +47,7 @@ it("draws both exits as buttons, not plain text links", () => {
   expect(session.signOut).not.toHaveBeenCalled();
 });
 
-it("makes switching account the primary exit, since home rejects the same roles", () => {
+test("makes switching account the primary exit, since home rejects the same roles", () => {
   render(<NoAccessPage />);
 
   // The edge proxy sends a rejected role from "/" straight back here, so
@@ -64,7 +64,7 @@ it("makes switching account the primary exit, since home rejects the same roles"
   expect(screen.getByText(/sign in with a different account/i)).toBeTruthy();
 });
 
-it("signs out to switch account, since /login sends a signed-in user back", async () => {
+test("signs out to switch account, since /login sends a signed-in user back", async () => {
   session.signOut.mockResolvedValueOnce({ ok: true, redirected: true });
   render(<NoAccessPage />);
 
@@ -76,7 +76,7 @@ it("signs out to switch account, since /login sends a signed-in user back", asyn
   expect(screen.queryByRole("link", { name: "Switch account" })).toBeNull();
 });
 
-it("reports a failed sign-out and lets the person try again", async () => {
+test("reports a failed sign-out and lets the person try again", async () => {
   session.signOut.mockImplementationOnce(async (options) => {
     options?.notify?.("Could not sign out. Try again.");
 

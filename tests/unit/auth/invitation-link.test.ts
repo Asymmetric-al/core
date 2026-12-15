@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   deliver: vi.fn(),
@@ -126,7 +126,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("uses the dispatch identity and frozen Core invite address for queued Members mail", async () => {
+test("uses the dispatch identity and frozen Core invite address for queued Members mail", async () => {
   const id = crypto.randomUUID();
   await expect(
     deliver({ dispatch: { id, host: "a.example.test" } }),
@@ -141,7 +141,7 @@ it("uses the dispatch identity and frozen Core invite address for queued Members
   expect(new URL(url!).hash.startsWith("#v1.")).toBe(true);
 });
 
-it("does not submit a dispatched invitation when its Core mapping has moved", async () => {
+test("does not submit a dispatched invitation when its Core mapping has moved", async () => {
   await expect(
     deliver({
       dispatch: { id: crypto.randomUUID(), host: "other.example.test" },

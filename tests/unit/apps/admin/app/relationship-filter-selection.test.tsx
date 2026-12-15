@@ -8,11 +8,11 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 afterEach(cleanup);
 
-it("announces active domain filters while preserving toggle, reset, and search callbacks", async () => {
+test("announces active domain filters while preserving toggle, reset, and search callbacks", async () => {
   const { CrmRelationshipsFilters } =
     await import("../../../../../apps/admin/app/(app)/crm/relationships/page-client");
 
@@ -50,7 +50,7 @@ it("announces active domain filters while preserving toggle, reset, and search c
   expect(onSearchChange).toHaveBeenCalledWith("household");
 });
 
-it("is one shared toggle group: a single tab stop, arrow keys, and All clearing the types", async () => {
+test("is one shared toggle group: a single tab stop, arrow keys, and All clearing the types", async () => {
   const { CrmRelationshipsFilters } =
     await import("../../../../../apps/admin/app/(app)/crm/relationships/page-client");
 

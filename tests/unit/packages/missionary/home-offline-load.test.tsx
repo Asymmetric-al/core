@@ -9,7 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
 import { onlineManager } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -126,7 +126,7 @@ const home = () => (
 const settle = () =>
   act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
-it("shows the loading view, not an empty home, while the first load waits offline", async () => {
+test("shows the loading view, not an empty home, while the first load waits offline", async () => {
   setOnline(false);
   const fetchMock = serve({ failing: false });
   render(home());
@@ -150,7 +150,7 @@ it("shows the loading view, not an empty home, while the first load waits offlin
   expect(screen.queryByLabelText("Loading your home page")).toBeNull();
 });
 
-it("keeps Try again busy while the retry waits offline, then lands on the page heading", async () => {
+test("keeps Try again busy while the retry waits offline, then lands on the page heading", async () => {
   getQueryClient().setQueryDefaults(["missionary", "portal"], { retry: false });
   const state = { failing: true };
   serve(state);

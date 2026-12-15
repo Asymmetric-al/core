@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { inspectCutover } from "../../../packages/api/src/domains/website-health";
 import { runCheckDomainCutover } from "../../../scripts/ops/check-domain-cutover.mjs";
 
-it("checks a fully qualified --host against its canonical TXT record", async () => {
+test("checks a fully qualified --host against its canonical TXT record", async () => {
   const host = "www.missions.org";
   const digest = createHash("sha256").update("control-proof").digest("hex");
   const resolveTxt = vi.fn(async () => ["control-proof"]);

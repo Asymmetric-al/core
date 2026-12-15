@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { NativeCollectionListView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionListView";
 
@@ -108,7 +108,7 @@ const props = {
   viewType: "list",
 } as unknown as React.ComponentProps<typeof NativeCollectionListView>;
 
-it.each([["navigation", "Navigation", "New navigation"]] as const)(
+test.each([["navigation", "Navigation", "New navigation"]] as const)(
   "uses the shared records grid for %s, a collection without drafts (D-18: WP6 part 2b retires the cms-users and tenants lists)",
   (collectionSlug, title, createLabel) => {
     render(
@@ -131,14 +131,14 @@ it.each([["navigation", "Navigation", "New navigation"]] as const)(
   },
 );
 
-it("renders the Studio list page on its own route", () => {
+test("renders the Studio list page on its own route", () => {
   render(<NativeCollectionListView {...props} />);
   expect(screen.getByTestId("studio-shell")).toBeTruthy();
   expect(screen.getByTestId("studio-grid")).toBeTruthy();
   expect(screen.queryByTestId("payload-list")).toBeNull();
 });
 
-it("skips list controls and focuses the records", () => {
+test("skips list controls and focuses the records", () => {
   render(<NativeCollectionListView {...props} />);
   const skip = screen.getByRole("link", { name: "Skip to records" });
   const targetId = skip.getAttribute("href")?.slice(1);
@@ -149,7 +149,7 @@ it("skips list controls and focuses the records", () => {
   expect(document.activeElement).toBe(target);
 });
 
-it("puts the skip link before shell controls and focuses the first record", () => {
+test("puts the skip link before shell controls and focuses the first record", () => {
   fixture.hasRecord = true;
   render(<NativeCollectionListView {...props} />);
   const skip = screen.getByRole("link", { name: "Skip to records" });
@@ -160,14 +160,14 @@ it("puts the skip link before shell controls and focuses the first record", () =
   );
 });
 
-it("hands Payload's list drawers its stock list, so rows select instead of navigating", () => {
+test("hands Payload's list drawers its stock list, so rows select instead of navigating", () => {
   fixture.isInDrawer = true;
   render(<NativeCollectionListView {...props} />);
   expect(screen.getByTestId("payload-list").textContent).toBe("media");
   expect(screen.queryByTestId("studio-shell")).toBeNull();
 });
 
-it("offers Payload's bulk actions only where its list allows row selection", () => {
+test("offers Payload's bulk actions only where its list allows row selection", () => {
   const view = render(<NativeCollectionListView {...props} />);
   expect(fixture.gridProps?.bulk).toBeNull();
   view.unmount();

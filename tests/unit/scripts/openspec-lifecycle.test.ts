@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const config = readFileSync(path.join(root, "openspec/config.yaml"), "utf-8");
@@ -74,7 +74,7 @@ function setup() {
   return { configFile, tasksFile, run, instructions };
 }
 
-it("provides scoped guidance and separate acceptance checks without changing the active tasks", () => {
+test("provides scoped guidance and separate acceptance checks without changing the active tasks", () => {
   const { instructions, tasksFile } = setup();
   const tasks = readFileSync(tasksFile, "utf-8");
 
@@ -104,7 +104,7 @@ it("provides scoped guidance and separate acceptance checks without changing the
   expect(readFileSync(tasksFile, "utf-8")).toBe(tasks);
 });
 
-it("exposes configuration errors even when the operation read succeeds, and reloads a repaired config", () => {
+test("exposes configuration errors even when the operation read succeeds, and reloads a repaired config", () => {
   const { configFile, instructions, run } = setup();
   writeFileSync(
     configFile,
@@ -135,7 +135,7 @@ it("exposes configuration errors even when the operation read succeeds, and relo
   });
 });
 
-it("exposes a lifecycle error on the completion read and again on resume until repaired", () => {
+test("exposes a lifecycle error on the completion read and again on resume until repaired", () => {
   const { tasksFile, configFile, instructions } = setup();
   expect(instructions("apply").data.lifecycle.completed[0].id).toBe(
     "review-handoff",
@@ -172,7 +172,7 @@ it("exposes a lifecycle error on the completion read and again on resume until r
   });
 });
 
-it("distinguishes a prose-only tracking file from completed tracked work", () => {
+test("distinguishes a prose-only tracking file from completed tracked work", () => {
   const { tasksFile, run, instructions } = setup();
   const change = path.dirname(tasksFile);
   writeFileSync(

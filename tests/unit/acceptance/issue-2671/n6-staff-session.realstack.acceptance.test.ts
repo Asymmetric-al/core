@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 
 import { POST as changeRole } from "../../../../packages/api/src/admin/members/role";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
@@ -27,7 +27,7 @@ import {
 } from "../../../../scripts/lib/psql.mjs";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migrate job database",
   () => expect(ADMIN_URL).not.toBe(""),
 );

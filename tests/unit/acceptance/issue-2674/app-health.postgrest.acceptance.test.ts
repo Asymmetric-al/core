@@ -1,5 +1,5 @@
 import { createClient } from "@asym/database/supabase/server";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { createAppHealthHandler } from "../../../../packages/api/src/health/app";
 
@@ -10,7 +10,7 @@ vi.mock("next/headers", () => ({
 
 const url = process.env.APP_HEALTH_IT_SUPABASE_URL;
 
-it.skipIf(!url && process.env.GITHUB_JOB !== "local-supabase")(
+test.skipIf(!url && process.env.GITHUB_JOB !== "local-supabase")(
   "anon cannot read profiles but the app health probe confirms connectivity",
   async () => {
     if (!url || !["127.0.0.1", "localhost"].includes(new URL(url).hostname)) {

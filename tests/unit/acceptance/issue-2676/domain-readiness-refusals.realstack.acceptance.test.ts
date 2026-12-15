@@ -1,6 +1,14 @@
 import { randomBytes } from "node:crypto";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   codeOf,
@@ -27,7 +35,7 @@ import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
 import type pg from "pg";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 

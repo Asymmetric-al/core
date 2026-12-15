@@ -7,7 +7,7 @@
  * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
 import { NextRequest } from "next/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   admin: { rpc: vi.fn(), from: vi.fn() },
@@ -134,7 +134,7 @@ function run(i: number, body: unknown = { name: "View" }, bearer = true) {
   return routes[i]!(request, { params: Promise.resolve({ viewId }) });
 }
 
-it.each(names)("13: session-only %s; no actor arguments", async (name) => {
+test.each(names)("13: session-only %s; no actor arguments", async (name) => {
   expect((await run(names.indexOf(name))).status).toBe(200);
   expect(m.admin.rpc).not.toHaveBeenCalled();
   expect(m.admin.from).not.toHaveBeenCalled();
@@ -149,14 +149,14 @@ it.each(names)("13: session-only %s; no actor arguments", async (name) => {
   ).toEqual([]);
 });
 
-it("13: cookie-only request uses session RPC", async () => {
+test("13: cookie-only request uses session RPC", async () => {
   expect((await run(0, {}, false)).status).toBe(200);
   expect(m.admin.rpc).not.toHaveBeenCalled();
   expect(m.admin.from).not.toHaveBeenCalled();
   expect(m.session.rpc).toHaveBeenCalledOnce();
 });
 
-it.each([400, 403, 404, 409, 500])("13: retains HTTP %i", async (status) => {
+test.each([400, 403, 404, 409, 500])("13: retains HTTP %i", async (status) => {
   if (status === 403) {
     m.auth.profileId = null;
   }

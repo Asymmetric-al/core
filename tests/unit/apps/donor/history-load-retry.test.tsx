@@ -7,7 +7,7 @@ import {
   screen,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const history = vi.hoisted(() => ({
   isError: false,
@@ -93,7 +93,7 @@ function failToLoad() {
   return { view, retry };
 }
 
-it("keeps the yearly summary card and the filters mounted while the gifts load", () => {
+test("keeps the yearly summary card and the filters mounted while the gifts load", () => {
   history.isLoading = true;
   const { rerender } = render(<DonorHistoryPage />);
 
@@ -120,7 +120,7 @@ it("keeps the yearly summary card and the filters mounted while the gifts load",
   expect(search.value).toBe("Jordan");
 });
 
-it("offers Try again instead of asking the donor to refresh the page", () => {
+test("offers Try again instead of asking the donor to refresh the page", () => {
   failToLoad();
   expect(screen.getByRole("alert").textContent).toBe(
     "We couldn’t load your giving history.",
@@ -128,7 +128,7 @@ it("offers Try again instead of asking the donor to refresh the page", () => {
   expect(screen.queryByText(/Refresh the page/)).toBeNull();
 });
 
-it("keeps focus on Try again while it retries, then moves it to the heading once the gifts load", async () => {
+test("keeps focus on Try again while it retries, then moves it to the heading once the gifts load", async () => {
   const pending = deferred<unknown>();
   history.refetch.mockReturnValue(pending.promise);
   const { retry } = failToLoad();
@@ -154,7 +154,7 @@ it("keeps focus on Try again while it retries, then moves it to the heading once
   );
 });
 
-it("returns to Try again and says so again when the retry fails", async () => {
+test("returns to Try again and says so again when the retry fails", async () => {
   const pending = deferred<unknown>();
   history.refetch.mockReturnValue(pending.promise);
   const { retry } = failToLoad();
@@ -188,7 +188,7 @@ it("returns to Try again and says so again when the retry fails", async () => {
   );
 });
 
-it("moves focus to the heading when the gifts recover on their own while Try again has focus", async () => {
+test("moves focus to the heading when the gifts recover on their own while Try again has focus", async () => {
   const pending = deferred<unknown>();
   history.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
@@ -206,7 +206,7 @@ it("moves focus to the heading when the gifts recover on their own while Try aga
   );
 });
 
-it("leaves focus alone when the gifts recover on their own while nothing has focus", async () => {
+test("leaves focus alone when the gifts recover on their own while nothing has focus", async () => {
   const pending = deferred<unknown>();
   history.refetch.mockReturnValue(pending.promise);
   const { view } = failToLoad();

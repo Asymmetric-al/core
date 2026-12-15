@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { PostedGiftApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/posted-gift-approval-panel";
 
 const giftId = "10000000-0000-4000-8000-000000000001";
@@ -95,7 +95,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([
+test.each([
   {},
   { ...gift, currency: "invalid" },
   { ...gift, giftId: giftId.replaceAll("-", "") },
@@ -112,7 +112,7 @@ it.each([
   expect(screen.queryByText("Request recorded.")).toBeNull();
 });
 
-it("renders a hyphenless proposal fund ID as Selected fund alongside the other requests", async () => {
+test("renders a hyphenless proposal fund ID as Selected fund alongside the other requests", async () => {
   const fundId = "10000000-0000-4000-8000-000000000004";
   show(vi.fn(), {
     ...gift,
@@ -135,7 +135,7 @@ it("renders a hyphenless proposal fund ID as Selected fund alongside the other r
   expect(screen.getAllByRole("listitem")).toHaveLength(2);
 });
 
-it.each(["request", "decision"])(
+test.each(["request", "decision"])(
   "shows an error for a malformed successful %s answer",
   async (kind) => {
     show(async () => Response.json({}));
@@ -159,7 +159,7 @@ it.each(["request", "decision"])(
   },
 );
 
-it.each([
+test.each([
   [200, "Could not confirm whether the request was saved."],
   [502, "Could not save the request."],
 ] as const)(
@@ -205,7 +205,7 @@ it.each([
   },
 );
 
-it("locks the draft and sends only once until the request settles", async () => {
+test("locks the draft and sends only once until the request settles", async () => {
   const gate = delayed();
   show(gate.write);
   const submit = await fillRequest();
@@ -236,7 +236,7 @@ it("locks the draft and sends only once until the request settles", async () => 
   await expect(screen.findByText("Request recorded.")).resolves.toBeTruthy();
 });
 
-it.each(["Approve request", "Refuse request"])(
+test.each(["Approve request", "Refuse request"])(
   "sends only the first synchronous press on %s and unlocks after refusal",
   async (label) => {
     const gate = delayed();
@@ -275,7 +275,7 @@ it.each(["Approve request", "Refuse request"])(
   },
 );
 
-it.each(["submit", "approve", "refuse"])(
+test.each(["submit", "approve", "refuse"])(
   "announces a pending %s and labels the pressed button",
   async (kind) => {
     const gate = delayed();
@@ -317,7 +317,7 @@ it.each(["submit", "approve", "refuse"])(
   },
 );
 
-it.each(["request", "decision"])(
+test.each(["request", "decision"])(
   "refetches the original gift's requests when a %s succeeds after switching gifts",
   async (kind) => {
     const gate = delayed();
@@ -362,7 +362,7 @@ it.each(["request", "decision"])(
   },
 );
 
-it("preserves the newly opened gift's draft when a previous gift's send finishes", async () => {
+test("preserves the newly opened gift's draft when a previous gift's send finishes", async () => {
   const gate = delayed();
   vi.stubGlobal(
     "fetch",
@@ -390,7 +390,7 @@ it("preserves the newly opened gift's draft when a previous gift's send finishes
   expect(screen.queryByText("Request recorded.")).toBeNull();
 });
 
-it("shows an actionable error when an upstream approval failure returns HTML", async () => {
+test("shows an actionable error when an upstream approval failure returns HTML", async () => {
   const fetchMock = vi
     .fn()
     .mockResolvedValueOnce(
@@ -439,7 +439,7 @@ it("shows an actionable error when an upstream approval failure returns HTML", a
   );
 });
 
-it("keeps the submitted draft and server 503 error while the request is in flight", async () => {
+test("keeps the submitted draft and server 503 error while the request is in flight", async () => {
   const response = Promise.withResolvers<Response>();
 
   const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
@@ -481,7 +481,7 @@ it("keeps the submitted draft and server 503 error while the request is in fligh
   );
 });
 
-it("retains the draft and key when a successful execution response is indeterminate", async () => {
+test("retains the draft and key when a successful execution response is indeterminate", async () => {
   const postReplies = [
     () => Response.json({ accepted: true }),
     () => Response.json({ id: giftId, status: "applied" }),
@@ -548,7 +548,7 @@ const directView = {
   requests: [],
 };
 
-it.each([false, true])(
+test.each([false, true])(
   "binds a Named confirmation to the reviewed revision (retry=%s)",
   async (retry) => {
     const viewData = { ...directView, directActions: ["anonymity_correction"] };
@@ -630,7 +630,7 @@ it.each([false, true])(
   },
 );
 
-it("refreshes the CRM contribution list after applying a posted correction", async () => {
+test("refreshes the CRM contribution list after applying a posted correction", async () => {
   const client = getQueryClient();
   const list = ["admin", "crm", "records", "donations"];
   client.setQueryData(list, []);
@@ -658,7 +658,7 @@ it("refreshes the CRM contribution list after applying a posted correction", asy
   expect(client.getQueryState(list)?.isInvalidated).toBe(true);
 });
 
-it("starts on the permitted refund and switches away when the refreshed choices remove it", async () => {
+test("starts on the permitted refund and switches away when the refreshed choices remove it", async () => {
   const fetchMock = vi
     .fn()
     .mockResolvedValueOnce(
@@ -695,7 +695,7 @@ it("starts on the permitted refund and switches away when the refreshed choices 
   });
 });
 
-it("keeps a posted conflict message, reloads the gift revision and requires a new confirmation", async () => {
+test("keeps a posted conflict message, reloads the gift revision and requires a new confirmation", async () => {
   const viewData = { ...directView, directActions: ["amount_correction"] };
 
   const fetchMock = vi

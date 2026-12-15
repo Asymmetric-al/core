@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import {
   FormField,
@@ -12,7 +12,7 @@ import { Textarea } from "../../../../packages/ui/components/shadcn/textarea";
 
 afterEach(cleanup);
 
-it("associates a profile field's label, help, and validation error with its control", () => {
+test("associates a profile field's label, help, and validation error with its control", () => {
   const { rerender } = render(
     <FormField label="First name" helperText="Shown to supporters">
       <Input />
@@ -37,7 +37,7 @@ it("associates a profile field's label, help, and validation error with its cont
   ).toBe("Name is too long");
 });
 
-it("labels the native textarea through the same shared field relationships", () => {
+test("labels the native textarea through the same shared field relationships", () => {
   render(
     <FormField label="About you" error="Add more detail">
       <Textarea />
@@ -51,7 +51,7 @@ it("labels the native textarea through the same shared field relationships", () 
   ).toBe("Add more detail");
 });
 
-it("exposes the selected profile preview and preserves the requested mode", () => {
+test("exposes the selected profile preview and preserves the requested mode", () => {
   const onChange = vi.fn();
   const view = render(<PreviewToggle value="mobile" onChange={onChange} />);
   expect(

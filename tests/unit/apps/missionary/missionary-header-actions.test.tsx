@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("@asym/ui/components/shadcn/sidebar", () => ({
   SidebarTrigger: () => <button type="button">Toggle sidebar</button>,
@@ -13,7 +13,7 @@ afterEach(cleanup);
 
 // Account, help and sign-out live in the sidebar's account menu, so the bar
 // holds only the sidebar toggle, where you are and search.
-it("keeps the workspace bar to the toggle, the current section and search", () => {
+test("keeps the workspace bar to the toggle, the current section and search", () => {
   const view = render(
     <AppHeader
       sectionLabel="Partners"
@@ -30,7 +30,7 @@ it("keeps the workspace bar to the toggle, the current section and search", () =
   }
 });
 
-it("names the account pages too, so the bar and search know where you are", async () => {
+test("names the account pages too, so the bar and search know where you are", async () => {
   const { getNavItems } =
     await import("../../../../apps/missionary/components/navigation-items");
 

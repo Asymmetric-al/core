@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -13,7 +13,7 @@ import {
 } from "./harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -65,7 +65,7 @@ function donorInsertColumns(body: string) {
   ].map((m) => m[1]!.split(",").map((c) => c.trim().toLowerCase()));
 }
 
-it("the external-identifier checks carry private.normalize_safety_text's removal and whitespace classes exactly, as 20261126010000 writes them (red: no migration)", () => {
+test("the external-identifier checks carry private.normalize_safety_text's removal and whitespace classes exactly, as 20261126010000 writes them (red: no migration)", () => {
   const classes = (file: string) => {
     const text = readFileSync(migration(file), "utf-8");
 

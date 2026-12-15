@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 type RecordRound = {
   runId: string;
@@ -58,7 +58,7 @@ afterEach(() => {
   }
 });
 
-it.each(["pending", "stored", "unavailable", "clear"])(
+test.each(["pending", "stored", "unavailable", "clear"])(
   "retains mount-owned views unless cleanup is confirmed: %s",
   async (mode) => {
     vi.resetModules();

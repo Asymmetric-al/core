@@ -12,6 +12,7 @@ import {
   expect,
   it,
   onTestFinished,
+  test,
 } from "vitest";
 
 import { Replay } from "../issue-2674/privileges-harness";
@@ -42,7 +43,7 @@ import {
 } from "../issue-2675/harness";
 import type { Caller } from "../issue-2675/harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -257,7 +258,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function fixture(test: () => Promise<void>) {
+    async function fixture(runCase: () => Promise<void>) {
       await db.query("begin");
 
       try {
@@ -292,7 +293,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query("set constraints all immediate");
 
-        await test();
+        await runCase();
       } finally {
         await db.query("rollback");
       }

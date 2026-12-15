@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { nextConfig } from "../../../../apps/admin/next.config";
 
@@ -11,7 +11,7 @@ import { nextConfig } from "../../../../apps/admin/next.config";
  * app sends nothing under `/api/media/file/` anywhere, and
  * `/web-studio/api/media/file/` stays Payload's media route.
  */
-it("no longer sends the old media route anywhere", async () => {
+test("no longer sends the old media route anywhere", async () => {
   const redirects = await nextConfig.redirects!();
   expect(
     redirects.filter(

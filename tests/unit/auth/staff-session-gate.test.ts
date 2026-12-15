@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
 
 const session = vi.hoisted(() => ({ rpc: vi.fn(), signOut: vi.fn() }));
@@ -85,7 +85,7 @@ describe.each([false, true])(
   },
 );
 
-it.each([" ", "  "])(
+test.each([" ", "  "])(
   "checks the same staff bearer as the API handler for scheme separator %j",
   async (space) => {
     bearer.mockResolvedValue({ state: "expired" });
@@ -153,7 +153,7 @@ describe.each([false, true])(
   },
 );
 
-it("the admitted front keeps an expiry redirect on Core when the upstream is the Core login origin", async () => {
+test("the admitted front keeps an expiry redirect on Core when the upstream is the Core login origin", async () => {
   const { rebaseLocation } = await import("../../../packages/auth/front");
   const upstream = "https://admin.asymmetric.al";
   const origin = "https://ministry.example.org";
@@ -172,7 +172,7 @@ it("the admitted front keeps an expiry redirect on Core when the upstream is the
   );
 });
 
-it.each([
+test.each([
   ["next-router-prefetch", "1"],
   ["next-router-segment-prefetch", "/_tree"],
   ["purpose", "prefetch"],

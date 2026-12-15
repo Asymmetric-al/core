@@ -11,7 +11,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 // nuqs is installed in the admin workspace, not hoisted to the repo root.
 import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
@@ -918,7 +918,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
   });
 });
 
-it("keeps capped and unknown completeness warnings in copied giving summaries", async () => {
+test("keeps capped and unknown completeness warnings in copied giving summaries", async () => {
   const { buildGivingSummaryText } =
     await import("../../../../../apps/admin/app/(app)/reports/report-model");
 

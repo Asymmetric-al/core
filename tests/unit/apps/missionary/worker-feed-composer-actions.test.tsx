@@ -9,7 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
 import type { PostComposerActions as PostComposerActionsComponent } from "../../../../apps/missionary/app/feed/worker-feed-page-client";
 
@@ -112,7 +112,7 @@ const baseProps = {
   setPostPrivacy: vi.fn(),
 };
 
-it.each([
+test.each([
   {
     status: "draft" as const,
     name: "Save draft",
@@ -178,7 +178,7 @@ it.each([
   },
 );
 
-it("keeps both actions natively disabled during background saving without announcing publishing", () => {
+test("keeps both actions natively disabled during background saving without announcing publishing", () => {
   const handlePost = vi.fn();
   render(
     <PostComposerActions
@@ -197,7 +197,7 @@ it("keeps both actions natively disabled during background saving without announ
   expect(handlePost).not.toHaveBeenCalled();
 });
 
-it("keeps prerequisite-disabled actions out of the tab order", () => {
+test("keeps prerequisite-disabled actions out of the tab order", () => {
   render(
     <PostComposerActions
       {...baseProps}
@@ -214,7 +214,7 @@ it("keeps prerequisite-disabled actions out of the tab order", () => {
   ).toHaveProperty("disabled", true);
 });
 
-it("names the attached-media removal action and preserves the remaining order", () => {
+test("names the attached-media removal action and preserves the remaining order", () => {
   const first = { url: "/test-first.png", type: "image" as const };
   const second = { url: "/test-second.png", type: "image" as const };
   const setSelectedMedia = vi.fn();
@@ -252,7 +252,7 @@ function AttachedMediaComposer({ initial }: { initial: AttachedMedia[] }) {
   );
 }
 
-it("names each remove button after its photo", () => {
+test("names each remove button after its photo", () => {
   render(
     <AttachedMediaComposer
       initial={[1, 2, 3].map((n) => ({
@@ -270,7 +270,7 @@ it("names each remove button after its photo", () => {
   }
 });
 
-it("keeps focus on a remove button, then the audience control, as photos are removed", async () => {
+test("keeps focus on a remove button, then the audience control, as photos are removed", async () => {
   render(
     <AttachedMediaComposer
       initial={[1, 2, 3].map((n) => ({
@@ -305,7 +305,7 @@ it("keeps focus on a remove button, then the audience control, as photos are rem
   expect(screen.queryByAltText(/Attached photo/)).toBeNull();
 });
 
-it("WP7 2a: shows an attached custody photo at the missionary app's own address", () => {
+test("WP7 2a: shows an attached custody photo at the missionary app's own address", () => {
   vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
 
   try {
@@ -327,7 +327,7 @@ it("WP7 2a: shows an attached custody photo at the missionary app's own address"
   }
 });
 
-it("offers no stand-in media control that attaches stock images", () => {
+test("offers no stand-in media control that attaches stock images", () => {
   // The composer's real image upload lives in the editor toolbar. The old
   // "Add media" action attached a random stock photo and reported a
   // successful upload, so it must not come back.

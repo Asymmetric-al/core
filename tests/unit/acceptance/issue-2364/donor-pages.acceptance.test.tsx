@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type * as DocumentScope from "@asym/database/document-scope";
 import type * as OwnApi from "@asym/database/own-api";
@@ -99,7 +99,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("#2364 criterion 6: the checkout config read takes only the publishable key, the connected account, the way back and the recipient's public name (AL-2681 part C item 48), and from a refusal only its code and the organization's website for the guest link (AL-2671)", async () => {
+test("#2364 criterion 6: the checkout config read takes only the publishable key, the connected account, the way back and the recipient's public name (AL-2681 part C item 48), and from a refusal only its code and the organization's website for the guest link (AL-2671)", async () => {
   answer = {
     status: 200,
     fields: {

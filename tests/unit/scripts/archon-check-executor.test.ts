@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import * as executorModule from "../../../scripts/archon-factory/pack/.shared/executor.mjs";
 
@@ -226,7 +226,7 @@ function dockerFake(settings: Settings = {}) {
   return { spawn: spawn as unknown as typeof nodeSpawn, calls };
 }
 
-it("reports the final daemon exit code after cancellation cleanup", async () => {
+test("reports the final daemon exit code after cancellation cleanup", async () => {
   const input = fixture();
   const controller = new AbortController();
 
@@ -248,7 +248,7 @@ it("reports the final daemon exit code after cancellation cleanup", async () => 
   });
 });
 
-it("runs only a bounded pinned candidate with argument arrays and no inherited credentials", async () => {
+test("runs only a bounded pinned candidate with argument arrays and no inherited credentials", async () => {
   const input = fixture();
   const fake = dockerFake();
   const result = await executeCandidateCheck(input, { spawn: fake.spawn });
@@ -333,7 +333,7 @@ it("runs only a bounded pinned candidate with argument arrays and no inherited c
   ).toBe("preserve");
 });
 
-it.each(["timeout", "cancel"])(
+test.each(["timeout", "cancel"])(
   "confirms actual stop before removal after %s",
   async (reason) => {
     const input = fixture();
@@ -371,7 +371,7 @@ it.each(["timeout", "cancel"])(
   },
 );
 
-it("does not trust an attach client's exit as workload completion", async () => {
+test("does not trust an attach client's exit as workload completion", async () => {
   const fake = dockerFake({ wrapperOnly: true });
   const result = await executeCandidateCheck(fixture(), { spawn: fake.spawn });
   expect(result.status).toBe("failed");
@@ -379,7 +379,7 @@ it("does not trust an attach client's exit as workload completion", async () => 
   expect(fake.calls.map((call) => call.args[4])).toContain("kill");
 });
 
-it.each([
+test.each([
   { uncertain: true },
   { wrongLabels: true },
   { inspectError: true },
@@ -402,7 +402,7 @@ it.each([
   },
 );
 
-it("reconciles ambiguous create by generated name and labels without starting", async () => {
+test("reconciles ambiguous create by generated name and labels without starting", async () => {
   const fake = dockerFake({ createFails: true });
   const result = await executeCandidateCheck(fixture(), { spawn: fake.spawn });
   expect(result).toMatchObject({
@@ -415,14 +415,14 @@ it("reconciles ambiguous create by generated name and labels without starting", 
   expect(fake.calls[1].args.at(-1)).toBe(create[create.indexOf("--name") + 1]);
 });
 
-it("does not treat missing inspect after ambiguous create as cleanup proof", async () => {
+test("does not treat missing inspect after ambiguous create as cleanup proof", async () => {
   const fake = dockerFake({ createFails: true, uncertain: true });
   await expect(
     executeCandidateCheck(fixture(), { spawn: fake.spawn }),
   ).rejects.toMatchObject({ receipt: { reusable: false } });
 });
 
-it("bounds captured output and stops the workload on overflow", async () => {
+test("bounds captured output and stops the workload on overflow", async () => {
   const fake = dockerFake({ overflow: true });
   const result = await executeCandidateCheck(fixture(), { spawn: fake.spawn });
   expect(result).toMatchObject({
@@ -435,7 +435,7 @@ it("bounds captured output and stops the workload on overflow", async () => {
   expect(fake.calls.some((call) => call.args[4] === "kill")).toBe(true);
 });
 
-it("reports failed candidate exit separately from cleanup", async () => {
+test("reports failed candidate exit separately from cleanup", async () => {
   const result = await executeCandidateCheck(fixture(), {
     spawn: dockerFake({ exitCode: 17 }).spawn,
   });
@@ -447,7 +447,7 @@ it("reports failed candidate exit separately from cleanup", async () => {
   });
 });
 
-it("does not create anything for a pre-aborted request", async () => {
+test("does not create anything for a pre-aborted request", async () => {
   const controller = new AbortController();
   controller.abort();
   const fake = dockerFake();
@@ -465,7 +465,7 @@ it("does not create anything for a pre-aborted request", async () => {
   expect(fake.spawn).not.toHaveBeenCalled();
 });
 
-it.each([
+test.each([
   { dockerExecutable: "docker" },
   { image: "core-archon-checks:latest" },
   { command: "bun run test" },
@@ -484,7 +484,7 @@ it.each([
   expect(fake.spawn).not.toHaveBeenCalled();
 });
 
-it("rejects roots, traversal, quotes, and paths outside the dedicated root", async () => {
+test("rejects roots, traversal, quotes, and paths outside the dedicated root", async () => {
   const input = fixture();
   const fake = dockerFake();
 
@@ -505,7 +505,7 @@ it("rejects roots, traversal, quotes, and paths outside the dedicated root", asy
   expect(fake.spawn).not.toHaveBeenCalled();
 });
 
-it("rejects symlink or junction workspace escapes", async () => {
+test("rejects symlink or junction workspace escapes", async () => {
   const input = fixture();
   const link = path.join(input.workspaceRoot, "link");
   symlinkSync(
@@ -523,13 +523,13 @@ it("rejects symlink or junction workspace escapes", async () => {
   expect(fake.spawn).not.toHaveBeenCalled();
 });
 
-it("disables inherited image healthchecks", async () => {
+test("disables inherited image healthchecks", async () => {
   const fake = dockerFake();
   await executeCandidateCheck(fixture(), { spawn: fake.spawn });
   expect(fake.calls[0].args).toContain("--no-healthcheck");
 });
 
-it("reconciles cancellation during create without starting candidate code", async () => {
+test("reconciles cancellation during create without starting candidate code", async () => {
   const controller = new AbortController();
   const fake = dockerFake({ onCreate: () => controller.abort() });
 
@@ -546,7 +546,7 @@ it("reconciles cancellation during create without starting candidate code", asyn
   expect(fake.calls.some((call) => call.args[4] === "start")).toBe(false);
 });
 
-it("keeps capacity blocked when cancellation cannot inspect the running workload", async () => {
+test("keeps capacity blocked when cancellation cannot inspect the running workload", async () => {
   const controller = new AbortController();
 
   const fake = dockerFake({
@@ -566,7 +566,7 @@ it("keeps capacity blocked when cancellation cannot inspect the running workload
   expect(fake.calls.some((call) => call.args[4] === "rm")).toBe(false);
 });
 
-it("retains cancellation arriving during final daemon readback", async () => {
+test("retains cancellation arriving during final daemon readback", async () => {
   const controller = new AbortController();
 
   const fake = dockerFake({
@@ -585,14 +585,14 @@ it("retains cancellation arriving during final daemon readback", async () => {
   expect(result).toMatchObject({ status: "cancelled", cleanupConfirmed: true });
 });
 
-it("refuses image-declared additional writable volumes before starting", async () => {
+test("refuses image-declared additional writable volumes before starting", async () => {
   const fake = dockerFake({ extraVolume: true });
   const result = await executeCandidateCheck(fixture(), { spawn: fake.spawn });
   expect(result).toMatchObject({ status: "failed", cleanupConfirmed: true });
   expect(fake.calls.some((call) => call.args[4] === "start")).toBe(false);
 });
 
-it.each([
+test.each([
   { wrongImage: true },
   { stateMissing: true },
   { inspectHangs: true },
@@ -620,7 +620,7 @@ it.each([
 
 const ATTEMPT = "0f1e2d3c-4b5a-4987-8765-43210fedcba9";
 
-it("labels every container with the caller's run, issue and attempt", async () => {
+test("labels every container with the caller's run, issue and attempt", async () => {
   const fake = dockerFake();
 
   const result = await executeCandidateCheck(
@@ -653,7 +653,7 @@ it("labels every container with the caller's run, issue and attempt", async () =
   );
 });
 
-it.each([
+test.each([
   [{ runId: "../escape" }],
   [{ issue: 0 }],
   [{ issue: "12" }],
@@ -669,7 +669,7 @@ it.each([
   },
 );
 
-it("quotes mount targets so a comma in a writer-created path cannot add mount options", async () => {
+test("quotes mount targets so a comma in a writer-created path cannot add mount options", async () => {
   const input = fixture();
   const source = path.join(input.workspaceRoot, "deps,readonly=false");
   mkdirSync(source);
@@ -710,7 +710,7 @@ function scratchInput(target: string) {
   };
 }
 
-it("mounts a private scratch over a cache directory inside a read-only dependency mount", async () => {
+test("mounts a private scratch over a cache directory inside a read-only dependency mount", async () => {
   const fake = dockerFake();
   await executeCandidateCheck(
     scratchInput("/candidate/node_modules/.vite-temp"),
@@ -726,7 +726,7 @@ it("mounts a private scratch over a cache directory inside a read-only dependenc
   expect(create.args[at - 1]).toBe("--tmpfs");
 });
 
-it.each([
+test.each([
   ["outside every read-only mount", "/candidate/src"],
   ["the dependency mount itself", "/candidate/node_modules"],
   ["a package directory, not a cache", "/candidate/node_modules/react"],
@@ -778,7 +778,7 @@ function listingFake(listings: string[][], { failList = false } = {}) {
   return { spawn: spawn as unknown as typeof nodeSpawn, calls };
 }
 
-it("removes every container carrying the given labels and confirms none remain", async () => {
+test("removes every container carrying the given labels and confirms none remain", async () => {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-check-")),
   );
@@ -824,7 +824,7 @@ it("removes every container carrying the given labels and confirms none remain",
   });
 });
 
-it("reports containers that survive removal", async () => {
+test("reports containers that survive removal", async () => {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-check-")),
   );
@@ -848,7 +848,7 @@ it("reports containers that survive removal", async () => {
   });
 });
 
-it("never reports success when Docker cannot list containers", async () => {
+test("never reports success when Docker cannot list containers", async () => {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-check-")),
   );
@@ -868,7 +868,7 @@ it("never reports success when Docker cannot list containers", async () => {
   expect(result).toMatchObject({ ok: false, remaining: null });
 });
 
-it.each([[{}], [{ "core.archon.run": "x y" }], [{ "other.label": "x" }]])(
+test.each([[{}], [{ "core.archon.run": "x y" }], [{ "other.label": "x" }]])(
   "refuses a label selector it cannot scope: %j",
   async (labels) => {
     const fake = listingFake([]);

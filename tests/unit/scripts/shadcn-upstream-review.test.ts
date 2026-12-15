@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 
 import {
   createCliRunner,
@@ -2029,7 +2029,7 @@ describe("split TypeScript public component review", () => {
   });
 });
 
-it.skipIf(process.platform === "win32")(
+test.skipIf(process.platform === "win32")(
   "waits for delayed CLI process close before source-view cleanup",
   async () => {
     const input = splitFixture();
@@ -2064,7 +2064,7 @@ it.skipIf(process.platform === "win32")(
   },
 );
 
-it("rejects downgrading a split source tree to a reduced legacy registry inventory", async () => {
+test("rejects downgrading a split source tree to a reduced legacy registry inventory", async () => {
   const input = splitFixture();
   const baseline = { ...input.baseline, schemaVersion: 2 };
   Reflect.deleteProperty(baseline, "sourceMappings");

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { caller } from "./site-fixture";
 import {
@@ -12,7 +12,7 @@ import {
 } from "../issue-2675/harness";
 import type { Caller } from "../issue-2675/harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -67,7 +67,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function fixture(test: () => Promise<void>) {
+    async function fixture(runCase: () => Promise<void>) {
       await db.query("begin");
 
       try {
@@ -124,7 +124,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.TB],
         );
 
-        await test();
+        await runCase();
       } finally {
         await db.query("rollback");
       }

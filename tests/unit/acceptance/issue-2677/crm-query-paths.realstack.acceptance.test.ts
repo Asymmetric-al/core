@@ -1,5 +1,5 @@
 import pg from "pg";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -8,11 +8,11 @@ import {
   fixtureSql,
 } from "../issue-2675/harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "keeps long existing donor names and record types writable and sortable",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
@@ -77,7 +77,7 @@ it.skipIf(!ADMIN_URL)(
   },
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "keeps each CRM list ordering indexable including the specified NULL placement",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
@@ -115,7 +115,7 @@ it.skipIf(!ADMIN_URL)(
   },
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "D-18 (AL-2678 r3: the search returns the record's assignment key last, which the records list names its owner by): searches the four CRM fields under the staff token using the same substring patterns",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });

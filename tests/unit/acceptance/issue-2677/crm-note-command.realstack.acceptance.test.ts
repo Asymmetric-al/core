@@ -11,6 +11,7 @@ import {
   describe,
   expect,
   it,
+  test,
 } from "vitest";
 
 import {
@@ -45,11 +46,11 @@ type Note = {
 
 const list = (path: string) => JSON.parse(readFileSync(path, "utf-8"));
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
-it("documents the server-minted key as this release's exception", () => {
+test("documents the server-minted key as this release's exception", () => {
   const doc = readFileSync("docs/security/tenant-guard.md", "utf-8").replaceAll(
     /\s+/g,
     " ",

@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { StudioTopBar } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar";
 
@@ -73,7 +73,7 @@ function byClass(container: HTMLElement, selector: string) {
   return element;
 }
 
-it("gives phones a back link to the section instead of a back row on the page", () => {
+test("gives phones a back link to the section instead of a back row on the page", () => {
   const { container } = render(
     <StudioTopBar sectionLabel="Pages" currentLabel="Local CMS Home" />,
   );
@@ -85,7 +85,7 @@ it("gives phones a back link to the section instead of a back row on the page", 
   expect(back.getAttribute("href")).toBe("/web-studio/collections/pages");
 });
 
-it("gives small tablets a linked section crumb before the current page", () => {
+test("gives small tablets a linked section crumb before the current page", () => {
   const { container } = render(
     <StudioTopBar sectionLabel="Pages" currentLabel="Local CMS Home" />,
   );
@@ -99,7 +99,7 @@ it("gives small tablets a linked section crumb before the current page", () => {
   );
 });
 
-it("keeps a section's own page name alone on phones", () => {
+test("keeps a section's own page name alone on phones", () => {
   const { container } = render(<StudioTopBar sectionLabel="Pages" />);
   const phone = byClass(container, "header .md\\:hidden");
   expect(phone.querySelector("a")).toBeNull();
@@ -111,7 +111,7 @@ it("keeps a section's own page name alone on phones", () => {
 // Council on the joined release, JC3: a person in two organizations must
 // see which one Web Studio works in without opening the account menu, and
 // the way back leads to that organization's home in Mission Control.
-it("names the organization Web Studio works in in the bar itself, and leads back to its home in Mission Control", () => {
+test("names the organization Web Studio works in in the bar itself, and leads back to its home in Mission Control", () => {
   organization.current = {
     name: "Bravo Mission",
     canSwitch: true,
@@ -135,7 +135,7 @@ it("names the organization Web Studio works in in the bar itself, and leads back
 // ruling on the joined release). Web Studio's "Log out" is Mission
 // Control's own sign-out: the server ends the session, and the login page
 // loads as a new document.
-it("logs out through Mission Control's sign-out, not Payload's logout page", async () => {
+test("logs out through Mission Control's sign-out, not Payload's logout page", async () => {
   organization.current = null;
   render(<StudioTopBar sectionLabel="Pages" />);
   fireEvent.click(screen.getByRole("button", { name: /account menu/ }));

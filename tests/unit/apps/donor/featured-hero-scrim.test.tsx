@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("next/image", () => ({
   default: ({
@@ -52,7 +52,7 @@ function classes(element: Element | null) {
   return element ? [...element.classList] : [];
 }
 
-it("keeps the same story and focused action when a decorative image fails", () => {
+test("keeps the same story and focused action when a decorative image fails", () => {
   const view = render(<FeaturedUpdateHero post={post} isLoading={false} />);
   const article = screen.getByRole("article");
   const action = screen.getByRole("link", { name: "Read the full update" });
@@ -69,7 +69,7 @@ it("keeps the same story and focused action when a decorative image fails", () =
   expect(view.container.querySelector("img")).toBeNull();
 });
 
-it("lays every line of overlaid text on its own scrim, whatever the photo", () => {
+test("lays every line of overlaid text on its own scrim, whatever the photo", () => {
   const view = render(<FeaturedUpdateHero post={post} isLoading={false} />);
   const article = view.container.querySelector("article")!;
   expect(article).not.toBeNull();
@@ -102,7 +102,7 @@ it("lays every line of overlaid text on its own scrim, whatever the photo", () =
   );
 });
 
-it("grows with a long story instead of clipping the metadata off the top", () => {
+test("grows with a long story instead of clipping the metadata off the top", () => {
   const view = render(<FeaturedUpdateHero post={post} isLoading={false} />);
   const article = classes(view.container.querySelector("article"));
 

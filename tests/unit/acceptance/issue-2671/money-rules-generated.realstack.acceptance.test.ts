@@ -1,5 +1,5 @@
 import fc from "fast-check";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   LEAST,
@@ -24,7 +24,7 @@ import { moneyFixture } from "./money-rules-fixture";
 import { createdGift, storedDonation, storedLines } from "./money-rules-rows";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest2a-harness";
 
-it("reads a bigint amount in cents and rejects a missing or null line amount", () => {
+test("reads a bigint amount in cents and rejects a missing or null line amount", () => {
   const line = {
     line_number: 1,
     fund_id: "00000000-0000-4000-8000-000000000001",
@@ -42,7 +42,7 @@ it("reads a bigint amount in cents and rejects a missing or null line amount", (
   }
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

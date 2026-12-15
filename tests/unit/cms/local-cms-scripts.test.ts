@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, test } from "vitest";
 
 import {
   buildLocalEnvValues,
@@ -25,7 +25,7 @@ import {
   parseNodeVersion,
 } from "../../../scripts/cms/lib/payload-runtime.mjs";
 
-it("leaves seeded tenant identity intact and selects only ordinary funds", () => {
+test("leaves seeded tenant identity intact and selects only ordinary funds", () => {
   const seed = fs.readFileSync("scripts/cms/seed-local.mjs", "utf-8");
   expect(seed).toMatch(
     /INSERT INTO public\.tenants[\s\S]*?ON CONFLICT \(id\) DO NOTHING;/,
@@ -41,7 +41,7 @@ it("leaves seeded tenant identity intact and selects only ordinary funds", () =>
   }
 });
 
-it("accepts a private local stack on nondefault ports, but never a nonlocal target", () => {
+test("accepts a private local stack on nondefault ports, but never a nonlocal target", () => {
   const api = "http://127.0.0.1:30361";
   const database = "postgresql://postgres@127.0.0.1:30362/postgres";
   expect(isLocalCmsVerificationTarget(api, database)).toBe(true);

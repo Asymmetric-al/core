@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 const roots: string[] = [];
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
@@ -23,7 +23,7 @@ afterEach(() => {
   }
 });
 
-it("rejects duplicate JSON keys even when JSON.parse would preserve the approved value", () => {
+test("rejects duplicate JSON keys even when JSON.parse would preserve the approved value", () => {
   const root = mkdtempSync(path.join(tmpdir(), "phase24-catalog-"));
   roots.push(root);
 

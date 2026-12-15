@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { useTasks } from "@asym/lib/hooks/use-tasks";
 import type { Task } from "@asym/lib/hooks/use-tasks";
@@ -30,7 +30,7 @@ const TASK: Task = {
   updated_at: "2026-11-29T00:00:00Z",
 };
 
-it("a task change or removal that meets the not-set-up answer turns the page to the notice, with no toast (WP7 1d, issue 2835 item 2; red: the 409's text toasted and the page stays)", async () => {
+test("a task change or removal that meets the not-set-up answer turns the page to the notice, with no toast (WP7 1d, issue 2835 item 2; red: the 409's text toasted and the page stays)", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubGlobal(
     "fetch",
@@ -79,7 +79,7 @@ const NOT_SET_UP = () =>
     { status: 409 },
   );
 
-it("WP7 1e, issue 2835 point 2: a read that started before a refusal does not clear the notice when it finishes after it", async () => {
+test("WP7 1e, issue 2835 point 2: a read that started before a refusal does not clear the notice when it finishes after it", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const pending: (() => void)[] = [];
   vi.stubGlobal(
@@ -108,7 +108,7 @@ it("WP7 1e, issue 2835 point 2: a read that started before a refusal does not cl
   expect(result.current.notSetUp).toBe(true);
 });
 
-it("WP7 1e, issue 2835 point 2: under the notice the page asks again by itself when the window is focused, and comes back in the same mount once the record is repaired", async () => {
+test("WP7 1e, issue 2835 point 2: under the notice the page asks again by itself when the window is focused, and comes back in the same mount once the record is repaired", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   let repaired = false;
   vi.stubGlobal(
@@ -128,7 +128,7 @@ it("WP7 1e, issue 2835 point 2: under the notice the page asks again by itself w
   expect(result.current.tasks).toHaveLength(1);
 });
 
-it("WP7 1e fix round F3: a poll that fails for another reason keeps the notice; only a read that succeeds clears it", async () => {
+test("WP7 1e fix round F3: a poll that fails for another reason keeps the notice; only a read that succeeds clears it", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   let answer: "refused" | "failed" | "ok" = "refused";
   vi.stubGlobal(
@@ -158,7 +158,7 @@ it("WP7 1e fix round F3: a poll that fails for another reason keeps the notice; 
   await waitFor(() => expect(result.current.notSetUp).toBe(false));
 });
 
-it("WP7 1e fix round F6: a tasks list told not to ask again does not ask while its notice shows", async () => {
+test("WP7 1e fix round F6: a tasks list told not to ask again does not ask while its notice shows", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const fetch = vi.fn(async () => NOT_SET_UP());
   vi.stubGlobal("fetch", fetch);

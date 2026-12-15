@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
@@ -128,7 +128,7 @@ function checkedChoiceNames(group: HTMLElement) {
     .map((choice) => choice.textContent);
 }
 
-it("offers task type and priority as one-of-many choices that start unfiltered", async () => {
+test("offers task type and priority as one-of-many choices that start unfiltered", async () => {
   render(<TasksPage />);
 
   const type = await refineGroup("Task type");
@@ -159,7 +159,7 @@ it("offers task type and priority as one-of-many choices that start unfiltered",
   ).toEqual([]);
 });
 
-it.each([
+test.each([
   ["Task type", "Email", "All types", "Type: Email"],
   ["Priority", "Low", "All priorities", "Priority: Low"],
 ] as const)(
@@ -191,7 +191,7 @@ it.each([
 );
 
 // "None" is a real priority (no priority set), not the absence of a filter.
-it("filters to tasks without a priority from the None choice", async () => {
+test("filters to tasks without a priority from the None choice", async () => {
   render(<TasksPage />);
   const priority = await refineGroup("Priority");
 

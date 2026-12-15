@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -13,7 +13,7 @@ import {
 const DROP = read(migration("_drop_crm_merge_candidates"));
 const BODY = DROP.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
 
-it("is one migration that drops the table and nothing else", () => {
+test("is one migration that drops the table and nothing else", () => {
   expect(DROP).toMatch(/^BEGIN;$/m);
   expect(DROP).toMatch(/^COMMIT;$/m);
   expect(DROP).toMatch(/SET LOCAL lock_timeout = '5s';/);
@@ -33,7 +33,7 @@ it("is one migration that drops the table and nothing else", () => {
   );
 });
 
-it("names the build that must be live before it applies, and the one it breaks", () => {
+test("names the build that must be live before it applies, and the one it breaks", () => {
   const header = DROP.split("\n")
     .filter((line) => line.startsWith("--"))
     .map((line) => line.replace(/^--\s?/, ""))
@@ -48,7 +48,7 @@ it("names the build that must be live before it applies, and the one it breaks",
   );
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 

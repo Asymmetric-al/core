@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 
 import { toDonorHistoryTransaction } from "../../../../packages/database/collections/donor-history";
 import { ReceiptLink } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/columns";
@@ -95,7 +95,7 @@ describe("AL-2681 P4b the giving history's receipt cell", () => {
   });
 });
 
-it("announces Being reissued and suppresses the legacy download", () => {
+test("announces Being reissued and suppresses the legacy download", () => {
   const original = gift({ receiptFile: { state: "reissuing" } });
 
   const tx = toDonorHistoryTransaction({

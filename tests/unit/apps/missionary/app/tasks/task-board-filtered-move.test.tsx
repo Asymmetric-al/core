@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
@@ -115,7 +115,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-it.each([
+test.each([
   ["type", true],
   ["type", false],
   ["priority", true],

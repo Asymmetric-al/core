@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
@@ -134,7 +134,7 @@ function tile(label: (typeof TILES)[number] | "Need attention") {
     .closest<HTMLElement>('[data-slot="card"]')!;
 }
 
-it("shows the loading list, not an empty one, while the first load waits offline", async () => {
+test("shows the loading list, not an empty one, while the first load waits offline", async () => {
   setOnline(false);
   const fetchMock = serve({ failing: false });
   render(page());
@@ -151,7 +151,7 @@ it("shows the loading list, not an empty one, while the first load waits offline
   expect(screen.queryByLabelText("Loading partners")).toBeNull();
 });
 
-it("keeps Try again busy while the retry waits offline, then lands on the list heading", async () => {
+test("keeps Try again busy while the retry waits offline, then lands on the list heading", async () => {
   getQueryClient().setQueryDefaults(["donors"], { retry: false });
   const state = { failing: true };
   serve(state);
@@ -184,7 +184,7 @@ it("keeps Try again busy while the retry waits offline, then lands on the list h
   await expect(screen.findByText("Avery Stone")).resolves.toBeTruthy();
 });
 
-it("shows the partner totals as loading, not as zeros, while the first load waits offline", async () => {
+test("shows the partner totals as loading, not as zeros, while the first load waits offline", async () => {
   setOnline(false);
   const fetchMock = serve({ failing: false });
   render(
@@ -217,7 +217,7 @@ it("shows the partner totals as loading, not as zeros, while the first load wait
   );
 });
 
-it("keeps only the monthly tile loading while the portal waits offline", async () => {
+test("keeps only the monthly tile loading while the portal waits offline", async () => {
   // The partners are cached and fresh; the portal snapshot is not.
   getQueryClient().setQueryData(
     ["donors", "missionary", "offline-missionary", "redacted"],

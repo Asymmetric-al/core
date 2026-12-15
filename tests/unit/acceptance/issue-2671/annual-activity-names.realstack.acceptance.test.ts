@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -108,7 +108,7 @@ const visits = (node: ExecutedPlanNode): number =>
       (node["Rows Removed by Join Filter"] ?? 0)) +
   (node.Plans ?? []).reduce((sum, child) => sum + visits(child), 0);
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the annual statement database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );

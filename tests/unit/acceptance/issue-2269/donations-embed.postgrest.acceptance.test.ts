@@ -46,6 +46,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -295,7 +296,7 @@ describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
   );
 });
 
-it("C4: D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, and with it the C4 cases that drove its myDonations and mySupporters fields", () => {
+test("C4: D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, and with it the C4 cases that drove its myDonations and mySupporters fields", () => {
   expect(
     existsSync(
       new URL("../../../../packages/graphql/handler.ts", import.meta.url),

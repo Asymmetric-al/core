@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import { GET as comments } from "../../../../packages/api/src/admin/comments/index";
 import {
@@ -64,7 +64,7 @@ beforeEach(() => {
 const authorsOf = (...rows: Record<string, unknown>[]) =>
   vi.fn(async () => ({ data: rows, error: null }));
 
-it.each([
+test.each([
   ["/api/posts", feed],
   ["/api/admin/posts", posts],
 ] as const)(
@@ -119,7 +119,7 @@ it.each([
   },
 );
 
-it("looks up comment authors by login within the authenticated tenant (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
+test("looks up comment authors by login within the authenticated tenant (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [
       {
@@ -192,7 +192,7 @@ it("looks up comment authors by login within the authenticated tenant (D-18: AL-
   });
 });
 
-it("reports author lookup errors with a sanitized message (AL-2671) (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
+test("reports author lookup errors with a sanitized message (AL-2671) (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [{ id: "comment", user_id: "person" }],
     error: null,
@@ -214,7 +214,7 @@ it("reports author lookup errors with a sanitized message (AL-2671) (D-18: AL-26
   expect((await response.json()).error).toBe("Failed to load comment authors.");
 });
 
-it("keeps a missing tenant author anonymous (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
+test("keeps a missing tenant author anonymous (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [{ id: "comment", user_id: "outside" }],
     error: null,
@@ -229,7 +229,7 @@ it("keeps a missing tenant author anonymous (D-18: AL-2677 WP4b Wave 3: authors 
   expect((await response.json()).comments[0].author).toBeNull();
 });
 
-it("supports a multi-status review queue and returns its exact filtered count, read on the reviewer's own token", async () => {
+test("supports a multi-status review queue and returns its exact filtered count, read on the reviewer's own token", async () => {
   const q = query({
     data: [
       {
@@ -271,7 +271,7 @@ it("supports a multi-status review queue and returns its exact filtered count, r
   });
 });
 
-it("filters by review state and counts the updates waiting for review (AL-2680, WP7 pull request 1)", async () => {
+test("filters by review state and counts the updates waiting for review (AL-2680, WP7 pull request 1)", async () => {
   const q = query({ data: [], error: null, count: 3 });
   const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
   mocks.session.mockResolvedValue({ from: () => q, rpc });
@@ -291,7 +291,7 @@ it("filters by review state and counts the updates waiting for review (AL-2680, 
   expect((await response.json()).stats.waiting).toBe(3);
 });
 
-it("reads updates and author public names/photos on the reviewer's own token via staff_post_authors without calling getAdminClient, showing restricted aliases", async () => {
+test("reads updates and author public names/photos on the reviewer's own token via staff_post_authors without calling getAdminClient, showing restricted aliases", async () => {
   const rows = query({
     data: [
       { id: "post-1", missionary_id: "profile-1" },
@@ -345,7 +345,7 @@ it("reads updates and author public names/photos on the reviewer's own token via
   });
 });
 
-it("fails the read with a sanitized message when a count fails rather than claiming zero (AL-2671)", async () => {
+test("fails the read with a sanitized message when a count fails rather than claiming zero (AL-2671)", async () => {
   const rows = query({ data: [], error: null, count: 0 });
 
   const failed = query({
@@ -368,7 +368,7 @@ it("fails the read with a sanitized message when a count fails rather than claim
   expect((await response.json()).error).toBe("Post counts unavailable");
 });
 
-it("T5 partners.24 (AL-2680): Mission Control writes no update of its own: its POST answers 403 and opens no client", async () => {
+test("T5 partners.24 (AL-2680): Mission Control writes no update of its own: its POST answers 403 and opens no client", async () => {
   mocks.admin.mockReset();
   mocks.session.mockReset();
 
@@ -385,7 +385,7 @@ it("T5 partners.24 (AL-2680): Mission Control writes no update of its own: its P
   expect(mocks.session).not.toHaveBeenCalled();
 });
 
-it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer's own token and names its author via staff_post_authors with zero getAdminClient calls", async () => {
+test("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer's own token and names its author via staff_post_authors with zero getAdminClient calls", async () => {
   const order: string[] = [];
   const row = query({ data: null, error: null });
   Object.assign(row, {

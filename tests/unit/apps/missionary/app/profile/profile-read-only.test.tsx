@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { DraftTestProvider } from "../../../../fixtures/retained-drafts";
 
@@ -128,7 +128,7 @@ async function loseWriteAccess() {
   return { form, notice };
 }
 
-it("makes every text field read-only once write access is revoked", async () => {
+test("makes every text field read-only once write access is revoked", async () => {
   const { form } = await loseWriteAccess();
 
   const fields = within(form).getAllByRole<
@@ -148,7 +148,7 @@ it("makes every text field read-only once write access is revoked", async () => 
   ).toBe("+1 555 0100");
 });
 
-it("keeps the photo uploads focusable but unusable, and says why", async () => {
+test("keeps the photo uploads focusable but unusable, and says why", async () => {
   const { notice } = await loseWriteAccess();
   const openPicker = vi.spyOn(HTMLInputElement.prototype, "click");
 

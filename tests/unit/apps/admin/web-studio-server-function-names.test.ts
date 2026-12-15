@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative } from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 /**
  * Web Studio calls Payload's server functions by name. A name the installed
@@ -80,14 +80,14 @@ function payloadServerFunctions(): Set<string> {
   );
 }
 
-it("reads the installed Payload's server function registry", () => {
+test("reads the installed Payload's server function registry", () => {
   const registered = payloadServerFunctions();
   // A sample of beta.9's names, so a parse that finds nothing fails here.
   expect(registered).toContain("form-state");
   expect(registered).toContain("render-list");
 });
 
-it("calls only server functions that the installed Payload or Web Studio registers", async () => {
+test("calls only server functions that the installed Payload or Web Studio registers", async () => {
   const { webStudioServerFunctions } =
     await import("../../../../apps/admin/src/cms/web-studio-server-functions");
 

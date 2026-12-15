@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { TaskKanbanBoard } from "../../../../packages/missionary/components/task-kanban-board";
 
@@ -46,7 +46,7 @@ function renderBoard() {
 // cut off after one line ("Grace Communit…"), yet wrapping without a limit
 // stretched cards to five lines. Names get two lines, and the full name stays
 // in the text and its tooltip.
-it("shows a long partner name on up to two lines, keeping the full name", () => {
+test("shows a long partner name on up to two lines, keeping the full name", () => {
   renderBoard();
   const name = screen.getByText(LONG_NAME);
   expect(name.className).not.toMatch(/\btruncate\b/);

@@ -15,6 +15,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -252,7 +253,7 @@ describe("Eve approval budget overrides", () => {
   });
 });
 
-it("requests approval for the selected action", async () => {
+test("requests approval for the selected action", async () => {
   const fetchMock = vi.fn(
     async (_input: RequestInfo | URL, _init?: RequestInit) => response(view),
   );

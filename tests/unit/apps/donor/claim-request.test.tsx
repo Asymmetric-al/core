@@ -7,7 +7,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { ClaimRequest } from "../../../../apps/donor/app/auth/claim/claim-request";
 
@@ -15,7 +15,7 @@ vi.mock("@asym/database/own-api", () => ({ ownApiFetch: vi.fn() }));
 
 afterEach(cleanup);
 
-it("announces a pending claim, blocks a second press and announces receipt", async () => {
+test("announces a pending claim, blocks a second press and announces receipt", async () => {
   const request = Promise.withResolvers<Response>();
   vi.mocked(ownApiFetch).mockReturnValueOnce(request.promise);
   render(<ClaimRequest />);

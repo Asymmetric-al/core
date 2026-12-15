@@ -2,7 +2,7 @@
 
 import { cleanup, render, screen, within } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const jordan = { id: "m-jordan", name: "Jordan Hale", avatarUrl: null };
 
@@ -68,7 +68,7 @@ afterEach(cleanup);
 
 const year = new Date().getFullYear();
 
-it("sets the two money summaries side by side on phones so the latest update starts sooner", () => {
+test("sets the two money summaries side by side on phones so the latest update starts sooner", () => {
   render(<DonorDashboardMainBody />);
 
   const given = screen.getByRole("region", { name: `Given in ${year}` });
@@ -92,7 +92,7 @@ it("sets the two money summaries side by side on phones so the latest update sta
   expect(within(supported).getByText("Jordan Hale")).toBeTruthy();
 });
 
-it("tightens the page's vertical gaps on phones only", () => {
+test("tightens the page's vertical gaps on phones only", () => {
   render(<DonorDashboardMainBody />);
 
   const page = screen
@@ -103,7 +103,7 @@ it("tightens the page's vertical gaps on phones only", () => {
   expect(page!.classList.contains("sm:gap-6")).toBe(true);
 });
 
-it("keeps every summary link reachable, in the card on wider screens and in the tab bar on phones", () => {
+test("keeps every summary link reachable, in the card on wider screens and in the tab bar on phones", () => {
   render(<DonorDashboardMainBody />);
 
   const given = screen.getByRole("region", { name: `Given in ${year}` });

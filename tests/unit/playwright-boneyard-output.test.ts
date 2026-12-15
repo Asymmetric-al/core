@@ -10,9 +10,9 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
-it("preserves earlier raw stage artifacts through real boneyard setup cleanup", () => {
+test("preserves earlier raw stage artifacts through real boneyard setup cleanup", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "core-boneyard-output-"));
   const results = path.join(directory, "test-results");
   const priorStages = ["auth-preflight", "production-gate"];

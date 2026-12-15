@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 type EntityLookup = (args: {
   collectionSlug: string;
@@ -91,7 +91,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("loads each relationship's documents once, named by the related collection's title field", async () => {
+test("loads each relationship's documents once, named by the related collection's title field", async () => {
   const { result } = renderHook(() =>
     useRelationshipFilterOptions([tenantField]),
   );
@@ -107,7 +107,7 @@ it("loads each relationship's documents once, named by the related collection's 
   expect(url.searchParams.get("sort")).toBe("name");
 });
 
-it("does not load again when the fields or Payload's config are rebuilt with the same relationships", async () => {
+test("does not load again when the fields or Payload's config are rebuilt with the same relationships", async () => {
   const { result, rerender } = renderHook(
     ({ fields }: { fields: readonly unknown[] }) =>
       useRelationshipFilterOptions(fields),
@@ -125,7 +125,7 @@ it("does not load again when the fields or Payload's config are rebuilt with the
   expect(result.current.tenant).toEqual([{ label: "E2E Tenant", value: "1" }]);
 });
 
-it("loads again when the relationships change", async () => {
+test("loads again when the relationships change", async () => {
   const { result, rerender } = renderHook(
     ({ fields }: { fields: readonly unknown[] }) =>
       useRelationshipFilterOptions(fields),
@@ -143,7 +143,7 @@ it("loads again when the relationships change", async () => {
   expect(requestedUrls()).toHaveLength(3);
 });
 
-it("loads again from a changed API route", async () => {
+test("loads again from a changed API route", async () => {
   const { result, rerender } = renderHook(() =>
     useRelationshipFilterOptions([tenantField]),
   );
@@ -156,7 +156,7 @@ it("loads again from a changed API route", async () => {
   expect(requestedUrls()[1]?.startsWith("/cms-api/tenants?")).toBe(true);
 });
 
-it("requests nothing for a collection without relationships", async () => {
+test("requests nothing for a collection without relationships", async () => {
   const { result } = renderHook(() =>
     useRelationshipFilterOptions([{ name: "title", type: "text" }]),
   );
@@ -166,7 +166,7 @@ it("requests nothing for a collection without relationships", async () => {
   expect(result.current).toEqual({});
 });
 
-it("cancels an unfinished load when the list unmounts", async () => {
+test("cancels an unfinished load when the list unmounts", async () => {
   const { unmount } = renderHook(() =>
     useRelationshipFilterOptions([tenantField]),
   );

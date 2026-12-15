@@ -4,7 +4,7 @@
  * the service role, so tenant scoping is the code's own filters; these tests
  * assert on the rows that come back.
  */
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 
 import {
   collectStrings,
@@ -85,12 +85,12 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
     }
   });
 
-  it("has seeded rows for tenant A to tell apart", () => {
+  test("has seeded rows for tenant A to tell apart", () => {
     expect(aDonorIds.length).toBeGreaterThan(0);
     expect(aTaskIds.length).toBeGreaterThan(0);
   });
 
-  it("returns tenant A's snapshot with A's donors and tasks and nothing of B's", async () => {
+  test("returns tenant A's snapshot with A's donors and tasks and nothing of B's", async () => {
     const snapshot = await getMissionaryPortalSnapshot({
       sessionClient: clientA,
       profileId: SEED_USER_A,
@@ -107,7 +107,7 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
     }
   });
 
-  it("returns tenant B's snapshot with B's donor and task and nothing of A's", async () => {
+  test("returns tenant B's snapshot with B's donor and task and nothing of A's", async () => {
     const snapshot = await getMissionaryPortalSnapshot({
       sessionClient: clientB,
       profileId: b.userId,
@@ -126,7 +126,7 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
     expect(leaked, "tenant A ids in B's snapshot").toEqual([]);
   });
 
-  it("refuses B's missionary under tenant A", async () => {
+  test("refuses B's missionary under tenant A", async () => {
     await expect(
       resolveMissionaryPortalContext({
         sessionClient: wrongTenantClient,
@@ -139,7 +139,7 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
     });
   });
 
-  it("lists exactly B's task, with B's donor embedded", async () => {
+  test("lists exactly B's task, with B's donor embedded", async () => {
     const tasks = await listMissionaryTasks({
       sessionClient: clientB,
       profileId: b.userId,

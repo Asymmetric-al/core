@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { TaskRow } from "../../../../packages/missionary/components/tasks/task-row";
 import { TaskTable } from "../../../../packages/missionary/components/tasks/task-table";
@@ -34,7 +34,7 @@ const ben = makeTask({
   status: "completed",
 });
 
-it("names each task card's actions menu for its own task", async () => {
+test("names each task card's actions menu for its own task", async () => {
   render(
     <>
       {[anna, ben].map((task, index) => (
@@ -67,7 +67,7 @@ it("names each task card's actions menu for its own task", async () => {
   ).resolves.toBeTruthy();
 });
 
-it("gives a task card's completion checkbox one name in both states", () => {
+test("gives a task card's completion checkbox one name in both states", () => {
   const onComplete = vi.fn();
   render(
     <>
@@ -100,7 +100,7 @@ it("gives a task card's completion checkbox one name in both states", () => {
   expect(onComplete).toHaveBeenCalledWith("task-2");
 });
 
-it("names each table row's actions menu for its own task", async () => {
+test("names each table row's actions menu for its own task", async () => {
   const onEdit = vi.fn();
   render(
     <TaskTable

@@ -7,7 +7,7 @@ import {
   waitFor,
   fireEvent,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const ownApiFetch = vi.hoisted(() => vi.fn());
 
@@ -23,7 +23,7 @@ afterEach(() => {
   ownApiFetch.mockReset();
 });
 
-it("offers proof without resending a refused work request", async () => {
+test("offers proof without resending a refused work request", async () => {
   const { StaffProofPrompt } = await import(credentialsModule);
   ownApiFetch.mockImplementation(async (path: string) =>
     Response.json(path.endsWith("factors") ? { factors: [] } : { ok: true }),
@@ -47,7 +47,7 @@ it("offers proof without resending a refused work request", async () => {
   ).toBe(true);
 });
 
-it.each([
+test.each([
   ["an answer of another shape", {}],
   ["an answer whose ok the screen does not know", { ok: "yes" }],
   ["an answer that says it was not proved", { ok: false }],

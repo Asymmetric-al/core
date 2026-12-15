@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 // Use the admin workspace's public client export so the preferences mock and
 // router context share Payload's bundled module identity with Bun's linker.
@@ -174,7 +174,7 @@ function expectAbsent(container: HTMLElement, title: string) {
   expect(screen.queryAllByText(title)).toEqual([]);
 }
 
-it("offers the same enabled sections on mobile and closes after Payload navigation (D-18: WP6 part 2b removes the Missionaries hub)", async () => {
+test("offers the same enabled sections on mobile and closes after Payload navigation (D-18: WP6 part 2b removes the Missionaries hub)", async () => {
   renderRail("/web-studio/collections/pages");
 
   fireEvent.click(
@@ -239,7 +239,7 @@ it("offers the same enabled sections on mobile and closes after Payload navigati
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
-it("reads recent documents through the access-checked server function, never a stored title (D-18: WP6 part 2b's collections and its login collection, principal-links)", async () => {
+test("reads recent documents through the access-checked server function, never a stored title (D-18: WP6 part 2b's collections and its login collection, principal-links)", async () => {
   fixture.items = [
     quarterlyUpdate(),
     { id: 3, collectionSlug: "principal-links", title: "editor@example.org" },
@@ -267,7 +267,7 @@ it("reads recent documents through the access-checked server function, never a s
   });
 });
 
-it("keeps a switched-off collection's documents out of the rail", async () => {
+test("keeps a switched-off collection's documents out of the rail", async () => {
   vi.stubEnv("CMS_WEB_STUDIO_NATIVE_MEDIA", "false");
   fixture.items = [
     { id: 5, collectionSlug: "media", title: "Retired banner" },
@@ -294,7 +294,7 @@ it("keeps a switched-off collection's documents out of the rail", async () => {
   });
 });
 
-it("asks once with an empty exclusion list when Payload's config lists no collections", async () => {
+test("asks once with an empty exclusion list when Payload's config lists no collections", async () => {
   fixture.collections = undefined;
   renderRail("/web-studio");
 
@@ -305,7 +305,7 @@ it("asks once with an empty exclusion list when Payload's config lists no collec
   });
 });
 
-it.each([
+test.each([
   [
     "a refusal",
     () =>
@@ -331,7 +331,7 @@ it.each([
   },
 );
 
-it("shows no recent documents without a server function", async () => {
+test("shows no recent documents without a server function", async () => {
   fixture.serverFunctionMissing = true;
   const { container } = renderRail("/web-studio");
 
@@ -341,7 +341,7 @@ it("shows no recent documents without a server function", async () => {
   expectAbsent(container, STORED_TITLE);
 });
 
-it("keeps recent documents as named navigation links and preserves Payload navigation", async () => {
+test("keeps recent documents as named navigation links and preserves Payload navigation", async () => {
   renderRail("/web-studio");
   const documentLink = await screen.findByTitle("Quarterly update");
   expect(documentLink.tagName).toBe("A");
@@ -362,7 +362,7 @@ it("keeps recent documents as named navigation links and preserves Payload navig
   ).toBeTruthy();
 });
 
-it("keeps collapsed section controls as named links with one navigation and stable focus", async () => {
+test("keeps collapsed section controls as named links with one navigation and stable focus", async () => {
   renderRail("/web-studio/collections/pages");
   await screen.findByTitle("Quarterly update");
   fireEvent.click(
@@ -389,7 +389,7 @@ it("keeps collapsed section controls as named links with one navigation and stab
   );
 });
 
-it("offers no Administration list, even to a reader of the Site and login collections (D-18: WP6 part 2b retires the Users and Organizations lists)", async () => {
+test("offers no Administration list, even to a reader of the Site and login collections (D-18: WP6 part 2b retires the Users and Organizations lists)", async () => {
   fixture.permissions = {
     collections: {
       "principal-links": { read: { permission: true, where: { id: "a" } } },
@@ -410,7 +410,7 @@ it("offers no Administration list, even to a reader of the Site and login collec
   ).toBeNull();
 });
 
-it("leaves administration out for users who cannot read it", async () => {
+test("leaves administration out for users who cannot read it", async () => {
   fixture.permissions = { collections: { tenants: { read: false } } };
   renderRail("/web-studio");
   await screen.findByTitle("Quarterly update");
@@ -418,7 +418,7 @@ it("leaves administration out for users who cannot read it", async () => {
   expect(screen.queryByRole("link", { name: "Organizations" })).toBeNull();
 });
 
-it("names the collapse toggle by its next action without a contradictory pressed state", async () => {
+test("names the collapse toggle by its next action without a contradictory pressed state", async () => {
   renderRail("/web-studio");
   await screen.findByTitle("Quarterly update");
 
@@ -436,7 +436,7 @@ it("names the collapse toggle by its next action without a contradictory pressed
   expect(expand.hasAttribute("aria-pressed")).toBe(false);
 });
 
-it("names a recent document Payload titles by its id as the lists do", async () => {
+test("names a recent document Payload titles by its id as the lists do", async () => {
   fixture.items = [
     quarterlyUpdate(),
     { id: 18, collectionSlug: "pages", title: "18" },

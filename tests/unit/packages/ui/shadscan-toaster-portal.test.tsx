@@ -2,7 +2,7 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("sonner", () => ({
   Toaster: ({ theme }: { theme: string }) => (
@@ -18,7 +18,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("preserves the forced theme while escaping the isolated application stacking context", () => {
+test("preserves the forced theme while escaping the isolated application stacking context", () => {
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addListener: vi.fn(),
@@ -41,6 +41,6 @@ it("preserves the forced theme while escaping the isolated application stacking 
   ).toBe("light");
 });
 
-it("does not access or emit a DOM portal during server rendering", () => {
+test("does not access or emit a DOM portal during server rendering", () => {
   expect(renderToString(<Toaster />)).toBe("");
 });

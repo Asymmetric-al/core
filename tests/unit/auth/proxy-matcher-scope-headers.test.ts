@@ -10,6 +10,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -211,7 +212,7 @@ function declaredPublicFolders(app: keyof typeof PROXIES): Set<string> {
   return new Set([...tracked, ...created]);
 }
 
-it("reads each app's declared public folders from git and its own config", () => {
+test("reads each app's declared public folders from git and its own config", () => {
   expect(declaredPublicFolders("admin")).toEqual(new Set(["maplibre"]));
   expect(declaredPublicFolders("donor")).toEqual(new Set(["maplibre"]));
   expect(declaredPublicFolders("missionary")).toEqual(new Set());

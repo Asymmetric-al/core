@@ -31,7 +31,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   CATALOG,
@@ -255,7 +255,7 @@ const CASES: [string, string, string[][]][] = [
 ];
 
 // Runs in every migrate-job run: passes in the real step, fails without the URL.
-it.runIf(IN_MIGRATE_JOB)(
+test.runIf(IN_MIGRATE_JOB)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import {
   focusHeadingIfLost,
@@ -23,7 +23,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-it("treats focus on the body as lost", () => {
+test("treats focus on the body as lost", () => {
   const { button } = page();
   expect(focusIsLost()).toBe(true);
   button.focus();
@@ -32,14 +32,14 @@ it("treats focus on the body as lost", () => {
   expect(focusIsLost()).toBe(true);
 });
 
-it("moves lost focus to the container's main heading", () => {
+test("moves lost focus to the container's main heading", () => {
   const { container, heading } = page();
   expect(focusHeadingIfLost(container)).toBe(true);
   expect(document.activeElement).toBe(heading);
   expect(heading.tabIndex).toBe(-1);
 });
 
-it("leaves focus alone when something still holds it", () => {
+test("leaves focus alone when something still holds it", () => {
   const { container, heading, button } = page();
   button.focus();
   expect(focusHeadingIfLost(container)).toBe(true);
@@ -47,7 +47,7 @@ it("leaves focus alone when something still holds it", () => {
   expect(heading.hasAttribute("tabindex")).toBe(false);
 });
 
-it("says focus is still lost without a container or a heading", () => {
+test("says focus is still lost without a container or a heading", () => {
   const { container, heading } = page();
   heading.remove();
   expect(focusHeadingIfLost(container)).toBe(false);
@@ -56,7 +56,7 @@ it("says focus is still lost without a container or a heading", () => {
   expect(document.activeElement).toBe(document.body);
 });
 
-it("finds the heading of the page an element is in, or of the document once it has left", () => {
+test("finds the heading of the page an element is in, or of the document once it has left", () => {
   document.body.innerHTML = `<header><h1>Asymmetric</h1></header><main><h1>Partners</h1><section><p>Row</p></section></main>`;
   const row = document.querySelector("p")!;
   expect(pageHeading(row)?.textContent).toBe("Partners");

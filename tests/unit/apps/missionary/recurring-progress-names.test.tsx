@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
 function gift(id: string, amount: number, frequency: string) {
   return {
@@ -48,7 +48,7 @@ beforeAll(() => {
 
 afterEach(cleanup);
 
-it("names each recurring gift's progress by its amount and frequency", () => {
+test("names each recurring gift's progress by its amount and frequency", () => {
   render(<DonorsPageDetailRecurring />);
 
   const names = screen

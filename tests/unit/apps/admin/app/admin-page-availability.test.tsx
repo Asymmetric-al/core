@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
 const workspace = vi.hoisted(() => ({
   role: "admin" as string,
@@ -57,7 +57,7 @@ function routeExists(href: string) {
   return existsSync(join(ADMIN_APP, "(app)", href.slice(1), "page.tsx"));
 }
 
-it("links only to administration pages that exist", () => {
+test("links only to administration pages that exist", () => {
   render(<AdminPage />);
   const links = screen.getAllByRole("link");
   expect(links.length).toBeGreaterThanOrEqual(3);
@@ -83,7 +83,7 @@ it("links only to administration pages that exist", () => {
   ).toBe("/settings/integrations/resend");
 });
 
-it("shows no unavailable controls or invented service health", () => {
+test("shows no unavailable controls or invented service health", () => {
   render(<AdminPage />);
   expect(screen.queryByRole("button", { name: "Audit Logs" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Security Scan" })).toBeNull();
@@ -91,7 +91,7 @@ it("shows no unavailable controls or invented service health", () => {
   expect(screen.queryByText(/Postmark/)).toBeNull();
 });
 
-it("lists Eve only for admins while offering Members read-only to all live staff", () => {
+test("lists Eve only for admins while offering Members read-only to all live staff", () => {
   workspace.role = "finance";
   render(<AdminPage />);
   expect(screen.queryByRole("link", { name: /^eve/i })).toBeNull();
@@ -101,7 +101,7 @@ it("lists Eve only for admins while offering Members read-only to all live staff
   expect(screen.getByRole("link", { name: /email delivery/i })).toBeTruthy();
 });
 
-it("lists Sites under Public identity only for an assignment that holds sites.manage (AL-2676 WP3b part 3)", () => {
+test("lists Sites under Public identity only for an assignment that holds sites.manage (AL-2676 WP3b part 3)", () => {
   workspace.capabilities = ["admin.dashboard.access", "sites.manage"];
   render(<AdminPage />);
   const identity = screen.getByRole("region", { name: "Public identity" });
@@ -122,7 +122,7 @@ it("lists Sites under Public identity only for an assignment that holds sites.ma
   expect(screen.queryByRole("link", { name: /^sites/i })).toBeNull();
 });
 
-it("sets the sections side by side on wide screens instead of one narrow column", () => {
+test("sets the sections side by side on wide screens instead of one narrow column", () => {
   render(<AdminPage />);
   const people = screen.getByRole("region", { name: "People and access" });
   const layout = people.parentElement!.className.split(" ");
@@ -131,7 +131,7 @@ it("sets the sections side by side on wide screens instead of one narrow column"
   expect(layout).toContain("max-xl:max-w-3xl");
 });
 
-it("lists Funds under Giving only for an assignment that holds contributions.manage_settings (AL-2681)", () => {
+test("lists Funds under Giving only for an assignment that holds contributions.manage_settings (AL-2681)", () => {
   workspace.capabilities = [
     "admin.dashboard.access",
     "contributions.manage_settings",

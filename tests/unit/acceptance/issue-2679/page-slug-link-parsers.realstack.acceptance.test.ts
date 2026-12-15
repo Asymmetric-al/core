@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import type { CmsStack, Person } from "./cms-harness";
@@ -11,7 +11,7 @@ vi.mock(
   () => import("../../../../apps/admin/payload.config"),
 );
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

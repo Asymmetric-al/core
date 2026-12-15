@@ -12,7 +12,7 @@ import {
 } from "@testing-library/react";
 import React from "react";
 import { toast } from "sonner";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   DraftTestProvider,
@@ -143,7 +143,7 @@ async function failThenHoldRetry() {
   };
 }
 
-it("retries the profile request in place, then lands on the page heading", async () => {
+test("retries the profile request in place, then lands on the page heading", async () => {
   const reload = vi.fn();
   vi.stubGlobal("location", { ...window.location, reload });
   const { button, answer } = await failThenHoldRetry();
@@ -160,7 +160,7 @@ it("retries the profile request in place, then lands on the page heading", async
 });
 
 // The error view is a motion element, whose ref passes the hand-off's cleanup on.
-it("lands on the page heading when the profile recovers on its own while an unpressed Try again has focus", async () => {
+test("lands on the page heading when the profile recovers on its own while an unpressed Try again has focus", async () => {
   fetchMock
     .mockImplementationOnce(async () => failure())
     .mockImplementationOnce(async () => json(200, apiProfile));
@@ -182,7 +182,7 @@ it("lands on the page heading when the profile recovers on its own while an unpr
   );
 });
 
-it("announces a load failure once, in the page, on the first failure and on a failed retry", async () => {
+test("announces a load failure once, in the page, on the first failure and on a failed retry", async () => {
   const { answer } = await failThenHoldRetry();
   // The inline alert speaks for the failure; no toast repeats it.
   expect(screen.getAllByRole("alert")).toHaveLength(1);
@@ -196,7 +196,7 @@ it("announces a load failure once, in the page, on the first failure and on a fa
   expect(toast.error).not.toHaveBeenCalled();
 });
 
-it("leaves focus on the button and announces again when the retry fails again", async () => {
+test("leaves focus on the button and announces again when the retry fails again", async () => {
   const { firstAlert, button, answer } = await failThenHoldRetry();
 
   await answer(failure());
@@ -209,7 +209,7 @@ it("leaves focus on the button and announces again when the retry fails again", 
   expect(alert.textContent).toContain("Profile service unavailable");
 });
 
-it.each([401, 403])(
+test.each([401, 403])(
   "keeps the page heading and lands on the unavailable notice when a retry is answered %i",
   async (status) => {
     const { button, answer } = await failThenHoldRetry();
@@ -241,7 +241,7 @@ it.each([401, 403])(
   },
 );
 
-it("shows the unavailable notice, not a skeleton, when read access ended before the page mounts", async () => {
+test("shows the unavailable notice, not a skeleton, when read access ended before the page mounts", async () => {
   // A 401 ends read access for the session.
   fetchMock.mockImplementationOnce(async () =>
     json(401, { error: "Unauthorized" }),
@@ -272,7 +272,7 @@ it("shows the unavailable notice, not a skeleton, when read access ended before 
   expect(fetchMock).toHaveBeenCalledOnce();
 });
 
-it("announces the unavailable notice when focus left Try again before a 401 answer", async () => {
+test("announces the unavailable notice when focus left Try again before a 401 answer", async () => {
   render(<button type="button">Tasks</button>);
   const { answer } = await failThenHoldRetry();
   const elsewhere = screen.getByRole("button", { name: "Tasks" });
@@ -293,7 +293,7 @@ it("announces the unavailable notice when focus left Try again before a 401 answ
   expect(document.activeElement).toBe(elsewhere);
 });
 
-it("shows the skeleton, not the unavailable notice, while the session is still loading", async () => {
+test("shows the skeleton, not the unavailable notice, while the session is still loading", async () => {
   fetchMock.mockImplementationOnce(async () => json(200, apiProfile));
 
   const tree = (owner: typeof draftTestOwner | null) => (
@@ -317,7 +317,7 @@ it("shows the skeleton, not the unavailable notice, while the session is still l
   expect(screen.queryByText(unavailableText)).toBeNull();
 });
 
-it("lands on the unavailable notice when a background 401 removes the focused unsaved-changes bar", async () => {
+test("lands on the unavailable notice when a background 401 removes the focused unsaved-changes bar", async () => {
   fetchMock
     .mockImplementationOnce(async () => json(200, apiProfile))
     .mockImplementationOnce(async () => json(401, { error: "Unauthorized" }));
@@ -358,7 +358,7 @@ async function editThenFailRefetch() {
   return { phone, alert };
 }
 
-it("keeps the editor, its actions and the unsaved-changes bar when a background refetch fails", async () => {
+test("keeps the editor, its actions and the unsaved-changes bar when a background refetch fails", async () => {
   const { phone, alert } = await editThenFailRefetch();
 
   expect(alert.textContent).toContain("Profile service unavailable");
@@ -376,7 +376,7 @@ it("keeps the editor, its actions and the unsaved-changes bar when a background 
   expect(toast.error).not.toHaveBeenCalled();
 });
 
-it("retries a failed background refetch in place and keeps the draft", async () => {
+test("retries a failed background refetch in place and keeps the draft", async () => {
   await editThenFailRefetch();
   let answerRetry!: (response: Response) => void;
   fetchMock.mockImplementationOnce(
@@ -412,7 +412,7 @@ it("retries a failed background refetch in place and keeps the draft", async () 
   expect(screen.getByText("You have unsaved changes.")).toBeTruthy();
 });
 
-it("leaves focus on the refetch Try again and announces again when it fails again", async () => {
+test("leaves focus on the refetch Try again and announces again when it fails again", async () => {
   const { alert: firstAlert } = await editThenFailRefetch();
   let answerRetry!: (response: Response) => void;
   fetchMock.mockImplementationOnce(
@@ -439,7 +439,7 @@ it("leaves focus on the refetch Try again and announces again when it fails agai
   expect(screen.getByRole("textbox", { name: "Phone" })).toBeTruthy();
 });
 
-it("does not show an old refresh failure while a new refresh runs", async () => {
+test("does not show an old refresh failure while a new refresh runs", async () => {
   let answerRefresh!: (response: Response) => void;
   fetchMock
     .mockImplementationOnce(async () => json(200, apiProfile))
@@ -483,7 +483,7 @@ it("does not show an old refresh failure while a new refresh runs", async () => 
   expect(fetchMock).toHaveBeenCalledTimes(3);
 });
 
-it("returns focus to the page when a new refresh hides the focused Try again", async () => {
+test("returns focus to the page when a new refresh hides the focused Try again", async () => {
   await editThenFailRefetch();
   let answerRefresh!: (response: Response) => void;
   fetchMock.mockImplementationOnce(

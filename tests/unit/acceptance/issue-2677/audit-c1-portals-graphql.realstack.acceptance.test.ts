@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { mapContributionAdjustmentRow } from "../../../../packages/api/src/admin/contribution-shared/effective-values";
 import { toWorkerLegacyGift } from "../../../../packages/api/src/shared/effective-legacy-gifts";
@@ -91,7 +91,7 @@ describe("AL-2677 Audit C1 static migration & grant ledger contract", () => {
   });
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate job requires TENANT_GUARD_IT_ADMIN_DATABASE_URL",
   () => expect(ADMIN_URL).not.toBe(""),
 );

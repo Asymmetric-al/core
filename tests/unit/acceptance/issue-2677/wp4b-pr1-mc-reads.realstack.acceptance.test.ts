@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 import { fixtureSessionId } from "../shared/provider-session";
@@ -27,7 +27,7 @@ const STAFF_SUB_ROLES = [
 const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
 const jsonFile = (p: string) => JSON.parse(readFileSync(p, "utf-8"));
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires TENANT_GUARD_IT_ADMIN_DATABASE_URL in the migrate job",
   () => expect(ADMIN_URL).not.toBe(""),
 );

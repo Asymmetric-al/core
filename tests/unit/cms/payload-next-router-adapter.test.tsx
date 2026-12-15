@@ -2,7 +2,7 @@
 
 import { cleanup, render } from "@testing-library/react";
 import { useContext } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { RouterAdapterContext } from "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import { NextRouterAdapter } from "../../../apps/admin/src/cms/payload-next-router-adapter";
@@ -73,7 +73,7 @@ function payloadRouter(): RouterAdapterContextValue["router"] {
   return router;
 }
 
-it("keeps a Web Studio page a client navigation", () => {
+test("keeps a Web Studio page a client navigation", () => {
   const router = payloadRouter();
   router.push("/web-studio/collections/pages/8", { scroll: false });
   router.replace("/web-studio/collections/pages?page=2");
@@ -91,7 +91,7 @@ it("keeps a Web Studio page a client navigation", () => {
 // Payload's list search, sort and paging, and its bulk actions, replace the
 // query alone (ListQuery's `router.replace(search)`); a relative address or
 // a hash stays on the page too (council round 2, CR1).
-it.each([
+test.each([
   ["a query alone", "?page=2&sort=-title"],
   ["an empty address", ""],
   ["a relative path", "pages/7"],
@@ -110,7 +110,7 @@ it.each([
 // stays inside Web Studio loads no document, so Payload's refresh, which its
 // forms and lists call after a save, still reaches the router (slice A turns
 // refresh off only while a document load is in flight).
-it("still refreshes after a navigation that stayed inside Web Studio", () => {
+test("still refreshes after a navigation that stayed inside Web Studio", () => {
   const router = payloadRouter();
   router.push("/web-studio/collections/pages/8");
   router.replace("?page=2");
@@ -122,7 +122,7 @@ it("still refreshes after a navigation that stayed inside Web Studio", () => {
   expect(loads.loadDocument).not.toHaveBeenCalled();
 });
 
-it("loads a relative path that climbs out of Web Studio as a document", () => {
+test("loads a relative path that climbs out of Web Studio as a document", () => {
   const router = payloadRouter();
   router.push("../../../people");
 
@@ -133,7 +133,7 @@ it("loads a relative path that climbs out of Web Studio as a document", () => {
   expect(next.push).not.toHaveBeenCalled();
 });
 
-it.each([
+test.each([
   ["the organization chooser", "/web-studio/organization?next=%2Fweb-studio"],
   ["Mission Control", "/"],
   ["a Mission Control page", "/people"],
@@ -149,7 +149,7 @@ it.each([
   expect(next.push).not.toHaveBeenCalled();
 });
 
-it("replaces the entry when Payload replaces it", () => {
+test("replaces the entry when Payload replaces it", () => {
   const router = payloadRouter();
   router.replace("/web-studio/organization?next=%2Fweb-studio");
 

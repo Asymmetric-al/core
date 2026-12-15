@@ -4,7 +4,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const LOCATION = {
   id: "8a1f0f5e-2a4b-4c7d-9e1f-0a2b3c4d5e6f",
@@ -89,7 +89,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("renders the loading state on the server and starts no request", async () => {
+test("renders the loading state on the server and starts no request", async () => {
   const { LocationsProbe, collection } = await loadLocations();
 
   const html = renderToString(<LocationsProbe />);
@@ -102,7 +102,7 @@ it("renders the loading state on the server and starts no request", async () => 
   expect(collection.status).toBe("idle");
 });
 
-it("hydrates the server's loading state without a mismatch, then loads in the browser", async () => {
+test("hydrates the server's loading state without a mismatch, then loads in the browser", async () => {
   const { LocationsProbe } = await loadLocations();
 
   const html = renderToString(<LocationsProbe />);

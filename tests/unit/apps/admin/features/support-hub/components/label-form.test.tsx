@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { LabelForm } from "../../../../../../../apps/admin/features/support-hub/components/labels/LabelForm";
 import { LabelManagerDialog } from "../../../../../../../apps/admin/features/support-hub/components/labels/LabelManagerDialog";
@@ -55,7 +55,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("associates an inline required-name error and uses plain colour names", () => {
+test("associates an inline required-name error and uses plain colour names", () => {
   const view = render(<LabelForm onSaved={vi.fn()} onCancel={vi.fn()} />);
   const form = view.container.querySelector("form");
   expect(form).not.toBeNull();
@@ -68,7 +68,7 @@ it("associates an inline required-name error and uses plain colour names", () =>
   expect(save).not.toHaveBeenCalled();
 });
 
-it("resets the editor when switching labels without closing the dialog", async () => {
+test("resets the editor when switching labels without closing the dialog", async () => {
   render(<LabelManagerDialog open onOpenChange={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Edit Receipts" }));
   fireEvent.change(screen.getByLabelText("Name"), {
@@ -91,7 +91,7 @@ it("resets the editor when switching labels without closing the dialog", async (
   );
 });
 
-it("returns focus to the edited label's Edit button, or to New label, when the inline form closes", async () => {
+test("returns focus to the edited label's Edit button, or to New label, when the inline form closes", async () => {
   render(<LabelManagerDialog open onOpenChange={vi.fn()} />);
   // The dialog focuses its first control one animation frame after it opens.
   // Let it finish opening first: a frame that is still pending would move

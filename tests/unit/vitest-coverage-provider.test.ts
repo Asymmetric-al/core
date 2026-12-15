@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 const rootDir = fileURLToPath(new URL("../..", import.meta.url));
 const metrics = ["lines", "statements", "branches", "functions"] as const;
@@ -19,7 +19,7 @@ type FileCoverage = {
   b: Record<string, number[]>;
 };
 
-it("merges isolated TypeScript execution into measured coverage and enforces thresholds", () => {
+test("merges isolated TypeScript execution into measured coverage and enforces thresholds", () => {
   const temporaryDirectory = mkdtempSync(
     path.join(tmpdir(), "core-vitest-coverage-"),
   );

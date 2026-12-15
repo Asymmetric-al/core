@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { OpenPartnerFromLink } from "../../../../apps/missionary/app/donors/open-partner-from-link";
 
@@ -48,7 +48,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-it("2884 F5: while the notice replaces Partners, a link to a partner raises no toast and starts nothing (red: “That partner isn’t in your list any more.” under the notice)", async () => {
+test("2884 F5: while the notice replaces Partners, a link to a partner raises no toast and starts nothing (red: “That partner isn’t in your list any more.” under the notice)", async () => {
   render(<OpenPartnerFromLink />);
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(fixture.toast.error).not.toHaveBeenCalled();
@@ -56,7 +56,7 @@ it("2884 F5: while the notice replaces Partners, a link to a partner raises no t
   expect(fixture.replace).not.toHaveBeenCalled();
 });
 
-it("2884 F5: once Partners is back, the same link is honoured", async () => {
+test("2884 F5: once Partners is back, the same link is honoured", async () => {
   fixture.notSetUp = false;
   render(<OpenPartnerFromLink />);
   await new Promise((resolve) => setTimeout(resolve, 10));
@@ -65,7 +65,7 @@ it("2884 F5: once Partners is back, the same link is honoured", async () => {
   );
 });
 
-it("WP7 1e, issue 2835 point 5: a link whose page load the notice paused asks for that page again once Partners is back, with the same partners loaded", async () => {
+test("WP7 1e, issue 2835 point 5: a link whose page load the notice paused asks for that page again once Partners is back, with the same partners loaded", async () => {
   fixture.notSetUp = false;
   fixture.hasMore = true;
   const { rerender } = render(<OpenPartnerFromLink />);

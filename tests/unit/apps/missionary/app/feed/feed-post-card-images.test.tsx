@@ -2,7 +2,7 @@
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("@asym/ui/components/ministry-update", () => ({
   MinistryUpdateMediaUnavailable: () => <div>Photo unavailable</div>,
@@ -84,7 +84,7 @@ function show(entry: Post) {
   );
 }
 
-it("WP7 2a: shows an update's custody photos at the missionary app's own address, unoptimized, and none of its old web addresses", () => {
+test("WP7 2a: shows an update's custody photos at the missionary app's own address, unoptimized, and none of its old web addresses", () => {
   show(
     post({
       media: [
@@ -104,7 +104,7 @@ it("WP7 2a: shows an update's custody photos at the missionary app's own address
   ).toBeTruthy();
 });
 
-it("WP7 2a: shows no photo frame when every photo of an update has an old web address", () => {
+test("WP7 2a: shows no photo frame when every photo of an update has an old web address", () => {
   show(
     post({
       media: [
@@ -118,7 +118,7 @@ it("WP7 2a: shows no photo frame when every photo of an update has an old web ad
   expect(screen.queryByRole("region")).toBeNull();
 });
 
-it("WP7 2a: shows the custody images in an update's text at the app's own address and none of its other images", async () => {
+test("WP7 2a: shows the custody images in an update's text at the app's own address and none of its other images", async () => {
   show(
     post({
       content: JSON.stringify({
@@ -140,7 +140,7 @@ it("WP7 2a: shows the custody images in an update's text at the app's own addres
   );
 });
 
-it("WP7 2a: an older update's HTML shows its text without its images", () => {
+test("WP7 2a: an older update's HTML shows its text without its images", () => {
   show(
     post({
       content:
@@ -151,7 +151,7 @@ it("WP7 2a: an older update's HTML shows its text without its images", () => {
   expect(sources()).toEqual([]);
 });
 
-it("WP7 2b: renders a custody author avatar at the missionary app path and withholds a legacy author address", async () => {
+test("WP7 2b: renders a custody author avatar at the missionary app path and withholds a legacy author address", async () => {
   const loadedSources: string[] = [];
   vi.stubGlobal(
     "Image",

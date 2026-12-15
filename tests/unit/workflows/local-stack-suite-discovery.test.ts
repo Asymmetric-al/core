@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import {
   discoverSuites,
@@ -14,7 +14,7 @@ import { suiteEnvironment } from "../../fixtures/local-stack-suite-environment.m
 import { SETUP_READY } from "../helpers/local-supabase-steps";
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 
-it("runs the discovered suites in one blocking step on the fingerprinted stack", () => {
+test("runs the discovered suites in one blocking step on the fingerprinted stack", () => {
   const steps = loadWorkflowJobs(".github/workflows/local-supabase.yml")[
     "local-supabase"
   ]!.steps!;
@@ -136,14 +136,14 @@ const expected = {
   },
 };
 
-it.each(Object.entries(expected))(
+test.each(Object.entries(expected))(
   "%s supplies exactly the legacy fixture inputs",
   (profile, env) => {
     expect(suiteEnvironment(profile, stack)).toEqual(env);
   },
 );
 
-it("discovers a new file by its suffix and fails if its fixture is unknown", () => {
+test("discovers a new file by its suffix and fails if its fixture is unknown", () => {
   const root = mkdtempSync(path.join(tmpdir(), "local-stack-plan-"));
 
   try {
@@ -169,7 +169,7 @@ it("discovers a new file by its suffix and fails if its fixture is unknown", () 
   }
 });
 
-it("runs each discovered suite once and continues past a failed child with a failing result", () => {
+test("runs each discovered suite once and continues past a failed child with a failing result", () => {
   const suites = discoverSuites();
   const seen: string[] = [];
 
@@ -210,7 +210,7 @@ it("runs each discovered suite once and continues past a failed child with a fai
   expect(seen.sort()).toEqual([...suites.keys()].sort());
 });
 
-it.each([
+test.each([
   { secondFilePasses: true, expectedStatus: 0 },
   { secondFilePasses: false, expectedStatus: 1 },
 ])(
@@ -262,7 +262,7 @@ it.each([
   },
 );
 
-it("reports passing files from Vitest and preserves the child failure status", () => {
+test("reports passing files from Vitest and preserves the child failure status", () => {
   const root = mkdtempSync(path.join(tmpdir(), "local-stack-batch-"));
 
   try {
@@ -313,7 +313,7 @@ it("reports passing files from Vitest and preserves the child failure status", (
   }
 }, 60_000);
 
-it("loads only the selected fixture’s values in the Vitest child and rejects a remote stack", () => {
+test("loads only the selected fixture’s values in the Vitest child and rejects a remote stack", () => {
   const root = mkdtempSync(path.join(tmpdir(), "local-stack-loader-"));
 
   try {

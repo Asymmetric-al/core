@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import React, { useState } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const { initialProfile } =
   await import("../../../../../../apps/missionary/app/profile/profile-model");
@@ -49,7 +49,7 @@ function previewButtons() {
   };
 }
 
-it("offers the preview size as one named group with a single tab stop", () => {
+test("offers the preview size as one named group with a single tab stop", () => {
   render(<Preview onChange={vi.fn()} />);
   const { group, mobile, desktop } = previewButtons();
   expect(group.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
@@ -58,7 +58,7 @@ it("offers the preview size as one named group with a single tab stop", () => {
   expect(desktop.getAttribute("aria-pressed")).toBe("false");
 });
 
-it("follows the preview mode and never leaves it unset", () => {
+test("follows the preview mode and never leaves it unset", () => {
   const onChange = vi.fn();
   render(<Preview onChange={onChange} />);
   const { mobile, desktop } = previewButtons();
@@ -72,7 +72,7 @@ it("follows the preview mode and never leaves it unset", () => {
   expect(desktop.getAttribute("aria-pressed")).toBe("true");
 });
 
-it("moves between the preview sizes with the arrow keys", async () => {
+test("moves between the preview sizes with the arrow keys", async () => {
   const onChange = vi.fn();
   render(<Preview onChange={onChange} />);
   const { mobile, desktop } = previewButtons();
@@ -82,7 +82,7 @@ it("moves between the preview sizes with the arrow keys", async () => {
   expect(onChange).not.toHaveBeenCalled();
 });
 
-it("keeps the sliding pill and the quiet icon buttons", () => {
+test("keeps the sliding pill and the quiet icon buttons", () => {
   render(<Preview onChange={vi.fn()} />);
   const { group, mobile, desktop } = previewButtons();
   // The pill slides behind the group inside the same muted frame.
@@ -98,7 +98,7 @@ it("keeps the sliding pill and the quiet icon buttons", () => {
   }
 });
 
-it("opens the photo picker and withholds the legacy cover control", () => {
+test("opens the photo picker and withholds the legacy cover control", () => {
   const pick = vi
     .spyOn(HTMLInputElement.prototype, "click")
     .mockReturnValue(undefined);

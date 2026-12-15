@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 
 import { mailRpc } from "./mail-gateway-emulation";
 import { deliverMail } from "../../../../../packages/api/src/email/gateway";
@@ -92,7 +92,7 @@ const ended = (providerStatus: number): EmailSendResult => ({
   errors: [{ code: "provider_error", message: "Ended." }],
 });
 
-it.each([
+test.each([
   ["sent", null, null],
   ["failed", "email.failed", "provider_over_quota"],
 ])(
@@ -115,7 +115,7 @@ it.each([
   },
 );
 
-it("refuses a Unicode recipient domain at the gateway before opening a delivery", async () => {
+test("refuses a Unicode recipient domain at the gateway before opening a delivery", async () => {
   const mail = deliverWith(ended(422), {
     ...submission,
     recipient: { ...submission.recipient, email: "reader@bücher.de" },

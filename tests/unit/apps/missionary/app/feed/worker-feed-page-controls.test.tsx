@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import { checkPattern } from "@ui-sdk/core/testing";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const composer = vi.hoisted(() => ({ setPostType: vi.fn() }));
 
@@ -105,7 +105,7 @@ function typeChips() {
   return { group, chips: within(group).getAllByRole("button") };
 }
 
-it("names the Published and Drafts tabs and follows the tabs pattern", async () => {
+test("names the Published and Drafts tabs and follows the tabs pattern", async () => {
   render(<WorkerFeed />);
   const list = screen.getByRole("tablist", { name: "Updates" });
   expect(
@@ -118,7 +118,7 @@ it("names the Published and Drafts tabs and follows the tabs pattern", async () 
   });
 });
 
-it("offers the type of update as one group with a single tab stop", () => {
+test("offers the type of update as one group with a single tab stop", () => {
   render(<WorkerFeed />);
   const { group, chips } = typeChips();
   expect(chips.map((chip) => chip.textContent)).toEqual([
@@ -137,7 +137,7 @@ it("offers the type of update as one group with a single tab stop", () => {
   expect(chips[0]!.tabIndex).toBe(0);
 });
 
-it("moves between the types with the arrow keys", async () => {
+test("moves between the types with the arrow keys", async () => {
   render(<WorkerFeed />);
   const { chips } = typeChips();
   chips[0]!.focus();
@@ -147,7 +147,7 @@ it("moves between the types with the arrow keys", async () => {
   expect(composer.setPostType).not.toHaveBeenCalled();
 });
 
-it("chooses another type and never leaves the choice empty", () => {
+test("chooses another type and never leaves the choice empty", () => {
   render(<WorkerFeed />);
   const { chips } = typeChips();
   fireEvent.click(chips[2]!);
@@ -164,7 +164,7 @@ it("chooses another type and never leaves the choice empty", () => {
   expect(chips[2]!.getAttribute("aria-pressed")).toBe("true");
 });
 
-it("keeps the filled and outline button look on the type chips", () => {
+test("keeps the filled and outline button look on the type chips", () => {
   render(<WorkerFeed />);
   const { chips } = typeChips();
   // The chosen chip is the filled Button, the rest the outline Button.

@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../scripts/lib/psql.mjs";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import { Replay } from "../issue-2674/privileges-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migrate job's database",
   () => {
     expect(ADMIN_URL).not.toBe("");
@@ -178,7 +178,7 @@ async function plant(db: pg.Client, org: Organization, label: string) {
   await db.query("set local session_replication_role = origin");
 }
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "upgrades a populated organization through the annual statement and batch keys without losing a gift, batch or follower request",
   async () => {
     expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);

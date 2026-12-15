@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
 import { ConversationTimeline } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationTimeline";
 
@@ -54,7 +54,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it.each(["sheet", "inline"] as const)(
+test.each(["sheet", "inline"] as const)(
   "offers retry for non-404 detail failure in %s layout",
   (layout) => {
     render(
@@ -70,7 +70,7 @@ it.each(["sheet", "inline"] as const)(
   },
 );
 
-it("reserves missing-conversation wording for a 404", () => {
+test("reserves missing-conversation wording for a 404", () => {
   state.isNotFound = true;
   render(
     <ConversationDetail
@@ -82,7 +82,7 @@ it("reserves missing-conversation wording for a 404", () => {
   expect(screen.queryByText("Couldn’t load conversation")).toBeNull();
 });
 
-it("does not turn a failed timeline into no messages", () => {
+test("does not turn a failed timeline into no messages", () => {
   render(<ConversationTimeline conversationId="c1" />);
   expect(screen.getByText("Couldn’t load messages")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));

@@ -9,7 +9,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { NewTicketForm } from "../../../../../../apps/admin/app/(app)/support/tickets/new/new-ticket-form";
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
@@ -111,7 +111,7 @@ function intake() {
   );
 }
 
-it("links each missing intake field to its own error", () => {
+test("links each missing intake field to its own error", () => {
   const form = intake();
   fireEvent.submit(form);
 

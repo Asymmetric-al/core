@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { UnsavedChangesGuard } from "../../../../packages/ui/components/primitives/unsaved-changes-guard";
 
@@ -49,7 +49,7 @@ function Page({ dirty }: { dirty: boolean }) {
   );
 }
 
-it("holds an in-app link while changes are unsaved and follows it on request", async () => {
+test("holds an in-app link while changes are unsaved and follows it on request", async () => {
   render(<Page dirty />);
   fireEvent.click(screen.getByRole("link", { name: "Tasks" }));
   expect(clicks).toEqual([{ href: "/tasks", allowed: false }]);
@@ -63,7 +63,7 @@ it("holds an in-app link while changes are unsaved and follows it on request", a
   );
 });
 
-it("stays on the page when the writer keeps editing", async () => {
+test("stays on the page when the writer keeps editing", async () => {
   render(<Page dirty />);
   fireEvent.click(screen.getByRole("link", { name: "Tasks" }));
   fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
@@ -71,7 +71,7 @@ it("stays on the page when the writer keeps editing", async () => {
   expect(clicks).toEqual([{ href: "/tasks", allowed: false }]);
 });
 
-it("lets links through when nothing is unsaved, and never holds other sites", () => {
+test("lets links through when nothing is unsaved, and never holds other sites", () => {
   const view = render(<Page dirty={false} />);
   fireEvent.click(screen.getByRole("link", { name: "Tasks" }));
   view.rerender(<Page dirty />);

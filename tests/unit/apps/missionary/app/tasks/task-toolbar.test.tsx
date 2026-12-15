@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
@@ -73,7 +73,7 @@ vi.mock("@asym/env", () => ({
 
 afterEach(cleanup);
 
-it("names the actual task page's icon-only view and refresh controls", () => {
+test("names the actual task page's icon-only view and refresh controls", () => {
   render(<TasksPage />);
 
   expect(
@@ -87,7 +87,7 @@ it("names the actual task page's icon-only view and refresh controls", () => {
   ).toBeTruthy();
 });
 
-it("exposes the selected view while switching the actual task page content", async () => {
+test("exposes the selected view while switching the actual task page content", async () => {
   render(<TasksPage />);
 
   const board = screen.getByRole("button", {
@@ -125,7 +125,7 @@ it("exposes the selected view while switching the actual task page content", asy
   );
 });
 
-it("offers the two views as one named group with a single tab stop and arrow keys", async () => {
+test("offers the two views as one named group with a single tab stop and arrow keys", async () => {
   render(<TasksPage />);
 
   const group = screen.getByRole("group", { name: "Task view" });
@@ -149,7 +149,7 @@ it("offers the two views as one named group with a single tab stop and arrow key
   expect(views.filter((view) => view.tabIndex === 0)).toEqual([board]);
 });
 
-it("keeps the current view selected when its own control is activated again", async () => {
+test("keeps the current view selected when its own control is activated again", async () => {
   render(<TasksPage />);
   const board = screen.getByRole("button", { name: "Board view" });
   const list = screen.getByRole("button", { name: "List view" });
@@ -168,7 +168,7 @@ it("keeps the current view selected when its own control is activated again", as
   ).resolves.toBeTruthy();
 });
 
-it("keeps the named refresh control connected to the existing task refresh", () => {
+test("keeps the named refresh control connected to the existing task refresh", () => {
   render(<TasksPage />);
 
   fireEvent.click(
@@ -190,7 +190,7 @@ function figure(label: string) {
 
 // One control filters the list. The summary figures report counts; the tabs
 // filter, and use the same words as the figures.
-it("filters with the tabs only, while the summary figures just report", async () => {
+test("filters with the tabs only, while the summary figures just report", async () => {
   render(<TasksPage />);
 
   expect(figure("Open")).toBe("1");
@@ -223,14 +223,14 @@ it("filters with the tabs only, while the summary figures just report", async ()
   ).resolves.toBeTruthy();
 });
 
-it("uses the same page header as the other missionary pages", () => {
+test("uses the same page header as the other missionary pages", () => {
   const { container } = render(<TasksPage />);
 
   expect(screen.getByRole("heading", { level: 1, name: "Tasks" })).toBeTruthy();
   expect(container.querySelector('[data-slot="page-shell-header"]')).toBeNull();
 });
 
-it("leaves no empty filter row when nothing is filtered", () => {
+test("leaves no empty filter row when nothing is filtered", () => {
   render(<TasksPage />);
 
   expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
@@ -239,7 +239,7 @@ it("leaves no empty filter row when nothing is filtered", () => {
   expect(bar?.children).toHaveLength(1);
 });
 
-it("opens on the list on phones, where the board would scroll sideways", () => {
+test("opens on the list on phones, where the board would scroll sideways", () => {
   media.phone = true;
   render(<TasksPage />);
   expect(

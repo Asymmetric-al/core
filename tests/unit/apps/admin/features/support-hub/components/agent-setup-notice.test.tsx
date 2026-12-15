@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import { SupportAgentSetupNotice } from "../../../../../../../apps/admin/features/support-hub/components/alerts/SupportAgentSetupNotice";
 
 afterEach(cleanup);
 
-it("directs an admin to collaborators without asking them to find another admin, and can be dismissed", () => {
+test("directs an admin to collaborators without asking them to find another admin, and can be dismissed", () => {
   render(<SupportAgentSetupNotice visible canManageAll />);
   expect(
     screen
@@ -20,7 +20,7 @@ it("directs an admin to collaborators without asking them to find another admin,
   expect(screen.queryByText("Support agent setup")).toBeNull();
 });
 
-it("gives non-admins the support-admin handoff without offering administrative setup", () => {
+test("gives non-admins the support-admin handoff without offering administrative setup", () => {
   render(<SupportAgentSetupNotice visible canManageAll={false} />);
   expect(screen.getByText(/Ask a support admin/)).toBeTruthy();
   expect(
@@ -28,7 +28,7 @@ it("gives non-admins the support-admin handoff without offering administrative s
   ).toBeNull();
 });
 
-it("renders no setup prompt when it does not apply", () => {
+test("renders no setup prompt when it does not apply", () => {
   render(<SupportAgentSetupNotice visible={false} canManageAll />);
   expect(screen.queryByText("Support agent setup")).toBeNull();
 });

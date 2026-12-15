@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
@@ -117,7 +117,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-it("moves focus to the next row's checkbox when a completed task leaves the list", async () => {
+test("moves focus to the next row's checkbox when a completed task leaves the list", async () => {
   const view = render(<TasksPage />);
   showList();
 
@@ -141,7 +141,7 @@ it("moves focus to the next row's checkbox when a completed task leaves the list
   );
 });
 
-it("moves focus to the previous row when the last row is completed", async () => {
+test("moves focus to the previous row when the last row is completed", async () => {
   const view = render(<TasksPage />);
   showList();
 
@@ -161,7 +161,7 @@ it("moves focus to the previous row when the last row is completed", async () =>
   );
 });
 
-it("moves focus to Add task when the only row is completed", async () => {
+test("moves focus to Add task when the only row is completed", async () => {
   tasks.data = [anna];
   const view = render(<TasksPage />);
   showList();
@@ -183,7 +183,7 @@ it("moves focus to Add task when the only row is completed", async () => {
   await expect(screen.findByText("All caught up")).resolves.toBeTruthy();
 });
 
-it("moves focus to the next row's actions after Mark Complete in the row menu", async () => {
+test("moves focus to the next row's actions after Mark Complete in the row menu", async () => {
   const view = render(<TasksPage />);
   showList();
 
@@ -239,7 +239,7 @@ async function markBenCompleteFromMenuWithFocusOn(
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 }
 
-it.each([
+test.each([
   ["the trigger", ({ trigger }: { trigger: HTMLElement }) => trigger],
   ["the menu", ({ menu }: { menu: HTMLElement }) => menu],
 ])(
@@ -262,7 +262,7 @@ it.each([
   },
 );
 
-it("moves focus to the next done task when a task is reopened from Done", async () => {
+test("moves focus to the next done task when a task is reopened from Done", async () => {
   tasks.data = [
     { ...anna, status: "completed" },
     { ...ben, status: "completed" },
@@ -296,7 +296,7 @@ it("moves focus to the next done task when a task is reopened from Done", async 
   );
 });
 
-it("keeps focus on the completed task when it stays in the All list", async () => {
+test("keeps focus on the completed task when it stays in the All list", async () => {
   const view = render(<TasksPage />);
   showList();
   fireEvent.click(
@@ -324,7 +324,7 @@ it("keeps focus on the completed task when it stays in the All list", async () =
   );
 });
 
-it("leaves focus on another control in a row that stays in the All list", async () => {
+test("leaves focus on another control in a row that stays in the All list", async () => {
   tasks.data = [{ ...anna, status: "completed" }, ben, cara];
   const view = render(<TasksPage />);
   showList();
@@ -356,7 +356,7 @@ it("leaves focus on another control in a row that stays in the All list", async 
   expect(document.activeElement).toBe(trigger);
 });
 
-it("leaves focus alone when the change fails and on later unrelated updates", async () => {
+test("leaves focus alone when the change fails and on later unrelated updates", async () => {
   const view = render(<TasksPage />);
   showList();
 

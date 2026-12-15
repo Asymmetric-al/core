@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const build = vi.hoisted(() => ({
   info: {
@@ -24,7 +24,7 @@ import AboutPage from "../../../../../../apps/missionary/app/help/about/page";
 
 afterEach(cleanup);
 
-it("explains the app in plain words and links its source and license", () => {
+test("explains the app in plain words and links its source and license", () => {
   render(<AboutPage />);
   expect(
     screen.getByRole("heading", { level: 1, name: "About this app" }),
@@ -43,7 +43,7 @@ it("explains the app in plain words and links its source and license", () => {
   expect(screen.queryByText("Built")).toBeNull();
 });
 
-it("shows the recorded version and build date when there is one", () => {
+test("shows the recorded version and build date when there is one", () => {
   build.info = {
     ref: "3f9c2b1aa",
     refSource: "env",

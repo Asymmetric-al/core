@@ -2,7 +2,7 @@
 
 import { cleanup, render } from "@testing-library/react";
 import { createElement, useEffect } from "react";
-import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 
 import { loadDocument } from "../../../apps/admin/src/cms/web-studio-document-load";
 
@@ -64,7 +64,7 @@ function FormWithUnsavedChange() {
   return null;
 }
 
-it("adds the leave guard as the Web Studio document renders, before any form's prompt", async () => {
+test("adds the leave guard as the Web Studio document renders, before any form's prompt", async () => {
   const { WebStudioDocument } =
     await import("../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
 
@@ -95,13 +95,13 @@ it("adds the leave guard as the Web Studio document renders, before any form's p
   expect(guard).toBeLessThan(prompt);
 });
 
-it("leaves Payload's prompt in place until the person chose to leave", () => {
+test("leaves Payload's prompt in place until the person chose to leave", () => {
   const event = unload();
   expect(payloadPrompt).toHaveBeenCalledOnce();
   expect(event.defaultPrevented).toBe(true);
 });
 
-it("lets the document unload without Payload's second prompt once the person chose to leave", () => {
+test("lets the document unload without Payload's second prompt once the person chose to leave", () => {
   payloadPrompt.mockClear();
 
   const jsdomNavigation = vi
@@ -118,7 +118,7 @@ it("lets the document unload without Payload's second prompt once the person cho
   expect(event.defaultPrevented).toBe(false);
 });
 
-it("asks again in a page the browser restores from its back/forward cache", () => {
+test("asks again in a page the browser restores from its back/forward cache", () => {
   // The load left the page, then the person came back to the same page.
   const restored = new Event("pageshow");
   Object.defineProperty(restored, "persisted", { value: true });
@@ -135,7 +135,7 @@ it("asks again in a page the browser restores from its back/forward cache", () =
 // pressed Stop or Escape, or the answer was a 204 or a download. Payload's
 // prompt guards the rest of the document's life again, as slice A's mark
 // does for refresh (AR14).
-it("asks again once the task that began the load is over and the document is still here", async () => {
+test("asks again once the task that began the load is over and the document is still here", async () => {
   const jsdomNavigation = vi
     .spyOn(console, "error")
     .mockImplementation(() => {});
@@ -152,7 +152,7 @@ it("asks again once the task that began the load is over and the document is sti
   expect(event.defaultPrevented).toBe(true);
 });
 
-it("stops only the one prompt of the load it began, even within its task", () => {
+test("stops only the one prompt of the load it began, even within its task", () => {
   const jsdomNavigation = vi
     .spyOn(console, "error")
     .mockImplementation(() => {});

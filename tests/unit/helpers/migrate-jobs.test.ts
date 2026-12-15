@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { afterAll, expect, it } from "vitest";
+import { afterAll, expect, test } from "vitest";
 
 import { MIGRATION_JOBS } from "./migrate-jobs";
 
@@ -16,7 +16,7 @@ const reports = mkdtempSync(join(tmpdir(), "migrate-job-reports-"));
 
 afterAll(() => rmSync(reports, { recursive: true, force: true }));
 
-it.each([...MIGRATION_JOBS, "test-unit"])(
+test.each([...MIGRATION_JOBS, "test-unit"])(
   "%s handles a missing database address",
   (job) => {
     const env: NodeJS.ProcessEnv = {
@@ -47,7 +47,7 @@ it.each([...MIGRATION_JOBS, "test-unit"])(
     const report = JSON.parse(readFileSync(reportFile, "utf-8"));
 
     const assertion = report.testResults[0].assertionResults.find(
-      (test: { title: string }) => test.title === guard,
+      (candidate: { title: string }) => candidate.title === guard,
     );
 
     if (MIGRATION_JOBS.includes(job)) {
@@ -61,7 +61,7 @@ it.each([...MIGRATION_JOBS, "test-unit"])(
   120_000,
 );
 
-it("test files use the shared migration job guard", () => {
+test("test files use the shared migration job guard", () => {
   const literal =
     /\bGITHUB_JOB\b(?:["']\])?\s*[!=]==?\s*["']migrate["']|["']migrate["']\s*[!=]==?\s*(?:process\.env(?:\.|\[["']))?GITHUB_JOB\b/;
 

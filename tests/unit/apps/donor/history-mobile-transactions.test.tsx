@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { HistoryTransactionsCard } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
@@ -77,7 +77,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("shows the actual transaction identity, formatted amount/date and status in narrow history", async () => {
+test("shows the actual transaction identity, formatted amount/date and status in narrow history", async () => {
   installMobileMedia();
   render(<HistoryTransactionsCard filteredTransactions={transactions} />);
   await waitFor(() =>
@@ -105,7 +105,7 @@ it("shows the actual transaction identity, formatted amount/date and status in n
 // downloads it through the own-API wrapper (a link would be a page load with
 // no tenant header). Where this read the link's href and `download`
 // attribute, it now reads the address the click downloads.
-it("keeps the receipt link bound to its paid gift and offers none for a processing gift", async () => {
+test("keeps the receipt link bound to its paid gift and offers none for a processing gift", async () => {
   installMobileMedia();
   render(<HistoryTransactionsCard filteredTransactions={transactions} />);
 
@@ -133,7 +133,7 @@ it("keeps the receipt link bound to its paid gift and offers none for a processi
   expect(screen.queryByRole("button", { name: "Open actions" })).toBeNull();
 });
 
-it("says a year has no gifts yet instead of blaming filters that aren't set", () => {
+test("says a year has no gifts yet instead of blaming filters that aren't set", () => {
   installMobileMedia();
 
   const view = render(

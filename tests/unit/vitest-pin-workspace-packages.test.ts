@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { createViteServer } from "vitest/node";
 
 import {
@@ -184,7 +184,7 @@ const exportCases = [
   },
 ] as const;
 
-it.each(exportCases)(
+test.each(exportCases)(
   "preserves $label",
   async ({ exports, subpath, expected }) => {
     const root = mkdtempSync(path.join(tmpdir(), "workspace-exports-"));

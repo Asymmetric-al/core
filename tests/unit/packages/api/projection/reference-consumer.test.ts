@@ -1,9 +1,9 @@
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { fixture } from "./fixtures";
 import { resolveProjection } from "../../../../../packages/api/src/projection/index";
 
-it("drops refused split lines before enumeration, pagination and totals (synthetic reference consumer)", () => {
+test("drops refused split lines before enumeration, pagination and totals (synthetic reference consumer)", () => {
   const x = fixture();
 
   const lines = [

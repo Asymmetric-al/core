@@ -17,7 +17,7 @@ import {
 import { setPlatform } from "@ui-sdk/core/testing";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { touchTargetSizes } from "../../helpers/coarse-touch-target";
 
@@ -65,7 +65,7 @@ afterEach(() => {
   }
 });
 
-it("filters supplied workspace destinations and navigates with Enter", async () => {
+test("filters supplied workspace destinations and navigates with Enter", async () => {
   const navigate = vi.fn();
 
   const view = render(
@@ -102,7 +102,7 @@ it("filters supplied workspace destinations and navigates with Enter", async () 
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
 });
 
-it("keeps the same visual shortcut slot from the server through hydration", async () => {
+test("keeps the same visual shortcut slot from the server through hydration", async () => {
   const element = (
     <NavigationCommandPalette
       title="Workspace navigation"
@@ -133,7 +133,7 @@ it("keeps the same visual shortcut slot from the server through hydration", asyn
   }
 });
 
-it("restores the opening control and starts a fresh search after Escape", async () => {
+test("restores the opening control and starts a fresh search after Escape", async () => {
   const view = render(
     <NavigationCommandPalette
       title="Workspace navigation"
@@ -171,7 +171,7 @@ it("restores the opening control and starts a fresh search after Escape", async 
   expect(view.getByRole("option", { name: "Overview" })).toBeTruthy();
 });
 
-it.each([
+test.each([
   ["other", "Control"],
   ["apple", "Meta"],
 ] as const)(
@@ -221,7 +221,7 @@ it.each([
   },
 );
 
-it("preserves editing, composition, modifier and locally handled keyboard ownership", () => {
+test("preserves editing, composition, modifier and locally handled keyboard ownership", () => {
   const view = render(
     <>
       <input aria-label="Workspace note" />
@@ -262,7 +262,7 @@ it("preserves editing, composition, modifier and locally handled keyboard owners
   expect(view.queryByRole("dialog")).toBeNull();
 });
 
-it("leaves another dialog's shortcut and focused control alone", async () => {
+test("leaves another dialog's shortcut and focused control alone", async () => {
   const view = render(
     <>
       <NavigationCommandPalette
@@ -290,7 +290,7 @@ it("leaves another dialog's shortcut and focused control alone", async () => {
   expect(document.activeElement).toBe(save);
 });
 
-it("removes the global shortcut when its workspace unmounts", () => {
+test("removes the global shortcut when its workspace unmounts", () => {
   const view = render(
     <NavigationCommandPalette
       title="Workspace navigation"
@@ -313,7 +313,7 @@ it("removes the global shortcut when its workspace unmounts", () => {
   expect(event.defaultPrevented).toBe(false);
 });
 
-it("closes with the same shortcut while focus is in its search box", async () => {
+test("closes with the same shortcut while focus is in its search box", async () => {
   const view = render(
     <NavigationCommandPalette
       title="Workspace navigation"
@@ -338,7 +338,7 @@ it("closes with the same shortcut while focus is in its search box", async () =>
 
 // On phones the trigger is icon-only (the word Search is hidden), so its
 // width has to come from the coarse-pointer touch-target rule.
-it("keeps its name and shortcut and gives touch users a 44px target", async () => {
+test("keeps its name and shortcut and gives touch users a 44px target", async () => {
   const view = render(
     <NavigationCommandPalette
       title="Workspace navigation"

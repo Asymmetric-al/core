@@ -7,7 +7,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { AppHeader } from "../../../../apps/missionary/components/app-header";
 import { AppSidebar } from "../../../../apps/missionary/components/app-sidebar";
@@ -71,7 +71,7 @@ function renderSidebar({ open = true }: { open?: boolean } = {}) {
   );
 }
 
-it.each([undefined, "/logo.png"])(
+test.each([undefined, "/logo.png"])(
   "names the organization home link when the sidebar is collapsed (logo %s)",
   (tenantLogo) => {
     render(

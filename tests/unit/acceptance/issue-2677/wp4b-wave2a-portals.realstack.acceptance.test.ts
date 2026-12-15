@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   CEILING,
@@ -314,7 +314,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
   });
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate job requires TENANT_GUARD_IT_ADMIN_DATABASE_URL",
   () => expect(ADMIN_URL).not.toBe(""),
 );

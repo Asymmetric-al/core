@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 /**
  * The admin proxy on a Web Studio REST call refreshes the Supabase session
@@ -53,7 +53,7 @@ beforeEach(() => {
   ssr.writes = [];
 });
 
-it("keeps every cache header and cookie Supabase asked for when it writes the session twice", async () => {
+test("keeps every cache header and cookie Supabase asked for when it writes the session twice", async () => {
   ssr.writes = [
     [
       [{ name: "sb-access", value: "1" }],

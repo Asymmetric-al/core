@@ -9,7 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { EditDonorDialog } from "../../../../apps/missionary/app/donors/edit-donor-dialog";
 
@@ -48,7 +48,7 @@ function pressSave() {
   return save;
 }
 
-it("parks focus on the form while saving, then returns it to Save on failure", async () => {
+test("parks focus on the form while saving, then returns it to Save on failure", async () => {
   let finish!: (value: { ok: false; error: string }) => void;
   boundary.update.mockReturnValueOnce(
     new Promise((resolve) => {
@@ -98,7 +98,7 @@ function Page() {
   );
 }
 
-it("2884 F5: a save refused as not set up hands the answer to the page with no toast; under the notice the dialog is gone, and when the page comes back it shows what was typed; only Cancel resets it (red: the dialog closed itself and reset on opening)", async () => {
+test("2884 F5: a save refused as not set up hands the answer to the page with no toast; under the notice the dialog is gone, and when the page comes back it shows what was typed; only Cancel resets it (red: the dialog closed itself and reset on opening)", async () => {
   const { toast } = await import("sonner");
   vi.mocked(toast.error).mockClear();
   boundary.update.mockResolvedValueOnce({
@@ -133,7 +133,7 @@ it("2884 F5: a save refused as not set up hands the answer to the page with no t
   );
 });
 
-it("moves focus to the first invalid field when validation stops the save (fix round F17: the e-mail is no longer a field, so an empty name is the invalid one)", async () => {
+test("moves focus to the first invalid field when validation stops the save (fix round F17: the e-mail is no longer a field, so an empty name is the invalid one)", async () => {
   await openDialog(donor);
   const name = screen.getByLabelText("Full name");
   fireEvent.change(name, { target: { value: "" } });
@@ -143,7 +143,7 @@ it("moves focus to the first invalid field when validation stops the save (fix r
   expect(boundary.update).not.toHaveBeenCalled();
 });
 
-it("saves a change of name alone for a partner with no e-mail, with no e-mail field and no e-mail in what it sends (fix round F17 case 4; red: the required e-mail stops the save)", async () => {
+test("saves a change of name alone for a partner with no e-mail, with no e-mail field and no e-mail in what it sends (fix round F17 case 4; red: the required e-mail stops the save)", async () => {
   boundary.update.mockResolvedValueOnce({ ok: true });
   await openDialog({ ...donor, email: "" });
   expect(screen.queryByLabelText("Email")).toBeNull();
@@ -161,7 +161,7 @@ it("saves a change of name alone for a partner with no e-mail, with no e-mail fi
   expect(value).not.toHaveProperty("email");
 });
 
-it("closes without a request when Save is pressed with nothing changed (audit 3 H2: a save sends only what changed)", async () => {
+test("closes without a request when Save is pressed with nothing changed (audit 3 H2: a save sends only what changed)", async () => {
   const onOpenChange = vi.fn();
   render(<EditDonorDialog donor={donor} open onOpenChange={onOpenChange} />);
   pressSave();
@@ -169,7 +169,7 @@ it("closes without a request when Save is pressed with nothing changed (audit 3 
   expect(boundary.update).not.toHaveBeenCalled();
 });
 
-it("sends only the changed field, never the address it did not touch (audit 3 H2)", async () => {
+test("sends only the changed field, never the address it did not touch (audit 3 H2)", async () => {
   boundary.update.mockResolvedValueOnce({ ok: true });
   render(
     <EditDonorDialog
@@ -195,7 +195,7 @@ it("sends only the changed field, never the address it did not touch (audit 3 H2
   expect(value).toEqual({ phone: "+1-416-555-0199" });
 });
 
-it("offers inputs only for the fields the manifest lets a missionary edit: no type, status, title, notes or address parts (audit C1 F1, D-16)", async () => {
+test("offers inputs only for the fields the manifest lets a missionary edit: no type, status, title, notes or address parts (audit C1 F1, D-16)", async () => {
   await openDialog(donor);
 
   for (const label of [
@@ -241,7 +241,7 @@ function StalePartnerPage({ source }: { source: typeof donor }) {
   );
 }
 
-it("Audit C1 F8.1: before the refresh after a save lands, the dialog compares with the saved values, so setting a field back is sent and Cancel shows the saved value", async () => {
+test("Audit C1 F8.1: before the refresh after a save lands, the dialog compares with the saved values, so setting a field back is sent and Cancel shows the saved value", async () => {
   boundary.update.mockResolvedValue({ ok: true });
 
   const { rerender } = render(

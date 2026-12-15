@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   aptFixture,
@@ -172,7 +172,7 @@ describe("github apt install scripts bound hung metadata fetches", () => {
 });
 
 describeLinux("github apt timeout variable validation", () => {
-  it.each(malformedTimeouts)(
+  test.each(malformedTimeouts)(
     "rejects malformed update timeout %j with exit 1, no spawn error, and variable name",
     (value) => {
       const result = aptFixture().run({
@@ -195,7 +195,7 @@ describeLinux("github apt timeout variable validation", () => {
     },
   );
 
-  it.each(installCases)(
+  test.each(installCases)(
     "rejects malformed step and install timeouts for %s with exit 1, no spawn error, and variable name",
     (script) => {
       for (const value of malformedTimeouts) {
@@ -240,7 +240,7 @@ describeLinux("github apt timeout variable validation", () => {
     },
   );
 
-  it.each(["3601", "99999999999999999999"])(
+  test.each(["3601", "99999999999999999999"])(
     "rejects out-of-range timeout %s across update, install, step, and deadline variables with exit 1 and variable name",
     (oversized) => {
       const updateRes = aptFixture().run({

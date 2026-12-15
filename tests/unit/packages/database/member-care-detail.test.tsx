@@ -2,7 +2,7 @@
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   useLogCareActivity,
@@ -31,7 +31,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("treats a real 404 as a successful missing profile without retrying", async () => {
+test("treats a real 404 as a successful missing profile without retrying", async () => {
   const fetchMock = vi
     .fn()
     .mockResolvedValue(new Response(null, { status: 404 }));
@@ -53,7 +53,7 @@ it("treats a real 404 as a successful missing profile without retrying", async (
   expect(fetchMock).toHaveBeenCalledOnce();
 });
 
-it.each([403, 500])(
+test.each([403, 500])(
   "keeps HTTP %i unavailable instead of returning empty history",
   async (status) => {
     vi.stubGlobal(
@@ -75,7 +75,7 @@ it.each([403, 500])(
   },
 );
 
-it("refreshes the profile, overview and last contact after logging contact", async () => {
+test("refreshes the profile, overview and last contact after logging contact", async () => {
   const contact: MemberCareActivity = {
     id: "contact-1",
     kind: "activity",

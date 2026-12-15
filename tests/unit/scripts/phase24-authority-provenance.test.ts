@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const runner = "scripts/cms/run-local-e2e.mjs";
@@ -125,7 +125,7 @@ afterEach(() => {
   }
 });
 
-it("accepts clean committed proof bytes without modifying the Git index", () => {
+test("accepts clean committed proof bytes without modifying the Git index", () => {
   const { root, sha } = checkout();
   const before = readFileSync(path.join(root, ".git/index"));
   const result = run(root, sha);
@@ -159,7 +159,7 @@ cases.push({
   replacement: " with a Git replacement blob",
 });
 
-it.each(cases)(
+test.each(cases)(
   "rejects changed $file bytes hidden by $flag ($replacement) without refreshing the index",
   ({ flag, file, replacement }) => {
     const { root, sha } = checkout();
@@ -208,7 +208,7 @@ it.each(cases)(
   },
 );
 
-it.skipIf(process.platform === "win32")(
+test.skipIf(process.platform === "win32")(
   "uses Git from the supplied PATH while excluding caller Git overrides and credentials",
   () => {
     const { root, sha } = checkout();

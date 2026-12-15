@@ -10,7 +10,7 @@ import {
 import React from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const portal = vi.hoisted(() => ({
   isLoading: false,
@@ -98,7 +98,7 @@ function failToLoad() {
   return { view, retry };
 }
 
-it("offers Try again instead of asking the donor to refresh the page", () => {
+test("offers Try again instead of asking the donor to refresh the page", () => {
   failToLoad();
   expect(screen.getByRole("alert").textContent).toBe(
     "We couldn’t load your giving summary.",
@@ -106,7 +106,7 @@ it("offers Try again instead of asking the donor to refresh the page", () => {
   expect(screen.queryByText(/Refresh the page/)).toBeNull();
 });
 
-it("keeps focus on Try again while it retries, then moves it to the heading once the summary loads", async () => {
+test("keeps focus on Try again while it retries, then moves it to the heading once the summary loads", async () => {
   const pending = deferred<unknown>();
   portal.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
@@ -135,7 +135,7 @@ it("keeps focus on Try again while it retries, then moves it to the heading once
   );
 });
 
-it("returns to Try again and says so again when the retry fails", async () => {
+test("returns to Try again and says so again when the retry fails", async () => {
   const pending = deferred<unknown>();
   portal.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
@@ -173,7 +173,7 @@ it("returns to Try again and says so again when the retry fails", async () => {
 
 const heading = () => screen.getByRole("heading", { level: 1 });
 
-it("hydrates without changing the first frame when the browser is in statement season", async () => {
+test("hydrates without changing the first frame when the browser is in statement season", async () => {
   portal.isLoading = true;
   const container = document.createElement("div");
   const recoverable = vi.fn();
@@ -199,7 +199,7 @@ it("hydrates without changing the first frame when the browser is in statement s
   }
 });
 
-it("replaces the loading cards with the settled Home sections", () => {
+test("replaces the loading cards with the settled Home sections", () => {
   portal.isLoading = true;
   const view = render(<DonorDashboardMainBody />);
   const nextGift = screen.getByRole("region", { name: "Next gift" });
@@ -228,7 +228,7 @@ it("replaces the loading cards with the settled Home sections", () => {
   expect(screen.getByText("None scheduled")).toBeTruthy();
 });
 
-it("reveals content when the wallet is unavailable and keeps it revealed while retrying", () => {
+test("reveals content when the wallet is unavailable and keeps it revealed while retrying", () => {
   portal.data = snapshot;
   wallet.isPending = true;
   wallet.isFetched = false;
@@ -248,7 +248,7 @@ it("reveals content when the wallet is unavailable and keeps it revealed while r
   expect(document.activeElement).toBe(updates);
 });
 
-it("shows the giving summary loading, not a failure, while a first load waits offline for the connection", () => {
+test("shows the giving summary loading, not a failure, while a first load waits offline for the connection", () => {
   // Nothing has loaded or failed, and nothing is fetching.
   portal.isPaused = true;
   render(<DonorDashboardMainBody />);
@@ -268,7 +268,7 @@ it("shows the giving summary loading, not a failure, while a first load waits of
   expect(screen.queryByRole("link", { name: "All updates" })).toBeNull();
 });
 
-it("moves focus to the heading when the summary recovers on its own while Try again has focus", async () => {
+test("moves focus to the heading when the summary recovers on its own while Try again has focus", async () => {
   const pending = deferred<unknown>();
   portal.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
@@ -18,7 +18,7 @@ const FORWARD = `${MIG}/${VERSION}_tenant_status_membership.sql`;
 const ROLLBACK = `${MIG}/rollback_${VERSION}_tenant_status_membership.sql`;
 const BOOTSTRAP = "scripts/sql/supabase-compat-bootstrap.sql";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 

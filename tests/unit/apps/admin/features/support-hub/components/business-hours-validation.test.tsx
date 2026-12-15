@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { BusinessHoursForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/business-hours/BusinessHoursForm";
 
@@ -31,7 +31,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("blocks reversed intervals and focuses the labelled closing time", async () => {
+test("blocks reversed intervals and focuses the labelled closing time", async () => {
   render(<BusinessHoursForm />);
   fireEvent.change(screen.getByLabelText("Monday closing time"), {
     target: { value: "08:00" },
@@ -48,7 +48,7 @@ it("blocks reversed intervals and focuses the labelled closing time", async () =
   expect(mocks.save).not.toHaveBeenCalled();
 });
 
-it("adds a local-calendar holiday with an empty focused name, handles clear, and trims on save", async () => {
+test("adds a local-calendar holiday with an empty focused name, handles clear, and trims on save", async () => {
   render(<BusinessHoursForm />);
   fireEvent.click(screen.getByRole("button", { name: "Add" }));
   const name = await screen.findByLabelText<HTMLInputElement>("Holiday 1 name");
@@ -86,7 +86,7 @@ it("adds a local-calendar holiday with an empty focused name, handles clear, and
   );
 });
 
-it("labels holiday removal and blocks missing names and enabled opening times", async () => {
+test("labels holiday removal and blocks missing names and enabled opening times", async () => {
   render(<BusinessHoursForm />);
   fireEvent.change(screen.getByLabelText("Monday opening time"), {
     target: { value: "" },
@@ -106,7 +106,7 @@ it("labels holiday removal and blocks missing names and enabled opening times", 
   expect(mocks.save).not.toHaveBeenCalled();
 });
 
-it("moves focus to the next holiday, the previous one, then Add as holidays are removed", () => {
+test("moves focus to the next holiday, the previous one, then Add as holidays are removed", () => {
   const holiday = (id: string, label: string, day: string) => ({
     id,
     label,

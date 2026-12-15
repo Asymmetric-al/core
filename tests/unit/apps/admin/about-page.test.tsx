@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   getGitHubLicenseUrl,
   getGitHubSourceTreeUrl,
@@ -19,7 +19,7 @@ vi.mock("@asym/lib/build-info", async (importOriginal) => ({
 
 afterEach(cleanup);
 
-it("names source and license links and announces new tabs without losing deployment disclosures", () => {
+test("names source and license links and announces new tabs without losing deployment disclosures", () => {
   render(<AboutPage />);
 
   for (const [name, href] of [

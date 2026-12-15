@@ -68,7 +68,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { REPO_ROOT } from "./command-harness";
 import {
@@ -826,7 +826,7 @@ describe.skipIf(enabled)(
   },
 );
 
-it("the reader's address drops a query password as well as the login's, so psql logs in with the reader's own (PR 3028 review, note 8)", () => {
+test("the reader's address drops a query password as well as the login's, so psql logs in with the reader's own (PR 3028 review, note 8)", () => {
   const { env } = psqlConnection(
     readerUrl(
       "postgresql://postgres@127.0.0.1:5432/disposable?password=admin-word",

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import SettingsPage from "../../../../apps/missionary/app/settings/page-client";
 
@@ -11,7 +11,7 @@ vi.mock("@asym/env", () => ({
 
 afterEach(cleanup);
 
-it("distinguishes an account lookup in progress from an unavailable sign-in email", async () => {
+test("distinguishes an account lookup in progress from an unavailable sign-in email", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => Response.json({ user: null })),
@@ -27,7 +27,7 @@ it("distinguishes an account lookup in progress from an unavailable sign-in emai
   }
 });
 
-it("offers only settings that really work", () => {
+test("offers only settings that really work", () => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   render(<SettingsPage />);
 
@@ -50,7 +50,7 @@ it("offers only settings that really work", () => {
   expect(screen.queryByText(/contact our support/i)).toBeNull();
 });
 
-it.each([
+test.each([
   ["on", "1"],
   ["off", ""],
 ])(

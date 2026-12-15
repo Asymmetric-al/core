@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import type * as ServerClient from "../../../../packages/database/supabase/server";
 
@@ -17,7 +17,7 @@ const REQUIRED =
 
 const READY = Boolean(API && ANON && SERVICE && DB_URL && MAIL_URL);
 
-it.runIf(REQUIRED && !READY)(
+test.runIf(REQUIRED && !READY)(
   "the local-supabase job supplies N4_SIGN_IN_IT_* (fails, never skips)",
   () => expect(READY).toBe(true),
 );

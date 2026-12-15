@@ -16,7 +16,7 @@ import path from "node:path";
 
 import ts from "typescript";
 import { discoverSuites } from "../../../../scripts/github/run-local-stack-suites.mjs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   expectRealstackStep,
@@ -325,7 +325,7 @@ function requiredDatabaseFiles(files = discovered()): string[] {
   return files;
 }
 
-it("rejects an incomplete discovery instead of silently dropping its per-file checks", () => {
+test("rejects an incomplete discovery instead of silently dropping its per-file checks", () => {
   expect(() => requiredDatabaseFiles([])).toThrow(
     /found 0 real-database files/,
   );
@@ -336,7 +336,7 @@ it("rejects an incomplete discovery instead of silently dropping its per-file ch
   ).toThrow(/real-database files/);
 });
 
-it("includes a new real-database file on disk even when no step claims it", () => {
+test("includes a new real-database file on disk even when no step claims it", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "realstack-discovery-"));
 
   try {

@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { AppHeader } from "../../../../apps/missionary/components/app-header";
 import { AppSidebar } from "../../../../apps/missionary/components/app-sidebar";
@@ -66,7 +66,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("opens the actual missionary mobile sidebar with its named routes and restores focus after Escape", async () => {
+test("opens the actual missionary mobile sidebar with its named routes and restores focus after Escape", async () => {
   const view = render(
     <SidebarProvider>
       <AppSidebar role="missionary" />
@@ -111,7 +111,7 @@ it("opens the actual missionary mobile sidebar with its named routes and restore
   expect(view.queryByRole("link", { name: "Giving page" })).toBeNull();
 });
 
-it("shows the signed-in missionary instead of a placeholder identity", async () => {
+test("shows the signed-in missionary instead of a placeholder identity", async () => {
   const view = render(
     <SidebarProvider>
       <AppSidebar role="missionary" />
@@ -132,7 +132,7 @@ it("shows the signed-in missionary instead of a placeholder identity", async () 
   ).toBeTruthy();
 });
 
-it("closes the mobile sheet once a destination is chosen", async () => {
+test("closes the mobile sheet once a destination is chosen", async () => {
   const view = render(
     <SidebarProvider>
       <AppSidebar role="missionary" />
@@ -148,7 +148,7 @@ it("closes the mobile sheet once a destination is chosen", async () => {
   );
 });
 
-it("names the organization the same way the donor app does", async () => {
+test("names the organization the same way the donor app does", async () => {
   const { siteConfig } = await import("@asym/config/site-client");
 
   const view = render(
@@ -163,7 +163,7 @@ it("names the organization the same way the donor app does", async () => {
   expect(within(sidebar).getByText(siteConfig.name)).toBeTruthy();
 });
 
-it("reads the brand name from the browser-safe site config", async () => {
+test("reads the brand name from the browser-safe site config", async () => {
   const { readFileSync } = await import("node:fs");
   const path = await import("node:path");
 

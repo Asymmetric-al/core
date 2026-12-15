@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { readGuardReach } from "./guard-reach";
 
 const directories: string[] = [];
@@ -34,7 +34,7 @@ function fragment(
   );
 }
 
-it("compares the entire catalog with the sorted union, including missing and extra grants", () => {
+test("compares the entire catalog with the sorted union, including missing and extra grants", () => {
   const dir = folder();
   const catalog = [known, other].join(", ");
   fragment(dir, "a", [other]);
@@ -48,14 +48,14 @@ it("compares the entire catalog with the sorted union, including missing and ext
   expect(readGuardReach(dir).join(", ")).not.toBe(catalog);
 });
 
-it("rejects two fragments recording the same grant", () => {
+test("rejects two fragments recording the same grant", () => {
   const dir = folder();
   fragment(dir, "one", [known]);
   fragment(dir, "two", [known]);
   expect(() => readGuardReach(dir)).toThrow(/(?:one|two)\.json: duplicate/i);
 });
 
-it.each([[], [" "]])(
+test.each([[], [" "]])(
   "rejects a fragment without a D-18 reason (%#)",
   (...reason) => {
     const dir = folder();
@@ -71,12 +71,12 @@ it.each([[], [" "]])(
   },
 );
 
-it("rejects an empty fragment folder", () => {
+test("rejects an empty fragment folder", () => {
   const dir = folder();
   expect(() => readGuardReach(dir)).toThrow(`${dir}: no guard-reach fragments`);
 });
 
-it("rejects a non-JSON file beside a valid fragment", () => {
+test("rejects a non-JSON file beside a valid fragment", () => {
   const dir = folder();
   fragment(dir, "valid", [known]);
   writeFileSync(join(dir, "notes.txt"), "");
@@ -85,7 +85,7 @@ it("rejects a non-JSON file beside a valid fragment", () => {
   );
 });
 
-it("identifies a subfolder as an unexpected inventory entry even with a .json suffix", () => {
+test("identifies a subfolder as an unexpected inventory entry even with a .json suffix", () => {
   const dir = folder();
   fragment(dir, "valid", [known]);
   mkdirSync(join(dir, "nested.json"));
@@ -94,7 +94,7 @@ it("identifies a subfolder as an unexpected inventory entry even with a .json su
   );
 });
 
-it("rejects a fragment that is not valid JSON", () => {
+test("rejects a fragment that is not valid JSON", () => {
   const dir = folder();
   fragment(dir, "valid", [known]);
   writeFileSync(join(dir, "broken.json"), "{");
@@ -102,7 +102,7 @@ it("rejects a fragment that is not valid JSON", () => {
   expect(() => readGuardReach(dir)).toThrow(/broken\.json/);
 });
 
-it.each([
+test.each([
   { label: "empty entries", entries: [], error: /at least one catalog grant/ },
   { label: "a blank grant", entries: [" "], error: /invalid catalog grant/ },
   {
@@ -123,7 +123,7 @@ it.each([
   expect(() => readGuardReach(dir)).toThrow(/invalid\.json:/);
 });
 
-it.each([
+test.each([
   null,
   [],
   { reasons: ["why"], entries: [17] },

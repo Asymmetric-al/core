@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const navigation = vi.hoisted(() => ({
   pathname: "/donor-dashboard/settings",
@@ -48,7 +48,7 @@ afterEach(() => {
   navigation.pathname = "/donor-dashboard/settings";
 });
 
-it("marks Settings as the current page in the header itself, not only inside a closed menu", () => {
+test("marks Settings as the current page in the header itself, not only inside a closed menu", () => {
   render(<DonorPortalHeader />);
 
   const banner = screen.getByRole("banner");
@@ -70,7 +70,7 @@ it("marks Settings as the current page in the header itself, not only inside a c
   }
 });
 
-it("leaves Settings unmarked on other pages", () => {
+test("leaves Settings unmarked on other pages", () => {
   navigation.pathname = "/donor-dashboard/history";
   render(<DonorPortalHeader />);
 
@@ -82,7 +82,7 @@ it("leaves Settings unmarked on other pages", () => {
   expect(settings.parentElement!.className).not.toMatch(/after:bg-foreground/);
 });
 
-it("offers Settings once, so there is no unmarked copy in the account menu", async () => {
+test("offers Settings once, so there is no unmarked copy in the account menu", async () => {
   render(<DonorPortalHeader />);
 
   fireEvent.click(
@@ -93,7 +93,7 @@ it("offers Settings once, so there is no unmarked copy in the account menu", asy
   expect(within(menu).getByRole("menuitem", { name: "Sign out" })).toBeTruthy();
 });
 
-it("opens the keyboard shortcuts from the account menu, showing their Shift+? key", async () => {
+test("opens the keyboard shortcuts from the account menu, showing their Shift+? key", async () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -134,7 +134,7 @@ it("opens the keyboard shortcuts from the account menu, showing their Shift+? ke
 // Settings and the account name, so the page scrolled sideways at 768px and
 // the labels wrapped. Below xl the tabs use the phone bar's short names and
 // the brand name steps aside; labels never wrap.
-it("fits the header on tablets: short tab names and no brand name below xl", () => {
+test("fits the header on tablets: short tab names and no brand name below xl", () => {
   navigation.pathname = "/donor-dashboard/history";
   render(<DonorPortalHeader />);
   const [tabs] = screen.getAllByRole("navigation", { name: "Donor workspace" });

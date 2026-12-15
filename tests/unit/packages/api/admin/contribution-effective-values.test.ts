@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { deriveEffectiveContribution } from "../../../../../packages/api/src/admin/contribution-shared/effective-values";
 
@@ -219,7 +219,7 @@ const line = {
   is_fee_cover: false,
 };
 
-it("matches a staged worker fund to its resolved missionary but detects a real transfer", () => {
+test("matches a staged worker fund to its resolved missionary but detects a real transfer", () => {
   const compare = (fund: string) =>
     deriveEffectiveContribution({
       original,
@@ -232,7 +232,7 @@ it("matches a staged worker fund to its resolved missionary but detects a real t
   expect(compare("fund-2").changedFields).toContain("designationLines");
 });
 
-it.each([0, 1, 2])(
+test.each([0, 1, 2])(
   "projects a header target only for a single designation (%i designated lines)",
   (count) => {
     const postedLines =

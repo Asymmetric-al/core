@@ -6,7 +6,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { TasksPageContent } from "../../../../../../apps/admin/app/(app)/tasks/tasks-content";
 
@@ -69,7 +69,7 @@ beforeEach(() => {
   };
 });
 
-it("searches real follow-ups and keeps a phone sort control", () => {
+test("searches real follow-ups and keeps a phone sort control", () => {
   const items = [
     {
       id: "receipt",
@@ -106,7 +106,7 @@ it("searches real follow-ups and keeps a phone sort control", () => {
   expect(screen.getByText("Receipt failed")).toBeTruthy();
 });
 
-it("shows real follow-ups with gift and donor links and no sample board", () => {
+test("shows real follow-ups with gift and donor links and no sample board", () => {
   const items = [
     {
       id: "gift",
@@ -157,7 +157,7 @@ it("shows real follow-ups with gift and donor links and no sample board", () => 
   expect(screen.getByText(/up to 100/i)).toBeTruthy();
 });
 
-it("lists more than ten follow-ups and orders urgent work before normal work", () => {
+test("lists more than ten follow-ups and orders urgent work before normal work", () => {
   const items = Array.from({ length: 12 }, (_, index) => ({
     id: `follow-up-${index}`,
     summary: `Follow-up ${index}`,
@@ -177,7 +177,7 @@ it("lists more than ten follow-ups and orders urgent work before normal work", (
   );
 });
 
-it("does not report empty or zero when loading fails and offers Retry", () => {
+test("does not report empty or zero when loading fails and offers Retry", () => {
   state.query.isError = true;
   state.query.error = new Error("Service unavailable");
   render(<TasksPageContent />);
@@ -189,7 +189,7 @@ it("does not report empty or zero when loading fails and offers Retry", () => {
   expect(state.query.refetch).toHaveBeenCalledOnce();
 });
 
-it("keeps loading distinct from an empty queue", () => {
+test("keeps loading distinct from an empty queue", () => {
   state.query.isPending = true;
   render(<TasksPageContent />);
   expect(

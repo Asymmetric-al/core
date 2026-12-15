@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -74,7 +74,7 @@ function readsBearer(file: string, text: string): boolean {
   return visit(tree);
 }
 
-it("reads inbound bearer headers in one shared module", () => {
+test("reads inbound bearer headers in one shared module", () => {
   const readers = ["packages/auth", "packages/api/src"]
     .flatMap(sources)
     .map((f) => f.split(path.sep).join("/"))
@@ -83,7 +83,7 @@ it("reads inbound bearer headers in one shared module", () => {
   expect(readers.sort()).toEqual(["packages/auth/bearer.ts"]);
 });
 
-it.each([
+test.each([
   "headers.get('Authorization')",
   'headers.get("authorization")',
   "headers.get(`authorization`)",

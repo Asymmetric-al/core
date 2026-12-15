@@ -44,7 +44,7 @@
  * Callers are emulated as PostgREST does it (../issue-2674).
  */
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
 import type { Outcome } from "./harness";
@@ -61,7 +61,7 @@ const SECOND_FUND = "7a000000-0000-4000-8000-000000000001";
 const SECOND_DONOR = "7a000000-0000-4000-8000-000000000002";
 const SECOND_GIFT = "7a000000-0000-4000-8000-000000000003";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

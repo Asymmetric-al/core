@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import { DonorsPageViewProvider } from "../../../../apps/missionary/app/donors/use-donors-page-view";
@@ -142,7 +142,7 @@ function choose(group: HTMLElement, name: string) {
   fireEvent.click(within(group).getByRole("menuitemradio", { name }));
 }
 
-it("sorts by one field at a time, with direction as its own on/off choice", async () => {
+test("sorts by one field at a time, with direction as its own on/off choice", async () => {
   renderRoster();
   expect(shownPartners()).toEqual(["Avery Stone", "Blake Moore"]);
 
@@ -172,7 +172,7 @@ it("sorts by one field at a time, with direction as its own on/off choice", asyn
   );
 });
 
-it("filters by one status at a time and clears from its All choice", async () => {
+test("filters by one status at a time and clears from its All choice", async () => {
   renderRoster();
   const status = await menuGroup("Filter partners", "Status");
   expect(choiceNames(status)).toEqual([
@@ -196,7 +196,7 @@ it("filters by one status at a time and clears from its All choice", async () =>
   );
 });
 
-it("filters by monthly giving as one choice and clears from its All choice", async () => {
+test("filters by monthly giving as one choice and clears from its All choice", async () => {
   renderRoster();
   const monthly = await menuGroup("Filter partners", "Monthly giving");
   expect(choiceNames(monthly)).toEqual([
@@ -222,7 +222,7 @@ it("filters by monthly giving as one choice and clears from its All choice", asy
 });
 
 // A partner can carry several tags, so tags stay independent checkboxes.
-it("keeps tags as independent checkboxes beside the single-choice filters", async () => {
+test("keeps tags as independent checkboxes beside the single-choice filters", async () => {
   renderRoster();
   const tags = await menuGroup("Filter partners", "Tags");
 

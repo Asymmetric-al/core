@@ -10,9 +10,9 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
-it("retains incomplete progress after a hard kill and replaces the previous finalized verdict", async () => {
+test("retains incomplete progress after a hard kill and replaces the previous finalized verdict", async () => {
   const directory = mkdtempSync(
     path.join(tmpdir(), "core-playwright-progress-"),
   );
@@ -180,7 +180,7 @@ reporter: [
   }
 }, 25_000);
 
-it("survives HTML folder removal and a hard kill during report finalization without a false PASS", async () => {
+test("survives HTML folder removal and a hard kill during report finalization without a false PASS", async () => {
   const directory = mkdtempSync(
     path.join(tmpdir(), "core-playwright-finalization-"),
   );

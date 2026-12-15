@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import pg from "pg";
 import { z } from "zod";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 import { assessEnvironmentMarker } from "../../../../scripts/lib/environment-marker.mjs";
@@ -81,12 +81,12 @@ async function waitForLockWait(
   throw new Error(`Timed out waiting for backend ${pid} to block on a lock`);
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
 
-it("refuses non-loopback and routing-override URLs before running N11 rollback SQL", () => {
+test("refuses non-loopback and routing-override URLs before running N11 rollback SQL", () => {
   expect(() =>
     assertSafeReplayAdminUrl("postgres://postgres:pw@db.example.com:5432/app"),
   ).toThrow(/non-loopback/);
@@ -1182,7 +1182,7 @@ describe.skipIf(!ADMIN_URL)(
   },
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "rejects a contended set_site_identity when staff proof lapses while waiting on FOR UPDATE (T4)",
   async () => {
     assertSafeReplayAdminUrl(ADMIN_URL);
@@ -1339,7 +1339,7 @@ it.skipIf(!ADMIN_URL)(
   },
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "preserves both edits and records the first committed state in the second audit entry across two concurrent set_site_identity sessions (T7)",
   async () => {
     assertSafeReplayAdminUrl(ADMIN_URL);
@@ -1509,7 +1509,7 @@ it.skipIf(!ADMIN_URL)(
   },
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "defaults footer_credit to false on a Site seeded before migration 20270116010000 runs (N11)",
   async () => {
     assertSafeReplayAdminUrl(ADMIN_URL);

@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
@@ -90,7 +90,7 @@ function describedText(input: HTMLElement) {
     .join(" ");
 }
 
-it("caps the profile fields at the lengths the settings API accepts", () => {
+test("caps the profile fields at the lengths the settings API accepts", () => {
   render(<DonorSettingsPage />);
   // donorPortalPatchSchema: names up to 120 characters, phone up to 80.
   expect(textbox("First name").maxLength).toBe(120);
@@ -98,7 +98,7 @@ it("caps the profile fields at the lengths the settings API accepts", () => {
   expect(textbox("Phone").maxLength).toBe(80);
 });
 
-it("ties a missing-name error to its field and moves focus there", () => {
+test("ties a missing-name error to its field and moves focus there", () => {
   render(<DonorSettingsPage />);
   const firstName = textbox("First name");
   const lastName = textbox("Last name");
@@ -130,7 +130,7 @@ it("ties a missing-name error to its field and moves focus there", () => {
   });
 });
 
-it("shows a read-only profile as read-only instead of discarding edits", async () => {
+test("shows a read-only profile as read-only instead of discarding edits", async () => {
   fixture.avatarUrl = "https://example.test/ava.jpg";
   fixture.mutateAsync.mockRejectedValueOnce(
     Object.assign(new Error("Forbidden"), { status: 403 }),
@@ -155,7 +155,7 @@ it("shows a read-only profile as read-only instead of discarding edits", async (
   ).toBe(true);
 });
 
-it("keeps focus on the photo controls after removing the photo", () => {
+test("keeps focus on the photo controls after removing the photo", () => {
   fixture.avatarUrl = "https://example.test/ava.jpg";
   render(<DonorSettingsPage />);
   const remove = screen.getByRole("button", { name: "Remove" });
@@ -167,13 +167,13 @@ it("keeps focus on the photo controls after removing the photo", () => {
   );
 });
 
-it("exposes the loading profile as a named status", () => {
+test("exposes the loading profile as a named status", () => {
   fixture.isLoading = true;
   render(<DonorSettingsPage />);
   expect(screen.getByRole("status", { name: "Loading profile" })).toBeTruthy();
 });
 
-it("shows each settings tab loading, not a blank form or a failure, while a first load waits offline", () => {
+test("shows each settings tab loading, not a blank form or a failure, while a first load waits offline", () => {
   // Nothing has loaded or failed, and nothing is fetching.
   fixture.isPaused = true;
   render(<DonorSettingsPage />);
@@ -213,7 +213,7 @@ function failToLoad({ cached = false } = {}) {
 
 const profilePanel = () => screen.getByRole("tabpanel", { name: "Profile" });
 
-it("keeps focus on Try again while it retries, then in the tab once the settings load", async () => {
+test("keeps focus on Try again while it retries, then in the tab once the settings load", async () => {
   const pending = deferred<unknown>();
   fixture.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
@@ -237,7 +237,7 @@ it("keeps focus on Try again while it retries, then in the tab once the settings
   expect(document.activeElement).toBe(profilePanel());
 });
 
-it("shows Try again as busy while it retries over cached settings, and refetches once", async () => {
+test("shows Try again as busy while it retries over cached settings, and refetches once", async () => {
   const pending = deferred<unknown>();
   fixture.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
@@ -259,7 +259,7 @@ it("shows Try again as busy while it retries over cached settings, and refetches
   expect(document.activeElement).toBe(profilePanel());
 });
 
-it("shows the retry as busy in the other tab too, so switching tabs does not refetch twice", async () => {
+test("shows the retry as busy in the other tab too, so switching tabs does not refetch twice", async () => {
   const pending = deferred<unknown>();
   fixture.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
@@ -286,7 +286,7 @@ it("shows the retry as busy in the other tab too, so switching tabs does not ref
   expect(document.activeElement).toBe(emailPanel());
 });
 
-it("keeps focus in the email tab while its Try again runs, then in the tab once the settings load", async () => {
+test("keeps focus in the email tab while its Try again runs, then in the tab once the settings load", async () => {
   const pending = deferred<unknown>();
   fixture.refetch.mockReturnValue(pending.promise);
   const { view } = failToLoad({ cached: true });
@@ -314,7 +314,7 @@ it("keeps focus in the email tab while its Try again runs, then in the tab once 
   expect(document.activeElement).toBe(emailPanel());
 });
 
-it("returns to Try again and says so again when the retry fails", async () => {
+test("returns to Try again and says so again when the retry fails", async () => {
   const pending = deferred<unknown>();
   fixture.refetch.mockReturnValue(pending.promise);
   const { retry } = failToLoad({ cached: true });
@@ -342,7 +342,7 @@ it("returns to Try again and says so again when the retry fails", async () => {
   expect(document.activeElement).toBe(profilePanel());
 });
 
-it("moves focus into the tab once a tapped Try again loads the settings", async () => {
+test("moves focus into the tab once a tapped Try again loads the settings", async () => {
   const pending = deferred<unknown>();
   fixture.refetch.mockReturnValue(pending.promise);
   failToLoad({ cached: true });
@@ -357,7 +357,7 @@ it("moves focus into the tab once a tapped Try again loads the settings", async 
   expect(document.activeElement).toBe(profilePanel());
 });
 
-it("leaves focus alone when the settings recover on their own after a retry that failed again", async () => {
+test("leaves focus alone when the settings recover on their own after a retry that failed again", async () => {
   const pending = deferred<unknown>();
   fixture.refetch.mockReturnValue(pending.promise);
   const { view } = failToLoad({ cached: true });
@@ -384,7 +384,7 @@ it("leaves focus alone when the settings recover on their own after a retry that
   ).toBe(false);
 });
 
-it("keeps focus in the tab when the settings recover on their own while Try again has focus", async () => {
+test("keeps focus in the tab when the settings recover on their own while Try again has focus", async () => {
   const pending = deferred<unknown>();
   fixture.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad({ cached: true });

@@ -17,6 +17,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -288,7 +289,7 @@ describe("Eve admin-memory category controls", () => {
   });
 });
 
-it.each(["success", "failure"] as const)(
+test.each(["success", "failure"] as const)(
   "announces a pending memory mutation and its %s without losing the draft",
   async (outcome) => {
     let finishMutation: (value: {
@@ -351,7 +352,7 @@ it.each(["success", "failure"] as const)(
   },
 );
 
-it("blocks duplicate delete requests while preserving the captured version", async () => {
+test("blocks duplicate delete requests while preserving the captured version", async () => {
   let finishDelete: (value: ReturnType<typeof response>) => void = () => {};
 
   const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>

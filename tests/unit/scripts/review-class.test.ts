@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { loadWorkflowDocument } from "../helpers/workflow-yaml";
 
 const roots: string[] = [];
@@ -87,7 +87,7 @@ function classify(repo: ReturnType<typeof fixture>, base = repo.base) {
   return result.stdout.trim().split("\n");
 }
 
-it.each([
+test.each([
   ["docs/guide.md", "LIGHT"],
   ["docs/ai/rules/general.md", "HIGH"],
   ["apps/donor/app/page.tsx", "HIGH"],
@@ -111,7 +111,7 @@ it.each([
   expect(result.slice(1).join(",")).toContain(file);
 });
 
-it("reads the protected terms from the trusted policy and checks removed prose too", () => {
+test("reads the protected terms from the trusted policy and checks removed prose too", () => {
   const file = "docs/guides/guide.md";
   expect(
     classify(
@@ -130,7 +130,7 @@ it("reads the protected terms from the trusted policy and checks removed prose t
   ).toBe("HIGH");
 });
 
-it("reads workflow dependencies through nested workspace scripts at the base even when the head removes the references", () => {
+test("reads workflow dependencies through nested workspace scripts at the base even when the head removes the references", () => {
   const wf = ".github/workflows/proof.yml";
   const manifest = "packages/proof/package.json";
   const direct = "tools/fresh-proof.sh";
@@ -162,7 +162,7 @@ it("reads workflow dependencies through nested workspace scripts at the base eve
   }
 });
 
-it("includes the removed side of renames and treats mode changes as high", () => {
+test("includes the removed side of renames and treats mode changes as high", () => {
   const from = "docs/guides/pledges.md";
   const to = "docs/guides/guide.md";
 
@@ -179,7 +179,7 @@ it("includes the removed side of renames and treats mode changes as high", () =>
   expect(classify(mode)[0]).toBe("HIGH");
 });
 
-it("uses STANDARD only for a recognized product asset and HIGH for disguised code", () => {
+test("uses STANDARD only for a recognized product asset and HIGH for disguised code", () => {
   const file = "apps/missionary/public/illustrations/tree.png";
 
   const png = Buffer.from(
@@ -191,7 +191,7 @@ it("uses STANDARD only for a recognized product asset and HIGH for disguised cod
   expect(classify(fixture({}, { [file]: "some text" }))[0]).toBe("HIGH");
 });
 
-it("fails high for invalid refs, missing policy and unrecognized material in a prose file", () => {
+test("fails high for invalid refs, missing policy and unrecognized material in a prose file", () => {
   const file = "docs/guide.md";
   expect(
     classify(
@@ -293,7 +293,7 @@ function expectReport(
   }
 }
 
-it.each(["stack", "production", ""])(
+test.each(["stack", "production", ""])(
   "does no Git reads, fetches or classifier writes for base %j",
   (baseRef) => {
     const remote = fixture(
@@ -346,7 +346,7 @@ function expectWorkflowRevert(event: MergeEvent, eventBase: string) {
   ).toContain(workflow);
 }
 
-it("finds a workflow revert after develop merges the intervening change", () => {
+test("finds a workflow revert after develop merges the intervening change", () => {
   const remote = revertedWorkflow();
   const head = remote.git("rev-parse", "HEAD");
   remote.git("checkout", "-q", "--detach", remote.base);
@@ -361,7 +361,7 @@ it("finds a workflow revert after develop merges the intervening change", () => 
   expectWorkflowRevert(checkoutForEvent(remote, develop, head), remote.base);
 });
 
-it("finds a workflow revert across a 35-commit side and a short path back to the older develop tree", () => {
+test("finds a workflow revert across a 35-commit side and a short path back to the older develop tree", () => {
   const remote = revertedWorkflow();
 
   for (let i = 1; i < 35; i++) {
@@ -389,7 +389,7 @@ it("finds a workflow revert across a 35-commit side and a short path back to the
   );
 });
 
-it("fetches the test merge by hash and classifies a simple guide LIGHT", () => {
+test("fetches the test merge by hash and classifies a simple guide LIGHT", () => {
   const event = checkoutForEvent(
     fixture(
       { [classifier]: readFileSync(classifier) },
@@ -406,7 +406,7 @@ it("fetches the test merge by hash and classifies a simple guide LIGHT", () => {
   ).toBe(event.merge);
 });
 
-it.each(["absent", "one parent", "wrong second parent", "three parents"])(
+test.each(["absent", "one parent", "wrong second parent", "three parents"])(
   "explains an invalid test merge: %s",
   (kind) => {
     const remote = fixture(
@@ -462,7 +462,7 @@ it.each(["absent", "one parent", "wrong second parent", "three parents"])(
   },
 );
 
-it.each([
+test.each([
   ["console.log('LIGHT')", "LIGHT"],
   [
     "console.log('invalid')",

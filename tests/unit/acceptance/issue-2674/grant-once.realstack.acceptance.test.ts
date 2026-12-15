@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
@@ -21,20 +21,20 @@ const MIGRATION = readFileSync(
   "utf-8",
 );
 
-it.each([
+test.each([
   "public.apply_eve_budget_emergency_override(UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT)",
   "public.apply_eve_model_budget_override(UUID, UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT)",
 ])("makes postgres the owner of %s, as its sibling migrations do", (fn) => {
   expect(MIGRATION).toContain(`ALTER FUNCTION ${fn} OWNER TO postgres;`);
 });
 
-it("reloads the Data API schema after it commits, so the new functions can be called at once", () => {
+test("reloads the Data API schema after it commits, so the new functions can be called at once", () => {
   expect(MIGRATION.trimEnd()).toMatch(
     /\nCOMMIT;\n+SELECT pg_notify\('pgrst', 'reload schema'\);$/,
   );
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

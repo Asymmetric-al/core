@@ -16,7 +16,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, test } from "vitest";
 
 const repoRoot = process.cwd();
 const roots: string[] = [];
@@ -976,7 +976,7 @@ ${copy}`,
   });
 });
 
-it("rejects a GitHub canonical symlink before reading its overlay", async () => {
+test("rejects a GitHub canonical symlink before reading its overlay", async () => {
   const root = await createGithubFixture();
   const target = path.join(root, "docs/ai/skills/weekly-review");
   const linked = path.join(root, "unexpected-source");

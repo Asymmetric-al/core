@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("@asym/auth/tenant-navigation", () => ({
   TenantLink: ({
@@ -64,7 +64,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it("WP7 2a: shows an update's custody picture at the missionary app's own address, unoptimized", () => {
+test("WP7 2a: shows an update's custody picture at the missionary app's own address, unoptimized", () => {
   const { container } = render(
     <LatestUpdatesCard
       updates={[update({ imageUrl: `/api/media/${PHOTO}` })]}
@@ -77,7 +77,7 @@ it("WP7 2a: shows an update's custody picture at the missionary app's own addres
   expect(image?.getAttribute("data-unoptimized")).toBe("true");
 });
 
-it("WP7 2a: shows the update's opening lines, not an old web address", () => {
+test("WP7 2a: shows the update's opening lines, not an old web address", () => {
   const { container } = render(
     <LatestUpdatesCard
       updates={[update({ imageUrl: "https://images.unsplash.com/photo-1" })]}

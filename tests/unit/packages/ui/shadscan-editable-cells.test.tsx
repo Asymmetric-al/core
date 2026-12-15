@@ -1,13 +1,13 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { NumberCell } from "../../../../packages/ui/components/shadcn/data-table/cell-variants/number-cell";
 import { TextCell } from "../../../../packages/ui/components/shadcn/data-table/cell-variants/text-cell";
 
 afterEach(cleanup);
 
-it("names the numeric editor with its table column rather than only a placeholder", () => {
+test("names the numeric editor with its table column rather than only a placeholder", () => {
   const cell = {
     column: { id: "amount", columnDef: { meta: { label: "Gift amount" } } },
   } as never;
@@ -20,7 +20,7 @@ it("names the numeric editor with its table column rather than only a placeholde
   ).toBeTruthy();
 });
 
-it.each([false, true])(
+test.each([false, true])(
   "names the text editor through its shared props at multiline=%s",
   (multiline) => {
     const cell = {

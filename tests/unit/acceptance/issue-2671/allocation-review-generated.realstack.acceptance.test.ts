@@ -1,5 +1,5 @@
 import fc from "fast-check";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   SEED,
@@ -43,7 +43,7 @@ import {
   work,
 } from "../issue-2681/wp8a-rest2a-harness";
 
-it("rejects incomplete intake and staging rows before creating a payment fixture or comparing a review", () => {
+test("rejects incomplete intake and staging rows before creating a payment fixture or comparing a review", () => {
   const id = "00000000-0000-4000-8000-000000000001";
   const created = { outcome: "created", donation_id: id, amount: 50 };
   expect(createdGift.safeParse(created).success).toBe(false);
@@ -67,7 +67,7 @@ it("rejects incomplete intake and staging rows before creating a payment fixture
   expect(reviewState.safeParse({ ...state, amount: null }).success).toBe(false);
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

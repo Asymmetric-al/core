@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, test, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   calls: [] as { fn: string; args: Record<string, unknown> }[],
@@ -84,7 +84,7 @@ function expectCoreRedirect(response: Response, location: string) {
   expect(response.headers.get("cache-control")).toBe("no-store");
 }
 
-it("hands claim over to a fixed Core path with only a verified entry Site", async () => {
+test("hands claim over to a fixed Core path with only a verified entry Site", async () => {
   const href = handOff.websiteAccountHref({
     host: A_NAME,
     siteId: SITE_A,

@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { NextRequest } from "next/server";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { loadFieldPolicies } from "../../../../packages/api/src/field-policies/reader";
 import { resolveProjection } from "../../../../packages/api/src/projection";
@@ -18,7 +18,7 @@ vi.mock("@asym/lib/audit/logger", () => ({ createAuditLogger: vi.fn() }));
 
 const url = process.env.FIELD_POLICY_IT_SUPABASE_URL;
 
-it.skipIf(!url && process.env.FIELD_POLICY_IT_REQUIRED !== "1")(
+test.skipIf(!url && process.env.FIELD_POLICY_IT_REQUIRED !== "1")(
   "a signed-in caller gets only classified fields; the same token without scope gets none",
   async () => {
     if (!url || !["localhost", "127.0.0.1"].includes(new URL(url).hostname)) {

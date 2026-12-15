@@ -16,7 +16,7 @@ import {
   beforeAll,
   beforeEach,
   expect,
-  it,
+  test,
   vi,
 } from "vitest";
 
@@ -142,7 +142,7 @@ const MONTHS = [
   "December",
 ];
 
-it("uses the retained amount after a partial refund and qualifies an incomplete year", () => {
+test("uses the retained amount after a partial refund and qualifies an incomplete year", () => {
   fixture.donorName = null;
   fixture.data = [
     gift({ amount: 80, refundedAmount: 12.25, olderGiftsOmitted: true }),
@@ -155,7 +155,7 @@ it("uses the retained amount after a partial refund and qualifies an incomplete 
   ).toBeNull();
 });
 
-it("keeps amounts from different currencies separate", () => {
+test("keeps amounts from different currencies separate", () => {
   fixture.donorName = null;
   fixture.data = [
     gift({ id: "us", amount: 50, currency: "USD" }),
@@ -166,7 +166,7 @@ it("keeps amounts from different currencies separate", () => {
   expect(screen.getAllByText("CA$45.00").length).toBeGreaterThan(0);
 });
 
-it("offers the export for its eligible gifts and does not promise a download for an excluded gift", () => {
+test("offers the export for its eligible gifts and does not promise a download for an excluded gift", () => {
   fixture.donorName = null;
   fixture.data = [gift({ statementYear: null })];
   const view = render(<DonorHistoryPage />);
@@ -181,7 +181,7 @@ it("offers the export for its eligible gifts and does not promise a download for
   ).toBeTruthy();
 });
 
-it("lists a gift's statement year among the Year choices and adds no year for a gift without one", () => {
+test("lists a gift's statement year among the Year choices and adds no year for a gift without one", () => {
   fixture.donorName = null;
   fixture.data = [
     gift({ id: "old-statement", statementYear: year - 9 }),
@@ -197,14 +197,14 @@ it("lists a gift's statement year among the Year choices and adds no year for a 
   );
 });
 
-it("shows Giving activity for <name> even when the signed-in donor has zero gifts", () => {
+test("shows Giving activity for <name> even when the signed-in donor has zero gifts", () => {
   fixture.data = [];
   fixture.donorName = "  Avery Donor  ";
   render(<DonorHistoryPage />);
   expect(screen.getByText("Giving activity for Avery Donor.")).toBeTruthy();
 });
 
-it("lets donors open every month’s exact paid amount from the chart", () => {
+test("lets donors open every month’s exact paid amount from the chart", () => {
   render(<DonorHistoryPage />);
 
   const trigger = screen.getByRole("button", { name: "Monthly amounts" });
@@ -234,7 +234,7 @@ it("lets donors open every month’s exact paid amount from the chart", () => {
   expect(paid[3]).toBe("$0.00");
 });
 
-it("hides the plotted graphic from assistive tech instead of wrapping it in an image role", () => {
+test("hides the plotted graphic from assistive tech instead of wrapping it in an image role", () => {
   render(<DonorHistoryPage />);
 
   expect(
@@ -245,7 +245,7 @@ it("hides the plotted graphic from assistive tech instead of wrapping it in an i
   ).not.toBeNull();
 });
 
-it("keeps the hidden chart out of the tab order", () => {
+test("keeps the hidden chart out of the tab order", () => {
   // Recharts 3 makes the chart surface focusable by default; a focusable
   // element inside aria-hidden would be announced as nothing.
   const source = readFileSync(
@@ -259,7 +259,7 @@ it("keeps the hidden chart out of the tab order", () => {
   expect(source).toMatch(/accessibilityLayer=\{false\}/);
 });
 
-it("offers no table when there is nothing to chart", () => {
+test("offers no table when there is nothing to chart", () => {
   fixture.donorName = null;
   fixture.data = [];
   render(<DonorHistoryPage />);
@@ -270,7 +270,7 @@ it("offers no table when there is nothing to chart", () => {
   ).toBeNull();
 });
 
-it("counts date-only New Year's gifts in the selected year", () => {
+test("counts date-only New Year's gifts in the selected year", () => {
   fixture.donorName = null;
   fixture.data = [gift({ id: "new-year", date: `${year}-01-01`, amount: 10 })];
   render(<DonorHistoryPage />);
@@ -286,7 +286,7 @@ it("counts date-only New Year's gifts in the selected year", () => {
   expect(within(rows[0]!).getByRole("cell").textContent).toBe("$10.00");
 });
 
-it("keeps the year summary short on phones so the records start sooner", () => {
+test("keeps the year summary short on phones so the records start sooner", () => {
   render(<DonorHistoryPage />);
 
   const chartArea = screen
@@ -301,7 +301,7 @@ it("keeps the year summary short on phones so the records start sooner", () => {
   expect(screen.getByText(/Not counted: 1 processing/)).toBeTruthy();
 });
 
-it("says so in the table when a year has no months to list", async () => {
+test("says so in the table when a year has no months to list", async () => {
   const { MonthlyGivingTable } =
     await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/history/monthly-giving-table");
 

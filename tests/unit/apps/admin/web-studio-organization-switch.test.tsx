@@ -7,7 +7,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { StudioTopBar } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
@@ -61,7 +61,7 @@ function openAccountMenu() {
   fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
 }
 
-it("names the organization and offers a switch to a person in more than one", async () => {
+test("names the organization and offers a switch to a person in more than one", async () => {
   render(
     <WebStudioDocument
       scope={SCOPE}
@@ -90,7 +90,7 @@ it("names the organization and offers a switch to a person in more than one", as
   );
 });
 
-it("offers no switch to a person with one place to work", async () => {
+test("offers no switch to a person with one place to work", async () => {
   render(
     <WebStudioDocument
       scope={SCOPE}

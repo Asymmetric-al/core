@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { Replay } from "../issue-2674/privileges-harness";
 import { fixtureIds, fixtureSql } from "../issue-2678/harness";
@@ -13,7 +13,7 @@ import {
   waitsOn,
 } from "./harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 

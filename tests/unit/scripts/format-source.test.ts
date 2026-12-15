@@ -2,10 +2,10 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 import { formatSource } from "../../../scripts/lib/format-source.mts";
 
-it("uses only trusted options; managed content keeps its package order", async () => {
+test("uses only trusted options; managed content keeps its package order", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "managed-format-"));
 
   try {

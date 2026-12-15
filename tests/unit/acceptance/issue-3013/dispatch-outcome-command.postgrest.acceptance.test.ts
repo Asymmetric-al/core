@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   dispatchLedgerRequest,
@@ -40,7 +40,7 @@ const refuse = async () => ({
   error: "connect ECONNREFUSED",
 });
 
-it.runIf(required && !ready)(
+test.runIf(required && !ready)(
   "local-supabase supplies the stack's URL, database, service key and anon key (fails, never skips)",
   () => expect(ready).toBe(true),
 );

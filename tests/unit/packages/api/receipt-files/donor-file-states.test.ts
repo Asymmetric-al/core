@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { loadDonorReceiptFiles } from "../../../../../packages/api/src/receipt-files/donor-file-states";
 
@@ -396,7 +396,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
   });
 });
 
-it("withholds even a ready file when the database marks it for reissue", async () => {
+test("withholds even a ready file when the database marks it for reissue", async () => {
   const { files } = await load(
     {
       gift_receipt_facts: [facts(1)],
@@ -410,7 +410,7 @@ it("withholds even a ready file when the database marks it for reissue", async (
   expect(files.get(gift(1))).toEqual({ state: "reissuing" });
 });
 
-it("fails closed when the current file's reissue marker is malformed", async () => {
+test("fails closed when the current file's reissue marker is malformed", async () => {
   await expect(
     load(
       {

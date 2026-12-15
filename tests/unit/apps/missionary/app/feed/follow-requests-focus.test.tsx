@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React, { useState } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import { FollowerRequestsCard } from "../../../../../../apps/missionary/app/feed/feed-follow-requests";
 
@@ -52,7 +52,7 @@ function Harness() {
 
 afterEach(cleanup);
 
-it("moves focus to the next request while the server is still answering", async () => {
+test("moves focus to the next request while the server is still answering", async () => {
   render(<Harness />);
   const accept = screen.getByRole("button", { name: "Accept Logan Rivera" });
   accept.focus();
@@ -65,7 +65,7 @@ it("moves focus to the next request while the server is still answering", async 
   );
 });
 
-it("says when each person asked", () => {
+test("says when each person asked", () => {
   render(<Harness />);
   const rows = screen.getAllByRole("listitem");
   expect(rows[0]?.textContent).toMatch(/Gives to you · Asked \S/);

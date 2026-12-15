@@ -1,8 +1,8 @@
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { directoryPrefetchCost } from "../../perf/browser-prefetch.mjs";
 
-it("counts tree and segment requests for the observed link when estimating reads per directory view", () => {
+test("counts tree and segment requests for the observed link when estimating reads per directory view", () => {
   const origin = "http://fixture.localhost";
 
   const requests = [

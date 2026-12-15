@@ -1,4 +1,4 @@
-import { expect, it, describe } from "vitest";
+import { expect, it, describe, test } from "vitest";
 import pg from "pg";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -28,7 +28,7 @@ const GUARDED_COMMANDS = [
   "touch_domain_verification_check",
 ];
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migrate job's database",
   () => {
     expect(ADMIN_URL).not.toBe("");

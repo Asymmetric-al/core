@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { SupportTableView } from "../../../../../../../apps/admin/features/support-hub/components/table/SupportTableView";
 
@@ -72,7 +72,7 @@ const conversation: SupportConversation = {
   updatedAt: "2026-04-15T08:00:00.000Z",
 };
 
-it("announces selection without replacing the focused card or its stable conversation ID", () => {
+test("announces selection without replacing the focused card or its stable conversation ID", () => {
   const onSelectConversation = vi.fn();
 
   const view = render(

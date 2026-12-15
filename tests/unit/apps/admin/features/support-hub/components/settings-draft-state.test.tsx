@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { AssignmentRulesForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/assignment/AssignmentRulesForm";
 import { InboxSettingsForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/inbox/InboxSettingsForm";
@@ -662,7 +662,7 @@ describe("Support Hub settings drafts", () => {
   });
 });
 
-it.each([
+test.each([
   ["signatures", "Default signature", "signatures"],
   ["sla", "Default SLA policy", "SLA policies"],
   ["hours", "Business hours", "business hours"],

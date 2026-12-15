@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const feed = vi.hoisted(() => ({
   isLoading: false,
@@ -113,7 +113,7 @@ function failToLoad() {
   return render(<DonorDashboardMainBody />);
 }
 
-it("offers Try again where updates couldn’t load, and says so once", () => {
+test("offers Try again where updates couldn’t load, and says so once", () => {
   failToLoad();
   expect(latest().getByRole("button", { name: "Try again" })).toBeTruthy();
   expect(more().getByText("Updates couldn’t load right now.")).toBeTruthy();
@@ -123,7 +123,7 @@ it("offers Try again where updates couldn’t load, and says so once", () => {
   ).toEqual(["Updates couldn't load right now"]);
 });
 
-it("keeps focus on Try again while updates load again, then moves it to the heading", async () => {
+test("keeps focus on Try again while updates load again, then moves it to the heading", async () => {
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
@@ -162,7 +162,7 @@ it("keeps focus on Try again while updates load again, then moves it to the head
   );
 });
 
-it("returns to Try again and says so again when updates still don’t load", async () => {
+test("returns to Try again and says so again when updates still don’t load", async () => {
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
@@ -189,7 +189,7 @@ it("returns to Try again and says so again when updates still don’t load", asy
   expect(secondAlert.textContent).toBe("Updates couldn't load right now");
 });
 
-it("leaves focus alone when updates recover on their own after a retry that failed again", async () => {
+test("leaves focus alone when updates recover on their own after a retry that failed again", async () => {
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
@@ -215,7 +215,7 @@ it("leaves focus alone when updates recover on their own after a retry that fail
 
 const heading = () => screen.getByRole("heading", { level: 1 });
 
-it("shows updates loading, not an empty feed, while a first load waits offline for the connection", () => {
+test("shows updates loading, not an empty feed, while a first load waits offline for the connection", () => {
   // Nothing has loaded or failed, and nothing is fetching.
   feed.isPending = true;
   feed.isPaused = true;
@@ -239,7 +239,7 @@ it("shows updates loading, not an empty feed, while a first load waits offline f
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
 });
 
-it("moves focus to the heading when updates recover on their own while Try again in the list has focus", async () => {
+test("moves focus to the heading when updates recover on their own while Try again in the list has focus", async () => {
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
@@ -265,7 +265,7 @@ it("moves focus to the heading when updates recover on their own while Try again
   expect(document.activeElement).toBe(heading());
 });
 
-it("moves focus to the heading when updates recover on their own while the latest update's Try again has focus", async () => {
+test("moves focus to the heading when updates recover on their own while the latest update's Try again has focus", async () => {
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   // A refresh failed over a cached update, so the error shows while the
@@ -289,7 +289,7 @@ it("moves focus to the heading when updates recover on their own while the lates
   expect(document.activeElement).toBe(heading());
 });
 
-it("moves focus to the heading when updates recover on their own to an empty feed while the latest update's Try again has focus", async () => {
+test("moves focus to the heading when updates recover on their own to an empty feed while the latest update's Try again has focus", async () => {
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   // A refresh of a loaded, empty feed failed.
@@ -308,7 +308,7 @@ it("moves focus to the heading when updates recover on their own to an empty fee
   expect(document.activeElement).toBe(heading());
 });
 
-it("keeps focus on Go to Updates when a refresh of an empty feed fails on its own", () => {
+test("keeps focus on Go to Updates when a refresh of an empty feed fails on its own", () => {
   // A loaded, empty feed: the latest update offers only Go to Updates.
   const view = render(<DonorDashboardMainBody />);
   const goToUpdates = latest().getByRole("link", { name: "Go to Updates" });

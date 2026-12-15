@@ -8,7 +8,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   round: null as Record<string, unknown> | null,
@@ -84,7 +84,7 @@ afterEach(() => {
   }
 });
 
-it("binds record reconciliation to trusted executor, round identity and engine artifacts", async () => {
+test("binds record reconciliation to trusted executor, round identity and engine artifacts", async () => {
   await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
 
   expect(state.create).toHaveBeenCalledExactlyOnceWith({
@@ -102,7 +102,7 @@ it("binds record reconciliation to trusted executor, round identity and engine a
   );
 });
 
-it.each(["unavailable", "malformed"])(
+test.each(["unavailable", "malformed"])(
   "forwards %s native evidence unchanged without fabricating code failure",
   async (reason) => {
     const outcomes = {
@@ -134,7 +134,7 @@ it.each(["unavailable", "malformed"])(
   },
 );
 
-it("awaits native evidence before settling while retaining cleanup reconciliation", async () => {
+test("awaits native evidence before settling while retaining cleanup reconciliation", async () => {
   let complete!: (value: unknown) => void;
 
   const pendingFaults = new Promise((resolve) => {
@@ -161,7 +161,7 @@ it("awaits native evidence before settling while retaining cleanup reconciliatio
   );
 });
 
-it("retains mounted views during a native hold even when cleanup is not pending", async () => {
+test("retains mounted views during a native hold even when cleanup is not pending", async () => {
   const view = path.join(roots[0]!, "views", "run-record-12345678");
   mkdirSync(view, { recursive: true });
   const candidate = path.join(view, "candidate.txt");
@@ -180,7 +180,7 @@ it("retains mounted views during a native hold even when cleanup is not pending"
   expect(getItem).not.toHaveBeenCalled();
 });
 
-it.each([null, [], { nodes: null }, { nodes: {} }, { nodes: "invalid" }])(
+test.each([null, [], { nodes: null }, { nodes: {} }, { nodes: "invalid" }])(
   "keeps malformed outcomes available for native reconciliation: %j",
   async (outcomes) => {
     writeFileSync(process.env.NODE_OUTCOMES_FILE!, JSON.stringify(outcomes));

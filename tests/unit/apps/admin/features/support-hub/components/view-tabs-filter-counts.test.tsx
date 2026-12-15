@@ -8,7 +8,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { ViewTabs } from "../../../../../../../apps/admin/features/support-hub/components/tabs/ViewTabs";
 
@@ -81,7 +81,7 @@ function viewChoice(name: RegExp) {
   );
 }
 
-it("counts the current search and status facets independently of the selected view", () => {
+test("counts the current search and status facets independently of the selected view", () => {
   fixture.rows = [
     conversation("one", "Receipt question", "open"),
     conversation("two", "Receipt resent", "resolved"),
@@ -127,7 +127,7 @@ it("counts the current search and status facets independently of the selected vi
 
 // The strip keeps the shared tab strip (its look) and Tabs' roving focus, so
 // tabbing in lands on the selected view rather than the first one.
-it("keeps the shared tab strip with the selected view as its one tab stop", async () => {
+test("keeps the shared tab strip with the selected view as its one tab stop", async () => {
   fixture.rows = [conversation("one", "Receipt question", "open")];
   const onValueChange = vi.fn();
   render(

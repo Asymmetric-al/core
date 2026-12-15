@@ -7,7 +7,7 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { EveRetentionPanel } from "../../../../apps/admin/app/(app)/settings/eve/retention-panel";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -21,7 +21,7 @@ afterEach(() => {
   getQueryClient().clear();
 });
 
-it("preserves the expiry action and blocks duplicate activation while pending", async () => {
+test("preserves the expiry action and blocks duplicate activation while pending", async () => {
   let completeExpiry: ((response: Response) => void) | undefined;
 
   const pendingExpiry = new Promise<Response>((resolve) => {
@@ -99,7 +99,7 @@ it("preserves the expiry action and blocks duplicate activation while pending", 
   }
 });
 
-it("keeps the existing permission-error response visible without inventing success", async () => {
+test("keeps the existing permission-error response visible without inventing success", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {

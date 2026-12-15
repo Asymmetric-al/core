@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 import { LAYOUT_PREFIX, shellFromLayout } from "./layout-shell";
 
@@ -119,7 +119,7 @@ afterEach(() => {
   }
 });
 
-it("mounts one missionary palette with the existing sidebar destinations", async () => {
+test("mounts one missionary palette with the existing sidebar destinations", async () => {
   const view = render(
     <Shell>
       <h1>Workspace</h1>
@@ -157,7 +157,7 @@ it("mounts one missionary palette with the existing sidebar destinations", async
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
 });
 
-it.each([
+test.each([
   "/login",
   "/register",
   "/forgot-password",
@@ -195,7 +195,7 @@ it.each([
   expect(navigation.push).not.toHaveBeenCalled();
 });
 
-it("releases an open workspace palette and its shortcut when returning to login", async () => {
+test("releases an open workspace palette and its shortcut when returning to login", async () => {
   const content = (
     <Shell>
       <h1>Current page</h1>

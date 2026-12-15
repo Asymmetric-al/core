@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { initialProfile } from "../../../../apps/missionary/app/profile/profile-model";
 import { ProfileHeaderActions } from "../../../../apps/missionary/app/profile/profile-primitives";
@@ -24,7 +24,7 @@ const profile = { ...initialProfile, firstName: "Jane", lastName: "Doe" };
 // The donor app has no published page per missionary yet, so a copied
 // `/workers/jane-doe` link or a "View Public Page" tab would lead supporters
 // to a missing page. The profile says so plainly instead.
-it("offers no copy-link or public-page action while no public page exists", () => {
+test("offers no copy-link or public-page action while no public page exists", () => {
   render(
     <ProfileHeaderActions
       hasChanges={false}
@@ -42,7 +42,7 @@ it("offers no copy-link or public-page action while no public page exists", () =
   expect(screen.getByRole("button", { name: "Save changes" })).toBeTruthy();
 });
 
-it("tells the missionary their public giving page isn't published yet", () => {
+test("tells the missionary their public giving page isn't published yet", () => {
   render(
     <ProfilePreviewColumn
       profile={profile}
@@ -59,7 +59,7 @@ it("tells the missionary their public giving page isn't published yet", () => {
 // The preview shows how the page will look; its give box and tabs must not
 // act (there is no checkout in the missionary app), while the size toggle
 // stays usable.
-it.each(["mobile", "desktop"] as const)(
+test.each(["mobile", "desktop"] as const)(
   "keeps the %s preview look-only",
   (previewMode) => {
     render(

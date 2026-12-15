@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { TaskDetailsSheet } from "../../../../packages/missionary/components/tasks/task-details-sheet";
 import { TaskViewTabs } from "../../../../packages/missionary/components/tasks/task-view-tabs";
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
@@ -24,7 +24,7 @@ const task: Task = {
   updated_at: "2026-10-03T00:00:00Z",
 };
 
-it("names the task details Sheet through its extracted header", () => {
+test("names the task details Sheet through its extracted header", () => {
   render(
     <TaskDetailsSheet
       task={task}
@@ -38,12 +38,12 @@ it("names the task details Sheet through its extracted header", () => {
   expect(screen.getByRole("dialog", { name: "Follow up" })).toBeTruthy();
 });
 
-it("names the priority selector through SelectControlLabel", () => {
+test("names the priority selector through SelectControlLabel", () => {
   render(<TaskDialog task={task} open onOpenChange={vi.fn()} />);
   expect(screen.getByRole("combobox", { name: "Priority" })).toBeTruthy();
 });
 
-it("clears the due date through a named keyboard control and returns focus to its picker", () => {
+test("clears the due date through a named keyboard control and returns focus to its picker", () => {
   render(
     <TaskDialog
       task={{ ...task, due_date: "2026-04-01T10:00:00.000Z" }}
@@ -60,14 +60,14 @@ it("clears the due date through a named keyboard control and returns focus to it
   expect(screen.queryByRole("button", { name: "Clear due date" })).toBeNull();
 });
 
-it("offers task view filters directly without requiring a mobile site-navigation panel", () => {
+test("offers task view filters directly without requiring a mobile site-navigation panel", () => {
   const onViewChange = vi.fn();
   render(<TaskViewTabs currentView="all" onViewChange={onViewChange} />);
   fireEvent.click(screen.getByRole("button", { name: "Due Today" }));
   expect(onViewChange).toHaveBeenCalledWith("due_today");
 });
 
-it("names kanban creation and editing controls independently of their icons", () => {
+test("names kanban creation and editing controls independently of their icons", () => {
   const onEditTask = vi.fn();
   render(
     <TaskKanbanBoard
@@ -87,7 +87,7 @@ it("names kanban creation and editing controls independently of their icons", ()
   expect(onEditTask).toHaveBeenCalledWith(task);
 });
 
-it.each([
+test.each([
   ["not_started", "Mark done", "Mark done: Follow up"],
   ["completed", "Reopen", "Reopen: Follow up"],
 ] as const)(

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 
@@ -19,7 +19,7 @@ const endpoint = "http://localhost/api/admin/contribution-operations/parked";
 const id = "00000000-0000-4000-8000-000000000001";
 const event = "00000000-0000-4000-8000-000000000002";
 
-it("passes the decision and bounded directory candidates through the staff session", async () => {
+test("passes the decision and bounded directory candidates through the staff session", async () => {
   rpc.mockResolvedValueOnce({ data: [id], error: null });
 
   const res = await parkedGET(
@@ -46,7 +46,7 @@ it("passes the decision and bounded directory candidates through the staff sessi
   });
 });
 
-it.each([
+test.each([
   ["PARKED_GENERATION_CHANGED", "Item changed"],
   ["PARKED_GENERATION_CHANGED", "Item already decided"],
   ["PARKED_BINDING_INACTIVE", "blocked binding"],

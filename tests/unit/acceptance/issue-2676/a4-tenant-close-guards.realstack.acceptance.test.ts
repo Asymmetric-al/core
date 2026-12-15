@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import {
@@ -22,7 +30,7 @@ type Settled = { code: string | null; message: string; result?: unknown };
 
 type World = { side: Side; hosts: Hosts };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate job requires TENANT_GUARD_IT_ADMIN_DATABASE_URL",
   () => expect(ADMIN_URL).not.toBe(""),
 );

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { totp } from "../../../e2e/helpers/totp";
 import { insertRow, removeTenants } from "./no-super-admin-fixture";
@@ -13,7 +13,7 @@ const service = process.env.WP2C_REST_IT_SERVICE_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
 const ready = [url, database, anon, service].every(Boolean);
 
-it.runIf(required && !ready)(
+test.runIf(required && !ready)(
   "local-supabase supplies the stack's URL, database, anon key and service key (fails, never skips)",
   () => expect(ready).toBe(true),
 );

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 
 import {
   BROWSER_INSTALL,
@@ -191,7 +191,7 @@ const mailJobs = ["local-supabase-auth-mail-a", "local-supabase-auth-mail-b"];
 const jobs = loadWorkflowJobs(".github/workflows/local-supabase.yml");
 const mailStep = "Run the auth email round trips";
 
-it("runs the seeded CMS journey once on the existing three app servers", async () => {
+test("runs the seeded CMS journey once on the existing three app servers", async () => {
   const spec = "tests/e2e/cms-local-happy-path.spec.ts";
 
   const owners = mailJobs.flatMap((id) =>
@@ -222,7 +222,7 @@ it("runs the seeded CMS journey once on the existing three app servers", async (
   }
 });
 
-it("assigns every configured mail spec once to two independent jobs", () => {
+test("assigns every configured mail spec once to two independent jobs", () => {
   expect(steps.some((s) => s.name === mailStep)).toBe(false);
 
   const all = mailJobs.flatMap((id) => {
@@ -251,7 +251,7 @@ it("assigns every configured mail spec once to two independent jobs", () => {
   expect(mailConfig.retries).toBe(0);
 });
 
-it.each(mailJobs)(
+test.each(mailJobs)(
   "%s reports failed setup, browser or journeys and respects cancellation",
   (id) => {
     const job = jobs[id]!;

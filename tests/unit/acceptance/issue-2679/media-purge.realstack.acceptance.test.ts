@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { loadManifest } from "../../../../scripts/verify/field-policy-census.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
@@ -22,7 +22,7 @@ const ROLLBACK_PATH = path.resolve(
   "supabase/migrations/rollback_20270113010000_media_purge_and_generations.sql",
 );
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => {
     expect(ADMIN_URL).not.toBe("");

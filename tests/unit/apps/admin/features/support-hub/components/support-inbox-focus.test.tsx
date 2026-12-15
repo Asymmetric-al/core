@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { SupportInbox } from "../../../../../../../apps/admin/features/support-hub/components/SupportInbox";
 import { useShortcut } from "../../../../../../../packages/ui/components/primitives/shortcut";
@@ -410,7 +410,7 @@ function boardCard(subject: string) {
   });
 }
 
-it("shows inbox controls only after their preceding setup notice has resolved", () => {
+test("shows inbox controls only after their preceding setup notice has resolved", () => {
   fixture.currentAgentId = null;
   fixture.agentsLoading = true;
   fixture.savedViewsLoading = true;
@@ -432,7 +432,7 @@ it("shows inbox controls only after their preceding setup notice has resolved", 
   expect(boardCard("Receipt question")).toBeTruthy();
 });
 
-it("keeps the inbox usable if setup permissions fail to load", () => {
+test("keeps the inbox usable if setup permissions fail to load", () => {
   fixture.currentAgentId = null;
   fixture.agentsLoading = true;
   fixture.savedViewsError = true;
@@ -441,7 +441,7 @@ it("keeps the inbox usable if setup permissions fail to load", () => {
   expect(screen.queryByText("Support agent setup")).toBeNull();
 });
 
-it("shows the inbox to a known agent while setup permissions are still loading", () => {
+test("shows the inbox to a known agent while setup permissions are still loading", () => {
   fixture.savedViewsLoading = true;
   render(<SupportInbox />);
   expect(boardCard("Receipt question")).toBeTruthy();

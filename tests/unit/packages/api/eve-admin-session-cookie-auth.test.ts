@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, test, vi } from "vitest";
 
 const { getAuthContextMock, getSupabasePublicConfigMock, checkBearer } =
   vi.hoisted(() => ({
@@ -139,7 +139,7 @@ describe("Eve admin cookie authentication", () => {
   });
 });
 
-it.each([" ", "  "])(
+test.each([" ", "  "])(
   "refuses an expired staff session on the direct Eve channel with separator %j",
   async (space) => {
     getAuthContextMock.mockResolvedValue(verifiedAdmin);

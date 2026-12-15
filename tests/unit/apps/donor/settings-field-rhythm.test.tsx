@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 
 vi.mock("@asym/database/hooks", () => ({
@@ -55,13 +55,13 @@ function gaps(element: Element) {
 
 // Postal changes belong to the postal record's own command, so the profile
 // form does not edit the mailing address.
-it("offers no mailing-address editor in the profile form", () => {
+test("offers no mailing-address editor in the profile form", () => {
   render(<DonorSettingsPage />);
   expect(screen.queryByRole("group", { name: "Mailing address" })).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Street address" })).toBeNull();
 });
 
-it("spaces the details form on one rhythm inside one field group", () => {
+test("spaces the details form on one rhythm inside one field group", () => {
   render(<DonorSettingsPage />);
 
   const firstName = screen.getByRole("textbox", { name: "First name" });
@@ -73,7 +73,7 @@ it("spaces the details form on one rhythm inside one field group", () => {
   expect(gaps(contactGrid)).toEqual(["gap-4"]);
 });
 
-it("puts the read-only sign-in email after the fields people can edit", () => {
+test("puts the read-only sign-in email after the fields people can edit", () => {
   render(<DonorSettingsPage />);
 
   const phone = screen.getByRole("textbox", { name: "Phone" });
@@ -85,7 +85,7 @@ it("puts the read-only sign-in email after the fields people can edit", () => {
 
 // Each field is tied to its visible label by `for`/`id`, which assistive
 // technology and static audits both read, not only through a wrapper.
-it("ties every details field to its visible label explicitly", () => {
+test("ties every details field to its visible label explicitly", () => {
   render(<DonorSettingsPage />);
 
   for (const name of ["First name", "Last name", "Phone"]) {
@@ -96,7 +96,7 @@ it("ties every details field to its visible label explicitly", () => {
   }
 });
 
-it.each([
+test.each([
   ["on", "1"],
   ["off", ""],
 ])(

@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { act } from "react";
 import { hydrateRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { MotionProvider } from "../../../../packages/lib/motion-provider";
 import { MotionPreset } from "../../../../packages/ui/components/primitives/motion-preset";
@@ -25,7 +25,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("hydrates server-rendered motion markup under reduced motion with no recoverable error and no hydration warning", async () => {
+test("hydrates server-rendered motion markup under reduced motion with no recoverable error and no hydration warning", async () => {
   const container = document.createElement("div");
   container.innerHTML = execFileSync(
     "bun",

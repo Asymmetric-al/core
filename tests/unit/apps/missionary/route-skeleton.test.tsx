@@ -2,7 +2,7 @@
 
 import { cleanup, render } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import AnalyticsLoading from "../../../../apps/missionary/app/analytics/loading";
 import TasksLoading from "../../../../apps/missionary/app/tasks/loading";
@@ -37,7 +37,7 @@ function markupOf(Skeleton: () => React.ReactNode) {
   return renderToString(<Skeleton />);
 }
 
-it.each([
+test.each([
   ["/tasks", TasksLoading],
   [`/${TA}/tasks`, TasksLoading],
   ["/analytics", AnalyticsLoading],
@@ -51,7 +51,7 @@ it.each([
   );
 });
 
-it.each(["/", "/donors", "/feed", "/settings", "/tasks/archive"])(
+test.each(["/", "/donors", "/feed", "/settings", "/tasks/archive"])(
   "shows the generic skeleton at %s, which has none of its own",
   (pathname) => {
     navigation.pathname = pathname;
@@ -62,7 +62,7 @@ it.each(["/", "/donors", "/feed", "/settings", "/tasks/archive"])(
   },
 );
 
-it("keeps the workspace chrome and one loading status around any route's skeleton", () => {
+test("keeps the workspace chrome and one loading status around any route's skeleton", () => {
   for (const pathname of ["/tasks", "/donors"]) {
     navigation.pathname = pathname;
     const view = render(<RouteSkeleton />);
@@ -72,7 +72,7 @@ it("keeps the workspace chrome and one loading status around any route's skeleto
   }
 });
 
-it("holds no tenant", () => {
+test("holds no tenant", () => {
   navigation.pathname = `/${TA}/tasks`;
   expect(renderToString(<RouteSkeleton />)).not.toContain(TA);
 });

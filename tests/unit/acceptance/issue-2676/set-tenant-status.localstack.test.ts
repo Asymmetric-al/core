@@ -3,7 +3,7 @@ import { createHmac, randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 
@@ -19,7 +19,7 @@ const REQUIRED =
 
 const OPS_HOST = "ops.asymmetric.al";
 
-it.runIf(REQUIRED && !READY)(
+test.runIf(REQUIRED && !READY)(
   "requires local Supabase stack values for the operator status route proof",
   () => expect(READY).toBe(true),
 );

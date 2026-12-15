@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   normalizeStoredPostContent,
@@ -88,7 +88,7 @@ describe("WP7 2a: an update names custody images only, and readers are given not
   });
 });
 
-it.each([
+test.each([
   ["<p>&nbsp;<br></p>", false],
   ["<picture><source></picture>", false],
   ["<video>Video fallback</video><audio>Audio fallback</audio>", false],

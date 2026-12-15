@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import pg from "pg";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 import {
@@ -16,11 +16,11 @@ import {
 
 const list = (path: string) => JSON.parse(readFileSync(path, "utf-8"));
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "checks the writer, service helper and human wrapper independently against real grants",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });

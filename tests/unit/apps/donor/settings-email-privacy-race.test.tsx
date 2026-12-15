@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { act } from "react";
 import type { ComponentType } from "react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 
@@ -102,7 +102,7 @@ afterEach(() => {
   store.reset();
 });
 
-it("serializes repeated email preference flips so the last click wins", async () => {
+test("serializes repeated email preference flips so the last click wins", async () => {
   const view = render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
 
@@ -131,7 +131,7 @@ it("serializes repeated email preference flips so the last click wins", async ()
 
 // Each save answers with the whole donor snapshot, so two preference saves in
 // flight at once could land out of order and restore the other's old value.
-it("saves different preferences one at a time, in click order", async () => {
+test("saves different preferences one at a time, in click order", async () => {
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
 

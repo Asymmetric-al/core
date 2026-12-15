@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import { donorPortalLinkRedirect } from "../../../packages/api/src/auth/donor-portal-admission";
 
@@ -29,7 +29,7 @@ beforeEach(() => {
   state.operator.mockResolvedValue({ data: false, error: null });
 });
 
-it.each([
+test.each([
   ["found", null],
   ["none", "/auth/claim"],
   ["multiple", "/no-access"],
@@ -46,7 +46,7 @@ it.each([
   });
 });
 
-it("refuses an unreadable donor record or an unlinked operator", async () => {
+test("refuses an unreadable donor record or an unlinked operator", async () => {
   state.lookup
     .mockRejectedValueOnce(new Error("unavailable"))
     .mockResolvedValue({ status: "none" });

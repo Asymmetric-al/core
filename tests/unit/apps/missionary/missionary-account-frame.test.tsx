@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 const navigation = vi.hoisted(() => ({
   pathname: "/login",
@@ -172,7 +172,7 @@ function expectStandalone(view: ReturnType<typeof render>) {
   expect(view.getAllByRole("main")).toHaveLength(1);
 }
 
-it("server-renders login loading without any dashboard chrome", () => {
+test("server-renders login loading without any dashboard chrome", () => {
   const markup = renderToString(
     <Shell>
       <LoginLoading />
@@ -185,7 +185,7 @@ it("server-renders login loading without any dashboard chrome", () => {
   expect(view.getByRole("status", { name: "Loading sign-in" })).toBeTruthy();
 });
 
-it("server-renders registration loading with one full-page content landmark", () => {
+test("server-renders registration loading with one full-page content landmark", () => {
   navigation.pathname = "/register";
 
   const markup = renderToString(
@@ -242,7 +242,7 @@ const accountScreens = [
   ["/no-access", <NoAccessPage key="no-access" />],
 ] as const;
 
-it.each(accountScreens)(
+test.each(accountScreens)(
   "renders %s standalone before hydration and on mount",
   (pathname, content) => {
     navigation.pathname = pathname;
@@ -280,7 +280,7 @@ it.each(accountScreens)(
   },
 );
 
-it.each([
+test.each([
   "/login/anything",
   "/register/step",
   "/forgot-password/sent",
@@ -304,7 +304,7 @@ it.each([
 // never had pages for (council round 1, A13). Workspace pages are tenant
 // addresses; /auth/callback is a route handler, where the layout's gate
 // renders nothing (A24).
-it.each([
+test.each([
   LAYOUT_PREFIX,
   `${LAYOUT_PREFIX}/tasks`,
   `${LAYOUT_PREFIX}/login-history`,
@@ -323,7 +323,7 @@ it.each([
   ).toBeTruthy();
 });
 
-it.each(["/boneyard", "/boneyard/capture"])(
+test.each(["/boneyard", "/boneyard/capture"])(
   "preserves the special capture frame on %s",
   (pathname) => {
     navigation.pathname = pathname;
@@ -337,7 +337,7 @@ it.each(["/boneyard", "/boneyard/capture"])(
   },
 );
 
-it.each(["palette", "sidebar"])(
+test.each(["palette", "sidebar"])(
   "unmounts an open %s portal and both workspace shortcuts on login, then restores navigation",
   async (overlay) => {
     navigation.pathname = `${LAYOUT_PREFIX}/tasks`;

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("@asym/database/hooks", () => ({
   useMobilizeCandidates: () => {
@@ -15,7 +15,7 @@ const { default: Mobilize } =
 
 afterEach(cleanup);
 
-it("explains the disconnected pipeline and keeps the real Locations destination", () => {
+test("explains the disconnected pipeline and keeps the real Locations destination", () => {
   render(<Mobilize />);
   expect(screen.getByText("Pipeline not connected yet")).toBeTruthy();
   expect(

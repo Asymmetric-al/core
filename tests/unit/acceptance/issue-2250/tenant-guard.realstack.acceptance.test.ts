@@ -62,7 +62,7 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { callsIntoCommandSchemas } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
@@ -219,7 +219,7 @@ function bareTargets(src: string, args: string[]): string[] {
     .filter((t) => !t.includes(".") && !ok.has(t.toLowerCase()));
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "11: the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

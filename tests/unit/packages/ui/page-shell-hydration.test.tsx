@@ -1,6 +1,6 @@
 import React from "react";
 import { renderToString } from "react-dom/server";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const motionPreference = vi.hoisted(() => ({ reduce: false }));
 
@@ -31,6 +31,6 @@ function html(reduce: boolean) {
 
 // The server can't know the visitor's motion preference, so the first client
 // render must match whatever the server sent.
-it("renders the page header identically with and without reduced motion", () => {
+test("renders the page header identically with and without reduced motion", () => {
   expect(html(true)).toBe(html(false));
 });

@@ -11,7 +11,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useLayoutEffect } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { useWorkerFeedPageView } from "../../../../apps/missionary/app/feed/use-worker-feed-page-view";
 import { useProfilePageView } from "../../../../apps/missionary/app/profile/use-profile-page-view";
@@ -86,7 +86,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("clears a saved composer revision even if its route remounts before completion", async () => {
+test("clears a saved composer revision even if its route remounts before completion", async () => {
   const view = renderWithDrafts(<Composer />);
   await waitFor(() => expect(feed.isLoading).toBe(false));
   fireEvent.change(screen.getByLabelText("Post content"), {
@@ -122,7 +122,7 @@ it("clears a saved composer revision even if its route remounts before completio
   expect(feed.hasUnsavedWriting).toBe(false);
 });
 
-it("does not retain whitespace-only new composer content as dirty", async () => {
+test("does not retain whitespace-only new composer content as dirty", async () => {
   renderWithDrafts(<Composer />);
   await waitFor(() => expect(feed.isLoading).toBe(false));
   fireEvent.change(screen.getByLabelText("Post content"), {
@@ -134,7 +134,7 @@ it("does not retain whitespace-only new composer content as dirty", async () => 
   expect(unload.defaultPrevented).toBe(false);
 });
 
-it("clears retained profile content after authoritative read-access loss", async () => {
+test("clears retained profile content after authoritative read-access loss", async () => {
   renderWithDrafts(
     <QueryProvider>
       <ProfileEditor />
@@ -156,7 +156,7 @@ it("clears retained profile content after authoritative read-access loss", async
   expect(unload.defaultPrevented).toBe(false);
 });
 
-it("clears composer content and exposes unavailable read access after a feed denial", async () => {
+test("clears composer content and exposes unavailable read access after a feed denial", async () => {
   renderWithDrafts(<Composer />);
   await waitFor(() => expect(feed.isLoading).toBe(false));
   fireEvent.change(screen.getByLabelText("Post content"), {
@@ -169,7 +169,7 @@ it("clears composer content and exposes unavailable read access after a feed den
   expect(feed.hasUnsavedWriting).toBe(false);
 });
 
-it("does not autosave on rights regain after eviction, but rearms after an explicit edit", async () => {
+test("does not autosave on rights regain after eviction, but rearms after an explicit edit", async () => {
   const savedDraft = {
     id: "existing",
     title: "",
@@ -239,7 +239,7 @@ it("does not autosave on rights regain after eviction, but rearms after an expli
   expect(feed.hasUnsavedWriting).toBe(false);
 });
 
-it("restores missionary profile edits after five routes and a failed save", async () => {
+test("restores missionary profile edits after five routes and a failed save", async () => {
   const view = renderWithDrafts(
     <QueryProvider>
       <ProfileEditor />
@@ -279,7 +279,7 @@ it("restores missionary profile edits after five routes and a failed save", asyn
   );
 });
 
-it("retains composer context and newer writing across eviction during a save", async () => {
+test("retains composer context and newer writing across eviction during a save", async () => {
   const view = renderWithDrafts(<Composer />);
   await waitFor(() => expect(feed.isLoading).toBe(false));
   fireEvent.change(screen.getByLabelText("Post content"), {
@@ -337,7 +337,7 @@ it("retains composer context and newer writing across eviction during a save", a
   expect(screen.getByLabelText("Post content")).toHaveProperty("value", "");
 });
 
-it("saves the retained revision when an old profile drain continues after remount", async () => {
+test("saves the retained revision when an old profile drain continues after remount", async () => {
   const editor = (
     <QueryProvider>
       <ProfileEditor />
@@ -390,7 +390,7 @@ it("saves the retained revision when an old profile drain continues after remoun
   expect(profile.profile.location).toBe("C");
 });
 
-it("does not dispatch a queued publish after the composer is discarded", async () => {
+test("does not dispatch a queued publish after the composer is discarded", async () => {
   const draft = {
     id: "cancel-queued-publish",
     title: "",

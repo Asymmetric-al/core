@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { StatsStrip } from "../../../../../../../apps/admin/features/support-hub/components/stats/StatsStrip";
 
 const state = vi.hoisted(() => ({ loading: true, error: false }));
@@ -29,7 +29,7 @@ vi.mock(
 
 afterEach(cleanup);
 
-it("delegates loading and unavailable figures to shared MetricCard state", () => {
+test("delegates loading and unavailable figures to shared MetricCard state", () => {
   const { rerender, container } = render(<StatsStrip />);
   expect(
     [...container.querySelectorAll('[data-slot="metric-card"]')].every(

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   buildNeedsYou,
@@ -8,7 +8,7 @@ import {
 
 const NOW = new Date(2026, 10, 10, 12);
 
-it("retains gift currency in home cards and thank-you prompts", () => {
+test("retains gift currency in home cards and thank-you prompts", () => {
   for (const [currency, expected] of [
     ["JPY", "¥1,000"],
     ["BHD", "BHD 1.000"],

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { createEngagedEveKillSwitchState } from "../../../../packages/api/src/eve/governance/types";
 import {
@@ -561,7 +561,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
   });
 });
 
-it.each([true, false])(
+test.each([true, false])(
   "refuses Eve reads and updates when tenant administrator=%s lacks an operator session",
   async (isTenantAdmin) => {
     state.auth = {

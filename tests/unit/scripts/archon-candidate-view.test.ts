@@ -12,7 +12,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import { prepareCandidateView } from "../../../scripts/archon-factory/pack/.shared/candidate-view.mjs";
 
@@ -74,7 +74,7 @@ function fixture() {
   };
 }
 
-it("materializes the exact committed candidate without dirty files, credentials or Git metadata", async () => {
+test("materializes the exact committed candidate without dirty files, credentials or Git metadata", async () => {
   const { input } = fixture();
   const view = await prepareCandidateView(input);
   expect(
@@ -94,7 +94,7 @@ it("materializes the exact committed candidate without dirty files, credentials 
   expect(view.contentDigest).toMatch(/^[a-f0-9]{64}$/);
 });
 
-it("creates independent first-pass views without peer artifacts", async () => {
+test("creates independent first-pass views without peer artifacts", async () => {
   const { input } = fixture();
   const first = await prepareCandidateView(input);
   writeFileSync(
@@ -109,7 +109,7 @@ it("creates independent first-pass views without peer artifacts", async () => {
   expect(second.contentDigest).toBe(first.contentDigest);
 });
 
-it("rejects refs, unrelated bases and unrecognized roles before materializing", async () => {
+test("rejects refs, unrelated bases and unrecognized roles before materializing", async () => {
   const { input, git } = fixture();
   await expect(
     prepareCandidateView({ ...input, candidateSha: "HEAD" }),
@@ -125,7 +125,7 @@ it("rejects refs, unrelated bases and unrecognized roles before materializing", 
   ).rejects.toThrow(/ancestor/);
 });
 
-it("rejects tracked symlinks rather than following them outside the candidate", async () => {
+test("rejects tracked symlinks rather than following them outside the candidate", async () => {
   const { input, git } = fixture();
   const objectId = git("rev-parse", `${input.candidateSha}:source.txt`);
   git("update-index", "--add", "--cacheinfo", `120000,${objectId},escape`);
@@ -135,7 +135,7 @@ it("rejects tracked symlinks rather than following them outside the candidate", 
   ).rejects.toThrow(/mode/);
 });
 
-it("rejects gitlinks and case-colliding paths rather than making ambiguous views", async () => {
+test("rejects gitlinks and case-colliding paths rather than making ambiguous views", async () => {
   const { input, git } = fixture();
   git("update-index", "--add", "--cacheinfo", `160000,${input.baseSha},module`);
   git("-c", "core.hooksPath=", "commit", "--quiet", "-m", "gitlink");
@@ -151,7 +151,7 @@ it("rejects gitlinks and case-colliding paths rather than making ambiguous views
   ).rejects.toThrow(/colliding/);
 });
 
-it("rejects output inside source and source inside output", async () => {
+test("rejects output inside source and source inside output", async () => {
   const { input } = fixture();
   const nested = path.join(input.repositoryDirectory, "views");
   mkdirSync(nested);
@@ -166,7 +166,7 @@ it("rejects output inside source and source inside output", async () => {
   ).rejects.toThrow(/disjoint/);
 });
 
-it.each([
+test.each([
   ["Config/one.txt", "config/two.txt"],
   ["Config", "config/one.txt"],
 ])(
@@ -202,7 +202,7 @@ it.each([
   },
 );
 
-it("does not run candidate smudge filters or checkout hooks", async () => {
+test("does not run candidate smudge filters or checkout hooks", async () => {
   const { input, git } = fixture();
   writeFileSync(
     path.join(input.repositoryDirectory, ".gitattributes"),
@@ -224,7 +224,7 @@ it("does not run candidate smudge filters or checkout hooks", async () => {
   expect(view.isolationQualified).toBe(false);
 });
 
-it("rejects a source subdirectory before writing inside the actual checkout", async () => {
+test("rejects a source subdirectory before writing inside the actual checkout", async () => {
   const { input } = fixture();
   const subdirectory = path.join(input.repositoryDirectory, "subdirectory");
   const nestedViews = path.join(input.repositoryDirectory, "views");
@@ -260,7 +260,7 @@ function commitFiles(
   return git("rev-parse", "HEAD");
 }
 
-it("materializes a candidate larger than one object read", async () => {
+test("materializes a candidate larger than one object read", async () => {
   const made = fixture();
   const megabyte = Buffer.alloc(1_048_576, "core factory view\n");
 
@@ -288,7 +288,7 @@ it("materializes a candidate larger than one object read", async () => {
   );
 }, 120_000);
 
-it("reads objects in bounded batches and still writes every file exactly", async () => {
+test("reads objects in bounded batches and still writes every file exactly", async () => {
   const made = fixture();
 
   const files = {
@@ -319,7 +319,7 @@ it("reads objects in bounded batches and still writes every file exactly", async
   }
 });
 
-it.each([
+test.each([
   ["one file", { maxFileBytes: 8 }],
   ["the whole view", { maxViewBytes: 16 }],
 ])(
@@ -339,7 +339,7 @@ it.each([
   },
 );
 
-it.each([{ batchBytes: 0 }, { maxFileBytes: 1.5 }, { maxViewBytes: -1 }])(
+test.each([{ batchBytes: 0 }, { maxFileBytes: 1.5 }, { maxViewBytes: -1 }])(
   "rejects an invalid limit %o",
   async (limits) => {
     const { input } = fixture();

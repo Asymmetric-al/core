@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import * as publicPage from "@asym/lib/cms/public-page";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 
 const fetchPage = vi.hoisted(() =>
   vi.fn(() => {
@@ -43,7 +43,7 @@ function firstSegments(dir: string): string[] {
   });
 }
 
-it("reserves every donor route, and /home, which the proxy answers now that next.config.ts redirects nothing (AL-2680 4e part 2b), while it owns that address", async () => {
+test("reserves every donor route, and /home, which the proxy answers now that next.config.ts redirects nothing (AL-2680 4e part 2b), while it owns that address", async () => {
   expect(readFileSync("apps/donor/next.config.ts", "utf-8")).not.toMatch(
     /redirects\s*\(/,
   );
@@ -60,7 +60,7 @@ it("reserves every donor route, and /home, which the proxy answers now that next
   }
 });
 
-it("frees give as one segment and donate, which no route or redirect owns, and keeps missionaries for good", () => {
+test("frees give as one segment and donate, which no route or redirect owns, and keeps missionaries for good", () => {
   for (const slug of ["give", "donate", "donate/monthly"]) {
     expect(publicPage.isReservedPublicPageSlug(slug), slug).toBe(false);
   }
@@ -71,7 +71,7 @@ it("frees give as one segment and donate, which no route or redirect owns, and k
   expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS).not.toContain("donate");
 });
 
-it("the route policy holds exactly the first segments a donor route serves", async () => {
+test("the route policy holds exactly the first segments a donor route serves", async () => {
   const policy = await import("../../../apps/donor/lib/route-policy");
   expect([...(policy.DONOR_ROUTED_FIRST_SEGMENTS ?? [])].sort()).toEqual(
     [...new Set(firstSegments(app))].sort(),

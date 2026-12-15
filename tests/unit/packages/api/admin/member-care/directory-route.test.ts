@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { GET } from "../../../../../../packages/api/src/admin/member-care/directory";
 
@@ -54,7 +54,7 @@ vi.mock("@asym/api/reads/member-care", () => ({
     .mockResolvedValue({ personnel: [{ id: "member" }], total: 290 }),
 }));
 
-it("preserves the directory array contract and exposes total and cap headers", async () => {
+test("preserves the directory array contract and exposes total and cap headers", async () => {
   const response = await GET(
     new NextRequest("https://example.test/api/admin/member-care/directory"),
   );

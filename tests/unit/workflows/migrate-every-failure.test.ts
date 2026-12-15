@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { runJobSteps } from "../helpers/step-outcomes";
 import {
@@ -22,7 +22,7 @@ const ids = [
 
 const condition = `\${{ !cancelled() && steps.seed.outcome == 'success' }}`;
 
-it("requires every database job to succeed before e2e-smoke-gate can pass", () => {
+test("requires every database job to succeed before e2e-smoke-gate can pass", () => {
   const gate = jobs["e2e-smoke-gate"]!;
   expect(needsList(gate)).toEqual([...ids, "smoke", "test-e2e-smoke"]);
   expect(gateEnforcementProblems(gate, ids)).toEqual([]);
@@ -79,7 +79,7 @@ describe.each(ids)("%s", (id) => {
 const action = "./.github/actions/setup-migration-database";
 const workflow = ".github/workflows/ci-integration.yml";
 
-it.each(ids)(
+test.each(ids)(
   "%s keeps fork rejection, checkout and seed around the shared setup",
   (id) => {
     const raw = loadWorkflowDocument(workflow).jobs![id]!.steps!;
@@ -93,7 +93,7 @@ it.each(ids)(
   },
 );
 
-it.each(["removed", "reordered"])(
+test.each(["removed", "reordered"])(
   "rejects a %s setup step inside the composite",
   (change) => {
     const setup = jobs

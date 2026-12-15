@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 // WP2b, AL-2675: the dialog reads partners from the workspace's redacted
 // partner route and saves through the task routes, both behind the own-API
@@ -130,7 +130,7 @@ function expectNoTaskWrites() {
   );
 }
 
-it.each(["Escape", "Cancel"] as const)(
+test.each(["Escape", "Cancel"] as const)(
   "opens the real Create Task dialog from Add Task keyboard activation and returns focus after %s without writes",
   async (dismissal) => {
     render(
@@ -179,7 +179,7 @@ it.each(["Escape", "Cancel"] as const)(
   },
 );
 
-it("WP7 1e, issue 2835 point 3: the task dialog reads its partners afresh each time it opens", async () => {
+test("WP7 1e, issue 2835 point 3: the task dialog reads its partners afresh each time it opens", async () => {
   boundaries.donorRead.mockClear();
   render(<DonorTasks donorId="donor-anna-fixture" donorName="Anna Fixture" />);
   const trigger = screen.getByRole("button", { name: "Add task" });
@@ -195,7 +195,7 @@ it("WP7 1e, issue 2835 point 3: the task dialog reads its partners afresh each t
   }
 });
 
-it("WP7 1e, issue 2835 point 4: when Partners comes back, a tasks panel still marked not set up asks again", async () => {
+test("WP7 1e, issue 2835 point 4: when Partners comes back, a tasks panel still marked not set up asks again", async () => {
   boundaries.tasksNotSetUp = true;
   boundaries.refresh.mockClear();
 

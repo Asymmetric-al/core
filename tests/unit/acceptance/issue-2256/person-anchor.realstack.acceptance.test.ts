@@ -2,7 +2,7 @@ import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { UNADMITTED_TABLE_GRANTS_SQL } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 import {
@@ -55,7 +55,7 @@ function profilesTenantIdReads(source: string): string[] {
     .sort();
 }
 
-it("6: the profiles.tenant_id probe finds a read through the bare table name or any alias, the table name quoted or not", () => {
+test("6: the profiles.tenant_id probe finds a read through the bare table name or any alias, the table name quoted or not", () => {
   expect(
     profilesTenantIdReads(
       "SELECT x.tenant_id FROM public.profiles AS x WHERE x.id = $1",
@@ -86,7 +86,7 @@ it("6: the profiles.tenant_id probe finds a read through the bare table name or 
   ).toEqual([]);
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "OQ9: the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

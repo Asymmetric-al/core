@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, test } from "vitest";
 
 import {
   loadWorkflowDocument,
@@ -101,11 +101,11 @@ function directInstallerJobs(directory: string) {
   return found;
 }
 
-it("has no direct legacy installer calls in workflow steps", () => {
+test("has no direct legacy installer calls in workflow steps", () => {
   expect(directInstallerJobs(".github/workflows")).toEqual([]);
 });
 
-it.each([
+test.each([
   ["ci-integration.yml", "bash scripts/github/install-canvas-deps.sh"],
   ["local-supabase.yml", "bunx playwright install --with-deps chromium"],
   ["new-workflow.yaml", "bunx playwright install chromium"],
@@ -136,7 +136,7 @@ function expectInstallCommands(installSteps: WorkflowStep[]) {
   }
 }
 
-it.each([
+test.each([
   ["workflow", "jobs:", "defaults:\n  run:\n    shell: bash {0}\njobs:"],
   [
     "job",
@@ -166,7 +166,7 @@ it.each([
   },
 );
 
-it.each(installerJobs)(
+test.each(installerJobs)(
   "uses verified installers in %s / %s",
   (workflow, name, browser) => {
     const steps = workflowJobs(

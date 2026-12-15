@@ -16,7 +16,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 const ROOT = new URL("../../../../", import.meta.url);
 
@@ -155,7 +155,7 @@ describe("#2308 static contracts (A)", () => {
   });
 });
 
-it("uses the custody uploader for the missionary profile photo", () => {
+test("uses the custody uploader for the missionary profile photo", () => {
   const source = read("apps/missionary/app/profile/profile-form-column.tsx");
   expect(source).toContain("uploadFile={uploadUpdateImage}");
   expect(source).not.toContain('path="covers"');

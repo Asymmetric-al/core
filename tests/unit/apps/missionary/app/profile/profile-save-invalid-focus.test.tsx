@@ -10,7 +10,7 @@ import {
 } from "@testing-library/react";
 import React from "react";
 import { toast } from "sonner";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { DraftTestProvider } from "../../../../fixtures/retained-drafts";
 
@@ -121,7 +121,7 @@ function pressEnterIn(field: HTMLInputElement) {
   }
 }
 
-it("saves once when Enter is pressed in a field", async () => {
+test("saves once when Enter is pressed in a field", async () => {
   const phone = await renderPage();
   fireEvent.change(phone, { target: { value: "+1 555 0100" } });
 
@@ -160,7 +160,7 @@ it("saves once when Enter is pressed in a field", async () => {
   expect(document.activeElement).toBe(phone);
 });
 
-it("moves focus to the invalid field when Enter is pressed elsewhere", async () => {
+test("moves focus to the invalid field when Enter is pressed elsewhere", async () => {
   const phone = await renderPage();
   const website = screen.getByRole("textbox", { name: "Website" });
   fireEvent.change(website, { target: { value: "example.org" } });
@@ -173,7 +173,7 @@ it("moves focus to the invalid field when Enter is pressed elsewhere", async () 
   expect(patchCount()).toBe(0);
 });
 
-it("saves once from a Save click", async () => {
+test("saves once from a Save click", async () => {
   const phone = await renderPage();
   fireEvent.change(phone, { target: { value: "+1 555 0100" } });
 
@@ -186,7 +186,7 @@ it("saves once from a Save click", async () => {
   expect(patchCount()).toBe(1);
 });
 
-it("does not start a second save while one is in flight", async () => {
+test("does not start a second save while one is in flight", async () => {
   const phone = await renderPage();
   let finishPatch!: () => void;
   fetchMock.mockImplementation(async (_input, init) => {
@@ -247,7 +247,7 @@ function expectUsableFocus() {
   expect(active?.matches(":disabled")).toBe(false);
 }
 
-it("keeps focus while a save runs and returns it to that Save after a failure", async () => {
+test("keeps focus while a save runs and returns it to that Save after a failure", async () => {
   const phone = await renderPage();
   const finishPatch = holdPatch();
   fireEvent.change(phone, { target: { value: "+1 555 0100" } });
@@ -274,7 +274,7 @@ it("keeps focus while a save runs and returns it to that Save after a failure", 
   expect(headerSave!.matches(":disabled")).toBe(false);
 });
 
-it("leaves focus on the page when a save from the bar succeeds", async () => {
+test("leaves focus on the page when a save from the bar succeeds", async () => {
   const phone = await renderPage();
   const finishPatch = holdPatch();
   fireEvent.change(phone, { target: { value: "+1 555 0100" } });
@@ -311,7 +311,7 @@ it("leaves focus on the page when a save from the bar succeeds", async () => {
   expectUsableFocus();
 });
 
-it("moves focus to the first invalid field when a save fails validation", async () => {
+test("moves focus to the first invalid field when a save fails validation", async () => {
   const phone = await renderPage();
   const website = screen.getByRole("textbox", { name: "Website" });
   fireEvent.change(website, { target: { value: "example.org" } });
@@ -330,7 +330,7 @@ it("moves focus to the first invalid field when a save fails validation", async 
   expect(patchCount()).toBe(0);
 });
 
-it("moves focus there again on every failed save", async () => {
+test("moves focus there again on every failed save", async () => {
   await renderPage();
   const website = screen.getByRole("textbox", { name: "Website" });
   fireEvent.change(website, { target: { value: "example.org" } });
@@ -346,7 +346,7 @@ it("moves focus there again on every failed save", async () => {
   expect(patchCount()).toBe(0);
 });
 
-it("leaves focus alone while the page loads and edits are valid", async () => {
+test("leaves focus alone while the page loads and edits are valid", async () => {
   const phone = await renderPage();
   expect(document.activeElement).toBe(document.body);
   phone.focus();

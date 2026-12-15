@@ -8,7 +8,7 @@ import { createElement } from "react";
 import type { ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, test } from "vitest";
 
 const repo = process.cwd();
 const load = createRequire(import.meta.url);
@@ -331,7 +331,7 @@ function parseYaml(file: string) {
   return { exit: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-it.each(
+test.each(
   payloadCases.flatMap((sample) =>
     ["sync", "refresh"].map((operation) => ({ ...sample, operation })),
   ),

@@ -2596,7 +2596,7 @@
     },
     {
       "path": "tests/unit/cms/web-studio-nav-rail-semantics.test.tsx",
-      "sha256": "e8e0d7bbbb1566da66ac1789f5fe5a03cb1d66a212881d83787a44749366f9bb"
+      "sha256": "ee0590fdfef33a685c56220a2f924aac5f55437c8511fa6a3acd9f3c8b7bcbde"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-class-name.test.tsx",
@@ -2608,7 +2608,7 @@
     },
     {
       "path": "tests/unit/packages/ui/base-ui-loading-button.test.tsx",
-      "sha256": "de96083712b32dd7025504d5a59b1c1c31af529c21fae4c92d395e337448bcd0"
+      "sha256": "9906074b66653730191195788cb022b7f612243d6340fb0038ccf4a76e66bb3e"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-menu-filtering.test.tsx",
@@ -2660,7 +2660,7 @@
     },
     {
       "path": "tests/unit/packages/ui/navigation-command-palette.test.tsx",
-      "sha256": "5420316024c27b604077d70e4ef0de78c247af8732e3a4b539338be4a2a63de1"
+      "sha256": "dfb949f9ed9cb80614d9d0fff0f490d5a314967e6d428a9a58f76479cfe876a2"
     },
     {
       "path": "tests/unit/packages/ui/selection-bar-toolbars.test.tsx",
@@ -2668,11 +2668,11 @@
     },
     {
       "path": "tests/unit/packages/ui/shadscan-toaster-portal.test.tsx",
-      "sha256": "e4071f94e60d15d1b2f03b04f80b3f8711d227512389cba579c7495ba3d74450"
+      "sha256": "2f3d7e39cb22f6ea2629aa3118ca03698c9c3f17bc592c256cecca48055226a5"
     },
     {
       "path": "tests/unit/packages/ui/shadscan-trigger-name.test.tsx",
-      "sha256": "ef8a08efd0665d457eb78ecca533366be06bfd959be7317ffc1728b41098f46f"
+      "sha256": "d820118ea8597db9d1d9f2d2d3ab8fa79310764f070f73f18d35f702df5e9385"
     },
     {
       "path": "tests/unit/packages/ui/shared-control-exports.test.ts",
@@ -2696,7 +2696,7 @@
     },
     {
       "path": "tests/unit/scripts/shadcn-upstream-review.test.ts",
-      "sha256": "4adcbcf0a365e88d7219a0fdd007db46a4e9c2332e5f17c687f8cbb56acd6625"
+      "sha256": "1e104d7074633c047769bdbf72d5e36f8f4e1d10b8b0a9ea102f6d349d427fdd"
     }
   ],
   "sourceMappings": [

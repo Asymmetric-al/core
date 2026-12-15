@@ -9,7 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { Activity } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { ReactNode } from "react";
 
@@ -116,7 +116,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-it("follows a completed task to its checkbox in the Completed list", async () => {
+test("follows a completed task to its checkbox in the Completed list", async () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   const active = checkbox("Call Anna", false);
   act(() => active.focus());
@@ -128,7 +128,7 @@ it("follows a completed task to its checkbox in the Completed list", async () =>
   expect(document.activeElement).toBe(checkbox("Call Anna", true));
 });
 
-it("follows a reopened task back to its checkbox in the active list", async () => {
+test("follows a reopened task back to its checkbox in the active list", async () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   const completed = checkbox("Thank Cara", true);
   act(() => completed.focus());
@@ -140,7 +140,7 @@ it("follows a reopened task back to its checkbox in the active list", async () =
   expect(document.activeElement).toBe(checkbox("Thank Cara", false));
 });
 
-it("follows a task completed from its row menu once the request lands", async () => {
+test("follows a task completed from its row menu once the request lands", async () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   const trigger = screen.getByRole("button", { name: "Actions for Email Ben" });
   act(() => trigger.focus());
@@ -155,7 +155,7 @@ it("follows a task completed from its row menu once the request lands", async ()
   expect(document.activeElement).toBe(checkbox("Email Ben", true));
 });
 
-it("does not apply a handled completion again when the page is shown again", async () => {
+test("does not apply a handled completion again when the page is shown again", async () => {
   function Page({ mode }: { mode: "visible" | "hidden" }) {
     return (
       <Activity mode={mode}>
@@ -187,7 +187,7 @@ it("does not apply a handled completion again when the page is shown again", asy
   expect(document.activeElement).toBe(document.body);
 });
 
-it("keeps focus on the checkbox when completing fails", async () => {
+test("keeps focus on the checkbox when completing fails", async () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   const active = checkbox("Call Anna", false);
   act(() => active.focus());
@@ -198,7 +198,7 @@ it("keeps focus on the checkbox when completing fails", async () => {
   expect(document.activeElement).toBe(checkbox("Call Anna", false));
 });
 
-it("leaves focus alone when the user has moved on before the request lands", async () => {
+test("leaves focus alone when the user has moved on before the request lands", async () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   const active = checkbox("Call Anna", false);
   act(() => active.focus());
@@ -212,7 +212,7 @@ it("leaves focus alone when the user has moved on before the request lands", asy
 });
 
 // Only the five most recent completed tasks are listed.
-it("falls back to the next active task when the completed one is not listed", async () => {
+test("falls back to the next active task when the completed one is not listed", async () => {
   store.initial = [
     ...Array.from({ length: 5 }, (_, index) =>
       task(`done-${index}`, `Done ${index}`, "completed"),
@@ -233,7 +233,7 @@ it("falls back to the next active task when the completed one is not listed", as
   expect(document.activeElement).toBe(checkbox("Email Ben", false));
 });
 
-it("falls back to Add task when no other task can take focus", async () => {
+test("falls back to Add task when no other task can take focus", async () => {
   store.initial = [
     ...Array.from({ length: 5 }, (_, index) =>
       task(`done-${index}`, `Done ${index}`, "completed"),

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { ROLE_CLASS_HEADER } from "../../../../../packages/auth/request-headers";
@@ -204,7 +204,7 @@ describe("AL-2681 P4b the donor receipt-file route through the real resolver (no
   });
 });
 
-it("refuses a bookmarked PDF of the donor's own gift while its successor is pending, before any Storage access", async () => {
+test("refuses a bookmarked PDF of the donor's own gift while its successor is pending, before any Storage access", async () => {
   const own = "00000000-0000-4000-8000-000000000009";
 
   const tables = strictTableClient({

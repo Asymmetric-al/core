@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import {
   identity,
@@ -459,7 +459,7 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
   });
 });
 
-it("reviews the displayed profile revision and selects its own policy path", async () => {
+test("reviews the displayed profile revision and selects its own policy path", async () => {
   identity.capabilities = ["updates.review", "safety.restrict_publication"];
   const revisionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 

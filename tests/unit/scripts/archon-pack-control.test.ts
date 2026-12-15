@@ -10,7 +10,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 
 import {
   archonHomeConfig,
@@ -2967,7 +2967,7 @@ describe("status", () => {
   });
 });
 
-it("refuses an unknown command", async () => {
+test("refuses an unknown command", async () => {
   const { run } = harness();
   await expect(run(["explode", "--request", REQUEST])).rejects.toMatchObject({
     code: "unknown-command",

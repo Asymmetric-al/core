@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
 
@@ -178,7 +178,7 @@ describe("renderPublicCmsPageContent", () => {
   });
 });
 
-it("preserves published list structure, check states, tabs and separators", () => {
+test("preserves published list structure, check states, tabs and separators", () => {
   const item = (label: string, checked?: boolean) => ({
     type: "listitem",
     checked,

@@ -10,9 +10,9 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
-it("keeps protected bytes and ordering, but formats the currency mirror", async () => {
+test("keeps protected bytes and ordering, but formats the currency mirror", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "formatter-policy-"));
 
   const protectedPaths = [

@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 const source = (path: string) =>
   readFileSync(resolve("apps/admin/app/(app)/support", path), "utf-8");
 
-it("keeps metadata in server route wrappers", () => {
+test("keeps metadata in server route wrappers", () => {
   for (const route of [
     "page.tsx",
     "reports/agents/page.tsx",
@@ -25,7 +25,7 @@ it("keeps metadata in server route wrappers", () => {
   }
 });
 
-it("loads the current compact four-metric inbox geometry", () => {
+test("loads the current compact four-metric inbox geometry", () => {
   expect(source("loading.tsx")).toContain("SupportInboxSkeleton");
 
   const skeleton = readFileSync(
@@ -42,7 +42,7 @@ it("loads the current compact four-metric inbox geometry", () => {
   expect(skeleton).not.toContain("lg:w-90");
 });
 
-it("uses the settings navigation label as the page heading and leaves breadcrumbs to the app shell", () => {
+test("uses the settings navigation label as the page heading and leaves breadcrumbs to the app shell", () => {
   const shell = readFileSync(
     resolve(
       "apps/admin/features/support-hub/components/workspace/SupportWorkspaceShell.tsx",
@@ -57,7 +57,7 @@ it("uses the settings navigation label as the page heading and leaves breadcrumb
   expect(shell).not.toContain("first-letter:uppercase");
 });
 
-it("leaves ticket breadcrumbs to the app shell and keeps one section navigation per page branch", () => {
+test("leaves ticket breadcrumbs to the app shell and keeps one section navigation per page branch", () => {
   for (const route of [
     "tickets/page.tsx",
     "tickets/new/page.tsx",

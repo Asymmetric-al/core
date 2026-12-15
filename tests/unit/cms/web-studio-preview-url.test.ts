@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 import { resolveConfiguredDonorOrigin } from "../../../apps/admin/src/cms-ui/web-studio/adapters/resolve-donor-origin";
 import { getWebStudioCollectionConfig } from "../../../apps/admin/src/cms-ui/web-studio/collections/config";
 
@@ -123,7 +123,7 @@ describe("resolveDonorOrigin", () => {
   });
 });
 
-it.each(["missionary", "project"] as const)(
+test.each(["missionary", "project"] as const)(
   "keeps private preview without inventing a public reader for a %s page (D-18: WP6 part 2b, giving and project pages are pages of a family)",
   (family) => {
     const config = getWebStudioCollectionConfig("pages");
@@ -138,7 +138,7 @@ it.each(["missionary", "project"] as const)(
   },
 );
 
-it("gives a standard page its public address", () => {
+test("gives a standard page its public address", () => {
   const config = getWebStudioCollectionConfig("pages");
   expect(
     config.previewPathForData?.({ family: "standard", slug: "about" }),

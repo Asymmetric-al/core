@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { fixture } from "./fixtures";
 import { loadFieldPolicies } from "../../../../../packages/api/src/field-policies/index";
@@ -34,7 +34,7 @@ const sessionClient = {
   },
 } as unknown as Parameters<typeof loadFieldPolicies>[0]["sessionClient"];
 
-it("a reader-denied duplicate ceiling cannot be restored by the projection core", async () => {
+test("a reader-denied duplicate ceiling cannot be restored by the projection core", async () => {
   const x = fixture();
 
   const policies = await loadFieldPolicies({

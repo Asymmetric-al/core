@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
   AuthMailStoreUnavailableError,
@@ -16,7 +16,7 @@ vi.mock("@asym/database/supabase/admin", () => ({ getAdminClient: admin }));
 
 afterEach(() => vi.restoreAllMocks());
 
-it.each(["read", "claim", "send"])(
+test.each(["read", "claim", "send"])(
   "reports a deferred %s using only the dispatch ID",
   async (failure) => {
     const ref = {
@@ -72,7 +72,7 @@ it.each(["read", "claim", "send"])(
   },
 );
 
-it("returns host_remapped when mint returns 42501 for a live unminted invitation whose Core host moved", async () => {
+test("returns host_remapped when mint returns 42501 for a live unminted invitation whose Core host moved", async () => {
   const ref = {
     id: randomUUID(),
     tenantId: randomUUID(),
@@ -116,7 +116,7 @@ it("returns host_remapped when mint returns 42501 for a live unminted invitation
   });
 });
 
-it.each([
+test.each([
   [
     "revoked, expired, accepted, or already-minted invitation",
     {
@@ -154,7 +154,7 @@ it.each([
   await expect(mintDispatchedInvitation(ref, 1)).resolves.toBeNull();
 });
 
-it("throws AuthMailStoreUnavailableError when rereading after a 42501 mint refusal fails", async () => {
+test("throws AuthMailStoreUnavailableError when rereading after a 42501 mint refusal fails", async () => {
   const ref = {
     id: randomUUID(),
     tenantId: randomUUID(),
@@ -178,7 +178,7 @@ it("throws AuthMailStoreUnavailableError when rereading after a 42501 mint refus
   );
 });
 
-it("recovers and mints when a live unminted invitation remaps A -> B -> A between 42501 mint and reread", async () => {
+test("recovers and mints when a live unminted invitation remaps A -> B -> A between 42501 mint and reread", async () => {
   const ref = {
     id: randomUUID(),
     tenantId: randomUUID(),
@@ -240,7 +240,7 @@ it("recovers and mints when a live unminted invitation remaps A -> B -> A betwee
   expect(mintCalls).toBe(2);
 });
 
-it("returns host_remapped when a flapping host remaps A -> B -> A -> B across the retry", async () => {
+test("returns host_remapped when a flapping host remaps A -> B -> A -> B across the retry", async () => {
   const ref = {
     id: randomUUID(),
     tenantId: randomUUID(),
@@ -283,7 +283,7 @@ it("returns host_remapped when a flapping host remaps A -> B -> A -> B across th
   expect(readCalls).toBe(2);
 });
 
-it.each(["pending", "dispatched", "failed"] as const)(
+test.each(["pending", "dispatched", "failed"] as const)(
   "records invitation failure on %s dispatch rows without overwriting terminal or already-recorded rows",
   async (status) => {
     const ref = {

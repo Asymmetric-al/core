@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 
 import { RenderServerComponent } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/elements/RenderServerComponent/index.js";
 
@@ -236,7 +236,7 @@ describe("Web Studio account route", () => {
   });
 });
 
-it("keeps the main landmark for ordinary Studio pages", async () => {
+test("keeps the main landmark for ordinary Studio pages", async () => {
   const { StudioLayout } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout");
 

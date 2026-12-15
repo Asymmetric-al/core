@@ -7,7 +7,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import NoAccessPage from "../../../../apps/missionary/app/no-access/page";
 
@@ -45,7 +45,7 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
-it("offers explicit account switching without signing out on mount", () => {
+test("offers explicit account switching without signing out on mount", () => {
   render(<NoAccessPage />);
 
   expect(screen.getByRole("heading", { name: "No access" })).toBeTruthy();
@@ -57,7 +57,7 @@ it("offers explicit account switching without signing out on mount", () => {
   expect(session.signOut).not.toHaveBeenCalled();
 });
 
-it("keeps the exit pending, reports failure, and allows a retry", async () => {
+test("keeps the exit pending, reports failure, and allows a retry", async () => {
   const first = deferred<SignOutClientSessionResult>();
   const retry = deferred<SignOutClientSessionResult>();
   session.signOut.mockReturnValueOnce(first.promise);
@@ -104,7 +104,7 @@ it("keeps the exit pending, reports failure, and allows a retry", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("leaves successful redirect and session cleanup with the existing operation", async () => {
+test("leaves successful redirect and session cleanup with the existing operation", async () => {
   const success = deferred<SignOutClientSessionResult>();
   session.signOut.mockReturnValueOnce(success.promise);
   render(<NoAccessPage />);

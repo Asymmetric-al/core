@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
@@ -89,7 +89,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-it("shows the notice in place of a Tasks page in use, gives it focus, and keeps the page mounted under it, so nothing typed there is lost (WP7 1d, issue 2835 items 2 and 4; red: the page unmounts and the notice takes no focus)", async () => {
+test("shows the notice in place of a Tasks page in use, gives it focus, and keeps the page mounted under it, so nothing typed there is lost (WP7 1d, issue 2835 items 2 and 4; red: the page unmounts and the notice takes no focus)", async () => {
   const view = render(<TasksPage />);
   expect(screen.getAllByText("Call partner").length).toBeGreaterThan(0);
   tasks.notSetUp = true;
@@ -103,7 +103,7 @@ it("shows the notice in place of a Tasks page in use, gives it focus, and keeps 
 const titleValue = () =>
   (screen.getByRole("textbox", { name: /Title/ }) as HTMLInputElement).value;
 
-it("2884 F5: the first read refused while Add task is open hides the dialog under the notice and keeps the typed title for when the page comes back (red: the page unmounted and the title was lost)", async () => {
+test("2884 F5: the first read refused while Add task is open hides the dialog under the notice and keeps the typed title for when the page comes back (red: the page unmounted and the title was lost)", async () => {
   tasks.data = [];
   tasks.loading = true;
   const view = render(<TasksPage />);
@@ -123,7 +123,7 @@ it("2884 F5: the first read refused while Add task is open hides the dialog unde
   expect(titleValue()).toBe("Typed while loading");
 });
 
-it("2884 F5: under the notice the edit dialog is out of the accessibility tree, and when the page comes back it is the same task with what was typed (red: the edit dialog stayed open over the notice)", async () => {
+test("2884 F5: under the notice the edit dialog is out of the accessibility tree, and when the page comes back it is the same task with what was typed (red: the edit dialog stayed open over the notice)", async () => {
   const view = render(<TasksPage />);
   fireEvent.click(screen.getByRole("button", { name: "Edit Call partner" }));
   await screen.findByRole("dialog", { name: "Edit Task" });
@@ -140,7 +140,7 @@ it("2884 F5: under the notice the edit dialog is out of the accessibility tree, 
   expect(titleValue()).toBe("Call the Lees");
 });
 
-it("2884 F8: a refusal on the first load is carried by one status region that was on the page before its text changed (red: the region was replaced, already holding its text)", async () => {
+test("2884 F8: a refusal on the first load is carried by one status region that was on the page before its text changed (red: the region was replaced, already holding its text)", async () => {
   tasks.loading = true;
   const view = render(<TasksPage />);
   const region = screen.getByTestId("worker-record-status");
@@ -154,7 +154,7 @@ it("2884 F8: a refusal on the first load is carried by one status region that wa
   expect(screen.getAllByTestId("worker-record-status")).toHaveLength(1);
 });
 
-it("2884 F8: when the notice replaces a page in use, the notice takes focus and the status region says nothing, so the sentence is said once", async () => {
+test("2884 F8: when the notice replaces a page in use, the notice takes focus and the status region says nothing, so the sentence is said once", async () => {
   const view = render(<TasksPage />);
   const region = screen.getByTestId("worker-record-status");
   tasks.notSetUp = true;
@@ -165,7 +165,7 @@ it("2884 F8: when the notice replaces a page in use, the notice takes focus and 
   expect(region.textContent).toBe("");
 });
 
-it("2884 F8: a delete refused as not set up leaves no stale delete error behind (red: the error came back with the page)", async () => {
+test("2884 F8: a delete refused as not set up leaves no stale delete error behind (red: the error came back with the page)", async () => {
   tasks.deleteTask = async () => "not_set_up";
   const view = render(<TasksPage />);
   fireEvent.click(screen.getByLabelText("List view"));

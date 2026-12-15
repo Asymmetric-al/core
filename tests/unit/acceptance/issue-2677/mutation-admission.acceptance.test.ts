@@ -3,7 +3,7 @@ import { connect } from "node:net";
 import type { AddressInfo } from "node:net";
 
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { proxy as admin } from "../../../../apps/admin/proxy";
 import { proxy as donor } from "../../../../apps/donor/proxy";
@@ -17,7 +17,7 @@ const request = (
   body?: string,
 ) => new NextRequest(`${origin}${path}`, { method: "POST", headers, body });
 
-it.each(["http://localhost:3030", "http://give.asymmetric.al:3030"])(
+test.each(["http://localhost:3030", "http://give.asymmetric.al:3030"])(
   "honors the specific Core host and port: %s",
   async (host) => {
     const write = (source: string) =>
@@ -36,7 +36,7 @@ it.each(["http://localhost:3030", "http://give.asymmetric.al:3030"])(
   },
 );
 
-it("admits multipart editor uploads only on the care editor's surface", async () => {
+test("admits multipart editor uploads only on the care editor's surface", async () => {
   const write = () =>
     request(
       "/api/upload/editor-image",
@@ -48,7 +48,7 @@ it("admits multipart editor uploads only on the care editor's surface", async ()
   expect((await missionary(write())).status).toBe(415);
 });
 
-it("admits only Web Studio's same-origin POST-as-GET form transport", async () => {
+test("admits only Web Studio's same-origin POST-as-GET form transport", async () => {
   const path = "/web-studio/api/media";
   const form = { origin, "content-type": "application/x-www-form-urlencoded" };
   const override = { "X-Payload-HTTP-Method-Override": "GET" };
@@ -75,7 +75,7 @@ it("admits only Web Studio's same-origin POST-as-GET form transport", async () =
   ).toBe(403);
 });
 
-it("gives a write with neither length nor transfer encoding no body on Node's HTTP/1.1 server", async () => {
+test("gives a write with neither length nor transfer encoding no body on Node's HTTP/1.1 server", async () => {
   // Next serves through Node's HTTP/1.1 server. A request with neither
   // header has no body (RFC 9112, section 6.3): what follows its headers is
   // parsed as the next request and refused, so no route ever reads an untyped
@@ -122,7 +122,7 @@ it("gives a write with neither length nor transfer encoding no body on Node's HT
 
 // Fix check M4: a malformed encoding refused on a Web Studio path answers in
 // Payload's error shape too; an API path keeps its own.
-it.each([
+test.each([
   [
     "/web-studio/api/pages%E0%A4%A",
     { errors: [{ message: "Invalid request path." }] },
@@ -140,7 +140,7 @@ it.each([
   },
 );
 
-it("returns the Payload error envelope on Studio admission refusals", async () => {
+test("returns the Payload error envelope on Studio admission refusals", async () => {
   for (const [source, status, message] of [
     [
       "https://other.example.test",

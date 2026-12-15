@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
 
@@ -62,7 +62,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("writes the history column headers in sentence case like the rest of the portal", async () => {
+test("writes the history column headers in sentence case like the rest of the portal", async () => {
   render(<HistoryTransactionsCard filteredTransactions={transactions} />);
   const headers = await screen.findAllByRole("columnheader");
   const head = headers[0]!.closest("thead")!;
@@ -75,7 +75,7 @@ it("writes the history column headers in sentence case like the rest of the port
   ).toEqual(["Date", "Gift to", "Fund", "Amount", "Payment", "Status"]);
 });
 
-it("names the gifts table after the page instead of a generic label", async () => {
+test("names the gifts table after the page instead of a generic label", async () => {
   render(<HistoryTransactionsCard filteredTransactions={transactions} />);
   await screen.findAllByRole("columnheader");
 
@@ -86,7 +86,7 @@ it("names the gifts table after the page instead of a generic label", async () =
   expect(screen.queryByRole("region", { name: "Data table" })).toBeNull();
 });
 
-it("names each sort control by its column and says how it is sorted", async () => {
+test("names each sort control by its column and says how it is sorted", async () => {
   render(<HistoryTransactionsCard filteredTransactions={transactions} />);
   await screen.findAllByRole("columnheader");
 

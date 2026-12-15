@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   ConfirmProvider,
   useConfirm,
@@ -33,7 +33,7 @@ function Harness({ action }: { action: () => Promise<void> }) {
   );
 }
 
-it("keeps destructive confirmation open and blocks duplicates until its action completes", async () => {
+test("keeps destructive confirmation open and blocks duplicates until its action completes", async () => {
   let finish!: () => void;
 
   const action = vi.fn(
@@ -65,7 +65,7 @@ it("keeps destructive confirmation open and blocks duplicates until its action c
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
 
-it("keeps a failed deletion open for retry and blocks Escape while pending", async () => {
+test("keeps a failed deletion open for retry and blocks Escape while pending", async () => {
   let reject!: (error: Error) => void;
 
   const action = vi

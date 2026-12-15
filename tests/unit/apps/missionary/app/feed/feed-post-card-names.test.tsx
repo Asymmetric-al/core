@@ -2,7 +2,7 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("@asym/ui/components/ministry-update", () => ({
   MinistryUpdateMediaUnavailable: () => <div>Photo unavailable</div>,
@@ -83,7 +83,7 @@ function renderCards(Card: typeof PublishedPostCard, posts: Post[]) {
   );
 }
 
-it("names each published update's menu for that update", () => {
+test("names each published update's menu for that update", () => {
   renderCards(PublishedPostCard, [
     post({ id: "a", title: "New classroom" }),
     post({ id: "b", title: "Clinic opening" }),
@@ -99,7 +99,7 @@ it("names each published update's menu for that update", () => {
   ]);
 });
 
-it("names an untitled update by its type and date", () => {
+test("names an untitled update by its type and date", () => {
   renderCards(PublishedPostCard, [
     post({ id: "a", title: "", post_type: "Prayer Request" }),
   ]);
@@ -110,7 +110,7 @@ it("names an untitled update by its type and date", () => {
   ).toBeTruthy();
 });
 
-it("ties each published update's reactions to its title", () => {
+test("ties each published update's reactions to its title", () => {
   renderCards(PublishedPostCard, [
     post({ id: "a", title: "New classroom" }),
     post({ id: "b", title: "Clinic opening" }),
@@ -129,7 +129,7 @@ it("ties each published update's reactions to its title", () => {
   ).toBeTruthy();
 });
 
-it("ties an untitled update's reactions to its type and date", () => {
+test("ties an untitled update's reactions to its type and date", () => {
   renderCards(PublishedPostCard, [
     post({ id: "a", title: " ", post_type: "Prayer Request" }),
   ]);
@@ -141,7 +141,7 @@ it("ties an untitled update's reactions to its type and date", () => {
   ).toBeTruthy();
 });
 
-it("names the photo carousel for its update", () => {
+test("names the photo carousel for its update", () => {
   renderCards(PublishedPostCard, [
     post({
       media: [
@@ -164,7 +164,7 @@ it("names the photo carousel for its update", () => {
   expect(carousel.getAttribute("aria-roledescription")).toBe("carousel");
 });
 
-it("names each draft's Keep writing action for that draft", () => {
+test("names each draft's Keep writing action for that draft", () => {
   renderCards(DraftPostCard, [
     post({ id: "a", title: "New classroom", status: "draft" }),
     post({ id: "b", title: "", status: "draft" }),
@@ -190,7 +190,7 @@ it("names each draft's Keep writing action for that draft", () => {
   ]);
 });
 
-it("names a published update's author by the post's public author name, and Unknown author without one (AL-2678 r1)", () => {
+test("names a published update's author by the post's public author name, and Unknown author without one (AL-2678 r1)", () => {
   renderCards(PublishedPostCard, [
     post({ id: "a", title: "New classroom" }),
     post({

@@ -26,7 +26,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { createProviderSession } from "../shared/provider-session";
 import { preMembershipExceptions } from "../../../../scripts/verify/command-entry-boundaries.mjs";
@@ -118,7 +118,7 @@ function byConvention(rows: LaneRow[], schema: "tenant_guard" | "platform") {
 const signedIn = (rows: LaneRow[]) =>
   rows.filter((row) => row.authenticated).map((row) => row.fn);
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

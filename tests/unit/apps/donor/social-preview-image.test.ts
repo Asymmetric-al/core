@@ -1,7 +1,7 @@
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
 
-it("serves a real 1200 by 630 PNG at the declared donor social preview URL", async () => {
+test("serves a real 1200 by 630 PNG at the declared donor social preview URL", async () => {
   const bytes = await readFile(
     new URL("../../../../apps/donor/public/og-image.png", import.meta.url),
   );
@@ -11,7 +11,7 @@ it("serves a real 1200 by 630 PNG at the declared donor social preview URL", asy
   expect(bytes.readUInt32BE(20)).toBe(630);
 });
 
-it("provides the accepted GiveHope icon through Next's icon file convention", async () => {
+test("provides the accepted GiveHope icon through Next's icon file convention", async () => {
   const icon = await readFile(
     new URL("../../../../apps/donor/app/icon.svg", import.meta.url),
     "utf-8",

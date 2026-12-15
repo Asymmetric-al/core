@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { AuthButton } from "../../../../packages/ui/components/auth/auth-primitives";
 import { Button } from "../../../../packages/ui/components/shadcn/button";
 
 afterEach(cleanup);
 
-it("retains focus and changing names while an auth action is loading, without duplicate activation", () => {
+test("retains focus and changing names while an auth action is loading, without duplicate activation", () => {
   const click = vi.fn();
 
   const view = render(
@@ -34,14 +34,14 @@ it("retains focus and changing names while an auth action is loading, without du
   expect(click).toHaveBeenCalledOnce();
 });
 
-it("keeps ordinary disabled auth actions unfocusable", () => {
+test("keeps ordinary disabled auth actions unfocusable", () => {
   render(<AuthButton disabled>Sign in</AuthButton>);
   expect(
     screen.getByRole("button", { name: "Sign in" }).hasAttribute("disabled"),
   ).toBe(true);
 });
 
-it("natively disables a loading submit AuthButton instead of using aria-disabled", () => {
+test("natively disables a loading submit AuthButton instead of using aria-disabled", () => {
   render(
     <form
       onSubmit={(event) => {
@@ -66,7 +66,7 @@ it("natively disables a loading submit AuthButton instead of using aria-disabled
   expect(button.getAttribute("aria-disabled")).not.toBe("true");
 });
 
-it("natively disables a submit Button even when focusableWhenDisabled is set", () => {
+test("natively disables a submit Button even when focusableWhenDisabled is set", () => {
   render(
     <form
       onSubmit={(event) => {
@@ -84,7 +84,7 @@ it("natively disables a submit Button even when focusableWhenDisabled is set", (
   expect(button.getAttribute("aria-disabled")).not.toBe("true");
 });
 
-it("keeps a non-submit Button focusable when focusableWhenDisabled is set", () => {
+test("keeps a non-submit Button focusable when focusableWhenDisabled is set", () => {
   render(
     <Button disabled focusableWhenDisabled type="button">
       Save draft

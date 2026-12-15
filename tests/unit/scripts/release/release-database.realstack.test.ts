@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, test } from "vitest";
 
 import {
   readAppliedMigrations,
@@ -101,7 +101,7 @@ afterAll(() => {
   }
 });
 
-it.runIf(IN_MIGRATE_JOB && !adminDatabaseUrl)(
+test.runIf(IN_MIGRATE_JOB && !adminDatabaseUrl)(
   "the migrate job sets RELEASE_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(adminDatabaseUrl).not.toBe(""),
 );

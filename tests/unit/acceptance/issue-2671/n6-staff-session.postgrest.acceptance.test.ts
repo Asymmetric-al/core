@@ -2,7 +2,15 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../scripts/lib/psql.mjs";
 
@@ -16,7 +24,7 @@ const required =
   process.env.N4_SIGN_IN_IT_REQUIRED === "1" ||
   process.env.GITHUB_JOB === "local-supabase";
 
-it.runIf(required && !ready)(
+test.runIf(required && !ready)(
   "requires the local provider and database in the stack job",
   () => expect(ready).toBe(true),
 );

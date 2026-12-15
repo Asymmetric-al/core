@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import { Button } from "../../../../packages/ui/components/shadcn/button";
 import {
@@ -13,7 +13,7 @@ import {
 
 afterEach(cleanup);
 
-it("passes the trigger's accessible name to its actual icon-only render Button", async () => {
+test("passes the trigger's accessible name to its actual icon-only render Button", async () => {
   const view = render(
     <DropdownMenu>
       <DropdownMenuTrigger

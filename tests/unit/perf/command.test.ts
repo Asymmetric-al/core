@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { loadFixture } from "./load-fixture";
 
@@ -57,7 +57,7 @@ async function command(database: string, extra: string[] = []) {
   return { code, stdout, stderr, report: JSON.parse(stdout) };
 }
 
-it("refuses a shared remote counter before requesting the origin and redacts the target", async () => {
+test("refuses a shared remote counter before requesting the origin and redacts the target", async () => {
   local.fixture.marker = "shared";
   const r = await command("postgres://counter.invalid/test");
   expect(r.code).toBe(1);
@@ -69,14 +69,14 @@ it("refuses a shared remote counter before requesting the origin and redacts the
   expect(local.fixture.pages).toBe(0);
 }, 120_000);
 
-it("accepts a marked disposable remote counter or a loopback counter", async () => {
+test("accepts a marked disposable remote counter or a loopback counter", async () => {
   expect((await command("postgres://counter.invalid/test")).code).toBe(0);
   local.fixture.marker = "shared";
   local.fixture.pages = 0;
   expect((await command("postgres://127.0.0.1/test")).code).toBe(0);
 }, 120_000);
 
-it("exits nonzero on a measured latency breach", async () => {
+test("exits nonzero on a measured latency breach", async () => {
   const r = await command("postgres://127.0.0.1/test", [
     "--page-ms",
     "0.000001",
@@ -86,7 +86,7 @@ it("exits nonzero on a measured latency breach", async () => {
   expect(r.code).toBe(1);
 }, 120_000);
 
-it("uses the requested thumbnail ceiling", async () => {
+test("uses the requested thumbnail ceiling", async () => {
   local.fixture.thumbnails = 25;
   const low = await command("postgres://127.0.0.1/test");
   expect(low.report.breaches).toContain("thumbnail limit");

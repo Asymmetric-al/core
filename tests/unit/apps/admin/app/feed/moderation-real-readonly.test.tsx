@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { checkPattern } from "@ui-sdk/core/testing";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../../../packages/database/providers/query-provider";
@@ -93,7 +93,7 @@ function mount() {
   );
 }
 
-it("loads server-authorized posts even when the shell identity is unresolved, in four reads (AL-2680: the publication policies are the fourth)", async () => {
+test("loads server-authorized posts even when the shell identity is unresolved, in four reads (AL-2680: the publication policies are the fourth)", async () => {
   identity.tenant.id = "";
   identity.user.id = "";
   const fetcher = vi.fn(async (url: string) => Response.json(response(url)));
@@ -104,7 +104,7 @@ it("loads server-authorized posts even when the shell identity is unresolved, in
   expect(fetcher).toHaveBeenCalledTimes(4);
 });
 
-it("uses staff labels, semantic badges and the shared date formatter", async () => {
+test("uses staff labels, semantic badges and the shared date formatter", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -146,7 +146,7 @@ it("uses staff labels, semantic badges and the shared date formatter", async () 
   ).toBeNull();
 });
 
-it("shows the review queue (AL-2680) and comments with capped-list disclosures, and offers no hiding, deleting or export", async () => {
+test("shows the review queue (AL-2680) and comments with capped-list disclosures, and offers no hiding, deleting or export", async () => {
   const fetcher = vi.fn(async (url: string) => Response.json(response(url)));
   vi.stubGlobal("fetch", fetcher);
   mount();
@@ -179,7 +179,7 @@ it("shows the review queue (AL-2680) and comments with capped-list disclosures, 
   ).toBe(true);
 });
 
-it("preserves headings, links and lists without mounting an editable composer", async () => {
+test("preserves headings, links and lists without mounting an editable composer", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -205,7 +205,7 @@ it("preserves headings, links and lists without mounting an editable composer", 
   expect(screen.queryByRole("toolbar")).toBeNull();
 });
 
-it("keeps comment failure separate and retries without hiding loaded posts", async () => {
+test("keeps comment failure separate and retries without hiding loaded posts", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) =>
@@ -220,7 +220,7 @@ it("keeps comment failure separate and retries without hiding loaded posts", asy
   fireEvent.click(screen.getByRole("button", { name: "Retry comments" }));
 });
 
-it("does not reuse another tenant's cached content", async () => {
+test("does not reuse another tenant's cached content", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => Response.json(response(url))),
@@ -240,7 +240,7 @@ it("does not reuse another tenant's cached content", async () => {
   await waitFor(() => expect(screen.queryByText("Real update")).toBeNull());
 });
 
-it("keeps rich-text paragraphs readable and searches the loaded real updates", async () => {
+test("keeps rich-text paragraphs readable and searches the loaded real updates", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -277,7 +277,7 @@ it("keeps rich-text paragraphs readable and searches the loaded real updates", a
   expect(screen.getByRole("combobox", { name: "Sort updates" })).toBeTruthy();
 });
 
-it("prefers a comment author's full name without losing the fallback", async () => {
+test("prefers a comment author's full name without losing the fallback", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -294,7 +294,7 @@ it("prefers a comment author's full name without losing the fallback", async () 
   await expect(screen.findByText("Ada Lovelace")).resolves.toBeTruthy();
 });
 
-it("keeps author attribution alongside a titled moderation post", async () => {
+test("keeps author attribution alongside a titled moderation post", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -322,7 +322,7 @@ it("keeps author attribution alongside a titled moderation post", async () => {
   expect(title.closest("li")?.textContent).toContain("Lee");
 });
 
-it("names the moderation tab list and keeps the tabs pattern", async () => {
+test("names the moderation tab list and keeps the tabs pattern", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => Response.json(response(url))),
@@ -335,7 +335,7 @@ it("names the moderation tab list and keeps the tabs pattern", async () => {
   });
 });
 
-it("announces the loaded-update match count from a mounted status", async () => {
+test("announces the loaded-update match count from a mounted status", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => Response.json(response(url))),

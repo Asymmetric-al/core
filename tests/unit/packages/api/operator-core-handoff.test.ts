@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { openWithVerifier } from "../../../../packages/api/src/auth/link-seal";
 
 const h = vi.hoisted(() => ({
@@ -104,7 +104,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it.each(["invitation", "recovery"])(
+test.each(["invitation", "recovery"])(
   "returns only a Core protected %s URL in an uncached response",
   async (kind) => {
     const response = await call(kind);
@@ -118,7 +118,7 @@ it.each(["invitation", "recovery"])(
   },
 );
 
-it.each([
+test.each([
   [false, true],
   [true, false],
 ])(
@@ -129,12 +129,12 @@ it.each([
   },
 );
 
-it("prepares a new first administrator's account without sending mail", async () => {
+test("prepares a new first administrator's account without sending mail", async () => {
   expect((await call("invitation", true, true, true)).status).toBe(201);
   expect(h.generate).toHaveBeenCalledExactlyOnceWith("signup", email, null);
 });
 
-it("opens a handoff issued with uppercase UUIDs using the database tenant ID", async () => {
+test("opens a handoff issued with uppercase UUIDs using the database tenant ID", async () => {
   const response = await call("recovery");
   expect(response.status).toBe(201);
   const url = new URL((await response.json()).url);

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { ReactNode } from "react";
 
@@ -56,7 +56,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-it("names each active task's actions menu for its own task", async () => {
+test("names each active task's actions menu for its own task", async () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
 
   const anna = screen.getByRole("button", { name: "Actions for Call Anna" });
@@ -71,7 +71,7 @@ it("names each active task's actions menu for its own task", async () => {
 
 // A real checkbox: the name stays put and the checked state says whether the
 // task is complete, so unchecking a finished task is what reopens it.
-it("names the completion checkbox the same way for active and completed tasks", () => {
+test("names the completion checkbox the same way for active and completed tasks", () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
 
   const active = screen.getByRole("checkbox", {

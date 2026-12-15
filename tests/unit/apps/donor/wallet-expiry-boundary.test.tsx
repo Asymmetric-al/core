@@ -3,7 +3,7 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import WalletPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -57,7 +57,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("marks a December card Expired at local midnight on 1 January without remounting the wallet", async () => {
+test("marks a December card Expired at local midnight on 1 January without remounting the wallet", async () => {
   vi.useFakeTimers({ now: new Date(2026, 11, 31, 23, 59) });
   render(
     <QueryProvider>
@@ -78,7 +78,7 @@ it("marks a December card Expired at local midnight on 1 January without remount
   expect(within(card()).queryByText("Expires soon")).toBeNull();
 });
 
-it("leaves the expiry badge out of the server's HTML and hydrates to the browser's day without a mismatch", async () => {
+test("leaves the expiry badge out of the server's HTML and hydrates to the browser's day without a mismatch", async () => {
   vi.useFakeTimers({
     now: new Date(2026, 11, 31, 23, 30),
     toFake: ["Date"],

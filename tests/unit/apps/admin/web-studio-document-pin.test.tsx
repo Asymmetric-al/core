@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import {
   QueryClient,
@@ -71,7 +71,7 @@ function setup(
   return { fetchMock, items: () => items };
 }
 
-it("pins the open document in Payload's pinned-documents preference", async () => {
+test("pins the open document in Payload's pinned-documents preference", async () => {
   const { items } = setup([{ id: "m9", collectionSlug: "media" }]);
   const toggle = screen.getByRole("button", { name: "Pin to Studio home" });
   await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));
@@ -87,7 +87,7 @@ it("pins the open document in Payload's pinned-documents preference", async () =
   await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("true"));
 });
 
-it("unpins a document that is already pinned", async () => {
+test("unpins a document that is already pinned", async () => {
   const { items } = setup([{ id: 7, collectionSlug: "pages" }]);
   const toggle = screen.getByRole("button", { name: "Pin to Studio home" });
   await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("true"));
@@ -98,7 +98,7 @@ it("unpins a document that is already pinned", async () => {
   );
 });
 
-it("keeps focus on the toggle while the pin saves", async () => {
+test("keeps focus on the toggle while the pin saves", async () => {
   const save = Promise.withResolvers<void>();
   const { fetchMock, items } = setup([], save.promise);
   const toggle = screen.getByRole("button", { name: "Pin to Studio home" });
@@ -123,7 +123,7 @@ it("keeps focus on the toggle while the pin saves", async () => {
   expect(document.activeElement).toBe(toggle);
 });
 
-it("sends Payload only each pinned document's id and collection", async () => {
+test("sends Payload only each pinned document's id and collection", async () => {
   const { fetchMock } = setup([{ id: "m9", collectionSlug: "media" }]);
   const toggle = screen.getByRole("button", { name: "Pin to Studio home" });
   await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));

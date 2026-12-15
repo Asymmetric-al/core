@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import ContactsPage from "../../../../../../apps/admin/app/(app)/support/contacts/page";
 import MacrosPage from "../../../../../../apps/admin/app/(app)/support/macros/page";
@@ -28,7 +28,7 @@ vi.mock("next/headers", () => ({
 
 afterEach(cleanup);
 
-it("searches saved contacts and links to real ticket and CRM searches", async () => {
+test("searches saved contacts and links to real ticket and CRM searches", async () => {
   mocks.load.mockResolvedValue([
     {
       id: "saved",
@@ -56,7 +56,7 @@ it("searches saved contacts and links to real ticket and CRM searches", async ()
   expect(screen.queryByText("Other")).toBeNull();
 });
 
-it("accepts repeated contact search parameters without crashing", async () => {
+test("accepts repeated contact search parameters without crashing", async () => {
   mocks.load.mockResolvedValue([
     {
       id: "saved",
@@ -76,7 +76,7 @@ it("accepts repeated contact search parameters without crashing", async () => {
   );
 });
 
-it("preserves repeated and unknown report query parameters", async () => {
+test("preserves repeated and unknown report query parameters", async () => {
   const element = ReportsRoot({
     searchParams: Promise.resolve({
       scopeKind: "team",
@@ -100,7 +100,7 @@ it("preserves repeated and unknown report query parameters", async () => {
   expect(url.searchParams.get("extra")).toBe("keep");
 });
 
-it("redirects the retired sample macro library to the canonical settings route", async () => {
+test("redirects the retired sample macro library to the canonical settings route", async () => {
   await MacrosPage();
   expect(mocks.permanentRedirect).toHaveBeenCalledWith(
     "/support/settings/macros",

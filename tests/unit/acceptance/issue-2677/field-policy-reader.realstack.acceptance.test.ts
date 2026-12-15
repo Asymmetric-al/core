@@ -1,5 +1,5 @@
 import pg from "pg";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 import {
   catalogProblems,
   catalogSql,
@@ -14,11 +14,11 @@ import {
   fixtureSql,
 } from "../issue-2675/harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "the catalog detects a physical relation shadowing the derived report",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
@@ -46,7 +46,7 @@ it.skipIf(!ADMIN_URL)(
   },
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "field-policy baseline is present only under the selected tenant and assignment",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });

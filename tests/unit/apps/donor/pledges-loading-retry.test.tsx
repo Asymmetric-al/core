@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import React from "react";
 import type { ComponentType } from "react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
 const loaded = { recurringGifts: [], recurringGiftsComplete: true };
 
@@ -92,7 +92,7 @@ function failToLoad({ cached = false } = {}) {
 const heading = () =>
   screen.getByRole("heading", { level: 1, name: "Recurring gifts" });
 
-it("exposes the loading recurring gifts as a named status", () => {
+test("exposes the loading recurring gifts as a named status", () => {
   state.isLoading = true;
   render(<RecurringGiftsPage />);
   expect(
@@ -100,7 +100,7 @@ it("exposes the loading recurring gifts as a named status", () => {
   ).toBeTruthy();
 });
 
-it("shows the gifts loading, not an empty list, while a first load waits offline for the connection", () => {
+test("shows the gifts loading, not an empty list, while a first load waits offline for the connection", () => {
   // Nothing has loaded or failed, and nothing is fetching.
   state.isPaused = true;
   render(<RecurringGiftsPage />);
@@ -112,7 +112,7 @@ it("shows the gifts loading, not an empty list, while a first load waits offline
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
 });
 
-it("keeps focus on Try again while it retries, then moves it to the heading once the gifts load", async () => {
+test("keeps focus on Try again while it retries, then moves it to the heading once the gifts load", async () => {
   const pending = deferred<unknown>();
   state.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
@@ -136,7 +136,7 @@ it("keeps focus on Try again while it retries, then moves it to the heading once
   expect(document.activeElement).toBe(heading());
 });
 
-it("shows Try again as busy while it retries over cached gifts, and refetches once", async () => {
+test("shows Try again as busy while it retries over cached gifts, and refetches once", async () => {
   const pending = deferred<unknown>();
   state.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
@@ -158,7 +158,7 @@ it("shows Try again as busy while it retries over cached gifts, and refetches on
   expect(document.activeElement).toBe(heading());
 });
 
-it("returns to Try again and says so again when the retry fails", async () => {
+test("returns to Try again and says so again when the retry fails", async () => {
   const pending = deferred<unknown>();
   state.refetch.mockReturnValue(pending.promise);
   const { retry } = failToLoad({ cached: true });
@@ -187,7 +187,7 @@ it("returns to Try again and says so again when the retry fails", async () => {
   expect(document.activeElement).toBe(heading());
 });
 
-it("leaves focus alone when the gifts recover on their own after a retry that failed again", async () => {
+test("leaves focus alone when the gifts recover on their own after a retry that failed again", async () => {
   const pending = deferred<unknown>();
   state.refetch.mockReturnValue(pending.promise);
   const { view } = failToLoad({ cached: true });
@@ -208,7 +208,7 @@ it("leaves focus alone when the gifts recover on their own after a retry that fa
   expect(heading().hasAttribute("tabindex")).toBe(false);
 });
 
-it("moves focus to the heading when the gifts recover on their own while Try again has focus", async () => {
+test("moves focus to the heading when the gifts recover on their own while Try again has focus", async () => {
   const pending = deferred<unknown>();
   state.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad({ cached: true });

@@ -2,7 +2,7 @@
 
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { useContext } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { RouterAdapterContext } from "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import { NextRouterAdapter } from "../../../apps/admin/src/cms/payload-next-router-adapter";
@@ -109,7 +109,7 @@ function adapter(): RouterAdapterContextValue {
   return value;
 }
 
-it.each([
+test.each([
   ["the organization chooser", "/web-studio/organization?next=%2Fweb-studio"],
   ["Mission Control", "/"],
   ["a Mission Control page", "/people"],
@@ -125,7 +125,7 @@ it.each([
   });
 });
 
-it("keeps Payload's link to a Web Studio page a client navigation", () => {
+test("keeps Payload's link to a Web Studio page a client navigation", () => {
   const { Link } = adapter();
   render(<Link href="/web-studio/collections/pages/8">Next</Link>);
 
@@ -134,7 +134,7 @@ it("keeps Payload's link to a Web Studio page a client navigation", () => {
   expect(documents.loadDocument).not.toHaveBeenCalled();
 });
 
-it("leaves a link opened in a new tab to the browser", () => {
+test("leaves a link opened in a new tab to the browser", () => {
   const { Link } = adapter();
   render(<Link href="/web-studio/organization">Out</Link>);
 
@@ -151,7 +151,7 @@ it("leaves a link opened in a new tab to the browser", () => {
   expect(documents.loadDocument).not.toHaveBeenCalled();
 });
 
-it("does not refresh in the task in which its router began a document load", async () => {
+test("does not refresh in the task in which its router began a document load", async () => {
   const { router } = adapter();
   router.push("/");
   router.refresh();

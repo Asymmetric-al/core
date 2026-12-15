@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { CareContactTrend } from "../../../../../../../apps/admin/features/mission-control/care/components/care-contact-trend";
 import type { ActivityLogEntry } from "../../../../../../../apps/admin/features/mission-control/care/types";
@@ -21,7 +21,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("describes a populated capped chart without claiming complete totals", () => {
+test("describes a populated capped chart without claiming complete totals", () => {
   const activities: ActivityLogEntry[] = Array.from(
     { length: 500 },
     (_, index) => ({
@@ -58,7 +58,7 @@ it("describes a populated capped chart without claiming complete totals", () => 
   expect(descriptions).toContain("not full activity totals");
 });
 
-it("shows loading and error states rather than a zero chart, with a working retry", () => {
+test("shows loading and error states rather than a zero chart, with a working retry", () => {
   const retry = vi.fn();
 
   const { rerender } = render(
@@ -75,7 +75,7 @@ it("shows loading and error states rather than a zero chart, with a working retr
   expect(retry).toHaveBeenCalledOnce();
 });
 
-it("does not call a capped empty window a complete zero", () => {
+test("does not call a capped empty window a complete zero", () => {
   const activities: ActivityLogEntry[] = Array.from(
     { length: 500 },
     (_, index) => ({
@@ -99,7 +99,7 @@ it("does not call a capped empty window a complete zero", () => {
   expect(screen.getByText(/Older contacts may be missing/)).toBeTruthy();
 });
 
-it("explains a genuinely empty window", () => {
+test("explains a genuinely empty window", () => {
   render(<CareContactTrend activities={[]} />);
   expect(screen.getByRole("status").textContent).toContain(
     "No contacts logged in the last 28 days",

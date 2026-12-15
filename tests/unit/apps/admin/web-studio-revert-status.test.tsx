@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { NativeRevertToPublished } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/native-revert-status";
 
@@ -35,7 +35,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("withholds unsafe revert until server-side revision fencing is available", () => {
+test("withholds unsafe revert until server-side revision fencing is available", () => {
   render(<NativeRevertToPublished />);
   expect(
     screen.queryByRole("button", { name: "Revert to published" }),
@@ -51,7 +51,7 @@ it("withholds unsafe revert until server-side revision fencing is available", ()
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it.each([
+test.each([
   ["a published document with nothing newer", { unpublishedVersionCount: 0 }],
   ["a draft that was never published", { hasPublishedDoc: false }],
   ["a viewer who cannot edit", { docPermissions: { update: false } }],

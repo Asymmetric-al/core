@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   ctx: vi.fn(),
@@ -66,7 +66,7 @@ beforeEach(() => {
   h.check.mockResolvedValue(null);
 });
 
-it("records password proof in the same session and organization after checking the current password", async () => {
+test("records password proof in the same session and organization after checking the current password", async () => {
   const password = randomUUID();
 
   const res = await (
@@ -89,7 +89,7 @@ it("records password proof in the same session and organization after checking t
   });
 });
 
-it("rejects a tenant-owned credential endpoint before opening the session", async () => {
+test("rejects a tenant-owned credential endpoint before opening the session", async () => {
   expect(
     (
       await (

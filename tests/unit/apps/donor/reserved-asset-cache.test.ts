@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 
 import { NON_PAGE_FIRST_SEGMENTS } from "../../../../packages/lib/payments/checkout-designations";
 
@@ -190,7 +190,7 @@ describe.each([
   });
 });
 
-it("on, the rules still leave the dashboards' paths to the dashboards (guard)", async () => {
+test("on, the rules still leave the dashboards' paths to the dashboards (guard)", async () => {
   const matches = await yearLongRules("1");
 
   for (const path of [

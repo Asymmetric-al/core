@@ -2,7 +2,7 @@
 import { ownApiFetch } from "@asym/database/own-api";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ParkedWorkQueue } from "../../../../../apps/admin/app/(app)/contributions/parked-work-queue";
 
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: vi.fn() }));
@@ -28,7 +28,7 @@ vi.mock("@asym/database/hooks", () => ({
 
 afterEach(cleanup);
 
-it("refreshes contribution lists and needs attention after staff adopt a parked payment", async () => {
+test("refreshes contribution lists and needs attention after staff adopt a parked payment", async () => {
   const client = getQueryClient();
 
   const list = ["admin", "contributions", "page"];

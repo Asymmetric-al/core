@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { CRM_LOOKUP_CHUNK_SIZE } from "../../../../packages/api/src/admin/crm/member-labels";
 
@@ -11,7 +11,7 @@ const migration = readdirSync(migrations).filter((name) =>
   /^\d+_bounded_crm_member_directory\.sql$/.test(name),
 );
 
-it.each([
+test.each([
   ["tenant_member_directory", "p_profile_ids"],
   ["crm_missionary_labels", "p_ids"],
 ])("%s enforces the application's lookup chunk size", (rpc, parameter) => {

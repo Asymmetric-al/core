@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -145,7 +145,7 @@ const cases = [
   },
 ];
 
-it.each(cases)(
+test.each(cases)(
   "rejects $name at the owning row",
   ({ owner, column, value, token }) => {
     let row = 0;
@@ -210,7 +210,7 @@ it.each(cases)(
   },
 );
 
-it.each(["inside", "outside"])(
+test.each(["inside", "outside"])(
   "rejects duplicate historical D19 declarations %s the preserved interval",
   (position) => {
     const heading =

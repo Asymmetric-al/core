@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { CRM_LOOKUP_CHUNK_SIZE } from "../../../../packages/api/src/admin/crm/member-labels";
 import pg from "pg";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -11,11 +11,11 @@ import {
   fixtureSql,
 } from "../issue-2675/harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "returns only requested live profiles, once per person, with the directory's same labels (D-18, AL-2678: each fixture missionary names a Party; WP5-Expand: its login is that Party's account link)",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
@@ -96,7 +96,7 @@ it.skipIf(!ADMIN_URL)(
 
 const stackUrl = process.env.CRM_READ_IT_SUPABASE_URL;
 
-it.runIf(stackUrl || process.env.CRM_READ_IT_REQUIRED === "1").each([
+test.runIf(stackUrl || process.env.CRM_READ_IT_REQUIRED === "1").each([
   ["tenant_member_directory", "p_profile_ids"],
   ["crm_missionary_labels", "p_ids"],
 ] as const)(

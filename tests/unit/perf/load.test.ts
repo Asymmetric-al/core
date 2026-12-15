@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { loadFixture } from "./load-fixture";
 
@@ -12,7 +12,7 @@ afterEach(async () => {
   await local.close();
 });
 
-it("refuses missing admission evidence on the warm page before applying load", async () => {
+test("refuses missing admission evidence on the warm page before applying load", async () => {
   local.fixture.warmReads = 0;
   const report = await local.run();
   expect(report.passed).toBe(false);
@@ -21,7 +21,7 @@ it("refuses missing admission evidence on the warm page before applying load", a
   expect(local.fixture.images).toBe(0);
 });
 
-it.each([
+test.each([
   ["pageReads", "admitted page"],
   ["prefetchReads", "prefetch request"],
   ["refusedReads", "refused page"],
@@ -65,7 +65,7 @@ it.each([
   },
 );
 
-it("separates media admission from page admission and detects both missing and excess reads", async () => {
+test("separates media admission from page admission and detects both missing and excess reads", async () => {
   for (const reads of [0, 1, 2]) {
     local.fixture.imageReads = reads;
     local.fixture.pages = 0;
@@ -77,7 +77,7 @@ it("separates media admission from page admission and detects both missing and e
   }
 });
 
-it("expects 404 only after the withdrawal has committed", async () => {
+test("expects 404 only after the withdrawal has committed", async () => {
   local.fixture.refusedReads = 1;
 
   const report = await local.run(async () => {
@@ -88,7 +88,7 @@ it("expects 404 only after the withdrawal has committed", async () => {
   expect(report.expected404).toBeGreaterThan(0);
 });
 
-it("takes page TTFB before consuming a slow body", async () => {
+test("takes page TTFB before consuming a slow body", async () => {
   const clock = performance.now.bind(performance);
   const httpFetch = globalThis.fetch;
   let bodyTime = 0;
@@ -125,20 +125,20 @@ it("takes page TTFB before consuming a slow body", async () => {
   }
 });
 
-it("sends each validator when measuring a 304", async () => {
+test("sends each validator when measuring a 304", async () => {
   const report = await local.run();
   expect(local.fixture.conditional).toBe(report.image.requests);
   expect(report.image.revalidatedSamples).toBeGreaterThan(0);
 });
 
-it("fails the page latency budget when headers arrive late", async () => {
+test("fails the page latency budget when headers arrive late", async () => {
   local.fixture.pageDelay = 450;
   const report = await local.run();
   expect(report.page.p95TtfbMs).toBeGreaterThanOrEqual(400);
   expect(report.breaches).toContain("page TTFB");
 });
 
-it.each([404, 307])(
+test.each([404, 307])(
   "counts a live page returning %i as an error",
   async (status) => {
     local.fixture.pageStatus = status;
@@ -149,7 +149,7 @@ it.each([404, 307])(
   },
 );
 
-it("rejects an unconditional 200 in the revalidation phase", async () => {
+test("rejects an unconditional 200 in the revalidation phase", async () => {
   local.fixture.imageStatus = 200;
   const report = await local.run();
   expect(report.errors).toBe(report.image.requests);
@@ -157,7 +157,7 @@ it("rejects an unconditional 200 in the revalidation phase", async () => {
   expect(report.passed).toBe(false);
 });
 
-it("rejects a stale 200 after withdrawal", async () => {
+test("rejects a stale 200 after withdrawal", async () => {
   local.fixture.refusedStatus = 200;
 
   const report = await local.run(async () => {
@@ -168,28 +168,28 @@ it("rejects a stale 200 after withdrawal", async () => {
   expect(report.errors).toBeGreaterThan(0);
 });
 
-it("records a refused connection", async () => {
+test("records a refused connection", async () => {
   await local.close();
   const report = await local.run();
   expect(report.networkErrors).toBe(1);
   expect(report.passed).toBe(false);
 });
 
-it("records a hanging image as a timeout", async () => {
+test("records a hanging image as a timeout", async () => {
   local.fixture.hangingImage = true;
   const report = await local.run();
   expect(report.timeouts).toBe(1);
   expect(report.passed).toBe(false);
 }, 30_000);
 
-it("rejects a directory containing an eager thumbnail", async () => {
+test("rejects a directory containing an eager thumbnail", async () => {
   local.fixture.eager = true;
   const report = await local.run();
   expect(report.breaches).toContain("thumbnail is not lazy");
   expect(report.passed).toBe(false);
 });
 
-it("reports achieved page and image rates over the elapsed batched load", async () => {
+test("reports achieved page and image rates over the elapsed batched load", async () => {
   local.fixture.refusedReads = 1;
 
   const report = await local.run(async () => {

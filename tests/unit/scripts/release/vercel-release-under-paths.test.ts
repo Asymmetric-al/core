@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 
 import {
   PROJECT_REF as ref,
@@ -1029,7 +1029,7 @@ describe("release state convergence", () => {
   );
 });
 
-it("passes the configured state to deployment steps and each existing bypass to plan", () => {
+test("passes the configured state to deployment steps and each existing bypass to plan", () => {
   const source = readFileSync(".github/workflows/release.yml", "utf-8");
 
   const job = source.slice(
@@ -1051,7 +1051,7 @@ it("passes the configured state to deployment steps and each existing bypass to 
   }
 });
 
-it("exits 1 with a sanitized part-way recovery instruction on the CLI", () => {
+test("exits 1 with a sanitized part-way recovery instruction on the CLI", () => {
   const project = EXPECTED_PROJECTS.find((p) => p.key === "admin")!.projectId;
 
   const preload = `

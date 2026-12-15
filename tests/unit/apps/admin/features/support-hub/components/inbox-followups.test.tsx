@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ConfirmProvider } from "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider";
 import { LabelsSettingsPanel } from "../../../../../../../apps/admin/features/support-hub/components/settings/labels/LabelsSettingsPanel";
 import { LabelForm } from "../../../../../../../apps/admin/features/support-hub/components/labels/LabelForm";
@@ -63,7 +63,7 @@ afterEach(() => {
   mocks.loading = true;
 });
 
-it("reports label draft changes and saves a non-Latin label with a nonempty slug", async () => {
+test("reports label draft changes and saves a non-Latin label with a nonempty slug", async () => {
   const onStateChange = vi.fn();
   render(
     <LabelForm
@@ -97,7 +97,7 @@ it("reports label draft changes and saves a non-Latin label with a nonempty slug
   );
 });
 
-it("does not call loading macro targets unavailable", () => {
+test("does not call loading macro targets unavailable", () => {
   const { rerender } = render(
     <MacroPreviewLine
       actions={[
@@ -119,7 +119,7 @@ it("does not call loading macro targets unavailable", () => {
   expect(screen.getByText("Assign agent: Agent unavailable")).toBeTruthy();
 });
 
-it("keeps failed view deletion open, blocks duplicate deletion, and permits retry", async () => {
+test("keeps failed view deletion open, blocks duplicate deletion, and permits retry", async () => {
   let reject!: (error: Error) => void;
   mocks.remove
     .mockImplementationOnce(
@@ -151,7 +151,7 @@ it("keeps failed view deletion open, blocks duplicate deletion, and permits retr
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
 });
 
-it("asks before discarding a changed label from settings", async () => {
+test("asks before discarding a changed label from settings", async () => {
   mocks.loading = false;
   render(
     <ConfirmProvider>

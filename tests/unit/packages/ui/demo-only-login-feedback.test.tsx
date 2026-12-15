@@ -1,13 +1,13 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { DemoOnlyLoginCard } from "../../../../packages/ui/components/auth/DemoOnlyLoginCard";
 
 afterEach(cleanup);
 
-it("announces demo access progress without changing the button name", () => {
+test("announces demo access progress without changing the button name", () => {
   const onDemoLogin = vi.fn();
 
   const view = render(

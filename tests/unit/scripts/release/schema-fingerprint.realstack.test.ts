@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   IN_MIGRATE_JOB,
@@ -109,7 +109,7 @@ afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-it.runIf(IN_MIGRATE_JOB && !adminDatabaseUrl)(
+test.runIf(IN_MIGRATE_JOB && !adminDatabaseUrl)(
   "the migrate job sets RELEASE_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(adminDatabaseUrl).not.toBe(""),
 );
@@ -420,7 +420,7 @@ describe.skipIf(!adminDatabaseUrl)(
 // platform (review H7). What proves the file right is the comparison with
 // Supabase's image on a local stack and the hosted gates of 18 November 2026
 // (report, sections 5 and 10).
-it.runIf(IN_MIGRATE_JOB && !harnessAdminUrl)(
+test.runIf(IN_MIGRATE_JOB && !harnessAdminUrl)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL for the release suite (fails, never skips)",
   () => expect(harnessAdminUrl).not.toBe(""),
 );
@@ -542,7 +542,7 @@ describe.skipIf(!adminDatabaseUrl || !harnessAdminUrl)(
 // brought the model and RESET_MODEL_CLI up to it.
 const RESET_MODEL_CLI = "2.121.0";
 
-it("models the reset of the pinned Supabase CLI, and fails when the pin moves", () => {
+test("models the reset of the pinned Supabase CLI, and fails when the pin moves", () => {
   expect(pinnedSupabaseCliVersion()).toBe(RESET_MODEL_CLI);
 });
 

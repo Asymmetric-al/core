@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { renderWithDrafts } from "../../../../fixtures/retained-drafts";
 
@@ -123,7 +123,7 @@ async function retryDrafts() {
   return { button, firstAlert };
 }
 
-it("keeps focus on Try again while the drafts reload, then lands on the drafts panel", async () => {
+test("keeps focus on Try again while the drafts reload, then lands on the drafts panel", async () => {
   const { button } = await retryDrafts();
   expect(button.isConnected).toBe(true);
   expect(document.activeElement).toBe(button);
@@ -141,7 +141,7 @@ it("keeps focus on Try again while the drafts reload, then lands on the drafts p
   );
 });
 
-it("leaves focus on Try again and announces again when the drafts still can't load", async () => {
+test("leaves focus on Try again and announces again when the drafts still can't load", async () => {
   const { button, firstAlert } = await retryDrafts();
 
   await act(async () => answerDrafts(json(500, { error: "unavailable" })));

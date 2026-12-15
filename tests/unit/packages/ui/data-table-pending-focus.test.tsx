@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { DataTablePagination } from "../../../../packages/ui/components/shadcn/data-table/data-table-pagination";
 import { DataTableToolbar } from "../../../../packages/ui/components/shadcn/data-table/data-table-toolbar";
@@ -569,7 +569,7 @@ describe("table chrome pending focus ownership", () => {
   });
 });
 
-it("names standard table search and retains pending protection while filtering", () => {
+test("names standard table search and retains pending protection while filtering", () => {
   const onAction = vi.fn();
   render(<Harness kind="standard" search onAction={onAction} />);
   const search = screen.getByRole("textbox", { name: "Search partners" });

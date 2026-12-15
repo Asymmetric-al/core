@@ -6,7 +6,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { SupportFailureBanner } from "../../../../../../../apps/admin/features/support-hub/components/SupportFailureBanner";
 
@@ -28,7 +28,7 @@ vi.mock(
 
 afterEach(cleanup);
 
-it("keeps the initiating retry focused and blocks repeat activation until recovery completes", async () => {
+test("keeps the initiating retry focused and blocks repeat activation until recovery completes", async () => {
   let finish: () => void = () => undefined;
   recovery.retry.mockReturnValue(
     new Promise<void>((resolve) => {

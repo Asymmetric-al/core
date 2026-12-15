@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   loading: true,
@@ -48,7 +48,7 @@ afterEach(() => {
   state.change = null;
 });
 
-it("announces metric loading and failures without presenting a failed request as zero giving", () => {
+test("announces metric loading and failures without presenting a failed request as zero giving", () => {
   const { rerender } = render(<MetricTiles missionaryId="fixture" />);
   expect(screen.getAllByRole("status").map((node) => node.textContent)).toEqual(
     ["Loading This Month", "Loading Last Month", "Loading Year to Date"],
@@ -61,7 +61,7 @@ it("announces metric loading and failures without presenting a failed request as
   );
 });
 
-it("shows no comparison instead of an invented percentage", async () => {
+test("shows no comparison instead of an invented percentage", async () => {
   vi.resetModules();
   vi.doMock("@asym/lib/hooks", () => ({
     useDonationMetrics: () => ({
@@ -84,7 +84,7 @@ it("shows no comparison instead of an invented percentage", async () => {
   vi.doUnmock("@asym/lib/hooks");
 });
 
-it("keeps compact USD while exposing the exact original amount", () => {
+test("keeps compact USD while exposing the exact original amount", () => {
   state.loading = false;
   state.total = 3_000_000;
   render(<MetricTiles missionaryId="fixture" />);
@@ -97,7 +97,7 @@ it("keeps compact USD while exposing the exact original amount", () => {
   }
 });
 
-it.each([null, "XXX"])(
+test.each([null, "XXX"])(
   "suppresses monetary changes for unknown currency %s",
   (currency) => {
     state.loading = false;

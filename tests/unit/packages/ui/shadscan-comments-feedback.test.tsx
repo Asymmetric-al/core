@@ -14,7 +14,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { CommentsDialog } from "../../../../packages/ui/components/ministry-update/comments-dialog";
 import type {
@@ -54,7 +54,7 @@ function renderComments(transport: EngagementTransport) {
   );
 }
 
-it("communicates pending comment submission without allowing a duplicate", async () => {
+test("communicates pending comment submission without allowing a duplicate", async () => {
   let accept: (value: { persisted: false }) => void = () => {};
 
   const addComment = vi.fn(
@@ -118,7 +118,7 @@ async function composer(addComment: EngagementTransport["addComment"]) {
   return { input, form: input.closest("form")! };
 }
 
-it("keeps focus in the composer while a comment posts, then returns it to the cleared input for the next one", async () => {
+test("keeps focus in the composer while a comment posts, then returns it to the cleared input for the next one", async () => {
   const { posts, addComment } = pendingPosts();
   const { input, form } = await composer(addComment);
 
@@ -150,7 +150,7 @@ it("keeps focus in the composer while a comment posts, then returns it to the cl
   expect(document.activeElement).toBe(input);
 });
 
-it("returns focus to where the comment was sent from when it fails, keeping the text and saying it failed", async () => {
+test("returns focus to where the comment was sent from when it fails, keeping the text and saying it failed", async () => {
   const { posts, addComment } = pendingPosts();
   const { input, form } = await composer(addComment);
 
@@ -177,7 +177,7 @@ it("returns focus to where the comment was sent from when it fails, keeping the 
   expect(document.activeElement).toBe(input);
 });
 
-it("shows a comment fetch failure distinctly from an empty thread and supports retry", async () => {
+test("shows a comment fetch failure distinctly from an empty thread and supports retry", async () => {
   const listComments = vi
     .fn()
     .mockRejectedValueOnce(new Error("Offline"))
@@ -225,7 +225,7 @@ const comment: UpdateComment = {
   },
 };
 
-it("keeps focus in the dialog through a retry that loads from nothing: the heading while loading, the new Try again on failure", async () => {
+test("keeps focus in the dialog through a retry that loads from nothing: the heading while loading, the new Try again on failure", async () => {
   const { attempts, listComments } = deferredComments();
   renderComments({ listComments, addComment: vi.fn(), setReaction: vi.fn() });
   await waitFor(() => expect(attempts).toHaveLength(1));
@@ -251,7 +251,7 @@ it("keeps focus in the dialog through a retry that loads from nothing: the headi
   expect(document.activeElement).toBe(heading);
 });
 
-it("keeps focus on Try again while a refetch of loaded comments retries, then lands on the heading", async () => {
+test("keeps focus on Try again while a refetch of loaded comments retries, then lands on the heading", async () => {
   const { attempts, listComments } = deferredComments();
   renderComments({ listComments, addComment: vi.fn(), setReaction: vi.fn() });
   await waitFor(() => expect(attempts).toHaveLength(1));

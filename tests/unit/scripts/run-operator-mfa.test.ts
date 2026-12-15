@@ -117,7 +117,7 @@ describe("run-operator-mfa", () => {
     expect(SUITE).not.toMatch(/\.realstack\.acceptance\.test\.ts$/);
     const suite = readFileSync(SUITE, "utf-8");
     expect(suite).toContain('process.env.OPERATOR_MFA_REQUIRED === "1"');
-    expect(suite).toMatch(/it\.runIf\(REQUIRED && !READY\)/);
+    expect(suite).toMatch(/test\.runIf\(REQUIRED && !READY\)/);
   });
 
   it("is run by the Local Supabase Stack workflow after the stack starts, and the stack starts when the runner, the platform scripts, the operator check or the suite changes (D-18, AL-2671 lane A3: read through the pull request trigger, which now starts on every change)", () => {

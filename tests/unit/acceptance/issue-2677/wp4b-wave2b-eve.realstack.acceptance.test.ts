@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { executeEveRuntimePolicyConsult } from "../../../../packages/api/src/eve/approval-budget/control";
 import { loadEveGovernanceOperatorView } from "../../../../packages/api/src/eve/governance/store";
@@ -82,7 +82,7 @@ function profilesTenantIdReads(source: string): string[] {
     .sort();
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );

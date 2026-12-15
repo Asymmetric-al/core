@@ -15,7 +15,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, test } from "vitest";
 
 import { installNative } from "../../../scripts/factory/install-native.mjs";
 
@@ -92,7 +92,7 @@ afterEach(() => {
   }
 });
 
-it("installs generic native roles in both homes and copies exact skill bytes without changing source", () => {
+test("installs generic native roles in both homes and copies exact skill bytes without changing source", () => {
   const f = fixture();
   const before = snapshot(f.sourceRoot);
   installNative(f);
@@ -126,7 +126,7 @@ it("installs generic native roles in both homes and copies exact skill bytes wit
   expect(snapshot(f.sourceRoot)).toEqual(before);
 });
 
-it("preserves unrelated config and policy while replacing only owned blocks", () => {
+test("preserves unrelated config and policy while replacing only owned blocks", () => {
   const f = fixture();
   mkdirSync(f.codexHome, { recursive: true });
   writeFileSync(
@@ -147,7 +147,7 @@ it("preserves unrelated config and policy while replacing only owned blocks", ()
   );
 });
 
-it("rejects unmanaged, malformed or missing assets before writing either home", () => {
+test("rejects unmanaged, malformed or missing assets before writing either home", () => {
   for (const invalid of [
     '[agents.personal]\nconfig_file = "mine.toml"\n',
     "agents.max_threads = 4\n",
@@ -175,7 +175,7 @@ it("rejects unmanaged, malformed or missing assets before writing either home", 
   expect(snapshot(path.dirname(f.sourceRoot))).toEqual(before);
 });
 
-it("deduplicates the same home and leaves bytes and mtimes identical on second install", () => {
+test("deduplicates the same home and leaves bytes and mtimes identical on second install", () => {
   const f = fixture();
   f.codexHome = path.join(f.home, ".codex");
   expect(installNative(f).destinations).toEqual([f.codexHome]);
@@ -184,7 +184,7 @@ it("deduplicates the same home and leaves bytes and mtimes identical on second i
   expect(snapshot(f.home)).toEqual(before);
 });
 
-it("verifies read-only and rejects drift in owned config, role, policy and skill files", () => {
+test("verifies read-only and rejects drift in owned config, role, policy and skill files", () => {
   const f = fixture();
   const absent = snapshot(path.dirname(f.sourceRoot));
   expect(() => installNative({ ...f, verify: true })).toThrow(/drift/);
@@ -222,7 +222,7 @@ it("verifies read-only and rejects drift in owned config, role, policy and skill
   }
 });
 
-it("enforces setup mode boundaries and the manifest-pinned frozen Bun installation", async () => {
+test("enforces setup mode boundaries and the manifest-pinned frozen Bun installation", async () => {
   const { runSetupCloud } =
     await import("../../../scripts/factory/setup-cloud.mjs");
 
@@ -286,7 +286,7 @@ it("enforces setup mode boundaries and the manifest-pinned frozen Bun installati
   expect(snapshot(f.home)).toEqual(drift);
 });
 
-it("refuses read-only readiness when repository manifests have lock drift", async () => {
+test("refuses read-only readiness when repository manifests have lock drift", async () => {
   const { runSetupCloud } =
     await import("../../../scripts/factory/setup-cloud.mjs");
 
@@ -327,7 +327,7 @@ it("refuses read-only readiness when repository manifests have lock drift", asyn
   expect(snapshot(path.dirname(f.sourceRoot))).toEqual(before);
 });
 
-it("provides a direct installer entry point with read-only verification and strict flags", async () => {
+test("provides a direct installer entry point with read-only verification and strict flags", async () => {
   const { runNativeCli } =
     await import("../../../scripts/factory/install-native.mjs");
 
@@ -347,7 +347,7 @@ it("provides a direct installer entry point with read-only verification and stri
   expect(snapshot(f.home)).toEqual(before);
 });
 
-it("rejects syntactically malformed source, role and destination TOML before any writes", () => {
+test("rejects syntactically malformed source, role and destination TOML before any writes", () => {
   for (const location of ["source", "role", "home", "alternate"]) {
     const f = fixture();
 
@@ -378,7 +378,7 @@ it("rejects syntactically malformed source, role and destination TOML before any
   }
 });
 
-it("plans a missing installation without writes and validates merged TOML before installation", async () => {
+test("plans a missing installation without writes and validates merged TOML before installation", async () => {
   const { runNativeCli } =
     await import("../../../scripts/factory/install-native.mjs");
 
@@ -403,7 +403,7 @@ it("plans a missing installation without writes and validates merged TOML before
   expect(snapshot(path.dirname(f.sourceRoot))).toEqual(invalid);
 });
 
-it("keeps original bytes and cleans staging files when atomic writes or renames fail", () => {
+test("keeps original bytes and cleans staging files when atomic writes or renames fail", () => {
   for (const failure of ["write", "rename"]) {
     const f = fixture();
     installNative(f);

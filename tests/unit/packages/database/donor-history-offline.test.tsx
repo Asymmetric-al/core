@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import { useDonorHistoryTransactions } from "../../../../packages/database/hooks/donor-history";
 import { onlineManager } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
@@ -22,7 +22,7 @@ afterEach(() => {
 
 // Giving history shows its skeleton while `isLoading`, so a first load that
 // waits offline must read as loading, not as failed or as an empty history.
-it("keeps a first load loading, not failed or empty, while it waits offline for the connection", async () => {
+test("keeps a first load loading, not failed or empty, while it waits offline for the connection", async () => {
   setOnline(false);
   const { result } = renderHook(() => useDonorHistoryTransactions());
   // Long enough for a load that could run to answer.

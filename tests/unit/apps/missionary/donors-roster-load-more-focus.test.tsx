@@ -7,7 +7,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 // Partner rows as the donor rows hook returns them.
 type Donor = Record<string, unknown>;
@@ -150,7 +150,7 @@ function arrive(
   view.rerender(page());
 }
 
-it("moves focus to the first newly loaded partner in roster order", () => {
+test("moves focus to the first newly loaded partner in roster order", () => {
   const { view } = startLoadingMore();
   arrive(view, [avery, blake, casey], true);
   expect(document.activeElement).toBe(
@@ -158,7 +158,7 @@ it("moves focus to the first newly loaded partner in roster order", () => {
   );
 });
 
-it("moves focus to the first new partner when the last page removes the button", () => {
+test("moves focus to the first new partner when the last page removes the button", () => {
   const { view, button } = startLoadingMore();
   arrive(view, [avery, blake, casey], false);
   expect(button.isConnected).toBe(false);
@@ -167,7 +167,7 @@ it("moves focus to the first new partner when the last page removes the button",
   );
 });
 
-it("lands on the list heading when the last page brings no partner the filters show", () => {
+test("lands on the list heading when the last page brings no partner the filters show", () => {
   const { view, button } = startLoadingMore();
   fireEvent.change(screen.getByLabelText("Search partners"), {
     target: { value: "Avery" },
@@ -180,7 +180,7 @@ it("lands on the list heading when the last page brings no partner the filters s
   );
 });
 
-it("leaves focus on Load more when the new page shows nothing under the filters", () => {
+test("leaves focus on Load more when the new page shows nothing under the filters", () => {
   const { view, button } = startLoadingMore();
   fireEvent.change(screen.getByLabelText("Search partners"), {
     target: { value: "Avery" },
@@ -191,7 +191,7 @@ it("leaves focus on Load more when the new page shows nothing under the filters"
   expect(document.activeElement).toBe(button);
 });
 
-it("does not count a partner the filters hid before Load more as newly loaded", () => {
+test("does not count a partner the filters hid before Load more as newly loaded", () => {
   fixture.rows = [avery, blake];
   const view = render(page());
   const search = screen.getByLabelText("Search partners");
@@ -210,7 +210,7 @@ it("does not count a partner the filters hid before Load more as newly loaded", 
   );
 });
 
-it("moves focus to Try again when the next page fails to load", () => {
+test("moves focus to Try again when the next page fails to load", () => {
   const { view, button } = startLoadingMore();
   // The failed page puts the list in error: the error view replaces the
   // partners and Load more, so focus would otherwise drop to the page.
@@ -225,7 +225,7 @@ it("moves focus to Try again when the next page fails to load", () => {
   );
 });
 
-it("hands focus to the new partner's row in the wide table", () => {
+test("hands focus to the new partner's row in the wide table", () => {
   fixture.wide = true;
   // The virtualized table renders rows only into a measured scroll box.
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(640);
@@ -248,7 +248,7 @@ function renderedPartnerIds() {
   );
 }
 
-it.each([
+test.each([
   ["more pages are left", true],
   ["the last page removes the button", false],
 ])(

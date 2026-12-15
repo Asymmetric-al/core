@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ParkedWorkQueue } from "../../../../../apps/admin/app/(app)/contributions/parked-work-queue";
 
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: vi.fn() }));
@@ -49,7 +49,7 @@ function show() {
   );
 }
 
-it("offers adoption on the owning operation and independent case only", async () => {
+test("offers adoption on the owning operation and independent case only", async () => {
   const linked = {
     ...operation,
     id: "linked",
@@ -84,7 +84,7 @@ it("offers adoption on the owning operation and independent case only", async ()
   ).toBeTruthy();
 });
 
-it("shows only eligible directory options for this parked collection", async () => {
+test("shows only eligible directory options for this parked collection", async () => {
   const held = {
     ...operation,
     requiresLines: true,
@@ -126,7 +126,7 @@ it("shows only eligible directory options for this parked collection", async () 
   expect(ui.queryByRole("option", { name: "Closed fund" })).toBeNull();
 });
 
-it.each(["generation drift", "already decided", "evidence refusal"])(
+test.each(["generation drift", "already decided", "evidence refusal"])(
   "refreshes a stale form and preserves an editable evidence refusal (%s)",
   async (scenario) => {
     const stale = scenario !== "evidence refusal";
@@ -203,7 +203,7 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
   },
 );
 
-it.each([
+test.each([
   ["checking", "Asking the provider", false],
   ["retry", "We could not check with the provider. We’ll try again.", false],
   [
@@ -250,7 +250,7 @@ it.each([
   },
 );
 
-it("clears a withdrawn abandon action so the form does not auto-open when absence proof returns", async () => {
+test("clears a withdrawn abandon action so the form does not auto-open when absence proof returns", async () => {
   const absentItem = {
     ...operation,
     id: "refund-op",
@@ -303,7 +303,7 @@ it("clears a withdrawn abandon action so the form does not auto-open when absenc
   expect(ui.queryByLabelText("Decision reason")).toBeNull();
 });
 
-it.each(["adopted", "failed"] as const)(
+test.each(["adopted", "failed"] as const)(
   "keeps polling linked pending refunds and stops once the check reaches %s",
   async (terminalCheck) => {
     vi.useFakeTimers({

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { useSupportReport } from "../../../../../../apps/admin/features/support-hub/hooks/use-support-reports";
 import type { SupportReportRequest } from "../../../../../../apps/admin/features/support-hub/types";
@@ -81,13 +81,13 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-it("keeps an unselected team report unavailable instead of presenting All as the team", () => {
+test("keeps an unselected team report unavailable instead of presenting All as the team", () => {
   const { result } = renderHook(() => useSupportReport(request));
   expect(result.current.isReady).toBe(false);
   expect(result.current.isLoading).toBe(true);
 });
 
-it("gates a team scope on the teams lookup and retries that failed dependency", async () => {
+test("gates a team scope on the teams lookup and retries that failed dependency", async () => {
   state.teams.isError = true;
   state.teams.isReady = false;
 

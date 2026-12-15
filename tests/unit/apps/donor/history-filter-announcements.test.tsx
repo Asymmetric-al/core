@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const thisYear = new Date().getFullYear();
 
@@ -78,7 +78,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("names the signed-in giver and explains which offline gifts can be missing", () => {
+test("names the signed-in giver and explains which offline gifts can be missing", () => {
   render(<DonorHistoryPage />);
   expect(screen.getByText(/giving activity for Avery Donor/i)).toBeTruthy();
   expect(screen.getByText(/checks and bank transfers.*import/i)).toBeTruthy();
@@ -92,7 +92,7 @@ function announced() {
     .filter(Boolean);
 }
 
-it("says how many gifts match while a search narrows the list, from one region present from the start", () => {
+test("says how many gifts match while a search narrows the list, from one region present from the start", () => {
   render(<DonorHistoryPage />);
   const atFirstPaint = screen.getAllByRole("status");
   expect(announced()).toEqual([]);
@@ -122,7 +122,7 @@ it("says how many gifts match while a search narrows the list, from one region p
   expect(announced()).toEqual([]);
 });
 
-it.each([
+test.each([
   ["Failed", `No gifts match in ${thisYear}: Failed`],
   ["Paid", `4 gifts match in ${thisYear}: Paid`],
 ])("counts the gifts the %s status filter leaves", async (choice, said) => {
@@ -133,7 +133,7 @@ it.each([
   expect(announced()).toEqual([said]);
 });
 
-it("clears a combined search and status filter and returns focus to search", async () => {
+test("clears a combined search and status filter and returns focus to search", async () => {
   render(<DonorHistoryPage />);
   const search = screen.getByRole("textbox", { name: "Search giving history" });
   fireEvent.change(search, { target: { value: "missing" } });
@@ -151,7 +151,7 @@ it("clears a combined search and status filter and returns focus to search", asy
   expect(announced()).toEqual([]);
 });
 
-it("names the filters, so two choices that leave the same count each get it said", async () => {
+test("names the filters, so two choices that leave the same count each get it said", async () => {
   render(<DonorHistoryPage />);
   fireEvent.click(screen.getByRole("button", { name: "Status: All statuses" }));
   fireEvent.click(await screen.findByRole("menuitemradio", { name: "Failed" }));

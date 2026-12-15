@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import {
   followSchema,
@@ -6,7 +6,7 @@ import {
 } from "../../../../packages/database/collections/schemas/content";
 import { donorSchema } from "../../../../packages/database/collections/schemas/people";
 
-it("drops the legacy login from a donor projection", () => {
+test("drops the legacy login from a donor projection", () => {
   const donor = donorSchema.partial().parse({
     id: "partner",
     missionary_id: "login",
@@ -15,7 +15,7 @@ it("drops the legacy login from a donor projection", () => {
   expect(donor).toEqual({ id: "partner" });
 });
 
-it.each(["worker", null])(
+test.each(["worker", null])(
   "keeps the assignment %s on posts and follows",
   (key) => {
     const row = {

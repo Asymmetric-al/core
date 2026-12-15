@@ -2,7 +2,7 @@
 
 import { cleanup, render, screen, within } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 const jordan = { id: "m-jordan", name: "Jordan Hale", avatarUrl: null };
 const wells = { id: "m-wells", name: "Nairobi Water Wells", avatarUrl: null };
@@ -72,7 +72,7 @@ afterEach(cleanup);
 
 // Public missionary pages are still sample content, so a real missionary
 // has no page to visit; giving goes straight to checkout for their account.
-it("sends every give action to checkout for the real missionary account", () => {
+test("sends every give action to checkout for the real missionary account", () => {
   render(<DonorDashboardMainBody />);
 
   const again = screen.getByRole("link", { name: /^Give to .+ again$/ });

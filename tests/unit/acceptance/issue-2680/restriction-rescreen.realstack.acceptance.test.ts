@@ -1,5 +1,5 @@
 import pg from "pg";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   createGivingWorld,
@@ -15,7 +15,7 @@ import {
 import { insertRelease } from "./public-admission-fixture";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job provides its database",
   () => {
     expect(ADMIN_URL).toBeTruthy();
@@ -96,7 +96,7 @@ async function restrictionTimings(run = measure) {
   return { small: median(small), large: median(large) };
 }
 
-it("discards the warmup and tolerates one scheduler stall per size while distinguishing quadratic growth", async () => {
+test("discards the warmup and tolerates one scheduler stall per size while distinguishing quadratic growth", async () => {
   for (const large of [400, 1600]) {
     const samples = new Map([
       [27, [900, 100, 9000, 100]],

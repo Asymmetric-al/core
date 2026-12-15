@@ -1,5 +1,5 @@
 import { renderToReadableStream } from "react-dom/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import AccountClaimPage from "../../../../apps/donor/app/auth/claim/page";
 
@@ -67,7 +67,7 @@ beforeEach(() => {
   h.scope.mockResolvedValue({ tenantId: "organization" });
 });
 
-it("offers account switching when the entry site is missing", async () => {
+test("offers account switching when the entry site is missing", async () => {
   h.state.mockResolvedValue("no_site");
   const { errors, markup } = await renderPage();
   expect(errors).toEqual([]);
@@ -75,7 +75,7 @@ it("offers account switching when the entry site is missing", async () => {
   expect(h.destination).not.toHaveBeenCalled();
 });
 
-it("shows the scoped giving link after portal admission", async () => {
+test("shows the scoped giving link after portal admission", async () => {
   h.destination.mockResolvedValue(null);
   const { errors, markup } = await renderPage();
   expect(errors).toEqual([]);
@@ -85,7 +85,7 @@ it("shows the scoped giving link after portal admission", async () => {
   expect(h.redirect).not.toHaveBeenCalled();
 });
 
-it.each(["/auth/claim", "/no-access"])(
+test.each(["/auth/claim", "/no-access"])(
   "refuses the linked page when admission returns %s",
   async (path) => {
     h.destination.mockResolvedValue(path);

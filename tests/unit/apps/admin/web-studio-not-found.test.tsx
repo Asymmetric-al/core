@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { WebStudioNotFoundView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/WebStudioNotFoundView";
 
@@ -43,7 +43,7 @@ afterEach(() => {
   fixture.canAccessAdmin = true;
 });
 
-it("renders one native Studio shell with both recovery exits", () => {
+test("renders one native Studio shell with both recovery exits", () => {
   render(<WebStudioNotFoundView />);
   expect(screen.getAllByTestId("studio-shell")).toHaveLength(1);
   expect(
@@ -70,7 +70,7 @@ it("renders one native Studio shell with both recovery exits", () => {
   expect(route).not.toContain("NotFoundPage(");
 });
 
-it.each(["anonymous", "denied"])(
+test.each(["anonymous", "denied"])(
   "preserves Payload's no-shell fallback for %s access",
   (state) => {
     if (state === "anonymous") {

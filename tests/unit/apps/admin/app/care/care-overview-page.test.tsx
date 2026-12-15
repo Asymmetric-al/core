@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import MemberCareDashboardPage from "../../../../../../apps/admin/app/(app)/care/page-client";
 
@@ -16,7 +16,7 @@ vi.mock("@asym/lib/mission-control/context", () => ({
 
 afterEach(cleanup);
 
-it("offers one retry for the shared overview and chart request", () => {
+test("offers one retry for the shared overview and chart request", () => {
   const refetch = vi.fn();
   dashboard.mockReturnValue({ isLoading: false, isError: true, refetch });
   render(<MemberCareDashboardPage />);
@@ -26,7 +26,7 @@ it("offers one retry for the shared overview and chart request", () => {
   expect(screen.queryByText(/No contacts logged/)).toBeNull();
 });
 
-it("keeps the chart loading while the overview has no data", () => {
+test("keeps the chart loading while the overview has no data", () => {
   dashboard.mockReturnValue({
     isLoading: false,
     isError: false,
@@ -39,7 +39,7 @@ it("keeps the chart loading while the overview has no data", () => {
   expect(screen.queryByText(/No contacts logged/)).toBeNull();
 });
 
-it("groups the weekly chart below follow-ups with a consistent card gap", () => {
+test("groups the weekly chart below follow-ups with a consistent card gap", () => {
   dashboard.mockReturnValue({
     isLoading: false,
     isError: false,

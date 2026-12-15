@@ -8,7 +8,14 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  test,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { SupportInbox } from "../../../../../../../apps/admin/features/support-hub/components/SupportInbox";
 import {
@@ -68,7 +75,7 @@ const inboxResponses: Record<string, unknown> = {
   "notification-preferences": { preferences: [], access },
 };
 
-it("renders the agent setup notice above the summary when setup reads succeed on first load", async () => {
+test("renders the agent setup notice above the summary when setup reads succeed on first load", async () => {
   ownApiFetch.mockImplementation(async (path) =>
     Response.json(inboxResponses[path.split("/").at(-1) ?? ""]),
   );
@@ -81,7 +88,7 @@ it("renders the agent setup notice above the summary when setup reads succeed on
   );
 });
 
-it.each(["agents", "saved-views"])(
+test.each(["agents", "saved-views"])(
   "keeps the inbox available when a failed %s read retries and recovers",
   async (failedRead) => {
     const response = Promise.withResolvers<Response>();
@@ -141,7 +148,7 @@ it.each(["agents", "saved-views"])(
   },
 );
 
-it("keeps the inbox mounted when initially paused setup reads start on reconnect", async () => {
+test("keeps the inbox mounted when initially paused setup reads start on reconnect", async () => {
   onlineManager.setOnline(false);
   const agents = Promise.withResolvers<Response>();
   ownApiFetch.mockImplementation(async (path) => {

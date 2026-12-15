@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 let directory: string;
 let statusFile: string;
@@ -100,7 +100,7 @@ afterEach(() => {
   }
 });
 
-it("invalidates the previous PASS before a global setup hang can be hard-killed", async () => {
+test("invalidates the previous PASS before a global setup hang can be hard-killed", async () => {
   child = spawn(process.execPath, args, {
     cwd: directory,
     env: { ...environment, REPORTER_SETUP_MODE: "hang" },
@@ -136,7 +136,7 @@ it("invalidates the previous PASS before a global setup hang can be hard-killed"
   expect(status.finishedAt).toBeUndefined();
 }, 15_000);
 
-it("finalizes an early global setup error as failed with unknown inventory", () => {
+test("finalizes an early global setup error as failed with unknown inventory", () => {
   const failed = spawnSync(process.execPath, args, {
     cwd: directory,
     env: { ...environment, REPORTER_SETUP_MODE: "fail" },

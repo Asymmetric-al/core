@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import path from "node:path";
 
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 // Audit attempts, including unsuccessful or caught writes. This is test
 // instrumentation, not the execution sandbox required for independent review.
@@ -404,7 +404,7 @@ afterEach(() => {
   }
 });
 
-it.each(["absent", "read-only"])(
+test.each(["absent", "read-only"])(
   "validates hosted startup with %s active CODEX_HOME without touching it",
   async (mode) => {
     const f = fixture();
@@ -419,7 +419,7 @@ it.each(["absent", "read-only"])(
   },
 );
 
-it.each(["retained", "mirror"] as const)(
+test.each(["retained", "mirror"] as const)(
   "validates the observed %s consumed role directory without personal role copies",
   async (consumption) => {
     const f = fixture(consumption);
@@ -456,7 +456,7 @@ it.each(["retained", "mirror"] as const)(
   },
 );
 
-it.each([undefined, "", "   ", 17])(
+test.each([undefined, "", "   ", 17])(
   "blocks a missing or invalid explicit consumedRoleRoot: %s",
   async (consumedRoleRoot) => {
     await expect(invoke(fixture(), { consumedRoleRoot })).rejects.toThrow(
@@ -465,7 +465,7 @@ it.each([undefined, "", "   ", 17])(
   },
 );
 
-it("returns the exact parsed handoff instructions and hash of the consumed bytes", async () => {
+test("returns the exact parsed handoff instructions and hash of the consumed bytes", async () => {
   const f = fixture("mirror");
 
   // Independently fixed SHA-256 of this literal TOML, including its final newline.
@@ -485,7 +485,7 @@ it("returns the exact parsed handoff instructions and hash of the consumed bytes
   });
 });
 
-it("ignores stale personal roles that explicit handoffs do not consume", async () => {
+test("ignores stale personal roles that explicit handoffs do not consume", async () => {
   const f = fixture("mirror");
 
   for (const role of roles) {
@@ -510,7 +510,7 @@ it("ignores stale personal roles that explicit handoffs do not consume", async (
   }
 });
 
-it("compares personal roles when the supported loader actually consumes that directory", async () => {
+test("compares personal roles when the supported loader actually consumes that directory", async () => {
   const f = fixture("mirror");
   const personalRoleRoot = path.join(f.home, ".codex/agents");
 
@@ -537,7 +537,7 @@ it("compares personal roles when the supported loader actually consumes that dir
   ).rejects.toThrow(/BLOCKED.*ezra/i);
 });
 
-it.each([skillRelative, protocolRelative])(
+test.each([skillRelative, protocolRelative])(
   "blocks missing, empty or mismatched coordinator asset %s",
   async (relative) => {
     for (const invalid of [
@@ -570,7 +570,7 @@ it.each([skillRelative, protocolRelative])(
   },
 );
 
-it.each([
+test.each([
   {
     defect: "wrong skill name",
     relative: skillRelative,
@@ -635,7 +635,7 @@ it.each([
   },
 );
 
-it.each(roles)(
+test.each(roles)(
   "blocks missing or drifted source/consumed %s role",
   async (role) => {
     for (const target of ["source", "consumed"]) {
@@ -669,7 +669,7 @@ it.each(roles)(
   },
 );
 
-it.each(roles)(
+test.each(roles)(
   "blocks matching source/consumed %s roles with invalid TOML, identity or own settings",
   async (role) => {
     const valid = {
@@ -713,7 +713,7 @@ it.each(roles)(
   },
 );
 
-it.each(
+test.each(
   roles.flatMap((role) =>
     ["-Samson", "/Samson"].map((suffix) => ({ role, suffix })),
   ),
@@ -734,7 +734,7 @@ it.each(
   },
 );
 
-it.each(
+test.each(
   roles.flatMap((role) =>
     [
       { delimiter: "period", ending: ". Your only role is the assigned task." },
@@ -765,7 +765,7 @@ it.each(
   },
 );
 
-it.each(nativeTools)(
+test.each(nativeTools)(
   "blocks unavailable registered tool %s",
   async (missing) => {
     await expect(
@@ -778,7 +778,7 @@ it.each(nativeTools)(
   },
 );
 
-it.each(["bash", "git", "gh", "node", "bun", "python3"])(
+test.each(["bash", "git", "gh", "node", "bun", "python3"])(
   "blocks missing executable %s",
   async (missing) => {
     await expect(invoke(fixture(), { unavailable: missing })).rejects.toThrow(
@@ -787,7 +787,7 @@ it.each(["bash", "git", "gh", "node", "bun", "python3"])(
   },
 );
 
-it.each([
+test.each([
   "ModuleNotFoundError: No module named 'tomllib'\n",
   "Python 3.11 or later is required\n",
 ])("explains a stderr-only Python parser failure: %s", async (stderr) => {
@@ -796,7 +796,7 @@ it.each([
   ).rejects.toThrow(/BLOCKED.*python3.*(?:3\.11.*tomllib|tomllib.*3\.11)/i);
 });
 
-it.each(["python3", "bun"] as const)(
+test.each(["python3", "bun"] as const)(
   "%s parser failure diagnostics do not disclose supplied stderr metadata",
   async (command) => {
     const f = fixture();
@@ -840,7 +840,7 @@ it.each(["python3", "bun"] as const)(
   },
 );
 
-it.each(["node", "bun"])("blocks a version mismatch for %s", async (tool) => {
+test.each(["node", "bun"])("blocks a version mismatch for %s", async (tool) => {
   await expect(
     invoke(fixture(), {
       [tool === "node" ? "expectedNodeVersion" : "expectedBunVersion"]:
@@ -849,7 +849,7 @@ it.each(["node", "bun"])("blocks a version mismatch for %s", async (tool) => {
   ).rejects.toThrow(new RegExp(`BLOCKED.*${tool}`, "i"));
 });
 
-it.each(["expectedNodeVersion", "expectedBunVersion"])(
+test.each(["expectedNodeVersion", "expectedBunVersion"])(
   "requires explicit reviewed pin %s",
   async (pin) => {
     await expect(invoke(fixture(), { [pin]: undefined })).rejects.toThrow(
@@ -858,7 +858,7 @@ it.each(["expectedNodeVersion", "expectedBunVersion"])(
   },
 );
 
-it.each(["missing", "malformed", "mismatch"])(
+test.each(["missing", "malformed", "mismatch"])(
   "blocks %s workspace coordination policy",
   async (invalid) => {
     const f = fixture();

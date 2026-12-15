@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { SaveViewDialog } from "../../../../../../../apps/admin/features/support-hub/components/views/SaveViewDialog";
 import { SavedViewItem } from "../../../../../../../apps/admin/features/support-hub/components/views/SavedViewItem";
 
@@ -36,7 +36,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("restricts workspace scope and gives personal non-Latin views a slug and owner", async () => {
+test("restricts workspace scope and gives personal non-Latin views a slug and owner", async () => {
   render(
     <SaveViewDialog
       open
@@ -75,7 +75,7 @@ it("restricts workspace scope and gives personal non-Latin views a slug and owne
   );
 });
 
-it("omits unavailable saved-view actions", () => {
+test("omits unavailable saved-view actions", () => {
   render(
     <SavedViewItem
       view={{ id: "view-1", name: "Shared" } as never}
@@ -97,7 +97,7 @@ const ROUTE_STATE = {
   assignee: "",
 } as never;
 
-it("submits the save view form once from the name field", async () => {
+test("submits the save view form once from the name field", async () => {
   render(
     <SaveViewDialog open onOpenChange={() => {}} routeState={ROUTE_STATE} />,
   );
@@ -114,7 +114,7 @@ it("submits the save view form once from the name field", async () => {
   );
 });
 
-it("keeps Save available and ties the missing name error to the field", () => {
+test("keeps Save available and ties the missing name error to the field", () => {
   render(
     <SaveViewDialog open onOpenChange={() => {}} routeState={ROUTE_STATE} />,
   );
@@ -138,7 +138,7 @@ it("keeps Save available and ties the missing name error to the field", () => {
   expect(name.hasAttribute("aria-describedby")).toBe(false);
 });
 
-it("names the scope choice once, from its visible title", () => {
+test("names the scope choice once, from its visible title", () => {
   render(
     <SaveViewDialog open onOpenChange={() => {}} routeState={ROUTE_STATE} />,
   );

@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ single: vi.fn(), upsert: vi.fn() }));
 
@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-it("maps the atomic shortcode index conflict to a safe typed API error", async () => {
+test("maps the atomic shortcode index conflict to a safe typed API error", async () => {
   mocks.single.mockResolvedValue({
     data: null,
     error: {
@@ -59,7 +59,7 @@ it("maps the atomic shortcode index conflict to a safe typed API error", async (
   });
 });
 
-it("does not misclassify unrelated database errors as shortcode collisions", async () => {
+test("does not misclassify unrelated database errors as shortcode collisions", async () => {
   mocks.single.mockResolvedValue({
     data: null,
     error: { code: "23505", message: "other_private_constraint" },

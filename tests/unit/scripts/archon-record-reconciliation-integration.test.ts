@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { runCheck } from "../../../scripts/archon-factory/pack/.shared/check-mcp.mjs";
 
@@ -223,7 +223,7 @@ function docker(
   });
 }
 
-it.each(["inline", "reference"])(
+test.each(["inline", "reference"])(
   "settles %s cleanup through record, the real adapter and the real executor",
   async (source) => {
     const current = fixture();
@@ -289,7 +289,7 @@ it.each(["inline", "reference"])(
   },
 );
 
-it("keeps cleanup priority over native reconciliation when a removal command fails", async () => {
+test("keeps cleanup priority over native reconciliation when a removal command fails", async () => {
   const current = fixture();
   current.raw.mockResolvedValue({ code: 1, json: null });
   current.ledger["executor-cleanup"] = {
@@ -321,7 +321,7 @@ it("keeps cleanup priority over native reconciliation when a removal command fai
   expect(existsSync(current.candidate)).toBe(true);
 });
 
-it("confirms cleanup but retains native ownership and views when the reader is unavailable", async () => {
+test("confirms cleanup but retains native ownership and views when the reader is unavailable", async () => {
   const current = fixture();
   current.raw.mockResolvedValue({ code: 1, json: null });
   current.ledger["executor-cleanup"] = {
@@ -361,7 +361,7 @@ it("confirms cleanup but retains native ownership and views when the reader is u
   expect(existsSync(current.candidate)).toBe(true);
 });
 
-it.each([false, true])(
+test.each([false, true])(
   "retains a persisted native hold after a fault-free read (compact: %s)",
   async (compact) => {
     const current = fixture();
@@ -400,7 +400,7 @@ it.each([false, true])(
   },
 );
 
-it.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
+test.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
   "retains native ownership and views for %s real reader evidence",
   async (mode) => {
     const current = fixture();
@@ -447,7 +447,7 @@ it.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
   },
 );
 
-it.each([false, true])(
+test.each([false, true])(
   "actual MCP attempts reach record and all require cleanup proof (%s)",
   async (confirmed) => {
     const current = fixture();
@@ -533,7 +533,7 @@ it.each([false, true])(
   },
 );
 
-it.each([false, true])(
+test.each([false, true])(
   "merges a new uncertain attempt into stored cleanup and proves every attempt (%s)",
   async (proveAll) => {
     const current = fixture();
@@ -585,7 +585,7 @@ it.each([false, true])(
   },
 );
 
-it.each([null, false, 0, "", [], "invalid"])(
+test.each([null, false, 0, "", [], "invalid"])(
   "retains malformed nested cleanup evidence and ownership (%j)",
   async (malformed) => {
     const current = fixture();
@@ -628,7 +628,7 @@ it.each([null, false, 0, "", [], "invalid"])(
   },
 );
 
-it.each([
+test.each([
   ["incoming", "labels"],
   ["stored", "labels"],
   ["incoming", "path"],
@@ -701,7 +701,7 @@ it.each([
   },
 );
 
-it("confirms both inline and valid archived evidence before advancing", async () => {
+test("confirms both inline and valid archived evidence before advancing", async () => {
   const current = fixture();
 
   const receipt = {
@@ -745,7 +745,7 @@ it("confirms both inline and valid archived evidence before advancing", async ()
   expect(existsSync(current.candidate)).toBe(false);
 });
 
-it.each(["labels", "path", "bytes"])(
+test.each(["labels", "path", "bytes"])(
   "keeps an oversized cleanup held when its inline receipt conflicts with its own reference (%s)",
   async (invalid) => {
     const current = fixture();

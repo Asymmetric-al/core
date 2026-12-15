@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ReportExportMenu } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportExportMenu";
 import type { SupportReportSeries } from "../../../../../../../apps/admin/features/support-hub/types";
 
@@ -23,7 +23,7 @@ const series: SupportReportSeries = {
   buckets: [{ key: "day", label: "Day", value: 1, secondaryValue: null }],
 };
 
-it("offers CSV and JSON for each visible series", async () => {
+test("offers CSV and JSON for each visible series", async () => {
   render(
     <ReportExportMenu
       items={[
@@ -51,7 +51,7 @@ it("offers CSV and JSON for each visible series", async () => {
   );
 });
 
-it.each(["The report is still loading.", "The report couldn’t load."])(
+test.each(["The report is still loading.", "The report couldn’t load."])(
   "keeps blocked export focusable with a reason: %s",
   (reason) => {
     render(
@@ -71,7 +71,7 @@ it.each(["The report is still loading.", "The report couldn’t load."])(
   },
 );
 
-it("exports successfully loaded zero-activity buckets", async () => {
+test("exports successfully loaded zero-activity buckets", async () => {
   render(
     <ReportExportMenu
       items={[

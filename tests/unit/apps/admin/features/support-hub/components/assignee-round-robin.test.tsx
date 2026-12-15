@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ConversationAssigneeMenu } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationAssigneeMenu";
 
 const mocks = vi.hoisted(() => ({
@@ -43,7 +43,7 @@ vi.mock("sonner", () => ({ toast: { info: mocks.info, error: vi.fn() } }));
 
 afterEach(cleanup);
 
-it("runs round-robin and explains when no other agent is available", async () => {
+test("runs round-robin and explains when no other agent is available", async () => {
   render(
     <ConversationAssigneeMenu
       conversation={{ id: "conversation-1", assignee: null } as never}

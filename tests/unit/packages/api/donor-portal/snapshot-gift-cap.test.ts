@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
 
@@ -599,7 +599,7 @@ describe("the donor gift detail snapshot", () => {
   });
 });
 
-it("keeps both allocations and the gift-wide reversal together across a page boundary", async () => {
+test("keeps both allocations and the gift-wide reversal together across a page boundary", async () => {
   const { client } = fakeAdmin([]);
   const rpcClient = client as { rpc: (name: string, args: Row) => unknown };
   const original = rpcClient.rpc;

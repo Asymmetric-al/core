@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { NextRequest } from "next/server";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { GET as listFollowerRequests } from "../../../../packages/api/src/follower-requests";
 import { PATCH as decideFollowerRequest } from "../../../../packages/api/src/follower-requests/request";
@@ -124,7 +124,7 @@ function generatedNames(trimmed: number[]) {
   return [...names];
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate job requires TENANT_GUARD_IT_ADMIN_DATABASE_URL",
   () => expect(ADMIN_URL).not.toBe(""),
 );

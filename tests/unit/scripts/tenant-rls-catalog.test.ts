@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import keyExceptions from "../../../docs/security/tenant-key-exceptions.json";
 import { CAPABILITY_REGISTRY } from "../../../packages/auth/capabilities/registry";
@@ -17,7 +17,7 @@ import {
   preMembershipExceptions,
 } from "../../../scripts/verify/command-entry-boundaries.mjs";
 
-it("allows the reviewed CMS tenant-key debt to shrink, never to grow", () => {
+test("allows the reviewed CMS tenant-key debt to shrink, never to grow", () => {
   const original = new Set([
     "cms.cms_users",
     "cms.media",

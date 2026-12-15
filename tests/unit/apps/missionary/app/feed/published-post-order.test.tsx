@@ -2,7 +2,7 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 // The reaction bar talks to the engagement service; the order of the
 // update's own content is what this test is about.
@@ -46,7 +46,7 @@ function follows(earlier: Node, later: Node) {
   );
 }
 
-it("shows the author the same order supporters see: title, photo, then text", () => {
+test("shows the author the same order supporters see: title, photo, then text", () => {
   render(<PublishedPostCard post={post} onEdit={vi.fn()} onDelete={vi.fn()} />);
 
   const title = screen.getByRole("heading", { name: "New classroom" });

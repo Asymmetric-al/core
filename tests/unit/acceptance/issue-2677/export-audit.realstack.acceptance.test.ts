@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import {
   crmExportAuditDetails,
@@ -24,11 +24,11 @@ import {
  * the name, exported. Read back through the table as development staff, the
  * row names the donor who made no choice and nothing of the anonymous one.
  */
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "a finance export's audit row, read by other staff, names no donor who chose anonymity",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });

@@ -10,7 +10,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const scrollDescriptor = Object.getOwnPropertyDescriptor(
   HTMLElement.prototype,
@@ -85,7 +85,7 @@ afterEach(() => {
   navigation.pathname = "/donor-dashboard/history";
 });
 
-it("names every portal section once and marks the current one", () => {
+test("names every portal section once and marks the current one", () => {
   render(<DonorPortalHeader />);
 
   // Desktop tabs and the phone tab bar share one name; only one shows per width.
@@ -125,7 +125,7 @@ it("names every portal section once and marks the current one", () => {
   ).toBeNull();
 });
 
-it("keeps the account menu in the header, with sign-out inside the menu and no link to a deleted page", async () => {
+test("keeps the account menu in the header, with sign-out inside the menu and no link to a deleted page", async () => {
   let finish = () => {};
 
   navigation.signOut.mockImplementation(
@@ -157,7 +157,7 @@ it("keeps the account menu in the header, with sign-out inside the menu and no l
   await act(async () => finish());
 });
 
-it("searches owned donor routes and navigates through the app router", async () => {
+test("searches owned donor routes and navigates through the app router", async () => {
   render(<DonorPortalHeader />);
   fireEvent.click(screen.getByRole("button", { name: "Search donor pages" }));
 
@@ -194,7 +194,7 @@ it("searches owned donor routes and navigates through the app router", async () 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
-it.each([
+test.each([
   ["other", "ctrlKey", "metaKey"],
   ["apple", "metaKey", "ctrlKey"],
 ] as const)(
@@ -223,7 +223,7 @@ it.each([
   },
 );
 
-it("leaves draft-editing and account-menu shortcuts with their current owner", async () => {
+test("leaves draft-editing and account-menu shortcuts with their current owner", async () => {
   render(
     <>
       <DonorPortalHeader />

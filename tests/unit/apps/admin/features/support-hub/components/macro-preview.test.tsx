@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { MacroPreviewLine } from "../../../../../../../apps/admin/features/support-hub/components/macros/MacroPreviewLine";
 
 vi.mock(
@@ -25,7 +25,7 @@ vi.mock(
 
 afterEach(cleanup);
 
-it("describes action targets without exposing identifiers", () => {
+test("describes action targets without exposing identifiers", () => {
   render(
     <MacroPreviewLine
       actions={[

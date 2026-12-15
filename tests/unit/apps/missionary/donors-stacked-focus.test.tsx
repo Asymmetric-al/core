@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   QueryClient,
@@ -117,7 +117,7 @@ function rowFor(name: string) {
 
 // Below 1024px opening a partner hides the list (and the row that had focus);
 // focus must follow to the detail, and return to that row on "Back".
-it("moves focus into the opened partner and back to its row", async () => {
+test("moves focus into the opened partner and back to its row", async () => {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <DonorsPageViewProvider>
@@ -145,7 +145,7 @@ it("moves focus into the opened partner and back to its row", async () => {
   );
 });
 
-it("shows each partner's photo, giving and monthly status on phone rows", () => {
+test("shows each partner's photo, giving and monthly status on phone rows", () => {
   fixture.rows = [
     { ...partner("focus-a", "Focus Partner A"), has_active_pledge: true },
     partner("focus-b", "Focus Partner B"),

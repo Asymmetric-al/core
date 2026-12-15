@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { renderWithDrafts } from "../../../../fixtures/retained-drafts";
 
@@ -136,7 +136,7 @@ async function openDeleteFor(title: string) {
   return { dialog, trigger };
 }
 
-it("keeps the dialog open while deleting, then focuses the next update’s actions", async () => {
+test("keeps the dialog open while deleting, then focuses the next update’s actions", async () => {
   let respond = (_response: Response) => {};
 
   deleteResponse = () =>
@@ -177,7 +177,7 @@ it("keeps the dialog open while deleting, then focuses the next update’s actio
   );
 });
 
-it("reports a failed delete inside the dialog and deletes on retry", async () => {
+test("reports a failed delete inside the dialog and deletes on retry", async () => {
   deleteResponse = async () => json(500, {});
   renderWithDrafts(<WorkerFeed />);
   const { dialog } = await openDeleteFor("New classroom");
@@ -196,7 +196,7 @@ it("reports a failed delete inside the dialog and deletes on retry", async () =>
   expect(mocks.toast.success).toHaveBeenCalledWith("Update deleted");
 });
 
-it("returns focus to the update’s own actions when the delete is kept", async () => {
+test("returns focus to the update’s own actions when the delete is kept", async () => {
   renderWithDrafts(<WorkerFeed />);
   const { dialog, trigger } = await openDeleteFor("Clean water");
   fireEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
@@ -204,7 +204,7 @@ it("returns focus to the update’s own actions when the delete is kept", async 
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
-it("focuses the previous update after deleting the last, then the composer once none are left", async () => {
+test("focuses the previous update after deleting the last, then the composer once none are left", async () => {
   renderWithDrafts(<WorkerFeed />);
   let { dialog } = await openDeleteFor("Clean water");
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -223,7 +223,7 @@ it("focuses the previous update after deleting the last, then the composer once 
   );
 });
 
-it("focuses the next draft’s actions after deleting a draft", async () => {
+test("focuses the next draft’s actions after deleting a draft", async () => {
   renderWithDrafts(<WorkerFeed />);
   fireEvent.click(await screen.findByRole("tab", { name: /Drafts/ }));
   const { dialog } = await openDeleteFor("Harvest plans");

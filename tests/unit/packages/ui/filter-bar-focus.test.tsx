@@ -7,7 +7,7 @@ import {
   screen,
 } from "@testing-library/react";
 import React, { useState } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import { FilterBar } from "../../../../packages/ui/components/primitives/filter-bar";
 
@@ -44,7 +44,7 @@ function Harness({
 
 // Removing a chip removes the focused button; focus must land on the next
 // chip's remove control, or on the search field when none remain.
-it("keeps keyboard focus in the filter bar when chips are removed", () => {
+test("keeps keyboard focus in the filter bar when chips are removed", () => {
   render(<Harness />);
 
   const first = screen.getByRole("button", {
@@ -63,7 +63,7 @@ it("keeps keyboard focus in the filter bar when chips are removed", () => {
   );
 });
 
-it("moves focus to the search field after Clear all", () => {
+test("moves focus to the search field after Clear all", () => {
   const inputRef = React.createRef<HTMLInputElement>();
   render(<Harness inputRef={inputRef} />);
   expect(inputRef.current).toBe(
