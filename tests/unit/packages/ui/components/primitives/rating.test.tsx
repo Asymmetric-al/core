@@ -48,7 +48,7 @@ describe("Rating (UI SDK behavior, Maia styling)", () => {
   });
 
   it("moves and checks the score with arrow keys, reporting list navigation", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <Rating
         aria-label="Visit quality"
@@ -137,7 +137,11 @@ describe("Rating (UI SDK behavior, Maia styling)", () => {
       hydrated = hydrateRoot(
         container,
         <Rating aria-label="Visit quality" name="visit" defaultValue={3} />,
-        { onRecoverableError: (error) => errors.push(error) },
+        {
+          onRecoverableError: (error) => {
+            errors.push(error);
+          },
+        },
       );
     });
 

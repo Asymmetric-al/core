@@ -103,7 +103,9 @@ vi.mock("next/navigation", async () => {
         (listener) => {
           routeListeners.add(listener);
 
-          return () => routeListeners.delete(listener);
+          return () => {
+            routeListeners.delete(listener);
+          };
         },
         () => mockSearch,
       );
@@ -612,8 +614,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
               },
             ],
           }}
-          onClose={vi.fn()}
-          onOpenGift={vi.fn()}
+          onClose={vi.fn<() => void>()}
+          onOpenGift={vi.fn<() => void>()}
         />
       </QueryProvider>,
     );

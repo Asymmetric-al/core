@@ -249,7 +249,9 @@ test("reads no URL on the server and marks the current page once hydrated", asyn
   const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   await act(async () => {
     root = hydrateRoot(container, publicNavbar(), {
-      onRecoverableError: (error) => errors.push(error),
+      onRecoverableError: (error) => {
+        errors.push(error);
+      },
     });
   });
 

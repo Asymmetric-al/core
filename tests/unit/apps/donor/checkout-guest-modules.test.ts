@@ -163,7 +163,9 @@ function lockManager(): GiftLocks & { held: Set<string> } {
 }
 
 const settled = (ms = 0) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms));
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
 
 const inputs = (over: Partial<GiftKeyInputs> = {}): GiftKeyInputs => ({
   lines: [{ fundId: FUND, amountCents: 2500 }],

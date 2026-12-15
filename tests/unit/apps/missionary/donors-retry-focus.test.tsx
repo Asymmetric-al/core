@@ -163,7 +163,11 @@ it("frees Try again and announces again when a refetch over loaded partners fail
   // A refetch over loaded data never turns isLoading on, and the view model
   // passes the error on as its message, so only the refresh settling ends it.
   let settle = () => {};
-  const refetched = new Promise<void>((resolve) => (settle = resolve));
+
+  const refetched = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+
   fixture.invalidate.mockReturnValue(refetched);
   fixture.rows = [partner];
   fixture.error = new Error("Failed to load donors (500)");
@@ -206,7 +210,9 @@ it("still lands on the list heading when the loaded partners render after the re
   button.focus();
   fireEvent.click(button);
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
   });
   expect(document.activeElement).toBe(button);
 

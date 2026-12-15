@@ -16,14 +16,14 @@ afterEach(() => {
 
 describe("useNotifyingState", () => {
   it("does not notify the parent on mount", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     renderHook(() => useNotifyingState([{ id: "a", desc: true }], onChange));
 
     expect(onChange).not.toHaveBeenCalled();
   });
 
   it("notifies exactly once per update with the next value, even under StrictMode replay", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
 
     const { result } = renderHook(
       () => useNotifyingState<Record<string, boolean>>({}, onChange),
@@ -40,7 +40,7 @@ describe("useNotifyingState", () => {
   });
 
   it("chains functional updates issued in the same tick", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     const { result } = renderHook(() => useNotifyingState(0, onChange));
 
     act(() => {

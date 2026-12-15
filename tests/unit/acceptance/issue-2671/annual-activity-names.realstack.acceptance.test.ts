@@ -385,8 +385,9 @@ describe.skipIf(!ADMIN_URL)(
         }) => {
           const notices: string[] = [];
 
-          const collect = (notice: { message?: string }) =>
+          const collect = (notice: { message?: string }) => {
             notices.push(notice.message ?? "");
+          };
 
           db.on("notice", collect);
           let annual: Awaited<ReturnType<typeof asCaller>>;

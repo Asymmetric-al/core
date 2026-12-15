@@ -250,7 +250,7 @@ describe("WorkflowSummariesTable (#298)", () => {
   });
 
   it("takes its status filter from the page, so a link or callout can set it", () => {
-    const onStatusChange = vi.fn();
+    const onStatusChange = vi.fn<() => void>();
     render(
       <WorkflowSummariesTable
         status="failedOrStopped"

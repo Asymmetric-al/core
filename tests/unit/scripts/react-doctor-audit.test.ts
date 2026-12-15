@@ -280,8 +280,12 @@ function runCommand(args: string[], root: string, scanTarget: Scanner) {
 
   const exitCode = runReactDoctorAuditCommand(args, {
     root,
-    log: (message: string) => logs.push(message),
-    logError: (message: string) => errors.push(message),
+    log: (message: string) => {
+      logs.push(message);
+    },
+    logError: (message: string) => {
+      errors.push(message);
+    },
     runAudit: (options: Record<string, unknown>) =>
       runReactDoctorAudit({ ...options, scanTarget }),
   });
@@ -346,7 +350,9 @@ describe("React Doctor advisory exit rules", () => {
     const exitCode = runReactDoctorAuditCommand([], {
       root: "/unused",
       log: () => {},
-      logError: (message: string) => errors.push(message),
+      logError: (message: string) => {
+        errors.push(message);
+      },
       runAudit: () => {
         throw new Error(
           "The audit did not complete every required target exactly once.",
@@ -367,7 +373,9 @@ describe("React Doctor advisory exit rules", () => {
     const exitCode = runReactDoctorAuditCommand(["--check"], {
       root: "/unused",
       log: () => {},
-      logError: (message: string) => errors.push(message),
+      logError: (message: string) => {
+        errors.push(message);
+      },
       runAudit,
     });
 

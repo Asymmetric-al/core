@@ -21,7 +21,7 @@ afterEach(cleanup);
 
 describe("ConversationDetail sheet loading state", () => {
   it("keeps a visible close control while the conversation is loading", () => {
-    const onClose = vi.fn();
+    const onClose = vi.fn<() => void>();
     render(
       <ConversationDetail
         conversationId="conversation-1"

@@ -96,8 +96,8 @@ describe("DataTableCardView row action trigger", () => {
   });
 
   it("runs card row actions without invoking the row click handler", () => {
-    const onRowClick = vi.fn();
-    const onActionClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
+    const onActionClick = vi.fn<() => void>();
 
     render(
       <DataTableCardView
@@ -122,8 +122,8 @@ describe("DataTableCardView row action trigger", () => {
   });
 
   it("keeps trigger keyboard activation separate from the card keyboard handler", () => {
-    const onRowClick = vi.fn();
-    const onActionClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
+    const onActionClick = vi.fn<() => void>();
 
     render(
       <DataTableCardView
@@ -193,7 +193,7 @@ describe("DataTableCardView clickable card", () => {
         rows={detailRows}
         primaryField="name"
         secondaryField="email"
-        onRowClick={vi.fn()}
+        onRowClick={vi.fn<() => void>()}
         rowActions={rowActions}
       />,
     );
@@ -220,7 +220,7 @@ describe("DataTableCardView clickable card", () => {
   });
 
   it("opens the row from its primary text exactly once", () => {
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     render(
       <DataTableCardView
         rows={detailRows}
@@ -240,7 +240,7 @@ describe("DataTableCardView clickable card", () => {
   });
 
   it("still opens the row from a pointer click elsewhere on the card", () => {
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     render(
       <DataTableCardView
         rows={detailRows}
@@ -273,7 +273,7 @@ describe("DataTableCardView clickable card", () => {
   });
 
   it("opens the row from the secondary text when there is no primary text", () => {
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     render(
       <DataTableCardView
         rows={detailRows}
@@ -294,7 +294,7 @@ describe("DataTableCardView clickable card", () => {
   });
 
   it("gives a card without primary or secondary text one open button", () => {
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     render(<DataTableCardView rows={detailRows} onRowClick={onRowClick} />);
 
     const buttons = screen.getAllByRole("button");
@@ -308,7 +308,7 @@ describe("DataTableCardView clickable card", () => {
   });
 
   it("keeps the open button beside the row actions without card text", () => {
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     render(
       <DataTableCardView
         rows={detailRows}
@@ -332,7 +332,7 @@ describe("DataTableCardView clickable card", () => {
       },
     ] as never;
 
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     render(
       <DataTableCardView
         rows={blankRows}
@@ -360,7 +360,7 @@ describe("DataTableCardView clickable card", () => {
       },
     ] as never;
 
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     render(
       <DataTableCardView
         rows={blankPrimaryRows}

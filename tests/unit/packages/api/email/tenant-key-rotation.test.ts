@@ -523,7 +523,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         argv: WRITE_LOCAL,
         databaseUrl: LOCAL_DATABASE,
         reencrypt: (options) => reencryptStoredTenantEmailKeys(store, options),
-        write: (line) => lines.push(line),
+        write: (line) => {
+          lines.push(line);
+        },
       }),
     );
 
@@ -556,7 +558,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
           databaseUrl: LOCAL_DATABASE,
           reencrypt: (options) =>
             reencryptStoredTenantEmailKeys(table, options),
-          write: (line) => lines.push(line),
+          write: (line) => {
+            lines.push(line);
+          },
         }),
       );
 
@@ -597,7 +601,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         argv: WRITE_LOCAL,
         databaseUrl: LOCAL_DATABASE,
         reencrypt: (options) => reencryptStoredTenantEmailKeys(table, options),
-        write: (line) => lines.push(line),
+        write: (line) => {
+          lines.push(line);
+        },
       }),
     );
 
@@ -632,7 +638,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
           databaseUrl: LOCAL_DATABASE,
           reencrypt: (options: { write: boolean }) =>
             reencryptStoredTenantEmailKeys(table, options),
-          write: (line) => lines.push(line),
+          write: (line) => {
+            lines.push(line);
+          },
         }),
       );
 
@@ -671,7 +679,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         reencrypt: async () => {
           throw error;
         },
-        write: (line) => lines.push(line),
+        write: (line) => {
+          lines.push(line);
+        },
       });
 
     await expect(
@@ -715,7 +725,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         argv: WRITE_LOCAL,
         databaseUrl: LOCAL_DATABASE,
         reencrypt: (options) => reencryptStoredTenantEmailKeys(table, options),
-        write: (line) => lines.push(line),
+        write: (line) => {
+          lines.push(line);
+        },
       }),
     );
 
@@ -745,7 +757,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         argv: WRITE_LOCAL,
         databaseUrl: LOCAL_DATABASE,
         reencrypt: (options) => reencryptStoredTenantEmailKeys(table, options),
-        write: (line) => lines.push(line),
+        write: (line) => {
+          lines.push(line);
+        },
       }),
     );
 
@@ -771,7 +785,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
 
             return reencryptStoredTenantEmailKeys(table, options);
           },
-          write: (line) => lines.push(line),
+          write: (line) => {
+            lines.push(line);
+          },
         }),
       );
 

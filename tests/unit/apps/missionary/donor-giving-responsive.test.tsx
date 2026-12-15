@@ -270,7 +270,7 @@ it("reveals keyboard-focused detail tabs within their horizontal rail without mo
     rectAt(45, 79),
   );
   rail.scrollTop = 63;
-  const verticalReveal = vi.fn();
+  const verticalReveal = vi.fn<() => void>();
   giving.scrollIntoView = verticalReveal;
 
   act(() => giving.focus());

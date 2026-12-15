@@ -152,7 +152,7 @@ describe("record action menu groups", () => {
     "keeps CRM details in the labelled Actions group when email is %s",
     async (email) => {
       const record = { ...crmRecord, email };
-      const onViewRecord = vi.fn();
+      const onViewRecord = vi.fn<() => void>();
       render(
         <ActionCell
           columns={getCrmColumns({ onViewRecord, tagOptions: [] })}
@@ -183,11 +183,15 @@ describe("record action menu groups", () => {
     render(
       <>
         <ActionCell
-          columns={getContributionColumns({ onViewContribution: vi.fn() })}
+          columns={getContributionColumns({
+            onViewContribution: vi.fn<() => void>(),
+          })}
           record={contribution}
         />
         <ActionCell
-          columns={getContributionColumns({ onViewContribution: vi.fn() })}
+          columns={getContributionColumns({
+            onViewContribution: vi.fn<() => void>(),
+          })}
           record={{
             ...contribution,
             id: "contribution-2",
@@ -212,7 +216,7 @@ describe("record action menu groups", () => {
   });
 
   it("includes both contribution actions in the labelled group", async () => {
-    const onViewContribution = vi.fn();
+    const onViewContribution = vi.fn<() => void>();
     render(
       <ActionCell
         columns={getContributionColumns({ onViewContribution })}
@@ -248,7 +252,9 @@ describe("record action menu groups", () => {
     try {
       render(
         <ActionCell
-          columns={getContributionColumns({ onViewContribution: vi.fn() })}
+          columns={getContributionColumns({
+            onViewContribution: vi.fn<() => void>(),
+          })}
           record={contribution}
         />,
       );
@@ -280,7 +286,9 @@ describe("record action menu groups", () => {
   it("offers no ID copy for a gift without its own processor ID", async () => {
     render(
       <ActionCell
-        columns={getContributionColumns({ onViewContribution: vi.fn() })}
+        columns={getContributionColumns({
+          onViewContribution: vi.fn<() => void>(),
+        })}
         record={{ ...contribution, transactionId: null }}
       />,
     );
@@ -309,7 +317,9 @@ describe("record action menu groups", () => {
     try {
       render(
         <ActionCell
-          columns={getContributionColumns({ onViewContribution: vi.fn() })}
+          columns={getContributionColumns({
+            onViewContribution: vi.fn<() => void>(),
+          })}
           record={contribution}
         />,
       );

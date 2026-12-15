@@ -143,8 +143,8 @@ describe("provider-owned retained drafts", () => {
   });
 
   it("preserves the editor, focus and effects when the initial owner resolves", () => {
-    const mounted = vi.fn();
-    const effect = vi.fn();
+    const mounted = vi.fn<() => void>();
+    const effect = vi.fn<() => void>();
     const editor = <LocalEditor mounted={mounted} effect={effect} />;
 
     const view = render(
@@ -186,8 +186,8 @@ describe("provider-owned retained drafts", () => {
   ] as const)(
     "clears local state and fences pending saves at a known owner change: %s",
     (_change, next) => {
-      const mounted = vi.fn();
-      const effect = vi.fn();
+      const mounted = vi.fn<() => void>();
+      const effect = vi.fn<() => void>();
       const editor = <LocalEditor mounted={mounted} effect={effect} />;
 
       const view = render(
@@ -369,8 +369,8 @@ describe("provider-owned retained drafts", () => {
     await act(async () => {
       await signOutClientSession({
         signOutOnServer: async () => ({ ok: true }),
-        logger: { warn: vi.fn() },
-        redirect: vi.fn(),
+        logger: { warn: vi.fn<() => void>() },
+        redirect: vi.fn<() => void>(),
       });
     });
     expect(draft.active).toBe(false);
@@ -486,7 +486,7 @@ describe("provider-owned retained drafts", () => {
     await act(async () => {
       await signOutClientSession({
         signOutOnServer: async () => ({ ok: true }),
-        logger: { warn: vi.fn() },
+        logger: { warn: vi.fn<() => void>() },
         redirect,
       });
     });
@@ -498,7 +498,7 @@ describe("provider-owned retained drafts", () => {
   it("does not let a previous owner logout purge the new owner", async () => {
     const view = render(<View />);
     let resolveSignOut!: (result: { ok: true }) => void;
-    const redirect = vi.fn();
+    const redirect = vi.fn<() => void>();
 
     const pending = signOutClientSession({
       signOutOnServer: () =>
@@ -506,7 +506,7 @@ describe("provider-owned retained drafts", () => {
           resolveSignOut = resolve;
         }),
       redirect,
-      logger: { warn: vi.fn() },
+      logger: { warn: vi.fn<() => void>() },
     });
 
     view.rerender(<View user={{ ...owner, userId: "new-user" }} />);
@@ -526,7 +526,7 @@ describe("provider-owned retained drafts", () => {
     try {
       const view = render(<View />);
       let resolveSignOut!: (result: { ok: true }) => void;
-      const redirect = vi.fn();
+      const redirect = vi.fn<() => void>();
 
       const pending = signOutClientSession({
         signOutOnServer: () =>
@@ -534,7 +534,7 @@ describe("provider-owned retained drafts", () => {
             resolveSignOut = resolve;
           }),
         redirect,
-        logger: { warn: vi.fn() },
+        logger: { warn: vi.fn<() => void>() },
       });
 
       view.rerender(<View user={{ ...owner, userId: "new-user" }} />);
@@ -559,7 +559,7 @@ describe("provider-owned retained drafts", () => {
     await act(async () => {
       await signOutClientSession({
         signOutOnServer: async () => ({ ok: false }),
-        notify: vi.fn(),
+        notify: vi.fn<() => void>(),
       });
     });
     expect(screen.getByLabelText("Draft")).toHaveProperty(

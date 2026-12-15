@@ -240,9 +240,11 @@ const focusLosses = (page: Page) =>
 const nextFrames = (page: Page) =>
   page.evaluate(
     () =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => resolve());
+        });
+      }),
   );
 
 /** The editor's document as the user sees it: paragraphs and line breaks. */

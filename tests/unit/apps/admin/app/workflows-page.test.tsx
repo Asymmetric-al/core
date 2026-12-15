@@ -217,7 +217,9 @@ describe("Workflow runs page", () => {
     // when assistive technology can first read it.
     const announced: string[] = [];
     filter.addEventListener("focus", () =>
-      queueMicrotask(() => announced.push(filter.textContent ?? "")),
+      queueMicrotask(() => {
+        announced.push(filter.textContent ?? "");
+      }),
     );
     // Focus waits for the URL so the filter is announced with its new value.
     expect(document.activeElement).toBe(show);

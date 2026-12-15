@@ -813,7 +813,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           break;
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 10);
+        });
       }
 
       await a.query("COMMIT");
@@ -915,7 +917,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           break;
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 25));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
       }
 
       await db.query("BEGIN");
@@ -1292,7 +1296,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         ).rows[0].blocked;
 
         if (!waiting) {
-          await new Promise((resolve) => setTimeout(resolve, 20));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 20);
+          });
         }
       }
 

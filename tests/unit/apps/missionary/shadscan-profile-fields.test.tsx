@@ -52,7 +52,7 @@ test("labels the native textarea through the same shared field relationships", (
 });
 
 test("exposes the selected profile preview and preserves the requested mode", () => {
-  const onChange = vi.fn();
+  const onChange = vi.fn<() => void>();
   const view = render(<PreviewToggle value="mobile" onChange={onChange} />);
   expect(
     screen.getByRole("button", { name: "Mobile preview", pressed: true }),

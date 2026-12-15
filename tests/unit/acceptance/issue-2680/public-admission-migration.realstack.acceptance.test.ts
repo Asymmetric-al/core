@@ -123,7 +123,9 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       await db.connect();
-      db.on("notice", (notice) => notices.push(notice.message ?? ""));
+      db.on("notice", (notice) => {
+        notices.push(notice.message ?? "");
+      });
       await db.query("begin");
       await db.query(fixtureSql(id));
       await db.query(

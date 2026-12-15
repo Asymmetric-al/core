@@ -343,7 +343,9 @@ test.each(["adopted", "failed"] as const)(
           step < 50 && getQueryClient().isFetching() > 0;
           step += 1
         ) {
-          await new Promise((resolve) => setImmediate(resolve));
+          await new Promise((resolve) => {
+            setImmediate(resolve);
+          });
         }
 
         await act(async () => {

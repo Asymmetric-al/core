@@ -176,7 +176,9 @@ function showChooser(screen: string) {
 }
 
 function settle() {
-  return new Promise((resolve) => setTimeout(resolve, 150));
+  return new Promise((resolve) => {
+    setTimeout(resolve, 150);
+  });
 }
 
 function sampleAs(mode: "session" | "buffer") {

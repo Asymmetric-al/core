@@ -292,7 +292,10 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
 const BLOCKED =
   "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
+const tick = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 25);
+  });
 
 export async function backendPid(client: pg.Client) {
   return (await client.query("select pg_catalog.pg_backend_pid() as pid"))

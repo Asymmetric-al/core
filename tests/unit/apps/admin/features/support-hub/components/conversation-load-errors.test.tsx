@@ -60,7 +60,7 @@ test.each(["sheet", "inline"] as const)(
     render(
       <ConversationDetail
         conversationId="c1"
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         layout={layout}
       />,
     );
@@ -75,7 +75,7 @@ test("reserves missing-conversation wording for a 404", () => {
   render(
     <ConversationDetail
       conversationId="c1"
-      onClose={vi.fn()}
+      onClose={vi.fn<() => void>()}
       layout="inline"
     />,
   );

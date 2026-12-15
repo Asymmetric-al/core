@@ -97,7 +97,7 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
       expect(screen.getByText("gifts of the first person")).toBeTruthy();
 
       const [subscribe] = vi.mocked(useSyncExternalStore).mock.calls[0]!;
-      const listener = vi.fn();
+      const listener = vi.fn<() => void>();
       const unsubscribe = subscribe(listener);
       signalFor(null);
       act(rerender);

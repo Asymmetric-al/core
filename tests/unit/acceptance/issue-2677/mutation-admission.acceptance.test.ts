@@ -95,14 +95,18 @@ test("gives a write with neither length nor transfer encoding no body on Node's 
     void bodyBytes.then(() => response.end());
   });
 
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
   const { port } = server.address() as AddressInfo;
 
   try {
     const reply = await new Promise<string>((resolve, reject) => {
       const socket = connect(port, "127.0.0.1");
       let text = "";
-      socket.on("data", (chunk) => (text += chunk.toString("latin1")));
+      socket.on("data", (chunk) => {
+        text += chunk.toString("latin1");
+      });
       socket.on("close", () => resolve(text));
       socket.on("error", reject);
       socket.end(
@@ -116,7 +120,9 @@ test("gives a write with neither length nor transfer encoding no body on Node's 
     expect(reply).toContain("HTTP/1.1 400 Bad Request");
   } finally {
     server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => {
+      server.close(resolve);
+    });
   }
 });
 

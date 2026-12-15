@@ -379,7 +379,9 @@ describe("release job: Vercel steps", () => {
           RELEASE_APPS_MODE: "all",
           GITHUB_OUTPUT: outputFile,
         },
-        (line: string) => logs.push(line),
+        (line: string) => {
+          logs.push(line);
+        },
         {
           request: request as unknown as typeof fetch,
           listChangedFiles: () => [],
@@ -473,13 +475,20 @@ describe("release job: Vercel steps", () => {
           env.RELEASE_APPS_MODE = mode;
         }
 
-        await runCli(["plan"], env, (line: string) => logs.push(line), {
-          request: request as unknown as typeof fetch,
-          listChangedFiles: (commit: string) =>
-            commit === sha
-              ? []
-              : ["apps/admin/app/page.tsx", "docs/ops/release-job.md"],
-        });
+        await runCli(
+          ["plan"],
+          env,
+          (line: string) => {
+            logs.push(line);
+          },
+          {
+            request: request as unknown as typeof fetch,
+            listChangedFiles: (commit: string) =>
+              commit === sha
+                ? []
+                : ["apps/admin/app/page.tsx", "docs/ops/release-job.md"],
+          },
+        );
         expect(readFileSync(outputFile, "utf-8")).toBe("apps=admin\n");
         expect(logs).toEqual([
           "admin: build - changed app file: apps/admin/app/page.tsx",
@@ -682,7 +691,9 @@ describe("release job: Vercel steps", () => {
       await runCli(
         ["plan"],
         { RELEASE_SHA: sha, GITHUB_OUTPUT: outputFile },
-        (line: string) => logs.push(line),
+        (line: string) => {
+          logs.push(line);
+        },
         {
           request: request as unknown as typeof fetch,
           isAncestor: (commit: string) => commit === ancestorLive,
@@ -749,7 +760,9 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
         request: stagedAnswers(500),
         routes,
         sleep: noSleep,
-        log: (line: string) => logs.push(line),
+        log: (line: string) => {
+          logs.push(line);
+        },
       }),
     ).rejects.toThrow(
       /admin: the route probe stopped the promotion: \/api\/posts answered HTTP 500 with an empty body; not promoted\./,
@@ -771,7 +784,9 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
       request: request as unknown as typeof fetch,
       routes,
       sleep: noSleep,
-      log: (line: string) => logs.push(line),
+      log: (line: string) => {
+        logs.push(line);
+      },
     });
     expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(2);
 
@@ -804,7 +819,9 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
       runCli(
         ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
         { VERCEL_DONOR_AUTOMATION_BYPASS_SECRET: "bypass" },
-        (line: string) => logs.push(line),
+        (line: string) => {
+          logs.push(line);
+        },
         {
           request: stagedAnswers(500) as unknown as typeof fetch,
           routes,
@@ -817,7 +834,9 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
     await runCli(
       ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
       {},
-      (line: string) => logs.push(line),
+      (line: string) => {
+        logs.push(line);
+      },
       {
         request: stagedAnswers(405) as unknown as typeof fetch,
         routes,
@@ -907,7 +926,9 @@ describe("AL-2671 route probe fix round: the release job", () => {
       request: request as unknown as typeof fetch,
       routes,
       sleep: noSleep,
-      log: (line: string) => logs.push(line),
+      log: (line: string) => {
+        logs.push(line);
+      },
     });
 
   describe.each(["donor", "missionary"])("%s", (failing) => {
@@ -1024,7 +1045,9 @@ describe("AL-2671 route probe fix round: the release job", () => {
     await runCli(
       ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
       { VERCEL_DONOR_AUTOMATION_BYPASS_SECRET: "bypass" },
-      (line: string) => logs.push(line),
+      (line: string) => {
+        logs.push(line);
+      },
       {
         request: request as unknown as typeof fetch,
         routes,
@@ -1074,7 +1097,9 @@ describe("AL-2671 route probe fix round: the release job", () => {
     await runCli(
       ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
       { CORE_SERVE_UNDER_PATHS: "1" },
-      (line: string) => logs.push(line),
+      (line: string) => {
+        logs.push(line);
+      },
       {
         request: answers({
           routeStatus: 404,

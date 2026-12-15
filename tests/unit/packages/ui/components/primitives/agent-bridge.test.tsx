@@ -75,7 +75,9 @@ afterEach(() => {
 
 const settle = () =>
   act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
   });
 
 async function run(steps: Step[]) {
@@ -382,7 +384,7 @@ describe("AgentBridge reads the page", () => {
 
 describe("AgentBridge acts under Core's allowlist", () => {
   it("runs an allowed action as the agent and shows it on the page", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <>
         <AgentBridge allow={RATE} />
@@ -439,7 +441,7 @@ describe("AgentBridge acts under Core's allowlist", () => {
   });
 
   it("refuses out-of-bounds numeric values and malformed steps without changing controls", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <>
         <AgentBridge allow={RATE} />
@@ -481,7 +483,7 @@ describe("AgentBridge acts under Core's allowlist", () => {
   });
 
   it("refuses an action unless one entry names its component, action and label", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <>
         <AgentBridge
@@ -639,7 +641,7 @@ describe("AgentBridge and the sortable list", () => {
       .map((item) => item.querySelector(":scope > span")?.textContent);
 
   it("lists a named list with its move action and reorders it as the agent", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <>
         <AgentBridge
@@ -692,7 +694,7 @@ describe("AgentBridge and the sortable list", () => {
   });
 
   it("fails a move that names no row or no position, and changes nothing", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <>
         <AgentBridge
@@ -846,7 +848,7 @@ describe("AgentBridge and the sortable list", () => {
       .map((item) => item.querySelector(":scope > span")?.textContent);
 
   it("names each row by its label in snapshot, query and act, not by its text run together", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(<MacroRows onValueChange={onValueChange} />);
     const bridge = await getAgentBridge();
     const labels = KEYS.map((key) => ({ value: key, label: actionLabel(key) }));
@@ -898,7 +900,7 @@ describe("AgentBridge and the sortable list", () => {
   });
 
   it("refuses a move by a row's run-together text and names the rows it takes", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(<MacroRows onValueChange={onValueChange} />);
     await getAgentBridge();
 

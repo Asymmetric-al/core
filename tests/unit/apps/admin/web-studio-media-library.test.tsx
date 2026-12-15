@@ -154,7 +154,7 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
 describe("the media library's delete control (WP6 rest, pull request 2)", () => {
   it("asks first, then deletes and tells the library", async () => {
     adapter.remove.mockResolvedValueOnce({ ok: true });
-    const onDeleted = vi.fn();
+    const onDeleted = vi.fn<() => void>();
     render(
       <MediaDeleteButton id={ASSET} label="A new well" onDeleted={onDeleted} />,
     );
@@ -169,7 +169,7 @@ describe("the media library's delete control (WP6 rest, pull request 2)", () => 
 
   it("shows why a delete failed and deletes nothing more", async () => {
     adapter.remove.mockResolvedValueOnce({ ok: false, message: "Forbidden" });
-    const onDeleted = vi.fn();
+    const onDeleted = vi.fn<() => void>();
     render(
       <MediaDeleteButton id={ASSET} label="A new well" onDeleted={onDeleted} />,
     );
@@ -222,7 +222,11 @@ describe("the media library's dialogs are never left busy, and keep a stored fil
   it("ends a delete whose request throws: the failure shows and Delete and Cancel work again", async () => {
     adapter.remove.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     render(
-      <MediaDeleteButton id={ASSET} label="A new well" onDeleted={vi.fn()} />,
+      <MediaDeleteButton
+        id={ASSET}
+        label="A new well"
+        onDeleted={vi.fn<() => void>()}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
@@ -260,7 +264,11 @@ describe("the media library's dialogs open from the shared triggers and close wi
 
   it("returns focus to Delete image when the confirmation closes", async () => {
     render(
-      <MediaDeleteButton id={ASSET} label="A new well" onDeleted={vi.fn()} />,
+      <MediaDeleteButton
+        id={ASSET}
+        label="A new well"
+        onDeleted={vi.fn<() => void>()}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
@@ -348,7 +356,11 @@ describe("the delete dialog says what is true at each stage (WP7 item zero, #283
     async (message) => {
       adapter.remove.mockResolvedValueOnce({ ok: false, message });
       render(
-        <MediaDeleteButton id={ASSET} label="A new well" onDeleted={vi.fn()} />,
+        <MediaDeleteButton
+          id={ASSET}
+          label="A new well"
+          onDeleted={vi.fn<() => void>()}
+        />,
       );
       fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
       fireEvent.click(await screen.findByRole("button", { name: "Delete" }));

@@ -34,7 +34,7 @@ describe("shared UI readiness", () => {
   });
 
   it("names search independently of its placeholder and passes edits to the caller", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <FilterBar
         search={{ value: "", onChange, placeholder: "Find people" }}
@@ -61,8 +61,8 @@ describe("shared UI readiness", () => {
           email=""
           password=""
           error="Unable to sign in"
-          onEmailChange={vi.fn()}
-          onPasswordChange={vi.fn()}
+          onEmailChange={vi.fn<() => void>()}
+          onPasswordChange={vi.fn<() => void>()}
           onSubmit={vi.fn()}
         />,
       );

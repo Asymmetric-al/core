@@ -1508,7 +1508,9 @@ describe.skipIf(!ADMIN_URL)(
           [tId, dId, uId, assetId],
         );
 
-        await new Promise((resolve) => setTimeout(resolve, 150));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 150);
+        });
         await db1.query("commit");
 
         const discardRes = await discardPromise;

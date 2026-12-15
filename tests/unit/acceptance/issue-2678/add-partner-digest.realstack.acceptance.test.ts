@@ -223,8 +223,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const notices: string[] = [];
 
-        const listen = (m: { message?: string }) =>
+        const listen = (m: { message?: string }) => {
           notices.push(m.message ?? "");
+        };
 
         db.on("notice", listen);
 

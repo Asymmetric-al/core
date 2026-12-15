@@ -51,7 +51,7 @@ function Editor({
       isSaving={isSaving}
       noun="macro"
       onSave={onSave}
-      onCancel={vi.fn()}
+      onCancel={vi.fn<() => void>()}
     >
       <label htmlFor="macro-name">Name</label>
       <input id="macro-name" />
@@ -61,7 +61,7 @@ function Editor({
 
 describe("Settings editor form", () => {
   it("holds the fields and footer in one form, so Enter in a field saves once", () => {
-    const onSave = vi.fn();
+    const onSave = vi.fn<() => void>();
     render(<Editor onSave={onSave} />);
     const field = screen.getByLabelText<HTMLInputElement>("Name");
     const save = screen.getByRole("button", { name: "Save changes" });
@@ -83,7 +83,7 @@ describe("Settings editor form", () => {
   });
 
   it("does not save on Enter with nothing to save or while a save runs", () => {
-    const onSave = vi.fn();
+    const onSave = vi.fn<() => void>();
     const { rerender } = render(<Editor canSave={false} onSave={onSave} />);
     const form = screen.getByLabelText<HTMLInputElement>("Name").form!;
     fireEvent.submit(form);
@@ -93,7 +93,7 @@ describe("Settings editor form", () => {
   });
 
   it("keeps focus in the editor while Save is busy and gives it back to Save", () => {
-    const onSave = vi.fn();
+    const onSave = vi.fn<() => void>();
     const { rerender } = render(<Editor onSave={onSave} />);
     const save = screen.getByRole("button", { name: "Save changes" });
     save.focus();
@@ -109,7 +109,7 @@ describe("Settings editor form", () => {
 
   it("leaves focus on the form when an edit enables Save", () => {
     // Safari focuses the nearest focusable ancestor, the form, on a button click.
-    const onSave = vi.fn();
+    const onSave = vi.fn<() => void>();
     const { rerender } = render(<Editor canSave={false} onSave={onSave} />);
     const form = screen.getByLabelText<HTMLInputElement>("Name").form!;
     form.focus();
@@ -119,7 +119,7 @@ describe("Settings editor form", () => {
   });
 
   it("gives focus back to Save only if it stayed on the form during the save", () => {
-    const onSave = vi.fn();
+    const onSave = vi.fn<() => void>();
     const { rerender } = render(<Editor onSave={onSave} />);
     const save = screen.getByRole("button", { name: "Save changes" });
     const field = screen.getByLabelText<HTMLInputElement>("Name");
@@ -136,7 +136,9 @@ describe("Settings editor form", () => {
 
 describe("Team editor", () => {
   it("flags a missing name on Create instead of disabling Create", async () => {
-    render(<TeamForm onSaved={vi.fn()} onCancel={vi.fn()} />);
+    render(
+      <TeamForm onSaved={vi.fn<() => void>()} onCancel={vi.fn<() => void>()} />,
+    );
     const create = screen.getByRole("button", { name: "Create team" });
     expect(create.hasAttribute("disabled")).toBe(false);
 
@@ -154,8 +156,8 @@ describe("Team editor", () => {
   });
 
   it("creates the team when Enter is pressed in the name field", async () => {
-    const onSaved = vi.fn();
-    render(<TeamForm onSaved={onSaved} onCancel={vi.fn()} />);
+    const onSaved = vi.fn<() => void>();
+    render(<TeamForm onSaved={onSaved} onCancel={vi.fn<() => void>()} />);
 
     const name = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Name",

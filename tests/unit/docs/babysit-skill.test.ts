@@ -134,8 +134,9 @@ const failClosedCases: [string, (skillRoot: string) => void][] = [
   ["missing", () => undefined],
   [
     "unreadable",
-    (skillRoot) =>
-      mkdirSync(path.join(skillRoot, "versions.json"), { recursive: true }),
+    (skillRoot) => {
+      mkdirSync(path.join(skillRoot, "versions.json"), { recursive: true });
+    },
   ],
   [
     "malformed",

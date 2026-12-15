@@ -426,7 +426,7 @@ describe("DataTable row selection", () => {
   });
 
   it("passes the selected original rows to action bar actions", () => {
-    const onArchive = vi.fn();
+    const onArchive = vi.fn<() => void>();
     renderPeopleTable({
       initialState: { pagination: { pageIndex: 0, pageSize: 5 } },
       actionBarActions: [{ label: "Archive", onClick: onArchive }],

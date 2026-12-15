@@ -218,7 +218,9 @@ describe.skipIf(!ADMIN_URL)(
         .then(() => readFileSync(migration("_wp7_4e_2_site_reads"), "utf-8"))
         .catch(() => "");
       await db.connect();
-      db.on("notice", (notice) => notices.push(notice.message ?? ""));
+      db.on("notice", (notice) => {
+        notices.push(notice.message ?? "");
+      });
       await db.query("begin");
       await db.query(fixtureSql(id));
       sites.a = await placeSite(id.TA, "Hope A", hosts.a);

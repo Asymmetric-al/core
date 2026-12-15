@@ -249,7 +249,9 @@ describe("Members screen", () => {
         delivery: "mailed",
       }),
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
 
     fireEvent.click(view.getByRole("button", { name: /invite member/i }));
 

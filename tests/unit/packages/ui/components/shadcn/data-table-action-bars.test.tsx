@@ -62,7 +62,7 @@ describe("data table action bars", () => {
 
   it("passes selected rows to caller-provided desktop actions", () => {
     const selectedRows = [{ id: "row-1" }, { id: "row-2" }];
-    const onArchive = vi.fn();
+    const onArchive = vi.fn<() => void>();
     const table = createTable(selectedRows);
 
     render(
@@ -92,7 +92,7 @@ describe("data table action bars", () => {
 
   it("passes selected rows to caller-provided floating bar actions", () => {
     const selectedRows = [{ id: "row-1" }, { id: "row-2" }];
-    const onExport = vi.fn();
+    const onExport = vi.fn<() => void>();
     const table = createTable(selectedRows);
 
     render(
@@ -110,7 +110,7 @@ describe("data table action bars", () => {
     render(
       <DataTableFloatingBar
         table={createTable([{ id: "row-1" }])}
-        actions={[{ label: "Archive selected", onClick: vi.fn() }]}
+        actions={[{ label: "Archive selected", onClick: vi.fn<() => void>() }]}
       />,
     );
     const label = screen.getByText("Archive selected");

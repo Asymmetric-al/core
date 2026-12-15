@@ -82,7 +82,7 @@ describe("useDataTableStateCore initial state", () => {
 
 describe("useDataTableStateCore updaters", () => {
   it("setSorting accepts a direct value and notifies onSortingChange", () => {
-    const onSortingChange = vi.fn();
+    const onSortingChange = vi.fn<() => void>();
     const { result } = renderStateCore({ onSortingChange });
 
     act(() => {
@@ -111,7 +111,7 @@ describe("useDataTableStateCore updaters", () => {
   });
 
   it("setColumnFilters accepts direct and functional updates and notifies onFiltersChange", () => {
-    const onFiltersChange = vi.fn();
+    const onFiltersChange = vi.fn<() => void>();
     const { result } = renderStateCore({ onFiltersChange });
 
     act(() => {
@@ -139,7 +139,7 @@ describe("useDataTableStateCore updaters", () => {
   });
 
   it("pagination updates flow through the handlers object used by the table", () => {
-    const onPaginationChange = vi.fn();
+    const onPaginationChange = vi.fn<() => void>();
     const { result } = renderStateCore({ onPaginationChange });
 
     act(() => {
@@ -179,7 +179,7 @@ describe("useDataTableStateCore updaters", () => {
   });
 
   it("setRowSelection updates the selection map and notifies onRowSelectionChange", () => {
-    const onRowSelectionChange = vi.fn();
+    const onRowSelectionChange = vi.fn<() => void>();
     const { result } = renderStateCore({ onRowSelectionChange });
 
     act(() => {
@@ -208,7 +208,7 @@ describe("useDataTableStateCore updaters", () => {
   });
 
   it("setColumnVisibility updates the visibility map and notifies onColumnVisibilityChange", () => {
-    const onColumnVisibilityChange = vi.fn();
+    const onColumnVisibilityChange = vi.fn<() => void>();
     const { result } = renderStateCore({ onColumnVisibilityChange });
 
     act(() => {
@@ -234,7 +234,7 @@ describe("useDataTableStateCore updaters", () => {
 
 describe("useDataTableStateCore controlled state", () => {
   it("a controlled slice takes precedence and setters never write it to internal state", () => {
-    const onSortingChange = vi.fn();
+    const onSortingChange = vi.fn<() => void>();
 
     const initialProps: UseDataTableStateCoreOptions = {
       initialState: { sorting: [{ id: "name", desc: false }] },
@@ -265,7 +265,7 @@ describe("useDataTableStateCore controlled state", () => {
   });
 
   it("functional updaters receive the controlled value as current state", () => {
-    const onSortingChange = vi.fn();
+    const onSortingChange = vi.fn<() => void>();
 
     const { result } = renderStateCore({
       state: { sorting: [{ id: "age", desc: true }] },

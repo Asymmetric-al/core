@@ -186,7 +186,9 @@ function runUntilSettled(container: HTMLElement, stepMs = FRAME_MS) {
 
 async function flush() {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
   });
 }
 
@@ -762,7 +764,7 @@ describe("SignInBackdrop", () => {
 
   it("reveals nothing when unmounted while the first frame is read back", async () => {
     fake.readback.held = deferred<undefined>();
-    const onRender = vi.fn();
+    const onRender = vi.fn<() => void>();
 
     const { container, unmount } = render(
       <Profiler id="backdrop" onRender={onRender}>
@@ -819,7 +821,7 @@ describe("SignInBackdrop", () => {
   });
 
   it("does not re-render React on every frame", async () => {
-    const onRender = vi.fn();
+    const onRender = vi.fn<() => void>();
     render(
       <Profiler id="backdrop" onRender={onRender}>
         <SignInBackdrop stills={STILLS}>

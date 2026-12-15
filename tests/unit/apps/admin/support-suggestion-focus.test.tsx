@@ -82,7 +82,11 @@ async function mountEditor() {
   const extensions = [buildMentionExtension({ agents, onMention: selected })];
 
   const view = render(
-    <EditorRoot value="" onChange={vi.fn()} extraExtensions={extensions}>
+    <EditorRoot
+      value=""
+      onChange={vi.fn<() => void>()}
+      extraExtensions={extensions}
+    >
       <CaptureEditor capture={capture} />
       <EditorContent />
     </EditorRoot>,
@@ -185,7 +189,13 @@ describe("Support real Tiptap suggestion focus", () => {
   it.each(["reply", "note"] as const)(
     "names the actual %s composer editable host",
     async (tone) => {
-      render(<SupportTipTapEditor value="" onChange={vi.fn()} tone={tone} />);
+      render(
+        <SupportTipTapEditor
+          value=""
+          onChange={vi.fn<() => void>()}
+          tone={tone}
+        />,
+      );
 
       const editable = await screen.findByRole("textbox", {
         name: tone === "reply" ? "Reply message" : "Internal note",

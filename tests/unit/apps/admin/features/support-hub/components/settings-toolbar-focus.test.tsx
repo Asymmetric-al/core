@@ -8,8 +8,8 @@ import { SettingsToolbar } from "../../../../../../../apps/admin/features/suppor
 afterEach(cleanup);
 
 test("retains the initiating save action as focusable while blocking repeat activation", () => {
-  const onSave = vi.fn();
-  const onCancel = vi.fn();
+  const onSave = vi.fn<() => void>();
+  const onCancel = vi.fn<() => void>();
 
   const { rerender } = render(
     <SettingsToolbar

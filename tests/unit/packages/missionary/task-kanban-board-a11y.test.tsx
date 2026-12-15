@@ -172,7 +172,7 @@ function Board({
     <TaskKanbanBoard
       tasks={tasks}
       onMoveTask={onMoveTask}
-      onEditTask={vi.fn()}
+      onEditTask={vi.fn<() => void>()}
       // Like the page: the status flips after the request, then it resolves.
       onCompleteTask={async (task) => {
         await Promise.resolve();
@@ -185,7 +185,7 @@ function Board({
 
         return true;
       }}
-      onDeleteTask={vi.fn()}
+      onDeleteTask={vi.fn<() => void>()}
     />
   );
 }

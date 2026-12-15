@@ -46,7 +46,13 @@ function follows(earlier: Node, later: Node) {
 }
 
 test("shows the author the same order supporters see: title, photo, then text", () => {
-  render(<PublishedPostCard post={post} onEdit={vi.fn()} onDelete={vi.fn()} />);
+  render(
+    <PublishedPostCard
+      post={post}
+      onEdit={vi.fn<() => void>()}
+      onDelete={vi.fn<() => void>()}
+    />,
+  );
 
   const title = screen.getByRole("heading", { name: "New classroom" });
   const photo = screen.getByAltText("New classroom");

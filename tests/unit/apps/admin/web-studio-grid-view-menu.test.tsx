@@ -111,7 +111,7 @@ const movableOrder = (panel: HTMLElement) =>
 
 describe("Web Studio View panel columns", () => {
   it("lists the movable columns as a named sortable list and keeps the fixed ones outside it", async () => {
-    const onToggle = vi.fn();
+    const onToggle = vi.fn<() => void>();
     const { panel } = await openMenu({ onToggle });
 
     const list = within(panel).getByRole("list", { name: "Column order" });

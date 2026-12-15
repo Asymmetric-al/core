@@ -134,7 +134,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
         signals.push(signal);
       }
 
-      return new Promise<never>(() => undefined);
+      return new Promise<never>(() => {});
     });
     const outcome = acceptedGivingTargets(HOST, [{ fund_id: FUND_A }], s.deps);
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
@@ -148,7 +148,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     const s = deps();
     s.rpc.mockImplementation(async (_fn, args) =>
       args.p_targets.length > 1
-        ? await new Promise<never>(() => undefined)
+        ? await new Promise<never>(() => {})
         : { data: [ROW], error: null },
     );
 
@@ -337,7 +337,7 @@ describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of re
     const giving = deps();
     giving.rpc.mockImplementation(async (_fn, args) =>
       args.p_targets.length > 1
-        ? await new Promise<never>(() => undefined)
+        ? await new Promise<never>(() => {})
         : { data: [ROW], error: null },
     );
     const list = funds([row(1), row(2), row(3)]);
@@ -355,7 +355,7 @@ describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of re
   it("shows nothing, and asks checkout nothing, when the fund list does not answer within the public read deadline", async () => {
     vi.useFakeTimers();
     const giving = deps();
-    const list = funds(() => new Promise<never>(() => undefined));
+    const list = funds(() => new Promise<never>(() => {}));
 
     const outcome = givableOrganizationFunds(HOST, {
       giving: giving.deps,

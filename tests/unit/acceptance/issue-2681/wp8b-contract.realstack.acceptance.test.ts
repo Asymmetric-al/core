@@ -250,7 +250,9 @@ describe.skipIf(!ADMIN_URL)(
           return true;
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 25));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
       }
 
       return false;

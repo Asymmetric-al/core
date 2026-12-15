@@ -715,7 +715,9 @@ describe("release database steps", () => {
             replayFingerprintFile,
             query,
             catalogGates: () => catalog,
-            log: (line: string) => lines.push(line),
+            log: (line: string) => {
+              lines.push(line);
+            },
           }),
         () =>
           recordHeads({
@@ -1035,7 +1037,9 @@ describe("release database steps", () => {
       run: fake.run,
       runCommand: withPinnedCli(() => ({ status: 0 })),
       requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
-      log: (line: string) => logs.push(line),
+      log: (line: string) => {
+        logs.push(line);
+      },
     });
 
     const call = fake.query.mock.calls.find(([options]) =>
@@ -2159,7 +2163,9 @@ describe("release database steps", () => {
           query: fake.query,
           run: fake.run,
           runCommand,
-          log: (line: string) => lines.push(line),
+          log: (line: string) => {
+            lines.push(line);
+          },
         });
       } catch (error) {
         stopped = error as Error;
@@ -3467,7 +3473,9 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
     let message = "";
 
     try {
-      migrateWith(fake, runCommand, (line) => lines.push(line));
+      migrateWith(fake, runCommand, (line) => {
+        lines.push(line);
+      });
     } catch (error) {
       message = (error as Error).message;
     }
@@ -3537,7 +3545,9 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
         query: fake.query,
         run: fake.run,
         runCommand,
-        log: (line: string) => lines.push(line),
+        log: (line: string) => {
+          lines.push(line);
+        },
       });
     } catch (error) {
       message = (error as Error).message;
@@ -3568,7 +3578,9 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
         settings: settings(),
         query: fake.query,
         runCommand,
-        log: (line: string) => lines.push(line),
+        log: (line: string) => {
+          lines.push(line);
+        },
       }),
     ).toEqual({ handed: 2 });
     const text = lines.join("\n");
@@ -3691,7 +3703,9 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
         query: fake.query,
         run: fake.run,
         runCommand,
-        log: (line: string) => lines.push(line),
+        log: (line: string) => {
+          lines.push(line);
+        },
         ...("surfaceHosts" in options
           ? { surfaceHosts: options.surfaceHosts }
           : {}),
@@ -4032,7 +4046,9 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
         hosts: PAIRS,
         query: query as unknown as typeof fake.query,
         run: run as unknown as typeof fake.run,
-        log: (line: string) => lines.push(line),
+        log: (line: string) => {
+          lines.push(line);
+        },
       });
     } catch (error) {
       stopped = error as Error;

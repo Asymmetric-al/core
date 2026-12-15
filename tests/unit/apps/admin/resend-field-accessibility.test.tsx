@@ -115,7 +115,7 @@ describe("Resend connected surface", () => {
           }}
           canSendTestEmail={false}
           onDisconnect={vi.fn()}
-          onOpenTestDialog={vi.fn()}
+          onOpenTestDialog={vi.fn<() => void>()}
         />,
       );
 
@@ -140,22 +140,22 @@ describe("Resend connected surface", () => {
         connection={{ ...connection, persisted: false }}
         canSendTestEmail={false}
         onDisconnect={vi.fn()}
-        onOpenTestDialog={vi.fn()}
-        onReconnect={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
+        onReconnect={vi.fn<() => void>()}
       />,
     );
     expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
   });
 
   it("opens reconnection without disconnecting a working sender", () => {
-    const onReconnect = vi.fn();
+    const onReconnect = vi.fn<() => void>();
     const onDisconnect = vi.fn();
     render(
       <ResendConnectedView
         connection={connection}
         canSendTestEmail={false}
         onDisconnect={onDisconnect}
-        onOpenTestDialog={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
         onReconnect={onReconnect}
       />,
     );
@@ -166,7 +166,7 @@ describe("Resend connected surface", () => {
 
   it("preserves connected identity and disconnect without claiming send readiness", async () => {
     const onDisconnect = vi.fn();
-    const onOpenTestDialog = vi.fn();
+    const onOpenTestDialog = vi.fn<() => void>();
     render(
       <ResendConnectedView
         connection={connection}
@@ -223,7 +223,7 @@ describe("Resend connected surface", () => {
         }}
         canSendTestEmail={false}
         onDisconnect={vi.fn()}
-        onOpenTestDialog={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
       />,
     );
 
@@ -279,7 +279,7 @@ describe("Resend connected surface", () => {
           connection={{ ...connection, ...details }}
           canSendTestEmail={false}
           onDisconnect={vi.fn()}
-          onOpenTestDialog={vi.fn()}
+          onOpenTestDialog={vi.fn<() => void>()}
         />,
       );
       const send = screen.getByRole("button", { name: "Send test email" });
@@ -303,7 +303,7 @@ describe("Resend connected surface", () => {
         connection={connection}
         canSendTestEmail={false}
         onDisconnect={onDisconnect}
-        onOpenTestDialog={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
@@ -335,7 +335,7 @@ describe("Resend connected surface", () => {
         onDisconnect={vi
           .fn()
           .mockRejectedValue(new Error("Connection unavailable"))}
-        onOpenTestDialog={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
@@ -349,7 +349,7 @@ describe("Resend connected surface", () => {
   });
 
   it("opens the existing test-send dialog when the connected metadata permits it", () => {
-    const onOpenTestDialog = vi.fn();
+    const onOpenTestDialog = vi.fn<() => void>();
     render(
       <ResendConnectedView
         connection={{
@@ -385,7 +385,7 @@ describe("Resend connected surface", () => {
         }}
         canSendTestEmail={false}
         onDisconnect={vi.fn()}
-        onOpenTestDialog={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
       />,
     );
     expect(screen.getByText("DMARC policy is set to none")).toBeTruthy();
@@ -414,7 +414,7 @@ describe("Resend delivery summary layout", () => {
         connection={connection}
         canSendTestEmail
         onDisconnect={vi.fn()}
-        onOpenTestDialog={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
       />,
     );
 

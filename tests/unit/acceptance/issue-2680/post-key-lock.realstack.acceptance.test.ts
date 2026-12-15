@@ -86,7 +86,9 @@ async function waitedOn(
       throw new Error(`backend ${waiter} neither waited nor settled`);
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
   }
 }
 

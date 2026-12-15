@@ -273,7 +273,7 @@ describe("DataGridPanel", () => {
   });
 
   it("opens a record exactly once from its primary control and once from a row click", () => {
-    const onOpen = vi.fn();
+    const onOpen = vi.fn<() => void>();
     render(<Grid onOpen={onOpen} />);
     fireEvent.click(screen.getByRole("button", { name: "Maya Chen" }));
     expect(onOpen).toHaveBeenCalledOnce();
@@ -370,7 +370,7 @@ describe("DataGridPanel", () => {
   });
 
   it("leaves Space and the navigation keys to the other controls in a row", () => {
-    const onRowAction = vi.fn();
+    const onRowAction = vi.fn<() => void>();
     render(<Grid selectable onRowAction={onRowAction} />);
     const action = screen.getByRole("button", { name: "More for Maya Chen" });
     action.focus();
@@ -501,7 +501,7 @@ describe("DataGridPanel", () => {
   });
 
   it("replaces the grid with an inline error and a working Retry", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     render(<Grid error={{ message: "Service unavailable", onRetry }} />);
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("Service unavailable");
@@ -511,8 +511,8 @@ describe("DataGridPanel", () => {
   });
 
   it("does not open the record when a control inside the row is used", () => {
-    const onOpen = vi.fn();
-    const onRowAction = vi.fn();
+    const onOpen = vi.fn<() => void>();
+    const onRowAction = vi.fn<() => void>();
     render(<Grid onOpen={onOpen} onRowAction={onRowAction} />);
     fireEvent.click(screen.getByRole("button", { name: "More for Maya Chen" }));
     expect(onRowAction).toHaveBeenCalledOnce();
@@ -523,7 +523,7 @@ describe("DataGridPanel", () => {
   });
 
   it("labels the error action after what it does", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     render(
       <Grid
         error={{
@@ -750,7 +750,7 @@ describe("DataGridPanel", () => {
   });
 
   it("keeps balanced cards in reading and keyboard order, with one open action and select-all", () => {
-    const onOpen = vi.fn();
+    const onOpen = vi.fn<() => void>();
     render(
       <Grid view="list" cardLayout="balanced" selectable onOpen={onOpen} />,
     );
@@ -770,7 +770,7 @@ describe("DataGridPanel", () => {
   });
 
   it("preserves loading, empty, error and pagination states with balanced cards", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
 
     const { rerender } = render(
       <Grid data={[]} isLoading view="list" cardLayout="balanced" pagination />,
@@ -821,7 +821,7 @@ describe("DataGridPanel", () => {
   });
 
   it("preserves the card list's load-more action while a balanced layout is enabled", () => {
-    const onFetchMore = vi.fn();
+    const onFetchMore = vi.fn<() => void>();
 
     const { rerender } = render(
       <Grid
@@ -999,7 +999,7 @@ describe("DataGridViewToggle", () => {
 describe("DataGridSearch", () => {
   it("debounces typing, clears immediately and adopts external resets", () => {
     vi.useFakeTimers();
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
 
     const { rerender } = render(
       <DataGridSearch

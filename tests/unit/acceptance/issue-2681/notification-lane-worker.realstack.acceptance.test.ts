@@ -362,9 +362,9 @@ describe.skipIf(!ADMIN_URL)(
             limit: 50,
             supabaseAdmin: listedOnly([held, free]),
           }),
-          new Promise<"waited">((resolve) =>
-            setTimeout(() => resolve("waited"), 4000),
-          ),
+          new Promise<"waited">((resolve) => {
+            setTimeout(() => resolve("waited"), 4000);
+          }),
         ]);
 
         expect(result).not.toBe("waited");
@@ -636,9 +636,9 @@ describe.skipIf(!ADMIN_URL)(
             limit: 50,
             supabaseAdmin: listedOnly([kept, gone]),
           }),
-          new Promise<"waited">((resolve) =>
-            setTimeout(() => resolve("waited"), 4000),
-          ),
+          new Promise<"waited">((resolve) => {
+            setTimeout(() => resolve("waited"), 4000);
+          }),
         ]);
 
         expect(result).not.toBe("waited");
@@ -812,9 +812,9 @@ describe.skipIf(!ADMIN_URL)(
               p_notification_id: id,
             }),
           ),
-          new Promise<"waited">((resolve) =>
-            setTimeout(() => resolve("waited"), 4000),
-          ),
+          new Promise<"waited">((resolve) => {
+            setTimeout(() => resolve("waited"), 4000);
+          }),
         ]);
 
         expect(answer).not.toBe("waited");

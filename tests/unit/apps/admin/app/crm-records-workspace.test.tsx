@@ -73,7 +73,9 @@ vi.mock("next/navigation", async () => {
         (listener) => {
           route.listeners.add(listener);
 
-          return () => route.listeners.delete(listener);
+          return () => {
+            route.listeners.delete(listener);
+          };
         },
         () => route.search,
       );
@@ -563,8 +565,8 @@ describe("CRM records workspace", () => {
     const { CrmRecordActions } =
       await import("../../../../../apps/admin/app/(app)/crm/columns");
 
-    const rowClick = vi.fn();
-    const openRecord = vi.fn();
+    const rowClick = vi.fn<() => void>();
+    const openRecord = vi.fn<() => void>();
     render(
       // The grid row opens the record on click (ReUI onRowClick).
       <div role="row" onClick={rowClick}>

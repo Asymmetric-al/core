@@ -89,7 +89,11 @@ afterEach(cleanup);
 describe("Inbox rule editor", () => {
   it("flags incomplete conditions and actions before anything is sent", () => {
     render(
-      <AutomationRuleForm rule={rule} onSaved={vi.fn()} onCancel={vi.fn()} />,
+      <AutomationRuleForm
+        rule={rule}
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
     );
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "Receipt routing v2" },
@@ -115,7 +119,11 @@ describe("Inbox rule editor", () => {
 
   it("flags a missing name inline instead of only in a toast", () => {
     render(
-      <AutomationRuleForm rule={null} onSaved={vi.fn()} onCancel={vi.fn()} />,
+      <AutomationRuleForm
+        rule={null}
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Create rule" }));
     const name = screen.getByRole("textbox", { name: "Name" });
@@ -139,8 +147,8 @@ describe("Inbox rule editor", () => {
             { kind: "snooze", hours: 4 },
           ],
         }}
-        onSaved={vi.fn()}
-        onCancel={vi.fn()}
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
       />,
     );
     expect(screen.getByRole("switch", { name: "Enabled" })).toBeTruthy();
@@ -177,7 +185,11 @@ describe("Inbox rule editor", () => {
 
   it("moves focus to a neighbouring row, or the Add button, as rows are removed", () => {
     render(
-      <AutomationRuleForm rule={rule} onSaved={vi.fn()} onCancel={vi.fn()} />,
+      <AutomationRuleForm
+        rule={rule}
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
     );
 
     const remove = (name: RegExp) => {
@@ -217,8 +229,8 @@ describe("Inbox rule editor", () => {
           conditions: [{ kind: "subject_contains", value: "receipt" }],
           actions: [{ kind: "mark_escalated" }],
         }}
-        onSaved={vi.fn()}
-        onCancel={vi.fn()}
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
       />,
     );
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {

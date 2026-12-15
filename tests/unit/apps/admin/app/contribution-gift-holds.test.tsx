@@ -143,7 +143,7 @@ function renderOverlay() {
       <ContributionDetailOverlay
         donationId={DONATION_ID}
         sourceSurface="contribution_hub"
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
       />
     </QueryProvider>,
   );

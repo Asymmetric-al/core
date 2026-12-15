@@ -58,7 +58,9 @@ function never<T>(): Promise<T> {
 }
 
 function after<T>(ms: number, value: T): Promise<T> {
-  return new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+  return new Promise<T>((resolve) => {
+    setTimeout(() => resolve(value), ms);
+  });
 }
 
 const domain = domainRecordSchema.parse({
@@ -173,7 +175,9 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
         return;
       }
 
-      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
     }
 
     throw new Error("the four refusal requests were never sent");
@@ -185,7 +189,9 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
         return;
       }
 
-      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
     }
 
     throw new Error("the step was never asked");

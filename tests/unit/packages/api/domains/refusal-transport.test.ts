@@ -62,7 +62,9 @@ function fakeRequest(answer: {
         res.destroy = () => res;
         res.resume = () => res;
         callback?.(res);
-        queueMicrotask(() => res.emit("end"));
+        queueMicrotask(() => {
+          res.emit("end");
+        });
       });
 
       return req;

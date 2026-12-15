@@ -17,7 +17,7 @@ afterEach(cleanup);
 
 describe("Email Studio dialogs", () => {
   it("saves from the metadata form and never submits a blank or busy draft", () => {
-    const onSave = vi.fn();
+    const onSave = vi.fn<() => void>();
 
     const metadata = {
       id: null,
@@ -30,7 +30,7 @@ describe("Email Studio dialogs", () => {
       <EmailStudioSaveDialog
         open
         isSaving={false}
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
         metadata={metadata}
         onConfirmSave={onSave}
       />,
@@ -50,7 +50,7 @@ describe("Email Studio dialogs", () => {
       <EmailStudioSaveDialog
         open
         isSaving
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
         metadata={metadata}
         onConfirmSave={onSave}
       />,
@@ -60,16 +60,16 @@ describe("Email Studio dialogs", () => {
   });
 
   it("shows a retry instead of successful emptiness on a failed template read", () => {
-    const retry = vi.fn();
+    const retry = vi.fn<() => void>();
     render(
       <EmailStudioTemplatePickerDialog
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
         templates={[]}
         isLoading={false}
         isError
         onRetry={retry}
-        onSelect={vi.fn()}
+        onSelect={vi.fn<() => void>()}
       />,
     );
     expect(screen.queryByText("No saved templates yet")).toBeNull();
@@ -81,7 +81,7 @@ describe("Email Studio dialogs", () => {
   });
 
   it("lists saved templates as list items that each hold their open button", () => {
-    const onSelect = vi.fn();
+    const onSelect = vi.fn<() => void>();
 
     const template = (id: string, name: string, builder: string) => ({
       id,
@@ -104,11 +104,11 @@ describe("Email Studio dialogs", () => {
     render(
       <EmailStudioTemplatePickerDialog
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
         templates={templates}
         isLoading={false}
         isError={false}
-        onRetry={vi.fn()}
+        onRetry={vi.fn<() => void>()}
         onSelect={onSelect}
       />,
     );
@@ -125,12 +125,12 @@ describe("Email Studio dialogs", () => {
     render(
       <EmailStudioExportDialog
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
         studioConfig={null}
         exportedHtml={"x".repeat(3100)}
         copiedHtml={false}
-        onCopyHtml={vi.fn()}
-        onDownloadHtml={vi.fn()}
+        onCopyHtml={vi.fn<() => void>()}
+        onDownloadHtml={vi.fn<() => void>()}
       />,
     );
     const preview = screen.getByRole("region", { name: "HTML preview" });

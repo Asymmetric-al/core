@@ -457,7 +457,9 @@ export function createDomainWorld(url: string) {
         return;
       }
 
-      await new Promise((resolve) => setTimeout(resolve, 25));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 25);
+      });
     }
 
     throw new Error(`expected pid ${waitingPid} to wait on pid ${blockerPid}`);

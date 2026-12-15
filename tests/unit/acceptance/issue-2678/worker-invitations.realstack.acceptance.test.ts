@@ -45,7 +45,9 @@ async function blockedOrSettled(
       throw new Error(`backend ${waiter} neither finished nor waited`);
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
   }
 }
 

@@ -343,9 +343,9 @@ describe("DataGrid context publication", () => {
       const onRead =
         vi.fn<(snapshot: ReturnType<typeof readContext>) => void>();
 
-      const onSuspend = vi.fn();
-      const onCommittedRowClick = vi.fn();
-      const onPendingRowClick = vi.fn();
+      const onSuspend = vi.fn<() => void>();
+      const onCommittedRowClick = vi.fn<() => void>();
+      const onPendingRowClick = vi.fn<() => void>();
       render(
         <SuspendedGrid
           work={work}
@@ -423,9 +423,9 @@ describe("DataGrid context publication", () => {
   it("does not replace the committed publication when a suspended render is discarded", async () => {
     const work = createPendingWork();
     const onRead = vi.fn<(snapshot: ReturnType<typeof readContext>) => void>();
-    const onSuspend = vi.fn();
-    const onCommittedRowClick = vi.fn();
-    const onPendingRowClick = vi.fn();
+    const onSuspend = vi.fn<() => void>();
+    const onCommittedRowClick = vi.fn<() => void>();
+    const onPendingRowClick = vi.fn<() => void>();
     render(
       <SuspendedGrid
         work={work}
@@ -466,8 +466,8 @@ describe("DataGrid context publication", () => {
       const onRead =
         vi.fn<(snapshot: ReturnType<typeof readContext>) => void>();
 
-      const onCommit = vi.fn();
-      const onRowClick = vi.fn();
+      const onCommit = vi.fn<() => void>();
+      const onRowClick = vi.fn<() => void>();
       render(
         <StableGrid
           memoizedOptions={memoizedOptions}
@@ -497,10 +497,10 @@ describe("DataGrid context publication", () => {
 
   it("retains committed callbacks while a stable-context update suspends", async () => {
     const work = createPendingWork();
-    const onSuspend = vi.fn();
+    const onSuspend = vi.fn<() => void>();
     const onRead = vi.fn<(snapshot: ReturnType<typeof readContext>) => void>();
-    const onCommit = vi.fn();
-    const onRowClick = vi.fn();
+    const onCommit = vi.fn<() => void>();
+    const onRowClick = vi.fn<() => void>();
     render(
       <StableGrid
         memoizedOptions={false}
@@ -535,9 +535,13 @@ describe("DataGrid context publication", () => {
 
   it("keeps context stable during resize and publishes the final sizing snapshot", () => {
     const onRead = vi.fn<(snapshot: ReturnType<typeof readContext>) => void>();
-    const onCommit = vi.fn();
+    const onCommit = vi.fn<() => void>();
     render(
-      <StableGrid onRead={onRead} onCommit={onCommit} onRowClick={vi.fn()} />,
+      <StableGrid
+        onRead={onRead}
+        onCommit={onCommit}
+        onRowClick={vi.fn<() => void>()}
+      />,
     );
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),

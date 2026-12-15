@@ -51,7 +51,7 @@ describe("AL-2671 N6 tie-off, item 9: the retirement notice is chosen after hydr
 
     container.innerHTML = renderToString(page());
     document.cookie = `${SIGNAL}=; max-age=0; path=/`;
-    const recoverable = vi.fn();
+    const recoverable = vi.fn<() => void>();
 
     const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
@@ -86,7 +86,7 @@ describe("AL-2671 N6 tie-off, item 9: the retirement notice is chosen after hydr
 
     container.innerHTML = renderToString(page());
     document.cookie = `${SIGNAL}=${SERVER_SIGNAL}; path=/`;
-    const recoverable = vi.fn();
+    const recoverable = vi.fn<() => void>();
     await act(async () => {
       root = hydrateRoot(
         container,

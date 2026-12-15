@@ -184,8 +184,8 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
             title="Sign in"
             email=""
             password=""
-            onEmailChange={vi.fn()}
-            onPasswordChange={vi.fn()}
+            onEmailChange={vi.fn<() => void>()}
+            onPasswordChange={vi.fn<() => void>()}
             onSubmit={vi.fn()}
           />
         </div>

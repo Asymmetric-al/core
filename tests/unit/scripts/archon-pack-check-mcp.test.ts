@@ -1565,12 +1565,12 @@ describe("serve", () => {
     inputs.push(input);
     const lines: string[] = [];
 
-    const answered = new Promise<void>((resolve) =>
+    const answered = new Promise<void>((resolve) => {
       output.on("data", (chunk: Buffer) => {
         lines.push(chunk.toString("utf-8"));
         resolve();
-      }),
-    );
+      });
+    });
 
     serve({
       input,

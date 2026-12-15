@@ -84,7 +84,9 @@ afterEach(async () => {
   cleanup();
   vi.clearAllMocks();
   // Each case begins in a task of its own.
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
 });
 
 function adapter(): RouterAdapterContextValue {
@@ -161,7 +163,12 @@ test("does not refresh in the task in which its router began a document load", a
   expect(next.refresh).not.toHaveBeenCalled();
 
   // A document still here after that task refreshes again (AR14).
-  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+  await act(
+    () =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      }),
+  );
   router.refresh();
   expect(next.refresh).toHaveBeenCalledOnce();
 });

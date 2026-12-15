@@ -148,7 +148,7 @@ describe("AddPartnerDialog public form behavior", () => {
   );
 
   it("honors controlled open changes through the existing trigger and cancel action", async () => {
-    const changes = vi.fn();
+    const changes = vi.fn<() => void>();
     render(<ControlledDialog onChange={changes} />);
     await openDialog();
     expect(changes).toHaveBeenLastCalledWith(true);
@@ -220,7 +220,7 @@ describe("AddPartnerDialog public form behavior", () => {
       .spyOn(console, "error")
       .mockImplementation(() => {});
 
-    const onSuccess = vi.fn();
+    const onSuccess = vi.fn<() => void>();
     render(
       <AddPartnerDialog
         onSuccess={onSuccess}
@@ -321,7 +321,7 @@ describe("AddPartnerDialog public form behavior", () => {
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce(answer(200, { ...ADDED, duplicate: true }))
       .mockResolvedValueOnce(answer(201, ADDED));
-    const onSuccess = vi.fn();
+    const onSuccess = vi.fn<() => void>();
     render(
       <>
         <AddPartnerDialog
@@ -366,7 +366,7 @@ describe("AddPartnerDialog public form behavior", () => {
           resolveSend = resolve;
         }),
     );
-    const onSuccess = vi.fn();
+    const onSuccess = vi.fn<() => void>();
     render(
       <AddPartnerDialog
         onSuccess={onSuccess}

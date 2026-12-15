@@ -56,7 +56,9 @@ describe("useShortcutHint and ShortcutHint", () => {
     let root: ReturnType<typeof hydrateRoot> | undefined;
     await act(async () => {
       root = hydrateRoot(container, <Hint />, {
-        onRecoverableError: (error) => errors.push(error),
+        onRecoverableError: (error) => {
+          errors.push(error);
+        },
       });
     });
     expect(errors).toEqual([]);

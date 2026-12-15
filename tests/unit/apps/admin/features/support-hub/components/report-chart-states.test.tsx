@@ -60,7 +60,7 @@ test.each([ReportLineChart, ReportBarChart])(
 test.each([ReportLineChart, ReportBarChart])(
   "retries %s rather than displaying zero data on error",
   (Chart) => {
-    const retry = vi.fn();
+    const retry = vi.fn<() => void>();
     render(<Chart title="Activity" series={series} isError onRetry={retry} />);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledOnce();

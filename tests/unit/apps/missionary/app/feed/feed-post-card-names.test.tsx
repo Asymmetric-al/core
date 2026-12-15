@@ -77,7 +77,12 @@ function renderCards(Card: typeof PublishedPostCard, posts: Post[]) {
   render(
     <>
       {posts.map((entry) => (
-        <Card key={entry.id} post={entry} onEdit={vi.fn()} onDelete={vi.fn()} />
+        <Card
+          key={entry.id}
+          post={entry}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
+        />
       ))}
     </>,
   );

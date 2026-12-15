@@ -76,7 +76,7 @@ async function markerElement() {
 
 describe("MapMarker keyboard support", () => {
   it("makes a labelled, clickable marker a focusable button that Enter and Space activate", async () => {
-    const onClick = vi.fn();
+    const onClick = vi.fn<() => void>();
     render(
       <MapView>
         <MapMarker

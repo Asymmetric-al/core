@@ -98,8 +98,8 @@ function withRouter(children: React.ReactNode) {
         router: {
           push: fixture.push,
           replace: fixture.replace,
-          refresh: vi.fn(),
-          back: vi.fn(),
+          refresh: vi.fn<() => void>(),
+          back: vi.fn<() => void>(),
           forward: vi.fn(),
           prefetch: vi.fn(),
         },
@@ -190,7 +190,9 @@ it("loads Mission Control as a document from the phone navigation", async () => 
   );
   fixture.serverFunction.mockClear();
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
   });
   expect(fixture.serverFunction).not.toHaveBeenCalled();
 });

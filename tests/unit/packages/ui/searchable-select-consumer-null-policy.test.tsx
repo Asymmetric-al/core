@@ -336,8 +336,8 @@ describe("SearchableSelect consumer null policies", () => {
     render(
       <SignatureForm
         signature={signature}
-        onSaved={vi.fn()}
-        onCancel={vi.fn()}
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
       />,
     );
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
@@ -365,7 +365,11 @@ describe("SearchableSelect consumer null policies", () => {
 
   it("changes SLA coverage only through the explicit 24/7 choice", async () => {
     render(
-      <SlaPolicyForm policy={policy} onSaved={vi.fn()} onCancel={vi.fn()} />,
+      <SlaPolicyForm
+        policy={policy}
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
     );
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "Edited SLA" },
@@ -404,7 +408,7 @@ describe("SearchableSelect consumer null policies", () => {
           lat: 6.5244,
           lng: 3.3792,
         }}
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
       />,
     );
     emitImplicitNull("Link to missionary");

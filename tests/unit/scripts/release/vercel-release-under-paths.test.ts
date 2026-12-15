@@ -226,7 +226,9 @@ describe("runCli hands its request and sleep to every step that calls out", () =
       await runCli(
         ["preflight"],
         { VERCEL_TOKEN: "token-fixture", ...switchEnv },
-        (line: string) => logs.push(line),
+        (line: string) => {
+          logs.push(line);
+        },
         { request: asFetch(request) },
       );
       expect(
@@ -297,7 +299,9 @@ describe("check reads the migration health route under the prefix its environmen
       await runCli(
         checkArgs(app, origin),
         { CORE_SERVE_UNDER_PATHS: "1", [secretName]: "b" },
-        (line: string) => logs.push(line),
+        (line: string) => {
+          logs.push(line);
+        },
         { request: asFetch(request), sleep: noSleep },
       );
       expect(urlsOf(request)).toEqual([healthUrl]);
@@ -413,7 +417,9 @@ describe("a wrong statement of the mode fails closed for the two dashboards", ()
         runCli(
           checkArgs(app, origin),
           { CORE_SERVE_UNDER_PATHS: "1" },
-          (line: string) => logs.push(line),
+          (line: string) => {
+            logs.push(line);
+          },
           { request: asFetch(request), sleep: noSleep },
         ),
       ).rejects.toThrow(COULD_NOT_REACH);
@@ -438,10 +444,17 @@ describe("a wrong statement of the mode fails closed for the two dashboards", ()
 
       const logs: string[] = [];
       await expect(
-        runCli(checkArgs(app, origin), {}, (line: string) => logs.push(line), {
-          request: asFetch(request),
-          sleep: noSleep,
-        }),
+        runCli(
+          checkArgs(app, origin),
+          {},
+          (line: string) => {
+            logs.push(line);
+          },
+          {
+            request: asFetch(request),
+            sleep: noSleep,
+          },
+        ),
       ).rejects.toThrow(COULD_NOT_REACH);
       expect(urlsOf(request)).toEqual(
         Array(6).fill(`${origin}/api/health/migrations`),
@@ -746,11 +759,18 @@ describe("release state convergence", () => {
       }
 
       const request = answersAt(answers);
-      await runCli(["plan"], env, (line: string) => logs.push(line), {
-        request: asFetch(request),
-        listChangedFiles: (live: string) =>
-          live === sha ? [] : ["apps/donor/app/page.tsx"],
-      });
+      await runCli(
+        ["plan"],
+        env,
+        (line: string) => {
+          logs.push(line);
+        },
+        {
+          request: asFetch(request),
+          listChangedFiles: (live: string) =>
+            live === sha ? [] : ["apps/donor/app/page.tsx"],
+        },
+      );
       expect(request).toHaveBeenCalledTimes(3);
 
       for (const [index, app] of releaseApps.entries()) {

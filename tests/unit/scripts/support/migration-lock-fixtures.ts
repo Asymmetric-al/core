@@ -38,7 +38,9 @@ export function verifyNew(sql: string, earlier: Record<string, string> = {}) {
     files: [paths[name]!],
     repoRoot: dir,
     log: () => {},
-    error: (line: string) => errors.push(line),
+    error: (line: string) => {
+      errors.push(line);
+    },
   });
 
   return { result, output: errors.join("\n") };

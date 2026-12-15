@@ -133,7 +133,7 @@ describe("Task partner selection", () => {
       updated_at: "2026-09-23T00:00:00Z",
     };
 
-    render(<TaskDialog task={task} open onOpenChange={vi.fn()} />);
+    render(<TaskDialog task={task} open onOpenChange={vi.fn<() => void>()} />);
 
     const trigger = screen.getByRole("combobox", {
       name: "Partner",
@@ -192,9 +192,9 @@ describe("Task partner selection", () => {
         value="unresolved"
         selectedPartner={donors[0]}
         loading
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         open={false}
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
       />,
     );
 
@@ -210,9 +210,9 @@ describe("Task partner selection", () => {
         value=""
         selectedPartner={donors[0]}
         loading={false}
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         open={false}
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
       />,
     );
     expect(screen.getByRole("combobox").textContent).toContain(
@@ -221,7 +221,7 @@ describe("Task partner selection", () => {
   });
 
   it("ignores an implicit null without changing the value or marking the field touched", () => {
-    const onBlur = vi.fn();
+    const onBlur = vi.fn<() => void>();
     render(<Example initial="second" onBlur={onBlur} />);
     act(() => emitChanges.get("second")?.(null));
     expect(screen.getByLabelText("Selected partner ID").textContent).toBe(
@@ -231,7 +231,7 @@ describe("Task partner selection", () => {
   });
 
   it("does not treat a redundant non-item callback as deliberate deselection", () => {
-    const onBlur = vi.fn();
+    const onBlur = vi.fn<() => void>();
     render(<Example initial="second" onBlur={onBlur} />);
     act(() => emitChanges.get("second")?.("second"));
     expect(screen.getByLabelText("Selected partner ID").textContent).toBe(
@@ -256,7 +256,7 @@ describe("Task partner selection", () => {
   });
 
   it("clears with a named button outside the selection trigger", async () => {
-    const onBlur = vi.fn();
+    const onBlur = vi.fn<() => void>();
     render(<Example initial="second" onBlur={onBlur} />);
 
     const clear = screen.getByRole("button", {

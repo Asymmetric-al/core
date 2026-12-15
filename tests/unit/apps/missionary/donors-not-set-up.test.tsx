@@ -302,7 +302,9 @@ describe("WP7 1e fix round: Partners after a first read met the notice (F3, F6, 
     await screen.findByTestId("worker-record-not-set-up");
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
     });
     expect(fixture.refetchInBackground).toHaveBeenCalledWith();
     fixture.error = null;

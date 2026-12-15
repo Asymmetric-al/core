@@ -133,7 +133,9 @@ describe("assertNoReleaseBlockers", () => {
     expect(() =>
       assertNoReleaseBlockers({
         run,
-        log: (line: string) => logged.push(line),
+        log: (line: string) => {
+          logged.push(line);
+        },
         stage: "pre-push",
       }),
     ).toThrow(

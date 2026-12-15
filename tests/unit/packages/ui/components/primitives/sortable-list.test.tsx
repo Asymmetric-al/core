@@ -156,7 +156,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("picks a row up with Space, moves it with an arrow and drops it with Space", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <Fruit
         defaultValue={["apple", "pear", "plum"]}
@@ -186,7 +186,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("also picks up and drops with Enter, and moves to either end with Home and End", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <Fruit
         defaultValue={["apple", "pear", "plum"]}
@@ -209,7 +209,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("puts the row back on Escape or Tab and reports nothing", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <Fruit
         defaultValue={["apple", "pear", "plum"]}
@@ -326,7 +326,9 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
     press("Apple", " ", "ArrowDown", " ");
     await waitFor(() => expect(order()).toEqual(["Pear", "Apple", "Plum"]));
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
     });
     expect(order()).toEqual(["Pear", "Apple", "Plum"]);
   });
@@ -376,7 +378,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("moves a row from code through the same change, and announces it", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <Fruit
         defaultValue={["apple", "pear", "plum"]}
@@ -400,8 +402,8 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("refuses a position that is not a whole number and leaves the order alone", () => {
-    const onValueChange = vi.fn();
-    const onRefused = vi.fn();
+    const onValueChange = vi.fn<() => void>();
+    const onRefused = vi.fn<() => void>();
     render(
       <Fruit
         sendTo={Number.NaN}
@@ -421,7 +423,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("cancels a move on Escape without closing the Base UI dialog around it", () => {
-    const onOpenChange = vi.fn();
+    const onOpenChange = vi.fn<() => void>();
     render(
       <Dialog open onOpenChange={onOpenChange}>
         <DialogContent>
@@ -495,7 +497,11 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
             ))
           }
         </SortableList>,
-        { onRecoverableError: (error) => errors.push(error) },
+        {
+          onRecoverableError: (error) => {
+            errors.push(error);
+          },
+        },
       );
     });
 

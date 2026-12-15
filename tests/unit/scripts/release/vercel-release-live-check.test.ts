@@ -439,7 +439,9 @@ describe("release job: live deployment verification and forced release", () => {
       call,
       request,
       sleep: noSleep,
-      log: (line: string) => logs.push(line),
+      log: (line: string) => {
+        logs.push(line);
+      },
     });
 
     expect(staged.map((s) => [s.app, s.id])).toEqual([

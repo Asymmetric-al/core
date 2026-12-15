@@ -86,7 +86,7 @@ describe("shared Base UI menu filtering", () => {
     const renderedInputRef = createRef<HTMLInputElement>();
     const listRef = createRef<HTMLDivElement>();
     const renderedListRef = createRef<HTMLDivElement>();
-    const selected = vi.fn();
+    const selected = vi.fn<() => void>();
     render(
       <DropdownMenuFilterProvider>
         <DropdownMenu defaultOpen>

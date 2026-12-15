@@ -261,7 +261,9 @@ describe("AL-2671 route probe: it only asks", () => {
     const request = vi.fn(async () => {
       inFlight += 1;
       most = Math.max(most, inFlight);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 5);
+      });
       inFlight -= 1;
 
       return new Response(null, { status: 405 });
@@ -368,13 +370,18 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
         .writeHead(status, { "content-type": "application/json" })
         .end(JSON.stringify({ error: "fixture" }));
     });
-    await new Promise<void>((resolve) =>
-      server.listen(0, "127.0.0.1", resolve),
-    );
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", resolve);
+    });
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
 
-  afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  afterAll(
+    () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      }),
+  );
 
   const askAs = (
     release: "9" | "develop",

@@ -35,7 +35,9 @@ const donor = {
 
 /** Opens the dialog and waits for its first field to take focus. */
 async function openDialog(source: typeof donor) {
-  render(<EditDonorDialog donor={source} open onOpenChange={vi.fn()} />);
+  render(
+    <EditDonorDialog donor={source} open onOpenChange={vi.fn<() => void>()} />,
+  );
   const name = screen.getByLabelText("Full name");
   await waitFor(() => expect(document.activeElement).toBe(name));
 }
@@ -162,7 +164,7 @@ test("saves a change of name alone for a partner with no e-mail, with no e-mail 
 });
 
 test("closes without a request when Save is pressed with nothing changed (audit 3 H2: a save sends only what changed)", async () => {
-  const onOpenChange = vi.fn();
+  const onOpenChange = vi.fn<() => void>();
   render(<EditDonorDialog donor={donor} open onOpenChange={onOpenChange} />);
   pressSave();
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
@@ -179,7 +181,7 @@ test("sends only the changed field, never the address it did not touch (audit 3 
         address: { street: "100 King St W", city: "Toronto", zip: "M5X 1A9" },
       }}
       open
-      onOpenChange={vi.fn()}
+      onOpenChange={vi.fn<() => void>()}
     />,
   );
   fireEvent.change(screen.getByLabelText("Primary phone"), {

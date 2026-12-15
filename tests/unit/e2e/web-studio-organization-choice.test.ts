@@ -176,7 +176,9 @@ function track(promise: Promise<unknown>) {
 
 async function flush() {
   for (let turn = 0; turn < 5; turn++) {
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
   }
 }
 

@@ -266,7 +266,9 @@ describe("on: copied links carry no sub-role and no ID", () => {
         mod,
         "/~finance",
         <ActionCell
-          columns={mod.getContributionColumns({ onViewContribution: vi.fn() })}
+          columns={mod.getContributionColumns({
+            onViewContribution: vi.fn<() => void>(),
+          })}
           record={contribution}
         />,
       ),
@@ -296,7 +298,9 @@ describe("off: copied links keep the document's prefix (guard)", () => {
         mod,
         `/${TA}~finance`,
         <ActionCell
-          columns={mod.getContributionColumns({ onViewContribution: vi.fn() })}
+          columns={mod.getContributionColumns({
+            onViewContribution: vi.fn<() => void>(),
+          })}
           record={contribution}
         />,
       ),

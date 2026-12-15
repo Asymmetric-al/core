@@ -144,7 +144,9 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error("the second session never waited on the row lock");
         }
 
-        await new Promise((done) => setTimeout(done, 50));
+        await new Promise((done) => {
+          setTimeout(done, 50);
+        });
       }
 
       await s1.query("COMMIT");
@@ -428,7 +430,9 @@ describe.skipIf(!ADMIN_URL)(
             throw new Error("the report never waited on the intake");
           }
 
-          await new Promise((done) => setTimeout(done, 50));
+          await new Promise((done) => {
+            setTimeout(done, 50);
+          });
         }
 
         const requestRowLock = await watcher

@@ -29,17 +29,17 @@ test("names the task details Sheet through its extracted header", () => {
     <TaskDetailsSheet
       task={task}
       open
-      onOpenChange={vi.fn()}
-      onStatusChange={vi.fn()}
-      onEdit={vi.fn()}
-      onDelete={vi.fn()}
+      onOpenChange={vi.fn<() => void>()}
+      onStatusChange={vi.fn<() => void>()}
+      onEdit={vi.fn<() => void>()}
+      onDelete={vi.fn<() => void>()}
     />,
   );
   expect(screen.getByRole("dialog", { name: "Follow up" })).toBeTruthy();
 });
 
 test("names the priority selector through SelectControlLabel", () => {
-  render(<TaskDialog task={task} open onOpenChange={vi.fn()} />);
+  render(<TaskDialog task={task} open onOpenChange={vi.fn<() => void>()} />);
   expect(screen.getByRole("combobox", { name: "Priority" })).toBeTruthy();
 });
 
@@ -48,7 +48,7 @@ test("clears the due date through a named keyboard control and returns focus to 
     <TaskDialog
       task={{ ...task, due_date: "2026-04-01T10:00:00.000Z" }}
       open
-      onOpenChange={vi.fn()}
+      onOpenChange={vi.fn<() => void>()}
     />,
   );
   const clearDueDate = screen.getByRole("button", { name: "Clear due date" });
@@ -61,22 +61,22 @@ test("clears the due date through a named keyboard control and returns focus to 
 });
 
 test("offers task view filters directly without requiring a mobile site-navigation panel", () => {
-  const onViewChange = vi.fn();
+  const onViewChange = vi.fn<() => void>();
   render(<TaskViewTabs currentView="all" onViewChange={onViewChange} />);
   fireEvent.click(screen.getByRole("button", { name: "Due Today" }));
   expect(onViewChange).toHaveBeenCalledWith("due_today");
 });
 
 test("names kanban creation and editing controls independently of their icons", () => {
-  const onEditTask = vi.fn();
+  const onEditTask = vi.fn<() => void>();
   render(
     <TaskKanbanBoard
       tasks={[task]}
       onEditTask={onEditTask}
       onMoveTask={vi.fn().mockResolvedValue(true)}
       onCompleteTask={vi.fn()}
-      onDeleteTask={vi.fn()}
-      onCreateTask={vi.fn()}
+      onDeleteTask={vi.fn<() => void>()}
+      onCreateTask={vi.fn<() => void>()}
     />,
   );
   expect(
@@ -97,11 +97,11 @@ test.each([
     render(
       <TaskKanbanBoard
         tasks={[{ ...task, status }]}
-        onEditTask={vi.fn()}
+        onEditTask={vi.fn<() => void>()}
         onMoveTask={vi.fn().mockResolvedValue(true)}
         onCompleteTask={onCompleteTask}
-        onDeleteTask={vi.fn()}
-        onCreateTask={vi.fn()}
+        onDeleteTask={vi.fn<() => void>()}
+        onCreateTask={vi.fn<() => void>()}
       />,
     );
     // WCAG 2.5.3: speech users say the words they see.

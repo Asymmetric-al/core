@@ -57,7 +57,9 @@ describe("active navigation icon hydration", () => {
     }));
     await act(async () => {
       root = hydrateRoot(container, icon, {
-        onRecoverableError: (error) => recoverableErrors.push(error),
+        onRecoverableError: (error) => {
+          recoverableErrors.push(error);
+        },
       });
     });
     expect(recoverableErrors).toEqual([]);

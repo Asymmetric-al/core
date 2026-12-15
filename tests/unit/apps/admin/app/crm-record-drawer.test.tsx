@@ -177,7 +177,11 @@ let DetailDrawer: ComponentType<DrawerProps>;
 function renderDrawer() {
   render(
     <QueryProvider>
-      <DetailDrawer contact={contact} onClose={vi.fn()} onOpenGift={vi.fn()} />
+      <DetailDrawer
+        contact={contact}
+        onClose={vi.fn<() => void>()}
+        onOpenGift={vi.fn<() => void>()}
+      />
     </QueryProvider>,
   );
 
@@ -1049,8 +1053,8 @@ describe("CRM record owner", () => {
       <QueryClientProvider client={queryClient}>
         <DetailDrawer
           contact={toCrmRecordFromDetail(detail)}
-          onClose={vi.fn()}
-          onOpenGift={vi.fn()}
+          onClose={vi.fn<() => void>()}
+          onOpenGift={vi.fn<() => void>()}
         />
       </QueryClientProvider>,
     );

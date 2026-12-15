@@ -303,7 +303,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId="00000000-0000-4000-8000-0000000000b1"
           sourceSurface="donor_crm_record"
@@ -343,7 +343,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
@@ -435,7 +435,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
@@ -523,7 +523,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
@@ -642,7 +642,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open={open}
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
@@ -726,7 +726,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.refund}
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
@@ -769,7 +769,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.refund}
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
@@ -818,7 +818,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
@@ -848,7 +848,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
@@ -908,7 +908,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
@@ -952,7 +952,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
@@ -984,7 +984,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.refund}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
@@ -1039,7 +1039,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
@@ -1064,7 +1064,7 @@ describe("ContributionOperationShell", () => {
 
   it("keeps the operation blocked when current gift detail fails to load", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000dd";
-    const onOpenFullDetail = vi.fn();
+    const onOpenFullDetail = vi.fn<() => void>();
 
     const fetchMock = vi.fn().mockResolvedValue({
       ok: false,
@@ -1084,7 +1084,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={donationId}
           sourceSurface="donor_crm_record"
@@ -1119,7 +1119,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId="invalid-contribution-id"
           sourceSurface="donor_crm_record"
@@ -1162,7 +1162,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
@@ -1262,7 +1262,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
@@ -1351,7 +1351,7 @@ describe("ContributionOperationShell", () => {
       revision: "2026-05-01T00:00:00.000Z#0",
     });
 
-    const onClose = vi.fn();
+    const onClose = vi.fn<() => void>();
 
     const fetchMock = vi
       .fn()
@@ -1488,7 +1488,7 @@ describe("ContributionOperationShell", () => {
         <HubAmountProbe />
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
@@ -1534,7 +1534,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
@@ -1573,7 +1573,7 @@ describe("ContributionOperationShell", () => {
         <QueryProvider>
           <ContributionOperationShell
             open
-            onClose={vi.fn()}
+            onClose={vi.fn<() => void>()}
             operation={OPERATION_DEFINITIONS.amount_correction}
             donationId={donationId}
             sourceSurface="donor_crm_record"
@@ -1615,7 +1615,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
@@ -1679,7 +1679,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
@@ -1735,7 +1735,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.refund}
           donationId={donationId}
           sourceSurface="contribution_hub"
@@ -1854,7 +1854,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
@@ -2008,13 +2008,13 @@ describe("ContributionOperationShell", () => {
 
       dialog.getBoundingClientRect = () => rect(0, 800);
       row.getBoundingClientRect = () => rect(640, 800);
-      const popupScrollIntoView = vi.fn();
+      const popupScrollIntoView = vi.fn<() => void>();
       dialog.scrollIntoView = popupScrollIntoView;
       dialog.focus({ preventScroll: true });
       observer!.callback([], {} as ResizeObserver);
       expect(popupScrollIntoView).not.toHaveBeenCalled();
       const amount = view.getByLabelText(/^Amount/) as HTMLInputElement;
-      const scrollIntoView = vi.fn();
+      const scrollIntoView = vi.fn<() => void>();
       amount.scrollIntoView = scrollIntoView;
 
       // Clear of the row: nothing moves.
@@ -2139,7 +2139,7 @@ describe("ContributionOperationShell", () => {
         <QueryProvider>
           <ContributionOperationShell
             open
-            onClose={vi.fn()}
+            onClose={vi.fn<() => void>()}
             operation={OPERATION_DEFINITIONS.resend_receipt}
             donationId={donationId}
             sourceSurface="donor_crm_record"
@@ -2243,7 +2243,7 @@ describe("ContributionOperationShell", () => {
       dialog.getBoundingClientRect = () => rect(0, 800);
       row.getBoundingClientRect = () => rect(640, 800);
       const amount = view.getByLabelText(/^Amount/) as HTMLInputElement;
-      const scrollIntoView = vi.fn();
+      const scrollIntoView = vi.fn<() => void>();
       amount.scrollIntoView = scrollIntoView;
       amount.getBoundingClientRect = () => rect(300, 340);
       amount.focus();
@@ -2309,7 +2309,7 @@ describe("ContributionOperationShell", () => {
       row.getBoundingClientRect = () => rect(640, 800);
       dialog.scrollTop = 400;
       const amount = view.getByLabelText(/^Amount/) as HTMLInputElement;
-      const scrollIntoView = vi.fn();
+      const scrollIntoView = vi.fn<() => void>();
       amount.scrollIntoView = scrollIntoView;
       // Half hidden under the header (it ends at 120).
       amount.getBoundingClientRect = () => rect(100, 140);
@@ -2698,7 +2698,7 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={donationId}
           sourceSurface="contribution_hub"
@@ -2810,7 +2810,7 @@ describe("ContributionOperationShell", () => {
         <QueryProvider>
           <ContributionOperationShell
             open
-            onClose={vi.fn()}
+            onClose={vi.fn<() => void>()}
             operation={OPERATION_DEFINITIONS.fund_correction}
             donationId={donationId}
             sourceSurface="donor_crm_record"

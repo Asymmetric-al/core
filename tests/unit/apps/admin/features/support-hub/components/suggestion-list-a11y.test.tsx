@@ -99,7 +99,7 @@ describe("SuggestionList active option exposure", () => {
             hint: "thanks",
           },
         ]}
-        command={vi.fn()}
+        command={vi.fn<() => void>()}
       />,
     );
     expect(screen.getByRole("option", { name: "Morgan Care" })).toBeTruthy();
@@ -115,13 +115,13 @@ describe("SuggestionList active option exposure", () => {
       editor = instance;
     };
 
-    const selected = vi.fn();
+    const selected = vi.fn<() => void>();
     const extensions = [buildMentionExtension({ agents, onMention: selected })];
     render(
       <EditorRoot
         aria-label="Reply message"
         value=""
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         extraExtensions={extensions}
       >
         <CaptureEditor capture={capture} />

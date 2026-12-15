@@ -673,8 +673,12 @@ process.exit(7);
         error.stderr = secretStderr;
         throw error;
       },
-      log: (line: string) => logs.push(line),
-      logError: (line: string) => errors.push(line),
+      log: (line: string) => {
+        logs.push(line);
+      },
+      logError: (line: string) => {
+        errors.push(line);
+      },
     });
 
     expect(exitCode).toBe(1);

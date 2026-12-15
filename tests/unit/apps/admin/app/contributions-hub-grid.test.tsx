@@ -113,7 +113,7 @@ function renderHub(
     <ContributionsMainBody
       data={data}
       isLoading={false}
-      onSelectContribution={vi.fn()}
+      onSelectContribution={vi.fn<() => void>()}
       {...props}
     />,
   );
@@ -513,7 +513,7 @@ describe("Contributions hub grid", () => {
   });
 
   it("offers a refresh, not a dead button, when there are no gifts yet", () => {
-    const onRefresh = vi.fn();
+    const onRefresh = vi.fn<() => void>();
     renderHub([], { onRefresh });
     // A new account is not a missed search: the unfiltered empty state says
     // nothing has arrived yet.
@@ -576,7 +576,7 @@ describe("Contributions hub grid", () => {
   });
 
   it("keeps the loaded gifts and offers a retry when older gifts fail to load", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     renderHub(rows, {
       loadIssue: { kind: "older", message: "Gateway timeout", onRetry },
     });
@@ -592,7 +592,7 @@ describe("Contributions hub grid", () => {
   });
 
   it("keeps the last loaded gifts when a refresh fails", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     renderHub(rows, {
       loadIssue: { kind: "refresh", message: "Gateway timeout", onRetry },
     });
@@ -892,7 +892,9 @@ describe("Contributions hub grid pagination", () => {
   /** Lets the table's deferred page-index bookkeeping run. */
   async function settle() {
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
     });
   }
 
@@ -905,7 +907,7 @@ describe("Contributions hub grid pagination", () => {
       <ContributionsMainBody
         data={manyRows(28)}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
     await settle();
@@ -931,7 +933,7 @@ describe("Contributions hub grid pagination", () => {
       <ContributionsMainBody
         data={manyRows(15)}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
     await settle();

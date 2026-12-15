@@ -100,9 +100,9 @@ describe("Eve operations workspace tabs", () => {
 
     const settleFrames = async () => {
       await act(async () => {
-        await new Promise<void>((resolve) =>
-          window.requestAnimationFrame(() => resolve()),
-        );
+        await new Promise<void>((resolve) => {
+          window.requestAnimationFrame(() => resolve());
+        });
       });
     };
 

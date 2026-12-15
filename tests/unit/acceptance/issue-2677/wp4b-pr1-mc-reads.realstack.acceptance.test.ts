@@ -1429,7 +1429,9 @@ describe.skipIf(!ADMIN_URL)(
             break;
           }
 
-          await new Promise((r) => setTimeout(r, 25));
+          await new Promise((r) => {
+            setTimeout(r, 25);
+          });
         }
 
         expect(waiting).toBe(true);

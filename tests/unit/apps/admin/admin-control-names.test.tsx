@@ -23,9 +23,9 @@ describe("Admin form relationships", () => {
         view={current}
         views={[current]}
         nextDefaultChoice=""
-        onCancel={vi.fn()}
-        onConfirm={vi.fn()}
-        onNextDefaultChoiceChange={vi.fn()}
+        onCancel={vi.fn<() => void>()}
+        onConfirm={vi.fn<() => void>()}
+        onNextDefaultChoiceChange={vi.fn<() => void>()}
       />,
     );
 

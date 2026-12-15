@@ -125,7 +125,7 @@ function overlayOf(donationId: string) {
       <ContributionDetailOverlay
         donationId={donationId}
         sourceSurface="contribution_hub"
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
       />
     </QueryProvider>
   );
@@ -219,7 +219,9 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       }),
     );
     await waitFor(() => expect(routes.detailReads()).toBeGreaterThan(1));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
     expect(view.getByRole("button", { name: /send receipt/i })).toHaveProperty(
       "disabled",
       true,
@@ -413,7 +415,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
         <ContributionDetailOverlay
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
         />
         <HeldElsewhere />
       </QueryProvider>,

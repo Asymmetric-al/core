@@ -141,7 +141,9 @@ describe("release job: Vercel steps", () => {
       await runCli(
         ["plan"],
         { RELEASE_SHA: releaseHeadSha, GITHUB_OUTPUT: outputFile },
-        (line: string) => logs.push(line),
+        (line: string) => {
+          logs.push(line);
+        },
         { request: request as unknown as typeof fetch },
       );
 
@@ -243,7 +245,9 @@ describe("release job: Vercel steps", () => {
       await runCli(
         ["plan"],
         { RELEASE_SHA: releaseHeadSha, GITHUB_OUTPUT: outputFile },
-        (line: string) => logs.push(line),
+        (line: string) => {
+          logs.push(line);
+        },
         { request: request as unknown as typeof fetch },
       );
 
@@ -381,7 +385,9 @@ describe("release job: Vercel steps", () => {
       await runCli(
         ["plan"],
         { RELEASE_SHA: releaseHeadSha, GITHUB_OUTPUT: outputFile },
-        (line: string) => logs.push(line),
+        (line: string) => {
+          logs.push(line);
+        },
         { request: request as unknown as typeof fetch },
       );
 
@@ -398,7 +404,9 @@ describe("release job: Vercel steps", () => {
       await runCli(
         ["plan"],
         { RELEASE_SHA: releaseHeadSha, GITHUB_OUTPUT: spawnErrOutput },
-        (line: string) => spawnErrLogs.push(line),
+        (line: string) => {
+          spawnErrLogs.push(line);
+        },
         { request: request as unknown as typeof fetch },
       );
 

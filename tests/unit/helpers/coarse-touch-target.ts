@@ -106,7 +106,9 @@ export async function touchTargetSizes(
   const classes = new Set<string>();
 
   for (let node: Element | null = target; node; node = node.parentElement) {
-    node.classList.forEach((name) => classes.add(name));
+    node.classList.forEach((name) => {
+      classes.add(name);
+    });
 
     if (node === scope) {
       break;

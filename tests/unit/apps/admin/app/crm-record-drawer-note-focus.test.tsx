@@ -125,8 +125,8 @@ function expectFocusKept() {
 async function startSave() {
   const request = deferred();
   note.mutateAsync.mockReturnValue(request.promise);
-  const onClose = vi.fn();
-  const onOpenGift = vi.fn();
+  const onClose = vi.fn<() => void>();
+  const onOpenGift = vi.fn<() => void>();
 
   // A new element each time, so a rerender reads the mocked pending state.
   const tree = () => (

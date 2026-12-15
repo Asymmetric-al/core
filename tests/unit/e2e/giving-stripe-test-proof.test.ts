@@ -428,11 +428,9 @@ function harness(
             child.stderr.write(
               `> Ready! You are using Stripe API Version [2026-01-28]. Your webhook signing secret is ${RUN_SIGNING.slice(0, 9)}`,
             );
-            setTimeout(
-              () =>
-                child.stderr.write(`${RUN_SIGNING.slice(9)} (^C to quit)\n`),
-              2,
-            );
+            setTimeout(() => {
+              child.stderr.write(`${RUN_SIGNING.slice(9)} (^C to quit)\n`);
+            }, 2);
           }
 
           if (listenerPlan === "dead") {
@@ -608,12 +606,14 @@ describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () =
 
   it("finds a port that answers on this machine, and none once it is closed", async () => {
     const server = net.createServer();
-    await new Promise<void>((resolve) =>
-      server.listen(0, "127.0.0.1", resolve),
-    );
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", resolve);
+    });
     const port = (server.address() as net.AddressInfo).port;
     await expect(portAnswering(port, ["127.0.0.1"])).resolves.toBe(true);
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    });
     await expect(portAnswering(port, ["127.0.0.1"])).resolves.toBe(false);
   });
 
@@ -1008,7 +1008,9 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
 
       const sweep = processSweep(undefined, 50);
       sweep.track(root.pid!);
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 300);
+      });
       const alive = await sweep.stopAll(2000);
       expect(alive).toEqual([]);
     },
@@ -1025,11 +1027,13 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
       );
 
       const free = net.createServer();
-      await new Promise<void>((resolve) =>
-        free.listen(0, "127.0.0.1", resolve),
-      );
+      await new Promise<void>((resolve) => {
+        free.listen(0, "127.0.0.1", resolve);
+      });
       const port = (free.address() as net.AddressInfo).port;
-      await new Promise<void>((resolve) => free.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        free.close(() => resolve());
+      });
       writeFileSync(
         path.join(dir, "stub.mjs"),
         'import http from "node:http";\nhttp.createServer((q, s) => s.end("ok")).listen(Number(process.argv[2]), "127.0.0.1");\n',
@@ -1065,7 +1069,9 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
             ),
           { timeout: 60_000, interval: 250 },
         );
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1500);
+        });
         await proof.stop(30_000);
         const alive = await sweep.stopAll(5000);
         expect(alive).toEqual([]);
@@ -1127,7 +1133,7 @@ describe("AL-2681 L4 and M6: the runner's smaller things", () => {
   it("M6: the wait for a quiet machine has a deadline, and its failure names the load", async () => {
     await expect(
       waitForQuietOrFail(
-        new Promise(() => undefined),
+        new Promise(() => {}),
         20,
         10,
         () => 12.5,
@@ -1138,7 +1144,7 @@ describe("AL-2681 L4 and M6: the runner's smaller things", () => {
     );
     await expect(
       waitForQuietOrFail(
-        new Promise(() => undefined),
+        new Promise(() => {}),
         20,
         10,
         () => 3,

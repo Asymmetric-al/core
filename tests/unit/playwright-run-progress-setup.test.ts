@@ -108,9 +108,9 @@ test("invalidates the previous PASS before a global setup hang can be hard-kille
     detached: process.platform !== "win32",
   });
 
-  const closed = new Promise<void>((resolve) =>
-    child!.once("exit", () => resolve()),
-  );
+  const closed = new Promise<void>((resolve) => {
+    child!.once("exit", () => resolve());
+  });
 
   await vi.waitFor(() => expect(existsSync(marker)).toBe(true), {
     timeout: 10_000,

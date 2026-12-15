@@ -506,9 +506,9 @@ describe.skipIf(!ADMIN_URL)(
 
       const first = await Promise.race([
         pending,
-        new Promise<string>((resolve) =>
-          setTimeout(() => resolve("still waiting"), 9000),
-        ),
+        new Promise<string>((resolve) => {
+          setTimeout(() => resolve("still waiting"), 9000);
+        }),
       ]);
 
       const waited = Date.now() - started;

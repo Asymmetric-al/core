@@ -108,7 +108,9 @@ describe("shared Base UI composition", () => {
               href="#destination"
               className="target"
               style={{ color: "blue" }}
-              onClick={() => calls.push("target")}
+              onClick={() => {
+                calls.push("target");
+              }}
             >
               Destination
             </a>
@@ -221,7 +223,7 @@ describe("shared Base UI composition", () => {
   );
 
   it("lets callers cancel sidebar toggling through the Base UI event contract", () => {
-    const change = vi.fn();
+    const change = vi.fn<() => void>();
     render(
       <SidebarProvider onOpenChange={change}>
         <SidebarTrigger onClick={(event) => event.preventBaseUIHandler()} />

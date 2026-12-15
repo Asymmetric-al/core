@@ -59,7 +59,7 @@ test("describes a populated capped chart without claiming complete totals", () =
 });
 
 test("shows loading and error states rather than a zero chart, with a working retry", () => {
-  const retry = vi.fn();
+  const retry = vi.fn<() => void>();
 
   const { rerender } = render(
     <CareContactTrend activities={[]} isLoading onRetry={retry} />,

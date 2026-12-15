@@ -79,7 +79,12 @@ function fillResponse() {
 
 describe("Response editors", () => {
   it("saves duration units as whole minutes and focuses an invalid amount", async () => {
-    render(<SlaPolicyForm onSaved={vi.fn()} onCancel={vi.fn()} />);
+    render(
+      <SlaPolicyForm
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
+    );
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Standard" },
     });
@@ -108,7 +113,12 @@ describe("Response editors", () => {
   });
 
   it("saves escaped plain text and inserts merge variables at the selection", async () => {
-    render(<CannedResponseForm onSaved={vi.fn()} onCancel={vi.fn()} />);
+    render(
+      <CannedResponseForm
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
+    );
     fillResponse();
     const body = screen.getByLabelText<HTMLTextAreaElement>("Response text");
     body.focus();
@@ -129,7 +139,12 @@ describe("Response editors", () => {
 
   it("blocks malformed and duplicate shortcodes inline", async () => {
     hooks.rows = [{ id: "other", shortCode: "THANKS", ownerAgentId: null }];
-    render(<CannedResponseForm onSaved={vi.fn()} onCancel={vi.fn()} />);
+    render(
+      <CannedResponseForm
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
+    );
     fillResponse();
     fireEvent.click(screen.getByRole("button", { name: "Create response" }));
     await expect(
@@ -146,7 +161,12 @@ describe("Response editors", () => {
   });
 
   it("keeps signature text plain when it becomes HTML", async () => {
-    render(<SignatureForm onSaved={vi.fn()} onCancel={vi.fn()} />);
+    render(
+      <SignatureForm
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
+    );
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Staff" },
     });

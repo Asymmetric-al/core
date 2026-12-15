@@ -174,7 +174,9 @@ describe("migration-expand-only guard", () => {
 
     const result = verifyMigrationExpandOnly({
       base: "refs/heads/definitely-does-not-exist-b1-guard",
-      log: (line: string) => logs.push(line),
+      log: (line: string) => {
+        logs.push(line);
+      },
     });
 
     expect(result.ok).toBe(true);
@@ -186,7 +188,9 @@ describe("migration-expand-only guard", () => {
     const strictResult = verifyMigrationExpandOnly({
       base: "refs/heads/definitely-does-not-exist-b1-guard",
       requireBase: true,
-      error: (line: string) => errors.push(line),
+      error: (line: string) => {
+        errors.push(line);
+      },
     });
 
     expect(strictResult.ok).toBe(false);
@@ -450,7 +454,9 @@ describe("objects and privileges used by the running release", () => {
       repoRoot: root,
       files: [file],
       log: () => {},
-      error: (message: string) => errors.push(message),
+      error: (message: string) => {
+        errors.push(message);
+      },
     });
 
     return { ...result, errors: errors.join("\n") };
@@ -1278,7 +1284,9 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       requireBase: true,
       env: { MIGRATION_EXPAND_ONLY_PUSHED_FROM: before },
       log: () => {},
-      error: (line: string) => errors.push(line),
+      error: (line: string) => {
+        errors.push(line);
+      },
     });
 
     expect(result.ok).toBe(false);
@@ -1306,7 +1314,9 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
         repoRoot: dir,
         env: { MIGRATION_EXPAND_ONLY_PUSHED_FROM: pushedFrom },
         log: () => {},
-        error: (line: string) => errors.push(line),
+        error: (line: string) => {
+          errors.push(line);
+        },
       });
 
       expect(result.ok, pushedFrom).toBe(false);

@@ -125,7 +125,7 @@ afterEach(() => {
 
 describe("Support mobile row selection", () => {
   it("selects original stable rows independently of opening detail and invokes the existing bulk status payload", async () => {
-    const onOpen = vi.fn();
+    const onOpen = vi.fn<() => void>();
 
     const view = render(
       <SupportTableView

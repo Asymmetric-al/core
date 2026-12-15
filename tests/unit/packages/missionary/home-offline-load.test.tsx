@@ -124,7 +124,12 @@ const home = () => (
 
 /** Long enough for a load that could run to answer. */
 const settle = () =>
-  act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  act(
+    () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      }),
+  );
 
 test("shows the loading view, not an empty home, while the first load waits offline", async () => {
   setOnline(false);

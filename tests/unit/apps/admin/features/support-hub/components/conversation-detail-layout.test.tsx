@@ -60,7 +60,7 @@ describe("ConversationDetail layouts", () => {
     render(
       <ConversationDetail
         conversationId="c-1"
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         layout="sheet"
       />,
     );
@@ -85,7 +85,7 @@ describe("ConversationDetail layouts", () => {
     render(
       <ConversationDetail
         conversationId="c-1"
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         layout="sheet"
       />,
     );
@@ -97,7 +97,7 @@ describe("ConversationDetail layouts", () => {
     render(
       <ConversationDetail
         conversationId="c-1"
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         layout="sheet"
       />,
     );
@@ -110,7 +110,7 @@ describe("ConversationDetail layouts", () => {
     render(
       <ConversationDetail
         conversationId="c-1"
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         layout="inline"
       />,
     );
@@ -128,7 +128,7 @@ describe("ConversationDetail layouts", () => {
     render(
       <ConversationDetail
         conversationId="c-1"
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         layout="inline"
       />,
     );
@@ -168,7 +168,7 @@ describe("ConversationDetail layouts", () => {
     render(
       <ConversationDetail
         conversationId="c-1"
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         layout="inline"
       />,
     );

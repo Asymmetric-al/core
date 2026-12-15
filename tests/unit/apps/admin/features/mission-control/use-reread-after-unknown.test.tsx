@@ -233,7 +233,10 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
     const answers: ((value: unknown) => void)[] = [];
 
     const queryFn = vi.fn(
-      () => new Promise((resolve) => answers.push(resolve)),
+      () =>
+        new Promise((resolve) => {
+          answers.push(resolve);
+        }),
     );
 
     const client = new QueryClient({
@@ -286,7 +289,7 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
 
   it("hands the read that released the things to the screen", async () => {
     const read = reads();
-    const released = vi.fn();
+    const released = vi.fn<() => void>();
     const { result } = mount("released", read.refetch, released);
     act(() => result.current.afterWriteError(UNKNOWN, "invite:a@example.test"));
 

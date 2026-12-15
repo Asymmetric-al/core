@@ -229,7 +229,7 @@ describe("table chrome pending focus ownership", () => {
     "returns %s focus after %s (URL transition %s, facets %s)",
     async (layout, action, transition, facets) => {
       vi.useFakeTimers();
-      const onAction = vi.fn();
+      const onAction = vi.fn<() => void>();
       render(
         <Harness
           kind="responsive"
@@ -315,7 +315,7 @@ describe("table chrome pending focus ownership", () => {
   });
 
   it("keeps only the pagination initiator focusable even when it reaches the page boundary", () => {
-    const onAction = vi.fn();
+    const onAction = vi.fn<() => void>();
     render(<Harness onAction={onAction} />);
     const next = screen.getByRole("button", { name: "Go to next page" });
     next.focus();
@@ -396,7 +396,7 @@ describe("table chrome pending focus ownership", () => {
   it.each(["standard", "responsive"] as const)(
     "keeps only an initiating %s reset while optimistic filters disappear",
     (kind) => {
-      const onAction = vi.fn();
+      const onAction = vi.fn<() => void>();
       render(<Harness kind={kind} onAction={onAction} />);
       const label = kind === "standard" ? "Reset filters" : "Reset";
       const reset = screen.getByRole("button", { name: label, exact: true });
@@ -525,7 +525,7 @@ describe("table chrome pending focus ownership", () => {
   });
 
   it("preserves existing Refresh focus while loading and does not retain focus after a no-op refresh blurs", () => {
-    const onAction = vi.fn();
+    const onAction = vi.fn<() => void>();
     const view = render(<Harness kind="responsive" onAction={onAction} />);
     click("Background load");
     const refresh = screen.getByRole("button", { name: "Refresh table" });
@@ -550,7 +550,7 @@ describe("table chrome pending focus ownership", () => {
 
   it("preserves Refresh focus when the loading notification arrives on a later tick", async () => {
     vi.useFakeTimers();
-    const onAction = vi.fn();
+    const onAction = vi.fn<() => void>();
     render(<Harness kind="responsive" delayedRefresh onAction={onAction} />);
     const refresh = screen.getByRole("button", { name: "Refresh table" });
     refresh.focus();
@@ -570,7 +570,7 @@ describe("table chrome pending focus ownership", () => {
 });
 
 test("names standard table search and retains pending protection while filtering", () => {
-  const onAction = vi.fn();
+  const onAction = vi.fn<() => void>();
   render(<Harness kind="standard" search onAction={onAction} />);
   const search = screen.getByRole("textbox", { name: "Search partners" });
   fireEvent.change(search, { target: { value: "Ada 1" } });

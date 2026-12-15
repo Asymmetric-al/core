@@ -59,7 +59,9 @@ describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
   beforeEach(async () => {
     notices.length = 0;
     db = new Client({ connectionString: ADMIN_URL });
-    db.on("notice", (notice) => notices.push(notice.message ?? ""));
+    db.on("notice", (notice) => {
+      notices.push(notice.message ?? "");
+    });
     await db.connect();
     await db.query("begin");
   });

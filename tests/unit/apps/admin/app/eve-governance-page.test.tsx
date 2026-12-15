@@ -44,7 +44,7 @@ describe("Eve governance admin view", () => {
   it.each([true, false])(
     "keeps every governance anchor while loading=%s and offers retry on failure",
     (isLoading) => {
-      const onRetry = vi.fn();
+      const onRetry = vi.fn<() => void>();
 
       const view = render(
         <EveGovernanceView
@@ -250,7 +250,7 @@ describe("Eve governance admin view", () => {
   });
 
   it("shows every required kill switch and requires confirmation", () => {
-    const onSetKillSwitch = vi.fn();
+    const onSetKillSwitch = vi.fn<() => void>();
 
     const view = render(
       <EveGovernanceView

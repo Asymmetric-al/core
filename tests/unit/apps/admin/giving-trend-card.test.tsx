@@ -168,7 +168,7 @@ describe("GivingTrendCard", () => {
   });
 
   it("reports a failed load, never an empty chart, and retries", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     render(<GivingTrendCard trend={null} onRetry={onRetry} />);
 
     expect(screen.getByRole("alert").textContent).toContain(

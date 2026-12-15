@@ -94,7 +94,9 @@ describe.skipIf(!ADMIN_URL)(
           return;
         }
 
-        await new Promise((done) => setTimeout(done, 25));
+        await new Promise((done) => {
+          setTimeout(done, 25);
+        });
       }
 
       throw new Error(`backend ${waiter} never waited on ${holder}`);
@@ -127,7 +129,9 @@ describe.skipIf(!ADMIN_URL)(
           return;
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 25));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
       }
 
       throw new Error(`backend ${waiter} neither finished nor waited`);

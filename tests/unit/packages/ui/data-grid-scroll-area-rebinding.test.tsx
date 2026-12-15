@@ -158,9 +158,9 @@ function ownerFor(header: HTMLElement) {
 function mutationWitness(container: HTMLElement) {
   const records: MutationRecord[] = [];
 
-  const observer = new MutationObserver((delivered) =>
-    records.push(...delivered),
-  );
+  const observer = new MutationObserver((delivered) => {
+    records.push(...delivered);
+  });
 
   observer.observe(container, { childList: true, subtree: true });
   testWitnesses.push(observer);

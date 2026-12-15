@@ -17,7 +17,7 @@ afterEach(() => {
 
 describe("EmailStudioMergeTagMenu", () => {
   it("focuses search and inserts a filtered tag with arrow keys and Enter", async () => {
-    const onInsert = vi.fn();
+    const onInsert = vi.fn<() => void>();
     render(<EmailStudioMergeTagMenu onInsert={onInsert} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Merge tag" }));
@@ -52,7 +52,7 @@ describe("EmailStudioMergeTagMenu", () => {
   ])(
     "preserves key, label, and category matching for '$query'",
     async ({ query, labels }) => {
-      render(<EmailStudioMergeTagMenu onInsert={vi.fn()} />);
+      render(<EmailStudioMergeTagMenu onInsert={vi.fn<() => void>()} />);
 
       fireEvent.click(screen.getByRole("button", { name: "Merge tag" }));
       const input = await screen.findByLabelText("Search merge tags");
@@ -74,7 +74,7 @@ describe("EmailStudioMergeTagMenu", () => {
   );
 
   it("shows an empty state for missing tags without matching across fields", async () => {
-    const onInsert = vi.fn();
+    const onInsert = vi.fn<() => void>();
     render(<EmailStudioMergeTagMenu onInsert={onInsert} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Merge tag" }));
@@ -91,7 +91,7 @@ describe("EmailStudioMergeTagMenu", () => {
   });
 
   it("clears search on Escape and restores all tags when reopened", async () => {
-    render(<EmailStudioMergeTagMenu onInsert={vi.fn()} />);
+    render(<EmailStudioMergeTagMenu onInsert={vi.fn<() => void>()} />);
     const trigger = screen.getByRole("button", { name: "Merge tag" });
 
     fireEvent.click(trigger);
@@ -118,7 +118,7 @@ describe("EmailStudioMergeTagMenu", () => {
   });
 
   it("keeps the menu closed while the trigger is disabled", () => {
-    const onInsert = vi.fn();
+    const onInsert = vi.fn<() => void>();
     render(<EmailStudioMergeTagMenu disabled onInsert={onInsert} />);
 
     const trigger = screen.getByRole("button", {

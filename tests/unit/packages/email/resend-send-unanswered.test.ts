@@ -31,7 +31,7 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
   });
 
   it("marks provider submission only when the prepared message reaches the transport", async () => {
-    const onProviderCall = vi.fn();
+    const onProviderCall = vi.fn<() => void>();
     mockCreateResendClientInstance.mockImplementationOnce(() => {
       throw new Error("client unavailable");
     });

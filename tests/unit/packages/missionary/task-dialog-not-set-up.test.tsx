@@ -149,7 +149,9 @@ test("2884 F4: the dialog's read of partners refused as not set up reaches the p
   await waitFor(() =>
     expect(screen.getByTestId("page-notice").textContent).toBe("not set up"),
   );
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
   expect(reads()).toHaveLength(1);
 });
 
@@ -160,7 +162,9 @@ test("2884 F4: any other failure of that read is shown in the dialog with a way 
   render(<Page />);
   const retry = await screen.findByRole("button", { name: "Try again" });
   expect(screen.getByText("Couldn’t load your partners.")).toBeTruthy();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
   expect(reads()).toHaveLength(1);
   boundary.fetch.mockImplementation(async () =>
     Response.json({ donors: [], hasMore: false }),

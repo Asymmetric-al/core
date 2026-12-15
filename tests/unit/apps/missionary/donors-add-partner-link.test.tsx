@@ -64,7 +64,9 @@ describe("Partners page add link", () => {
     mocks.search = "add=1";
     mocks.notSetUp = true;
     const { rerender } = render(<DonorsPageHeader />);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
     expect(screen.queryByText("Add partner dialog is open")).toBeNull();
     expect(mocks.replace).not.toHaveBeenCalled();
     mocks.notSetUp = false;
@@ -92,7 +94,9 @@ describe("WP7 1e fix round F6: a cold add link waits for the first read", () => 
 
     try {
       render(<DonorsPageHeader />);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 10);
+      });
       expect(screen.queryByText("Add partner dialog is open")).toBeNull();
       expect(mocks.replace).not.toHaveBeenCalled();
     } finally {

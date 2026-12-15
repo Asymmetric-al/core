@@ -992,7 +992,9 @@ describe(suite, () => {
       postCutover: ["20261118000000_after.sql"],
       migrationsRoot: "/fake/migrations",
       log: () => {},
-      error: (msg: string) => errors.push(msg),
+      error: (msg: string) => {
+        errors.push(msg);
+      },
       runStatement: (call: {
         databaseUrl: string;
         args: string[];
@@ -1025,7 +1027,9 @@ describe(suite, () => {
       postCutover: ["20261118000000_after.sql"],
       migrationsRoot: "/fake/migrations",
       log: () => {},
-      error: (msg: string) => cleanupOnlyErrors.push(msg),
+      error: (msg: string) => {
+        cleanupOnlyErrors.push(msg);
+      },
       runStatement: ({ input }: { input?: string }) => {
         if (input?.includes("DROP ROLE")) {
           return { status: 2, error: undefined };
@@ -1048,7 +1052,9 @@ describe(suite, () => {
       postCutover: ["20261118000000_after.sql"],
       migrationsRoot: "/fake/migrations",
       log: () => {},
-      error: (msg: string) => bothFailErrors.push(msg),
+      error: (msg: string) => {
+        bothFailErrors.push(msg);
+      },
       runStatement: ({ args, input }: { args: string[]; input?: string }) => {
         if (args.includes("-f")) {
           return { status: 7, error: undefined };

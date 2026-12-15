@@ -753,9 +753,9 @@ describe.skipIf(!ADMIN_URL)(
 
           const settled = await Promise.race([
             run,
-            new Promise<null>((resolve) =>
-              setTimeout(() => resolve(null), STALL_MS),
-            ),
+            new Promise<null>((resolve) => {
+              setTimeout(() => resolve(null), STALL_MS);
+            }),
           ]);
 
           const elapsed = Date.now() - started;

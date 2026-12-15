@@ -53,7 +53,7 @@ const DRAG_PROPS = {
 
 describe("BoardCard a11y", () => {
   it("renders donor name + subject as the accessible label", () => {
-    const onSelect = vi.fn();
+    const onSelect = vi.fn<() => void>();
     render(
       <BoardCard
         conversation={BASE_CONVERSATION}
@@ -108,8 +108,8 @@ describe("BoardCard a11y", () => {
   });
 
   it("offers move actions without nesting the menu inside the conversation button", async () => {
-    const onMove = vi.fn();
-    const onSelect = vi.fn();
+    const onMove = vi.fn<() => void>();
+    const onSelect = vi.fn<() => void>();
     render(
       <BoardCard
         conversation={BASE_CONVERSATION}

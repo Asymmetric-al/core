@@ -35,11 +35,11 @@ function EditorSetContentProbe() {
   return (
     <button
       type="button"
-      onClick={() =>
+      onClick={() => {
         editor?.commands.setContent("<p>updated from command</p>", {
           emitUpdate: true,
-        })
-      }
+        });
+      }}
     >
       set content
     </button>
@@ -135,7 +135,7 @@ describe("rich-text-editor/rich-text-editor", () => {
   });
 
   it("mounts with immediate render disabled and renders editor content", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     render(
@@ -156,7 +156,7 @@ describe("rich-text-editor/rich-text-editor", () => {
       ],
     });
 
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
 
     const { rerender } = render(
       <EditorRoot value={jsonValue} onChange={onChange}>
@@ -241,7 +241,7 @@ describe("rich-text-editor/rich-text-editor", () => {
     });
 
     render(
-      <EditorRoot value={value} onChange={vi.fn()}>
+      <EditorRoot value={value} onChange={vi.fn<() => void>()}>
         <EditorRoundTripProbe onRoundTrip={onRoundTrip} />
         <EditorContent />
       </EditorRoot>,
@@ -261,7 +261,7 @@ describe("rich-text-editor/rich-text-editor", () => {
   });
 
   it("syncs external value changes and avoids update loops", async () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
 
     const initial = JSON.stringify({
       type: "doc",
@@ -309,7 +309,7 @@ describe("rich-text-editor/rich-text-editor", () => {
   });
 
   it("respects disabled/editable transitions and classNames", async () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
 
     const { container, rerender } = render(
       <EditorRoot
@@ -349,7 +349,7 @@ describe("rich-text-editor/rich-text-editor", () => {
 
   it("provides editor context to child components", () => {
     render(
-      <EditorRoot value="" onChange={vi.fn()}>
+      <EditorRoot value="" onChange={vi.fn<() => void>()}>
         <ContextProbe />
         <EditorContent />
       </EditorRoot>,
@@ -363,7 +363,7 @@ describe("rich-text-editor/rich-text-editor", () => {
       <EditorRoot
         aria-label="Care note"
         value="<p>Visited on Tuesday</p>"
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         readOnly
       >
         <EditorToolbar />
@@ -385,7 +385,7 @@ describe("rich-text-editor/rich-text-editor", () => {
         aria-label="Care note"
         aria-describedby={describedBy}
         value="<p>Visited on Tuesday</p>"
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
       >
         <EditorContent />
       </EditorRoot>
@@ -417,7 +417,7 @@ describe("rich-text-editor/rich-text-editor", () => {
         aria-label="Update"
         aria-describedby="update-locked"
         value="<p>Kept draft</p>"
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         readOnly
         variant="feed"
         toolbarPosition="bottom"
@@ -435,7 +435,7 @@ describe("rich-text-editor/rich-text-editor", () => {
       <EditorRoot
         aria-label="Reply"
         value=""
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         disabled
         placeholder="Write a reply…"
       >
@@ -455,7 +455,7 @@ describe("rich-text-editor/rich-text-editor", () => {
   });
 
   it("does not report a change when only the disabled state flips", async () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
 
     const { rerender } = render(
       <EditorRoot value="<p>Legacy note</p>" onChange={onChange}>
@@ -478,7 +478,7 @@ describe("rich-text-editor/rich-text-editor", () => {
 
   it("dims a disabled legacy editor once, not twice", async () => {
     const { container } = render(
-      <LegacyRichTextEditor value="" onChange={vi.fn()} disabled />,
+      <LegacyRichTextEditor value="" onChange={vi.fn<() => void>()} disabled />,
     );
 
     await waitFor(() => {

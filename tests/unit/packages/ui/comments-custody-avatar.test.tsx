@@ -114,7 +114,7 @@ describe("comment custody avatars under app base paths (R11)", () => {
           updateId="update-1"
           transport={transport}
           open
-          onOpenChange={vi.fn()}
+          onOpenChange={vi.fn<() => void>()}
           canComment={false}
         />
       </QueryClientProvider>,
@@ -146,7 +146,11 @@ describe("comment custody avatars under app base paths (R11)", () => {
           })
         }
       >
-        <CommentsDialog postId="post-1" open onOpenChange={vi.fn()} />
+        <CommentsDialog
+          postId="post-1"
+          open
+          onOpenChange={vi.fn<() => void>()}
+        />
       </MissionaryQueryClientProvider>,
     );
     await screen.findByText("Worker reply");

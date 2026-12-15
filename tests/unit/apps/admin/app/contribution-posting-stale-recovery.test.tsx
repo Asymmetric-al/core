@@ -219,7 +219,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
         <ContributionDetailOverlay
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
         />
       </QueryProvider>,
     );
@@ -290,7 +290,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.approve_staged_gift}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
@@ -344,7 +344,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
         <ContributionDetailOverlay
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
         />
       </QueryProvider>,
     );
@@ -403,7 +403,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.approve_staged_gift}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"

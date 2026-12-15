@@ -48,7 +48,7 @@ function renderComments(transport: EngagementTransport) {
         updateId="update-1"
         transport={transport}
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
       />
     </QueryClientProvider>,
   );

@@ -99,8 +99,8 @@ afterEach(() => cleanup());
 
 describe("legacy Unlayer adapter", () => {
   it("loads a stored design on readiness and preserves the requested editor id", async () => {
-    const onReady = vi.fn();
-    const onLoad = vi.fn();
+    const onReady = vi.fn<() => void>();
+    const onLoad = vi.fn<() => void>();
     render(
       <LegacyUnlayerEmailEditor
         initialDesign={state.design}
@@ -118,9 +118,9 @@ describe("legacy Unlayer adapter", () => {
 
   it("exports and saves the same legacy design through the neutral handle", async () => {
     const ref = createRef<LegacyUnlayerEditorHandle>();
-    const onReady = vi.fn();
-    const onSave = vi.fn();
-    const onExport = vi.fn();
+    const onReady = vi.fn<() => void>();
+    const onSave = vi.fn<() => void>();
+    const onExport = vi.fn<() => void>();
     render(
       <LegacyUnlayerEmailEditor
         ref={ref}
@@ -159,8 +159,8 @@ describe("legacy Unlayer adapter", () => {
   });
 
   it("rebinds design listeners and removes the subscription on unmount", async () => {
-    const first = vi.fn();
-    const next = vi.fn();
+    const first = vi.fn<() => void>();
+    const next = vi.fn<() => void>();
 
     const { rerender, unmount } = render(
       <LegacyUnlayerEmailEditor onDesignUpdate={first} />,
@@ -195,7 +195,7 @@ describe("legacy Unlayer adapter", () => {
     try {
       state.deferReady = true;
       const ref = createRef<LegacyUnlayerEditorHandle>();
-      const onReady = vi.fn();
+      const onReady = vi.fn<() => void>();
       render(
         <LegacyUnlayerEmailEditor
           ref={ref}

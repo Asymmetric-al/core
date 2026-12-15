@@ -74,7 +74,9 @@ describe("Support ticket server time", () => {
       const errors: unknown[] = [];
       await act(async () => {
         root = hydrateRoot(container, table, {
-          onRecoverableError: (error) => errors.push(error),
+          onRecoverableError: (error) => {
+            errors.push(error);
+          },
         });
       });
       expect(errors).toEqual([]);

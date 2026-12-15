@@ -2705,7 +2705,9 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
         }
 
         const answer = await base.rpc(fn, args);
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 300);
+        });
 
         return answer;
       },
@@ -3273,7 +3275,9 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
           signals.push(options.signal);
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 300);
+        });
 
         return answer;
       },
@@ -3670,7 +3674,9 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
           signals.push(options.signal);
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 300);
+        });
 
         return answer;
       },

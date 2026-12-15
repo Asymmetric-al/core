@@ -288,9 +288,9 @@ describe("@asym/ui ReactEmailEditor", () => {
   });
 
   it("exports React Email HTML and text through the neutral editor handle", async () => {
-    const onReady = vi.fn();
-    const onDesignUpdate = vi.fn();
-    const onExport = vi.fn();
+    const onReady = vi.fn<() => void>();
+    const onDesignUpdate = vi.fn<() => void>();
+    const onExport = vi.fn<() => void>();
 
     render(
       <EditorHarness
@@ -485,8 +485,8 @@ describe("@asym/ui ReactEmailEditor", () => {
   });
 
   it("does not notify onDesignUpdate when loadDesign applies stored template content", async () => {
-    const onReady = vi.fn();
-    const onDesignUpdate = vi.fn();
+    const onReady = vi.fn<() => void>();
+    const onDesignUpdate = vi.fn<() => void>();
 
     render(
       <LoadAfterReadyHarness

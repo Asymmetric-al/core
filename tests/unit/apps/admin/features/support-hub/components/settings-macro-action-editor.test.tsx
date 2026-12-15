@@ -56,7 +56,10 @@ afterEach(cleanup);
 
 function renderEditor(actions: SupportMacroAction[]) {
   return render(
-    <MacroActionEditor rows={createDraftRows(actions)} onChange={vi.fn()} />,
+    <MacroActionEditor
+      rows={createDraftRows(actions)}
+      onChange={vi.fn<() => void>()}
+    />,
   );
 }
 
@@ -108,7 +111,7 @@ describe("Macro action editor", () => {
       { kind: "snooze", hours: 3 },
     ]);
 
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <MacroActionEditor
         rows={rows}
@@ -324,7 +327,7 @@ describe("Macro action editor", () => {
     render(
       <MacroActionEditor
         rows={rows}
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         errors={["Choose an agent.", null]}
       />,
     );
@@ -442,7 +445,7 @@ describe("Macro action editor for an agent", () => {
             { kind: "assign_team", teamId: "team-care" },
             { kind: "add_label", labelId: "label-urgent" },
           ])}
-          onChange={vi.fn()}
+          onChange={vi.fn<() => void>()}
         />
       </>,
     );

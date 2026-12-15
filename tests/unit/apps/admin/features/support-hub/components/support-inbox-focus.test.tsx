@@ -1085,7 +1085,7 @@ describe("support inbox: Ctrl+K opens and closes its command palette", () => {
   });
 
   it("closes the open palette from its search field, and Mission Control search stays shut", async () => {
-    const openSearch = vi.fn();
+    const openSearch = vi.fn<() => void>();
     render(
       <>
         <MissionControlSearch onOpen={openSearch} />

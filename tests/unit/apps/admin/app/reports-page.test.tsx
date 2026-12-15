@@ -681,7 +681,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
   });
 
   it("offers Retry when the report fails to load", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
 
     const view = render(
       <ReportsPageView

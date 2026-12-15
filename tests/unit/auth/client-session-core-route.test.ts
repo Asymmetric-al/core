@@ -73,7 +73,11 @@ describe("AL-2671 N6 PR 1, invariant 3: the person and the profile come from Cor
       await import("../../../packages/auth/client-session");
 
     const states: unknown[] = [];
-    const stop = subscribeToClientAuthState((state) => states.push(state));
+
+    const stop = subscribeToClientAuthState((state) => {
+      states.push(state);
+    });
+
     await vi.waitFor(() =>
       expect(states.at(-1)).toEqual({
         user: PERSON_A,
@@ -95,9 +99,14 @@ describe("AL-2671 N6 PR 1, invariant 3: the person and the profile come from Cor
 
     const states: { user: unknown; profile: unknown }[] = [];
 
-    const stop = subscribeToClientAuthState((state) => states.push(state), {
-      includeProfile: false,
-    });
+    const stop = subscribeToClientAuthState(
+      (state) => {
+        states.push(state);
+      },
+      {
+        includeProfile: false,
+      },
+    );
 
     await vi.waitFor(() => expect(states.at(-1)?.user).toEqual(PERSON_A));
     expect(states.at(-1)?.profile).toBeNull();
@@ -117,7 +126,11 @@ describe("AL-2671 N6 PR 1, invariant 3: the auth state follows the route and the
       await import("../../../packages/auth/client-session");
 
     const states: { user: unknown; profile: unknown }[] = [];
-    const stop = subscribeToClientAuthState((state) => states.push(state));
+
+    const stop = subscribeToClientAuthState((state) => {
+      states.push(state);
+    });
+
     await vi.waitFor(() => expect(states.at(-1)?.user).toEqual(PERSON_A));
 
     window.dispatchEvent(new Event("focus"));
@@ -145,12 +158,12 @@ describe("AL-2671 N6 PR 1, invariant 3: the auth state follows the route and the
     const { signOutClientSession } =
       await import("../../../packages/auth/client-session");
 
-    const redirect = vi.fn();
+    const redirect = vi.fn<() => void>();
 
     const result = await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
       redirect,
-      logger: { warn: vi.fn() },
+      logger: { warn: vi.fn<() => void>() },
     });
 
     expect(result).toEqual({ ok: true, redirected: true });

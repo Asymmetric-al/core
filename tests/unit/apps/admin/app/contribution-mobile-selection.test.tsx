@@ -25,9 +25,7 @@ const rows = [
   }),
 ];
 
-const fetchBatch = vi.fn<typeof fetch>(
-  () => new Promise<Response>(() => undefined),
-);
+const fetchBatch = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
 
 beforeEach(() => {
   vi.stubGlobal("innerWidth", 390);
@@ -63,7 +61,7 @@ function checkboxLabel(index: number) {
 
 describe("Contribution mobile card selection", () => {
   it("selects actual rows without opening detail and sends their exact receipt identities after confirmation", async () => {
-    const onOpen = vi.fn();
+    const onOpen = vi.fn<() => void>();
     render(
       <ContributionsMainBody
         data={rows}
@@ -124,7 +122,7 @@ describe("Contribution mobile card selection", () => {
   });
 
   it("keeps selection tied to the stable record ID after reordered input and leaves detail navigation independent", async () => {
-    const onOpen = vi.fn();
+    const onOpen = vi.fn<() => void>();
 
     const view = render(
       <ContributionsMainBody
@@ -176,7 +174,7 @@ describe("Contribution mobile card selection", () => {
       <ContributionsMainBody
         data={rows}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
 

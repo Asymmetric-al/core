@@ -105,12 +105,12 @@ describe("floating selection action reachability", () => {
 
   it("passes the original selected records to an overflow action", async () => {
     setViewport(390);
-    const onPublish = vi.fn();
+    const onPublish = vi.fn<() => void>();
     render(
       <SelectionHarness
         actions={[
-          { label: "Export", onClick: vi.fn() },
-          { label: "Archive", onClick: vi.fn() },
+          { label: "Export", onClick: vi.fn<() => void>() },
+          { label: "Archive", onClick: vi.fn<() => void>() },
           { label: "Publish", onClick: onPublish },
         ]}
       />,

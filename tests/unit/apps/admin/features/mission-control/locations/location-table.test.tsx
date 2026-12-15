@@ -79,8 +79,8 @@ describe("Locations list", () => {
           location({ type: "partner" }),
           location({ id: "future", type: "future-kind" as Location["type"] }),
         ]}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
       />,
     );
     const table = screen.getByRole("table");
@@ -96,7 +96,11 @@ describe("Locations list", () => {
 
   it("keeps every column: location with coordinates, type, status and last updated", () => {
     render(
-      <LocationTable data={LOCATIONS} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <LocationTable
+        data={LOCATIONS}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
     );
     const grid = screen.getByRole("table");
 
@@ -114,7 +118,11 @@ describe("Locations list", () => {
 
   it("narrows the list by search", () => {
     render(
-      <LocationTable data={LOCATIONS} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <LocationTable
+        data={LOCATIONS}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
     );
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search locations" }),
@@ -126,8 +134,8 @@ describe("Locations list", () => {
   });
 
   it("edits and asks to delete from each row's actions", async () => {
-    const onEdit = vi.fn();
-    const onDelete = vi.fn();
+    const onEdit = vi.fn<() => void>();
+    const onDelete = vi.fn<() => void>();
     render(
       <LocationTable data={LOCATIONS} onEdit={onEdit} onDelete={onDelete} />,
     );
@@ -148,9 +156,13 @@ describe("Locations list", () => {
   });
 
   it("opens a location for editing from its name", () => {
-    const onEdit = vi.fn();
+    const onEdit = vi.fn<() => void>();
     render(
-      <LocationTable data={LOCATIONS} onEdit={onEdit} onDelete={vi.fn()} />,
+      <LocationTable
+        data={LOCATIONS}
+        onEdit={onEdit}
+        onDelete={vi.fn<() => void>()}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Nairobi team house" }));
     expect(onEdit).toHaveBeenCalledWith(LOCATIONS[1]);
@@ -171,7 +183,13 @@ describe("Locations list", () => {
   ];
 
   it("pages past 10 rows and offers page sizes to choose from", async () => {
-    render(<LocationTable data={MANY} onEdit={vi.fn()} onDelete={vi.fn()} />);
+    render(
+      <LocationTable
+        data={MANY}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
+    );
     expect(
       within(screen.getByRole("table")).queryByText("Team house 5"),
     ).toBeNull();
@@ -190,7 +208,13 @@ describe("Locations list", () => {
   });
 
   it("never strands rows on a page the pager no longer shows", () => {
-    render(<LocationTable data={MANY} onEdit={vi.fn()} onDelete={vi.fn()} />);
+    render(
+      <LocationTable
+        data={MANY}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Go to page 2" }));
 
     // Narrowing to 7 rows fits one page: the pager goes, so they must show.
@@ -207,15 +231,19 @@ describe("Locations list", () => {
 
   it("shows the earlier page when deletes empty the one in view", () => {
     const view = render(
-      <LocationTable data={MANY} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <LocationTable
+        data={MANY}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Go to page 2" }));
     view.rerender(
       <LocationTable
         data={MANY.slice(0, 9)}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
       />,
     );
     const grid = screen.getByRole("table");
@@ -250,8 +278,8 @@ describe("Locations list", () => {
               updated_at: "2026-09-14T12:00:00.000Z",
             }),
           ]}
-          onEdit={vi.fn()}
-          onDelete={vi.fn()}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
         />,
       );
       expect(screen.queryByRole("table")).toBeNull();
@@ -270,8 +298,8 @@ describe("Locations list", () => {
               updated_at: "2026-10-05T12:00:00.000Z",
             }),
           ]}
-          onEdit={vi.fn()}
-          onDelete={vi.fn()}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
         />,
       );
 
@@ -313,7 +341,11 @@ describe("Locations list", () => {
 
   it("shows no separate sort control beside the table, whose headers sort", () => {
     render(
-      <LocationTable data={LOCATIONS} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <LocationTable
+        data={LOCATIONS}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
     );
     expect(screen.getByRole("table")).toBeTruthy();
     expect(
@@ -322,7 +354,13 @@ describe("Locations list", () => {
   });
 
   it("says so when there are no locations", () => {
-    render(<LocationTable data={[]} onEdit={vi.fn()} onDelete={vi.fn()} />);
+    render(
+      <LocationTable
+        data={[]}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
+    );
     expect(screen.getByText("No locations yet")).toBeTruthy();
   });
 });

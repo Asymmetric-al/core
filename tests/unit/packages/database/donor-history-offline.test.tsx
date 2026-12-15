@@ -26,7 +26,12 @@ test("keeps a first load loading, not failed or empty, while it waits offline fo
   setOnline(false);
   const { result } = renderHook(() => useDonorHistoryTransactions());
   // Long enough for a load that could run to answer.
-  await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+  await act(
+    () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 200);
+      }),
+  );
   expect(result.current.status).toBe("loading");
   expect(result.current.isLoading).toBe(true);
   expect(result.current.isError).toBe(false);

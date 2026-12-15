@@ -149,7 +149,9 @@ test("saves different preferences one at a time, in click order", async () => {
   await waitFor(() => expect(store.state.calls).toHaveLength(1));
   expect(store.state.calls[0]!.patch).toEqual({ doNotEmail: true });
   // The name save waits for the email save instead of racing it.
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 20);
+  });
   expect(store.state.calls).toHaveLength(1);
 
   await act(async () => {

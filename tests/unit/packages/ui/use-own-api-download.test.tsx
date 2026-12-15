@@ -53,7 +53,10 @@ describe("useOwnApiDownload", () => {
   it("keeps keyboard focus on the button while the file loads, and says it is busy", async () => {
     let finish!: () => void;
     h.download.mockImplementation(
-      () => new Promise<void>((resolve) => (finish = resolve)),
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
     );
     render(<StatementButton />);
 

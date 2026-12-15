@@ -73,7 +73,7 @@ const conversation: SupportConversation = {
 };
 
 test("announces selection without replacing the focused card or its stable conversation ID", () => {
-  const onSelectConversation = vi.fn();
+  const onSelectConversation = vi.fn<() => void>();
 
   const view = render(
     <SupportTableView

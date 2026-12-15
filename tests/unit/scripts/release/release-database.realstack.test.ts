@@ -516,7 +516,9 @@ describe.skipIf(!adminDatabaseUrl)(
             [owner]: "WP13R_OWNER_PASSWORD",
             [runtime]: "WP13R_RUNTIME_PASSWORD",
           },
-          log: (line: string) => log.push(line),
+          log: (line: string) => {
+            log.push(line);
+          },
         });
         expect(log).toHaveLength(2);
 
@@ -543,7 +545,9 @@ describe.skipIf(!adminDatabaseUrl)(
           settings,
           env,
           roles,
-          log: (line: string) => again.push(line),
+          log: (line: string) => {
+            again.push(line);
+          },
         });
         expect(again).toEqual([
           `The ${owner} password already logs in; nothing changed.`,
@@ -564,7 +568,9 @@ describe.skipIf(!adminDatabaseUrl)(
           env: rotated,
           now: () => (clock += 600),
           roles,
-          log: (line: string) => rotation.push(line),
+          log: (line: string) => {
+            rotation.push(line);
+          },
         });
         expect(rotation).toEqual([
           expect.stringMatching(

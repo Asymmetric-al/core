@@ -200,14 +200,17 @@ describe("validateConfig", () => {
   // so a configuration without them is valid, and an older one that still
   // carries the key keeps validating.
   it("accepts a configuration without the retired trigger bindings", () => {
-    const config = withChange((value) => delete value.bindings);
+    const config = withChange((value) => {
+      delete value.bindings;
+    });
+
     expect(validateConfig(config)).toBe(config);
   });
 
   it("still accepts an older configuration that carries the bindings key", () => {
-    const config = withChange(
-      (value) => (value.bindings = { deliver: "relative" }),
-    );
+    const config = withChange((value) => {
+      value.bindings = { deliver: "relative" };
+    });
 
     expect(validateConfig(config)).toBe(config);
   });
@@ -261,7 +264,9 @@ describe("reviewProviders", () => {
   ])("refuses %s", (_label, providers) => {
     expect(() =>
       validateConfig(
-        withChange((value) => (value.reviewProviders = providers)),
+        withChange((value) => {
+          value.reviewProviders = providers;
+        }),
       ),
     ).toThrow(/^Invalid factory configuration: reviewProviders$/);
   });

@@ -21,7 +21,7 @@ afterEach(() => {
 
 describe("ToggleGroup", () => {
   it("routes item presses through the group value callback", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
 
     render(
       <ToggleGroup value={["desktop"]} onValueChange={onValueChange}>
@@ -243,7 +243,9 @@ describe("ToggleGroup", () => {
 
       const list = screen.getByRole("button", { name: "List" });
       await waitFor(() => expect(document.activeElement).toBe(list));
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 10);
+      });
       expect(screen.getByRole("button", { name: "List" })).toBe(list);
       expect(document.activeElement).toBe(list);
       expect(tabIndexes(["Board", "List"])).toEqual([-1, 0]);

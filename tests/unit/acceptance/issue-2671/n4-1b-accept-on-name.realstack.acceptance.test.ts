@@ -440,7 +440,9 @@ describe.skipIf(!ADMIN_URL)(
             throw new Error("session B was never blocked by session A");
           }
 
-          await new Promise((resolve) => setTimeout(resolve, 50));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 50);
+          });
         }
 
         await a.query("commit");

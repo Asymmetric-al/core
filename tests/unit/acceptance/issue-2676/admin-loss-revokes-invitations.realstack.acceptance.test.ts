@@ -1156,7 +1156,9 @@ describe.skipIf(!ADMIN_URL)(
             return res;
           });
 
-        await new Promise((resolve) => setTimeout(resolve, 120));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 120);
+        });
         expect(
           tx2Completed,
           "second concurrent demotion must wait on the issuer/tenant advisory lock until tx1 commits",

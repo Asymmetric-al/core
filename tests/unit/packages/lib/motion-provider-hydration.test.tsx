@@ -81,7 +81,9 @@ test("hydrates server-rendered motion markup under reduced motion with no recove
         </MotionPreset>
       </MotionProvider>,
       {
-        onRecoverableError: (error) => errors.push(error),
+        onRecoverableError: (error) => {
+          errors.push(error);
+        },
       },
     );
   });

@@ -28,8 +28,8 @@ function renderFullLogin(
       title="Sign in"
       email=""
       password=""
-      onEmailChange={vi.fn()}
-      onPasswordChange={vi.fn()}
+      onEmailChange={vi.fn<() => void>()}
+      onPasswordChange={vi.fn<() => void>()}
       onSubmit={vi.fn()}
       {...props}
     />,

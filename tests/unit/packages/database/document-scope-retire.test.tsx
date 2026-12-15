@@ -585,7 +585,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     container.innerHTML = serverMarkup;
     document.body.appendChild(container);
 
-    const onRecoverableError = vi.fn();
+    const onRecoverableError = vi.fn<() => void>();
 
     const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
@@ -741,7 +741,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     const containerLost = document.createElement("div");
     containerLost.innerHTML = htmlLost;
     document.body.appendChild(containerLost);
-    const onRecoverableLost = vi.fn();
+    const onRecoverableLost = vi.fn<() => void>();
     let rootLost: ReturnType<typeof hydrateRoot> | undefined;
 
     try {
@@ -784,7 +784,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     const containerReplaced = document.createElement("div");
     containerReplaced.innerHTML = htmlReplaced;
     document.body.appendChild(containerReplaced);
-    const onRecoverableReplaced = vi.fn();
+    const onRecoverableReplaced = vi.fn<() => void>();
     let rootReplaced: ReturnType<typeof hydrateRoot> | undefined;
 
     try {

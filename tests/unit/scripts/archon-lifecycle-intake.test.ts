@@ -1062,7 +1062,9 @@ describe("pruneFinished", () => {
 
         return has;
       },
-      removeFile: (file: string) => calls.push(`rm ${file}`),
+      removeFile: (file: string) => {
+        calls.push(`rm ${file}`);
+      },
       removeTrees: (repo: string) => {
         calls.push(`trees ${repo}`);
 

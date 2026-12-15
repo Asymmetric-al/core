@@ -78,8 +78,8 @@ function renderCard(entry: Post, onWithdraw = vi.fn()) {
   render(
     <PublishedPostCard
       post={entry}
-      onEdit={vi.fn()}
-      onDelete={vi.fn()}
+      onEdit={vi.fn<() => void>()}
+      onDelete={vi.fn<() => void>()}
       onWithdraw={onWithdraw}
     />,
   );

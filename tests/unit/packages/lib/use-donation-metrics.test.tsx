@@ -377,11 +377,11 @@ describe("donation metrics request cancellation", () => {
       vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
         signals.push(init?.signal);
 
-        return new Promise<Response>((_resolve, reject) =>
+        return new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () =>
             reject(new DOMException("Aborted", "AbortError")),
-          ),
-        );
+          );
+        });
       }),
     );
 

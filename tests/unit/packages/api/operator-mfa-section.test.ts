@@ -197,8 +197,15 @@ const verify = (factorId: string, code = GOOD) =>
 function hold(method: string, factorId?: string) {
   let release!: () => void;
   let reached!: () => void;
-  const opened = new Promise<void>((resolve) => (release = resolve));
-  const arrived = new Promise<void>((resolve) => (reached = resolve));
+
+  const opened = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  const arrived = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+
   h.gates.push({ method, factorId, reached, opened });
 
   return { arrived, release };

@@ -128,7 +128,10 @@ test("keeps the account menu in the header, with sign-out inside the menu and no
   let finish = () => {};
 
   navigation.signOut.mockImplementation(
-    () => new Promise<void>((resolve) => (finish = resolve)),
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
   );
   render(<DonorPortalHeader />);
   expect(screen.queryByRole("link", { name: "Give" })).toBeNull();

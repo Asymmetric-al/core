@@ -654,7 +654,9 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
               break;
             }
 
-            await new Promise((resolve) => setTimeout(resolve, 25));
+            await new Promise((resolve) => {
+              setTimeout(resolve, 25);
+            });
           }
 
           expect(
@@ -675,7 +677,9 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
               break;
             }
 
-            await new Promise((resolve) => setTimeout(resolve, 25));
+            await new Promise((resolve) => {
+              setTimeout(resolve, 25);
+            });
           }
 
           expect(

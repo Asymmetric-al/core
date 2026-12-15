@@ -121,7 +121,7 @@ describe("Support conversation table header", () => {
       <SupportTableView
         conversations={rows}
         selectedConversationId={null}
-        onSelectConversation={vi.fn()}
+        onSelectConversation={vi.fn<() => void>()}
       />,
     );
     const region = screen.getByRole("region", { name: "Conversations" });
@@ -133,7 +133,7 @@ describe("Support conversation table header", () => {
       <SupportTableView
         conversations={rows}
         selectedConversationId={null}
-        onSelectConversation={vi.fn()}
+        onSelectConversation={vi.fn<() => void>()}
       />,
     );
 
@@ -174,7 +174,7 @@ describe("Support conversation table header", () => {
       <SupportTableView
         conversations={[urgent]}
         selectedConversationId={null}
-        onSelectConversation={vi.fn()}
+        onSelectConversation={vi.fn<() => void>()}
       />,
     );
 
@@ -192,7 +192,7 @@ describe("Support conversation table header", () => {
       <SupportTableView
         conversations={rows}
         selectedConversationId={null}
-        onSelectConversation={vi.fn()}
+        onSelectConversation={vi.fn<() => void>()}
       />,
     );
     const table = screen.getByRole("table");
@@ -213,7 +213,7 @@ describe("Support conversation table header", () => {
 
 describe("Support conversation table open state", () => {
   it("marks the open conversation's subject without replacing the focused control", () => {
-    const onSelectConversation = vi.fn();
+    const onSelectConversation = vi.fn<() => void>();
 
     const view = render(
       <SupportTableView

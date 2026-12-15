@@ -16,7 +16,9 @@ const observers = vi.hoisted(() => ({
 vi.mock("web-vitals", () => observers);
 
 beforeEach(() => {
-  Object.values(observers).forEach((observer) => observer.mockReset());
+  Object.values(observers).forEach((observer) => {
+    observer.mockReset();
+  });
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -45,7 +47,7 @@ describe("web-vitals analytics adapter", () => {
   it("preserves each metric identity and delta across load, SPA and BFCache reports", async () => {
     const sendBeacon = vi.fn((_url: string, _body: Blob) => true);
     vi.stubGlobal("navigator", { sendBeacon, userAgent: "fixture-browser" });
-    const violation = vi.fn();
+    const violation = vi.fn<() => void>();
     initWebVitals({
       analyticsEndpoint: "/metrics-fixture",
       onViolation: violation,

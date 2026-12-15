@@ -30,7 +30,7 @@ const plain = (text: string | null | undefined) =>
 function headerProps(): ComponentProps<typeof EmailStudioHeader> {
   return {
     metadata: { id: null, name: "Newsletter", subject: "News", preheader: "" },
-    onMetadataChange: vi.fn(),
+    onMetadataChange: vi.fn<() => void>(),
     isEditorReady: true,
     canUndo: true,
     canRedo: true,
@@ -40,17 +40,17 @@ function headerProps(): ComponentProps<typeof EmailStudioHeader> {
     hasUnsavedChanges: true,
     isFullscreen: false,
     previewDevice: "desktop",
-    onUndo: vi.fn(),
-    onRedo: vi.fn(),
-    onPreview: vi.fn(),
-    onPreviewDeviceChange: vi.fn(),
-    onExportHtml: vi.fn(),
-    onTestSend: vi.fn(),
-    onInsertMergeTag: vi.fn(),
-    onSaveClick: vi.fn(),
-    onNewTemplate: vi.fn(),
-    onLoadTemplate: vi.fn(),
-    onToggleFullscreen: vi.fn(),
+    onUndo: vi.fn<() => void>(),
+    onRedo: vi.fn<() => void>(),
+    onPreview: vi.fn<() => void>(),
+    onPreviewDeviceChange: vi.fn<() => void>(),
+    onExportHtml: vi.fn<() => void>(),
+    onTestSend: vi.fn<() => void>(),
+    onInsertMergeTag: vi.fn<() => void>(),
+    onSaveClick: vi.fn<() => void>(),
+    onNewTemplate: vi.fn<() => void>(),
+    onLoadTemplate: vi.fn<() => void>(),
+    onToggleFullscreen: vi.fn<() => void>(),
   };
 }
 

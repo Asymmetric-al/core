@@ -120,7 +120,7 @@ it("explains unavailable project links and preserves an existing relationship on
         type: "project",
         linked_id: "existing-project",
       }}
-      onOpenChange={vi.fn()}
+      onOpenChange={vi.fn<() => void>()}
     />,
   );
   expect(screen.getByText("Project links aren’t available yet")).toBeTruthy();
@@ -147,7 +147,7 @@ it("offers partner markers and clears an incompatible relationship when changing
         type: "missionary",
         linked_id: "existing-member",
       }}
-      onOpenChange={vi.fn()}
+      onOpenChange={vi.fn<() => void>()}
     />,
   );
   fireEvent.click(screen.getByRole("combobox", { name: "Marker type" }));
@@ -365,7 +365,7 @@ it("shows map loading, a retryable failure and the first-location action", async
 
 it("preserves a failed save and lets the same draft retry", async () => {
   upsert.mockRejectedValueOnce(new Error("Save failed"));
-  const close = vi.fn();
+  const close = vi.fn<() => void>();
   render(
     <LocationEditor
       isOpen

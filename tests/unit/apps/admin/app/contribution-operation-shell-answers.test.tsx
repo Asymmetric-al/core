@@ -113,7 +113,7 @@ function shell(open: boolean, donationId = DONATION_ID) {
     <QueryProvider>
       <ContributionOperationShell
         open={open}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         operation={OPERATION_DEFINITIONS.refund}
         donationId={donationId}
         sourceSurface="contribution_hub"

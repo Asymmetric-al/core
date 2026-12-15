@@ -145,7 +145,7 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
   });
 
   it("keeps stored editor content, its label and bottom toolbar while the feed owns its density", () => {
-    const changed = vi.fn();
+    const changed = vi.fn<() => void>();
 
     const { container } = render(
       <LegacyRichTextEditor

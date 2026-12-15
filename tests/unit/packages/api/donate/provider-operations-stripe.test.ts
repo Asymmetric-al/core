@@ -748,7 +748,11 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
 
     for (const [label, status, rawBody] of cases) {
       const unhandled: unknown[] = [];
-      const listener = (reason: unknown) => unhandled.push(reason);
+
+      const listener = (reason: unknown) => {
+        unhandled.push(reason);
+      };
+
       process.on("unhandledRejection", listener);
 
       try {
@@ -760,7 +764,9 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         );
 
         const elapsed = performance.now() - started;
-        await new Promise((done) => setTimeout(done, 50));
+        await new Promise((done) => {
+          setTimeout(done, 50);
+        });
         got.push(
           `${label}: ${result.result} ${"errorCode" in result ? result.errorCode : "-"}, ${fake.calls()} send, ${elapsed < 2000 ? "at once" : "by the timer"}, ${unhandled.length} unhandled`,
         );
@@ -1048,7 +1054,9 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
 
     const stillHeld = await Promise.race([
       fake.held().then(() => "a hold is pending"),
-      new Promise((done) => setTimeout(() => done("no hold pending"), 100)),
+      new Promise((done) => {
+        setTimeout(() => done("no hold pending"), 100);
+      }),
     ]);
 
     expect(stillHeld).toBe("no hold pending");

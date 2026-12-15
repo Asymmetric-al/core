@@ -827,7 +827,10 @@ describe("the shared mirror fetch", () => {
       plain(upstream, "update-ref", `refs/heads/${branch}`, moved);
     }
 
-    const pause = () => new Promise((resolve) => setTimeout(resolve, 25));
+    const pause = () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 25);
+      });
 
     await Promise.all([
       fetchMirror({ git, paths: real, pause }),

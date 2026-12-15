@@ -72,7 +72,10 @@ afterEach(() => {
 describe("Mission Control navigation search", () => {
   it("matches module and page aliases without exposing restricted destinations", async () => {
     const view = render(
-      <MissionControlNavigationSearch role="admin" onNavigate={vi.fn()} />,
+      <MissionControlNavigationSearch
+        role="admin"
+        onNavigate={vi.fn<() => void>()}
+      />,
     );
 
     fireEvent.click(
@@ -94,7 +97,10 @@ describe("Mission Control navigation search", () => {
     cleanup();
 
     const restricted = render(
-      <MissionControlNavigationSearch role="staff" onNavigate={vi.fn()} />,
+      <MissionControlNavigationSearch
+        role="staff"
+        onNavigate={vi.fn<() => void>()}
+      />,
     );
 
     fireEvent.click(
@@ -113,7 +119,10 @@ describe("Mission Control navigation search", () => {
   it("preserves another modal's keyboard ownership", async () => {
     const view = render(
       <>
-        <MissionControlNavigationSearch role="admin" onNavigate={vi.fn()} />
+        <MissionControlNavigationSearch
+          role="admin"
+          onNavigate={vi.fn<() => void>()}
+        />
         <Dialog open>
           <DialogContent>
             <DialogTitle>Edit record</DialogTitle>
@@ -135,7 +144,10 @@ describe("Mission Control navigation search", () => {
 
   it("toggles an open palette when its non-editing control owns focus", async () => {
     const view = render(
-      <MissionControlNavigationSearch role="admin" onNavigate={vi.fn()} />,
+      <MissionControlNavigationSearch
+        role="admin"
+        onNavigate={vi.fn<() => void>()}
+      />,
     );
 
     fireEvent.click(
@@ -155,7 +167,10 @@ describe("Mission Control navigation search", () => {
     setPlatform("apple");
 
     const view = render(
-      <MissionControlNavigationSearch role="admin" onNavigate={vi.fn()} />,
+      <MissionControlNavigationSearch
+        role="admin"
+        onNavigate={vi.fn<() => void>()}
+      />,
     );
 
     const trigger = view.getAllByRole("button", {
@@ -176,7 +191,10 @@ describe("Mission Control navigation search", () => {
 
   it("opens advertised keyboard search with only the role's permitted routes", async () => {
     const view = render(
-      <MissionControlNavigationSearch role="staff" onNavigate={vi.fn()} />,
+      <MissionControlNavigationSearch
+        role="staff"
+        onNavigate={vi.fn<() => void>()}
+      />,
     );
 
     const trigger = view.getAllByRole("button", {
@@ -193,7 +211,7 @@ describe("Mission Control navigation search", () => {
   });
 
   it("runs a real navigation command and restores trigger focus on dismissal", async () => {
-    const navigate = vi.fn();
+    const navigate = vi.fn<() => void>();
 
     const view = render(
       <MissionControlNavigationSearch role="admin" onNavigate={navigate} />,
@@ -217,7 +235,7 @@ describe("Mission Control navigation search", () => {
   });
 
   it("finds the pages inside a module", async () => {
-    const navigate = vi.fn();
+    const navigate = vi.fn<() => void>();
 
     const view = render(
       <MissionControlNavigationSearch role="admin" onNavigate={navigate} />,
@@ -240,7 +258,10 @@ describe("Mission Control navigation search", () => {
     const view = render(
       <>
         <input aria-label="Message" />
-        <MissionControlNavigationSearch role="admin" onNavigate={vi.fn()} />
+        <MissionControlNavigationSearch
+          role="admin"
+          onNavigate={vi.fn<() => void>()}
+        />
       </>,
     );
 

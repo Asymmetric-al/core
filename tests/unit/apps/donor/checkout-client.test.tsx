@@ -1515,7 +1515,9 @@ describe("AL-2681 closing round Q5: 'unavailable' says 'nothing was charged' onl
     configAnswer = { status: 503, body: { error: "giving_unavailable" } };
     render(<CheckoutPageClient {...props()} />);
     await waitFor(() => expect(calls.length).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
     expect(screen.queryByText(NOT_CHARGED)).toBeNull();
     expect(screen.queryByText(UNAVAILABLE)).toBeNull();
     release();
@@ -1770,7 +1772,9 @@ describe("AL-2681 bounded addition R2: a held payment belongs to one gift, acros
     const release = gate();
     view.rerender(<CheckoutPageClient {...at(OTHER_FUND)} />);
     await waitFor(() => expect(configReadsFor(OTHER_FUND)).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
     expect(screen.queryByText(NOT_CHARGED)).toBeNull();
     release();
     await expect(
@@ -2582,7 +2586,9 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
     );
 
   const sleep = (ms: number) =>
-    new Promise<void>((resolve) => setTimeout(resolve, ms));
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, ms);
+    });
 
   it("item 62: a payment left processing offers no Give again, and its key and the tab's payment stay", async () => {
     stripe.outcomes = ["processing"];
@@ -2823,7 +2829,10 @@ describe("AL-2681 part C-3, issue 2857 item 72: a submission whose form went awa
     const gates: (() => void)[] = [];
 
     const opened: Promise<void>[] = [0, 1].map(
-      () => new Promise<void>((resolve) => gates.push(resolve)),
+      () =>
+        new Promise<void>((resolve) => {
+          gates.push(resolve);
+        }),
     );
 
     let donateCalls = 0;
@@ -2855,7 +2864,9 @@ describe("AL-2681 part C-3, issue 2857 item 72: a submission whose form went awa
     expect(donates()[1]?.body.key).toBe(donates()[0]?.body.key);
 
     gates[0]!();
-    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 50);
+    });
     expect(stripe.confirms).toEqual([]);
 
     gates[1]!();
@@ -2872,7 +2883,10 @@ describe("AL-2681 part C-3 fix round R1, issue 2857 item 72: a form that went aw
     const gates: (() => void)[] = [];
 
     const opened: Promise<void>[] = [0, 1].map(
-      () => new Promise<void>((resolve) => gates.push(resolve)),
+      () =>
+        new Promise<void>((resolve) => {
+          gates.push(resolve);
+        }),
     );
 
     const state = { calls: 0 };
@@ -2921,7 +2935,9 @@ describe("AL-2681 part C-3 fix round R1, issue 2857 item 72: a form that went aw
       await waitFor(() => expect(state.calls).toBe(2));
 
       gates[0]!();
-      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 50);
+      });
       expect(storedGiftKeys()).toEqual([donates()[1]?.body.key]);
 
       gates[1]!();
@@ -2953,7 +2969,9 @@ describe("AL-2681 part C-3 fix round R1, issue 2857 item 72: a form that went aw
     await waitFor(() => expect(state.calls).toBe(1));
 
     finishSubmit();
-    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 50);
+    });
 
     gates[0]!();
     await screen.findByText("Your gift was received.");
@@ -3308,7 +3326,9 @@ describe("AL-2681 item 61 fix round: whatever changes the gift lets its key and 
       `https://ministry.example.test/checkout?fund_id=${FUND}&amount=25.00&coverFees=0`,
     );
     fireEvent.click(guest);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
     expect(donates()).toHaveLength(1);
     expect(stripe.confirms).toEqual([]);
   });
@@ -3627,7 +3647,9 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
       }
 
       gated.open();
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
 
       if (change === "a press of the guest link") {
         expect(region()).not.toBeNull();
@@ -3726,7 +3748,9 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
     expect(donates()[1]!.body.key).toBe(key);
     fireEvent.click(screen.getByRole("checkbox", { name: /Give anonymously/ }));
     gated.open();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
     const box = screen.queryByRole("checkbox", { name: /Give anonymously/ });
 
     if (box && box.getAttribute("aria-checked") === "true") {
@@ -3880,7 +3904,9 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
       />,
     );
     gated.open();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
     expect(region()).toBeNull();
     await waitFor(() => expect(pageLocks.held.size).toBe(0));
   });
@@ -3919,7 +3945,9 @@ describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkou
         <CheckoutPageClient {...props({ accountLinks: false, ...over })} />,
       );
 
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 120);
+      });
       expect(
         screen.queryByRole("link", {
           name: "Sign in to give from your account",
@@ -3960,7 +3988,9 @@ describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkou
       />,
     );
 
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => {
+      setTimeout(r, 40);
+    });
     expect(stripe.retrieved).toEqual([]);
     first.unmount();
 
@@ -3986,7 +4016,9 @@ describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkou
       />,
     );
 
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => {
+      setTimeout(r, 40);
+    });
     expect(stripe.retrieved).toEqual([]);
     second.unmount();
 
@@ -4019,7 +4051,9 @@ describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkou
         />,
       );
 
-      await new Promise((r) => setTimeout(r, 40));
+      await new Promise((r) => {
+        setTimeout(r, 40);
+      });
       view.unmount();
 
       return window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE);
@@ -4348,7 +4382,10 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
     stripe.loads = [];
   }
 
-  const quiet = () => new Promise((resolve) => setTimeout(resolve, 120));
+  const quiet = () =>
+    new Promise((resolve) => {
+      setTimeout(resolve, 120);
+    });
 
   it("H3: signed out after a signed-in gift, the next load forgets the tab's payment before any read and shows nothing of it", async () => {
     nextLoad(await giveOnCore("succeed"));
@@ -4722,7 +4759,10 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     });
   }
 
-  const quiet = () => new Promise((resolve) => setTimeout(resolve, 120));
+  const quiet = () =>
+    new Promise((resolve) => {
+      setTimeout(resolve, 120);
+    });
 
   it("keeps a changed amount from opening a second signed-in gift", async () => {
     await lostOnCore();

@@ -88,8 +88,8 @@ it("hides cached profile fields after successful logout (D-18, AL-2671 N6 PR 1: 
   await act(async () => {
     await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
-      logger: { warn: vi.fn() },
-      redirect: vi.fn(),
+      logger: { warn: vi.fn<() => void>() },
+      redirect: vi.fn<() => void>(),
     });
   });
   expect(screen.queryByRole("textbox", { name: "First name" })).toBeNull();
@@ -335,7 +335,10 @@ it("saves a switch's changes in click order, so a slow save can't win", async ()
 
   fixture.mutateAsync
     .mockImplementationOnce(
-      () => new Promise<void>((resolve) => (finishFirst = resolve)),
+      () =>
+        new Promise<void>((resolve) => {
+          finishFirst = resolve;
+        }),
     )
     .mockResolvedValue(undefined);
   render(<DonorSettingsPage />);

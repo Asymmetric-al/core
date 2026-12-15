@@ -342,7 +342,9 @@ console.log("Base UI compliance fixture: http://127.0.0.1:5198");
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, async () => {
-    await new Promise((resolveClose) => server.httpServer.close(resolveClose));
+    await new Promise((resolveClose) => {
+      server.httpServer.close(resolveClose);
+    });
     process.exit(0);
   });
 }

@@ -42,9 +42,9 @@ test("names each task card's actions menu for its own task", async () => {
           key={task.id}
           task={task}
           index={index}
-          onComplete={vi.fn()}
-          onEdit={vi.fn()}
-          onDelete={vi.fn()}
+          onComplete={vi.fn<() => void>()}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
         />
       ))}
     </>,
@@ -77,8 +77,8 @@ test("gives a task card's completion checkbox one name in both states", () => {
           task={task}
           index={index}
           onComplete={() => onComplete(task.id)}
-          onEdit={vi.fn()}
-          onDelete={vi.fn()}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
         />
       ))}
     </>,
@@ -101,17 +101,17 @@ test("gives a task card's completion checkbox one name in both states", () => {
 });
 
 test("names each table row's actions menu for its own task", async () => {
-  const onEdit = vi.fn();
+  const onEdit = vi.fn<() => void>();
   render(
     <TaskTable
       tasks={[anna, ben]}
       selectedTaskIds={[]}
-      onToggleSelection={vi.fn()}
-      onSelectAll={vi.fn()}
-      onTaskClick={vi.fn()}
-      onStatusChange={vi.fn()}
+      onToggleSelection={vi.fn<() => void>()}
+      onSelectAll={vi.fn<() => void>()}
+      onTaskClick={vi.fn<() => void>()}
+      onStatusChange={vi.fn<() => void>()}
       onEdit={onEdit}
-      onDelete={vi.fn()}
+      onDelete={vi.fn<() => void>()}
     />,
   );
 

@@ -108,7 +108,7 @@ describe("client session auth state", () => {
       vi.fn(async () => await (answers.shift() ?? answers[0]!)()),
     );
     await setSignal(firstUser.id);
-    const states = vi.fn();
+    const states = vi.fn<() => void>();
 
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
@@ -236,7 +236,7 @@ describe("client session auth state", () => {
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
 
-    const stop = subscribeToClientAuthState(vi.fn());
+    const stop = subscribeToClientAuthState(vi.fn<() => void>());
     await vi.waitFor(() => expect(route).toHaveBeenCalledOnce());
     stop();
     await setSignal("user-2");
@@ -248,8 +248,8 @@ describe("client session auth state", () => {
 
 describe("client session sign-out", () => {
   it("does not redirect when server sign-out fails", async () => {
-    const notify = vi.fn();
-    const redirect = vi.fn();
+    const notify = vi.fn<() => void>();
+    const redirect = vi.fn<() => void>();
 
     const signOutOnServer = vi.fn(async () => ({
       ok: false,
@@ -276,8 +276,8 @@ describe("client session sign-out", () => {
 
   it("fails closed when server sign-out rejects unexpectedly", async () => {
     const logger = { warn: vi.fn() };
-    const notify = vi.fn();
-    const redirect = vi.fn();
+    const notify = vi.fn<() => void>();
+    const redirect = vi.fn<() => void>();
     const error = new Error("network unavailable");
 
     const signOutOnServer = vi.fn(async () => {
@@ -310,7 +310,7 @@ describe("client session sign-out", () => {
   });
 
   it("redirects after server sign-out succeeds, with no browser-side provider call (D-18, AL-2671 N6 PR 1: the server clears the HttpOnly cookie; the browser holds nothing to clear)", async () => {
-    const redirect = vi.fn();
+    const redirect = vi.fn<() => void>();
     const signOutOnServer = vi.fn(async () => ({ ok: true }));
 
     const { signOutClientSession } =
@@ -446,7 +446,7 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       const { subscribeToClientAuthState } =
         await import("../../../packages/auth/client-session");
 
-      const first = vi.fn();
+      const first = vi.fn<() => void>();
 
       const stopFirst = subscribeToClientAuthState(first, {
         includeProfile: false,
@@ -486,7 +486,7 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       );
       document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
 
-      const second = vi.fn();
+      const second = vi.fn<() => void>();
 
       const stopSecond = subscribeToClientAuthState(second, {
         includeProfile: false,

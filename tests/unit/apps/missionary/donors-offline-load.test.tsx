@@ -123,7 +123,12 @@ const page = () => (
 
 /** Long enough for a load that could run to answer. */
 const settle = () =>
-  act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  act(
+    () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      }),
+  );
 
 const TILES = ["Partners", "Given, all time", "Monthly partners"] as const;
 

@@ -2024,7 +2024,9 @@ describe.skipIf(!ADMIN_URL)(
                 break;
               }
 
-              await new Promise((resolve) => setTimeout(resolve, 25));
+              await new Promise((resolve) => {
+                setTimeout(resolve, 25);
+              });
             }
 
             expect(

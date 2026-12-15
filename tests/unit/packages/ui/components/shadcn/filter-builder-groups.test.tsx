@@ -260,7 +260,7 @@ describe("FilterBuilder with groups", () => {
       <FilterBuilder
         fields={fields}
         value={{ logic: "and", conditions: [A, B], groups: [] }}
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         variant="inline"
       />,
     );

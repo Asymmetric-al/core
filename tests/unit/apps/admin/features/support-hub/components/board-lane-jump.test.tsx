@@ -337,7 +337,9 @@ describe("Support board keyboard moves", () => {
     await screen.findByRole("region", {
       name: "Pending conversations, 2 items",
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
     expect(document.activeElement).toBe(search);
   });
 

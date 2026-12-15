@@ -583,7 +583,9 @@ describe("composer autosave", () => {
         init?.method === "PATCH" &&
         JSON.parse(String(init.body)).status === "draft"
       ) {
-        return await new Promise<Response>((resolve) => finish.push(resolve));
+        return await new Promise<Response>((resolve) => {
+          finish.push(resolve);
+        });
       }
 
       return await base(input, init);
@@ -691,9 +693,9 @@ describe("composer autosave", () => {
       const body = init?.body ? JSON.parse(String(init.body)) : null;
 
       if (init?.method === "PATCH" && body?.status === "draft") {
-        return await new Promise<Response>(
-          (resolve) => (finishAutosave = resolve),
-        );
+        return await new Promise<Response>((resolve) => {
+          finishAutosave = resolve;
+        });
       }
 
       return await base(input, init);
@@ -713,7 +715,9 @@ describe("composer autosave", () => {
       publishing = result.current.handlePost("published");
     });
     // The publish waits behind the autosave rather than racing it.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
     expect(patchCalls()).toHaveLength(1);
 
     await act(async () => {
@@ -1513,9 +1517,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
         holdNextAnswer = false;
 
-        return await new Promise<Response>((resolve) =>
-          heldAnswers.push(() => resolve(answer)),
-        );
+        return await new Promise<Response>((resolve) => {
+          heldAnswers.push(() => resolve(answer));
+        });
       }
 
       if (patched && init?.method === "DELETE") {
@@ -1553,12 +1557,12 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         const [entry] = deferStatuses.splice(at, 1);
         const snapshot = entry?.atRelease ? null : answer();
 
-        return await new Promise<Response>((resolve) =>
+        return await new Promise<Response>((resolve) => {
           deferred.push({
             status,
             release: () => resolve(snapshot ?? answer()),
-          }),
-        );
+          });
+        });
       }
 
       if (url.startsWith("/api/follower-requests")) {
@@ -1650,9 +1654,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
     it("two tabs: when another tab saved after this tab's autosave, the first tab's next save is refused, not applied, and its writing stays", async () => {
       const srv = server();
-      srv.afterBareSave(() =>
-        srv.otherTab("draft-1", { content: "<p>Other tab</p>" }),
-      );
+      srv.afterBareSave(() => {
+        srv.otherTab("draft-1", { content: "<p>Other tab</p>" });
+      });
       const { result } = await editing(srv);
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       act(() => result.current.setPostContent("<p>Two</p>"));
@@ -1914,9 +1918,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
     it("15: a hold whose stored words changed offers the stored update; it asks before replacing unsaved writing, then loads the stored words and their revision", async () => {
       const srv = server();
-      srv.afterBareSave(() =>
-        srv.otherTab("draft-1", { content: "<p>Other tab</p>" }),
-      );
+      srv.afterBareSave(() => {
+        srv.otherTab("draft-1", { content: "<p>Other tab</p>" });
+      });
       const view = await editingDraft();
       act(() => view.result.current.setPostContent("<p>Two</p>"));
       await act(() => view.result.current.handlePost("draft"));
@@ -1936,7 +1940,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
     it("15: an update published elsewhere is found where it now is: Published shows the stored row, Drafts no stand-in, and the hold says it changed", async () => {
       const srv = server();
-      srv.afterBareSave(() => srv.otherTab("draft-1", { status: "published" }));
+      srv.afterBareSave(() => {
+        srv.otherTab("draft-1", { status: "published" });
+      });
       const view = await editingDraft();
       act(() => view.result.current.setPostContent("<p>Two</p>"));
       await act(() => view.result.current.handlePost("draft"));
@@ -1950,7 +1956,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
     it("15: an update gone from both lists leaves them, and what was written stays as unsaved writing for a new update", async () => {
       const srv = server();
-      srv.afterBareSave(() => srv.remove("draft-1"));
+      srv.afterBareSave(() => {
+        srv.remove("draft-1");
+      });
       const view = await editingDraft();
       act(() => view.result.current.setPostContent("<p>Two</p>"));
       await act(() => view.result.current.handlePost("draft"));
@@ -1990,9 +1998,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
     it("15: a refresh that cannot read the update says so and leaves the hold's kind, the lists and the revisions as they were", async () => {
       const srv = server();
-      srv.afterBareSave(() =>
-        srv.otherTab("draft-1", { content: "<p>Other tab</p>" }),
-      );
+      srv.afterBareSave(() => {
+        srv.otherTab("draft-1", { content: "<p>Other tab</p>" });
+      });
       const view = await editingDraft();
       act(() => view.result.current.setPostContent("<p>Two</p>"));
       await act(() => view.result.current.handlePost("draft"));
@@ -2246,7 +2254,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         });
         vi.useRealTimers();
         await act(async () => {
-          await new Promise((resolve) => setTimeout(resolve, 0));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 0);
+          });
         });
         expect(srv.sent).toEqual([]);
         expect(srv.stored.get(id)!.content).toBe("<p>Other tab</p>");
@@ -2303,9 +2313,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
       it("F2: a save that ends in a changed hold leaves the writing unsaved, so Reload and Edit ask before they replace it", async () => {
         const srv = server();
-        srv.afterBareSave(() =>
-          srv.otherTab("draft-1", { content: "<p>Other tab</p>" }),
-        );
+        srv.afterBareSave(() => {
+          srv.otherTab("draft-1", { content: "<p>Other tab</p>" });
+        });
         const view = await editingDraft();
         act(() => view.result.current.setPostContent("<p>Two</p>"));
         await act(() => view.result.current.handlePost("draft"));
@@ -2358,7 +2368,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           ],
         });
 
-        srv.afterBareSave(() => srv.remove("draft-1"));
+        srv.afterBareSave(() => {
+          srv.remove("draft-1");
+        });
         const view = remountable();
         await waitFor(() => expect(view.result.current.drafts).toHaveLength(2));
 
@@ -2389,7 +2401,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
       it("F3: a queued save of an update the page already knows is gone puts no hold back and says nothing about a hold", async () => {
         const srv = server();
-        srv.afterBareSave(() => srv.remove("draft-1"));
+        srv.afterBareSave(() => {
+          srv.remove("draft-1");
+        });
         const view = await editingDraft();
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         srv.holdNextAnswer();
@@ -2439,9 +2453,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     describe("round 2, R1: an autosave never unpublishes (issue 2850 item 32, the page's half)", () => {
       async function changedHold() {
         const srv = server();
-        srv.afterBareSave(() =>
-          srv.otherTab("draft-1", { content: "<p>Other tab</p>" }),
-        );
+        srv.afterBareSave(() => {
+          srv.otherTab("draft-1", { content: "<p>Other tab</p>" });
+        });
         const view = await editingDraft();
         act(() => view.result.current.setPostContent("<p>Two</p>"));
         await act(() => view.result.current.handlePost("draft"));
@@ -2511,9 +2525,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
       async function changedHold() {
         const srv = server();
-        srv.afterBareSave(() =>
-          srv.otherTab("draft-1", { content: "<p>Other tab</p>" }),
-        );
+        srv.afterBareSave(() => {
+          srv.otherTab("draft-1", { content: "<p>Other tab</p>" });
+        });
         const view = await editingDraft();
         act(() => view.result.current.setPostContent("<p>Two</p>"));
         await act(() => view.result.current.handlePost("draft"));
@@ -2551,7 +2565,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
       it("item 28: the next save expects the revision its own write stored, never one a later read finds, so another tab's write in between is not replaced", async () => {
         const srv = server();
-        srv.afterBareSave(() => srv.otherTab("draft-1", {}));
+        srv.afterBareSave(() => {
+          srv.otherTab("draft-1", {});
+        });
         const view = await editingDraft();
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         act(() => view.result.current.setPostContent("<p>Two</p>"));
@@ -2720,7 +2736,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           );
 
           if (outcome === "lost") {
-            srv.afterBareSave(() => srv.remove("draft-1"));
+            srv.afterBareSave(() => {
+              srv.remove("draft-1");
+            });
             await act(() => view.result.current.handlePost("draft"));
             expect(view.result.current.editingPostId).toBeNull();
           } else {
@@ -2789,7 +2807,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         expect(srv.sent).toEqual([R1]);
         await act(async () => {
           srv.deferred[0]!.release();
-          await new Promise((resolve) => setTimeout(resolve, 20));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 20);
+          });
         });
         expect(view.result.current.saveHold).toBeNull();
         expect(toast.error).not.toHaveBeenCalledWith(CHANGED);
@@ -2811,7 +2831,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         expect(view.result.current.drafts).toEqual([]);
         await act(async () => {
           srv.deferred[0]!.release();
-          await new Promise((resolve) => setTimeout(resolve, 20));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 20);
+          });
         });
         expect(view.result.current.drafts).toEqual([]);
       });
@@ -2830,7 +2852,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         refusing = false;
         await act(async () => {
           window.dispatchEvent(new Event("focus"));
-          await new Promise((resolve) => setTimeout(resolve, 0));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 0);
+          });
         });
         await waitFor(() => expect(view.result.current.notSetUp).toBe(false));
         await waitFor(() =>
@@ -2871,7 +2895,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
             }
 
             if (gated && mode === "refused") {
-              await new Promise((resolve) => setTimeout(resolve, 15));
+              await new Promise((resolve) => {
+                setTimeout(resolve, 15);
+              });
 
               return await base(input, init);
             }
@@ -2921,7 +2947,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         async function probe() {
           await act(async () => {
             window.dispatchEvent(new Event("focus"));
-            await new Promise((resolve) => setTimeout(resolve, 60));
+            await new Promise((resolve) => {
+              setTimeout(resolve, 60);
+            });
           });
         }
 
@@ -3033,12 +3061,16 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
           for (let step = 0; step < 6; step += 1) {
             await act(async () => {
-              await new Promise((resolve) => setTimeout(resolve, 5));
+              await new Promise((resolve) => {
+                setTimeout(resolve, 5);
+              });
             });
           }
 
           await act(async () => {
-            await new Promise((resolve) => setTimeout(resolve, 40));
+            await new Promise((resolve) => {
+              setTimeout(resolve, 40);
+            });
           });
           expect(history.slice(from)).not.toContain(false);
           expect(view.result.current.notSetUp).toBe(true);
@@ -3090,7 +3122,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         const beforeAsk = fetchMock.mock.calls.length;
         await act(async () => {
           window.dispatchEvent(new Event("focus"));
-          await new Promise((resolve) => setTimeout(resolve, 0));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 0);
+          });
         });
         const reads = fetchMock.mock.calls.slice(beforeAsk);
         expect(reads.length).toBeGreaterThan(0);
@@ -3112,7 +3146,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         act(() => view.result.current.setPostContent("<p>Three</p>"));
         await act(async () => {
           srv.heldAnswers[0]!();
-          await new Promise((resolve) => setTimeout(resolve, 20));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 20);
+          });
         });
         expect(srv.stored.get("draft-1")!.content).toBe("<p>Two</p>");
         expect(view.result.current.lastSaved).toBeNull();
@@ -3129,7 +3165,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         refusing = false;
         await act(async () => {
           window.dispatchEvent(new Event("focus"));
-          await new Promise((resolve) => setTimeout(resolve, 0));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 0);
+          });
         });
         await waitFor(() => expect(view.result.current.notSetUp).toBe(false));
       });

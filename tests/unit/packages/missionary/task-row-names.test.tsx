@@ -33,8 +33,8 @@ function renderRows(tasks: Task[], onComplete = vi.fn()) {
           task={task}
           index={index}
           onComplete={() => onComplete(task.id)}
-          onEdit={vi.fn()}
-          onDelete={vi.fn()}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
         />
       ))}
     </>,

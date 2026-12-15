@@ -146,7 +146,9 @@ test("asks again once the task that began the load is over and the document is s
   jsdomNavigation.mockRestore();
   payloadPrompt.mockClear();
 
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
   const event = unload();
   expect(payloadPrompt).toHaveBeenCalledOnce();
   expect(event.defaultPrevented).toBe(true);

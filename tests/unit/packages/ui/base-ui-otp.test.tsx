@@ -45,7 +45,7 @@ function Slots() {
 
 describe("shared Base UI OTP Field", () => {
   it("labels real input slots and submits a normalized pasted code once", () => {
-    const completed = vi.fn();
+    const completed = vi.fn<() => void>();
     render(
       <form aria-label="Verification">
         <label htmlFor="code">Verification code</label>
@@ -76,7 +76,7 @@ describe("shared Base UI OTP Field", () => {
   });
 
   it("supports controlled values, validation, and live completion classes", () => {
-    const invalid = vi.fn();
+    const invalid = vi.fn<() => void>();
 
     function ControlledCode() {
       const [value, setValue] = useState("");

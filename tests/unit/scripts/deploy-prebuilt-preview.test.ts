@@ -17,7 +17,7 @@ describe("prebuilt preview delivery", () => {
       stdout: "https://admin-test.vercel.app\n",
     }));
 
-    const remove = vi.fn();
+    const remove = vi.fn<() => void>();
     expect(
       deployPrebuiltPreview({
         app: "admin",
@@ -54,7 +54,7 @@ describe("prebuilt preview delivery", () => {
   });
 
   it("cleans transient state and withholds credential-bearing output on failure", () => {
-    const remove = vi.fn();
+    const remove = vi.fn<() => void>();
 
     const run = vi.fn(() => ({
       status: 1,
@@ -116,7 +116,7 @@ describe("prebuilt preview delivery", () => {
   ])(
     "reports bounded failure diagnostics without exposing child output ($expected)",
     ({ result, expected }) => {
-      const remove = vi.fn();
+      const remove = vi.fn<() => void>();
 
       const run = vi
         .fn()
@@ -174,7 +174,12 @@ describe("prebuilt preview delivery", () => {
         .mockReturnValueOnce({ status: 1, stderr });
 
       expect(() =>
-        deployPrebuiltPreview({ app: "admin", env, run, remove: vi.fn() }),
+        deployPrebuiltPreview({
+          app: "admin",
+          env,
+          run,
+          remove: vi.fn<() => void>(),
+        }),
       ).toThrow(`categories=${category}`);
 
       try {
@@ -182,7 +187,7 @@ describe("prebuilt preview delivery", () => {
           app: "admin",
           env,
           run: vi.fn().mockReturnValue({ status: 1, stderr }),
-          remove: vi.fn(),
+          remove: vi.fn<() => void>(),
         });
       } catch (error) {
         expect(error instanceof Error ? error.message : "").not.toContain(
@@ -204,7 +209,7 @@ describe("prebuilt preview delivery", () => {
         app: "admin",
         env,
         run: vi.fn().mockReturnValue({ status: 1, stderr }),
-        remove: vi.fn(),
+        remove: vi.fn<() => void>(),
       }),
     ).toThrow(`categories=${category}`);
   });
@@ -213,7 +218,7 @@ describe("prebuilt preview delivery", () => {
     "rejects an absent or invalid explicit PR branch (%s) before local mutation",
     (branch) => {
       const run = vi.fn();
-      const remove = vi.fn();
+      const remove = vi.fn<() => void>();
       expect(() =>
         deployPrebuiltPreview({
           app: "admin",
@@ -229,7 +234,7 @@ describe("prebuilt preview delivery", () => {
 
   it("rejects mismatched app/project credentials before touching local state", () => {
     const run = vi.fn();
-    const remove = vi.fn();
+    const remove = vi.fn<() => void>();
     expect(() =>
       deployPrebuiltPreview({ app: "donor", env, run, remove }),
     ).toThrow("configured Core app/team");

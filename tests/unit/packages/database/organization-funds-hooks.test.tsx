@@ -128,7 +128,9 @@ describe("AL-2681 WP8d PR 2: useOrganizationFundsSummary", () => {
       { wrapper: Wrapper },
     );
 
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(result.current.summary).toBeNull();
   });
@@ -222,7 +224,9 @@ describe("AL-2681 WP8d PR 2: useOrganizationFundGifts", () => {
       wrapper: Wrapper,
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(result.current.gifts).toBeNull();
     expect(result.current.isLoading).toBe(false);

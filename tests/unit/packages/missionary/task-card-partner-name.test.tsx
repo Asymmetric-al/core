@@ -35,9 +35,9 @@ function renderBoard() {
     <TaskKanbanBoard
       tasks={[task]}
       onMoveTask={vi.fn().mockResolvedValue(true)}
-      onEditTask={vi.fn()}
+      onEditTask={vi.fn<() => void>()}
       onCompleteTask={vi.fn()}
-      onDeleteTask={vi.fn()}
+      onDeleteTask={vi.fn<() => void>()}
     />,
   );
 }

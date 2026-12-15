@@ -82,7 +82,7 @@ describe("the Ministry Update comments dialog (@asym/ui)", () => {
           updateId="update-1"
           transport={transport}
           open
-          onOpenChange={vi.fn()}
+          onOpenChange={vi.fn<() => void>()}
           canComment={false}
         />
       </QueryClientProvider>,
@@ -116,7 +116,11 @@ describe("the missionary workspace's comments dialog", () => {
           })
         }
       >
-        <CommentsDialog postId="post-1" open onOpenChange={vi.fn()} />
+        <CommentsDialog
+          postId="post-1"
+          open
+          onOpenChange={vi.fn<() => void>()}
+        />
       </MissionaryQueryClientProvider>,
     );
     await screen.findByText(NAMELESS.content);

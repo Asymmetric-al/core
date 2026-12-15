@@ -43,8 +43,8 @@ describe("Base UI className merging", () => {
   it("recomputes classes when Base UI state changes without breaking render refs or handlers", () => {
     const ref = createRef<HTMLButtonElement>();
     const renderedRef = createRef<HTMLButtonElement>();
-    const consumerClick = vi.fn();
-    const renderedClick = vi.fn();
+    const consumerClick = vi.fn<() => void>();
+    const renderedClick = vi.fn<() => void>();
     render(
       <Collapsible>
         <CollapsibleTrigger
@@ -83,7 +83,7 @@ describe("Base UI className merging", () => {
   });
 
   it("preserves consumers' cancellation of Base UI event handling", () => {
-    const renderedClick = vi.fn();
+    const renderedClick = vi.fn<() => void>();
     render(
       <Collapsible>
         <CollapsibleTrigger

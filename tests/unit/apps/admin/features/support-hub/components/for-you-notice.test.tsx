@@ -66,7 +66,7 @@ describe("ForYouNotice", () => {
       mine({ unreadCount: 4 }),
       mine({ firstResponseDueAt: "2026-04-15T11:00:00.000Z" }),
     ];
-    const onShowMine = vi.fn();
+    const onShowMine = vi.fn<() => void>();
     render(<ForYouNotice showMineAction onShowMine={onShowMine} />);
     const notice = screen.getByRole("status", { name: "For you" });
     expect(notice.textContent).toContain(
@@ -89,7 +89,7 @@ describe("ForYouNotice", () => {
       mine({ unreadCount: 1 }),
       mine({ firstResponseDueAt: "2026-04-15T11:00:00.000Z" }),
     ];
-    render(<ForYouNotice showMineAction onShowMine={vi.fn()} />);
+    render(<ForYouNotice showMineAction onShowMine={vi.fn<() => void>()} />);
     const notice = screen.getByRole("status", { name: "For you" });
     expect(notice.textContent).not.toContain("unread");
     expect(notice.textContent).toContain(
@@ -106,7 +106,7 @@ describe("ForYouNotice", () => {
     state.conversations = [mine({ unreadCount: 1 })];
 
     const { container } = render(
-      <ForYouNotice showMineAction onShowMine={vi.fn()} />,
+      <ForYouNotice showMineAction onShowMine={vi.fn<() => void>()} />,
     );
 
     expect(container.textContent).toBe("");
@@ -116,7 +116,7 @@ describe("ForYouNotice", () => {
     state.conversations = [mine({})];
 
     const { container } = render(
-      <ForYouNotice showMineAction onShowMine={vi.fn()} />,
+      <ForYouNotice showMineAction onShowMine={vi.fn<() => void>()} />,
     );
 
     expect(container.textContent).toBe("");
@@ -124,7 +124,9 @@ describe("ForYouNotice", () => {
 
   it("drops the Show mine button when the Mine view is already open", () => {
     state.conversations = [mine({ unreadCount: 1 })];
-    render(<ForYouNotice showMineAction={false} onShowMine={vi.fn()} />);
+    render(
+      <ForYouNotice showMineAction={false} onShowMine={vi.fn<() => void>()} />,
+    );
     expect(screen.getByRole("status", { name: "For you" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Show mine" })).toBeNull();
   });

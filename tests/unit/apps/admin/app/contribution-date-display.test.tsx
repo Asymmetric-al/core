@@ -96,7 +96,9 @@ function DateColumn({ row }: { row: Contribution }) {
   const table = useTable({
     features: dataTableFeatures,
     data: [row],
-    columns: getContributionColumns({ onViewContribution: vi.fn() }),
+    columns: getContributionColumns({
+      onViewContribution: vi.fn<() => void>(),
+    }),
   });
 
   const cell = table
@@ -119,7 +121,10 @@ function show(surface: Surface, row: Contribution) {
   if (surface === "detail sheet") {
     return render(
       <QueryProvider>
-        <ContributionDetailSheet contribution={row} onClose={vi.fn()} />
+        <ContributionDetailSheet
+          contribution={row}
+          onClose={vi.fn<() => void>()}
+        />
       </QueryProvider>,
     );
   }
@@ -131,7 +136,7 @@ function show(surface: Surface, row: Contribution) {
       <ContributionsMainBody
         data={[row]}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
   }
@@ -190,7 +195,7 @@ describe.each(["mobile card", "desktop column"] as const)(
           <ContributionsMainBody
             data={[row]}
             isLoading={false}
-            onSelectContribution={vi.fn()}
+            onSelectContribution={vi.fn<() => void>()}
           />
         );
 
@@ -205,8 +210,9 @@ describe.each(["mobile card", "desktop column"] as const)(
       try {
         await act(async () => {
           root = hydrateRoot(container, element, {
-            onRecoverableError: (error) =>
-              recoverableErrors.push(String(error)),
+            onRecoverableError: (error) => {
+              recoverableErrors.push(String(error));
+            },
           });
         });
         await waitFor(() => {

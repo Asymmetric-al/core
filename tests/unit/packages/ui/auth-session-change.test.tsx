@@ -99,8 +99,8 @@ describe("a change of person or organization runs the session-change cleanups wh
   );
 
   it("runs every registered cleanup, and none once it is unregistered", () => {
-    const first = vi.fn();
-    const second = vi.fn();
+    const first = vi.fn<() => void>();
+    const second = vi.fn<() => void>();
     const dropFirst = registerSessionChangeCleanup(first);
     const dropSecond = registerSessionChangeCleanup(second);
     runSessionChangeCleanups();

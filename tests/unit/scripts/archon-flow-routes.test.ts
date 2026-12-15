@@ -98,9 +98,9 @@ function schemaErrors(value: unknown, schema: Schema, at = "$"): string[] {
       return [...errors, `${at} must be an array`];
     }
 
-    value.forEach((item, index) =>
-      errors.push(...schemaErrors(item, schema.items ?? {}, `${at}[${index}]`)),
-    );
+    value.forEach((item, index) => {
+      errors.push(...schemaErrors(item, schema.items ?? {}, `${at}[${index}]`));
+    });
   } else if (schema.type === "string" && typeof value !== "string") {
     errors.push(`${at} must be a string`);
   } else if (schema.type === "boolean" && typeof value !== "boolean") {

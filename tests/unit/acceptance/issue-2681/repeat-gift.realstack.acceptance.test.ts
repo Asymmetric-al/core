@@ -1314,7 +1314,9 @@ describe.skipIf(!ADMIN_URL)(
             break;
           }
 
-          await new Promise((resolve) => setTimeout(resolve, 50));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 50);
+          });
         }
 
         await s1.query("COMMIT");

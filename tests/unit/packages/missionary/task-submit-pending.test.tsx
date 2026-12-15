@@ -85,12 +85,12 @@ it.each([
         finish = resolve;
       }),
     );
-    const onSuccess = vi.fn();
+    const onSuccess = vi.fn<() => void>();
     render(
       <TaskDialog
         open
         task={editing ? task : undefined}
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
         onSuccess={onSuccess}
       />,
     );
@@ -130,7 +130,7 @@ it.each([
 
 /** Opens the dialog and waits for its first field to take focus. */
 async function openTaskDialog() {
-  render(<TaskDialog open onOpenChange={vi.fn()} />);
+  render(<TaskDialog open onOpenChange={vi.fn<() => void>()} />);
   const title = screen.getByRole("textbox", { name: /Title/ });
   await waitFor(() => expect(document.activeElement).toBe(title));
 

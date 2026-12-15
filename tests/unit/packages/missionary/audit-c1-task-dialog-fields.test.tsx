@@ -15,7 +15,7 @@ afterEach(cleanup);
 
 describe("Audit 3 M4: TaskDialog omits unpersisted reminder date and internal notes controls", () => {
   it("does not render Reminder date or Internal notes fields in TaskDialog", () => {
-    render(<TaskDialog open onOpenChange={vi.fn()} />);
+    render(<TaskDialog open onOpenChange={vi.fn<() => void>()} />);
 
     expect(screen.getByRole("textbox", { name: /Title/ })).toBeTruthy();
     expect(screen.getByRole("textbox", { name: "Description" })).toBeTruthy();

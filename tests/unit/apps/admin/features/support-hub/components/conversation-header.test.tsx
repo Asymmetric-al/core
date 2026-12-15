@@ -110,7 +110,10 @@ const conversation = {
 describe("ConversationHeader", () => {
   it("names the status in sentence case in the crumb", () => {
     render(
-      <ConversationHeader conversation={conversation} onClose={vi.fn()} />,
+      <ConversationHeader
+        conversation={conversation}
+        onClose={vi.fn<() => void>()}
+      />,
     );
     const crumb = screen.getByText("Open", { selector: "span" });
     expect(crumb).toBeTruthy();
@@ -119,7 +122,10 @@ describe("ConversationHeader", () => {
 
   it("wraps a long subject to two lines instead of cutting it off", () => {
     render(
-      <ConversationHeader conversation={conversation} onClose={vi.fn()} />,
+      <ConversationHeader
+        conversation={conversation}
+        onClose={vi.fn<() => void>()}
+      />,
     );
     const subject = screen.getByRole("heading", { level: 2 });
     const classes = subject.className.split(" ");
@@ -129,7 +135,10 @@ describe("ConversationHeader", () => {
 
   it("stacks the donor card above the menus unless the pane itself is wide", () => {
     const { container } = render(
-      <ConversationHeader conversation={conversation} onClose={vi.fn()} />,
+      <ConversationHeader
+        conversation={conversation}
+        onClose={vi.fn<() => void>()}
+      />,
     );
 
     // The desktop pane is a third of the page: a viewport breakpoint would
@@ -148,7 +157,10 @@ describe("ConversationHeader", () => {
       "inbox-donor-care": { showContactSidecar: false },
     };
     render(
-      <ConversationHeader conversation={conversation} onClose={vi.fn()} />,
+      <ConversationHeader
+        conversation={conversation}
+        onClose={vi.fn<() => void>()}
+      />,
     );
     expect(inboxSettingsState.requested).toContain("inbox-donor-care");
     expect(screen.queryByText("Donor card")).toBeNull();
@@ -163,14 +175,20 @@ describe("ConversationHeader", () => {
       "inbox-donor-care": { showContactSidecar: true },
     };
     render(
-      <ConversationHeader conversation={conversation} onClose={vi.fn()} />,
+      <ConversationHeader
+        conversation={conversation}
+        onClose={vi.fn<() => void>()}
+      />,
     );
     expect(screen.getByText("Donor card")).toBeTruthy();
   });
 
   it("shows the donor panel when the inbox has no saved settings (the stored default)", () => {
     render(
-      <ConversationHeader conversation={conversation} onClose={vi.fn()} />,
+      <ConversationHeader
+        conversation={conversation}
+        onClose={vi.fn<() => void>()}
+      />,
     );
     expect(screen.getByText("Donor card")).toBeTruthy();
   });
@@ -185,7 +203,7 @@ describe("ConversationHeader", () => {
             labels: [{ id: "l-1", name: "Receipts", tone: "info" }],
           } as never
         }
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
       />,
     );
     const group = screen.getByRole("group", { name: "Conversation settings" });

@@ -210,7 +210,7 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
   });
 
   it("shows a busy placeholder, and no empty text, while the history loads", async () => {
-    mfa.readPlatformHistory.mockReturnValue(new Promise(() => undefined));
+    mfa.readPlatformHistory.mockReturnValue(new Promise(() => {}));
     await showAreaWithHistory();
     const region = await screen.findByRole("region", { name: HISTORY_TITLE });
     expect(region.querySelector('[aria-busy="true"]')).not.toBeNull();

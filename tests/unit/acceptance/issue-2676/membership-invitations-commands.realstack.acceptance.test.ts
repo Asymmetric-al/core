@@ -2251,7 +2251,9 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
 
-        await new Promise((r) => setTimeout(r, 120));
+        await new Promise((r) => {
+          setTimeout(r, 120);
+        });
         await c1.query("commit");
         const inviteRaceOut = await inviteWaiting;
         expect(inviteRaceOut.code).toBe("42501");
@@ -2282,7 +2284,9 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
 
-        await new Promise((r) => setTimeout(r, 120));
+        await new Promise((r) => {
+          setTimeout(r, 120);
+        });
         await c1.query("commit");
         const revokeRaceOut = await revokeWaiting;
         expect(revokeRaceOut.code).toBe("42501");
@@ -2308,7 +2312,9 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
 
-        await new Promise((r) => setTimeout(r, 120));
+        await new Promise((r) => {
+          setTimeout(r, 120);
+        });
         await c1.query("commit");
         const opRaceOut = await opWaiting;
         expect(opRaceOut.code).toBe("42501");
@@ -2370,7 +2376,9 @@ describe.skipIf(!ADMIN_URL)(
           { params: [dblInv.selector, dblInv.verifier] },
         );
 
-        await new Promise((r) => setTimeout(r, 120));
+        await new Promise((r) => {
+          setTimeout(r, 120);
+        });
         await barrier.query("rollback");
         const [r1, r2] = await Promise.all([a1, a2]);
         expect(r1.code, r1.message).toBeNull();
@@ -2417,7 +2425,9 @@ describe.skipIf(!ADMIN_URL)(
           { params: [revInv.selector, revInv.verifier] },
         );
 
-        await new Promise((r) => setTimeout(r, 120));
+        await new Promise((r) => {
+          setTimeout(r, 120);
+        });
         await barrier.query("rollback");
         const [revOut, accOut] = await Promise.all([pRevoke, pAccept]);
         expect(
@@ -2456,7 +2466,9 @@ describe.skipIf(!ADMIN_URL)(
           { aal: "aal2", params: [i.tenantNoAdmin, missEmail] },
         );
 
-        await new Promise((r) => setTimeout(r, 120));
+        await new Promise((r) => {
+          setTimeout(r, 120);
+        });
         await barrier.query("rollback");
         await Promise.all([pAcceptAdmin, pReissue]);
 
@@ -2712,7 +2724,9 @@ describe.skipIf(!ADMIN_URL)(
             return;
           }
 
-          await new Promise((r) => setTimeout(r, 20));
+          await new Promise((r) => {
+            setTimeout(r, 20);
+          });
         }
 
         throw new Error("Timed out waiting for concurrent session lock wait");

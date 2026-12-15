@@ -233,7 +233,9 @@ describe("design-system health", () => {
       'export const buttonVariants = () => "";\n',
     );
     // The upstream file-stat cache has a documented one-second TTL.
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 1100);
+    });
     await expect(
       verifyDesignSystemHealth({
         rootDir: fixtureRoot,

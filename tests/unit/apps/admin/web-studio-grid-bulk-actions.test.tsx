@@ -66,7 +66,7 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
   };
 
   it("calls neither clearSelection nor onDeleted when bulk delete is refused with errors", () => {
-    const onDeleted = vi.fn();
+    const onDeleted = vi.fn<() => void>();
     fixture.nextResult = {
       pages: {
         deletedCount: 0,
@@ -91,7 +91,7 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
   });
 
   it("calls neither clearSelection nor onDeleted when bulk delete deletes zero documents", () => {
-    const onDeleted = vi.fn();
+    const onDeleted = vi.fn<() => void>();
     fixture.nextResult = {
       pages: {
         deletedCount: 0,
@@ -111,7 +111,7 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
   });
 
   it("clears selection and notifies onDeleted when bulk delete deletes documents without errors", () => {
-    const onDeleted = vi.fn();
+    const onDeleted = vi.fn<() => void>();
     fixture.nextResult = {
       pages: {
         deletedCount: 1,
@@ -131,7 +131,7 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
   });
 
   it("clears selection and refreshes the list when bulk delete partly succeeds alongside errors", () => {
-    const onDeleted = vi.fn();
+    const onDeleted = vi.fn<() => void>();
     fixture.nextResult = {
       pages: {
         deletedCount: 2,

@@ -149,7 +149,7 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
   });
 
   it("renders the Approve button in ContributionDetailSheet when approve_staged_gift is available", () => {
-    const onApprove = vi.fn();
+    const onApprove = vi.fn<() => void>();
 
     const contribution = {
       ...boneyardContributionsFixture[0]!,
@@ -162,7 +162,7 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
       <QueryProvider>
         <ContributionDetailSheet
           contribution={contribution}
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           onApproveStagedGift={onApprove}
           actionAvailability={[
             {
@@ -216,7 +216,7 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.approve_staged_gift}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"

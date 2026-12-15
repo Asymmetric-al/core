@@ -343,9 +343,9 @@ describe("e2e-dev-server.sh", () => {
       // A listener whose connections are accepted by the kernel backlog but
       // never answered (spawnSync below blocks this process's event loop).
       const server = createServer(() => {});
-      await new Promise<void>((resolve) =>
-        server.listen(0, "127.0.0.1", resolve),
-      );
+      await new Promise<void>((resolve) => {
+        server.listen(0, "127.0.0.1", resolve);
+      });
       const address = server.address();
       const port = typeof address === "object" && address ? address.port : 0;
       const dir = mkdtempSync(path.join(tmpdir(), "e2e-dev-server-test-"));
@@ -396,7 +396,9 @@ describe("e2e-dev-server.sh", () => {
           }
         }
 
-        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await new Promise<void>((resolve) => {
+          server.close(() => resolve());
+        });
         rmSync(dir, { recursive: true, force: true });
       }
     }, 40_000);

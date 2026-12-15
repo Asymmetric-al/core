@@ -64,7 +64,9 @@ describe("useColumnResizing", () => {
           recoverableErrors.push(error);
         },
       });
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
     });
 
     expect(recoverableErrors).toEqual([]);

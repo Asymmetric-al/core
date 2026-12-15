@@ -1673,7 +1673,7 @@ describe("AL-2680 WP7 4f part 1: /api/media/[assetId] on an organization's name 
     vi.useFakeTimers();
 
     try {
-      mocks.anonymousAbort.mockReturnValueOnce(new Promise(() => undefined));
+      mocks.anonymousAbort.mockReturnValueOnce(new Promise(() => {}));
       const pending = get(orgRequest());
       await vi.advanceTimersByTimeAsync(30_000);
       const late = await pending;

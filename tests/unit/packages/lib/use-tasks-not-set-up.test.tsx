@@ -103,7 +103,9 @@ test("WP7 1e, issue 2835 point 2: a read that started before a refusal does not 
   expect(result.current.notSetUp).toBe(true);
   await act(async () => {
     pending[0]!();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
   });
   expect(result.current.notSetUp).toBe(true);
 });
@@ -122,7 +124,9 @@ test("WP7 1e, issue 2835 point 2: under the notice the page asks again by itself
   repaired = true;
   await act(async () => {
     window.dispatchEvent(new Event("focus"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
   });
   await waitFor(() => expect(result.current.notSetUp).toBe(false));
   expect(result.current.tasks).toHaveLength(1);
@@ -146,14 +150,18 @@ test("WP7 1e fix round F3: a poll that fails for another reason keeps the notice
   answer = "failed";
   await act(async () => {
     window.dispatchEvent(new Event("focus"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
   });
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current.notSetUp).toBe(true);
   answer = "ok";
   await act(async () => {
     window.dispatchEvent(new Event("focus"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
   });
   await waitFor(() => expect(result.current.notSetUp).toBe(false));
 });
@@ -167,7 +175,9 @@ test("WP7 1e fix round F6: a tasks list told not to ask again does not ask while
   const asked = fetch.mock.calls.length;
   await act(async () => {
     window.dispatchEvent(new Event("focus"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
   });
   expect(fetch).toHaveBeenCalledTimes(asked);
 });

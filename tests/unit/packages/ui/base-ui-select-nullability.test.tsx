@@ -186,7 +186,7 @@ describe("required Select consumers", () => {
   ])(
     "preserves $name on null and accepts a listed option",
     async ({ name, value, label, next }) => {
-      render(<TaskDialog open onOpenChange={vi.fn()} />);
+      render(<TaskDialog open onOpenChange={vi.fn<() => void>()} />);
       const trigger = screen.getByRole("combobox", { name, exact: true });
       expect(trigger.textContent).toContain(label);
       emitChange(value, null);
@@ -197,7 +197,13 @@ describe("required Select consumers", () => {
   );
 
   it("preserves marker type on null and still updates the linked-entity field", async () => {
-    render(<LocationEditor isOpen location={null} onOpenChange={vi.fn()} />);
+    render(
+      <LocationEditor
+        isOpen
+        location={null}
+        onOpenChange={vi.fn<() => void>()}
+      />,
+    );
     const trigger = screen.getByRole("combobox", { name: "Marker type" });
     expect(trigger.textContent).toContain("Custom");
     emitChange("custom", null);
@@ -255,8 +261,8 @@ describe("pagination Select values", () => {
 
 describe("remaining single-Select callback contracts", () => {
   it("does not commit or end a data-grid edit on null", async () => {
-    const onChange = vi.fn();
-    const onEndEdit = vi.fn();
+    const onChange = vi.fn<() => void>();
+    const onEndEdit = vi.fn<() => void>();
     render(
       <DataGridCell
         label="Plan"
@@ -270,7 +276,7 @@ describe("remaining single-Select callback contracts", () => {
         ]}
         onChange={onChange}
         onEndEdit={onEndEdit}
-        onStartEdit={vi.fn()}
+        onStartEdit={vi.fn<() => void>()}
       />,
     );
     emitChange("basic", null);
@@ -284,7 +290,7 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves required inbox status", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(<StatusFilter value="open" onValueChange={onValueChange} />);
     emitChange("open", null);
     expect(onValueChange).not.toHaveBeenCalled();
@@ -301,13 +307,13 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves automation condition kind", async () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <ul>
         <AutomationConditionRow
           condition={{ kind: "inbox_is", inboxId: "inbox-1" }}
           onChange={onChange}
-          onRemove={vi.fn()}
+          onRemove={vi.fn<() => void>()}
         />
       </ul>,
     );
@@ -320,7 +326,12 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves the automation trigger", () => {
-    render(<AutomationRuleForm onSaved={vi.fn()} onCancel={vi.fn()} />);
+    render(
+      <AutomationRuleForm
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
+    );
     const trigger = screen.getByRole("combobox", { name: "Trigger" });
     const label = trigger.textContent;
     emitChange("conversation_created", null);
@@ -330,13 +341,13 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves automation action kind", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <ul>
         <AutomationActionRow
           action={{ kind: "set_status", status: "open" }}
           onChange={onChange}
-          onRemove={vi.fn()}
+          onRemove={vi.fn<() => void>()}
         />
       </ul>,
     );
@@ -349,13 +360,13 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves automation priority", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <ul>
         <AutomationActionRow
           action={{ kind: "set_priority", priority: "low" }}
           onChange={onChange}
-          onRemove={vi.fn()}
+          onRemove={vi.fn<() => void>()}
         />
       </ul>,
     );
@@ -369,13 +380,13 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves automation status", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <ul>
         <AutomationActionRow
           action={{ kind: "set_status", status: "open" }}
           onChange={onChange}
-          onRemove={vi.fn()}
+          onRemove={vi.fn<() => void>()}
         />
       </ul>,
     );
@@ -389,7 +400,7 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves macro action kind", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <MacroActionEditor
         rows={[{ id: "row-1", value: { kind: "set_status", status: "open" } }]}
@@ -405,7 +416,7 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves macro status", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <MacroActionEditor
         rows={[{ id: "row-1", value: { kind: "set_status", status: "open" } }]}
@@ -421,7 +432,7 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves macro priority", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <MacroActionEditor
         rows={[

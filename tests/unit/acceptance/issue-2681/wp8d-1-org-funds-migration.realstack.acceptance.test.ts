@@ -2418,7 +2418,9 @@ describe.skipIf(!ADMIN_URL)(
           return;
         }
 
-        await new Promise<void>((resolve) => setTimeout(resolve, 25));
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 25);
+        });
       }
 
       throw new Error(

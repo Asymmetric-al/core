@@ -16,7 +16,7 @@ import {
 afterEach(cleanup);
 
 it("names a text filter and preserves its change payload", () => {
-  const onChange = vi.fn();
+  const onChange = vi.fn<() => void>();
   render(
     <FilterTextInput
       field={{ id: "name", label: "Partner name", type: "text" }}
@@ -36,7 +36,7 @@ describe.each([
   ["Gift amount", FilterCurrencyInput, "currency"],
 ] as const)("%s (%s)", (label, Input, type) => {
   it(`names the ${type} filter and preserves an empty editing draft`, () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <Input
         field={{ id: "value", label, type }}
@@ -52,7 +52,7 @@ describe.each([
   });
 
   it(`distinguishes both ${type} range ends and preserves the opposite value`, () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <Input
         field={{ id: "value", label, type }}
@@ -81,7 +81,7 @@ it("names and focuses saved-view renaming while preserving the update payload", 
   const { createEmptyFilterState } =
     await import("../../../../packages/ui/components/shadcn/data-table/filters/types");
 
-  const onUpdate = vi.fn();
+  const onUpdate = vi.fn<() => void>();
   const noop = () => {};
 
   render(
@@ -121,7 +121,7 @@ it("forwards native accessible names through input-group public controls", async
   const { InputGroup, InputGroupInput, InputGroupTextarea } =
     await import("../../../../packages/ui/components/shadcn/input-group");
 
-  const onChange = vi.fn();
+  const onChange = vi.fn<() => void>();
   render(
     <>
       <InputGroup>

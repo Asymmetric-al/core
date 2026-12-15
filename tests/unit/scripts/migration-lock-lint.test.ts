@@ -229,8 +229,12 @@ describe("the LOCK-REVIEWED header", () => {
     const result = verifyMigrationExpandOnly({
       files: [file],
       repoRoot: dir,
-      log: (line: string) => logs.push(line),
-      error: (line: string) => errors.push(line),
+      log: (line: string) => {
+        logs.push(line);
+      },
+      error: (line: string) => {
+        errors.push(line);
+      },
     });
 
     expect(result.ok).toBe(true);
@@ -351,8 +355,12 @@ describe("the lock check in the migration lint", () => {
     const result = verifyMigrationExpandOnly({
       files: Object.values(paths),
       repoRoot: dir,
-      log: (line: string) => logs.push(line),
-      error: (line: string) => logs.push(line),
+      log: (line: string) => {
+        logs.push(line);
+      },
+      error: (line: string) => {
+        logs.push(line);
+      },
     });
 
     expect(result.ok).toBe(true);

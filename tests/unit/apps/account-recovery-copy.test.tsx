@@ -64,8 +64,8 @@ describe("missionary sign-in", () => {
         password=""
         showRegisterLink={false}
         accountNote="Accounts are set up by invitation."
-        onEmailChange={vi.fn()}
-        onPasswordChange={vi.fn()}
+        onEmailChange={vi.fn<() => void>()}
+        onPasswordChange={vi.fn<() => void>()}
         onSubmit={vi.fn()}
       />,
     );

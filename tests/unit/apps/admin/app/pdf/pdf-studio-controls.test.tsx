@@ -644,16 +644,16 @@ describe("PDF Studio controls", () => {
   });
 
   it("keeps failed reads distinct from empty lists in the picker", () => {
-    const retry = vi.fn();
+    const retry = vi.fn<() => void>();
     render(
       <studio.PDFTemplatePickerDialog
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
         templates={[]}
         isLoading={false}
         loadFailed
         onRetry={retry}
-        onSelect={vi.fn()}
+        onSelect={vi.fn<() => void>()}
       />,
     );
     expect(screen.queryByText("No saved PDF templates yet.")).toBeNull();

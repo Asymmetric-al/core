@@ -87,7 +87,7 @@ test("counts the current search and status facets independently of the selected 
     conversation("two", "Receipt resent", "resolved"),
     conversation("three", "Address update", "open"),
   ];
-  const onValueChange = vi.fn();
+  const onValueChange = vi.fn<() => void>();
 
   const view = render(
     <ViewTabs
@@ -129,7 +129,7 @@ test("counts the current search and status facets independently of the selected 
 // tabbing in lands on the selected view rather than the first one.
 test("keeps the shared tab strip with the selected view as its one tab stop", async () => {
   fixture.rows = [conversation("one", "Receipt question", "open")];
-  const onValueChange = vi.fn();
+  const onValueChange = vi.fn<() => void>();
   render(
     <ViewTabs value="mine" onValueChange={onValueChange} baseFilter={null} />,
   );

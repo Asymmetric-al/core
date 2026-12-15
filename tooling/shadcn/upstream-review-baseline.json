@@ -2596,27 +2596,27 @@
     },
     {
       "path": "tests/unit/cms/web-studio-nav-rail-semantics.test.tsx",
-      "sha256": "ee0590fdfef33a685c56220a2f924aac5f55437c8511fa6a3acd9f3c8b7bcbde"
+      "sha256": "6e945a2664e88c0539afc45bf14335afeff3b3d3cfb8b30112a54826b2195542"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-class-name.test.tsx",
-      "sha256": "a6143c1fe36bc41813283eee5d62a36d65c7b83bcb5058c8b1b350a25b306d91"
+      "sha256": "d00b5cd5eb141ef48c30e5891e486e97b6fc8f618b02006bd10453e9ee7ca4b2"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-input.test.tsx",
-      "sha256": "d99afb9f2ac5398f6d29519fafe9aa320ab1f89dba288c247de4bc4db75cdf91"
+      "sha256": "a2ca371e4b08ca9ad56edfe23ec6ca8305ac9d7a7c7b5c2214c526697cdb5507"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-loading-button.test.tsx",
-      "sha256": "9906074b66653730191195788cb022b7f612243d6340fb0038ccf4a76e66bb3e"
+      "sha256": "762dba9e0b27748fd8d2111935fcd529999d03efbdac4f058a6ba41db212ccb0"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-menu-filtering.test.tsx",
-      "sha256": "13b336202bb32738edd9c6ab2b973c009823da9b5342a32f871065b07cfaa568"
+      "sha256": "de402ab624fb3ae3ce07064fb0cd115dfb39bb1e22453fe699174507196892df"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-otp.test.tsx",
-      "sha256": "3bc2e0aae94dabeb373f6c8eca7d2e0e43fbef3c91585c6dc9e1c27f5d0be049"
+      "sha256": "0d13d8e5e6f023e50e7b78d8fc1bee8c895961f0f20eeff5fc907aa86a946ed8"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-overlay-contracts.test.tsx",
@@ -2624,11 +2624,11 @@
     },
     {
       "path": "tests/unit/packages/ui/base-ui-select-nullability.test.tsx",
-      "sha256": "7916b5d40385b99c0e7afab4d95a80dd99c98b9a5d55f2d359513a07383bd19e"
+      "sha256": "569962f6d87f99b7d1c77171be682b4db6979f69d7deb2690fcac1558787a89e"
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/data-table-behavior.test.tsx",
-      "sha256": "7b43ef0a4086568c95017ab1ce41302d5413c06504eda60821f9c81796c3b472"
+      "sha256": "80204fb63ee1a269093a9561b91a17a6cdcde1136b4e1b92744e5131fe2fd330"
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/kbd-contrast.test.tsx",
@@ -2640,11 +2640,11 @@
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/rich-text-editor/rich-text-editor.test.tsx",
-      "sha256": "e3d8152e637fe7c7c0675f042a2c4a1fcbfda6c1299e00e5f207e96fd77016af"
+      "sha256": "baf337df6cbb6fa50b021c7dee3e1d2bf62e51b0ff719f65693c21d97dd5ec2e"
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/toggle-group.test.tsx",
-      "sha256": "e9118973858355fe9b5354381e5c8839102d9c5a8879b1f87d4b5c03e5f986bb"
+      "sha256": "1c7ec3a5b45ddfe86fa6d272bf9b153cfcb6e76ee632973957a45c8318071e9b"
     },
     {
       "path": "tests/unit/packages/ui/data-grid-search-filtering.test.tsx",
@@ -2656,15 +2656,15 @@
     },
     {
       "path": "tests/unit/packages/ui/modernization-owned-controls.test.tsx",
-      "sha256": "9b184d55c9c4e56e1d611e945354e27e1a1a2e3255f1f73e4a3975ca79e7f64c"
+      "sha256": "5bae7fb3d0469a333aeed793ef4115d4804d9c4cca0196f161daa633fa51f4b1"
     },
     {
       "path": "tests/unit/packages/ui/navigation-command-palette.test.tsx",
-      "sha256": "dfb949f9ed9cb80614d9d0fff0f490d5a314967e6d428a9a58f76479cfe876a2"
+      "sha256": "867aa321874161d658ee56461f058f79c5af22e538e74481ed20b6c8dd165dcd"
     },
     {
       "path": "tests/unit/packages/ui/selection-bar-toolbars.test.tsx",
-      "sha256": "e3a4b5b49abc5e3f9232f34ee9281df20bd3cf66c4b9273e79dec4fabb36c68a"
+      "sha256": "c304b432ec59767cb3908a9c91b35cb01f013ce0a5ca3d07044d449ad9d8cceb"
     },
     {
       "path": "tests/unit/packages/ui/shadscan-toaster-portal.test.tsx",
@@ -2680,7 +2680,7 @@
     },
     {
       "path": "tests/unit/packages/ui/studio/email-studio-merge-tag-menu.test.tsx",
-      "sha256": "5be6d427e3bc2ce4f3816407fdf5ec8b5a74e6d21aca6e899fc62fa353f568bf"
+      "sha256": "62d930c6690e8b7b6926a942b1e2f014b4f3a27954f6d515cf50cdad5b49938e"
     },
     {
       "path": "tests/unit/packages/ui/tanstack-form-accessibility.test.tsx",
@@ -2692,11 +2692,11 @@
     },
     {
       "path": "tests/unit/scripts/design-system-health.test.ts",
-      "sha256": "90a688479f34f82db6cafcf46c0842658269ceb6deb2cdd54d0961717f623eec"
+      "sha256": "07928395f231ec6de2fd7ecee5b3363d20f12e7067b954522ae3accfae2d8a92"
     },
     {
       "path": "tests/unit/scripts/shadcn-upstream-review.test.ts",
-      "sha256": "1e104d7074633c047769bdbf72d5e36f8f4e1d10b8b0a9ea102f6d349d427fdd"
+      "sha256": "d145d1c798b15b05f9e9b74549800deeb40cce61465d3658d49edc6594c561bc"
     }
   ],
   "sourceMappings": [

@@ -31,7 +31,11 @@ const DEMO_TENANT_B = "00000000-0000-0000-0000-000000000002";
 const readJson = (relativePath: string) =>
   JSON.parse(readFileSync(path.join(REPO_ROOT, relativePath), "utf-8"));
 
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const sleep = (ms: number) =>
+  new Promise((done) => {
+    setTimeout(done, ms);
+  });
+
 const account = () => `acct_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
 const stripeEventId = () => `evt_${randomUUID().replaceAll("-", "")}`;
 

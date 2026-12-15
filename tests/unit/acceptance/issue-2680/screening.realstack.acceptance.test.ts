@@ -26,7 +26,11 @@ const sha256 = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 
 const FIELD_ALIAS = "Field Partner";
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const sleep = (ms: number) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 
 type Outcome = {
   ok: boolean;

@@ -26,7 +26,7 @@ afterEach(() => cleanup());
 describe("native React Email upstream contract", () => {
   it("loads and serializes a stored merge-tag template as HTML, text and JSON", async () => {
     const ref = createRef<EmailStudioEditorHandle>();
-    const onReady = vi.fn();
+    const onReady = vi.fn<() => void>();
 
     const design = {
       type: "doc",

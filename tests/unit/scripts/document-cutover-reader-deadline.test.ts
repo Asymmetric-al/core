@@ -58,7 +58,7 @@ vi.mock("pg", () => {
       fakePg.queries.push(text);
 
       if (fakePg.stallOn?.test(text)) {
-        return new Promise(() => undefined);
+        return new Promise(() => {});
       }
 
       if (/\bsession_user\b/.test(text) && /\brolsuper\b/.test(text)) {

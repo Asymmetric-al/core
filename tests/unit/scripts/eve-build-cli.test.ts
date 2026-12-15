@@ -373,7 +373,9 @@ describe("named Eve build commands", () => {
       expect(enabled.status).toBe(0);
       expect(enabled.args).toEqual([expect.any(String), "build"]);
     } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
     }
   });
 });

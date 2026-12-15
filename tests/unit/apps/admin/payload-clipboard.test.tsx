@@ -33,8 +33,8 @@ function signOut(signOutOnServer = async () => ({ ok: true })) {
     redirect,
     result: signOutClientSession({
       signOutOnServer,
-      logger: { warn: vi.fn() },
-      notify: vi.fn(),
+      logger: { warn: vi.fn<() => void>() },
+      notify: vi.fn<() => void>(),
       redirect,
     }),
   };

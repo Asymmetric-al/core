@@ -800,7 +800,12 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     expect(nav.refresh).not.toHaveBeenCalled();
 
     // After the task, the document that is still here refreshes (AR14).
-    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        }),
+    );
     act(() => router!.refresh());
     expect(nav.refresh).toHaveBeenCalledOnce();
   });
@@ -831,7 +836,12 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     act(() => router!.refresh());
     expect(nav.refresh).not.toHaveBeenCalled();
 
-    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        }),
+    );
     act(() => router!.refresh());
     expect(nav.refresh).toHaveBeenCalledOnce();
   });

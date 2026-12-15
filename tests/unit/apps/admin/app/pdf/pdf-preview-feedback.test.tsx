@@ -13,7 +13,7 @@ describe("native authoring preview", () => {
     ["success", "Previewed with sample data"],
     ["error", "Preview failed"],
   ] as const)("announces the %s state honestly", (status, label) => {
-    const onPreview = vi.fn();
+    const onPreview = vi.fn<() => void>();
 
     const preview: NativePreviewState = {
       status,
@@ -26,7 +26,7 @@ describe("native authoring preview", () => {
       <NativePdfDocumentBuilderSection
         templateText="{}"
         preview={preview}
-        onTemplateTextChange={vi.fn()}
+        onTemplateTextChange={vi.fn<() => void>()}
         onPreview={onPreview}
       />,
     );

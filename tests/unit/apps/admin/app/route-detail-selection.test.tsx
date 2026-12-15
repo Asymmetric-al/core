@@ -56,7 +56,9 @@ vi.mock("next/navigation", async () => {
         (listener) => {
           route.listeners.add(listener);
 
-          return () => route.listeners.delete(listener);
+          return () => {
+            route.listeners.delete(listener);
+          };
         },
         () => route.search,
       );

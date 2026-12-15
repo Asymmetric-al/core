@@ -26,7 +26,7 @@ test("keeps the document name visible at every width without an inert Templates 
 });
 
 test("opens the template picker only when a working callback is supplied", () => {
-  const onOpenTemplates = vi.fn();
+  const onOpenTemplates = vi.fn<() => void>();
   render(
     <StudioTemplateBreadcrumb
       name="Quarterly newsletter"
@@ -39,8 +39,8 @@ test("opens the template picker only when a working callback is supplied", () =>
 });
 
 test("keeps preview and save actions explicitly named when visible labels collapse", () => {
-  const onChange = vi.fn();
-  const onSave = vi.fn();
+  const onChange = vi.fn<() => void>();
+  const onSave = vi.fn<() => void>();
 
   const view = render(
     <TooltipProvider>
@@ -84,7 +84,7 @@ test("announces unsaved document state without requiring hover", () => {
 test("advertises the Save shortcut it is given", () => {
   render(
     <StudioSaveButton
-      onClick={vi.fn()}
+      onClick={vi.fn<() => void>()}
       disabled={false}
       isSaving={false}
       aria-keyshortcuts="Control+S"

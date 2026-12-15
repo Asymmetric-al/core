@@ -363,7 +363,7 @@ describe("rich-text-editor/toolbar", () => {
 
   it("supports image click and upload flows, with upload errors surfaced", async () => {
     const { editor, calls } = createEditorMock();
-    const onImageClick = vi.fn();
+    const onImageClick = vi.fn<() => void>();
 
     const { rerender, container } = render(
       <EditorToolbar
@@ -507,7 +507,7 @@ describe("rich-text-editor/toolbar", () => {
   });
 
   it("registers the link key on the shared owner, outranking the page's mod+K in the text only", async () => {
-    const pageSearch = vi.fn();
+    const pageSearch = vi.fn<() => void>();
     const { editor } = createEditorMock();
     render(
       <>
@@ -532,7 +532,7 @@ describe("rich-text-editor/toolbar", () => {
   });
 
   it("keeps the page's mod+K working while the editor view is not mounted", () => {
-    const pageSearch = vi.fn();
+    const pageSearch = vi.fn<() => void>();
     const { editor } = createEditorMock();
     // Tiptap's view throws until the editor mounts, and reports destroyed.
     Object.defineProperty(editor, "view", {

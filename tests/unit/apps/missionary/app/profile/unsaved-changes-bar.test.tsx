@@ -52,7 +52,9 @@ test("leaves focus alone when it was elsewhere", async () => {
       <Page dirty={false} />
     </>,
   );
-  await new Promise((resolve) => requestAnimationFrame(resolve));
+  await new Promise((resolve) => {
+    requestAnimationFrame(resolve);
+  });
   expect(document.activeElement).toBe(tagline);
 });
 
@@ -68,6 +70,8 @@ test("does not take focus back from where the page moved it before the frame", a
   // The page answers the lost focus first, as when read access ends.
   const notice = screen.getByTestId("notice");
   notice.focus();
-  await new Promise((resolve) => requestAnimationFrame(resolve));
+  await new Promise((resolve) => {
+    requestAnimationFrame(resolve);
+  });
   expect(document.activeElement).toBe(notice);
 });

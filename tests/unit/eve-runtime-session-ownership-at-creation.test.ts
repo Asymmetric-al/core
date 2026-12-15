@@ -511,7 +511,7 @@ function createFakeArgs(options: {
     ),
     receive: vi.fn() as unknown as RouteArgs["receive"],
     params: options.params ?? {},
-    waitUntil: vi.fn(),
+    waitUntil: vi.fn<() => void>(),
     requestIp: null,
   };
 

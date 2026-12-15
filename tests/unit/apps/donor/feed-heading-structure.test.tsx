@@ -426,7 +426,7 @@ it("retains the real reaction bar and targets the selected post relationship", a
 it("opens on the update a link points to", async () => {
   feed.data = mixedPosts();
   window.history.replaceState(null, "", "#update-capability-ben");
-  const scrolled = vi.fn();
+  const scrolled = vi.fn<() => void>();
   Element.prototype.scrollIntoView = scrolled;
   render(<DonorFeedPage />);
 

@@ -424,6 +424,8 @@ test("stops following the opener once the person interacts again", async () => {
   remove.blur();
   expect(document.activeElement).toBe(document.body);
   remove.closest("li")?.remove();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
   expect(document.activeElement).toBe(document.body);
 });

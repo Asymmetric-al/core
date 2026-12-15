@@ -463,7 +463,10 @@ export function createStripeProviderFake(
 
   const wait =
     options.wait ??
-    ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+    ((ms: number) =>
+      new Promise<void>((done) => {
+        setTimeout(done, ms);
+      }));
 
   const script: FakeBehaviour[] = [];
   const recorded: FakeRequest[] = [];
@@ -753,7 +756,9 @@ export function createStripeProviderFake(
     held: (count = 1) =>
       pendingHolds.length >= count
         ? Promise.resolve()
-        : new Promise<void>((done) => heldWaiters.push({ count, done })),
+        : new Promise<void>((done) => {
+            heldWaiters.push({ count, done });
+          }),
     release() {
       pendingHolds.shift()?.();
     },

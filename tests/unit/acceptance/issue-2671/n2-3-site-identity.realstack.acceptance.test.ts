@@ -76,7 +76,9 @@ async function waitForLockWait(
       return;
     }
 
-    await new Promise((r) => setTimeout(r, 15));
+    await new Promise((r) => {
+      setTimeout(r, 15);
+    });
   }
 
   throw new Error(`Timed out waiting for backend ${pid} to block on a lock`);

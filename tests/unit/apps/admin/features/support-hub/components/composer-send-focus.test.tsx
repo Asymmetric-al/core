@@ -266,7 +266,9 @@ async function sendReplyFrom(requests: ReturnType<typeof planRequests>) {
 const nextFrame = () =>
   act(
     () =>
-      new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve());
+      }),
   );
 
 /** The editor behind the named textbox, holding text and focused at its end. */
@@ -871,7 +873,12 @@ function renderClosable(open: boolean) {
 }
 
 const settle = () =>
-  act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+  act(
+    () =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      }),
+  );
 
 describe("Support Hub holds over more than one view", () => {
   it("keeps a lost conversation write held until every view of it on screen is read again (red: the list alone released it while the open conversation still showed the old assignee)", async () => {

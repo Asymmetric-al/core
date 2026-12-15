@@ -645,9 +645,9 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           const answer = await Promise.race([
             ask(),
-            new Promise<"waited">((resolve) =>
-              setTimeout(() => resolve("waited"), 4000),
-            ),
+            new Promise<"waited">((resolve) => {
+              setTimeout(() => resolve("waited"), 4000);
+            }),
           ]);
 
           expect({ name, waited: answer === "waited" }).toEqual({

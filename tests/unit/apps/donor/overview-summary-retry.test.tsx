@@ -175,7 +175,7 @@ const heading = () => screen.getByRole("heading", { level: 1 });
 test("hydrates without changing the first frame when the browser is in statement season", async () => {
   portal.isLoading = true;
   const container = document.createElement("div");
-  const recoverable = vi.fn();
+  const recoverable = vi.fn<() => void>();
   let root: ReturnType<typeof hydrateRoot> | undefined;
   vi.useFakeTimers({ toFake: ["Date"] });
 

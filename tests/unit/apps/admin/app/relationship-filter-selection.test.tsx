@@ -16,9 +16,9 @@ test("announces active domain filters while preserving toggle, reset, and search
   const { CrmRelationshipsFilters } =
     await import("../../../../../apps/admin/app/(app)/crm/relationships/page-client");
 
-  const onDomainToggle = vi.fn();
-  const clearDomains = vi.fn();
-  const onSearchChange = vi.fn();
+  const onDomainToggle = vi.fn<() => void>();
+  const clearDomains = vi.fn<() => void>();
+  const onSearchChange = vi.fn<() => void>();
   render(
     <CrmRelationshipsFilters
       search=""
@@ -54,8 +54,8 @@ test("is one shared toggle group: a single tab stop, arrow keys, and All clearin
   const { CrmRelationshipsFilters } =
     await import("../../../../../apps/admin/app/(app)/crm/relationships/page-client");
 
-  const onDomainToggle = vi.fn();
-  const clearDomains = vi.fn();
+  const onDomainToggle = vi.fn<() => void>();
+  const clearDomains = vi.fn<() => void>();
 
   const filters = (domains: ("people" | "churches")[]) => (
     <CrmRelationshipsFilters
@@ -63,7 +63,7 @@ test("is one shared toggle group: a single tab stop, arrow keys, and All clearin
       domains={domains}
       onDomainToggle={onDomainToggle}
       clearDomains={clearDomains}
-      onSearchChange={vi.fn()}
+      onSearchChange={vi.fn<() => void>()}
     />
   );
 

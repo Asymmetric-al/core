@@ -69,7 +69,9 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       await db.connect();
-      db.on("notice", (notice) => notices.push(notice.message ?? ""));
+      db.on("notice", (notice) => {
+        notices.push(notice.message ?? "");
+      });
     });
 
     afterAll(() => db.end());

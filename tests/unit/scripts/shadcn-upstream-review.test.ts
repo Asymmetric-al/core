@@ -444,7 +444,9 @@ describe("shadcn upstream review gate", () => {
           child.stdout = stdout;
           child.stderr = new PassThrough();
           vi.spyOn(child, "kill").mockImplementation(() => {
-            queueMicrotask(() => child.emit("close", null, "SIGTERM"));
+            queueMicrotask(() => {
+              child.emit("close", null, "SIGTERM");
+            });
 
             return true;
           });
@@ -1090,7 +1092,9 @@ describe("shadcn upstream review gate", () => {
     input.runCli.mockImplementation(async (args) => {
       active += 1;
       maximum = Math.max(maximum, active);
-      await new Promise((resolve) => setTimeout(resolve, 2));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 2);
+      });
       active -= 1;
 
       return await original(args);
@@ -2000,9 +2004,9 @@ describe("split TypeScript public component review", () => {
       }
 
       active++;
-      await new Promise((resolve) =>
-        setTimeout(resolve, args[1] === "badge" ? 2 : 8),
-      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, args[1] === "badge" ? 2 : 8);
+      });
       active--;
 
       if (args[1] === "badge") {

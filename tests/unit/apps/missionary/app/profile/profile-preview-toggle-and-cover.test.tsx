@@ -50,7 +50,7 @@ function previewButtons() {
 }
 
 test("offers the preview size as one named group with a single tab stop", () => {
-  render(<Preview onChange={vi.fn()} />);
+  render(<Preview onChange={vi.fn<() => void>()} />);
   const { group, mobile, desktop } = previewButtons();
   expect(group.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
   expect(mobile.tabIndex).toBe(0);
@@ -59,7 +59,7 @@ test("offers the preview size as one named group with a single tab stop", () => 
 });
 
 test("follows the preview mode and never leaves it unset", () => {
-  const onChange = vi.fn();
+  const onChange = vi.fn<() => void>();
   render(<Preview onChange={onChange} />);
   const { mobile, desktop } = previewButtons();
   fireEvent.click(desktop);
@@ -73,7 +73,7 @@ test("follows the preview mode and never leaves it unset", () => {
 });
 
 test("moves between the preview sizes with the arrow keys", async () => {
-  const onChange = vi.fn();
+  const onChange = vi.fn<() => void>();
   render(<Preview onChange={onChange} />);
   const { mobile, desktop } = previewButtons();
   mobile.focus();
@@ -83,7 +83,7 @@ test("moves between the preview sizes with the arrow keys", async () => {
 });
 
 test("keeps the sliding pill and the quiet icon buttons", () => {
-  render(<Preview onChange={vi.fn()} />);
+  render(<Preview onChange={vi.fn<() => void>()} />);
   const { group, mobile, desktop } = previewButtons();
   // The pill slides behind the group inside the same muted frame.
   const frame = group.parentElement!;
@@ -109,7 +109,7 @@ test("opens the photo picker and withholds the legacy cover control", () => {
       validationErrors={{}}
       bioWordCount={0}
       initials="JH"
-      updateProfile={vi.fn()}
+      updateProfile={vi.fn<() => void>()}
       onSave={vi.fn()}
     />,
   );

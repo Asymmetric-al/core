@@ -107,7 +107,9 @@ test("hydrates the server's loading state without a mismatch, then loads in the 
 
   const html = renderToString(<LocationsProbe />);
   // Anything the server render started settles before the browser hydrates.
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 20);
+  });
   container = document.createElement("div");
   container.innerHTML = html;
   document.body.append(container);
@@ -115,7 +117,9 @@ test("hydrates the server's loading state without a mismatch, then loads in the 
   const recoverableErrors: unknown[] = [];
   await act(async () => {
     root = hydrateRoot(container as HTMLDivElement, <LocationsProbe />, {
-      onRecoverableError: (error) => recoverableErrors.push(error),
+      onRecoverableError: (error) => {
+        recoverableErrors.push(error);
+      },
     });
   });
 

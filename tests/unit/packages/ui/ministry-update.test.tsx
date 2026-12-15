@@ -461,7 +461,7 @@ describe("useEngagement", () => {
     const id = nextUpdateId();
     const transport = createMemoryEngagementTransport();
     transport.failNext();
-    const onError = vi.fn();
+    const onError = vi.fn<() => void>();
     vi.mocked(toast.error).mockClear();
 
     const { result } = renderHook(() =>
@@ -792,7 +792,7 @@ describe("ReactionBar interactive", () => {
 
   it("delegates the comment affordance to the caller with {onOpen}", () => {
     const id = nextUpdateId();
-    const onOpen = vi.fn();
+    const onOpen = vi.fn<() => void>();
 
     render(
       <ReactionBar

@@ -517,7 +517,9 @@ describe("missionary home", () => {
     const view = show();
     setup({ data: undefined, error: NOT_SET_UP });
     showAgain(view);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
     expect(notice()).toBeTruthy();
     expect(document.activeElement).not.toBe(notice());
     expect(screen.getByTestId("worker-record-status").textContent).not.toBe("");

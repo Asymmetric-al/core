@@ -90,7 +90,7 @@ function detailFieldValue(
 
 describe("ContributionDetailSheet a11y", () => {
   it("exposes an accessible name on the close button and calls onClose", () => {
-    const onClose = vi.fn();
+    const onClose = vi.fn<() => void>();
     const contribution = boneyardContributionsFixture[0]!;
 
     const view = render(
@@ -126,7 +126,7 @@ describe("ContributionDetailSheet gift calendar date", () => {
         <LocaleFormatProvider value={formatters}>
           <ContributionDetailSheet
             contribution={contribution}
-            onClose={vi.fn()}
+            onClose={vi.fn<() => void>()}
           />
         </LocaleFormatProvider>,
       );
@@ -144,7 +144,7 @@ describe("ContributionDetailSheet loading and error states", () => {
         contribution={null}
         isOpen
         isLoading
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
       />,
     );
 
@@ -157,14 +157,14 @@ describe("ContributionDetailSheet loading and error states", () => {
   });
 
   it("renders inline fetch failures with retry instead of unmounting", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
 
     const view = render(
       <ContributionDetailSheet
         contribution={null}
         isOpen
         errorMessage="Could not load contribution detail."
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         onRetry={onRetry}
       />,
     );
@@ -179,7 +179,7 @@ describe("ContributionDetailSheet loading and error states", () => {
 
 describe("ContributionDetailSheet stale detail after a failed refresh", () => {
   it("keeps the last loaded gift and says it could not refresh, with retry", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     const contribution = boneyardContributionsFixture[0]!;
 
     const view = render(
@@ -187,7 +187,7 @@ describe("ContributionDetailSheet stale detail after a failed refresh", () => {
         contribution={contribution}
         isOpen
         errorMessage="Could not load contribution detail."
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         onRetry={onRetry}
       />,
     );
@@ -204,7 +204,7 @@ describe("ContributionDetailSheet stale detail after a failed refresh", () => {
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
         isOpen
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
       />,
     );
 
@@ -245,7 +245,7 @@ describe("ContributionDetailSheet staged gift workflow", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         actionAvailability={noStagedGiftAvailability}
       />,
     );
@@ -277,7 +277,7 @@ describe("ContributionDetailSheet staged gift workflow", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         actionAvailability={[
           {
             actionType: "approve_staged_gift",
@@ -311,7 +311,10 @@ describe("ContributionDetailSheet honest presentation", () => {
     };
 
     const view = render(
-      <ContributionDetailSheet contribution={contribution} onClose={vi.fn()} />,
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn<() => void>()}
+      />,
     );
 
     expect(
@@ -342,7 +345,7 @@ describe("ContributionDetailSheet honest presentation", () => {
       const view = render(
         <ContributionDetailSheet
           contribution={contribution}
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
         />,
       );
 
@@ -378,7 +381,7 @@ describe("ContributionDetailSheet honest presentation", () => {
       const view = render(
         <ContributionDetailSheet
           contribution={contribution}
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           writeHold={holding(thing)}
         />,
       );
@@ -390,7 +393,7 @@ describe("ContributionDetailSheet honest presentation", () => {
       const view = render(
         <ContributionDetailSheet
           contribution={boneyardContributionsFixture[0]!}
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           writeHold={holding("amount_correction")}
         />,
       );
@@ -408,7 +411,10 @@ describe("ContributionDetailSheet honest presentation", () => {
     };
 
     const view = render(
-      <ContributionDetailSheet contribution={contribution} onClose={vi.fn()} />,
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn<() => void>()}
+      />,
     );
 
     expect(
@@ -424,7 +430,10 @@ describe("ContributionDetailSheet honest presentation", () => {
     };
 
     const view = render(
-      <ContributionDetailSheet contribution={contribution} onClose={vi.fn()} />,
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn<() => void>()}
+      />,
     );
 
     expect(view.getByText("Check the cheque scan")).toBeTruthy();
@@ -440,7 +449,10 @@ describe("ContributionDetailSheet honest presentation", () => {
     };
 
     const view = render(
-      <ContributionDetailSheet contribution={contribution} onClose={vi.fn()} />,
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn<() => void>()}
+      />,
     );
 
     expect(view.getByText("General Fund")).toBeTruthy();
@@ -456,12 +468,18 @@ describe("ContributionDetailSheet honest presentation", () => {
     };
 
     const view = render(
-      <ContributionDetailSheet contribution={contribution} onClose={vi.fn()} />,
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn<() => void>()}
+      />,
     );
 
     expect(view.getByText("Refunded $50.00")).toBeTruthy();
     view.rerender(
-      <ContributionDetailSheet contribution={base} onClose={vi.fn()} />,
+      <ContributionDetailSheet
+        contribution={base}
+        onClose={vi.fn<() => void>()}
+      />,
     );
     expect(view.queryByText(/^Refunded \$/)).toBeNull();
   });
@@ -487,13 +505,13 @@ describe("ContributionDetailSheet refund entry point", () => {
   };
 
   it("enables Refund gift and reports the contribution id when refund is available", () => {
-    const onRefund = vi.fn();
+    const onRefund = vi.fn<() => void>();
     const contribution = boneyardContributionsFixture[0]!;
 
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         actionAvailability={[availableRefundEntry]}
         onRefund={onRefund}
       />,
@@ -507,12 +525,12 @@ describe("ContributionDetailSheet refund entry point", () => {
   });
 
   it("renders a blocked refund disabled with the server reason inline", () => {
-    const onRefund = vi.fn();
+    const onRefund = vi.fn<() => void>();
 
     const view = render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         actionAvailability={[blockedRefundEntry]}
         onRefund={onRefund}
       />,
@@ -544,9 +562,9 @@ describe("ContributionDetailSheet refund entry point", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         actionAvailability={[blockedRefundEntry]}
-        onRefund={vi.fn()}
+        onRefund={vi.fn<() => void>()}
         isActionPending
       />,
     );
@@ -566,8 +584,8 @@ describe("ContributionDetailSheet refund entry point", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
-        onSendReceipt={vi.fn()}
+        onClose={vi.fn<() => void>()}
+        onSendReceipt={vi.fn<() => void>()}
         isActionPending
       />,
     );
@@ -581,7 +599,7 @@ describe("ContributionDetailSheet refund entry point", () => {
     const withoutHandler = render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         actionAvailability={[availableRefundEntry]}
       />,
     );
@@ -594,9 +612,9 @@ describe("ContributionDetailSheet refund entry point", () => {
     const withoutEntry = render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         actionAvailability={[]}
-        onRefund={vi.fn()}
+        onRefund={vi.fn<() => void>()}
       />,
     );
 
@@ -698,9 +716,9 @@ describe("ContributionDetailSheet pending action focus", () => {
       const view = render(
         <ContributionDetailSheet
           contribution={contribution}
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           actionAvailability={[receiptEntry]}
-          onSendReceipt={vi.fn()}
+          onSendReceipt={vi.fn<() => void>()}
           receiptAttempt={{ id: "reviewed", status }}
         />,
       );
@@ -713,7 +731,7 @@ describe("ContributionDetailSheet pending action focus", () => {
   );
 
   it("shows the retired corrected-receipt boundary and disables resend on a legacy corrected gift without snapshot PDF download", () => {
-    const send = vi.fn();
+    const send = vi.fn<() => void>();
 
     const contribution = {
       ...boneyardContributionsFixture[0]!,
@@ -724,7 +742,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         actionAvailability={[receiptEntry]}
         onSendReceipt={send}
         receiptFileVisible
@@ -752,7 +770,7 @@ describe("ContributionDetailSheet pending action focus", () => {
   });
 
   it("disables resend for a completed legacy gift with an applied correction and ordinary sent receipt while keeping resend enabled for uncorrected gifts", async () => {
-    const correctedSend = vi.fn();
+    const correctedSend = vi.fn<() => void>();
 
     const contribution = {
       ...boneyardContributionsFixture[0]!,
@@ -763,7 +781,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     const correctedView = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         actionAvailability={[receiptEntry]}
         onSendReceipt={correctedSend}
         hasLegacyCorrectionReceipt
@@ -785,12 +803,12 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(correctedSend).not.toHaveBeenCalled();
     correctedView.unmount();
 
-    const uncorrectedSend = vi.fn();
+    const uncorrectedSend = vi.fn<() => void>();
 
     const uncorrectedView = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         actionAvailability={[receiptEntry]}
         onSendReceipt={uncorrectedSend}
         hasLegacyCorrectionReceipt={false}
@@ -827,9 +845,9 @@ describe("ContributionDetailSheet pending action focus", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         actionAvailability={[receiptEntry]}
-        onSendReceipt={vi.fn()}
+        onSendReceipt={vi.fn<() => void>()}
         receiptFileVisible
         correctedReceiptPending
       />,
@@ -853,7 +871,7 @@ describe("ContributionDetailSheet pending action focus", () => {
           stagedGiftId: "corrected",
           receiptSent: false,
         }}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         receiptAttempt={{
           id: "reissue",
           status: "not_sent",
@@ -894,7 +912,7 @@ describe("ContributionDetailSheet pending action focus", () => {
             ...boneyardContributionsFixture[0]!,
             id: "receipt-held-51",
           }}
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           receiptFileVisible
         />,
       );
@@ -942,7 +960,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       const view = render(
         <ContributionDetailSheet
           contribution={contribution}
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           receiptAttempt={{
             id: parent,
             status: "unknown",
@@ -1010,7 +1028,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         receiptAttempt={{
           id: "posted",
           status: "unknown",
@@ -1034,12 +1052,12 @@ describe("ContributionDetailSheet pending action focus", () => {
       receiptSent: true,
     };
 
-    const onSendReceipt = vi.fn();
+    const onSendReceipt = vi.fn<() => void>();
 
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         actionAvailability={[receiptEntry]}
         onSendReceipt={onSendReceipt}
         receiptAttempt={{ id: "reviewed", status: "sent" }}
@@ -1069,8 +1087,8 @@ describe("ContributionDetailSheet pending action focus", () => {
   });
 
   it("keeps readiness-blocked receipt and refund controls natively disabled during another action", () => {
-    const onSendReceipt = vi.fn();
-    const onRefund = vi.fn();
+    const onSendReceipt = vi.fn<() => void>();
+    const onRefund = vi.fn<() => void>();
 
     const contribution = {
       ...boneyardContributionsFixture[0]!,
@@ -1081,7 +1099,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         onSendReceipt={onSendReceipt}
         onRefund={onRefund}
         isActionPending
@@ -1096,7 +1114,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     view.rerender(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         onRefund={onRefund}
         actionAvailability={[{ ...refundEntry, available: false }]}
         isActionPending
@@ -1118,8 +1136,8 @@ describe("ContributionDetailSheet pending action focus", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
-        onSendReceipt={vi.fn()}
+        onClose={vi.fn<() => void>()}
+        onSendReceipt={vi.fn<() => void>()}
         actionAvailability={[receiptEntry]}
         isActionPending
         pendingAction={{
@@ -1143,12 +1161,12 @@ describe("ContributionDetailSheet pending action focus", () => {
       receiptSent: false,
     };
 
-    const onSendReceipt = vi.fn();
+    const onSendReceipt = vi.fn<() => void>();
 
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         onSendReceipt={onSendReceipt}
         actionAvailability={[receiptEntry]}
         isActionPending
@@ -1172,7 +1190,7 @@ describe("ContributionDetailSheet provider proof", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         providerProof={{
           paymentIntentId: "pi_proof",
           chargeId: "ch_proof",
@@ -1211,7 +1229,7 @@ describe("ContributionDetailSheet provider proof", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         providerProof={null}
       />,
     );
@@ -1240,7 +1258,7 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         recurring={{
           isRecurring: true,
           interval: "month",
@@ -1280,7 +1298,7 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     return render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         recurring={{
           isRecurring: true,
           interval: "month",
@@ -1336,7 +1354,7 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         recurring={{
           isRecurring: true,
           interval: "month",
@@ -1358,7 +1376,7 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         recurring={{
           isRecurring: false,
           interval: null,
@@ -1377,7 +1395,7 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         recurring={{
           isRecurring: false,
           interval: null,
@@ -1405,7 +1423,7 @@ describe("ContributionDetailSheet designation set", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         designations={{
           lines: [
             {
@@ -1466,7 +1484,7 @@ describe("ContributionDetailSheet designation set", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         designations={{
           lines: [
             {
@@ -1529,7 +1547,7 @@ describe("ContributionDetailSheet designation set", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         designations={{
           lines: [
             {
@@ -1562,7 +1580,7 @@ describe("ContributionDetailSheet designation set", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         designations={{
           lines: [
             {
@@ -1604,7 +1622,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contributionWithStagedGift()}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         crmPostState={{
           parent: {
             status: "posted",
@@ -1692,7 +1710,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
       const view = render(
         <ContributionDetailSheet
           contribution={contributionWithStagedGift()}
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           crmPostState={{
             parent: {
               status: "posted",
@@ -1739,7 +1757,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contributionWithStagedGift()}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         crmPostState={{
           parent: {
             status: "failed",
@@ -1767,7 +1785,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contributionWithStagedGift()}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         designations={{
           lines: [
             {
@@ -1816,7 +1834,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contributionWithStagedGift()}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         crmPostState={{
           parent: {
             status: "posted",
@@ -1868,7 +1886,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         crmPostState={null}
       />,
     );
@@ -1883,7 +1901,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     const view = render(
       <ContributionDetailSheet
         contribution={boneyardContributionsFixture[0]!}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         crmPostState={{
           parent: { status: null, twentyRecordId: null, lastError: null },
           designationRecords: [],
@@ -1906,7 +1924,10 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
     const contribution = boneyardContributionsFixture[0]!;
 
     const hidden = render(
-      <ContributionDetailSheet contribution={contribution} onClose={vi.fn()} />,
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn<() => void>()}
+      />,
     );
 
     expect(receiptFileTerms(hidden)).toHaveLength(0);
@@ -1915,7 +1936,7 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
     const shown = render(
       <ContributionDetailSheet
         contribution={contribution}
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
         receiptFileVisible
       />,
     );
@@ -1958,7 +1979,7 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
       const hidden = render(
         <ContributionDetailSheet
           contribution={contribution}
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
         />,
       );
 
@@ -1968,7 +1989,7 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
       const shown = render(
         <ContributionDetailSheet
           contribution={contribution}
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           receiptFileVisible
         />,
       );
@@ -2018,7 +2039,7 @@ describe("ContributionDetailSheet posted vs retired legacy approval panel", () =
       const view = render(
         <ContributionDetailSheet
           contribution={boneyardContributionsFixture[0]!}
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           postedChangeIntakeId={giftId}
         />,
       );
@@ -2071,7 +2092,7 @@ describe("ContributionDetailSheet posted vs retired legacy approval panel", () =
         <ContributionDetailOverlay
           donationId={donationId}
           sourceSurface="contribution_hub"
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
         />,
       );
 

@@ -754,7 +754,9 @@ describe("an email delivery write whose outcome is unknown is never offered agai
 
     await act(async () => {
       older.answer(answerOf(disconnectedState));
-      await new Promise((settled) => setTimeout(settled, 20));
+      await new Promise((settled) => {
+        setTimeout(settled, 20);
+      });
     });
 
     expect(screen.getByText(UNKNOWN_DISCONNECT)).toBeTruthy();
@@ -783,7 +785,9 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     ).resolves.toBeTruthy();
     await act(async () => {
       holdsRead.answer(answerOf(disconnectedState));
-      await new Promise((settled) => setTimeout(settled, 20));
+      await new Promise((settled) => {
+        setTimeout(settled, 20);
+      });
     });
 
     expect(screen.queryByText(UNKNOWN_CONNECT)).toBeNull();

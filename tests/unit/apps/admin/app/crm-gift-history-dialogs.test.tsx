@@ -13,8 +13,8 @@ describe("tenant default confirmation layout", () => {
       <SetTenantDefaultDialog
         open
         isSaving={false}
-        onCancel={vi.fn()}
-        onConfirm={vi.fn()}
+        onCancel={vi.fn<() => void>()}
+        onConfirm={vi.fn<() => void>()}
       />,
     );
 

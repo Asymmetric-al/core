@@ -30,7 +30,7 @@ test("offers no copy-link or public-page action while no public page exists", ()
       hasChanges={false}
       isSaving={false}
       saveSuccess={false}
-      onDiscard={vi.fn()}
+      onDiscard={vi.fn<() => void>()}
       onSave={vi.fn()}
     />,
   );
@@ -48,7 +48,7 @@ test("tells the missionary their public giving page isn't published yet", () => 
       profile={profile}
       previewMode="mobile"
       initials="JD"
-      setPreviewMode={vi.fn()}
+      setPreviewMode={vi.fn<() => void>()}
     />,
   );
   expect(
@@ -67,7 +67,7 @@ test.each(["mobile", "desktop"] as const)(
         profile={profile}
         previewMode={previewMode}
         initials="JD"
-        setPreviewMode={vi.fn()}
+        setPreviewMode={vi.fn<() => void>()}
       />,
     );
     const preview = document.querySelector("[data-giving-page-preview]");

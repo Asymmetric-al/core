@@ -65,7 +65,7 @@ describe("ChartCard for area builders", () => {
   });
 
   it("offers a retry when the data failed to load", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     render(
       <ChartCard title="Gifts by month" isError onRetry={onRetry}>
         <svg aria-hidden />

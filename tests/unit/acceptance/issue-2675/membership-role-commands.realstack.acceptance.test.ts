@@ -1280,7 +1280,9 @@ describe.skipIf(!ADMIN_URL)(
         waiting = r.rows[0]?.wait_event_type === "Lock";
 
         if (!waiting) {
-          await new Promise((resolve) => setTimeout(resolve, 50));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 50);
+          });
         }
       }
 

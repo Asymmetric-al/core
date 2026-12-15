@@ -319,8 +319,9 @@ describe.skipIf(!ADMIN_URL)(
     it("with standard_conforming_strings off, both functions give the same results for the old and the new characters and the guards, and no escape_string_warning notice is raised", async () => {
       const notices: string[] = [];
 
-      const onNotice = (n: { message?: string }) =>
+      const onNotice = (n: { message?: string }) => {
         notices.push(n.message ?? "");
+      };
 
       db.on("notice", onNotice);
       await db.query("savepoint s");

@@ -18,7 +18,7 @@ describe("in-shell route recovery", () => {
       digest: "ref-123",
     });
 
-    const retry = vi.fn();
+    const retry = vi.fn<() => void>();
     render(<RouteError error={error} retry={retry} />);
     expect(captureException).toHaveBeenCalledWith(error);
     expect(screen.getByRole("alert").textContent).toContain(

@@ -32,7 +32,7 @@ function show(t: EngagementTransport, canComment: boolean) {
         updateId="update-1"
         transport={t}
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
         canComment={canComment}
       />
     </QueryClientProvider>,

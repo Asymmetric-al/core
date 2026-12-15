@@ -53,7 +53,7 @@ function show(
       validationErrors={{}}
       bioWordCount={0}
       initials="JH"
-      updateProfile={vi.fn()}
+      updateProfile={vi.fn<() => void>()}
       onSave={vi.fn()}
       onSubmitPublicProfile={extra.onSubmitPublicProfile}
       onWithdraw={extra.onWithdraw}
@@ -89,7 +89,7 @@ test.each([
 test.each(["submitted", "approved"] as const)(
   "offers a withdraw control for a %s revision and calls onWithdraw",
   (state) => {
-    const onWithdraw = vi.fn();
+    const onWithdraw = vi.fn<() => void>();
     show("", state, {
       revisionId: "50000000-0000-4000-8000-000000000001",
       onWithdraw,
@@ -105,7 +105,7 @@ test.each(["rejected", "withdrawn", ""] as const)(
   (state) => {
     show("", state, {
       revisionId: "50000000-0000-4000-8000-000000000001",
-      onWithdraw: vi.fn(),
+      onWithdraw: vi.fn<() => void>(),
     });
     expect(
       screen.queryByRole("button", { name: "Withdraw revision" }),
@@ -114,7 +114,7 @@ test.each(["rejected", "withdrawn", ""] as const)(
 );
 
 test("offers an explicit Submit for review control when withdrawn or rejected", () => {
-  const onSubmitPublicProfile = vi.fn();
+  const onSubmitPublicProfile = vi.fn<() => void>();
   show("", "withdrawn", {
     revisionId: "50000000-0000-4000-8000-000000000001",
     onSubmitPublicProfile,
@@ -124,7 +124,7 @@ test("offers an explicit Submit for review control when withdrawn or rejected", 
 });
 
 test("marks existing stored story or tagline as not yet submitted for review when no revision exists yet (R6)", () => {
-  const onSubmitPublicProfile = vi.fn();
+  const onSubmitPublicProfile = vi.fn<() => void>();
   show("", "", {
     bio: "Four hundred words stored before this release.",
     ministryFocus: "Community education",

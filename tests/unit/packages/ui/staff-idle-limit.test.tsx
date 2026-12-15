@@ -127,7 +127,9 @@ async function closed(name?: string) {
 
   for (let frame = 0; frame < 30 && open(); frame++) {
     await act(async () => {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => {
+        requestAnimationFrame(resolve);
+      });
       await vi.advanceTimersByTimeAsync(50);
     });
   }
@@ -152,7 +154,9 @@ async function initialFocusIn(dialog: HTMLElement) {
     frame++
   ) {
     await act(async () => {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => {
+        requestAnimationFrame(resolve);
+      });
     });
   }
 
@@ -433,7 +437,7 @@ describe("what the ended session left in the browser", () => {
   ])(
     "is removed when Sign out is pressed and the server %s",
     async (_case, reply) => {
-      const ended = vi.fn();
+      const ended = vi.fn<() => void>();
       const stop = registerSessionEndCleanup(ended);
       render(
         <StaffIdleLimit
@@ -906,7 +910,7 @@ describe("confirming a staff session", () => {
   });
 
   it("ends once on a server refusal and respects an already claimed reload", async () => {
-    const clean = vi.fn();
+    const clean = vi.fn<() => void>();
     const unregister = registerSessionEndCleanup(clean);
     h.requestDocumentReload.mockReturnValue(false);
     h.ownApiFetch.mockResolvedValue(expired());

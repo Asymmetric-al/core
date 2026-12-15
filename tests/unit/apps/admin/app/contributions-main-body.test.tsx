@@ -45,7 +45,7 @@ vi.mock("@asym/database/own-api", async (importOriginal) => ({
 const toastErrorMock = vi.fn();
 const toastSuccessMock = vi.fn();
 const toastWarningMock = vi.fn();
-const onBulkReceiptSuccessMock = vi.fn();
+const onBulkReceiptSuccessMock = vi.fn<() => void>();
 
 vi.mock("sonner", () => ({
   toast: {
@@ -161,7 +161,7 @@ function renderMainBody(rows: Contribution[]) {
     <ContributionsMainBody
       data={rows}
       isLoading={false}
-      onSelectContribution={vi.fn()}
+      onSelectContribution={vi.fn<() => void>()}
       onBulkReceiptSuccess={onBulkReceiptSuccessMock}
     />,
   );
@@ -1210,8 +1210,12 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       );
       expect(send.isConnected).toBe(true);
       send.click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
     });
 
     await waitFor(() => expect(again.queryByRole("alertdialog")).toBeNull());
@@ -1392,7 +1396,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         <ContributionsMainBody
           data={[a, b, c]}
           isLoading={false}
-          onSelectContribution={vi.fn()}
+          onSelectContribution={vi.fn<() => void>()}
         />,
       );
 
@@ -1732,7 +1736,7 @@ describe("ContributionsMainBody skip to gifts", () => {
       <ContributionsMainBody
         data={[makeContribution()]}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
 
@@ -1766,7 +1770,7 @@ describe("ContributionsMainBody skip to gifts", () => {
       <ContributionsMainBody
         data={[makeContribution()]}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
 
@@ -1785,7 +1789,7 @@ describe("ContributionsMainBody skip to gifts", () => {
       <ContributionsMainBody
         data={[]}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
 
@@ -1804,7 +1808,7 @@ describe("ContributionsMainBody jump to gifts on phones", () => {
       <ContributionsMainBody
         data={[makeContribution()]}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
 
@@ -1833,7 +1837,7 @@ describe("ContributionsMainBody jump to gifts on phones", () => {
       <ContributionsMainBody
         data={[]}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
 

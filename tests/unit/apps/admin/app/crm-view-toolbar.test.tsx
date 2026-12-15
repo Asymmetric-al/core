@@ -9,7 +9,7 @@ test("announces the selected CRM view and preserves single selection", async () 
   const { CrmViewToolbar } =
     await import("../../../../../apps/admin/app/(app)/crm/page-client");
 
-  const setView = vi.fn();
+  const setView = vi.fn<() => void>();
 
   const { rerender } = render(
     <CrmViewToolbar view="table" setView={setView} />,
@@ -38,7 +38,7 @@ test("names each icon-only view toggle in a visible tooltip", async () => {
   const { CrmViewToolbar } =
     await import("../../../../../apps/admin/app/(app)/crm/page-client");
 
-  render(<CrmViewToolbar view="table" setView={vi.fn()} />);
+  render(<CrmViewToolbar view="table" setView={vi.fn<() => void>()} />);
   const table = screen.getByRole("button", { name: "Show CRM table view" });
   const kanban = screen.getByRole("button", { name: "Show CRM kanban view" });
   // The icons stay one toggle group's pressed buttons.

@@ -184,7 +184,7 @@ async function openEnrolment() {
 
 describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
   it("shows a skeleton and nothing about the person while the state loads", () => {
-    mfa.readFactorState.mockReturnValue(new Promise(() => undefined));
+    mfa.readFactorState.mockReturnValue(new Promise(() => {}));
     const { container } = render(<OperatorAreaClient />);
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(container.textContent).toBe("");
@@ -837,9 +837,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
       const verify = deferred<unknown>();
       mfa.verifyCode.mockReturnValueOnce(verify.promise);
       fireEvent.click(screen.getByRole("button", { name: "Verify" }));
-      session.signOutClientSession.mockReturnValueOnce(
-        new Promise(() => undefined),
-      );
+      session.signOutClientSession.mockReturnValueOnce(new Promise(() => {}));
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
       await act(async () => verify.resolve(answer));
       expect(mfa.readFactorState).toHaveBeenCalledOnce();
@@ -854,9 +852,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
     fireEvent.click(
       screen.getByRole("button", { name: "Verify and continue" }),
     );
-    session.signOutClientSession.mockReturnValueOnce(
-      new Promise(() => undefined),
-    );
+    session.signOutClientSession.mockReturnValueOnce(new Promise(() => {}));
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await act(async () => verify.resolve({ ok: true }));
     expect(mfa.readFactorState).toHaveBeenCalledOnce();

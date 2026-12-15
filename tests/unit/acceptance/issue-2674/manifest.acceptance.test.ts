@@ -341,7 +341,7 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
   const schemaCases: [string, (m: Manifest, c: Catalog) => void, string][] = [
     [
       "a column with no manifest entry",
-      (_m, c) =>
+      (_m, c) => {
         c.columns.push({
           record_type: "donors",
           field_key: "new_col",
@@ -349,7 +349,8 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
           nullable: true,
           generated: null,
           default: null,
-        }),
+        });
+      },
       "UNCLASSIFIED donors.new_col",
     ],
     [
@@ -412,7 +413,9 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
     ],
     [
       "canonical receipts present",
-      (_m, c) => c.reserved_present.push("receipts"),
+      (_m, c) => {
+        c.reserved_present.push("receipts");
+      },
       "RESERVED public.receipts",
     ],
     [
@@ -450,16 +453,17 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
     ],
     [
       "a tenant override row",
-      (_m, c) =>
+      (_m, c) => {
         c.rows.push({
           ...c.rows[0],
           tenant_id: "00000000-0000-0000-0000-000000000001",
-        }),
+        });
+      },
       "ROW_UNEXPECTED",
     ],
     [
       "rows for a reserved receipt record type",
-      (_m, c) =>
+      (_m, c) => {
         c.rows.push({
           record_type: "receipts",
           field_key: "id",
@@ -469,7 +473,8 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
           editable: false,
           exportable: false,
           sensitivity_category: "internal",
-        }),
+        });
+      },
       "ROW_UNEXPECTED receipts|id|mission_control|",
     ],
   ];
@@ -510,79 +515,106 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
   const manifestCases: [string, (m: Manifest) => void, string][] = [
     [
       "a surface renamed",
-      (m) =>
-        (m.surfaces = [
+      (m) => {
+        m.surfaces = [
           "mission_control",
           "donor",
           "missionary",
           "public",
           "exports",
-        ]),
+        ];
+      },
       "SURFACES",
     ],
-    ["a category list changed", (m) => m.categories.pop(), "CATEGORIES"],
+    [
+      "a category list changed",
+      (m) => {
+        m.categories.pop();
+      },
+      "CATEGORIES",
+    ],
     [
       "an unknown category",
-      (m) => (m.record_types.donors!.email!.category = "secret"),
+      (m) => {
+        m.record_types.donors!.email!.category = "secret";
+      },
       "CATEGORY donors.email",
     ],
     [
       "a malformed flag",
-      (m) => (m.record_types.donors!.email!.donor = "vx-"),
+      (m) => {
+        m.record_types.donors!.email!.donor = "vx-";
+      },
       "FLAGS donors.email donor",
     ],
     [
       "a missing surface",
-      (m) => delete m.record_types.donors!.email!.export,
+      (m) => {
+        delete m.record_types.donors!.email!.export;
+      },
       "FLAGS donors.email export",
     ],
     [
       "a misspelled key",
-      (m) => (m.record_types.donors!.email!.mision_control = "v--"),
+      (m) => {
+        m.record_types.donors!.email!.mision_control = "v--";
+      },
       "FIELD donors.email",
     ],
     [
       "a same-name category split",
-      (m) => (m.record_types.profiles!.email!.category = "internal"),
+      (m) => {
+        m.record_types.profiles!.email!.category = "internal";
+      },
       "FLOOR profiles.email",
     ],
     [
       "a processor field not flagged",
-      (m) =>
-        delete m.record_types.donors!.stripe_customer_id!.processor_identifier,
+      (m) => {
+        delete m.record_types.donors!.stripe_customer_id!.processor_identifier;
+      },
       "PROCESSOR donors.stripe_customer_id",
     ],
     [
       "a processor field made exportable",
-      (m) =>
-        (m.record_types.donations!.stripe_charge_id!.mission_control = "vex"),
+      (m) => {
+        m.record_types.donations!.stripe_charge_id!.mission_control = "vex";
+      },
       "PROCESSOR donations.stripe_charge_id",
     ],
     [
       "a processor field visible to donors",
-      (m) =>
-        (m.record_types.donor_pledges!.stripe_subscription_id!.donor = "v--"),
+      (m) => {
+        m.record_types.donor_pledges!.stripe_subscription_id!.donor = "v--";
+      },
       "PROCESSOR donor_pledges.stripe_subscription_id",
     ],
     [
       "a non-processor field flagged",
-      (m) => (m.record_types.donors!.email!.processor_identifier = true),
+      (m) => {
+        m.record_types.donors!.email!.processor_identifier = true;
+      },
       "PROCESSOR donors.email",
     ],
     [
       "receipts classified",
-      (m) =>
-        (m.record_types.receipts = { id: { ...m.record_types.donors!.id } }),
+      (m) => {
+        m.record_types.receipts = { id: { ...m.record_types.donors!.id } };
+      },
       "RESERVED receipts",
     ],
     [
       "receipts no longer reserved",
-      (m) => delete m.reserved_record_types.receipts,
+      (m) => {
+        delete m.reserved_record_types.receipts;
+      },
       "RESERVED receipts",
     ],
     [
       "a pinned source with the wrong digest",
-      (m) => (m.pinned_sources[0]!.sha256 = "0".repeat(64)),
+      (m) => {
+        m.pinned_sources[0]!.sha256 = "0".repeat(64);
+      },
       "PINNED supabase/migrations/",
     ],
   ];

@@ -64,11 +64,11 @@ afterEach(() => {
 });
 
 test("reports label draft changes and saves a non-Latin label with a nonempty slug", async () => {
-  const onStateChange = vi.fn();
+  const onStateChange = vi.fn<() => void>();
   render(
     <LabelForm
-      onSaved={vi.fn()}
-      onCancel={vi.fn()}
+      onSaved={vi.fn<() => void>()}
+      onCancel={vi.fn<() => void>()}
       onStateChange={onStateChange}
     />,
   );
@@ -129,7 +129,7 @@ test("keeps failed view deletion open, blocks duplicate deletion, and permits re
         }),
     )
     .mockResolvedValueOnce(undefined);
-  const close = vi.fn();
+  const close = vi.fn<() => void>();
   render(
     <DeleteSavedViewConfirm
       view={{ id: "view-1", name: "My view" } as SupportSavedView}

@@ -8,7 +8,7 @@ import { Button } from "../../../../packages/ui/components/shadcn/button";
 afterEach(cleanup);
 
 test("retains focus and changing names while an auth action is loading, without duplicate activation", () => {
-  const click = vi.fn();
+  const click = vi.fn<() => void>();
 
   const view = render(
     <AuthButton disabled={false} onClick={click}>

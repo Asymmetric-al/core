@@ -75,7 +75,9 @@ const unavailableText = "Your giving page is unavailable in this account.";
 /** Waits past one animation frame, where returned focus lands. */
 const nextFrame = () =>
   act(async () => {
-    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await new Promise((resolve) => {
+      requestAnimationFrame(resolve);
+    });
   });
 
 beforeEach(() => {
@@ -230,7 +232,9 @@ test.each([401, 403])(
     await waitFor(() => expect(document.activeElement).toBe(notice));
     // Wait past the retry's settling: nothing moves focus off the notice.
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
     });
     expect(document.activeElement?.textContent).toBe(
       "Your giving page is unavailable in this account.",

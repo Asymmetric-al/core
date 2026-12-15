@@ -101,9 +101,9 @@ function fakeAdmin() {
         is: where((a, b) => a === b),
         in: where((a, b) => (b as unknown[]).includes(a)),
         match: chain(((o: Row) =>
-          Object.entries(o).forEach(([k, v]) =>
-            filters.push((r) => r[k] === v),
-          )) as never),
+          Object.entries(o).forEach(([k, v]) => {
+            filters.push((r) => r[k] === v);
+          })) as never),
         update: op("update"),
         insert: op("insert"),
         upsert: op("upsert"),

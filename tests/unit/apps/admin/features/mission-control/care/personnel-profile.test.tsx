@@ -569,7 +569,9 @@ it("keeps focus on a completed goal's button when the list moves it to the end",
   fireEvent.click(markDone);
   const moves: number[] = [];
   new MutationObserver((records) =>
-    records.forEach((record) => moves.push(record.removedNodes.length)),
+    records.forEach((record) => {
+      moves.push(record.removedNodes.length);
+    }),
   ).observe(markDone.closest("ul")!, { childList: true });
   view.rerender(
     <PersonnelProfile

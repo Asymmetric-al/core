@@ -123,7 +123,7 @@ afterEach(() => {
 
 describe("AL-2680 publish, withdraw, contain and default reach UI controls", () => {
   it("DocumentPublishControls hides actions without canPublish, publishes with reach, and withdraws with required reason", async () => {
-    const onChanged = vi.fn();
+    const onChanged = vi.fn<() => void>();
 
     const { rerender } = render(
       <DocumentPublishControls
@@ -255,7 +255,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
   });
 
   it("3b item 11: Withdraw names the live release it was opened on, says so when a newer release goes live meanwhile, never switches to it, and shows the server's refusal", async () => {
-    const onChanged = vi.fn();
+    const onChanged = vi.fn<() => void>();
     const RELEASE_N = "77777777-7777-4777-8777-777777777777";
     const RELEASE_N1 = "78888888-8888-4888-8888-888888888888";
 
@@ -352,7 +352,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           head: null,
           siteNavigations: [],
         }}
-        onChanged={vi.fn()}
+        onChanged={vi.fn<() => void>()}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
@@ -388,7 +388,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
   });
 
   it("B7: DocumentPublishControls omits visibility reach choice for navigation and publishes as listed even without an org default", async () => {
-    const onChanged = vi.fn();
+    const onChanged = vi.fn<() => void>();
     render(
       <DocumentPublishControls
         headAvailable
@@ -453,7 +453,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
   });
 
   it("MediaContainButton validates reason and posts to /api/cms/media/contain", async () => {
-    const onContained = vi.fn();
+    const onContained = vi.fn<() => void>();
     render(
       <MediaContainButton
         id={ASSET_ID}
@@ -853,7 +853,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         });
       }
 
-      return new Promise<Response>(() => undefined);
+      return new Promise<Response>(() => {});
     });
 
     const { rerender } = render(
@@ -1419,7 +1419,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
   it("item 13: submitting Publish or Withdraw dialogs never bubbles submit to an ancestor editor form", async () => {
     const editorSubmit = vi.fn();
-    const onChanged = vi.fn();
+    const onChanged = vi.fn<() => void>();
 
     const liveHead = {
       canPublish: true,

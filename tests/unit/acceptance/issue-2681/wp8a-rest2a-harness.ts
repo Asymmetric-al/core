@@ -442,7 +442,9 @@ export async function blockedBy(db: Client, pid: number) {
       return true;
     }
 
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => {
+      setTimeout(r, 50);
+    });
   }
 
   return false;

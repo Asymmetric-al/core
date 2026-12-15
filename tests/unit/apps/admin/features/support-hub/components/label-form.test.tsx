@@ -56,7 +56,10 @@ afterEach(() => {
 });
 
 test("associates an inline required-name error and uses plain colour names", () => {
-  const view = render(<LabelForm onSaved={vi.fn()} onCancel={vi.fn()} />);
+  const view = render(
+    <LabelForm onSaved={vi.fn<() => void>()} onCancel={vi.fn<() => void>()} />,
+  );
+
   const form = view.container.querySelector("form");
   expect(form).not.toBeNull();
   fireEvent.submit(form!);
@@ -69,7 +72,7 @@ test("associates an inline required-name error and uses plain colour names", () 
 });
 
 test("resets the editor when switching labels without closing the dialog", async () => {
-  render(<LabelManagerDialog open onOpenChange={vi.fn()} />);
+  render(<LabelManagerDialog open onOpenChange={vi.fn<() => void>()} />);
   fireEvent.click(screen.getByRole("button", { name: "Edit Receipts" }));
   fireEvent.change(screen.getByLabelText("Name"), {
     target: { value: "Unsaved" },
@@ -92,7 +95,7 @@ test("resets the editor when switching labels without closing the dialog", async
 });
 
 test("returns focus to the edited label's Edit button, or to New label, when the inline form closes", async () => {
-  render(<LabelManagerDialog open onOpenChange={vi.fn()} />);
+  render(<LabelManagerDialog open onOpenChange={vi.fn<() => void>()} />);
   // The dialog focuses its first control one animation frame after it opens.
   // Let it finish opening first: a frame that is still pending would move
   // focus to Edit Receipts after a later step had returned it.

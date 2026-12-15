@@ -160,7 +160,7 @@ describe("DataTableResponsive row keyboard", () => {
   });
 
   it("leaves Enter on a link inside a row to the link", () => {
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     renderTable({ onRowClick });
     const link = screen.getByRole("link", { name: "Receipt for Ada Lovelace" });
 

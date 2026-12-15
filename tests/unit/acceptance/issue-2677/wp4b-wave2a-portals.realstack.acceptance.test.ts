@@ -342,7 +342,9 @@ describe.skipIf(!ADMIN_URL)(
           return;
         }
 
-        await new Promise((r) => setTimeout(r, 15));
+        await new Promise((r) => {
+          setTimeout(r, 15);
+        });
       }
 
       throw new Error(

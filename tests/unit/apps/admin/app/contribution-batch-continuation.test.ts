@@ -121,7 +121,7 @@ describe("contribution batch continuation", () => {
         }),
       );
 
-    const onProgress = vi.fn();
+    const onProgress = vi.fn<() => void>();
 
     const result = await continueContributionBatch({
       fetcher,
@@ -199,7 +199,7 @@ describe("contribution batch continuation", () => {
       .fn()
       .mockResolvedValue(response({ batch: runningBatch }));
 
-    const onContinuationAction = vi.fn();
+    const onContinuationAction = vi.fn<() => void>();
 
     await expect(
       continueContributionBatch({
@@ -243,7 +243,7 @@ describe("contribution batch continuation", () => {
       message: BULK_RECEIPT_CREATE_UNKNOWN,
     });
 
-    const onContinuationAction = vi.fn();
+    const onContinuationAction = vi.fn<() => void>();
     await expect(
       continueContributionBatch({
         fetcher: vi.fn().mockResolvedValue(gatewayAnswer()),
@@ -337,7 +337,7 @@ describe("contribution batch continuation", () => {
         message: BULK_RECEIPT_CREATE_UNKNOWN,
       });
 
-      const onContinuationAction = vi.fn();
+      const onContinuationAction = vi.fn<() => void>();
       let continued: unknown = "still waiting";
       void continueContributionBatch({
         fetcher: (_path: string, init?: RequestInit) => {

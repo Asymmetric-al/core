@@ -364,7 +364,9 @@ describe.skipIf(!ADMIN_URL)(
           return;
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 50);
+        });
       }
 
       throw new Error("the call never waited for the account's row");

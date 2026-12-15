@@ -94,7 +94,9 @@ function dockerFake(settings: Settings = {}) {
         stderr: new PassThrough(),
         kill: vi.fn(() => {
           if (!settings.clientHangs) {
-            queueMicrotask(() => child.emit("close", null, "SIGKILL"));
+            queueMicrotask(() => {
+              child.emit("close", null, "SIGKILL");
+            });
           }
 
           return true;

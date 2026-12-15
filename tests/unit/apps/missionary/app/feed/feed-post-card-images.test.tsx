@@ -80,7 +80,11 @@ const sources = () =>
 
 function show(entry: Post) {
   render(
-    <PublishedPostCard post={entry} onEdit={vi.fn()} onDelete={vi.fn()} />,
+    <PublishedPostCard
+      post={entry}
+      onEdit={vi.fn<() => void>()}
+      onDelete={vi.fn<() => void>()}
+    />,
   );
 }
 

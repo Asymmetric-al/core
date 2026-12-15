@@ -109,7 +109,9 @@ export async function loadFixture() {
         ).join("")}`;
 
         if (!warm && fixture.bodyDelay) {
-          setTimeout(() => res.end(html), fixture.bodyDelay);
+          setTimeout(() => {
+            res.end(html);
+          }, fixture.bodyDelay);
         } else {
           res.end(html);
         }

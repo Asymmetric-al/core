@@ -123,7 +123,7 @@ describe("ComposerActions a11y / mode switch", () => {
   });
 
   it("disables + announces busy when isPending is true", () => {
-    const onSend = vi.fn();
+    const onSend = vi.fn<() => void>();
     render(
       <ComposerActions
         mode="reply"
@@ -243,7 +243,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
 
     const fetchMock = vi.fn(
       (_input: RequestInfo | URL, _init?: RequestInit) =>
-        new Promise<Response>(() => undefined),
+        new Promise<Response>(() => {}),
     );
 
     vi.stubGlobal("fetch", fetchMock);
@@ -267,7 +267,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
   });
 
   it("starts only one mutation when send is invoked twice in one event", async () => {
-    const fetchMock = vi.fn(() => new Promise<Response>(() => undefined));
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
     vi.stubGlobal("fetch", fetchMock);
     render(
       <QueryProvider>

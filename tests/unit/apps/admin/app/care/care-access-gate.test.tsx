@@ -169,7 +169,7 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
       <Search
         role="admin"
         capabilities={["admin.dashboard.access"]}
-        onNavigate={vi.fn()}
+        onNavigate={vi.fn<() => void>()}
       />,
     );
 
@@ -191,7 +191,7 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
       <Search
         role="staff"
         capabilities={["admin.dashboard.access", "care.access"]}
-        onNavigate={vi.fn()}
+        onNavigate={vi.fn<() => void>()}
       />,
     );
 

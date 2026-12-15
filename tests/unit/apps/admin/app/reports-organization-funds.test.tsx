@@ -178,7 +178,7 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
       isLoading: false,
       isUpdating: false,
     });
-    const onUrlUpdate = vi.fn();
+    const onUrlUpdate = vi.fn<() => void>();
     const view = renderWithUrl(<ReportsPage />, "", onUrlUpdate);
 
     const filter = view.getByRole("group", { name: "Funds shown" });

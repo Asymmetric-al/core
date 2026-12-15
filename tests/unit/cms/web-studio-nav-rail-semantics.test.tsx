@@ -143,8 +143,8 @@ function renderRail(pathname: string) {
         router: {
           push: fixture.push,
           replace: fixture.replace,
-          refresh: vi.fn(),
-          back: vi.fn(),
+          refresh: vi.fn<() => void>(),
+          back: vi.fn<() => void>(),
           forward: vi.fn(),
           prefetch: vi.fn(),
         },
@@ -164,7 +164,9 @@ async function settle(container: HTMLElement) {
 
   for (let turn = 0; turn < 5; turn += 1) {
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
     });
   }
 }

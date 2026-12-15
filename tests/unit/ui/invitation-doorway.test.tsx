@@ -32,7 +32,7 @@ describe("InvitationDoorway", () => {
 
   it("strips the verifier fragment on mount without auto-submitting, and posts only on deliberate click", async () => {
     window.history.replaceState(null, "", `/invite/${SELECTOR}#${VERIFIER}`);
-    const navigateSpy = vi.fn();
+    const navigateSpy = vi.fn<() => void>();
     fetchSpy.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -162,7 +162,7 @@ describe("InvitationDoorway", () => {
 
   it("W3 (fix round of 2869): a busy answer (503 RETRY) shows its sentence, not the invalid invitation, keeps Accept enabled, and a second click accepts (guard: the doorway shows the route's text)", async () => {
     window.history.replaceState(null, "", `/invite/${SELECTOR}#${VERIFIER}`);
-    const navigateSpy = vi.fn();
+    const navigateSpy = vi.fn<() => void>();
     fetchSpy
       .mockResolvedValueOnce(
         new Response(
@@ -307,7 +307,7 @@ describe("InvitationDoorway", () => {
     expect(captureAndStripInviteFragment()).toBe(VERIFIER);
     expect(window.location.hash).toBe("");
 
-    const navigateSpy = vi.fn();
+    const navigateSpy = vi.fn<() => void>();
     fetchSpy.mockResolvedValueOnce(
       new Response(
         JSON.stringify({

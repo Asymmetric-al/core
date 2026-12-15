@@ -150,7 +150,9 @@ function fakeClient(tables: Record<string, Row[]>) {
         });
       }
 
-      return new Promise((settle) => setTimeout(settle, 0)).then(() => {
+      return new Promise((settle) => {
+        setTimeout(settle, 0);
+      }).then(() => {
         flight.open -= 1;
 
         return { data: answer, error: null };

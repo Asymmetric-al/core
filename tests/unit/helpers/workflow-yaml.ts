@@ -1675,9 +1675,13 @@ function collectStrings(value: unknown, out: string[] = []): string[] {
   if (typeof value === "string") {
     out.push(value);
   } else if (Array.isArray(value)) {
-    value.forEach((item) => collectStrings(item, out));
+    value.forEach((item) => {
+      collectStrings(item, out);
+    });
   } else if (value && typeof value === "object") {
-    Object.values(value).forEach((item) => collectStrings(item, out));
+    Object.values(value).forEach((item) => {
+      collectStrings(item, out);
+    });
   }
 
   return out;

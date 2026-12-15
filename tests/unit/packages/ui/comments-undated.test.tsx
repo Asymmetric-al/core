@@ -88,7 +88,7 @@ describe("a comment with no creation time (post_comments.created_at is nullable;
           updateId="update-1"
           transport={httpEngagementTransport}
           open
-          onOpenChange={vi.fn()}
+          onOpenChange={vi.fn<() => void>()}
           canComment={false}
         />
       </QueryClientProvider>,
@@ -107,7 +107,11 @@ describe("a comment with no creation time (post_comments.created_at is nullable;
           new QueryClient({ defaultOptions: { queries: { retry: false } } })
         }
       >
-        <CommentsDialog postId="post-1" open onOpenChange={vi.fn()} />
+        <CommentsDialog
+          postId="post-1"
+          open
+          onOpenChange={vi.fn<() => void>()}
+        />
       </QueryClientProvider>,
     );
     await screen.findByText(UNDATED.content);

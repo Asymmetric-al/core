@@ -66,7 +66,7 @@ afterEach(() => {
 });
 
 test("filters supplied workspace destinations and navigates with Enter", async () => {
-  const navigate = vi.fn();
+  const navigate = vi.fn<() => void>();
 
   const view = render(
     <NavigationCommandPalette
@@ -108,7 +108,7 @@ test("keeps the same visual shortcut slot from the server through hydration", as
       title="Workspace navigation"
       triggerLabel="Open workspace navigation search"
       items={[]}
-      onNavigate={vi.fn()}
+      onNavigate={vi.fn<() => void>()}
     />
   );
 
@@ -139,7 +139,7 @@ test("restores the opening control and starts a fresh search after Escape", asyn
       title="Workspace navigation"
       triggerLabel="Open workspace navigation search"
       items={[{ label: "Overview", href: "/workspace" }]}
-      onNavigate={vi.fn()}
+      onNavigate={vi.fn<() => void>()}
     />,
   );
 
@@ -186,7 +186,7 @@ test.each([
           title="Workspace navigation"
           triggerLabel="Open workspace navigation search"
           items={[{ label: "Overview", href: "/workspace" }]}
-          onNavigate={vi.fn()}
+          onNavigate={vi.fn<() => void>()}
         />
       </>,
     );
@@ -234,7 +234,7 @@ test("preserves editing, composition, modifier and locally handled keyboard owne
         title="Workspace navigation"
         triggerLabel="Open workspace navigation search"
         items={[{ label: "Overview", href: "/workspace" }]}
-        onNavigate={vi.fn()}
+        onNavigate={vi.fn<() => void>()}
       />
     </>,
   );
@@ -269,7 +269,7 @@ test("leaves another dialog's shortcut and focused control alone", async () => {
         title="Workspace navigation"
         triggerLabel="Open workspace navigation search"
         items={[{ label: "Overview", href: "/workspace" }]}
-        onNavigate={vi.fn()}
+        onNavigate={vi.fn<() => void>()}
       />
       <Dialog open>
         <DialogContent>
@@ -296,7 +296,7 @@ test("removes the global shortcut when its workspace unmounts", () => {
       title="Workspace navigation"
       triggerLabel="Open workspace navigation search"
       items={[{ label: "Overview", href: "/workspace" }]}
-      onNavigate={vi.fn()}
+      onNavigate={vi.fn<() => void>()}
     />,
   );
 
@@ -319,7 +319,7 @@ test("closes with the same shortcut while focus is in its search box", async () 
       title="Workspace navigation"
       triggerLabel="Open workspace navigation search"
       items={[{ label: "Overview", href: "/workspace" }]}
-      onNavigate={vi.fn()}
+      onNavigate={vi.fn<() => void>()}
     />,
   );
 
@@ -344,7 +344,7 @@ test("keeps its name and shortcut and gives touch users a 44px target", async ()
       title="Workspace navigation"
       triggerLabel="Open workspace navigation search"
       items={[{ label: "Overview", href: "/workspace" }]}
-      onNavigate={vi.fn()}
+      onNavigate={vi.fn<() => void>()}
     />,
   );
 

@@ -450,7 +450,9 @@ describe("a payment account write whose outcome is unknown is never offered agai
 
     await act(async () => {
       read.answer(json(accounts([{ ...entity, tax_id: "98-7654321" }])));
-      await new Promise((settled) => setTimeout(settled, 20));
+      await new Promise((settled) => {
+        setTimeout(settled, 20);
+      });
     });
 
     expect(field.value).toBe("98-7654322");
@@ -645,7 +647,9 @@ describe("a payment account write whose outcome is unknown is never offered agai
 
     await act(async () => {
       older.answer(json(accounts([{ ...entity, tax_id: "98-7654321" }])));
-      await new Promise((settled) => setTimeout(settled, 20));
+      await new Promise((settled) => {
+        setTimeout(settled, 20);
+      });
     });
 
     expect(screen.getByText("Accounts are unavailable.")).toBeTruthy();
@@ -674,7 +678,9 @@ describe("a payment account write whose outcome is unknown is never offered agai
     await screen.findByText("GiveHope Organization");
     await act(async () => {
       holdsRead.answer(json(accounts([{ ...entity, tax_id: null }])));
-      await new Promise((settled) => setTimeout(settled, 20));
+      await new Promise((settled) => {
+        setTimeout(settled, 20);
+      });
     });
 
     expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();

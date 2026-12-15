@@ -103,9 +103,9 @@ reporter: [
       detached: process.platform !== "win32",
     });
 
-    const closed = new Promise<void>((resolve) =>
-      child!.once("exit", () => resolve()),
-    );
+    const closed = new Promise<void>((resolve) => {
+      child!.once("exit", () => resolve());
+    });
 
     await vi.waitFor(() => expect(existsSync(marker)).toBe(true), {
       timeout: 10_000,
@@ -279,9 +279,9 @@ test("survives HTML folder removal and a hard kill during report finalization wi
       detached: process.platform !== "win32",
     });
 
-    const closed = new Promise<void>((resolve) =>
-      child!.once("exit", () => resolve()),
-    );
+    const closed = new Promise<void>((resolve) => {
+      child!.once("exit", () => resolve());
+    });
 
     await vi.waitFor(() => expect(existsSync(marker)).toBe(true), {
       timeout: 10_000,

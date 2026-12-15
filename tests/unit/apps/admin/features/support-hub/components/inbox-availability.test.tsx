@@ -42,7 +42,7 @@ describe("unknown inbox counts", () => {
       const view = render(
         <>
           <StatsStrip />
-          <ViewTabs value="all" onValueChange={vi.fn()} />
+          <ViewTabs value="all" onValueChange={vi.fn<() => void>()} />
         </>,
       );
 

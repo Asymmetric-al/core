@@ -295,14 +295,16 @@ describe("the runner names the seed's organizations and people by their slugs an
 describe("the runner never runs against a server it did not start (#2858 items 4 and 5)", () => {
   it("refuses a port another process holds, and passes a free one", async () => {
     const holder = createServer();
-    await new Promise<void>((resolve) =>
-      holder.listen(0, "localhost", () => resolve()),
-    );
+    await new Promise<void>((resolve) => {
+      holder.listen(0, "localhost", () => resolve());
+    });
     const { port } = holder.address() as AddressInfo;
     await expect(assertPortsFree([port])).rejects.toThrow(
       new RegExp(`port ${port} is in use`),
     );
-    await new Promise<void>((resolve) => holder.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      holder.close(() => resolve());
+    });
     await expect(assertPortsFree([port])).resolves.toBeUndefined();
   });
 
@@ -337,13 +339,19 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 
   it("ends the wait for a quiet machine at once when the run is interrupted or a server fails", async () => {
     const busy = () => 99;
-    const late = new Promise((resolve) => setTimeout(resolve, 2000, "late"));
+
+    const late = new Promise((resolve) => {
+      setTimeout(resolve, 2000, "late");
+    });
+
     const write = vi.spyOn(process.stdout, "write").mockReturnValue(true);
 
     try {
       for (const stopped of [
         Promise.resolve("SIGINT"),
-        new Promise((resolve) => setTimeout(resolve, 20, "admin exited")),
+        new Promise((resolve) => {
+          setTimeout(resolve, 20, "admin exited");
+        }),
       ]) {
         const waited = waitForQuietMachine(10, stopped, busy).then(
           () => "ended",
@@ -392,7 +400,10 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 
     try {
       const never = new Promise(() => {});
-      const late = new Promise((resolve) => setTimeout(resolve, 1000, "late"));
+
+      const late = new Promise((resolve) => {
+        setTimeout(resolve, 1000, "late");
+      });
 
       const elsewhere = waitForQuietMachine(
         10,
@@ -426,7 +437,11 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     ]);
 
     const interrupted = { signal: () => "SIGINT" as NodeJS.Signals };
-    const late = new Promise((resolve) => setTimeout(resolve, 1000, "late"));
+
+    const late = new Promise((resolve) => {
+      setTimeout(resolve, 1000, "late");
+    });
+
     await expect(
       Promise.race([waitForServers([1], watch, interrupted), late]),
     ).resolves.toBe(130);
@@ -436,7 +451,9 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     function fakeSpawn() {
       const child = Object.assign(new EventEmitter(), {
         kill: vi.fn(() => {
-          setTimeout(() => child.emit("exit", null, "SIGTERM"), 0);
+          setTimeout(() => {
+            child.emit("exit", null, "SIGTERM");
+          }, 0);
 
           return true;
         }),
@@ -468,14 +485,18 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     const failing = fakeSpawn();
     const server = new EventEmitter();
     const watch = watchServers([{ name: "missionary", process: server }]);
-    setTimeout(() => server.emit("exit", 1, null), 10);
+    setTimeout(() => {
+      server.emit("exit", 1, null);
+    }, 10);
     await expect(
       runProofSpecs(["test"], {}, never, watch, failing.spawn),
     ).rejects.toThrow(/missionary exited \(code 1\)/);
     expect(failing.child.kill).toHaveBeenCalledWith("SIGTERM");
 
     const passing = fakeSpawn();
-    setTimeout(() => passing.child.emit("exit", 0, null), 10);
+    setTimeout(() => {
+      passing.child.emit("exit", 0, null);
+    }, 10);
     await expect(
       runProofSpecs(["test"], {}, never, quiet(), passing.spawn),
     ).resolves.toBe(0);
@@ -485,7 +506,9 @@ describe("the runner never runs against a server it did not start (#2858 items 4
   it("tells a waiter at once when a watched server fails", async () => {
     const donor = new EventEmitter();
     const watch = watchServers([{ name: "donor", process: donor }]);
-    setTimeout(() => donor.emit("exit", 1, null), 10);
+    setTimeout(() => {
+      donor.emit("exit", 1, null);
+    }, 10);
     await expect(watch.failed()).resolves.toMatch(/donor exited \(code 1\)/);
   });
 
@@ -493,7 +516,9 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     const admin = new EventEmitter();
     const watch = watchServers([{ name: "admin", process: admin }]);
     const never = { wait: () => new Promise<NodeJS.Signals>(() => {}) };
-    setTimeout(() => admin.emit("exit", null, "SIGKILL"), 10);
+    setTimeout(() => {
+      admin.emit("exit", null, "SIGKILL");
+    }, 10);
     await expect(serveUntilStopped(never, watch)).rejects.toThrow(
       /admin exited \(code SIGKILL\)/,
     );
@@ -583,7 +608,7 @@ describe("the runner can always put back what it changed", () => {
   });
 
   it("stops its servers when restoring throws, and still fails", () => {
-    const stop = vi.fn();
+    const stop = vi.fn<() => void>();
     expect(() =>
       finish(() => {
         throw new Error("restore failed");
@@ -595,8 +620,12 @@ describe("the runner can always put back what it changed", () => {
   it("stops its servers after restoring when nothing throws", () => {
     const order: string[] = [];
     finish(
-      () => order.push("restore"),
-      () => order.push("stop"),
+      () => {
+        order.push("restore");
+      },
+      () => {
+        order.push("stop");
+      },
     );
     expect(order).toEqual(["restore", "stop"]);
   });

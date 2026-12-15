@@ -180,7 +180,9 @@ test("2884 F8: a delete refused as not set up leaves no stale delete error behin
   await screen.findByTestId("worker-record-not-set-up");
   tasks.notSetUp = false;
   view.rerender(<TasksPage />);
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 20);
+  });
   expect(
     screen.queryByText("Could not delete this task. Please try again."),
   ).toBeNull();

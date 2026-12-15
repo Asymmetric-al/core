@@ -93,7 +93,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       JSON.stringify({ "/": 1 }),
     );
 
-    const redirect = vi.fn();
+    const redirect = vi.fn<() => void>();
 
     const { signOutClientSession } =
       await import("../../../packages/auth/client-session");
@@ -146,7 +146,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       }),
     );
 
-    const redirect = vi.fn();
+    const redirect = vi.fn<() => void>();
 
     const { signOutClientSession } =
       await import("../../../packages/auth/client-session");
@@ -173,7 +173,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       });
 
     try {
-      const redirect = vi.fn();
+      const redirect = vi.fn<() => void>();
 
       const { signOutClientSession } =
         await import("../../../packages/auth/client-session");
@@ -208,7 +208,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     const result = await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
-      redirect: vi.fn(),
+      redirect: vi.fn<() => void>(),
     });
 
     expect(result).toEqual({ ok: true, redirected: true });
@@ -260,7 +260,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
         return { ok: true };
       },
-      redirect: vi.fn(),
+      redirect: vi.fn<() => void>(),
     });
 
     expect(result.ok).toBe(true);
@@ -307,9 +307,14 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     const states: { user: unknown }[] = [];
 
-    const unsubscribe503 = subscribeToClientAuthState((s) => states.push(s), {
-      includeProfile: false,
-    });
+    const unsubscribe503 = subscribeToClientAuthState(
+      (s) => {
+        states.push(s);
+      },
+      {
+        includeProfile: false,
+      },
+    );
 
     await vi.waitFor(() => expect(states).toHaveLength(1));
     unsubscribe503();
@@ -324,9 +329,14 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       ),
     ).toBe("[1]");
 
-    const unsubscribeNet = subscribeToClientAuthState((s) => states.push(s), {
-      includeProfile: false,
-    });
+    const unsubscribeNet = subscribeToClientAuthState(
+      (s) => {
+        states.push(s);
+      },
+      {
+        includeProfile: false,
+      },
+    );
 
     await vi.waitFor(() => expect(states).toHaveLength(2));
     unsubscribeNet();
@@ -371,11 +381,16 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     const mod = await import("../../../packages/auth/client-session");
     const states: { user: unknown }[] = [];
 
-    const unsubscribe = mod.subscribeToClientAuthState((s) => states.push(s), {
-      includeProfile: false,
-    });
+    const unsubscribe = mod.subscribeToClientAuthState(
+      (s) => {
+        states.push(s);
+      },
+      {
+        includeProfile: false,
+      },
+    );
 
-    const redirect = vi.fn();
+    const redirect = vi.fn<() => void>();
 
     const result = await mod.signOutClientSession({
       redirect,
@@ -438,9 +453,14 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     const mod = await import("../../../packages/auth/client-session");
     const states: { user: unknown }[] = [];
 
-    const unsubscribe = mod.subscribeToClientAuthState((s) => states.push(s), {
-      includeProfile: false,
-    });
+    const unsubscribe = mod.subscribeToClientAuthState(
+      (s) => {
+        states.push(s);
+      },
+      {
+        includeProfile: false,
+      },
+    );
 
     await vi.waitFor(() => expect(states).toHaveLength(1));
     unsubscribe();
@@ -487,7 +507,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       ),
     );
 
-    const redirect = vi.fn();
+    const redirect = vi.fn<() => void>();
 
     let result:
       | Awaited<ReturnType<typeof mod.signOutClientSession>>
@@ -569,7 +589,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       ),
     );
 
-    const redirect = vi.fn();
+    const redirect = vi.fn<() => void>();
 
     let result:
       | Awaited<ReturnType<typeof mod.signOutClientSession>>

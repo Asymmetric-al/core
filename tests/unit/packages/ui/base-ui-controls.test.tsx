@@ -43,7 +43,7 @@ describe("shared Base UI controls", () => {
   it("preserves state classes, render refs and button handlers", () => {
     const ref = createRef<HTMLButtonElement>();
     const renderedRef = createRef<HTMLButtonElement>();
-    const onClick = vi.fn();
+    const onClick = vi.fn<() => void>();
 
     const { rerender } = render(
       <Button
@@ -259,7 +259,7 @@ describe("shared Base UI controls", () => {
   });
 
   it("keeps a select cell's clear action outside its trigger and independently accessible", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(<SelectCellFixture onValueChange={onValueChange} />);
     const trigger = screen.getByRole("combobox", { name: "Plan" });
     const clear = screen.getByRole("button", { name: "Clear Plan" });

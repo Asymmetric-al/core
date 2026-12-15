@@ -67,7 +67,9 @@ describe.skipIf(!ADMIN_URL)(
     const refused: Answer = { status: "refused" };
 
     const sleep = (ms: number) =>
-      new Promise((resolve) => setTimeout(resolve, ms));
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      });
 
     async function rawSession(): Promise<Client> {
       const c = new Client({ connectionString: ADMIN_URL });

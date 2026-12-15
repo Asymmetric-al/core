@@ -81,7 +81,7 @@ describe("Reports charts layout", () => {
   });
 
   it("uses the shared loading and retry states without showing a chart", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
 
     const view = render(
       <ReportsCharts

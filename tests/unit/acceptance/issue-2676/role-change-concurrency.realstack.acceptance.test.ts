@@ -591,7 +591,9 @@ describe.skipIf(!ADMIN_URL)(
               },
             );
 
-            await new Promise((r) => setTimeout(r, 120));
+            await new Promise((r) => {
+              setTimeout(r, 120);
+            });
             await barrier.query("rollback");
             const [resA, resB] = await Promise.all([pA, pB]);
 
@@ -675,7 +677,9 @@ describe.skipIf(!ADMIN_URL)(
             },
           );
 
-          await new Promise((r) => setTimeout(r, 120));
+          await new Promise((r) => {
+            setTimeout(r, 120);
+          });
           await barrier.query("rollback");
 
           const [outNew, outOld] = await Promise.all([
@@ -756,7 +760,9 @@ describe.skipIf(!ADMIN_URL)(
             },
           );
 
-          await new Promise((r) => setTimeout(r, 120));
+          await new Promise((r) => {
+            setTimeout(r, 120);
+          });
           await barrier.query("rollback");
           const [m1, m2] = await Promise.all([pMove1, pMove2]);
           const okMoves = [m1, m2].filter((r) => r.code === null);
@@ -824,7 +830,9 @@ describe.skipIf(!ADMIN_URL)(
             },
           );
 
-          await new Promise((r) => setTimeout(r, 120));
+          await new Promise((r) => {
+            setTimeout(r, 120);
+          });
           await barrier.query("rollback");
           const [s1, s2] = await Promise.all([pSelf1, pSelf2]);
           expect([s1, s2].filter((r) => r.code === null)).toHaveLength(1);
@@ -906,7 +914,9 @@ describe.skipIf(!ADMIN_URL)(
             },
           );
 
-          await new Promise((r) => setTimeout(r, 120));
+          await new Promise((r) => {
+            setTimeout(r, 120);
+          });
           await barrier.query("rollback");
           const [promOut, opOut] = await Promise.all([pPromote, pOpIssue]);
           expect(promOut.code, promOut.message ?? "").toBeNull();
@@ -958,7 +968,9 @@ describe.skipIf(!ADMIN_URL)(
             return;
           }
 
-          await new Promise((r) => setTimeout(r, 20));
+          await new Promise((r) => {
+            setTimeout(r, 20);
+          });
         }
 
         throw new Error("Timed out waiting for concurrent session lock wait");

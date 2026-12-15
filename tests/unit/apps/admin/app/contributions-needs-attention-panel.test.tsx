@@ -36,7 +36,7 @@ describe("Contributions needs attention panel", () => {
     const { container } = render(
       <ContributionNeedsAttentionPanel
         groups={[]}
-        onOpenContribution={vi.fn()}
+        onOpenContribution={vi.fn<() => void>()}
       />,
     );
 
@@ -44,13 +44,13 @@ describe("Contributions needs attention panel", () => {
   });
 
   it("says the check failed, with a retry, instead of reading as empty", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     render(
       <ContributionNeedsAttentionPanel
         groups={[]}
         failed
         onRetry={onRetry}
-        onOpenContribution={vi.fn()}
+        onOpenContribution={vi.fn<() => void>()}
       />,
     );
 
@@ -71,7 +71,7 @@ describe("Contributions needs attention panel", () => {
             group("high:crm_post_failed", "CRM post", 3),
           ] as never
         }
-        onOpenContribution={vi.fn()}
+        onOpenContribution={vi.fn<() => void>()}
       />,
     );
     const also = screen.getByText(/^Also:/);
@@ -102,7 +102,7 @@ describe("Contributions needs attention panel", () => {
             group("low:receipt_pending", "Receipt", 1, "low"),
           ] as never
         }
-        onOpenContribution={vi.fn()}
+        onOpenContribution={vi.fn<() => void>()}
       />,
     );
     const beyond = screen.getByText(/^Also, not shown above:/);
@@ -123,8 +123,8 @@ describe("Contributions needs attention panel", () => {
             group("high:crm_post_failed", "CRM post", 3),
           ] as never
         }
-        onOpenContribution={vi.fn()}
-        onShowInGrid={vi.fn()}
+        onOpenContribution={vi.fn<() => void>()}
+        onShowInGrid={vi.fn<() => void>()}
       />,
     );
     const showAll = screen.getByRole("button", { name: "Show all in grid" });
@@ -141,8 +141,8 @@ describe("Contributions needs attention panel", () => {
     render(
       <ContributionNeedsAttentionPanel
         groups={[group("high:crm_post_failed", "CRM post", 3)] as never}
-        onOpenContribution={vi.fn()}
-        onShowInGrid={vi.fn()}
+        onOpenContribution={vi.fn<() => void>()}
+        onShowInGrid={vi.fn<() => void>()}
       />,
     );
     const row = screen.getByText("CRM post", { selector: "p" }).closest("li")!;
@@ -158,7 +158,7 @@ describe("Contributions needs attention panel", () => {
         groups={
           [group("high:correction_review", "Correction review", 2)] as never
         }
-        onOpenContribution={vi.fn()}
+        onOpenContribution={vi.fn<() => void>()}
       />,
     );
     const title = screen.getByText("Correction review", { selector: "p" });
@@ -178,7 +178,7 @@ describe("Contributions needs attention panel", () => {
             group("high:correction_review", "Correction review", 40),
           ] as never
         }
-        onOpenContribution={vi.fn()}
+        onOpenContribution={vi.fn<() => void>()}
       />,
     );
     expect(screen.getByText("100+ items")).toBeTruthy();
@@ -195,7 +195,7 @@ describe("Contributions needs attention panel", () => {
         groups={
           [group("critical:receipt_failed", "Receipt", 2, "critical")] as never
         }
-        onOpenContribution={vi.fn()}
+        onOpenContribution={vi.fn<() => void>()}
       />,
     );
     expect(screen.getAllByText("2 items").length).toBeGreaterThan(0);
@@ -225,7 +225,7 @@ describe("Contributions needs attention panel", () => {
     render(
       <ContributionNeedsAttentionPanel
         groups={[donorOnly, unlinked] as never}
-        onOpenContribution={vi.fn()}
+        onOpenContribution={vi.fn<() => void>()}
       />,
     );
 
@@ -250,7 +250,7 @@ describe("Contributions needs attention panel", () => {
             group("normal:review", "Review", 1, "normal"),
           ] as never
         }
-        onOpenContribution={vi.fn()}
+        onOpenContribution={vi.fn<() => void>()}
       />,
     );
 

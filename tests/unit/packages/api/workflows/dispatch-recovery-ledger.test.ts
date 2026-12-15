@@ -684,7 +684,7 @@ describe("ledger-backed dispatch recovery", () => {
     const table = new WorkflowLedgerTable();
     table.now = "2026-06-12T00:00:00.000Z";
     table.fault = "deadLetter";
-    const batch = vi.fn();
+    const batch = vi.fn<() => void>();
     table.beforeDeadLetter = batch;
     const row = recoverableRow({ dispatch_attempts: 9 });
     table.rows.push(row);

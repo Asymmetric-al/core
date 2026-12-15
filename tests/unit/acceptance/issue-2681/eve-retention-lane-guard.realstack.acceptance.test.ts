@@ -1240,9 +1240,9 @@ describe.skipIf(!ADMIN_URL)(
           service(
             "SELECT public.expire_eve_unowned_retention_records(2000) AS res",
           ),
-          new Promise<"waited">((resolve) =>
-            setTimeout(() => resolve("waited"), 4000),
-          ),
+          new Promise<"waited">((resolve) => {
+            setTimeout(() => resolve("waited"), 4000);
+          }),
         ]);
 
         expect(answer).not.toBe("waited");
@@ -1379,9 +1379,9 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           const answer = await Promise.race([
             service(sql, [id]),
-            new Promise<"waited">((resolve) =>
-              setTimeout(() => resolve("waited"), 4000),
-            ),
+            new Promise<"waited">((resolve) => {
+              setTimeout(() => resolve("waited"), 4000);
+            }),
           ]);
 
           expect({ sql, waited: answer === "waited" }).toEqual({

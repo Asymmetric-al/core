@@ -52,7 +52,7 @@ describe("shared Base UI Number Field", () => {
   });
 
   it("supports empty values and caller state classes without coercing empty to zero", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <NumberField defaultValue={12} onValueChange={onValueChange}>
         <NumberFieldInput
