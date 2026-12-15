@@ -3,6 +3,12 @@
 -- owner, marks and EXECUTE grants left by
 -- 20270205010000_al2681_receipt_file_after_reversal.sql. Touches no table
 -- rows and takes catalog locks only. Run as the migrating postgres role.
+--
+-- Order: run this file before
+-- rollback_20270205010000_al2681_receipt_file_after_reversal.sql, newest
+-- first. That Down drops this function and private.receipt_file_admitted;
+-- run after it, this file would recreate a claim whose every call fails on
+-- the missing function.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

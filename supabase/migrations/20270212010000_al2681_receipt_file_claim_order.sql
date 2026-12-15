@@ -22,6 +22,10 @@
 -- 2. After all of class 1 (class 2): files put off by the admission check
 --    (attempts = 0 AND next_attempt_at IS NOT NULL), least recently put off
 --    first (next_attempt_at ascending, then created_at, then id).
+--    A file that an operator reset to attempts = 0 (the operator words of
+--    20261228010000) while it still carried a retry time from an earlier
+--    failed render is ordered here too: it waits behind class 1, as it
+--    waited behind every never-deferred file before this migration.
 --
 -- Bound preserved:
 -- - The candidate window remains p_limit + 64 and refused rows remain at
@@ -30,6 +34,11 @@
 --   holds unchanged: with p_limit = 1 and 70 never-admitted rows older than an
 --   admitted row, the second call returns it, and after cooldown passes a
 --   fresh admitted row is still returned on the next call after 1 evaluation.
+-- - One sentence of the 20270205010000 header no longer holds as written:
+--   ahead of a row never deferred sort not only never-deferred rows but
+--   every class-1 row that became claimable before it, due render retries
+--   among them. Its count floor(a / 65) + floor(b / p_limit) + 1 holds
+--   with a and b counted over those class-1 rows.
 --
 -- Data, schema and locks:
 -- - No row is touched, and no table, column, index, eligibility predicate,
@@ -39,6 +48,8 @@
 --
 -- Down: run rollback_20270212010000_al2681_receipt_file_claim_order.sql as the
 -- migrating postgres role to restore the 20270205010000 definition and marks.
+-- Run it before the Down of 20270205010000, newest first: that Down drops
+-- this function and private.receipt_file_admitted.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
