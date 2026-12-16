@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
 
 import {
   adoptInvoiceCase,
@@ -14,7 +14,10 @@ import {
 } from "../../../../packages/api/src/donate/recurring-operations/run";
 import { donorRecurring } from "../../../../packages/api/src/donor-portal/recurring";
 import { supportArgs } from "../../../../packages/api/src/missionary-portal/recurring-support";
-import { invoiceApplyArgs } from "../../../../packages/api/src/stripe/payment-event-types";
+import {
+  invoiceApplyArgs,
+  subscriptionApplyArgs,
+} from "../../../../packages/api/src/stripe/payment-event-types";
 import {
   CORE_DONOR_NAME,
   world,
@@ -445,10 +448,45 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       }));
 
       expect(stopSent.recorded).toMatchObject({ status: "linked" });
+
+      const ended = await storeEvent(db, A, {
+        type: "customer.subscription.deleted",
+        payload: (event) => ({
+          ...event,
+          data: {
+            object: {
+              id: first.gift.sub,
+              object: "subscription",
+              status: "canceled",
+              customer: first.gift.customer,
+              livemode: false,
+              cancellation_details: { reason: "cancellation_requested" },
+            },
+          },
+        }),
+      });
+
+      const claimed = await claimEvent(db, ended.id);
+      assert.isNumber(claimed.attempt);
+      const cancelArgs = subscriptionApplyArgs(ended.id, claimed.attempt);
+
+      const confirmed = await asService(
+        "SELECT public.apply_subscription_state(p_event => $1::uuid, p_attempt => $2::integer) AS r",
+        [cancelArgs.p_event, cancelArgs.p_attempt],
+      );
+
+      expect(confirmed).toMatchObject({
+        group_id: first.gift.group,
+        status: "cancelled",
+      });
+      expect(await portal.list()).toMatchObject([
+        { group_id: first.gift.group, status: "cancelled", next_date: null },
+      ]);
+
       walk.push([
         "3c donor cancel",
-        "cancel_recurring, then its send",
-        `${stop.outcome} ${stop.status}, op ${stopSent.recorded.status}`,
+        "cancel_recurring, its send and the subscription cancellation",
+        `${stop.outcome} ${stop.status}, op ${stopSent.recorded.status}, gift ${confirmed.status}`,
       ]);
 
       const finance = await staff(db, A, "finance");
@@ -525,8 +563,28 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       );
 
       expect(support.error).toBeNull();
-      const rows = support.data as { amount_cents: number; status: string }[];
-      expect(rows.length).toBeGreaterThan(0);
+
+      const rows = support.data as {
+        amount_cents: number;
+        status: string;
+        next_date: string | null;
+      }[];
+
+      expect(rows).toHaveLength(2);
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            amount_cents: 3000,
+            status: "cancelled",
+            next_date: null,
+          }),
+          expect.objectContaining({
+            amount_cents: 2500,
+            status: "stop_pending",
+            next_date: null,
+          }),
+        ]),
+      );
       walk.push([
         "5 missionary",
         "missionary_recurring_support",
