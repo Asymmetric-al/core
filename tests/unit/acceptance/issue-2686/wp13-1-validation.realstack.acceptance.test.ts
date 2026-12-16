@@ -167,6 +167,87 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     ).rows;
   }
 
+  it("gives the worker a full lease after the membership check finishes waiting", async () => {
+    const gate = new pg.Client({ connectionString: ADMIN_URL });
+    await gate.connect();
+
+    try {
+      const pid = (await db.query("select pg_backend_pid() as pid")).rows[0]
+        .pid;
+
+      await gate.query("begin");
+      await gate.query(
+        "select id from authz.memberships where tenant_id=$1 and id=$2 for update",
+        [world.A.tenant, world.A.admin.assignment],
+      );
+
+      const claiming = claimImportChunkRpc(db, { p_phase: "validate" });
+      let released: string;
+
+      try {
+        await expect
+          .poll(
+            async () =>
+              (
+                await gate.query(
+                  "select pg_backend_pid() = any(pg_blocking_pids($1)) as blocked",
+                  [pid],
+                )
+              ).rows[0].blocked,
+            { timeout: 5000 },
+          )
+          .toBe(true);
+        released = (await gate.query("select clock_timestamp()::text as at"))
+          .rows[0].at;
+      } finally {
+        await gate.query("rollback");
+      }
+
+      expect(value(await claiming)).toMatchObject({ batch_id: batch });
+
+      const result = await db.query(
+        "select lease_until >= $3::timestamptz + interval '60 seconds' as full_lease from private.import_batches where tenant_id=$1 and id=$2",
+        [world.A.tenant, batch, released],
+      );
+
+      expect(result.rows).toEqual([{ full_lease: true }]);
+    } finally {
+      await gate.end();
+    }
+  });
+
+  it("requires progress before the end of the file but keeps the terminal oversized-row rejection", async () => {
+    const claim = value(await claimImportChunkRpc(db, { p_phase: "validate" }));
+
+    if (!claim || claim.batch_id !== batch) {
+      throw new Error("Expected this batch");
+    }
+
+    const args = {
+      p_batch_id: batch,
+      p_attempt: claim.attempt,
+      p_offset: claim.byte_offset,
+      p_next: claim.byte_offset,
+      p_rows: [
+        {
+          row_no: 1,
+          row: null,
+          raw_hash: sha256Hex("oversize"),
+          code: "row_too_large" as const,
+        },
+      ],
+    };
+
+    expect(
+      await stageImportChunkRpc(db, { ...args, p_eof: false }),
+    ).toMatchObject({ ok: false, code: "22023" });
+    expect(await stored()).toEqual([]);
+    expect(
+      value(await stageImportChunkRpc(db, { ...args, p_eof: true })),
+    ).toMatchObject({ state: "rejected", cursor: 1 });
+    expect(await stored()).toMatchObject([{ code: "row_too_large" }]);
+  });
+
   it("resolves earlier targets across chunks and keeps bigint minor units exact", async () => {
     expect(await stage([worker, fund, donor], false)).toMatchObject({
       state: "validating",
