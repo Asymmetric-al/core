@@ -398,6 +398,79 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     state.staffRole = "finance";
   });
 
+  it.each([
+    { state: "owed", receipt_status: "pending", reason: null },
+    { state: "withheld", receipt_status: "not_sent", reason: "sender_missing" },
+    { state: "failed", receipt_status: "failed", reason: "delivery_failed" },
+  ])(
+    "uses current $state version after a refund even when the first receipt was suppressed",
+    async (current) => {
+      const attempted = current.state === "failed";
+
+      state.session = suppressedGiftSession(
+        {
+          ...current,
+          facts_version: 2,
+          attempt_id: attempted ? DELIVERY : null,
+          attempted_at: attempted ? "2026-12-03T00:00:00.000Z" : null,
+          can_retry_suppressed: null,
+        },
+        { log: { status: attempted ? "failed" : "suppressed" } },
+      );
+
+      const { contribution, resend } = await readReceiptDetail();
+
+      expect(contribution.stagedGift?.receiptStatus).toBe("suppressed");
+      expect(contribution.receiptState).toMatchObject({
+        state: current.state,
+        factsVersion: 2,
+      });
+      expect.soft(contribution.shared).not.toHaveProperty("receiptSuppressed");
+      expect.soft(contribution.receipt.status).toBe(current.receipt_status);
+      expect.soft(resend?.available).toBe(true);
+      expect(receiptDeliveryAction(contribution.receiptState!)).toMatchObject({
+        label: "Send receipt v2",
+        blocked: false,
+      });
+
+      const plan = await bulkPlan();
+
+      expect.soft(plan.skipped).toEqual([]);
+      expect(plan.alreadySent).toEqual([]);
+      expect(bulkReceiptRowsToSend(plan, false)).toMatchObject([
+        { id: GIFT, receiptState: { factsVersion: 2, state: current.state } },
+      ]);
+      expect(state.adminClients).toBe(0);
+    },
+  );
+
+  it("requires explicit copy approval for a sent replacement of a suppressed first receipt", async () => {
+    state.session = suppressedGiftSession(
+      {
+        state: "sent",
+        receipt_status: "sent",
+        reason: null,
+        facts_version: 2,
+        can_retry_suppressed: null,
+      },
+      { log: { status: "sent" } },
+    );
+
+    const { contribution, resend } = await readReceiptDetail();
+
+    expect.soft(resend?.available).toBe(true);
+    expect(receiptDeliveryAction(contribution.receiptState!).sendsCopy).toBe(
+      true,
+    );
+
+    const plan = await bulkPlan();
+
+    expect(bulkReceiptRowsToSend(plan, false)).toEqual([]);
+    expect(bulkReceiptRowsToSend(plan, true)).toMatchObject([
+      { id: GIFT, receiptState: { factsVersion: 2, state: "sent" } },
+    ]);
+  });
+
   it("offers the current suppressed receipt in gift detail after contact repair without changing the staged record", async () => {
     state.session = suppressedGiftSession();
     const { contribution, resend } = await readReceiptDetail();
