@@ -158,13 +158,13 @@ export const columns: ColumnDef<Transaction>[] = [
             <AvatarFallback>{initials(tx.recipient)}</AvatarFallback>
           </Avatar>
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-foreground">
+            <p className="text-sm font-medium whitespace-normal text-foreground wrap-anywhere xl:max-w-64">
               {tx.recipient}
             </p>
             {tx.type === "Recurring" ? (
               <Link
                 href="/donor-dashboard/pledges"
-                className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                className="inline-flex items-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
               >
                 {GIFT_TYPE_LABELS.Recurring}
               </Link>

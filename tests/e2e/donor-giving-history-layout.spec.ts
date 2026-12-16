@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Page, Locator } from "@playwright/test";
 
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
+import { waitForOverlayOpen } from "./helpers/overlay";
 
 interface HistoryLayoutDonation {
   id: string;
@@ -79,8 +80,93 @@ const donations: HistoryLayoutDonation[] = [
   return donation;
 });
 
+type Positions = { x: number; y: number; width: number; height: number }[];
+
+async function verifyGiftDetails(
+  page: Page,
+  viewport: { mobile: boolean; width: number },
+  status: Locator,
+  positions: () => Promise<Positions>,
+  before: Positions,
+) {
+  if (!viewport.mobile) {
+    return;
+  }
+
+  const paidGift = page
+    .getByRole("article", {
+      name: "Gift to Community outreach partnership fund",
+    })
+    .filter({ has: page.getByRole("button", { name: /Download receipt/ }) });
+
+  await expect(paidGift).toBeVisible();
+
+  const recipient = paidGift.getByText("Community outreach partnership fund", {
+    exact: true,
+  });
+
+  expect
+    .soft(
+      await recipient.evaluate((node) => node.scrollWidth - node.clientWidth),
+    )
+    .toBeLessThanOrEqual(1);
+  await expect(paidGift.getByText("Card", { exact: true })).toBeVisible();
+  const monthly = paidGift.getByRole("link", { name: "Monthly gift" });
+  expect.soft((await monthly.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  const order = page.getByRole("combobox", { name: "Sort gifts" });
+
+  if (viewport.width >= 768) {
+    const detailRows = await paidGift
+      .getByRole("term")
+      .evaluateAll(
+        (terms) =>
+          new Set(
+            terms.map((term) => Math.round(term.getBoundingClientRect().y)),
+          ).size,
+      );
+
+    expect.soft(detailRows, "Tablet gift details fit in one row").toBe(1);
+  } else {
+    await status.focus();
+    await order.evaluate((node) =>
+      window.scrollBy(
+        0,
+        node.getBoundingClientRect().bottom - window.innerHeight,
+      ),
+    );
+    await page.keyboard.press("Tab");
+    await expect(order).toBeFocused();
+    const nav = page.getByRole("navigation", { name: "Donor workspace" });
+
+    const navTop = await nav.evaluate(
+      (node) => node.getBoundingClientRect().top,
+    );
+
+    await expect
+      .poll(() => order.evaluate((node) => node.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(navTop);
+  }
+
+  for (const [name, firstAmount] of [
+    ["Lowest amount", "$25.00"],
+    ["Highest amount", "$1,234.56"],
+  ] as const) {
+    await order.tap();
+    const menu = page.locator('[data-slot="select-content"]');
+    await waitForOverlayOpen(menu);
+    await menu.getByRole("option", { name }).tap();
+    await expect(menu).toBeHidden();
+    await expect(order).toContainText(name);
+    await expect(page.getByRole("article").first()).toContainText(firstAmount);
+    expect(await positions()).toEqual(before);
+  }
+}
+
 for (const viewport of [
+  { width: 320, height: 640, mobile: true },
   { width: 390, height: 844, mobile: true },
+  { width: 768, height: 1024, mobile: true },
+  { width: 1024, height: 768, mobile: true },
   { width: 1440, height: 900, mobile: false },
 ]) {
   test.describe(`giving history at ${viewport.width}px`, () => {
@@ -167,6 +253,19 @@ for (const viewport of [
         await expect(
           page.getByText(/checks and bank transfers.*import/i),
         ).toBeVisible();
+        const yearText = yearSelect.getByText(String(year), { exact: true });
+        await expect(yearText).toBeVisible();
+        expect
+          .soft(
+            await yearText.evaluate(
+              (node) => node.scrollWidth <= node.clientWidth,
+            ),
+            "The entire selected year is readable",
+          )
+          .toBe(true);
+
+        await verifyGiftDetails(page, viewport, status, positions, before);
+
         await page.route(`**/api/donor/statements/${year}`, (route) =>
           route.fulfill({
             contentType: "text/plain",

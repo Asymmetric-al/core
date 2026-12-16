@@ -140,57 +140,61 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     expect(fixture.route).not.toHaveBeenCalled();
   });
 
-  it("serves only the expected user on Core's session read, with that user's exact donor profile when the page asks for it, and aborts any other method (D-18, AL-2671 N6 PR 1: the profile comes with Core's session answer); addendum 1, A8(c): exactly the route's user and profile fields, no organization or role", async () => {
-    vi.stubEnv("ASYM_E2E_REQUIRE_HERMETIC_SUPABASE", "1");
-    vi.stubEnv("E2E_AUTH_BYPASS", "true");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
-    const fixture = browserPage();
-    await installDemoSessionInBrowser(fixture.page, "donor");
-    const firstCall1 = fixture.route.mock.calls[0];
-    assert.isDefined(firstCall1);
-    const sessionRoute = firstCall1[1];
-    const fulfill = vi.fn().mockResolvedValue(undefined);
-    const abort = vi.fn().mockResolvedValue(undefined);
+  it.each(["donor", "admin"] as const)(
+    "serves the same synthetic %s identity as the demo login and aborts other methods (D-18, AL-2671 N6 PR 1, A8(c))",
+    async (role) => {
+      vi.stubEnv("ASYM_E2E_REQUIRE_HERMETIC_SUPABASE", "1");
+      vi.stubEnv("E2E_AUTH_BYPASS", "true");
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+      const fixture = browserPage({ ok: true, role, bypass: true });
+      await installDemoSessionInBrowser(fixture.page, role);
+      expect(fixture.route).toHaveBeenCalledOnce();
+      const [call] = fixture.route.mock.calls;
+      assert.isDefined(call);
+      const sessionRoute = call[1];
+      const fulfill = vi.fn().mockResolvedValue(undefined);
+      const abort = vi.fn().mockResolvedValue(undefined);
 
-    const ask = (method: string, address: string) =>
-      sessionRoute({
-        request: () => ({ method: () => method, url: () => address }),
-        fulfill,
-        abort,
+      const ask = (method: string, address: string) =>
+        sessionRoute({
+          request: () => ({ method: () => method, url: () => address }),
+          fulfill,
+          abort,
+        });
+
+      const user = {
+        id: `e2e-${role}-user`,
+        email: `hermetic-${role}@example.test`,
+      };
+
+      await ask("GET", "http://127.0.0.1:3005/api/auth/session");
+      expect(fulfill).toHaveBeenLastCalledWith({
+        json: { user },
+        headers: { "cache-control": "private, no-store" },
+      });
+      await ask("GET", "http://127.0.0.1:3005/api/auth/session?profile=1");
+      expect(fulfill).toHaveBeenLastCalledWith({
+        json: {
+          user,
+          profile: {
+            id: "11111111-1111-1111-1111-111111111111",
+            user_id: user.id,
+            email: user.email,
+            first_name: null,
+            last_name: null,
+            display_name: null,
+            avatar_url: null,
+          },
+        },
+        headers: { "cache-control": "private, no-store" },
       });
 
-    const user = {
-      id: "e2e-donor-user",
-      email: "hermetic-donor@example.test",
-    };
+      for (const method of ["POST", "PATCH", "DELETE"]) {
+        await ask(method, "http://127.0.0.1:3005/api/auth/session");
+      }
 
-    await ask("GET", "http://127.0.0.1:3005/api/auth/session");
-    expect(fulfill).toHaveBeenLastCalledWith({
-      json: { user },
-      headers: { "cache-control": "private, no-store" },
-    });
-    await ask("GET", "http://127.0.0.1:3005/api/auth/session?profile=1");
-    expect(fulfill).toHaveBeenLastCalledWith({
-      json: {
-        user,
-        profile: {
-          id: "11111111-1111-1111-1111-111111111111",
-          user_id: "e2e-donor-user",
-          email: "hermetic-donor@example.test",
-          first_name: null,
-          last_name: null,
-          display_name: null,
-          avatar_url: null,
-        },
-      },
-      headers: { "cache-control": "private, no-store" },
-    });
-
-    for (const method of ["POST", "PATCH", "DELETE"]) {
-      await ask(method, "http://127.0.0.1:3005/api/auth/session");
-    }
-
-    expect(abort).toHaveBeenCalledTimes(3);
-    expect(fulfill).toHaveBeenCalledTimes(2);
-  });
+      expect(abort).toHaveBeenCalledTimes(3);
+      expect(fulfill).toHaveBeenCalledTimes(2);
+    },
+  );
 });

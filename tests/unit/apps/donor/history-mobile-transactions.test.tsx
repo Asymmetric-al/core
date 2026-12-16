@@ -62,7 +62,7 @@ function installMobileMedia() {
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
-      matches: query === "(max-width: 767px)",
+      matches: query === "(max-width: 1279px)",
       media: query,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
@@ -98,6 +98,7 @@ test("shows the actual transaction identity, formatted amount/date and status in
   expect(screen.getByRole("link", { name: "Monthly gift" })).toBeTruthy();
   expect(screen.getAllByText("One-time gift")).toHaveLength(2);
   expect(screen.getAllByText("General support")).toHaveLength(3);
+  expect(screen.getAllByText("Payment")).toHaveLength(3);
   expect(screen.getByText("Page 1 of 1")).toBeTruthy();
 });
 

@@ -189,6 +189,7 @@ const PERSONNEL = [
     return {
       id,
       name,
+      nameMissing: false,
       location,
       timezone,
       status,
@@ -233,6 +234,7 @@ const CARE_ACTIVITIES = PERSONNEL.flatMap((person, index) =>
     const type = CARE_TYPES[(index + step) % CARE_TYPES.length];
     return {
       id: `${person.id}-a${step}`,
+      kind: "activity",
       personnelId: person.id,
       type,
       content: `<p>${type} with ${person.name.split(" ")[0]}: ${["shared prayer needs and ministry updates", "reviewed the care plan and next steps", "talked through rest, family and team dynamics"][step]}.</p>`,
@@ -251,6 +253,12 @@ const CARE_ACTIVITIES = PERSONNEL.flatMap((person, index) =>
     };
   }),
 );
+
+const CARE_LAST_CONTACTS = {};
+for (const {personnelId, type, date} of CARE_ACTIVITIES) {
+  const contacts = CARE_LAST_CONTACTS[personnelId] ??= {};
+  if (!contacts[type] || date > contacts[type]) contacts[type] = date;
+}
 
 function careDetail(id) {
   const personnel = PERSONNEL.find((person) => person.id === id) ?? null;
@@ -461,6 +469,7 @@ const WORKFLOW_SUMMARIES = [
     attempts,
     lastErrorCode,
     createdAt: iso(-(index * 3 + 1) * HOUR),
+    dispatchedAt: attempts > 0 ? iso(-(index * 3 + 0.75) * HOUR) : null,
     notification: { level, reason },
   }),
 );
@@ -995,7 +1004,7 @@ function supportMessages(conversation) {
     message(
       2,
       "note",
-      "internal",
+      "outbound",
       agent,
       "Checked the giving record; the gift posted on the 3rd. Sending the receipt now.",
       iso(Date.parse(conversation.firstMessageAt) - Date.now() + HOUR),
@@ -1093,7 +1102,7 @@ const SUPPORT_SETTINGS = {
         openTime: "09:00",
         closeTime: "17:00",
       })),
-      holidays: [{ date: dateOnly(30 * DAY), label: "Thanksgiving" }],
+      holidays: [{ id: "holiday-1", date: dateOnly(30 * DAY), label: "Thanksgiving" }],
       isDefault: true,
       createdAt: iso(-200 * DAY),
       updatedAt: iso(-30 * DAY),
@@ -1234,7 +1243,7 @@ const SUPPORT_SETTINGS = {
       filter: {
         view: "all",
         layout: "board",
-        status: "",
+        status: "all",
         q: "",
         labelSlugs: ["trips"],
         assignee: "",
@@ -1451,6 +1460,7 @@ export async function installModuleFixtures(
   { scenario = "populated" } = {},
 ) {
   const empty = scenario === "empty";
+  const settingsAccess = { agentId: SUPPORT_AGENTS[0].id, canManageAll: true };
   const state = {
     conversations: empty ? [] : structuredClone(CONVERSATIONS),
     labels: structuredClone(SUPPORT_LABELS),
@@ -1467,6 +1477,8 @@ export async function installModuleFixtures(
       /^\/api\/admin\/member-care\/dashboard$/,
       () =>
         ok({
+          personnelTotal: empty ? 0 : PERSONNEL.length,
+          lastContacts: empty ? {} : CARE_LAST_CONTACTS,
           personnel: list(PERSONNEL),
           activities: list(CARE_ACTIVITIES),
           goals: [],
@@ -1680,7 +1692,7 @@ export async function installModuleFixtures(
     [
       "GET",
       /^\/api\/admin\/support\/saved-views$/,
-      () => ok({ savedViews: SUPPORT_SETTINGS.savedViews }),
+      () => ok({ savedViews: SUPPORT_SETTINGS.savedViews, access: settingsAccess }),
     ],
     [
       "GET",
@@ -1715,7 +1727,7 @@ export async function installModuleFixtures(
     [
       "GET",
       /^\/api\/admin\/support\/notification-preferences$/,
-      () => ok({ preferences: NOTIFICATION_PREFERENCES }),
+      () => ok({ preferences: NOTIFICATION_PREFERENCES, access: settingsAccess }),
     ],
     [
       "POST",

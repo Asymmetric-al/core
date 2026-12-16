@@ -41,30 +41,32 @@ function StatCard({
       <CardHeader>
         <CardDescription>{label}</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-1">
-        {loading ? (
-          <>
-            <span className="sr-only">Loading…</span>
-            <Skeleton className="h-7 w-12 sm:h-8" />
-          </>
-        ) : (
-          <p className="text-xl font-semibold tracking-tight tabular-nums text-foreground sm:text-2xl">
-            {value}
-          </p>
-        )}
-        <div className="grid text-sm text-muted-foreground *:col-start-1 *:row-start-1">
-          {(loading || reservedDetail !== detail) && (
-            <span
-              aria-hidden="true"
-              className={styles.reservedDetail}
-              data-reserved-detail={reservedDetail}
-            />
-          )}
+      <CardContent>
+        <div className="@container/stat flex flex-col gap-1">
           {loading ? (
-            <Skeleton className="h-5 w-28 max-w-full" />
+            <>
+              <span className="sr-only">Loading…</span>
+              <Skeleton className="h-7 w-12 sm:h-8" />
+            </>
           ) : (
-            <p>{detail}</p>
+            <p className="text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @max-[7rem]/stat:text-lg sm:text-2xl">
+              {value}
+            </p>
           )}
+          <div className="grid text-sm text-muted-foreground *:col-start-1 *:row-start-1">
+            {(loading || reservedDetail !== detail) && (
+              <span
+                aria-hidden="true"
+                className={styles.reservedDetail}
+                data-reserved-detail={reservedDetail}
+              />
+            )}
+            {loading ? (
+              <Skeleton className="h-5 w-28 max-w-full" />
+            ) : (
+              <p>{detail}</p>
+            )}
+          </div>
         </div>
       </CardContent>
     </Card>

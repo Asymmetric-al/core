@@ -85,6 +85,7 @@ vi.mock("@asym/ui/components/primitives/map", () => ({
     </div>
   ),
   MapControls: () => null,
+  useMap: () => ({ map: null }),
   MapMarker: ({ children }: { children?: React.ReactNode }) => (
     <div>{children}</div>
   ),

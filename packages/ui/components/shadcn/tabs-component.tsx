@@ -31,13 +31,17 @@ function Tabs({
 function TabsList({
   className,
   variant = "default",
+  touchSize,
   ...props
 }: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
       data-variant={variant}
-      className={mergeBaseUIClassName(tabsListVariants({ variant }), className)}
+      className={mergeBaseUIClassName(
+        tabsListVariants({ variant, touchSize }),
+        className,
+      )}
       {...props}
     />
   );

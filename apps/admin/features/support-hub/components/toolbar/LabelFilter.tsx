@@ -77,9 +77,6 @@ export function LabelFilter({ value, onValueChange }: LabelFilterProps) {
           }
         }}
       >
-        {/* Same height as the Status and Assignee selects beside it. On
-            phones the tag icon stands for the word (the name stays), so
-            the selects beside it keep room for their values. */}
         <ComboboxTrigger
           aria-label={
             activeCount > 0 ? `Labels, ${activeCount} selected` : "Labels"
@@ -87,7 +84,7 @@ export function LabelFilter({ value, onValueChange }: LabelFilterProps) {
           render={<Button variant="outline" />}
         >
           <Tag aria-hidden="true" className="text-muted-foreground" />
-          <span className="sr-only sm:not-sr-only">Labels</span>
+          <span>Labels</span>
           {activeCount > 0 && <Badge variant="secondary">{activeCount}</Badge>}
         </ComboboxTrigger>
         <ComboboxContent aria-label="Labels" className="w-64 p-0">

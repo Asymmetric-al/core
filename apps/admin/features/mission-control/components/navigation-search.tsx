@@ -46,8 +46,8 @@ function OrganizationFundCommand({
       onSelect={() => onSelect(fundsGivingHref(fund.id))}
     >
       <Landmark aria-hidden />
-      <span className="flex min-w-0 flex-col">
-        <span className="truncate">{fund.name}</span>
+      <span className="flex min-w-0 flex-col wrap-anywhere">
+        <span>{fund.name}</span>
         <span className="text-xs text-muted-foreground tabular-nums">
           {RESTRICTION_CLASS_LABELS[fund.restrictionClass]} ·{" "}
           {fundNetGivingText(fund)} all time
@@ -150,7 +150,7 @@ export function MissionControlNavigationSearch({
 
   return (
     <>
-      <div className="hidden w-60 sm:block">
+      <div className="hidden w-60 @xl/mc-header:block">
         <Button
           variant="outline"
           size="sm"
@@ -166,7 +166,7 @@ export function MissionControlNavigationSearch({
           <Kbd aria-hidden>{shortcut.text}</Kbd>
         </Button>
       </div>
-      <div className="sm:hidden">
+      <div className="@xl/mc-header:hidden">
         <Button
           variant="ghost"
           size="icon-sm"

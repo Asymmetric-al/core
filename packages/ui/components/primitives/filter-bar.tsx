@@ -88,12 +88,15 @@ export function FilterBar({
     <div
       ref={rootRef}
       tabIndex={-1}
-      className={cn("flex flex-col gap-4 w-full outline-none", className)}
+      className={cn(
+        "@container/filters flex min-w-0 flex-col gap-4 w-full outline-none",
+        className,
+      )}
     >
-      <div className="flex flex-col md:flex-row items-start md:items-center gap-4 justify-between">
-        <div className="flex flex-1 flex-col md:flex-row items-start md:items-center gap-3 w-full md:w-auto">
+      <div className="flex flex-col items-start gap-4 justify-between @3xl/filters:flex-row @3xl/filters:items-center">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 w-full @3xl/filters:w-auto @3xl/filters:flex-row @3xl/filters:flex-wrap @3xl/filters:items-center">
           {search && (
-            <div className="relative w-full md:w-80">
+            <div className="relative w-full @3xl/filters:w-80">
               <InputGroup>
                 <InputGroupAddon>
                   <Search aria-hidden="true" />
@@ -115,7 +118,7 @@ export function FilterBar({
         </div>
 
         {isEmptyNode(actions) ? null : (
-          <div className="flex w-full flex-wrap items-center justify-end gap-3 md:w-auto">
+          <div className="flex w-full flex-wrap items-center justify-end gap-3 @3xl/filters:w-auto">
             {actions}
           </div>
         )}

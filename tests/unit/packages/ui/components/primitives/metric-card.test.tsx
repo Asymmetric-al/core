@@ -55,6 +55,26 @@ describe("MetricGrid", () => {
     expect(grid.className).toContain("xl:grid-cols-4");
     expect(grid.className).not.toContain("sm:grid-cols-3");
   });
+
+  it("uses container breakpoints for auto-fit layouts without arbitrary CSS grid values", () => {
+    render(
+      <MetricGrid label="Pinned funds" layout="auto-fit">
+        <MetricCard label="A" value="$1,234,567.89" alignRows detail="Row A" />
+        <MetricCard label="B" value="$987,654.32" alignRows detail="Row B" />
+        <MetricCard label="C" value="$500.00" alignRows detail="Row C" />
+      </MetricGrid>,
+    );
+    const grid = screen.getByRole("region", { name: "Pinned funds" });
+    expect(grid.className).toContain("@container/metric-grid");
+    const inner = grid.firstElementChild!;
+    expect(inner.className).toContain("@md/metric-grid:grid-cols-2");
+    expect(inner.className).toContain("@2xl/metric-grid:grid-cols-3");
+    const card = screen.getByText("Row A").closest("[data-slot=metric-card]")!;
+    expect(card.className).toContain("h-full");
+    expect(card.querySelector("[data-slot=card-content]")?.className).toContain(
+      "flex-1",
+    );
+  });
 });
 
 describe("MetricCard icon", () => {

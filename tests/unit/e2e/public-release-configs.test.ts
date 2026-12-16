@@ -8,6 +8,7 @@ import missionary from "../../../playwright.missionary.config";
 import dedicated from "../../../playwright.public-release.config";
 
 const file = path.resolve("tests/e2e/public-release.spec.ts");
+const repositoryPath = path.relative(process.cwd(), file);
 
 function matches(rule: PlaywrightTestConfig["testMatch"], fallback: boolean) {
   if (rule === undefined) {
@@ -18,7 +19,7 @@ function matches(rule: PlaywrightTestConfig["testMatch"], fallback: boolean) {
     .flat()
     .some((pattern) =>
       typeof pattern === "string"
-        ? path.matchesGlob(file, pattern)
+        ? path.matchesGlob(repositoryPath, pattern)
         : pattern.test(file),
     );
 }

@@ -111,9 +111,8 @@ function StatRegion({
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-1">
-        {/* 11.5rem holds a six-figure total ("$126,790.10") at text-3xl in Inter; a narrower card steps down rather than clip it. */}
         <div className="@container/stat">
-          <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground @min-[11.5rem]/stat:text-3xl">
+          <p className="text-2xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @min-[14rem]/stat:text-3xl">
             {value}
           </p>
         </div>

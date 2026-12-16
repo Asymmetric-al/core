@@ -239,7 +239,7 @@ describe("open partner's giving summary", () => {
     // The roster's amount is everything given, not a monthly figure, so it
     // says so beside a "Monthly" badge and in the row's name.
     const row = await screen.findByRole("button", {
-      name: /^Roster Partner A.*Unavailable given$/,
+      name: /^Roster Partner A.*Lifetime giving unavailable$/,
     });
 
     fireEvent.click(row);

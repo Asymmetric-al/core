@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import { useIsMobile } from "@asym/lib/hooks/use-mobile";
 import { AlertCircle, RotateCw } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -229,6 +230,17 @@ function balancedCardSpan(
     : "xl:col-span-2";
 }
 
+function CardPlaceholders({ className }: { className?: string }) {
+  return (
+    <div aria-busy="true" className={cn("flex flex-col gap-2 px-4", className)}>
+      <span className="sr-only">Loading records…</span>
+      {Array.from({ length: 4 }, (_, index) => (
+        <Skeleton key={index} className="h-16 w-full" />
+      ))}
+    </div>
+  );
+}
+
 function DataGridPanelMobileList<TData extends object>({
   table,
   label,
@@ -255,13 +267,7 @@ function DataGridPanelMobileList<TData extends object>({
   const trailingPairCount = rows.length % 3 === 1 ? 4 : rows.length % 3;
 
   if (isLoading && rows.length === 0) {
-    return (
-      <div aria-busy="true" className="flex flex-col gap-2 px-4">
-        {Array.from({ length: 4 }, (_, index) => (
-          <Skeleton key={index} className="h-16 w-full" />
-        ))}
-      </div>
-    );
+    return <CardPlaceholders />;
   }
 
   if (rows.length === 0) {
@@ -269,13 +275,13 @@ function DataGridPanelMobileList<TData extends object>({
   }
 
   return (
-    <div className="flex flex-col gap-3 px-4">
+    <div className="@container/grid-cards flex flex-col gap-3 px-4">
       <ul
         aria-label={label}
         className={
           cards
             ? cn(
-                "grid grid-cols-1 gap-3 md:grid-cols-2",
+                "grid grid-cols-1 gap-3 md:grid-cols-2 md:@max-[38rem]/grid-cards:grid-cols-1",
                 balancedCards ? "xl:grid-cols-6" : "2xl:grid-cols-3",
               )
             : "flex flex-col gap-2"
@@ -297,7 +303,7 @@ function DataGridPanelMobileList<TData extends object>({
                     balancedCards && [
                       rows.length % 2 === 1 &&
                         index === rows.length - 1 &&
-                        "md:col-span-2",
+                        "md:col-span-2 md:@max-[38rem]/grid-cards:col-span-1",
                       balancedCardSpan(rows.length, index, trailingPairCount),
                     ],
                   )
@@ -355,6 +361,7 @@ export function DataGridPanel<TData extends object>({
   className,
 }: DataGridPanelProps<TData>) {
   const isMobile = useIsMobile();
+  const hydrated = useIsHydrated();
   const sectionRef = useRef<HTMLElement>(null);
 
   const panelWidth = usePanelWidth(
@@ -398,6 +405,21 @@ export function DataGridPanel<TData extends object>({
 
   const hasFooter = !isEmptyNode(footer);
 
+  const initialCards =
+    !hydrated &&
+    view === "auto" &&
+    !error &&
+    !virtual &&
+    recordCount > 0 &&
+    renderMobileRow !== undefined;
+
+  const pendingCards =
+    Boolean(renderMobileRow) &&
+    !showMobileList &&
+    !error &&
+    isLoading &&
+    recordCount === 0;
+
   let gridBody: ReactNode;
 
   if (error) {
@@ -420,7 +442,11 @@ export function DataGridPanel<TData extends object>({
       // The bottom rule only separates the grid from pagination or a
       // footer. When the grid ends the card, the card edge closes it.
       <DataGridContainer
-        className={cn("border-t", (showPagination || hasFooter) && "border-b")}
+        className={cn(
+          "border-t",
+          (showPagination || hasFooter) && "border-b",
+          (pendingCards || initialCards) && "max-md:hidden",
+        )}
       >
         {virtual ? (
           <DataGridTableVirtual
@@ -491,9 +517,26 @@ export function DataGridPanel<TData extends object>({
               </DataGridPanelLayoutContext>
             </div>
           )}
+          {pendingCards ? <CardPlaceholders className="md:hidden" /> : null}
+          {initialCards ? (
+            <div className="md:hidden">
+              <DataGridPanelMobileList
+                table={table}
+                label={label}
+                isLoading={isLoading}
+                empty={empty}
+                renderMobileRow={renderMobileRow}
+                cards={false}
+                cardLayout={cardLayout}
+              />
+            </div>
+          ) : null}
           {gridBody}
           {showPagination ? (
-            <div data-slot="data-grid-panel-pagination" className="px-4">
+            <div
+              data-slot="data-grid-panel-pagination"
+              className="@container/grid-paging px-4"
+            >
               <DataGridPagination sizes={paginationSizes} />
             </div>
           ) : null}

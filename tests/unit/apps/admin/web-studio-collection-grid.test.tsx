@@ -1182,6 +1182,34 @@ describe("NativeCollectionGrid", () => {
     expect(within(list).getByText("Published")).toBeTruthy();
   });
 
+  it.each([320, 1440])(
+    "keeps a named media link when its thumbnail fails at %i px",
+    (width) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: width,
+      });
+
+      const view = setup({
+        docs: [{ id: 1, title: "News photo", thumbnailURL: "/sample.jpg" }],
+      });
+
+      const image = view.container.querySelector("img");
+      expect(image).toBeTruthy();
+
+      if (image) {
+        fireEvent.error(image);
+      }
+
+      expect(
+        screen.getByRole("img", { name: "Image unavailable" }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("link", { name: "News photo" }).getAttribute("href"),
+      ).toBe("/web-studio/collections/pages/1");
+    },
+  );
+
   it("never nests a cell's block markup inside a card paragraph", () => {
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
@@ -2065,6 +2093,10 @@ describe("NativeCollectionGrid", () => {
       // name; counted, the five columns no longer fit 743px.
       expect(within(region).queryByRole("table")).toBeNull();
       expect(within(region).getByRole("list", { name: "Pages" })).toBeTruthy();
+      fireEvent.click(within(region).getByRole("button", { name: /^Sort/ }));
+      await expect(
+        screen.findByRole("menuitemradio", { name: "Title" }),
+      ).resolves.toBeTruthy();
     });
 
     it("leaves out Organization when the viewer has only one, keeping the table", async () => {

@@ -316,6 +316,37 @@ describe("the chooser page (council C11)", () => {
 });
 
 describe("the chooser's Web Studio form", () => {
+  it.each([
+    {
+      subRole: null,
+      heading: "Confirm organization",
+      label: "Open Alpha Mission",
+    },
+    {
+      subRole: "finance" as const,
+      heading: "Confirm Alpha Mission",
+      label: /^Alpha Mission:\s*Finance$/,
+    },
+  ])(
+    "confirms one available assignment with $label",
+    ({ subRole, heading, label }) => {
+      render(
+        <OrganizationChooser
+          organizations={[
+            {
+              tenantId: TA,
+              name: "Alpha Mission",
+              options: [{ subRole, assignmentId: A }],
+            },
+          ]}
+          choose={{ action: vi.fn(), next: "/web-studio" }}
+        />,
+      );
+      expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
+      expect(screen.getByRole("button", { name: label })).toBeTruthy();
+    },
+  );
+
   it("offers each organization as a form that posts the tenant, row and return address", () => {
     const action = vi.fn();
     render(
