@@ -1,6 +1,7 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { createStripeClient } from "../../../../../packages/api/src/stripe/client";
 import {
@@ -9,6 +10,11 @@ import {
   createStripePaymentEventsWebhookHandler,
 } from "../../../../../packages/api/src/stripe/payment-events-webhook";
 import { recurringDispatch } from "../../../../../packages/api/src/workflows/functions/money-schedule";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 vi.mock("@asym/database/supabase/admin", async (original) => ({
@@ -93,6 +99,8 @@ function request(raw: string) {
   );
 }
 
+const requestArgs = z.record(z.string(), z.json());
+
 function fakeDatabase(
   answers: Record<
     string,
@@ -117,47 +125,69 @@ function fakeDatabase(
     ],
   });
 
-  const client = {
-    from: (table: string) => {
-      if (table === "payment_provider_accounts") {
-        return accounts.from(table);
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (
+      pathname === "/rest/v1/payment_provider_accounts" &&
+      init?.method === "GET"
+    ) {
+      const account = searchParams.get("provider_account_id");
+      const mode = searchParams.get("livemode");
+
+      if (
+        !account?.startsWith("eq.") ||
+        mode !== "eq.false" ||
+        searchParams.get("select") !== "tenant_id"
+      ) {
+        throw new Error("Missing exact test account lookup");
       }
 
-      return {
-        insert: (row: Record<string, unknown>) => ({
-          select: () => ({
-            single: async () => {
-              stored = { id: "00000000-0000-0000-0000-000000000201", ...row };
+      const result = await accounts
+        .from("payment_provider_accounts")
+        .select("tenant_id")
+        .eq("provider_account_id", account.slice(3))
+        .eq("livemode", false);
 
-              return { data: stored, error: null };
-            },
-          }),
-        }),
-      };
-    },
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
-      calls.push({ fn, args });
+      return Response.json(result.data);
+    }
 
-      if (fn === "claim_provider_event") {
-        return {
-          data: {
-            claimed: true,
-            terminal: false,
-            outcome: "claimed",
-            attempt: 3,
-          },
-          error: null,
-        };
-      }
+    if (init?.method !== "POST") {
+      throw new Error("Unexpected webhook database request");
+    }
 
-      const answer = answers[fn];
+    const args = await parsePostgrestJsonBody(init, requestArgs);
 
-      return {
-        data: answer?.error ? null : (answer?.data ?? { outcome: "applied" }),
-        error: answer?.error ?? null,
-      };
-    }),
-  };
+    if (pathname === "/rest/v1/stripe_connect_events") {
+      stored = { id: "00000000-0000-0000-0000-000000000201", ...args };
+
+      return Response.json(stored, { status: 201 });
+    }
+
+    if (!pathname.startsWith("/rest/v1/rpc/")) {
+      throw new Error("Unexpected webhook table");
+    }
+
+    const fn = pathname.slice("/rest/v1/rpc/".length);
+    calls.push({ fn, args });
+
+    if (fn === "claim_provider_event") {
+      return Response.json({
+        claimed: true,
+        terminal: false,
+        outcome: "claimed",
+        attempt: 3,
+      });
+    }
+
+    const answer = answers[fn];
+
+    if (answer?.error) {
+      return Response.json(answer.error, { status: 400 });
+    }
+
+    return Response.json(answer?.data ?? { outcome: "applied" });
+  });
 
   return { client, calls, stored: () => stored };
 }
@@ -177,7 +207,7 @@ function handler(
     sendOperation,
     post: createStripePaymentEventsWebhookHandler({
       getWebhookSecret: () => SECRET,
-      adminClientFactory: () => ({ client: db.client, error: null }) as never,
+      adminClientFactory: () => ({ client: db.client, error: null }),
       invoiceReader: () => ({ retrieveInvoiceWithPayments: reader }),
       dispatch: { sendOperation },
     }),
@@ -315,7 +345,7 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
     vi.mocked(getAdminClient).mockReturnValue({
       client: db.client,
       error: null,
-    } as never);
+    });
 
     const send = vi
       .spyOn(recurringDispatch, "sendOperation")
@@ -347,7 +377,7 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
       vi.mocked(getAdminClient).mockReturnValue({
         client: db.client,
         error: null,
-      } as never);
+      });
 
       const res = await POST(
         request(eventBody("invoice.payment_failed", invoiceObject())),
@@ -521,25 +551,28 @@ describe("the inline monthly dispatch budget", () => {
         recurring_product_id: null,
       };
 
-      const rpc = vi.fn((fn: string, _args: Record<string, unknown>) => {
-        const pending =
-          fn === stall
-            ? new Promise<never>(() => undefined)
-            : Promise.resolve({ data: claim, error: null });
+      const rpc = vi.fn((fn: string, _args: z.infer<typeof requestArgs>) => {
+        if (fn === stall) {
+          return new Promise<Response>(() => undefined);
+        }
 
-        return Object.assign(pending, {
-          abortSignal(signal: AbortSignal) {
-            signals.push(signal);
-
-            return pending;
-          },
-        });
+        return Promise.resolve(Response.json(claim));
       });
 
-      vi.mocked(getAdminClient).mockReturnValue({
-        client: { rpc },
-        error: null,
-      } as never);
+      const client = createFakeSupabaseClient(async (input, init) => {
+        const { pathname } = postgrestRequestUrl(input);
+
+        if (!init?.signal || !pathname.startsWith("/rest/v1/rpc/")) {
+          throw new Error("Missing dispatch deadline or RPC");
+        }
+
+        signals.push(init.signal);
+        const args = await parsePostgrestJsonBody(init, requestArgs);
+
+        return await rpc(pathname.slice("/rest/v1/rpc/".length), args);
+      });
+
+      vi.mocked(getAdminClient).mockReturnValue({ client, error: null });
 
       const disable = vi.fn(async () => {
         await new Promise((resolve) => setTimeout(resolve, 21_000));
