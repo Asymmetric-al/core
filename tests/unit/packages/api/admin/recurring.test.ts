@@ -134,6 +134,7 @@ describe("staff monthly commitments", () => {
     );
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
     expect(await response.json()).toEqual({
       commitments: [COMMITMENT],
       canCancel: true,

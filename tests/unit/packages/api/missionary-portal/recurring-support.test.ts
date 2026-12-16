@@ -104,6 +104,7 @@ describe("a missionary's monthly support", () => {
     const response = await recurringSupportGET(get());
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
     expect(await response.json()).toEqual({ support: LINES });
     expect(h.rpc).toHaveBeenCalledWith("missionary_recurring_support", {
       p_tenant: TENANT,
