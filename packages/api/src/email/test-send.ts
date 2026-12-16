@@ -7,11 +7,8 @@ import { withOperation } from "../shared/with-operation";
 
 const sendTestEmailSchema = z.object({
   apiKey: z.string().min(1, "Resend API key is required").optional(),
-  toEmail: z.string().email("Recipient email must be a valid email address"),
-  fromEmail: z
-    .string()
-    .email("From email must be a valid email address")
-    .optional(),
+  toEmail: z.email("Recipient email must be a valid email address"),
+  fromEmail: z.email("From email must be a valid email address").optional(),
   fromName: z
     .string()
     .min(1, "From name is required")

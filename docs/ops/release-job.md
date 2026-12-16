@@ -3277,32 +3277,89 @@ Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
 shard, kept from the release on by the same ledger triggers, with the
 owner-only rebuild `private.rebuild_giving_month` and the bucket law
 `private.check_giving_month_coverage`. The migration creates the table empty.
-`private.giving_month` is not to be trusted, and no reader may use it, until
-the months backfill has ended with coverage complete after the release. That
-operator step does not exist yet: the `--months` mode of this script, with
-`--after-bucket` to resume, is the next change of AL-2681 (the monthly giving
-backfill), and no reader of the month table ships before it. A ledger write
-after the release touches only its own bucket (one currency, one month, one of
-the 16 shards). A bucket that is missing or not ready is filled from the whole
-ledger at that write. A bucket that is ready moves by the amounts of the write
-from then on; the upkeep computes it again from the ledger only for a change
-it marks inexact. A write therefore does not repair a wrong figure in a ready
-bucket: the owner-only rebuild does. The other shards of that month stay
-missing until a write touches them or the months backfill runs, so the
-backfill can start at any time after the release. After
-any Down and a second apply of `20270211010000` or `20270187010000`, the month
-table starts empty again and the months backfill runs again; it never overlaps
-a Down or an apply. Roll `20270211010000` back before `20270187010000`, and
-apply them again in the order `20270187010000`, then `20270211010000`: the
-month upkeep takes the row type of `20270187010000`, so while the month
-objects exist the Down of `20270187010000` stops with `2BP01` ("cannot drop
-type private.donor_giving_change because other objects depend on it") and
-changes nothing, and the month Up applied first stops with `42704` (the type
-does not exist). Applying `20270187010000` again creates that row type with
-`USAGE` for `PUBLIC` until `20270196010000`, which takes it away, is applied
-again too. The month Up waits for ledger writes that are already open, at most
-2 seconds at each lock it takes (the four ledger tables, then
-`private.donor_giving`, before it replaces the maintainer) and, on a busy
+No reader may use `private.giving_month` until the months backfill has
+printed `coverage: complete` for every organization after the release. A
+ledger write after the release touches only its own bucket (one currency, one
+month, one of the 16 shards). A bucket that is missing or not ready is filled
+from the whole ledger at that write. A bucket that is ready moves by the
+amounts of the write from then on; the upkeep computes it again from the
+ledger only for a change it marks inexact. A write therefore does not repair a
+wrong figure in a ready bucket: the owner-only rebuild does. The other shards
+of that month stay missing until a write touches them or the months backfill
+runs.
+
+Run the months backfill by hand, connected as above, any time after the
+release that applies `20270211010000`. Run it again after any Down and second
+apply of `20270211010000` or `20270187010000`, which leaves the month table
+empty, and never while one of them is being rolled back or applied; a run
+that overlapped one is run again from the start afterwards:
+
+```sh
+node scripts/db/backfill-donor-giving.mjs --months --all-tenants
+node scripts/db/backfill-donor-giving.mjs --months --tenant-id <uuid> --after-bucket <currency>:<YYYY-MM-01>:<shard>
+```
+
+The first line rebuilds every organization. The second rebuilds one
+organization after the bucket it names; without `--after-bucket` it starts at
+that organization's first bucket. Each call to `private.rebuild_giving_month`
+is one committed transaction that rebuilds up to `--batch-size` buckets (1 to
+16, 16 by default) from the ledger, in (currency, month, shard) order, under
+the same `--lock-timeout`, `--max-retries`, `--client-timeout` and
+no-password rules as the donor run. On a database that keeps meeting
+`55P03`, run again with a lower `--batch-size`. The output, line by line:
+
+- `organizations: 2`: how many organizations the run covers.
+- `organization <uuid>: batch 3 committed through bucket usd:2026-04-01:9.`:
+  the bucket key (currency, first day of the month, shard) that call ended on,
+  committed. No donor and no amount is printed.
+- `organization <uuid>: batch after usd:2026-04-01:9 met SQLSTATE 55P03; retry 1 of 5.`:
+  a lock wait, a serialization failure or a deadlock; the same call runs
+  again.
+- `organization <uuid>: rebuilt in 12 batches.`: no bucket of that
+  organization is left to rebuild.
+- `organization <uuid>: complete=true expected=12 stored=12 missing=0 extra=0 unready=0 mismatched=0`:
+  the counts of `private.check_giving_month_coverage`, in buckets.
+- `coverage: complete` and exit `0`: every organization of the run is
+  complete. `coverage: NOT complete` and exit `1`: at least one is not, and
+  its counts line names it.
+
+The line the script prints after a stop (Ctrl+C), an error, or a call that
+ran past `--client-timeout` (its outcome is unknown, and the cursor does not
+move) resumes one organization: it names the organization and the cursor in
+the form `--after-bucket` takes, such as
+`--months --tenant-id <uuid> --after-bucket usd:2026-04-01:9`. A stop or an
+error before that organization's first committed batch prints the line
+without `--after-bucket`. A resumed run prints `coverage: complete` for that
+one organization alone, and the organizations after it in an interrupted
+`--all-tenants` run were never rebuilt: the gate is met only when
+`--months --all-tenants` prints `coverage: complete`, or, once every
+organization was rebuilt, `--months --all-tenants --verify-only` does. A
+stop, or a call past `--client-timeout`, during the checks prints a
+`--verify-only` line to check again. Running the whole command again
+rebuilds every bucket again and leaves every figure as it was (it still sets
+each bucket's `updated_at`). A stop never prints `coverage: complete`. To
+check without rebuilding, add `--verify-only` to either line without
+`--after-bucket`.
+
+After any Down and a second apply of `20270211010000` or `20270187010000`,
+the month table starts empty again and the months backfill runs again; it
+never overlaps a Down or an apply. Roll `20270211010000` back before
+`20270187010000`, and apply them again in the order `20270187010000`, then
+`20270211010000`: the month upkeep takes the row type of `20270187010000`, so
+while the month objects exist the Down of `20270187010000` stops with `2BP01`
+("cannot drop type private.donor_giving_change because other objects depend
+on it") and changes nothing, and the month Up applied first stops with
+`42704` (the type does not exist). Applying `20270187010000` again creates
+that row type with `USAGE` for `PUBLIC`, and `20270196010000` takes it away
+only when it is applied again. Its Up creates
+`private.check_donor_giving_coverage` with `CREATE FUNCTION`, so while that
+function exists it stops with `42723` and its `REVOKE` is rolled back with
+it. A rollback that reaches `20270187010000` therefore includes
+`20270196010000`: its Down runs after the Down of `20270211010000` and before
+the Down of `20270187010000` (it grants on the row type, which must still
+exist), and it is applied again after `20270187010000`. The month Up waits for ledger writes that are
+already open, at most 2 seconds at each lock it takes (the four ledger tables,
+then `private.donor_giving`, before it replaces the maintainer) and, on a busy
 database, stops with `55P03` and changes nothing; it is run again.
 
 ### The database's certificate
@@ -3411,6 +3468,8 @@ new CA has a new fingerprint, so the recorded one cannot confirm it. Then:
 ## Secrets and variables
 
 Names only. Values live in GitHub environments and never in the repository.
+
+Production builds succeed on all three Vercel projects with `E2E_AUTH_BYPASS` set to `false` or left unset.
 
 | Where                                | Name                                                                                                                                                                           | Kind                  | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

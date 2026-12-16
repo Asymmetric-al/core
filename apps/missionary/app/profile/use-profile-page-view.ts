@@ -6,7 +6,7 @@ import {
   isWorkerRecordNotSetUpError,
 } from "@asym/database/worker-record-state";
 import { fetchResult, readErrorMessage } from "@asym/lib/http/fetch-result";
-import { useRetainedDraft } from "@asym/ui/hooks";
+import { createDraftResource, useRetainedDraft } from "@asym/ui/hooks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryObserverResult } from "@tanstack/react-query";
 import {
@@ -245,6 +245,11 @@ type ProfilePageViewModel = {
   handleDiscard: () => void;
 };
 
+const profileDraft =
+  createDraftResource<Partial<Omit<ProfileData, "email">>>(
+    "missionary-profile",
+  );
+
 export function useProfilePageView(): ProfilePageViewModel {
   const [uiState, dispatch] = useReducer(profilePageUiReducer, initialUiState);
 
@@ -294,9 +299,7 @@ export function useProfilePageView(): ProfilePageViewModel {
     isSaving: retainedSaving,
     revokeRead,
     revokeWrite,
-  } = useRetainedDraft<Partial<Omit<ProfileData, "email">>>(
-    "missionary-profile",
-  );
+  } = useRetainedDraft(profileDraft);
 
   const profileQuery = useQuery<ProfileData | null>({
     queryKey: ["profile"],

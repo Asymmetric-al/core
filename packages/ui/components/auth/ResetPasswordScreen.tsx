@@ -98,7 +98,7 @@ async function saveRecoveredPassword(
       body: JSON.stringify({ newPassword }),
     });
 
-    const { ok, status, body } = await readJsonBody<unknown>(response);
+    const { ok, status, body } = await readJsonBody(response);
 
     if (ok && isOkBody(body)) {
       return null;

@@ -2,6 +2,7 @@ import { getAuthContext, requestScopeOf } from "@asym/auth/context";
 import { admitApiMutation } from "@asym/auth/mutation-admission";
 import { isCoreSessionHost, readStaffSession } from "@asym/auth/staff-session";
 import type { NextRequest } from "next/server";
+import { z } from "zod";
 
 import { checkCurrentPassword } from "./password";
 import { noStoreJson, SIGN_IN_PASSWORD_MAX_LENGTH } from "./sign-in-answers";
@@ -9,6 +10,10 @@ import { recordStaffProof } from "../identity/record-staff-proof";
 import { createRequestSessionClient } from "../shared/request-session-client";
 
 import type { StaffPasswordProofAnswer } from "./staff-password-proof-answers";
+
+const staffPasswordBodySchema = z.object({
+  password: z.string().min(1).max(SIGN_IN_PASSWORD_MAX_LENGTH),
+});
 
 export async function passwordPOST(request: NextRequest) {
   if (!isCoreSessionHost(request.headers.get("host") ?? request.nextUrl.host)) {
@@ -42,16 +47,11 @@ export async function passwordPOST(request: NextRequest) {
       return noStoreJson({ error: "Staff access required." }, 403);
     }
 
-    const body: unknown = await request.json().catch(() => null);
+    const parsedBody = staffPasswordBodySchema.safeParse(
+      await request.json().catch(() => null),
+    );
 
-    if (
-      !body ||
-      typeof body !== "object" ||
-      !("password" in body) ||
-      typeof body.password !== "string" ||
-      !body.password ||
-      body.password.length > SIGN_IN_PASSWORD_MAX_LENGTH
-    ) {
+    if (!parsedBody.success) {
       return noStoreJson({ error: "Enter your current password." }, 400);
     }
 
@@ -77,7 +77,7 @@ export async function passwordPOST(request: NextRequest) {
       request,
       state.userId,
       auth.email,
-      body.password,
+      parsedBody.data.password,
     );
 
     if (result) {

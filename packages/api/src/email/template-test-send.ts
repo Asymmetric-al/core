@@ -15,21 +15,18 @@ import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
+import type { JsonObject } from "@asym/database/types";
 import type { EmailBuilderKind } from "@asym/email/email-builder-types";
 import type { EmailMessageType } from "@asym/email/types";
 
 const emailBuilderSchema = z.enum(["unlayer", "react_email"]);
-const jsonRecordSchema = z.record(z.string(), z.unknown());
+const jsonRecordSchema: z.ZodType<JsonObject> = z.record(z.string(), z.json());
 
 const templateTestSendSchema = z.object({
-  toEmail: z.string().email("Recipient email must be a valid email address"),
-  fromEmail: z
-    .string()
-    .email("From email must be a valid email address")
-    .optional(),
+  toEmail: z.email("Recipient email must be a valid email address"),
+  fromEmail: z.email("From email must be a valid email address").optional(),
   fromName: z.string().min(1).max(120).optional(),
   replyToEmail: z
-    .string()
     .email("Reply-to email must be a valid email address")
     .optional(),
   subject: z.string().min(1, "Subject is required").max(240).optional(),
@@ -51,7 +48,7 @@ async function sendTemplateTestEmail(input: {
   templateVersion?: number | null;
   builder: EmailBuilderKind;
   builderVersion?: string | null;
-  designJson?: Record<string, unknown>;
+  designJson?: JsonObject;
   html: string;
   text: string;
   subject: string;
@@ -157,7 +154,11 @@ export const POST_STORED_TEMPLATE = withOperation<{
   params: Promise<{ templateId: string }>;
 }>(
   async ({ auth, request, sessionClient }, context) => {
-    const { templateId } = await context!.params;
+    if (!context) {
+      throw new ApiHttpError(400, "Missing template route parameters.");
+    }
+
+    const { templateId } = await context.params;
     const body = templateTestSendSchema.parse(await ensureJsonBody(request));
 
     const template = await requireEmailTemplate(

@@ -5,6 +5,7 @@ import {
   OPERATION_DEFINITIONS,
   contributionActionName,
   contributionActionTitle,
+  getContributionReceiptSendBlock,
   giftTakesCorrectedReceipt,
   isCompletedContributionPaymentStatus,
   operationDefinitionFor,
@@ -256,5 +257,47 @@ describe("isCompletedContributionPaymentStatus", () => {
         shared: { receiptStatus: "pending", paymentStatus: " completed " },
       }),
     ).toBe(true);
+  });
+});
+
+describe("getContributionReceiptSendBlock", () => {
+  it.each(["refunded", "voided"])(
+    "answers the closed-gift reason for a line-based gift closed as %s",
+    (stagedGiftStatus) => {
+      expect(
+        getContributionReceiptSendBlock({
+          receiptStatus: "pending",
+          paymentStatus: "completed",
+          isLineBasedGift: true,
+          stagedGiftStatus,
+        }),
+      ).toEqual({
+        blockedReason:
+          "This gift is closed: its whole amount went back before posting.",
+        nextStep:
+          "No action is left on it. Its history and holds stay as a record.",
+      });
+    },
+  );
+
+  it("keeps the approve-and-post answer for a line-based gift still in review", () => {
+    expect(
+      getContributionReceiptSendBlock({
+        receiptStatus: "pending",
+        paymentStatus: "completed",
+        isLineBasedGift: true,
+        stagedGiftStatus: "needs_review",
+      })?.nextStep,
+    ).toBe("Approve and post this gift before sending a receipt.");
+  });
+
+  it("keeps a legacy gift's answer when its staged status is refunded", () => {
+    expect(
+      getContributionReceiptSendBlock({
+        receiptStatus: "pending",
+        paymentStatus: "refunded",
+        stagedGiftStatus: "refunded",
+      })?.blockedReason,
+    ).toBe("The payment is not completed yet.");
   });
 });

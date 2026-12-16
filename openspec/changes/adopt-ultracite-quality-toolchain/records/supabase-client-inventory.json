@@ -1088,7 +1088,7 @@
   {
     "file": "packages/api/src/auth/cleanup-demo-users.ts",
     "scope": "production",
-    "line": 224,
+    "line": 217,
     "column": 53,
     "kind": "call",
     "name": "getAdminClient",
@@ -1097,7 +1097,7 @@
   {
     "file": "packages/api/src/auth/demo-account.ts",
     "scope": "production",
-    "line": 166,
+    "line": 165,
     "column": 1,
     "kind": "wrapper",
     "name": "createAuthClient",
@@ -1106,7 +1106,7 @@
   {
     "file": "packages/api/src/auth/demo-account.ts",
     "scope": "production",
-    "line": 199,
+    "line": 198,
     "column": 20,
     "kind": "factory",
     "name": "createServerClient",
@@ -1116,7 +1116,7 @@
   {
     "file": "packages/api/src/auth/demo-account.ts",
     "scope": "production",
-    "line": 388,
+    "line": 419,
     "column": 7,
     "kind": "call",
     "name": "createAuthClient",
@@ -1143,7 +1143,7 @@
   {
     "file": "packages/api/src/auth/doorway-account-claim.ts",
     "scope": "production",
-    "line": 79,
+    "line": 80,
     "column": 1,
     "kind": "wrapper",
     "name": "signedInAs",
@@ -1152,7 +1152,7 @@
   {
     "file": "packages/api/src/auth/doorway-account-claim.ts",
     "scope": "production",
-    "line": 81,
+    "line": 82,
     "column": 28,
     "kind": "call",
     "name": "createClient",
@@ -1161,7 +1161,7 @@
   {
     "file": "packages/api/src/auth/doorway-account-claim.ts",
     "scope": "production",
-    "line": 166,
+    "line": 171,
     "column": 26,
     "kind": "call",
     "name": "signedInAs",
@@ -1170,7 +1170,7 @@
   {
     "file": "packages/api/src/auth/doorway-account-claim.ts",
     "scope": "production",
-    "line": 199,
+    "line": 204,
     "column": 19,
     "kind": "call",
     "name": "signedInAs",
@@ -1215,7 +1215,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 491,
+    "line": 510,
     "column": 27,
     "kind": "call",
     "name": "createClient",
@@ -1224,7 +1224,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 631,
+    "line": 650,
     "column": 22,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1260,7 +1260,7 @@
   {
     "file": "packages/api/src/auth/password.ts",
     "scope": "production",
-    "line": 250,
+    "line": 315,
     "column": 20,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1269,7 +1269,7 @@
   {
     "file": "packages/api/src/auth/password.ts",
     "scope": "production",
-    "line": 336,
+    "line": 407,
     "column": 17,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1278,7 +1278,7 @@
   {
     "file": "packages/api/src/auth/password.ts",
     "scope": "production",
-    "line": 477,
+    "line": 506,
     "column": 22,
     "kind": "call",
     "name": "createClient",
@@ -1296,7 +1296,7 @@
   {
     "file": "packages/api/src/auth/sign-in.ts",
     "scope": "production",
-    "line": 126,
+    "line": 137,
     "column": 28,
     "kind": "call",
     "name": "createClient",
@@ -1305,7 +1305,7 @@
   {
     "file": "packages/api/src/auth/signout.ts",
     "scope": "production",
-    "line": 117,
+    "line": 118,
     "column": 7,
     "kind": "factory",
     "name": "createServerClient",
@@ -1315,7 +1315,7 @@
   {
     "file": "packages/api/src/auth/signout.ts",
     "scope": "production",
-    "line": 128,
+    "line": 129,
     "column": 1,
     "kind": "wrapper",
     "name": "createAuthClient",
@@ -1324,7 +1324,7 @@
   {
     "file": "packages/api/src/auth/signout.ts",
     "scope": "production",
-    "line": 178,
+    "line": 179,
     "column": 20,
     "kind": "factory",
     "name": "createServerClient",
@@ -1334,7 +1334,7 @@
   {
     "file": "packages/api/src/auth/signout.ts",
     "scope": "production",
-    "line": 342,
+    "line": 343,
     "column": 5,
     "kind": "call",
     "name": "createAuthClient",
@@ -1352,7 +1352,7 @@
   {
     "file": "packages/api/src/auth/website-hand-off.ts",
     "scope": "production",
-    "line": 171,
+    "line": 199,
     "column": 20,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1361,28 +1361,16 @@
   {
     "file": "packages/api/src/auth/website-hand-off.ts",
     "scope": "production",
-    "line": 478,
+    "line": 504,
     "column": 20,
     "kind": "call",
     "name": "createAnonymousClient",
     "database": "generated"
   },
   {
-    "file": "packages/api/src/cms/media/contain.ts",
-    "scope": "production",
-    "line": 26,
-    "column": 18,
-    "kind": "assertion",
-    "name": "as Record<string, unknown>",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/cms/media/contain.ts:53 rpc(contain_media_asset)"
-    ]
-  },
-  {
     "file": "packages/api/src/cms/public/frames.ts",
     "scope": "production",
-    "line": 284,
+    "line": 308,
     "column": 18,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1391,7 +1379,7 @@
   {
     "file": "packages/api/src/cms/public/release.ts",
     "scope": "production",
-    "line": 101,
+    "line": 103,
     "column": 18,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1400,7 +1388,7 @@
   {
     "file": "packages/api/src/cms/public/site.ts",
     "scope": "production",
-    "line": 102,
+    "line": 121,
     "column": 18,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1409,7 +1397,7 @@
   {
     "file": "packages/api/src/cms/public/site.ts",
     "scope": "production",
-    "line": 159,
+    "line": 178,
     "column": 26,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -1418,47 +1406,11 @@
   {
     "file": "packages/api/src/cms/publish/fulfil.ts",
     "scope": "production",
-    "line": 71,
-    "column": 18,
-    "kind": "assertion",
-    "name": "as Record<string, unknown>",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/cms/publish/fulfil.ts:116 rpc(fulfil_site_publish)"
-    ]
-  },
-  {
-    "file": "packages/api/src/cms/publish/fulfil.ts",
-    "scope": "production",
-    "line": 107,
+    "line": 106,
     "column": 29,
     "kind": "call",
     "name": "getAdminClient",
     "database": "generated"
-  },
-  {
-    "file": "packages/api/src/domains/operator-routes.ts",
-    "scope": "production",
-    "line": 276,
-    "column": 32,
-    "kind": "assertion",
-    "name": "satisfies OperatorFirstChallengeAnswer",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/domains/operator-routes.ts:260 rpc(start_first_domain_verification)"
-    ]
-  },
-  {
-    "file": "packages/api/src/domains/operator-routes.ts",
-    "scope": "production",
-    "line": 331,
-    "column": 9,
-    "kind": "assertion",
-    "name": "satisfies OperatorAttachmentAnswer",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/domains/operator-routes.ts:320 rpc(record_domain_attachment)"
-    ]
   },
   {
     "file": "packages/api/src/donate/guest/config-deps.ts",
@@ -1525,27 +1477,27 @@
     "database": "generated"
   },
   {
-    "file": "packages/api/src/email/gateway.ts",
+    "file": "packages/api/src/email/gateway-core.ts",
     "scope": "production",
-    "line": 207,
+    "line": 235,
     "column": 1,
     "kind": "wrapper",
     "name": "mailClient",
     "database": "generated"
   },
   {
-    "file": "packages/api/src/email/gateway.ts",
+    "file": "packages/api/src/email/gateway-core.ts",
     "scope": "production",
-    "line": 208,
+    "line": 236,
     "column": 1,
     "kind": "wrapper",
     "name": "mailClient",
     "database": "generated"
   },
   {
-    "file": "packages/api/src/email/gateway.ts",
+    "file": "packages/api/src/email/gateway-core.ts",
     "scope": "production",
-    "line": 209,
+    "line": 237,
     "column": 1,
     "kind": "wrapper",
     "name": "mailClient",
@@ -1554,7 +1506,7 @@
   {
     "file": "packages/api/src/email/mail-part.ts",
     "scope": "production",
-    "line": 79,
+    "line": 96,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -1626,7 +1578,7 @@
   {
     "file": "packages/api/src/email/test-send-mail.ts",
     "scope": "production",
-    "line": 235,
+    "line": 259,
     "column": 28,
     "kind": "call",
     "name": "mailClient",
@@ -1635,7 +1587,7 @@
   {
     "file": "packages/api/src/email/test-send-mail.ts",
     "scope": "production",
-    "line": 254,
+    "line": 278,
     "column": 7,
     "kind": "call",
     "name": "mailClient",
@@ -1644,7 +1596,7 @@
   {
     "file": "packages/api/src/email/webhooks/resend.ts",
     "scope": "production",
-    "line": 293,
+    "line": 308,
     "column": 33,
     "kind": "call",
     "name": "mailClient",
@@ -1653,7 +1605,7 @@
   {
     "file": "packages/api/src/email/webhooks/resend.ts",
     "scope": "production",
-    "line": 737,
+    "line": 751,
     "column": 62,
     "kind": "call",
     "name": "getAdminClient",
@@ -2221,7 +2173,7 @@
   {
     "file": "packages/api/src/feed-preferences/index.ts",
     "scope": "production",
-    "line": 72,
+    "line": 65,
     "column": 1,
     "kind": "wrapper",
     "name": "openDonorSession",
@@ -2230,7 +2182,7 @@
   {
     "file": "packages/api/src/feed-preferences/index.ts",
     "scope": "production",
-    "line": 94,
+    "line": 87,
     "column": 26,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -2239,19 +2191,7 @@
   {
     "file": "packages/api/src/feed-preferences/index.ts",
     "scope": "production",
-    "line": 143,
-    "column": 42,
-    "kind": "assertion",
-    "name": "!",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/feed-preferences/index.ts:117 rpc(donor_own_feed_context)"
-    ]
-  },
-  {
-    "file": "packages/api/src/feed-preferences/index.ts",
-    "scope": "production",
-    "line": 245,
+    "line": 240,
     "column": 27,
     "kind": "call",
     "name": "openDonorSession",
@@ -2260,7 +2200,7 @@
   {
     "file": "packages/api/src/feed-preferences/index.ts",
     "scope": "production",
-    "line": 296,
+    "line": 291,
     "column": 27,
     "kind": "call",
     "name": "openDonorSession",
@@ -2332,7 +2272,7 @@
   {
     "file": "packages/api/src/health/db.ts",
     "scope": "production",
-    "line": 82,
+    "line": 80,
     "column": 29,
     "kind": "call",
     "name": "healthAdminClient",
@@ -2341,7 +2281,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 57,
+    "line": 64,
     "column": 1,
     "kind": "wrapper",
     "name": "adminClient",
@@ -2350,7 +2290,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 58,
+    "line": 65,
     "column": 22,
     "kind": "call",
     "name": "getAdminClient",
@@ -2359,7 +2299,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 126,
+    "line": 133,
     "column": 35,
     "kind": "call",
     "name": "mailClient",
@@ -2368,7 +2308,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 180,
+    "line": 189,
     "column": 5,
     "kind": "call",
     "name": "adminClient",
@@ -2377,7 +2317,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 195,
+    "line": 204,
     "column": 18,
     "kind": "call",
     "name": "adminClient",
@@ -2386,7 +2326,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 209,
+    "line": 218,
     "column": 5,
     "kind": "call",
     "name": "mailClient",
@@ -2395,7 +2335,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 238,
+    "line": 247,
     "column": 36,
     "kind": "call",
     "name": "adminClient",
@@ -2404,7 +2344,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 259,
+    "line": 267,
     "column": 5,
     "kind": "call",
     "name": "mailClient",
@@ -2413,7 +2353,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 305,
+    "line": 313,
     "column": 20,
     "kind": "call",
     "name": "adminClient",
@@ -2422,7 +2362,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 368,
+    "line": 384,
     "column": 33,
     "kind": "call",
     "name": "mailClient",
@@ -2431,7 +2371,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 410,
+    "line": 426,
     "column": 34,
     "kind": "call",
     "name": "adminClient",
@@ -2440,7 +2380,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 421,
+    "line": 437,
     "column": 27,
     "kind": "call",
     "name": "adminClient",
@@ -2449,7 +2389,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 457,
+    "line": 476,
     "column": 18,
     "kind": "call",
     "name": "adminClient",
@@ -2458,7 +2398,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 460,
+    "line": 479,
     "column": 5,
     "kind": "call",
     "name": "mailClient",
@@ -2467,7 +2407,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 517,
+    "line": 536,
     "column": 53,
     "kind": "call",
     "name": "adminClient",
@@ -2476,7 +2416,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 527,
+    "line": 546,
     "column": 33,
     "kind": "call",
     "name": "adminClient",
@@ -2485,7 +2425,7 @@
   {
     "file": "packages/api/src/identity/domains.ts",
     "scope": "production",
-    "line": 55,
+    "line": 109,
     "column": 1,
     "kind": "wrapper",
     "name": "requireDomainAdminClient",
@@ -2494,7 +2434,7 @@
   {
     "file": "packages/api/src/identity/domains.ts",
     "scope": "production",
-    "line": 56,
+    "line": 110,
     "column": 17,
     "kind": "call",
     "name": "getAdminClient",
@@ -2503,7 +2443,7 @@
   {
     "file": "packages/api/src/identity/domains.ts",
     "scope": "production",
-    "line": 82,
+    "line": 136,
     "column": 7,
     "kind": "call",
     "name": "requireDomainAdminClient",
@@ -2512,19 +2452,7 @@
   {
     "file": "packages/api/src/identity/domains.ts",
     "scope": "production",
-    "line": 102,
-    "column": 10,
-    "kind": "assertion",
-    "name": "as ClaimVerifiedDomainAnswer",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/identity/domains.ts:77 rpc(claim_verified_domain)"
-    ]
-  },
-  {
-    "file": "packages/api/src/identity/domains.ts",
-    "scope": "production",
-    "line": 110,
+    "line": 166,
     "column": 7,
     "kind": "call",
     "name": "requireDomainAdminClient",
@@ -2533,7 +2461,7 @@
   {
     "file": "packages/api/src/identity/domains.ts",
     "scope": "production",
-    "line": 191,
+    "line": 210,
     "column": 7,
     "kind": "call",
     "name": "requireDomainAdminClient",
@@ -2578,7 +2506,7 @@
   {
     "file": "packages/api/src/identity/protected-links.ts",
     "scope": "production",
-    "line": 42,
+    "line": 64,
     "column": 22,
     "kind": "call",
     "name": "getAdminClient",
@@ -2587,7 +2515,7 @@
   {
     "file": "packages/api/src/identity/record-staff-proof.ts",
     "scope": "production",
-    "line": 8,
+    "line": 9,
     "column": 22,
     "kind": "call",
     "name": "getAdminClient",
@@ -2605,7 +2533,7 @@
   {
     "file": "packages/api/src/identity/sign-in-limits.ts",
     "scope": "production",
-    "line": 26,
+    "line": 27,
     "column": 22,
     "kind": "call",
     "name": "getAdminClient",
@@ -2614,7 +2542,7 @@
   {
     "file": "packages/api/src/identity/tenant-guard.ts",
     "scope": "production",
-    "line": 204,
+    "line": 184,
     "column": 25,
     "kind": "wrapper",
     "name": "resolveClient",
@@ -2623,7 +2551,7 @@
   {
     "file": "packages/api/src/identity/tenant-guard.ts",
     "scope": "production",
-    "line": 209,
+    "line": 189,
     "column": 19,
     "kind": "call",
     "name": "getAdminClient",
@@ -2632,8 +2560,8 @@
   {
     "file": "packages/api/src/invitations/accept.ts",
     "scope": "production",
-    "line": 249,
-    "column": 32,
+    "line": 258,
+    "column": 31,
     "kind": "call",
     "name": "createRequestSessionClient",
     "database": "generated"
@@ -2641,7 +2569,7 @@
   {
     "file": "packages/api/src/media/own-upload.ts",
     "scope": "production",
-    "line": 72,
+    "line": 74,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -2650,7 +2578,7 @@
   {
     "file": "packages/api/src/media/own-upload.ts",
     "scope": "production",
-    "line": 101,
+    "line": 103,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -2659,7 +2587,7 @@
   {
     "file": "packages/api/src/media/own-upload.ts",
     "scope": "production",
-    "line": 113,
+    "line": 115,
     "column": 22,
     "kind": "call",
     "name": "commandClient",
@@ -2668,7 +2596,7 @@
   {
     "file": "packages/api/src/media/route.ts",
     "scope": "production",
-    "line": 84,
+    "line": 109,
     "column": 1,
     "kind": "wrapper",
     "name": "createMediaSessionClient",
@@ -2677,7 +2605,7 @@
   {
     "file": "packages/api/src/media/route.ts",
     "scope": "production",
-    "line": 88,
+    "line": 113,
     "column": 18,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -2686,7 +2614,7 @@
   {
     "file": "packages/api/src/media/route.ts",
     "scope": "production",
-    "line": 109,
+    "line": 134,
     "column": 12,
     "kind": "factory",
     "name": "createServerClient",
@@ -2696,7 +2624,7 @@
   {
     "file": "packages/api/src/media/route.ts",
     "scope": "production",
-    "line": 187,
+    "line": 209,
     "column": 22,
     "kind": "call",
     "name": "commandClient",
@@ -2705,7 +2633,7 @@
   {
     "file": "packages/api/src/media/route.ts",
     "scope": "production",
-    "line": 281,
+    "line": 312,
     "column": 30,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -2714,7 +2642,7 @@
   {
     "file": "packages/api/src/media/route.ts",
     "scope": "production",
-    "line": 308,
+    "line": 339,
     "column": 18,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -2723,7 +2651,7 @@
   {
     "file": "packages/api/src/media/route.ts",
     "scope": "production",
-    "line": 419,
+    "line": 450,
     "column": 27,
     "kind": "call",
     "name": "createMediaSessionClient",
@@ -2777,7 +2705,7 @@
   {
     "file": "packages/api/src/operator/mfa.ts",
     "scope": "production",
-    "line": 83,
+    "line": 93,
     "column": 1,
     "kind": "wrapper",
     "name": "operatorSession",
@@ -2786,7 +2714,7 @@
   {
     "file": "packages/api/src/operator/mfa.ts",
     "scope": "production",
-    "line": 94,
+    "line": 104,
     "column": 28,
     "kind": "call",
     "name": "createClient",
@@ -2795,7 +2723,7 @@
   {
     "file": "packages/api/src/operator/mfa.ts",
     "scope": "production",
-    "line": 349,
+    "line": 363,
     "column": 26,
     "kind": "call",
     "name": "operatorSession",
@@ -2804,7 +2732,7 @@
   {
     "file": "packages/api/src/operator/mfa.ts",
     "scope": "production",
-    "line": 359,
+    "line": 373,
     "column": 26,
     "kind": "call",
     "name": "operatorSession",
@@ -2813,7 +2741,7 @@
   {
     "file": "packages/api/src/operator/mfa.ts",
     "scope": "production",
-    "line": 403,
+    "line": 417,
     "column": 26,
     "kind": "call",
     "name": "operatorSession",
@@ -2822,7 +2750,7 @@
   {
     "file": "packages/api/src/operator/mfa.ts",
     "scope": "production",
-    "line": 508,
+    "line": 522,
     "column": 26,
     "kind": "call",
     "name": "operatorSession",
@@ -2831,7 +2759,7 @@
   {
     "file": "packages/api/src/posts/command-client.ts",
     "scope": "production",
-    "line": 17,
+    "line": 18,
     "column": 1,
     "kind": "wrapper",
     "name": "commandClient",
@@ -2849,7 +2777,7 @@
   {
     "file": "packages/api/src/posts/create.ts",
     "scope": "production",
-    "line": 63,
+    "line": 70,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -2858,7 +2786,7 @@
   {
     "file": "packages/api/src/posts/post.ts",
     "scope": "production",
-    "line": 64,
+    "line": 76,
     "column": 57,
     "kind": "call",
     "name": "commandClient",
@@ -2867,7 +2795,7 @@
   {
     "file": "packages/api/src/posts/post.ts",
     "scope": "production",
-    "line": 155,
+    "line": 176,
     "column": 44,
     "kind": "call",
     "name": "commandClient",
@@ -2876,7 +2804,7 @@
   {
     "file": "packages/api/src/posts/reaction-route-handlers.ts",
     "scope": "production",
-    "line": 48,
+    "line": 52,
     "column": 37,
     "kind": "call",
     "name": "commandClient",
@@ -2894,7 +2822,7 @@
   {
     "file": "packages/api/src/profile/index.ts",
     "scope": "production",
-    "line": 543,
+    "line": 631,
     "column": 42,
     "kind": "call",
     "name": "commandClient",
@@ -2903,7 +2831,7 @@
   {
     "file": "packages/api/src/profile/index.ts",
     "scope": "production",
-    "line": 604,
+    "line": 692,
     "column": 49,
     "kind": "call",
     "name": "commandClient",
@@ -2912,7 +2840,7 @@
   {
     "file": "packages/api/src/profile/revisions.ts",
     "scope": "production",
-    "line": 43,
+    "line": 61,
     "column": 25,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -2921,7 +2849,7 @@
   {
     "file": "packages/api/src/profile/revisions.ts",
     "scope": "production",
-    "line": 132,
+    "line": 149,
     "column": 25,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -2930,7 +2858,7 @@
   {
     "file": "packages/api/src/profile/revisions.ts",
     "scope": "production",
-    "line": 137,
+    "line": 154,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -3148,7 +3076,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 311,
+    "line": 424,
     "column": 1,
     "kind": "wrapper",
     "name": "requireMediaAdminClient",
@@ -3157,7 +3085,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 312,
+    "line": 425,
     "column": 29,
     "kind": "call",
     "name": "getAdminClient",
@@ -3166,7 +3094,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 872,
+    "line": 927,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3175,7 +3103,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 1145,
+    "line": 1186,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3184,17 +3112,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 1623,
-    "column": 22,
-    "kind": "assertion",
-    "name": "as { tenant_id?: unknown; assignment_id?: unknown }",
-    "database": "structural",
-    "reads": ["packages/api/src/storage/media-store.ts:1589 rpc(*)"]
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
-    "line": 1677,
+    "line": 1721,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3203,7 +3121,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 1927,
+    "line": 2078,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3212,7 +3130,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2186,
+    "line": 2272,
     "column": 45,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3221,7 +3139,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2203,
+    "line": 2289,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3230,7 +3148,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2221,
+    "line": 2307,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3239,7 +3157,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2241,
+    "line": 2327,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3248,7 +3166,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2255,
+    "line": 2341,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3257,7 +3175,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2283,
+    "line": 2369,
     "column": 18,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3284,7 +3202,7 @@
   {
     "file": "packages/api/src/upload/editor-image.ts",
     "scope": "production",
-    "line": 26,
+    "line": 27,
     "column": 26,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -3293,7 +3211,7 @@
   {
     "file": "packages/api/src/upload/editor-image.ts",
     "scope": "production",
-    "line": 51,
+    "line": 52,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -3302,7 +3220,7 @@
   {
     "file": "packages/api/src/upload/image.ts",
     "scope": "production",
-    "line": 169,
+    "line": 180,
     "column": 26,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -3311,7 +3229,7 @@
   {
     "file": "packages/api/src/upload/image.ts",
     "scope": "production",
-    "line": 174,
+    "line": 185,
     "column": 23,
     "kind": "call",
     "name": "commandClient",
@@ -5516,6 +5434,36 @@
     "kind": "call",
     "name": "as",
     "database": "untyped"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2671/password-sessions.localstack.test.ts",
+    "scope": "test",
+    "line": 28,
+    "column": 21,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "untyped",
+    "generic": null
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2671/password-sessions.localstack.test.ts",
+    "scope": "test",
+    "line": 48,
+    "column": 21,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "untyped",
+    "generic": null
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2671/password-sessions.localstack.test.ts",
+    "scope": "test",
+    "line": 49,
+    "column": 23,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "untyped",
+    "generic": null
   },
   {
     "file": "tests/unit/acceptance/issue-2674/app-health.postgrest.acceptance.test.ts",
@@ -9067,6 +9015,16 @@
     "scope": "test",
     "line": 424,
     "column": 20,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/media/media-store.test.ts",
+    "scope": "test",
+    "line": 98,
+    "column": 18,
     "kind": "factory",
     "name": "createClient",
     "database": "generated",

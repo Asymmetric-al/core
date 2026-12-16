@@ -9,6 +9,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
 } from "@testing-library/react";
 import {
@@ -29,6 +30,7 @@ import { assert, afterEach, describe, expect, it, vi } from "vitest";
 import {
   RetainedDraftProvider,
   SessionRetainedDraftProvider,
+  createDraftResource,
   useRetainedDraft,
 } from "../../../../packages/ui/hooks/retained-draft";
 
@@ -50,10 +52,16 @@ const owner = {
   contextId: "profile-one",
 };
 
+const testEditor = createDraftResource<{ text: string }>("test-editor");
+
+const localEditor = createDraftResource<{ text: string }>("local-editor");
+
+const counter = createDraftResource<number | null>("counter");
+
 let draft: ReturnType<typeof useRetainedDraft<{ text: string }>>;
 
 function Editor() {
-  const currentDraft = useRetainedDraft<{ text: string }>("test-editor");
+  const currentDraft = useRetainedDraft(testEditor);
   useLayoutEffect(() => {
     draft = currentDraft;
   }, [currentDraft]);
@@ -105,7 +113,7 @@ function LocalEditor({
   });
 
   useEffect(effect, [effect]);
-  const currentDraft = useRetainedDraft<{ text: string }>("local-editor");
+  const currentDraft = useRetainedDraft(localEditor);
   useLayoutEffect(() => {
     draft = currentDraft;
   }, [currentDraft]);
@@ -262,6 +270,58 @@ describe("provider-owned retained drafts", () => {
     expect(beforeUnload()).toBe(true);
     view.rerender(<View />);
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Keep this");
+  });
+
+  it("retains nullable and structured values independently while a save rebases newer edits", async () => {
+    const { result } = renderHook(
+      () => ({
+        note: useRetainedDraft(testEditor),
+        count: useRetainedDraft(counter),
+      }),
+      {
+        wrapper: ({ children }) => (
+          <RetainedDraftProvider owner={owner}>
+            {children}
+          </RetainedDraftProvider>
+        ),
+      },
+    );
+
+    act(() => {
+      result.current.note.update({ text: "first" });
+      result.current.count.update(null);
+    });
+
+    const { note, count } = await act(() => ({
+      note: result.current.note.beginSave(),
+      count: result.current.count.beginSave(),
+    }));
+
+    expect(note?.value).toStrictEqual({ text: "first" });
+    expect(count?.value).toBeNull();
+    expect(result.current.count.dirty).toBe(true);
+
+    act(() => {
+      result.current.note.update({ text: "newer" });
+      result.current.count.update(0);
+    });
+
+    const saved = await act(() => ({
+      note:
+        note &&
+        result.current.note.finishSave(note, true, (value) => ({
+          text: `${value.text}!`,
+        })),
+      count: count && result.current.count.finishSave(count, true),
+    }));
+
+    expect(saved).toStrictEqual({ note: false, count: false });
+    expect(result.current.note.read()).toStrictEqual({ text: "newer!" });
+    expect(result.current.count.read()).toBe(0);
+    expect(result.current.count.dirty).toBe(true);
+    act(() => result.current.note.revokeRead());
+    expect(result.current.note.read()).toBeNull();
+    expect(result.current.count.read()).toBe(0);
   });
 
   it("protects hidden Activity drafts and saving after explicit discard", () => {

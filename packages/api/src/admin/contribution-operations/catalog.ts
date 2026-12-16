@@ -291,6 +291,23 @@ export const UNPOSTED_LINE_BASED_RECEIPT_REASON =
 export const UNPOSTED_LINE_BASED_RECEIPT_NEXT_STEP =
   "Approve and post this gift before sending a receipt.";
 
+export const CLOSED_RETURNED_GIFT_REASON =
+  "This gift is closed: its whole amount went back before posting.";
+
+export const CLOSED_RETURNED_GIFT_NEXT_STEP =
+  "No action is left on it. Its history and holds stay as a record.";
+
+export function isClosedReturnedLineBasedGift(input: {
+  isLineBasedGift?: boolean;
+  stagedGiftStatus?: string | null;
+}): boolean {
+  return (
+    input.isLineBasedGift === true &&
+    (input.stagedGiftStatus === "refunded" ||
+      input.stagedGiftStatus === "voided")
+  );
+}
+
 /**
  * Why a receipt cannot be sent for a gift that has a staged gift record, or
  * null when it can. The server's `resend_receipt` availability applies this
@@ -303,6 +320,13 @@ export function getContributionReceiptSendBlock(input: {
   isLineBasedGift?: boolean;
   stagedGiftStatus?: string | null;
 }): ContributionReceiptSendBlock | null {
+  if (isClosedReturnedLineBasedGift(input)) {
+    return {
+      blockedReason: CLOSED_RETURNED_GIFT_REASON,
+      nextStep: CLOSED_RETURNED_GIFT_NEXT_STEP,
+    };
+  }
+
   if (input.isLineBasedGift === true && input.stagedGiftStatus !== "posted") {
     return {
       blockedReason: UNPOSTED_LINE_BASED_RECEIPT_REASON,

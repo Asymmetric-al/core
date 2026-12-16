@@ -331,7 +331,7 @@ test("names the partner chip in list rows by the partner's name", async () => {
         email: null,
         avatar_url: null,
       },
-    } as Partial<Task>),
+    }),
   ];
   render(<TasksPage />);
   fireEvent.click(screen.getByRole("button", { name: "List view" }));

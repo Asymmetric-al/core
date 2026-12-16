@@ -1,5 +1,4 @@
 import {
-  E2E_AUTH_COOKIE_NAME,
   getE2EAuthCookieNameForRequest,
   isE2EAuthBypassEnabled,
 } from "@asym/auth";
@@ -37,9 +36,13 @@ type PendingCookie = {
   };
 };
 
+const LEGACY_E2E_AUTH_COOKIE_NAME = "asym_e2e_auth";
+
 type CurrentSessionSignOutClient = {
   auth: {
-    signOut(options: { scope: "local" }): Promise<{ error: unknown }>;
+    signOut: (options: {
+      scope: "local";
+    }) => Promise<{ error: { message?: string } | null }>;
   };
 };
 
@@ -47,18 +50,16 @@ export function signOutCurrentSession(supabase: CurrentSessionSignOutClient) {
   return supabase.auth.signOut({ scope: "local" });
 }
 
-function normalizeCookieOptions(options?: PendingCookie["options"]) {
-  if (!options) {
-    return undefined;
-  }
-
+function normalizeCookieOptions(
+  options: NonNullable<PendingCookie["options"]>,
+) {
   const { sameSite, ...rest } = options;
 
-  if (typeof sameSite === "boolean") {
+  if (sameSite === true || sameSite === false || sameSite === undefined) {
     return rest;
   }
 
-  return sameSite ? { ...rest, sameSite } : rest;
+  return { ...rest, sameSite };
 }
 
 function decodedValue(value: string): string {
@@ -201,7 +202,7 @@ function parseOrigin(value: string | null) {
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 function isEquivalentLoopbackOrigin(
-  requestOrigin: string,
+  expectedOrigin: string,
   headerOrigin: string | null,
 ) {
   if (!headerOrigin) {
@@ -209,7 +210,7 @@ function isEquivalentLoopbackOrigin(
   }
 
   try {
-    const requestUrl = new URL(requestOrigin);
+    const requestUrl = new URL(expectedOrigin);
     const headerUrl = new URL(headerOrigin);
 
     return (
@@ -271,7 +272,7 @@ function clearSharedWebStudioCookieWhenUnderPaths(response: NextResponse) {
   );
 }
 
-function noStoreJson(body: unknown, init?: ResponseInit) {
+function noStoreJson<TBody>(body: TBody, init?: ResponseInit) {
   const response = NextResponse.json(body, init);
 
   for (const [name, value] of Object.entries(SESSION_CACHE_HEADERS)) {
@@ -319,7 +320,7 @@ export async function POST(request: Request) {
     // other apps' cookies share the host and keep their own sessions.
     const appCookie = getE2EAuthCookieNameForRequest(request);
 
-    for (const name of new Set([E2E_AUTH_COOKIE_NAME, appCookie])) {
+    for (const name of new Set([LEGACY_E2E_AUTH_COOKIE_NAME, appCookie])) {
       if (!name) {
         continue;
       }
@@ -341,7 +342,7 @@ export async function POST(request: Request) {
   const { supabase, settle, revokePreRelease, pendingCookies, pendingHeaders } =
     createAuthClient(request);
 
-  if (!supabase || !settle || !revokePreRelease) {
+  if (!supabase) {
     return noStoreJson(
       { ok: false, error: "Supabase auth is not configured." },
       { status: 503 },
@@ -364,7 +365,7 @@ export async function POST(request: Request) {
     response.cookies.set(
       cookie.name,
       cookie.value,
-      normalizeCookieOptions(cookie.options),
+      cookie.options ? normalizeCookieOptions(cookie.options) : undefined,
     );
   });
   clearSharedWebStudioCookieWhenUnderPaths(response);

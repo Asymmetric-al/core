@@ -1006,13 +1006,13 @@ describe.skipIf(!ADMIN_URL)(
               const observedSql =
                 args.p_observed_at === null || args.p_observed_at === undefined
                   ? "null"
-                  : `'${String(args.p_observed_at)}'::timestamptz`;
+                  : `'${args.p_observed_at}'::timestamptz`;
 
               const assignSql =
                 args.p_observed_assignment_id === null ||
                 args.p_observed_assignment_id === undefined
                   ? "null"
-                  : `'${String(args.p_observed_assignment_id)}'::uuid`;
+                  : `'${args.p_observed_assignment_id}'::uuid`;
 
               const obsJson = JSON.stringify(
                 args.p_observations ?? [],

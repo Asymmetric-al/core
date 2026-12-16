@@ -152,6 +152,24 @@ describe("renderPublicCmsPageContent", () => {
     ).toBe('<p><a href="/team">link</a></p>');
   });
 
+  it("falls back to the node URL only when the field URL is nullish", () => {
+    const children = [{ type: "text", text: "Visit" }];
+    const link = { type: "link", url: "/fallback", children };
+
+    const content = {
+      root: {
+        children: [
+          { ...link, fields: { url: false } },
+          { ...link, fields: { url: null } },
+        ],
+      },
+    };
+
+    expect(
+      renderToStaticMarkup(<>{renderPublicCmsPageContent(content, "links")}</>),
+    ).toBe('Visit<a href="/fallback">Visit</a>');
+  });
+
   it("returns null for malformed or empty content", () => {
     expect(renderPublicCmsPageContent(null, "page_3")).toBeNull();
     expect(renderPublicCmsPageContent({ root: {} }, "page_3")).toBeNull();

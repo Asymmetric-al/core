@@ -35,8 +35,10 @@
  * is treated as marketing (the stricter policy).
  */
 
+import { z } from "zod";
+
 import { withoutAddress } from "./address";
-import { asString, isRecord } from "../shared/json-coerce";
+import { asString } from "../shared/json-coerce";
 import { findOwnDonor } from "../shared/queries";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
@@ -84,23 +86,37 @@ export interface EvaluateEmailConsentInput {
  * (i.e. `unsubscribe`) is a marketing-list opt-out that transactional mail may
  * bypass.
  */
-const HARD_SUPPRESSION_TYPES: ReadonlySet<SuppressionType> = new Set([
+const HARD_SUPPRESSION_TYPES: readonly SuppressionType[] = [
   "bounce",
   "spam",
   "manual",
-]);
+];
 
 interface DonorConsentFlags {
   doNotEmail: boolean;
   doNotContact: boolean;
 }
 
-function asBooleanFlag(value: unknown): boolean {
+const donorConsentFlagRowSchema = z.object({
+  do_not_email: z.boolean().nullish().catch(undefined),
+  do_not_contact: z.boolean().nullish().catch(undefined),
+});
+
+type DonorConsentFlagRow = z.infer<typeof donorConsentFlagRowSchema>;
+
+const nonEmptyStringSchema = z.string().min(1);
+
+const suppressionRowSchema = z.object({
+  id: z.unknown().optional(),
+  suppression_type: z.string(),
+});
+
+function asBooleanFlag(value: boolean | null | undefined): boolean {
   return value === true;
 }
 
 function isHardSuppressionType(type: string): boolean {
-  return HARD_SUPPRESSION_TYPES.has(type as SuppressionType);
+  return HARD_SUPPRESSION_TYPES.some((hard) => hard === type);
 }
 
 /**
@@ -116,7 +132,7 @@ const SUPPRESSION_CANDIDATES = 50;
 function rowsOrThrow(result: {
   data: unknown;
   error: { message: string } | null;
-}): Record<string, unknown>[] {
+}): DonorConsentFlagRow[] {
   if (result.error) {
     throw new Error(
       `Failed to load donor consent flags: ${withoutAddress(result.error.message)}`,
@@ -124,12 +140,22 @@ function rowsOrThrow(result: {
   }
 
   if (!Array.isArray(result.data)) {
-    throw new Error(
+    throw new TypeError(
       "Failed to load donor consent flags: the read answered no list.",
     );
   }
 
-  return result.data.filter(isRecord);
+  const rows: DonorConsentFlagRow[] = [];
+
+  for (const item of result.data) {
+    const parsed = donorConsentFlagRowSchema.safeParse(item);
+
+    if (parsed.success) {
+      rows.push(parsed.data);
+    }
+  }
+
+  return rows;
 }
 
 const DONOR_FLAGS = "id, do_not_email, do_not_contact";
@@ -148,14 +174,16 @@ async function addressKey(
     );
   }
 
-  return typeof data === "string" && data !== "" ? data : null;
+  const parsed = nonEmptyStringSchema.safeParse(data);
+
+  return parsed.success ? parsed.data : null;
 }
 
 async function ownDonorOf(
   input: EvaluateEmailConsentInput,
   loginId: string,
-): Promise<Record<string, unknown>[]> {
-  const own = await findOwnDonor<Record<string, unknown>>(
+): Promise<DonorConsentFlagRow[]> {
+  const own = await findOwnDonor<DonorConsentFlagRow>(
     input.supabaseAdmin,
     { userId: loginId, tenantId: input.tenantId },
     DONOR_FLAGS,
@@ -186,7 +214,7 @@ async function loginIdsAt(
   }
 
   if (!Array.isArray(data)) {
-    throw new Error(
+    throw new TypeError(
       "Failed to load donor consent flags: the logins at the address are unreadable.",
     );
   }
@@ -255,13 +283,15 @@ async function loadDonorConsentFlags(
     );
   }
 
-  if (!isRecord(data)) {
+  const parsed = donorConsentFlagRowSchema.safeParse(data);
+
+  if (!parsed.success) {
     return null;
   }
 
   return {
-    doNotEmail: asBooleanFlag(data.do_not_email),
-    doNotContact: asBooleanFlag(data.do_not_contact),
+    doNotEmail: asBooleanFlag(parsed.data.do_not_email),
+    doNotContact: asBooleanFlag(parsed.data.do_not_contact),
   };
 }
 
@@ -279,13 +309,15 @@ export async function suppressionKey(
     );
   }
 
-  if (typeof data !== "string" || data === "") {
+  const parsed = nonEmptyStringSchema.safeParse(data);
+
+  if (!parsed.success) {
     throw new Error(
       "Failed to load email suppression: the address has no key.",
     );
   }
 
-  return data;
+  return parsed.data;
 }
 
 /**
@@ -316,7 +348,7 @@ async function loadSuppressions(input: {
   }
 
   if (!Array.isArray(data)) {
-    throw new Error(
+    throw new TypeError(
       "Failed to load email suppression: the read answered no list.",
     );
   }
@@ -327,21 +359,18 @@ async function loadSuppressions(input: {
     );
   }
 
-  if (
-    !data.every(
-      (row) => isRecord(row) && typeof row.suppression_type === "string",
-    )
-  ) {
+  const parsedRows = z.array(suppressionRowSchema).safeParse(data);
+
+  if (!parsedRows.success) {
     throw new Error(
       "Failed to load email suppression: a row has no readable type.",
     );
   }
 
-  return data
-    .filter(isRecord)
+  return parsedRows.data
     .map((row) => ({
       id: asString(row.id),
-      type: String(row.suppression_type),
+      type: row.suppression_type,
     }))
     .filter((row) => row.type.length > 0);
 }

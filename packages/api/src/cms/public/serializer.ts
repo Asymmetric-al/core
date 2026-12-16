@@ -2,6 +2,7 @@ import {
   resolvePublicCmsCtaHref,
   sanitizePublicCmsHref,
 } from "@asym/lib/cms/public-page";
+import { z } from "zod";
 
 import type { PublicRequestContext } from "./context";
 import type {
@@ -34,6 +35,315 @@ type PageCtaContext = {
   fundId: string | null;
 };
 
+const optionalStringSchema = z.string().nullable().catch(null);
+const requiredStringSchema = z.string().catch("");
+const optionalBooleanSchema = z.boolean().catch(false);
+const nullableBooleanSchema = z.boolean().nullable().catch(null);
+const optionalNumberSchema = z.number().nullable().catch(null);
+
+const idStringSchema = z
+  .union([z.string(), z.number()])
+  .transform(String)
+  .nullable()
+  .catch(null);
+
+const relationshipIdSchema = z
+  .union([
+    z.string().min(1),
+    z.number().transform(String),
+    z
+      .object({ id: z.union([z.string(), z.number()]).transform(String) })
+      .transform((related) => related.id),
+  ])
+  .nullable()
+  .catch(null);
+
+const mediaVariantSchema = z
+  .object({ url: optionalStringSchema })
+  .transform((variant) => variant.url)
+  .nullable()
+  .catch(null);
+
+const mediaObjectSchema = z.object({
+  id: idStringSchema,
+  alt: optionalStringSchema,
+  url: optionalStringSchema,
+  variants: z
+    .object({
+      thumbnail: mediaVariantSchema,
+      card: mediaVariantSchema,
+    })
+    .catch({ thumbnail: null, card: null }),
+  width: optionalNumberSchema,
+  height: optionalNumberSchema,
+  mimeType: optionalStringSchema,
+  filename: optionalStringSchema,
+  caption: optionalStringSchema,
+});
+
+const mediaValueSchema: z.ZodType<SerializedPublicMediaValue> = z
+  .union([
+    z.string(),
+    z.number(),
+    mediaObjectSchema.transform((media): SerializedPublicMedia => {
+      const serialized: SerializedPublicMedia = {
+        id: media.id,
+        alt: media.alt,
+        url: media.url,
+        thumbnailURL: media.variants.thumbnail,
+        cardURL: media.variants.card,
+        width: media.width,
+        height: media.height,
+        mimeType: media.mimeType,
+      };
+
+      if (media.filename !== null) {
+        serialized.filename = media.filename;
+      }
+
+      if (media.caption !== null) {
+        serialized.caption = media.caption;
+      }
+
+      return serialized;
+    }),
+  ])
+  .nullable()
+  .catch(null);
+
+const navigationItemSchema = z
+  .object({
+    id: optionalStringSchema,
+    label: requiredStringSchema,
+    href: optionalStringSchema,
+    openInNewTab: optionalBooleanSchema,
+  })
+  .transform((item): SerializedPublicNavigationItem => ({
+    id: item.id,
+    label: item.label,
+    href: sanitizePublicCmsHref(item.href),
+    openInNewTab: item.openInNewTab,
+  }));
+
+const faqItemSchema = z
+  .object({
+    id: optionalStringSchema,
+    question: requiredStringSchema,
+    answer: requiredStringSchema,
+  })
+  .transform((item): SerializedPublicFaqItem => ({
+    id: item.id,
+    question: item.question,
+    answer: item.answer,
+  }));
+
+const impactStatSchema = z
+  .object({
+    id: optionalStringSchema,
+    value: requiredStringSchema,
+    label: requiredStringSchema,
+    description: optionalStringSchema,
+  })
+  .transform((item): SerializedPublicImpactStat => ({
+    id: item.id,
+    value: item.value,
+    label: item.label,
+    description: item.description,
+  }));
+
+const rawBlockSchema = z.object({
+  id: optionalStringSchema,
+  blockName: optionalStringSchema,
+  blockType: z.string().optional(),
+  eyebrow: optionalStringSchema,
+  headline: requiredStringSchema,
+  subheading: optionalStringSchema,
+  backgroundImage: mediaValueSchema,
+  primaryCtaLabel: optionalStringSchema,
+  primaryCtaHref: optionalStringSchema,
+  copy: optionalStringSchema,
+  buttonLabel: optionalStringSchema,
+  buttonHref: optionalStringSchema,
+  openInNewTab: optionalBooleanSchema,
+  heading: optionalStringSchema,
+  body: z.unknown().optional(),
+  title: optionalStringSchema,
+  media: mediaValueSchema,
+  mediaCaption: optionalStringSchema,
+  items: z.array(z.unknown()).catch([]),
+  quote: requiredStringSchema,
+  attribution: optionalStringSchema,
+});
+
+const publicPageDocSchema = z.object({
+  title: requiredStringSchema,
+  slug: requiredStringSchema,
+  summary: optionalStringSchema,
+  layout: z.array(z.unknown()).nullable().catch(null),
+  pageType: optionalStringSchema,
+  missionaryId: optionalStringSchema,
+  fundId: optionalStringSchema,
+  legacyContentFallback: nullableBooleanSchema,
+  updatedAt: optionalStringSchema,
+});
+
+const publicNavigationDocSchema = z.object({
+  label: requiredStringSchema,
+  items: z.array(z.unknown()).catch([]),
+  updatedAt: optionalStringSchema,
+});
+
+const publicUpdateDocSchema = z.object({
+  title: requiredStringSchema,
+  slug: requiredStringSchema,
+  excerpt: optionalStringSchema,
+  missionary: relationshipIdSchema,
+  publishedAt: optionalStringSchema,
+  updatedAt: optionalStringSchema,
+});
+
+function parseArrayItems<T>(
+  rawItems: readonly unknown[],
+  schema: z.ZodType<T>,
+): T[] {
+  const result: T[] = [];
+
+  for (const item of rawItems) {
+    const parsed = schema.safeParse(item);
+
+    if (parsed.success) {
+      result.push(parsed.data);
+    }
+  }
+
+  return result;
+}
+
+function serializePublicBlock(
+  rawBlock: z.infer<typeof rawBlockSchema>,
+  ctaContext: PageCtaContext,
+): SerializedPublicLayoutBlock | null {
+  const base = {
+    id: rawBlock.id,
+    blockName: rawBlock.blockName,
+  };
+
+  if (rawBlock.blockType === undefined) {
+    return null;
+  }
+
+  switch (rawBlock.blockType) {
+    case "hero": {
+      return {
+        ...base,
+        blockType: "hero",
+        eyebrow: rawBlock.eyebrow,
+        headline: rawBlock.headline,
+        subheading: rawBlock.subheading,
+        backgroundImage: rawBlock.backgroundImage,
+        primaryCtaLabel: rawBlock.primaryCtaLabel,
+        primaryCtaHref: resolvePublicCmsCtaHref({
+          rawHref: rawBlock.primaryCtaHref,
+          ...ctaContext,
+        }),
+      };
+    }
+
+    case "call-to-action": {
+      return {
+        ...base,
+        blockType: "call-to-action",
+        headline: rawBlock.headline,
+        copy: rawBlock.copy,
+        buttonLabel: rawBlock.buttonLabel,
+        buttonHref: resolvePublicCmsCtaHref({
+          rawHref: rawBlock.buttonHref,
+          ...ctaContext,
+        }),
+        openInNewTab: rawBlock.openInNewTab,
+      };
+    }
+
+    case "rich-text": {
+      return {
+        ...base,
+        blockType: "rich-text",
+        heading: rawBlock.heading,
+        body: rawBlock.body,
+      };
+    }
+
+    case "media-feature": {
+      return {
+        ...base,
+        blockType: "media-feature",
+        title: rawBlock.title,
+        body: optionalStringSchema.parse(rawBlock.body),
+        media: rawBlock.media,
+        mediaCaption: rawBlock.mediaCaption,
+      };
+    }
+
+    case "faq": {
+      return {
+        ...base,
+        blockType: "faq",
+        heading: rawBlock.heading,
+        items: parseArrayItems(rawBlock.items, faqItemSchema),
+      };
+    }
+
+    case "impact-stats": {
+      return {
+        ...base,
+        blockType: "impact-stats",
+        heading: rawBlock.heading,
+        items: parseArrayItems(rawBlock.items, impactStatSchema),
+      };
+    }
+
+    case "testimonial": {
+      return {
+        ...base,
+        blockType: "testimonial",
+        quote: rawBlock.quote,
+        attribution: rawBlock.attribution,
+      };
+    }
+
+    default: {
+      return null;
+    }
+  }
+}
+
+function serializePublicLayout(
+  rawBlocks: readonly unknown[] | null,
+  ctaContext: PageCtaContext,
+): SerializedPublicLayoutBlock[] | null {
+  if (rawBlocks === null) {
+    return null;
+  }
+
+  const blocks: SerializedPublicLayoutBlock[] = [];
+
+  for (const rawBlock of rawBlocks) {
+    const parsed = rawBlockSchema.safeParse(rawBlock);
+
+    if (!parsed.success) {
+      continue;
+    }
+
+    const serialized = serializePublicBlock(parsed.data, ctaContext);
+
+    if (serialized !== null) {
+      blocks.push(serialized);
+    }
+  }
+
+  return blocks;
+}
+
 /**
  * The context is a reserved signature seam. This serializer does not enforce
  * tenant or site ownership; callers must pass an authorized page document.
@@ -42,31 +352,29 @@ export function serializePublicPage(
   _context: PublicRequestContext,
   doc: UnknownRecord,
 ): SerializedPublicPage {
-  const pageType = readOptionalString(doc.pageType);
-  const missionaryId = readOptionalString(doc.missionaryId);
-  const fundId = readOptionalString(doc.fundId);
-  const ctaContext: PageCtaContext = { pageType, missionaryId, fundId };
+  const parsed = publicPageDocSchema.parse(doc);
+
+  const ctaContext: PageCtaContext = {
+    pageType: parsed.pageType,
+    missionaryId: parsed.missionaryId,
+    fundId: parsed.fundId,
+  };
 
   const page: SerializedPublicPage = {
     id: String(doc.id),
-    title: readRequiredString(doc.title),
-    slug: readRequiredString(doc.slug),
-    summary: readOptionalString(doc.summary),
+    title: parsed.title,
+    slug: parsed.slug,
+    summary: parsed.summary,
     content: doc.content,
-    layout: serializePublicLayout(doc.layout, ctaContext),
-    pageType,
-    missionaryId,
-    fundId,
-    legacyContentFallback:
-      typeof doc.legacyContentFallback === "boolean"
-        ? doc.legacyContentFallback
-        : null,
+    layout: serializePublicLayout(parsed.layout, ctaContext),
+    pageType: parsed.pageType,
+    missionaryId: parsed.missionaryId,
+    fundId: parsed.fundId,
+    legacyContentFallback: parsed.legacyContentFallback,
   };
 
-  const updatedAt = readOptionalString(doc.updatedAt);
-
-  if (updatedAt !== null) {
-    page.updatedAt = updatedAt;
+  if (parsed.updatedAt !== null) {
+    page.updatedAt = parsed.updatedAt;
   }
 
   return page;
@@ -80,22 +388,16 @@ export function serializePublicNavigation(
   _context: PublicRequestContext,
   doc: UnknownRecord,
 ): SerializedPublicNavigation {
-  const rawItems = Array.isArray(doc.items) ? doc.items : [];
-
-  const items = rawItems
-    .map(serializePublicNavigationItem)
-    .filter((item): item is SerializedPublicNavigationItem => item !== null);
+  const parsed = publicNavigationDocSchema.parse(doc);
 
   const navigation: SerializedPublicNavigation = {
     id: String(doc.id),
-    label: readRequiredString(doc.label),
-    items,
+    label: parsed.label,
+    items: parseArrayItems(parsed.items, navigationItemSchema),
   };
 
-  const updatedAt = readOptionalString(doc.updatedAt);
-
-  if (updatedAt !== null) {
-    navigation.updatedAt = updatedAt;
+  if (parsed.updatedAt !== null) {
+    navigation.updatedAt = parsed.updatedAt;
   }
 
   return navigation;
@@ -109,280 +411,21 @@ export function serializePublicUpdate(
   _context: PublicRequestContext,
   doc: UnknownRecord,
 ): SerializedPublicUpdate {
+  const parsed = publicUpdateDocSchema.parse(doc);
+
   const update: SerializedPublicUpdate = {
     id: String(doc.id),
-    title: readRequiredString(doc.title),
-    slug: readRequiredString(doc.slug),
-    excerpt: readOptionalString(doc.excerpt),
+    title: parsed.title,
+    slug: parsed.slug,
+    excerpt: parsed.excerpt,
     content: doc.content,
-    missionaryId: readRelationshipId(doc.missionary),
-    publishedAt: readOptionalString(doc.publishedAt),
+    missionaryId: parsed.missionary,
+    publishedAt: parsed.publishedAt,
   };
 
-  const updatedAt = readOptionalString(doc.updatedAt);
-
-  if (updatedAt !== null) {
-    update.updatedAt = updatedAt;
+  if (parsed.updatedAt !== null) {
+    update.updatedAt = parsed.updatedAt;
   }
 
   return update;
-}
-
-function serializePublicNavigationItem(
-  value: unknown,
-): SerializedPublicNavigationItem | null {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-
-  const item = value as UnknownRecord;
-
-  return {
-    id: readOptionalString(item.id),
-    label: readRequiredString(item.label),
-    href: sanitizePublicCmsHref(item.href),
-    openInNewTab:
-      typeof item.openInNewTab === "boolean" ? item.openInNewTab : false,
-  };
-}
-
-function serializePublicLayout(
-  value: unknown,
-  ctaContext: PageCtaContext,
-): SerializedPublicLayoutBlock[] | null {
-  if (!Array.isArray(value)) {
-    return null;
-  }
-
-  return value
-    .map((block) => serializePublicBlock(block, ctaContext))
-    .filter((block): block is SerializedPublicLayoutBlock => block !== null);
-}
-
-function serializePublicBlock(
-  value: unknown,
-  ctaContext: PageCtaContext,
-): SerializedPublicLayoutBlock | null {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-
-  const block = value as UnknownRecord;
-
-  const base = {
-    id: readOptionalString(block.id),
-    blockName: readOptionalString(block.blockName),
-  };
-
-  switch (block.blockType) {
-    case "hero": {
-      return {
-        ...base,
-        blockType: "hero",
-        eyebrow: readOptionalString(block.eyebrow),
-        headline: readRequiredString(block.headline),
-        subheading: readOptionalString(block.subheading),
-        backgroundImage: serializePublicMediaValue(block.backgroundImage),
-        primaryCtaLabel: readOptionalString(block.primaryCtaLabel),
-        primaryCtaHref: resolvePublicCmsCtaHref({
-          rawHref: block.primaryCtaHref,
-          ...ctaContext,
-        }),
-      };
-    }
-
-    case "call-to-action": {
-      return {
-        ...base,
-        blockType: "call-to-action",
-        headline: readRequiredString(block.headline),
-        copy: readOptionalString(block.copy),
-        buttonLabel: readOptionalString(block.buttonLabel),
-        buttonHref: resolvePublicCmsCtaHref({
-          rawHref: block.buttonHref,
-          ...ctaContext,
-        }),
-        openInNewTab:
-          typeof block.openInNewTab === "boolean" ? block.openInNewTab : false,
-      };
-    }
-
-    case "rich-text": {
-      return {
-        ...base,
-        blockType: "rich-text",
-        heading: readOptionalString(block.heading),
-        body: block.body,
-      };
-    }
-
-    case "media-feature": {
-      return {
-        ...base,
-        blockType: "media-feature",
-        title: readOptionalString(block.title),
-        body: readOptionalString(block.body),
-        media: serializePublicMediaValue(block.media),
-        mediaCaption: readOptionalString(block.mediaCaption),
-      };
-    }
-
-    case "faq": {
-      return {
-        ...base,
-        blockType: "faq",
-        heading: readOptionalString(block.heading),
-        items: serializeItems(block.items, serializeFaqItem),
-      };
-    }
-
-    case "impact-stats": {
-      return {
-        ...base,
-        blockType: "impact-stats",
-        heading: readOptionalString(block.heading),
-        items: serializeItems(block.items, serializeImpactStat),
-      };
-    }
-
-    case "testimonial": {
-      return {
-        ...base,
-        blockType: "testimonial",
-        quote: readRequiredString(block.quote),
-        attribution: readOptionalString(block.attribution),
-      };
-    }
-
-    default: {
-      return null;
-    }
-  }
-}
-
-function serializeItems<T>(
-  value: unknown,
-  serializeItem: (item: unknown) => T | null,
-): T[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value.map(serializeItem).filter((item): item is T => item !== null);
-}
-
-function serializeFaqItem(value: unknown): SerializedPublicFaqItem | null {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-
-  const item = value as UnknownRecord;
-
-  return {
-    id: readOptionalString(item.id),
-    question: readRequiredString(item.question),
-    answer: readRequiredString(item.answer),
-  };
-}
-
-function serializeImpactStat(
-  value: unknown,
-): SerializedPublicImpactStat | null {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-
-  const item = value as UnknownRecord;
-
-  return {
-    id: readOptionalString(item.id),
-    value: readRequiredString(item.value),
-    label: readRequiredString(item.label),
-    description: readOptionalString(item.description),
-  };
-}
-
-function serializePublicMediaValue(value: unknown): SerializedPublicMediaValue {
-  if (typeof value === "string" || typeof value === "number") {
-    return value;
-  }
-
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-
-  const media = value as UnknownRecord;
-
-  const variants =
-    media.variants && typeof media.variants === "object"
-      ? (media.variants as UnknownRecord)
-      : undefined;
-
-  const serialized: SerializedPublicMedia = {
-    id:
-      typeof media.id === "string" || typeof media.id === "number"
-        ? String(media.id)
-        : null,
-    alt: readOptionalString(media.alt),
-    url: readOptionalString(media.url),
-    thumbnailURL: readMediaVariantUrl(variants?.thumbnail),
-    cardURL: readMediaVariantUrl(variants?.card),
-    width: typeof media.width === "number" ? media.width : null,
-    height: typeof media.height === "number" ? media.height : null,
-    mimeType: readOptionalString(media.mimeType),
-  };
-
-  const filename = readOptionalString(media.filename);
-
-  if (filename !== null) {
-    serialized.filename = filename;
-  }
-
-  const caption = readOptionalString(media.caption);
-
-  if (caption !== null) {
-    serialized.caption = caption;
-  }
-
-  return serialized;
-}
-
-function readMediaVariantUrl(value: unknown): string | null {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-
-  return readOptionalString((value as UnknownRecord).url);
-}
-
-/**
- * Reads a Payload relationship value down to its id: bare ids pass through,
- * populated documents reduce to their `id` — the full record never leaks.
- */
-function readRelationshipId(value: unknown): string | null {
-  if (typeof value === "string" && value) {
-    return value;
-  }
-
-  if (typeof value === "number") {
-    return String(value);
-  }
-
-  if (value && typeof value === "object") {
-    const related = value as UnknownRecord;
-
-    if (typeof related.id === "string" || typeof related.id === "number") {
-      return String(related.id);
-    }
-  }
-
-  return null;
-}
-
-function readOptionalString(value: unknown): string | null {
-  return typeof value === "string" ? value : null;
-}
-
-function readRequiredString(value: unknown): string {
-  return typeof value === "string" ? value : "";
 }

@@ -123,9 +123,11 @@ class ComposerApi {
       await this.held;
 
       return await route.fulfill({
+        status: 201,
         json: {
           message: {
             id: `sent-${this.sent.length}`,
+            conversationId: CONVERSATION,
             deliveryState: path.endsWith("/notes") ? "delivered" : "queued",
           },
         },

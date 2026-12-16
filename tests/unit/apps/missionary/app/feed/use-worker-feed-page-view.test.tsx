@@ -105,6 +105,62 @@ afterEach(() => {
 });
 
 describe("useWorkerFeedPageView initial loads", () => {
+  it("keeps partial feed rows, nested media, and pending requests exactly as received", async () => {
+    const posts = [
+      { id: "sparse", content: "latest" },
+      {
+        id: "nullable",
+        content: null,
+        title: "",
+        post_type: null,
+        visibility: null,
+        created_at: null,
+        author: null,
+        media: null,
+        like_count: 0,
+        user_liked: false,
+      },
+      {
+        id: "media",
+        media: [{ type: "image", url: "photo", width: 0, credit: "" }],
+        extra: { source: null },
+      },
+    ];
+
+    const drafts = [{ id: "draft", status: "draft", updated_at: null }];
+
+    const requests = [
+      { id: "follow", name: "Pat", status: "pending" },
+      {
+        id: "anonymous",
+        name: "",
+        donor_id: null,
+        avatar_url: null,
+        is_donor: false,
+        status: "pending",
+      },
+    ];
+
+    fetchMock.mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : input.toString();
+
+      if (url.startsWith("/api/follower-requests?")) {
+        return jsonResponse(200, { requests });
+      }
+
+      return jsonResponse(200, {
+        posts: url.includes("status=draft") ? drafts : posts,
+      });
+    });
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.isLoadingRequests).toBe(false));
+    await waitFor(() => expect(result.current.isLoadingDrafts).toBe(false));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.posts).toStrictEqual(posts);
+    expect(result.current.drafts).toStrictEqual(drafts);
+    expect(result.current.pendingRequests).toStrictEqual(requests);
+  });
+
   it("treats an HTTP error from /api/posts as a failed load instead of an empty feed", async () => {
     fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts?status=published")) {
@@ -1235,6 +1291,43 @@ describe("what the page says after a save (AL-2680, round 2, G2)", () => {
       throw new Error(`unexpected fetch ${url}`);
     });
   }
+
+  it("reads back an ID-only save with a revision before showing the published row", async () => {
+    const revision = "2026-11-29T08:00:00.000Z";
+    serve(() => jsonResponse(201, { post: { id: "post-9" }, revision }));
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.setPostContent("<p>Rainy season</p>"));
+    await act(() => result.current.handlePost("published"));
+    expect(result.current.posts).toMatchObject([
+      { id: "post-9", updated_at: revision, content: "<p>Rainy season</p>" },
+    ]);
+    expect(result.current.saveHold).toBeNull();
+    expect(toast.success).toHaveBeenCalledWith("Update saved");
+  });
+
+  it.each([
+    ["truncated success JSON", () => new Response('{"post":', { status: 201 })],
+    [
+      "an unusable save acknowledgement",
+      () => jsonResponse(201, { revision: "r1" }),
+    ],
+  ])(
+    "keeps the composer and reports an unconfirmed write on %s",
+    async (_, answer) => {
+      serve(answer);
+      const { result } = renderHook(() => useWorkerFeedPageView());
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      act(() => result.current.setPostContent("<p>Still here</p>"));
+      await act(() => result.current.handlePost("published"));
+      expect(result.current.postContent).toBe("<p>Still here</p>");
+      expect(result.current.isSaving).toBe(false);
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn’t reach the server, so this save may not have gone through. What you wrote is still here.",
+      );
+    },
+  );
 
   it("keeps what the missionary typed and says the update is saved, never published, when the answer carries only its id", async () => {
     serve(() => jsonResponse(201, { post: { id: "post-9" } }));

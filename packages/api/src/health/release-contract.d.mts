@@ -41,7 +41,19 @@ export declare const RELEASE_DATABASE_CONTRACT: Readonly<{
   advanceMarkerFunction: "platform.advance_environment";
 }>;
 
-export declare function parseReleaseHealth(value: unknown): ReleaseHealth;
+export type ReleaseHealthJson =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: ReleaseHealthJson | undefined }
+  | ReleaseHealthJson[];
+
+export type ReleaseHealthInput = ReleaseHealthJson | undefined;
+
+export declare function parseReleaseHealth(
+  value: ReleaseHealthInput,
+): ReleaseHealth;
 export declare function parseBuildMigrationHeads(
   raw: string | undefined,
 ): MigrationHeads | null;

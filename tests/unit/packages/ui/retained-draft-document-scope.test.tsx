@@ -47,11 +47,14 @@ describe("retained drafts in a document with a scope", () => {
     const {
       DocumentScopeProvider,
       SessionRetainedDraftProvider,
+      createDraftResource,
       useRetainedDraft,
     } = await load();
 
+    const scopedEditor = createDraftResource<{ text: string }>("scoped-editor");
+
     function Editor() {
-      const draft = useRetainedDraft<{ text: string }>("scoped-editor");
+      const draft = useRetainedDraft(scopedEditor);
 
       return (
         <input
@@ -80,11 +83,14 @@ describe("retained drafts in a document with a scope", () => {
     const {
       DocumentScopeProvider,
       SessionRetainedDraftProvider,
+      createDraftResource,
       useRetainedDraft,
     } = await load();
 
+    const scopedEditor = createDraftResource<{ text: string }>("scoped-editor");
+
     function Editor() {
-      const draft = useRetainedDraft<{ text: string }>("scoped-editor");
+      const draft = useRetainedDraft(scopedEditor);
 
       return (
         <input

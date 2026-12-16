@@ -586,6 +586,14 @@ describe("Demo Access on the full sign-in screen", () => {
           availableRoles: { missionary: true },
         }),
     ],
+    [
+      "an empty primary role map with an enabled fallback",
+      () => Response.json({ roles: {}, availableRoles: { missionary: true } }),
+    ],
+    [
+      "a truthy non-boolean for the requested role",
+      () => Response.json({ roles: { missionary: 1 } }),
+    ],
     ["another role only", () => Response.json({ roles: { donor: true } })],
     [
       "a non-boolean value",

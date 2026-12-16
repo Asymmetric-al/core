@@ -12,12 +12,6 @@
   },
   {
     "rule": "anti-slop/no-chained-type-assertions",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 4
-  },
-  {
-    "rule": "anti-slop/no-chained-type-assertions",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 238
@@ -130,18 +124,6 @@
     "count": 8
   },
   {
-    "rule": "anti-slop/no-unknown-parameters",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 7
-  },
-  {
-    "rule": "anti-slop/no-unknown-parameters",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 2
-  },
-  {
     "rule": "anti-slop/no-unknown-returns",
     "workspace": "packages/api",
     "task": "RS-packages-api",
@@ -173,12 +155,6 @@
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 9
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 862
@@ -197,11 +173,6 @@
     "rule": "eslint/max-classes-per-file",
     "task": "RS-javascript",
     "count": 18
-  },
-  {
-    "rule": "eslint/no-alert",
-    "task": "RS-javascript",
-    "count": 2
   },
   {
     "rule": "eslint/no-constant-binary-expression",
@@ -307,12 +278,6 @@
     "rule": "eslint/no-param-reassign",
     "task": "RS-javascript",
     "count": 29
-  },
-  {
-    "rule": "eslint/no-promise-executor-return",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 1
   },
   {
     "rule": "eslint/no-proto",
@@ -472,11 +437,6 @@
     "count": 1
   },
   {
-    "rule": "jsdoc/require-returns-description",
-    "task": "RS-jsdoc",
-    "count": 3
-  },
-  {
     "rule": "jsx-a11y/alt-text",
     "workspace": "tests",
     "task": "RS-tests",
@@ -556,12 +516,6 @@
     "count": 1
   },
   {
-    "rule": "react/incompatible-library",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 1
-  },
-  {
     "rule": "react/no-clone-element",
     "task": "RS-react",
     "count": 6
@@ -570,11 +524,6 @@
     "rule": "react/no-danger",
     "workspace": "tests",
     "task": "RS-tests",
-    "count": 3
-  },
-  {
-    "rule": "react/no-react-children",
-    "task": "RS-react",
     "count": 3
   },
   {
@@ -633,12 +582,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 51
-  },
-  {
-    "rule": "typescript/no-duplicate-type-constituents",
-    "workspace": "packages/api",
-    "task": "RS-typescript",
-    "count": 2
   },
   {
     "rule": "typescript/no-dynamic-delete",
@@ -813,27 +756,9 @@
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "packages/auth",
-    "task": "RS-packages-auth",
-    "count": 3
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 15
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 3
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 13
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
@@ -934,12 +859,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 51
-  },
-  {
-    "rule": "typescript/strict-void-return",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 2
   },
   {
     "rule": "typescript/switch-exhaustiveness-check",

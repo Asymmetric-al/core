@@ -1,4 +1,5 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
+import { z } from "zod";
 
 export async function recordStaffProof(
   userId: string,
@@ -22,5 +23,5 @@ export async function recordStaffProof(
     throw new Error("Staff proof storage unavailable");
   }
 
-  return result.data === true;
+  return z.literal(true).safeParse(result.data).success;
 }

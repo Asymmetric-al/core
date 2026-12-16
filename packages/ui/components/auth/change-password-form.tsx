@@ -73,7 +73,7 @@ async function changePasswordThroughCore(
       body: JSON.stringify({ currentPassword, newPassword }),
     });
 
-    const { ok, status, body } = await readJsonBody<unknown>(response);
+    const { ok, status, body } = await readJsonBody(response);
 
     if (ok && isOkBody(body)) {
       return { kind: "saved" };

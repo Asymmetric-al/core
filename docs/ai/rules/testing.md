@@ -413,8 +413,10 @@ npx playwright show-report
 - `tests/unit/e2e/e2e-flake-guards.test.ts` fails if `waitForTimeout` re-enters
   `tests/e2e/**/*.spec.ts`.
 - With `CORE_SERVE_UNDER_PATHS` off, a choice on the Web Studio organization
-  chooser pushes the page and then loads the document again (with it on, the
-  choice is one document load, which `n2-on-web-studio.spec.ts` proves).
+  chooser pushes the page and then loads the document again. The historical
+  one-load case in `n2-on-web-studio.spec.ts` assumes a signed-in session on
+  an organization name. The current proxy refuses that session. Exercise
+  the chooser on Core in `cms-web-studio-tenant.spec.ts`.
   `page.waitForURL` can resolve on that push, and a navigation a case sends
   while the load commits can be lost. Choose with `chooseOrganization` or
   `chooseNamedOrganization` (`tests/e2e/helpers/web-studio.ts`): they return

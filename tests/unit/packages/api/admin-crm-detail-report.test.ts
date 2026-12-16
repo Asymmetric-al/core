@@ -506,6 +506,49 @@ describe("Phase 5 CRM donor detail and reports", () => {
     ).toBeNull();
   });
 
+  it("titles a gift closed by a lost dispute before posting as reversed", async () => {
+    const [donation] = baseTables.donations ?? [];
+    const [stagedGift] = baseTables.staged_gifts ?? [];
+
+    if (!donation || !stagedGift) {
+      throw new Error("The CRM detail fixture has no gift.");
+    }
+
+    const detail = await getAdminCrmDonorDetail({
+      donorId: "donor-1",
+      role: "staff",
+      sessionClient: createSupabaseFixture({
+        ...baseTables,
+        donations: [
+          {
+            ...donation,
+            id: "closed",
+            status: "completed",
+            intake_format: "line_based",
+            refund_amount: 0,
+          },
+        ],
+        staged_gifts: [
+          {
+            ...stagedGift,
+            donation_id: "closed",
+            id: "staged-closed",
+            status: "voided",
+            posted_at: null,
+          },
+        ],
+      }) as never,
+      tenantId: "tenant-1",
+    });
+
+    expect(
+      detail.timeline.find((item) => item.id === "gift:closed"),
+    ).toMatchObject({
+      title: "Gift reversed",
+      paymentStatus: "reversed",
+    });
+  });
+
   it("selects the donor's assignment without the owner login", async () => {
     const client = createSupabaseFixture(baseTables);
     await getAdminCrmDonorDetail({

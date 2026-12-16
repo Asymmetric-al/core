@@ -1,4 +1,5 @@
 import { listReceivedEmails } from "@asym/email";
+import { z } from "zod";
 
 import { decryptResendApiKey } from "./crypto";
 import {
@@ -6,7 +7,6 @@ import {
   isInboundTenantActive,
   storeInboundMessage,
 } from "./inbound-delivery";
-import { isRecord } from "../shared/json-coerce";
 import { HandoffAndReleaseError } from "../workflows/ledger";
 import type { ClaimReleaseFailure } from "../workflows/ledger";
 
@@ -15,6 +15,13 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 const MAX_MESSAGES = 25;
 const LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 const RECOVERY_PENDING = "inbound_recovery_pending";
+
+const storedInboundReplySchema = z.object({
+  skipped: z.boolean().optional(),
+  stored: z.boolean().optional(),
+  tenant_id: z.string().optional(),
+  id: z.string().optional(),
+});
 
 export type DeferredRecoveryFailure =
   | { operation: "record-inbound-outcome"; settingsId: string }
@@ -39,8 +46,12 @@ export interface InboundRecoveryDeps {
 }
 
 export class DeferredRecoveryError extends Error {
-  constructor(readonly failures: DeferredRecoveryFailure[]) {
+  readonly failures: DeferredRecoveryFailure[];
+
+  constructor(failures: DeferredRecoveryFailure[]) {
     super("inbound_recovery_outcome_record_failed");
+    this.name = "DeferredRecoveryError";
+    this.failures = failures;
   }
 }
 
@@ -51,7 +62,7 @@ export async function recoverInboundReplies(
   apiKey: string,
   reportFailure?: (failure: DeferredRecoveryFailure) => void,
   deps?: InboundRecoveryDeps,
-): Promise<"deferred" | undefined> {
+): Promise<"deferred" | "recovered"> {
   const checkActive = deps?.isInboundTenantActive ?? isInboundTenantActive;
   const listMessages = deps?.listReceivedEmails ?? listReceivedEmails;
   const storeMessage = deps?.storeInboundMessage ?? storeInboundMessage;
@@ -97,27 +108,31 @@ export async function recoverInboundReplies(
         },
       );
 
-      if (error || !isRecord(data)) {
+      const parsed = storedInboundReplySchema.safeParse(data);
+
+      if (error || !parsed.success) {
         throw new Error("Inbound store unavailable");
       }
 
-      if (data.skipped === true) {
+      if (parsed.data.skipped === true) {
         continue;
       }
 
       if (
-        data.stored !== true ||
-        data.tenant_id !== tenantId ||
-        typeof data.id !== "string"
+        parsed.data.stored !== true ||
+        parsed.data.tenant_id !== tenantId ||
+        parsed.data.id === undefined
       ) {
         throw new Error("Inbound store did not return an owned message");
       }
+
+      const storedId = parsed.data.id;
 
       try {
         const result = await dispatchMessage(
           client,
           tenantId,
-          data.id,
+          storedId,
           mail.id,
         );
 
@@ -126,17 +141,17 @@ export async function recoverInboundReplies(
             releaseFailure(result.request.id, result.claimReleaseFailed),
           );
         }
-      } catch (error) {
+      } catch (error_) {
         reportFailure?.({
           operation: "dispatch-message",
-          messageId: data.id,
+          messageId: storedId,
         });
 
-        if (error instanceof HandoffAndReleaseError) {
-          reportFailure?.(releaseFailure(error.requestId, error.release));
+        if (error_ instanceof HandoffAndReleaseError) {
+          reportFailure?.(releaseFailure(error_.requestId, error_.release));
         }
 
-        throw error;
+        throw error_;
       }
     } catch {
       incomplete = true;
@@ -146,6 +161,8 @@ export async function recoverInboundReplies(
   if (incomplete) {
     throw new Error("Inbound recovery incomplete");
   }
+
+  return "recovered";
 }
 
 export async function resumeDeferredInboundRecovery(
@@ -189,7 +206,9 @@ export async function resumeDeferredInboundRecovery(
         settings.tenant_id,
         settings.connection_verified_at,
         decryptKey(settings.resend_api_key_encrypted),
-        (failure) => failures.push(failure),
+        (failure) => {
+          failures.push(failure);
+        },
         deps,
       );
 
@@ -201,7 +220,7 @@ export async function resumeDeferredInboundRecovery(
     }
 
     try {
-      const { error } = await client.rpc(
+      const { error: markError } = await client.rpc(
         "mark_tenant_email_settings_inbound_proven",
         {
           p_settings_id: settings.id,
@@ -210,8 +229,8 @@ export async function resumeDeferredInboundRecovery(
         },
       );
 
-      if (error) {
-        throw error;
+      if (markError) {
+        throw markError;
       }
     } catch {
       failures.push({

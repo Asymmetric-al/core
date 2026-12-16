@@ -26,7 +26,12 @@ function createDecisionHandler(operation: "update" | "delete") {
   return withOperation<RequestParams>(
     async ({ auth, request, sessionClient }, routeContext) => {
       const scope = missionaryScope(auth);
-      const { requestId } = await routeContext!.params;
+
+      if (!routeContext) {
+        throw new ApiHttpError(400, "Missing request parameters");
+      }
+
+      const { requestId } = await routeContext.params;
 
       const input =
         operation === "update"
@@ -36,22 +41,35 @@ function createDecisionHandler(operation: "update" | "delete") {
       const level = input?.access_level;
       const requestUuid = requireRouteUuid(requestId);
 
-      const { data, error } = await sessionClient
-        .rpc(
-          "decide_follower_request",
-          rpcArgs("decide_follower_request", {
-            p_tenant_id: scope.tenantId,
-            p_operation: operation,
-            p_request_id: requestUuid,
-            p_status: input?.status ?? null,
-            p_access_level:
-              level === "comment" || level === "view" ? level : null,
-          }),
-        )
+      const rpcCall = sessionClient.rpc(
+        "decide_follower_request",
+        rpcArgs("decide_follower_request", {
+          p_tenant_id: scope.tenantId,
+          p_operation: operation,
+          p_request_id: requestUuid,
+          p_status: input?.status ?? null,
+          p_access_level:
+            level === "comment" || level === "view" ? level : null,
+        }),
+      );
+
+      if (operation === "delete") {
+        const { data, error } = await rpcCall.select("id").maybeSingle();
+
+        if (error) {
+          throw toApiHttpError(error, "Failed to update follower request.");
+        }
+
+        if (!data) {
+          throw new ApiHttpError(404, "Request not found");
+        }
+
+        return NextResponse.json({ success: true });
+      }
+
+      const { data, error } = await rpcCall
         .select(
-          operation === "delete"
-            ? "id"
-            : "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_named_to_worker",
+          "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_named_to_worker",
         )
         .maybeSingle();
 
@@ -63,11 +81,7 @@ function createDecisionHandler(operation: "update" | "delete") {
         throw new ApiHttpError(404, "Request not found");
       }
 
-      if (operation === "delete") {
-        return NextResponse.json({ success: true });
-      }
-
-      const joined = data as unknown as FollowerRequestRow;
+      const joined: FollowerRequestRow = data;
 
       const row = {
         id: joined.id,

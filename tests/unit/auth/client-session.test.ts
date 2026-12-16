@@ -3,23 +3,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const signalOf = (person: string) => `session-of-${person}`;
 
-const { clearQueryClientMock, getQueryClientMock } = vi.hoisted(() => ({
-  clearQueryClientMock: vi.fn(),
-  getQueryClientMock: vi.fn(),
-}));
+async function observeSessionCache() {
+  const { getQueryClient } = await import("@asym/database/providers");
+  const client = getQueryClient();
+  const key = ["test", "session-cache"];
 
-vi.mock("@asym/database/providers", () => ({
-  getQueryClient: getQueryClientMock,
-}));
+  client.setQueryData(key, "retained");
 
-beforeEach(() => {
+  return {
+    clear: vi.spyOn(client, "clear"),
+    read: () => client.getQueryData(key),
+    dispose() {
+      client.clear();
+    },
+  };
+}
+
+let cache: Awaited<ReturnType<typeof observeSessionCache>>;
+
+beforeEach(async () => {
   vi.resetModules();
-  clearQueryClientMock.mockReset();
-  getQueryClientMock.mockReset();
-  getQueryClientMock.mockReturnValue({ clear: clearQueryClientMock });
+  cache = await observeSessionCache();
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  cache.dispose();
   vi.unstubAllGlobals();
   document.cookie = "asym-session=; max-age=0; path=/";
 });
@@ -114,35 +123,41 @@ describe("client session auth state", () => {
       await import("../../../packages/auth/client-session");
 
     const stop = subscribeToClientAuthState(states);
-    await vi.waitFor(() =>
-      expect(states).toHaveBeenLastCalledWith({
-        user: firstUser,
-        profile: null,
-        loading: false,
-      }),
-    );
 
-    returnToTab();
-    await flushPromises();
-    expect(states).toHaveBeenCalledOnce();
-    expect(clearQueryClientMock).not.toHaveBeenCalled();
+    try {
+      await vi.waitFor(() =>
+        expect(states).toHaveBeenLastCalledWith({
+          user: firstUser,
+          profile: null,
+          loading: false,
+        }),
+      );
 
-    const next = deferred<Response>();
-    answers.push(() => next.promise);
-    await setSignal(secondUser.id);
-    returnToTab();
-    await flushPromises();
-    expect(states).toHaveBeenCalledOnce();
-    next.resolve(Response.json({ user: secondUser, profile: null }));
-    await vi.waitFor(() =>
-      expect(states).toHaveBeenLastCalledWith({
-        user: secondUser,
-        profile: null,
-        loading: false,
-      }),
-    );
-    expect(clearQueryClientMock).toHaveBeenCalledOnce();
-    stop();
+      returnToTab();
+      await flushPromises();
+      expect(states).toHaveBeenCalledOnce();
+      expect(cache.clear).not.toHaveBeenCalled();
+      expect(cache.read()).toBe("retained");
+
+      const next = deferred<Response>();
+      answers.push(() => next.promise);
+      await setSignal(secondUser.id);
+      returnToTab();
+      await flushPromises();
+      expect(states).toHaveBeenCalledOnce();
+      next.resolve(Response.json({ user: secondUser, profile: null }));
+      await vi.waitFor(() =>
+        expect(states).toHaveBeenLastCalledWith({
+          user: secondUser,
+          profile: null,
+          loading: false,
+        }),
+      );
+      expect(cache.clear).toHaveBeenCalledOnce();
+      expect(cache.read()).toBeUndefined();
+    } finally {
+      stop();
+    }
   });
 
   it("loads the current user and profile through one module interface (D-18, AL-2671 N6 PR 1: from Core's session route)", async () => {
@@ -222,7 +237,8 @@ describe("client session auth state", () => {
     stop();
 
     expect(states).toEqual([{ user: null, profile: null, loading: false }]);
-    expect(clearQueryClientMock).toHaveBeenCalledOnce();
+    expect(cache.clear).toHaveBeenCalledOnce();
+    expect(cache.read()).toBeUndefined();
   });
 
   it("stops following the tab signal once unsubscribed", async () => {
@@ -247,6 +263,28 @@ describe("client session auth state", () => {
 });
 
 describe("client session sign-out", () => {
+  it("shows the server refusal once when the caller has no notification handler", async () => {
+    const notify = vi.fn<(message: string) => void>();
+    const redirect = vi.fn<() => void>();
+    vi.stubGlobal("alert", notify);
+
+    const { signOutClientSession } =
+      await import("../../../packages/auth/client-session");
+
+    const message = "Sign-out could not be completed.";
+
+    const result = await signOutClientSession({
+      redirect,
+      signOutOnServer: async () => ({ ok: false, message }),
+    });
+
+    expect(result).toEqual({ ok: false, redirected: false, message });
+    expect(notify).toHaveBeenCalledExactlyOnceWith(message);
+    expect(cache.clear).not.toHaveBeenCalled();
+    expect(cache.read()).toBe("retained");
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
   it("does not redirect when server sign-out fails", async () => {
     const notify = vi.fn<() => void>();
     const redirect = vi.fn<() => void>();
@@ -319,7 +357,8 @@ describe("client session sign-out", () => {
     const result = await signOutClientSession({ redirect, signOutOnServer });
 
     expect(result).toEqual({ ok: true, redirected: true });
-    expect(clearQueryClientMock).toHaveBeenCalledOnce();
+    expect(cache.clear).toHaveBeenCalledOnce();
+    expect(cache.read()).toBeUndefined();
     expect(redirect).toHaveBeenCalledWith("/login");
   });
 });
@@ -394,7 +433,8 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
         expect(window.localStorage.getItem(key)).toBe("b");
       }
 
-      expect(clearQueryClientMock).not.toHaveBeenCalled();
+      expect(cache.clear).not.toHaveBeenCalled();
+      expect(cache.read()).toBe("retained");
       expect(first.mock.calls).toEqual([[liveState]]);
       expect(second.mock.calls).toEqual([[liveState]]);
       expect(read).toHaveBeenCalledTimes(3);
@@ -501,7 +541,8 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       );
       stopFirst();
       stopSecond();
-      expect(clearQueryClientMock).toHaveBeenCalledOnce();
+      expect(cache.clear).toHaveBeenCalledOnce();
+      expect(cache.read()).toBeUndefined();
       expect(
         window.sessionStorage.getItem("asym.checkout.gift-payment.v2"),
       ).toBeNull();

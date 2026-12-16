@@ -1,3 +1,5 @@
+import type { Json } from "@asym/database/types";
+
 /**
  * Canonical CSV serialization helpers, shared by every server and client export
  * path. Import these instead of writing ad-hoc `csvCell` / `escapeCSVValue`
@@ -32,12 +34,14 @@ const SPREADSHEET_IGNORABLE_LEADING_CHARS = new Set<string>([
   "\u00A0", // no-break space
 ]);
 
-function isCsvString(value: unknown): value is string {
+type CsvCell = Json | bigint | symbol | undefined;
+
+function isCsvString(value: CsvCell): value is string {
   return typeof value === "string";
 }
 
 function isCsvScalar(
-  value: unknown,
+  value: CsvCell,
 ): value is number | boolean | bigint | symbol {
   return (
     typeof value === "number" ||
@@ -47,7 +51,7 @@ function isCsvScalar(
   );
 }
 
-function isCsvObject(value: unknown): value is object {
+function isCsvObject(value: CsvCell): value is Extract<Json, object> {
   return typeof value === "object" && value !== null;
 }
 
@@ -70,7 +74,7 @@ function isCsvObject(value: unknown): value is object {
  * csvSafeCell("=cmd|'/c calc'!A1") // "\"'=cmd|''/c calc''!A1\""
  * csvSafeCell("Ada Lovelace")      // "\"Ada Lovelace\""
  */
-export function csvSafeCell(value: unknown): string {
+export function csvSafeCell(value: CsvCell): string {
   let raw = "";
 
   if (isCsvString(value)) {

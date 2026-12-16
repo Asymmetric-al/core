@@ -7,7 +7,6 @@ import {
   validateResendApiKey,
 } from "@asym/email";
 import type {
-  ConnectResendRequest,
   DeliverabilityWarning,
   DomainAuthentication,
   ResendInboundProof,
@@ -43,8 +42,7 @@ function provenInboundDomain(
   }
 
   return (listed ?? []).some(
-    (domain) =>
-      domain.valid === true && domain.domain.toLowerCase() === senderDomain,
+    (domain) => domain.valid && domain.domain.toLowerCase() === senderDomain,
   )
     ? senderDomain
     : null;
@@ -67,20 +65,21 @@ function inboundProof(settings: TenantEmailSettingsRow): ResendInboundProof {
 
 const connectResendSchema = z.object({
   apiKey: z.string().min(1, "Resend API key is required"),
-  defaultFromEmail: z
-    .string()
-    .email("Default from email must be a valid email address"),
+  defaultFromEmail: z.email("Default from email must be a valid email address"),
   defaultFromName: z
     .string()
     .min(1, "Default from name is required")
     .max(120, "Default from name is too long"),
   replyToEmail: z
-    .string()
     .email("Reply-to email must be a valid email address")
     .optional(),
 });
 
 function statusFromResendCode(errorCode?: string): number {
+  if (!errorCode) {
+    return 400;
+  }
+
   switch (errorCode) {
     case RESEND_ERROR_CODES.UNAUTHORIZED: {
       return 401;
@@ -154,11 +153,15 @@ const RECOVERY_PENDING: DeliverabilityWarning = {
 function warningsForInboundRecovery(
   status: string | null,
 ): DeliverabilityWarning[] {
-  return status === "inbound_recovery_incomplete"
-    ? [RECOVERY_INCOMPLETE]
-    : status === "inbound_recovery_pending"
-      ? [RECOVERY_PENDING]
-      : [];
+  if (status === "inbound_recovery_incomplete") {
+    return [RECOVERY_INCOMPLETE];
+  }
+
+  if (status === "inbound_recovery_pending") {
+    return [RECOVERY_PENDING];
+  }
+
+  return [];
 }
 
 const ADMINISTRATOR = { tenantAdministrator: true } as const;
@@ -260,9 +263,7 @@ export const GET = withOperation(async ({ sessionClient }) => {
 }, ADMINISTRATOR);
 
 export const POST = withOperation(async ({ auth, request, sessionClient }) => {
-  const body = connectResendSchema.parse(
-    await ensureJsonBody(request),
-  ) as ConnectResendRequest;
+  const body = connectResendSchema.parse(await ensureJsonBody(request));
 
   const validation = await validateResendApiKey(body.apiKey, {
     defaultFromEmail: body.defaultFromEmail,

@@ -3,6 +3,7 @@ import { generateCloudinarySignature } from "@asym/lib/cloudinary-server";
 import { NextResponse } from "next/server";
 import sharp from "sharp";
 import type { Metadata } from "sharp";
+import { z } from "zod";
 
 import { ApiHttpError, ApiResponseContractError } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
@@ -28,12 +29,17 @@ const ALLOWED_IMAGE_TYPES: readonly ProfileImageType[] = [
   "image/gif",
 ];
 
-const FORMAT_TO_IMAGE_TYPE: Record<string, ProfileImageType> = {
-  png: "image/png",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-  gif: "image/gif",
-};
+const FORMAT_TO_IMAGE_TYPE = new Map<string, ProfileImageType>([
+  ["png", "image/png"],
+  ["jpeg", "image/jpeg"],
+  ["webp", "image/webp"],
+  ["gif", "image/gif"],
+]);
+
+const cloudinaryUploadResponseSchema = z.object({
+  secure_url: z.string().optional(),
+  public_id: z.string().optional(),
+});
 
 const EMAIL_ASSET_MAX_PIXELS = 25_000_000;
 const TEMPLATE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -71,7 +77,7 @@ function parseTemplateId(value: FormDataEntryValue | null): string | null {
     return null;
   }
 
-  if (typeof value !== "string") {
+  if (value instanceof File) {
     throw new ApiHttpError(400, "Invalid template identifier.");
   }
 
@@ -115,7 +121,7 @@ async function reencodeImage(
   }
 
   const decodedType = probe.format
-    ? FORMAT_TO_IMAGE_TYPE[probe.format]
+    ? FORMAT_TO_IMAGE_TYPE.get(probe.format)
     : undefined;
 
   if (!decodedType || decodedType !== detectedType) {
@@ -123,8 +129,8 @@ async function reencodeImage(
   }
 
   if (
-    typeof probe.width !== "number" ||
-    typeof probe.height !== "number" ||
+    probe.width === undefined ||
+    probe.height === undefined ||
     probe.width <= 0 ||
     probe.height <= 0
   ) {
@@ -153,6 +159,10 @@ async function reencodeImage(
 
       case "image/gif": {
         return await pipeline.gif().toBuffer();
+      }
+
+      default: {
+        throw new ApiHttpError(415, "Unsupported image type.");
       }
     }
   } catch {
@@ -216,7 +226,7 @@ async function validateImageFile(
 }
 
 function isCloudinaryEnabled() {
-  return serverEnv.NEXT_PUBLIC_CLOUDINARY_ENABLED === true;
+  return serverEnv.NEXT_PUBLIC_CLOUDINARY_ENABLED;
 }
 
 async function uploadToCloudinary(input: {
@@ -266,19 +276,18 @@ async function uploadToCloudinary(input: {
     throw new ApiHttpError(502, "Cloudinary image upload failed.");
   }
 
-  const body = (await response.json()) as {
-    secure_url?: string;
-    public_id?: string;
-  };
+  const parsed = cloudinaryUploadResponseSchema.safeParse(
+    await response.json(),
+  );
 
-  if (!body.secure_url) {
+  if (!parsed.success || !parsed.data.secure_url) {
     throw new ApiHttpError(502, "Cloudinary did not return an image URL.");
   }
 
   return {
     provider: "cloudinary" as const,
-    url: body.secure_url,
-    path: body.public_id ?? `${folder}/${publicId}`,
+    url: parsed.data.secure_url,
+    path: parsed.data.public_id ?? `${folder}/${publicId}`,
   };
 }
 

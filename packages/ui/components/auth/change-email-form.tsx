@@ -67,7 +67,7 @@ async function askForLinks(
       body: JSON.stringify({ newEmail, currentPassword }),
     });
 
-    const { ok, body } = await readJsonBody<unknown>(response);
+    const { ok, body } = await readJsonBody(response);
 
     if (ok && isOkBody(body) && hasMessageText(body)) {
       return { kind: "sent", message: body.message };

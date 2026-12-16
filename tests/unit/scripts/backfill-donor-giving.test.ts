@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { processSignals } from "./support/process-signals";
 import {
   DEFAULTS,
   TENANTS_STATEMENT,
@@ -106,7 +106,7 @@ function fakeDatabase(
 async function backfillWith(
   argv: string[],
   db: ReturnType<typeof fakeDatabase>,
-  signals = new EventEmitter(),
+  signals = processSignals(),
   sleep: (ms: number, signal?: AbortSignal) => Promise<void> = async () =>
     undefined,
 ) {
@@ -129,6 +129,15 @@ async function backfillWith(
 }
 
 describe("backfill arguments", () => {
+  it("identifies a missing scope as a usage error", () => {
+    const missingScope = () => parseArguments([]);
+
+    expect(missingScope).toThrow(
+      expect.objectContaining({ name: "UsageError" }),
+    );
+    expect(missingScope).toThrow(/^name exactly one scope\./);
+  });
+
   it("reads one organization with an optional cursor, or all of them, with the documented defaults", () => {
     expect(parseArguments(["--tenant-id", T1.toUpperCase()])).toEqual({
       ...DEFAULTS,
@@ -318,7 +327,7 @@ describe("backfill database runner", () => {
         },
         log: (l: string) => lines.push(l),
         error: (l: string) => lines.push(l),
-        signals: new EventEmitter(),
+        signals: processSignals(),
       },
     );
 
@@ -471,7 +480,7 @@ describe("backfill target (the release job's one address check)", () => {
         },
         log: (l: string) => lines.push(l),
         error: (l: string) => lines.push(l),
-        signals: new EventEmitter(),
+        signals: processSignals(),
       },
     );
 
@@ -750,9 +759,31 @@ describe("backfill loop on a fake database", () => {
     expect(result.output).not.toMatch(/secret-value|pooler/);
   });
 
+  it("handles a queued stop before starting the next committed batch", async () => {
+    const signals = processSignals();
+
+    const db = fakeDatabase({
+      batches: { [`${T1}/start`]: [`ok ${D1}`] },
+      onBatch: () => {
+        setImmediate(() => {
+          signals.emit("SIGTERM");
+        });
+      },
+    });
+
+    const result = await backfillWith(["--tenant-id", T1], db, signals);
+
+    expect(result.status).toBe(1);
+    expect(db.calls.map((call) => call.kind)).toEqual(["batch"]);
+    expect(result.lines.at(-1)).toBe(
+      `stopped: organization ${T1}; resume with --tenant-id ${T1} --after-donor ${D1}, or run again.`,
+    );
+    expect(signals.listenerCount("SIGTERM")).toBe(0);
+  });
+
   it("stops between batches on SIGINT or SIGTERM, prints the last committed cursor and exits non-zero", async () => {
-    for (const signal of ["SIGINT", "SIGTERM"]) {
-      const signals = new EventEmitter();
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      const signals = processSignals();
 
       const db = fakeDatabase({
         batches: {
@@ -823,7 +854,7 @@ describe("backfill loop on a fake database", () => {
   });
 
   it("stops at the next safe point when a signal arrives during a retry wait, printing the cursor, and runs no further batch", async () => {
-    const signals = new EventEmitter();
+    const signals = processSignals();
 
     const db = fakeDatabase({
       batches: {
@@ -850,7 +881,7 @@ describe("backfill loop on a fake database", () => {
   });
 
   it("stops before the end check when a signal arrives with the last batch, and says to check again", async () => {
-    const signals = new EventEmitter();
+    const signals = processSignals();
 
     const db = fakeDatabase({
       tenants: [T1, T2],
@@ -872,7 +903,7 @@ describe("backfill loop on a fake database", () => {
   });
 
   it("stops during the end check when a signal ends the check, naming the organization not verified", async () => {
-    const signals = new EventEmitter();
+    const signals = processSignals();
 
     const db = fakeDatabase({
       tenants: [T1, T2],
@@ -903,7 +934,7 @@ describe("backfill loop on a fake database", () => {
   });
 
   it("ends the retry wait as soon as a stop arrives, starts no further call, exits 1 and keeps the cursor (a stop used to wait out the pause first)", async () => {
-    const signals = new EventEmitter();
+    const signals = processSignals();
     const waits: { ms: number; signal: AbortSignal | undefined }[] = [];
 
     const db = fakeDatabase({
@@ -952,7 +983,7 @@ describe("backfill loop on a fake database", () => {
   });
 
   it("runs no check and never prints coverage: complete when a stop arrives with the last batch of the only organization", async () => {
-    const signals = new EventEmitter();
+    const signals = processSignals();
 
     const db = fakeDatabase({
       batches: { [`${T1}/start`]: [`ok ${D1}`], [`${T1}/${D1}`]: ["ok "] },
@@ -974,7 +1005,7 @@ describe("backfill loop on a fake database", () => {
   });
 
   it("checks no further organization when a stop arrives during a check that answers, and exits 1 naming the organization not checked", async () => {
-    const signals = new EventEmitter();
+    const signals = processSignals();
 
     const db = fakeDatabase({
       tenants: [T1, T2],
@@ -1007,7 +1038,7 @@ describe("backfill loop on a fake database", () => {
       ["--all-tenants", "--verify-only"],
       ["--tenant-id", T2, "--verify-only"],
     ]) {
-      const signals = new EventEmitter();
+      const signals = processSignals();
 
       const db = fakeDatabase({
         tenants: [T1, T2],
@@ -1037,7 +1068,7 @@ describe("backfill loop on a fake database", () => {
     );
 
   it("exits 1 and never prints coverage: complete when a stop arrives while --all-tenants reads an empty list of organizations", async () => {
-    const signals = new EventEmitter();
+    const signals = processSignals();
 
     const result = await backfillWith(
       ["--all-tenants"],

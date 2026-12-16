@@ -147,7 +147,7 @@ export function defaultPolicyFor(
   category: SensitivityCategory,
   surface: Surface,
 ): FieldPolicyOperations {
-  return isSensitivityCategory(category) && isInitialSurface(surface)
+  return CATEGORY_ORDER.includes(category) && isInitialSurface(surface)
     ? SENSITIVITY_DEFAULTS[category].surfaces[surface]
     : denied;
 }

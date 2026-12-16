@@ -14,6 +14,17 @@ describe("giving staged gift helpers", () => {
     expect(canTransitionStagedGift("voided", "ready_to_post")).toBe(false);
   });
 
+  it("mirrors the database's close and reopen of an unposted gift whose amount went back", () => {
+    expect(canTransitionStagedGift("needs_review", "refunded")).toBe(true);
+    expect(canTransitionStagedGift("needs_review", "voided")).toBe(true);
+    expect(canTransitionStagedGift("refunded", "voided")).toBe(true);
+    expect(canTransitionStagedGift("refunded", "needs_review")).toBe(true);
+    expect(canTransitionStagedGift("voided", "refunded")).toBe(true);
+    expect(canTransitionStagedGift("voided", "needs_review")).toBe(true);
+    expect(canTransitionStagedGift("refunded", "posted")).toBe(false);
+    expect(canTransitionStagedGift("voided", "posted")).toBe(false);
+  });
+
   it("rejects retired CRM posting retries", () => {
     expect(() => rejectRetiredCrmPostingRetry()).toThrow(
       /Twenty CRM posting is retired/,

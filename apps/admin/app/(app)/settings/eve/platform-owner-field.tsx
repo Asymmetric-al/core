@@ -92,7 +92,7 @@ async function loadPlatformOperators(): Promise<SearchableSelectOption[]> {
     headers: { accept: "application/json" },
   });
 
-  const { ok, body } = await readJsonBody<unknown>(response);
+  const { ok, body } = await readJsonBody(response);
   const parsed = operatorsAnswerSchema.safeParse(body);
 
   if (!ok || !parsed.success) {

@@ -1,5 +1,6 @@
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import { createClient } from "@asym/database/supabase/server";
+import { z } from "zod";
 
 import { visitorForwardingFetch } from "./auth-links";
 import { refuseUnlessCoreName } from "./core-name-only";
@@ -43,6 +44,11 @@ const refused = () => noStoreJson(SIGN_IN_REFUSED, 401);
 
 const ASCII_ADDRESS = /^[!-?A-~]+@[!-?A-~]+$/;
 
+const signInBodySchema = z.object({
+  email: z.string(),
+  password: z.string(),
+});
+
 async function readCredentials(
   request: Request,
 ): Promise<{ email: string; password: string } | ApiHttpError> {
@@ -56,9 +62,14 @@ async function readCredentials(
       : new ApiHttpError(400, "Invalid JSON body");
   }
 
-  const fields = (body ?? {}) as { email?: unknown; password?: unknown };
-  const email = readEmail(fields.email);
-  const password = readPassword(fields.password);
+  const parsed = signInBodySchema.safeParse(body);
+
+  if (!parsed.success) {
+    return new ApiHttpError(400, "Enter your email and password.");
+  }
+
+  const email = readEmail(parsed.data.email);
+  const password = readPassword(parsed.data.password);
 
   if (!email || !password) {
     return new ApiHttpError(400, "Enter your email and password.");
