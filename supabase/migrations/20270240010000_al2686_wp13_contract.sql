@@ -18,6 +18,11 @@
 --    read_import_batch, commit_import, reverse_import, resume_import) and the
 --    four worker RPCs (claim_import_chunk, stage_import_chunk,
 --    apply_import_chunk, reverse_import_chunk) in tenant_guard + public.
+--    reverse_import also stops a batch paused in apply, whatever the cause:
+--    it reverses what the batch applied through the same reversal chunks,
+--    frees the organization's commit and reverse slot, and the batch ends
+--    'stopped', which nothing resumes, commits or reverses. Each reversal
+--    records reversed_at when it ends.
 -- 6. Seeds five baseline public.field_policies rows for
 --    public.parties.import_archived_at only.
 --
@@ -65,11 +70,19 @@
 -- Guard reach: tests/unit/acceptance/issue-2250/guard-reach/al-2686-wp13-contract.json.
 --
 -- Down: roll back application code and later WP13 lanes (lanes 1-4) first so
--- nothing calls the import RPCs or reads parties.import_archived_at, then run
--- as the migrating postgres role:
+-- nothing calls the import RPCs or reads parties.import_archived_at, and
+-- remove every stored import file through the Storage API. Then two steps,
+-- in this order. Step 1, as the migrating postgres role; it refuses with
+-- 55000 while the core-imports bucket holds any object, and ends with the
+-- empty bucket still in place:
 -- Down begins
 -- BEGIN;
 -- SET LOCAL lock_timeout = '5s';
+-- DO $$ BEGIN
+--   IF EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'core-imports') THEN
+--     RAISE EXCEPTION 'Down of 20270240010000 refused: stored import files exist' USING ERRCODE = '55000';
+--   END IF;
+-- END $$;
 -- DROP FUNCTION IF EXISTS public.reverse_import_chunk(uuid, bigint);
 -- DROP FUNCTION IF EXISTS public.apply_import_chunk(uuid, bigint);
 -- DROP FUNCTION IF EXISTS public.stage_import_chunk(uuid, bigint, bigint, bigint, jsonb, boolean);
@@ -115,10 +128,15 @@
 --  WHERE tenant_id IS NULL
 --    AND record_type = 'parties'
 --    AND field_key = 'import_archived_at';
--- DELETE FROM storage.buckets WHERE id = 'core-imports';
 -- NOTIFY pgrst, 'reload schema';
 -- COMMIT;
 -- Down ends
+-- Step 2, the Storage API. Storage refuses a direct DELETE on storage.buckets
+-- (its statement trigger protect_buckets_delete raises 42501), so the empty
+-- bucket is deleted through the Storage API: in the dashboard (Storage,
+-- core-imports, Delete bucket), or with the service key,
+-- DELETE /storage/v1/bucket/core-imports. Storage refuses to delete a bucket
+-- that holds an object, and step 1 refused while one existed.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -154,6 +172,7 @@ CREATE TABLE private.import_batches (
   committed_at TIMESTAMPTZ,
   reverse_until TIMESTAMPTZ,
   reverse_started_at TIMESTAMPTZ,
+  reversed_at TIMESTAMPTZ,
   held BOOLEAN NOT NULL DEFAULT FALSE,
   purge_at TIMESTAMPTZ,
   purged_at TIMESTAMPTZ,
@@ -174,6 +193,7 @@ CREATE TABLE private.import_batches (
       'committed',
       'reversing',
       'reversed',
+      'stopped',
       'paused'
     )
   ),
@@ -189,6 +209,7 @@ CREATE TABLE private.import_batches (
     OR (state = 'committed' AND phase IS NULL)
     OR (state = 'reversing' AND phase = 'reverse')
     OR (state = 'reversed' AND phase IS NULL)
+    OR (state = 'stopped' AND phase IS NULL)
     OR (state = 'paused' AND phase IN ('validate', 'apply', 'reverse'))
   ),
   CONSTRAINT import_batches_nonnegative_check CHECK (
@@ -1435,6 +1456,7 @@ DECLARE
   v_batch private.import_batches%ROWTYPE;
   v_reason TEXT;
   v_now TIMESTAMPTZ;
+  v_stop BOOLEAN;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
 
@@ -1471,16 +1493,19 @@ BEGIN
     RETURN tenant_guard.import_batch_status(v_ctx.tenant_id, p_batch_id, 0);
   END IF;
 
-  IF v_batch.state <> 'committed' OR v_batch.reverse_started_at IS NOT NULL THEN
-    RAISE EXCEPTION 'Import batch cannot be reversed from current state'
-      USING ERRCODE = '55000';
-  END IF;
-
   v_now := pg_catalog.clock_timestamp();
+  v_stop := v_batch.state = 'paused' AND v_batch.phase = 'apply';
 
-  IF v_batch.reverse_until IS NULL OR v_now > v_batch.reverse_until THEN
-    RAISE EXCEPTION 'Import reversal window has expired'
-      USING ERRCODE = '55000';
+  IF NOT v_stop THEN
+    IF v_batch.state <> 'committed' OR v_batch.reverse_started_at IS NOT NULL THEN
+      RAISE EXCEPTION 'Import batch cannot be reversed from current state'
+        USING ERRCODE = '55000';
+    END IF;
+
+    IF v_batch.reverse_until IS NULL OR v_now > v_batch.reverse_until THEN
+      RAISE EXCEPTION 'Import reversal window has expired'
+        USING ERRCODE = '55000';
+    END IF;
   END IF;
 
   UPDATE private.import_batches AS b
@@ -1509,13 +1534,14 @@ BEGIN
   VALUES (
     v_ctx.tenant_id,
     v_ctx.actor_id,
-    'import.reversal_confirmed',
+    CASE WHEN v_stop THEN 'import.stop_confirmed' ELSE 'import.reversal_confirmed' END,
     'import_batch',
     p_batch_id::text,
     pg_catalog.jsonb_build_object(
       'assignment_id', v_ctx.assignment_id,
       'reason', v_reason,
-      'from_state', 'committed',
+      'from_state', v_batch.state,
+      'previous_problem', v_batch.problem,
       'to_state', 'reversing',
       'reverse_started_at', v_now,
       'reverse_until', v_batch.reverse_until
@@ -2729,13 +2755,14 @@ BEGIN
   END IF;
 
   UPDATE private.import_batches AS b
-     SET state = 'reversed',
+     SET state = CASE WHEN b.committed_at IS NULL THEN 'stopped' ELSE 'reversed' END,
          phase = NULL,
          lease_until = NULL,
          next_at = NULL,
          failures = 0,
          cursor = v_cursor,
-         problem = NULL
+         problem = NULL,
+         reversed_at = v_now
    WHERE b.tenant_id = p_tenant_id
      AND b.id = p_batch_id;
 
@@ -2758,7 +2785,7 @@ BEGIN
   VALUES (
     p_tenant_id,
     v_batch.actor_id,
-    'import.reversed',
+    CASE WHEN v_batch.committed_at IS NULL THEN 'import.stopped' ELSE 'import.reversed' END,
     'import_batch',
     p_batch_id::text,
     pg_catalog.jsonb_build_object(
@@ -2770,7 +2797,7 @@ BEGIN
   );
 
   RETURN pg_catalog.jsonb_build_object(
-    'state', 'reversed',
+    'state', CASE WHEN v_batch.committed_at IS NULL THEN 'stopped' ELSE 'reversed' END,
     'cursor', v_cursor,
     'problem', NULL
   );

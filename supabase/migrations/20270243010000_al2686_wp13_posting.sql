@@ -16,12 +16,18 @@
 --    legal entity that is not in the organization, archived or of another
 --    entity, a currency that is not the entity's, or a malformed or
 --    unbalanced payload pauses the batch with a safe problem code and writes
---    nothing for the row.
+--    nothing for the row. A donor must still be active and a fund still open
+--    and not a system fund, as the dry run requires.
 -- 2. tenant_guard.commit_import(uuid, uuid, text, jsonb, text) refuses with
---    55000 dry_run_stale when another batch of the same organization and
---    source committed after this batch was created, so a second upload of
---    the same file can no longer hold the organization's commit slot on a
---    reconciliation mismatch. Every other branch is unchanged.
+--    55000 dry_run_stale when, after this batch was created, another batch
+--    of the same organization and source committed, or another batch of the
+--    organization from any source started a reversal or stop or was still
+--    reversing. A reversal can archive a person the sealed dry run resolved,
+--    and a second upload of the same file would pause on its first gift; in
+--    both cases the batch would hold the organization's commit slot. The
+--    check runs after the batch takes the slot, so a commit that waited on
+--    another batch's final apply sees that commit. Every other branch is
+--    unchanged.
 -- 3. tenant_guard.import_enabled() returns true.
 --
 -- Expand only: three function bodies replaced in place with the same
@@ -253,6 +259,7 @@ BEGIN
        AND p.id = d.party_id
      WHERE d.tenant_id = p_tenant_id
        AND d.id = v_donor_id
+       AND d.status = 'active'
        AND p.import_archived_at IS NULL
   ) OR EXISTS (
     SELECT 1
@@ -264,7 +271,9 @@ BEGIN
                 WHERE f.tenant_id = p_tenant_id
                   AND f.id = (l.value->>'target_ref')::uuid
                   AND f.legal_entity_id = v_entity_id
+                  AND f.is_active
                   AND f.is_reserved_fee_cover IS FALSE
+                  AND f.system_purpose IS NULL
              )
              ELSE EXISTS (
                SELECT 1
@@ -468,17 +477,6 @@ BEGIN
       USING ERRCODE = '40001';
   END IF;
 
-  IF EXISTS (
-    SELECT 1
-      FROM private.import_batches AS o
-     WHERE o.tenant_id = v_ctx.tenant_id
-       AND o.source = v_batch.source
-       AND o.id <> v_batch.id
-       AND o.committed_at > v_batch.created_at
-  ) THEN
-    RAISE EXCEPTION 'dry_run_stale' USING ERRCODE = '55000';
-  END IF;
-
   v_now := pg_catalog.clock_timestamp();
 
   UPDATE private.import_batches AS b
@@ -495,6 +493,22 @@ BEGIN
          problem = NULL
    WHERE b.tenant_id = v_ctx.tenant_id
      AND b.id = p_batch_id;
+
+  IF EXISTS (
+    SELECT 1
+      FROM private.import_batches AS o
+     WHERE o.tenant_id = v_ctx.tenant_id
+       AND o.id <> v_batch.id
+       AND (
+         (o.source = v_batch.source AND o.committed_at > v_batch.created_at)
+         OR (
+           o.reverse_started_at IS NOT NULL
+           AND (o.reversed_at IS NULL OR o.reversed_at > v_batch.created_at)
+         )
+       )
+  ) THEN
+    RAISE EXCEPTION 'dry_run_stale' USING ERRCODE = '55000';
+  END IF;
 
   INSERT INTO public.audit_logs (
     tenant_id,

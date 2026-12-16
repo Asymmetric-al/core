@@ -19,6 +19,7 @@ export const IMPORT_STATE_LABELS: Record<ImportBatchState, string> = {
   committed: "Imported",
   reversing: "Reversing",
   reversed: "Reversed",
+  stopped: "Stopped",
   paused: "Paused",
 };
 
@@ -39,6 +40,7 @@ export const IMPORT_STATE_BADGES: Record<ImportBatchState, ImportBadgeVariant> =
     committed: "success",
     reversing: "info",
     reversed: "secondary",
+    stopped: "secondary",
     paused: "warning",
   };
 

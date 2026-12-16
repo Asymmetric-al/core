@@ -68,6 +68,7 @@ const statusSchema: z.ZodType<Status> = z.object({
     "committed",
     "reversing",
     "reversed",
+    "stopped",
     "paused",
   ]),
   phase: z.enum(["validate", "apply", "reverse", "purge"]).nullable(),
