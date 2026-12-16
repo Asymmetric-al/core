@@ -1,4 +1,8 @@
 // @vitest-environment jsdom
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { withAppBasePath } from "@asym/database/app-base-path";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -25,27 +29,13 @@ import {
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const workspace = vi.hoisted(() => ({
-  role: "admin" as string,
-  canManageMembers: true as boolean | undefined,
-  currentMembershipId: "m-self" as string | null,
-  userId: "u-self" as string | null,
+const workspace = {
+  role: "admin",
+  canManageMembers: true,
+  currentMembershipId: "m-self",
+  userId: "u-self",
   pathname: "/00000000-0000-4000-8000-000000000001/settings/teams",
-}));
-
-vi.mock("@asym/auth/tenant-navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/tenant-navigation")>()),
-  useRoutePathname: () => workspace.pathname,
-}));
-
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({
-    role: workspace.role,
-    canManageMembers: workspace.canManageMembers,
-    currentMembershipId: workspace.currentMembershipId,
-    user: workspace.userId ? { id: workspace.userId } : null,
-  }),
-}));
+};
 
 type MemberReply = {
   ok: boolean;
@@ -60,7 +50,39 @@ let client: QueryClient;
 
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+
+    if (method === "GET" && url === withAppBasePath("/api/auth/session")) {
+      return Response.json({
+        user: { id: workspace.userId, email: "ada@example.org" },
+      });
+    }
+
+    const reads = [
+      "/api/admin/users?limit=100&offset=0",
+      "/api/admin/users?limit=100&offset=100",
+      "/api/admin/members/invitations",
+    ];
+
+    const writes = [
+      "/api/admin/members/invitations",
+      "/api/admin/members/role",
+      "/api/admin/members/revoke",
+      "/api/admin/members/invitations/inv-pending-1/revoke",
+    ];
+
+    if (
+      (method === "GET" && reads.map(withAppBasePath).includes(url)) ||
+      (method === "POST" && writes.map(withAppBasePath).includes(url))
+    ) {
+      return await fetchMock(url, init);
+    }
+
+    unexpected = new Error(`Unexpected request: ${method} ${url}`);
+
+    throw unexpected;
+  });
   fetchMock.mockReset().mockImplementation(async (url: string) => {
     if (url.startsWith("/api/admin/members/invitations")) {
       return { ok: true, json: async () => ({ invitations: [] }) };
@@ -84,6 +106,8 @@ beforeEach(() => {
   }));
 });
 
+let unexpected: Error | undefined;
+
 afterEach(() => {
   cleanup();
   client.clear();
@@ -96,13 +120,30 @@ afterEach(() => {
   workspace.userId = "u-self";
   workspace.pathname = "/00000000-0000-4000-8000-000000000001/settings/teams";
   vi.unstubAllGlobals();
+
   vi.unstubAllEnvs();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 function show() {
   return render(
     <QueryClientProvider client={client}>
-      <TeamsPage />
+      <PathnameContext.Provider value={workspace.pathname}>
+        <MCProvider
+          initialState={createMCBootstrapState({
+            ...workspace,
+            tenantId: "t-1",
+            email: "ada@example.org",
+          })}
+        >
+          <TeamsPage />
+        </MCProvider>
+      </PathnameContext.Provider>
     </QueryClientProvider>,
   );
 }

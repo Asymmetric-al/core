@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "http://localhost/"}
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { useSyncExternalStore } from "react";
 import { readFileSync } from "node:fs";
 // jsdom's global URL rewrites file: bases; Node's own URL keeps a real
 // file: URL for readFileSync on Windows.
@@ -25,6 +31,7 @@ import {
   vi,
 } from "vitest";
 import { z } from "zod";
+import { toast } from "sonner";
 
 import { actionAnswer } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
@@ -82,31 +89,38 @@ const routerReplaceMock = vi.fn();
 let mockSearch = "";
 const routeListeners = new Set<() => void>();
 
-vi.mock("next/navigation", async () => {
-  const { useSyncExternalStore } = await import("react");
+const router = {
+  bfcacheId: "initial",
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+  replace: routerReplaceMock,
+  refresh: vi.fn(),
+  push: routerPushMock,
+};
 
-  return {
-    usePathname: () => "/contributions",
-    useRouter: () => ({
-      push: routerPushMock,
-      replace: routerReplaceMock,
-    }),
-    useSearchParams: () => {
-      const search = useSyncExternalStore(
-        (listener) => {
-          routeListeners.add(listener);
+function ContributionsRoute({ children }: { children: React.ReactNode }) {
+  const search = useSyncExternalStore(
+    (listener) => {
+      routeListeners.add(listener);
 
-          return () => {
-            routeListeners.delete(listener);
-          };
-        },
-        () => mockSearch,
-      );
-
-      return new URLSearchParams(search);
+      return () => {
+        routeListeners.delete(listener);
+      };
     },
-  };
-});
+    () => mockSearch,
+  );
+
+  return (
+    <AppRouterContext value={router}>
+      <PathnameContext value="/contributions">
+        <SearchParamsContext value={new URLSearchParams(search)}>
+          {children}
+        </SearchParamsContext>
+      </PathnameContext>
+    </AppRouterContext>
+  );
+}
 
 vi.mock(
   "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions",
@@ -115,10 +129,6 @@ vi.mock(
     useAdminContributions: useAdminContributionsMock,
   }),
 );
-
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
 
 let ContributionsPage: ContributionsPageComponent;
 let ADMIN_CONTRIBUTIONS_QUERY_KEY: UseAdminContributionsModule["ADMIN_CONTRIBUTIONS_QUERY_KEY"];
@@ -427,9 +437,11 @@ function renderContributionsPage(
   props: { canChooseOrganizationFunds?: boolean } = {},
 ) {
   return render(
-    <QueryProvider>
-      <ContributionsPage {...props} />
-    </QueryProvider>,
+    <ContributionsRoute>
+      <QueryProvider>
+        <ContributionsPage {...props} />
+      </QueryProvider>
+    </ContributionsRoute>,
   );
 }
 
@@ -499,6 +511,8 @@ async function loadEnvSensitiveModules() {
 
 describe("apps/admin/app/(app)/contributions/page-client", () => {
   beforeEach(async () => {
+    vi.spyOn(toast, "success");
+    vi.spyOn(toast, "error");
     delete process.env.NEXT_PUBLIC_ADMIN_CONTRIBUTIONS_USE_MOCK;
     mockSearch = "";
 
@@ -539,6 +553,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.restoreAllMocks();
 
     if (fetchDescriptor) {
       Object.defineProperty(globalThis, "fetch", fetchDescriptor);
@@ -1058,7 +1073,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       );
       expect(
         Object.fromEntries(new Headers(fetchMock.mock.calls[0]?.[1]?.headers)),
-      ).toEqual({ accept: "application/json" });
+      ).toEqual({
+        accept: "application/json",
+      });
     });
     await expect(view.findByText("Remote Donor")).resolves.toBeTruthy();
     expect(routerPushMock).toHaveBeenCalledWith(
@@ -1192,7 +1209,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     );
     expect(
       Object.fromEntries(new Headers(fetchMock.mock.calls[0]?.[1]?.headers)),
-    ).toEqual({ accept: "application/json" });
+    ).toEqual({
+      accept: "application/json",
+    });
   });
 
   it("opens the shared refund operation shell from the Hub detail overlay", async () => {
@@ -1414,15 +1433,18 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     await waitFor(() => {
       expect(routerReplaceMock).toHaveBeenCalledWith(
         "/contributions?status=completed",
-        { scroll: false },
+        {
+          scroll: false,
+        },
       );
     });
     expect(fetchMock).not.toHaveBeenCalled();
     // Say why the link was dropped instead of silently landing on the list.
-    const { toast } = await import("sonner");
     expect(toast.error).toHaveBeenCalledWith(
       "That contribution link isn’t valid.",
-      { id: "invalid-contribution-link" },
+      {
+        id: "invalid-contribution-link",
+      },
     );
   });
 
@@ -1445,7 +1467,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     await expect(view.findByText("Seeded Donor")).resolves.toBeTruthy();
     expect(routerReplaceMock).not.toHaveBeenCalled();
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(donationId);
-    const { toast } = await import("sonner");
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -1479,7 +1500,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     expect(routerReplaceMock).toHaveBeenCalledWith(
       "/contributions?status=completed&search=sarah",
-      { scroll: false },
+      {
+        scroll: false,
+      },
     );
   });
 
@@ -1658,7 +1681,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     fireEvent.click(view.getByRole("button", { name: /send receipt/i }));
 
-    const { toast } = await import("sonner");
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledWith("Receipt send recorded.");
     });
@@ -2032,7 +2054,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
       expect(routerReplaceMock).toHaveBeenLastCalledWith(
         "/contributions?funds=organization",
-        { scroll: false },
+        {
+          scroll: false,
+        },
       );
       await waitFor(() => {
         expect(useOrganizationFundGiftsMock).toHaveBeenLastCalledWith({

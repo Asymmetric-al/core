@@ -66,10 +66,6 @@ vi.mock("@asym/database/supabase/server", () => ({
   }),
 }));
 
-vi.mock("@asym/lib/mission-control/bootstrap", () => ({
-  createMCBootstrapState: (input: unknown) => input,
-}));
-
 vi.mock("@asym/auth/tenant-server", () => ({
   readDocumentScope: async () => ({
     userId: "user-1",
@@ -139,7 +135,7 @@ describe("admin shell identity", () => {
     expect(rpcMock).toHaveBeenCalledWith("current_tenant_shell");
     expect(getAdminClientMock).not.toHaveBeenCalled();
     expect(state).toMatchObject({
-      email: "staff@example.org",
+      user: { email: "staff@example.org" },
       role: "admin",
       tenant: {
         id: "00000000-0000-4000-8000-000000000001",
@@ -292,7 +288,7 @@ describe("admin shell identity", () => {
 
     const { shellState } = await getTenantShell("/");
     expect(shellState).toMatchObject({
-      tenantId: seededTenantId,
+      user: { tenantId: seededTenantId },
       tenant: {
         id: seededTenantId,
         name: "GiveHope Demo Organization",
@@ -357,7 +353,7 @@ describe("admin shell identity", () => {
 
       const { shellState } = await getTenantShell("/support");
       expect(shellState).toMatchObject({
-        tenantId: seededTenantId,
+        user: { tenantId: seededTenantId },
         tenant: { id: seededTenantId, name: "", slug: "" },
       });
       expect(rpcMock).not.toHaveBeenCalled();

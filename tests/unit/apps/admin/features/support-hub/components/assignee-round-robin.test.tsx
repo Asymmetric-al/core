@@ -8,48 +8,46 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, onTestFinished } from "vitest";
 import { ConversationAssigneeMenu } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationAssigneeMenu";
 
-const mocks = vi.hoisted(() => ({
-  run: vi.fn().mockResolvedValue(null),
-  info: vi.fn(),
-}));
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useAssignSupportConversation: () => ({
-      mutate: vi.fn(),
-      heldFor: () => false,
-      readAgain: vi.fn(),
-    }),
-    useApplyRoundRobinAssignment: () => ({
-      mutateAsync: mocks.run,
-      isPending: false,
-    }),
-  }),
-);
-
-vi.mock("sonner", () => ({ toast: { info: mocks.info, error: vi.fn() } }));
+import { toast } from "sonner";
 
 afterEach(cleanup);
 
 test("runs round-robin and explains when no other agent is available", async () => {
-  const { staffWrapper, fetchSupport } = supportQueries();
-  fetchSupport.mockImplementation(async () =>
-    Response.json({
-      agents: [
-        {
-          id: "agent-1",
-          name: "Morgan",
-          email: "staff@example.test",
-          title: null,
-          avatarUrl: null,
-        },
-      ],
-    }),
-  );
+  const { client, staffWrapper, fetchSupport } = supportQueries();
+
+  const agent = {
+    id: "agent-1",
+    name: "Morgan",
+    email: "staff@example.test",
+    title: null,
+    avatarUrl: null,
+  };
+
+  const unexpected: string[] = [];
+  onTestFinished(() => expect(unexpected).toEqual([]));
+  fetchSupport.mockImplementation(async (path, init) => {
+    if ((init?.method ?? "GET") === "GET") {
+      if (path === "/api/admin/support/agents") {
+        return Response.json({ agents: [agent] });
+      }
+
+      if (path === "/api/admin/support/conversations") {
+        return Response.json({
+          conversations: [
+            { ...supportConversation, id: "conversation-1", assignee: agent },
+          ],
+        });
+      }
+    }
+
+    unexpected.push(path);
+    throw new Error(`Unexpected request to ${path}`);
+  });
+  const prior = toast.getHistory().length;
+  const generatedId: unknown = expect.any(Number);
   render(
     <ConversationAssigneeMenu
       conversation={{
@@ -66,9 +64,19 @@ test("runs round-robin and explains when no other agent is available", async () 
     await screen.findByRole("menuitem", { name: "Round-robin assign" }),
   );
   await waitFor(() =>
-    expect(mocks.info).toHaveBeenCalledWith("No other agent is available."),
+    expect(toast.getHistory().slice(prior)).toContainEqual({
+      type: "info",
+      title: "No other agent is available.",
+      dismissible: true,
+      id: generatedId,
+    }),
   );
-  expect(mocks.run).toHaveBeenCalledWith({
+  expect(
+    client
+      .getMutationCache()
+      .getAll()
+      .map((mutation) => mutation.state.variables),
+  ).toContainEqual({
     conversationId: "conversation-1",
     authorAgentId: "agent-1",
   });

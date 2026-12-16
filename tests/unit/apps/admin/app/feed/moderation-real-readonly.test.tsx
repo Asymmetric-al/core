@@ -1,4 +1,11 @@
 // @vitest-environment jsdom
+import type { MCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+import {
+  createLocaleFormatters,
+  LocaleFormatProvider,
+  SERVER_FORMAT_ENVIRONMENT,
+} from "@asym/lib/hooks/use-locale-format";
 import {
   act,
   cleanup,
@@ -14,20 +21,17 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../../../packages/database/providers/query-provider";
 
-const identity = vi.hoisted(() => ({
+const identity = {
   tenant: { id: "tenant-a" },
   user: { id: "user-a" },
-  role: "admin",
-  hasCapability: () => false,
-}));
+};
 
-const formatDateTime = vi.hoisted(() => vi.fn(() => "Formatted post date"));
+const formatDateTime = vi.fn(() => "Formatted post date");
 
-vi.mock("@asym/lib/mission-control/context", () => ({ useMC: () => identity }));
-
-vi.mock("@asym/lib/hooks/use-locale-format", () => ({
-  useLocaleFormat: () => ({ formatDateTime }),
-}));
+const formatters = {
+  ...createLocaleFormatters(SERVER_FORMAT_ENVIRONMENT, true),
+  formatDateTime,
+};
 
 const { default: Moderation } =
   await import("../../../../../../apps/admin/app/(app)/feed/content-moderation-page-client");
@@ -37,10 +41,18 @@ beforeEach(() => {
   identity.user.id = "user-a";
 });
 
+let unexpected: Error | undefined;
+
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
   vi.unstubAllGlobals();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 function response(url: string) {
@@ -85,19 +97,71 @@ function response(url: string) {
   };
 }
 
-function mount() {
-  return render(
+function moderation() {
+  const initialState: MCBootstrapState = {
+    role: "admin",
+    capabilities: [],
+    tenant: { id: identity.tenant.id, name: "", slug: "" },
+    user: {
+      id: identity.user.id,
+      tenantId: identity.tenant.id,
+      role: "admin",
+      email: "staff@example.test",
+      name: "",
+    },
+  };
+
+  return (
     <QueryProvider>
-      <Moderation />
-    </QueryProvider>,
+      <MCProvider key={identity.tenant.id} initialState={initialState}>
+        <LocaleFormatProvider value={formatters}>
+          <Moderation />
+        </LocaleFormatProvider>
+      </MCProvider>
+    </QueryProvider>
   );
+}
+
+function serveFeed(read: (url: string) => Promise<Response>) {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if ((init?.method ?? "GET") === "GET") {
+      if (url === "/api/auth/session") {
+        if (!identity.user.id) {
+          return await new Promise<Response>(() => {});
+        }
+
+        return Response.json({
+          user: { id: identity.user.id, email: "staff@example.test" },
+        });
+      }
+
+      if (
+        [
+          "/api/admin/posts?limit=100",
+          "/api/admin/posts?reviewState=submitted&status=published&limit=100",
+          "/api/admin/comments?limit=20",
+          "/api/admin/publication-policies",
+        ].includes(url)
+      ) {
+        return await read(url);
+      }
+    }
+
+    unexpected = new Error(`Unexpected request: ${url}`);
+
+    throw unexpected;
+  });
+}
+
+function mount() {
+  return render(moderation());
 }
 
 test("loads server-authorized posts even when the shell identity is unresolved, in four reads (AL-2680: the publication policies are the fourth)", async () => {
   identity.tenant.id = "";
   identity.user.id = "";
   const fetcher = vi.fn(async (url: string) => Response.json(response(url)));
-  vi.stubGlobal("fetch", fetcher);
+  serveFeed(fetcher);
   mount();
   await expect(screen.findByText("Real update")).resolves.toBeTruthy();
   expect(screen.queryByText("Organization unavailable")).toBeNull();
@@ -105,8 +169,7 @@ test("loads server-authorized posts even when the shell identity is unresolved, 
 });
 
 test("uses staff labels, semantic badges and the shared date formatter", async () => {
-  vi.stubGlobal(
-    "fetch",
+  serveFeed(
     vi.fn(async (url: string) => {
       const data = response(url);
 
@@ -152,7 +215,7 @@ test("uses staff labels, semantic badges and the shared date formatter", async (
 
 test("shows the review queue (AL-2680) and comments with capped-list disclosures, and offers no hiding, deleting or export", async () => {
   const fetcher = vi.fn(async (url: string) => Response.json(response(url)));
-  vi.stubGlobal("fetch", fetcher);
+  serveFeed(fetcher);
   mount();
   await expect(screen.findByText("Real update")).resolves.toBeTruthy();
   expect(
@@ -184,8 +247,7 @@ test("shows the review queue (AL-2680) and comments with capped-list disclosures
 });
 
 test("preserves headings, links and lists without mounting an editable composer", async () => {
-  vi.stubGlobal(
-    "fetch",
+  serveFeed(
     vi.fn(async (url: string) => {
       const data = response(url);
 
@@ -214,8 +276,7 @@ test("preserves headings, links and lists without mounting an editable composer"
 });
 
 test("keeps comment failure separate and retries without hiding loaded posts", async () => {
-  vi.stubGlobal(
-    "fetch",
+  serveFeed(
     vi.fn(async (url: string) =>
       url.includes("comments")
         ? Response.json({ error: "Comments unavailable" }, { status: 500 })
@@ -229,28 +290,17 @@ test("keeps comment failure separate and retries without hiding loaded posts", a
 });
 
 test("does not reuse another tenant's cached content", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string) => Response.json(response(url))),
-  );
+  serveFeed(vi.fn(async (url: string) => Response.json(response(url))));
   const view = mount();
   await screen.findByText("Real update");
   identity.tenant.id = "tenant-b";
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => new Promise(() => {})),
-  );
-  view.rerender(
-    <QueryProvider>
-      <Moderation />
-    </QueryProvider>,
-  );
+  serveFeed(vi.fn(() => new Promise<Response>(() => {})));
+  view.rerender(moderation());
   await waitFor(() => expect(screen.queryByText("Real update")).toBeNull());
 });
 
 test("keeps rich-text paragraphs readable and searches the loaded real updates", async () => {
-  vi.stubGlobal(
-    "fetch",
+  serveFeed(
     vi.fn(async (url: string) => {
       const data = response(url);
 
@@ -290,8 +340,7 @@ test("keeps rich-text paragraphs readable and searches the loaded real updates",
 });
 
 test("prefers a comment author's full name without losing the fallback", async () => {
-  vi.stubGlobal(
-    "fetch",
+  serveFeed(
     vi.fn(async (url: string) => {
       const data = response(url);
 
@@ -311,8 +360,7 @@ test("prefers a comment author's full name without losing the fallback", async (
 });
 
 test("keeps author attribution alongside a titled moderation post", async () => {
-  vi.stubGlobal(
-    "fetch",
+  serveFeed(
     vi.fn(async (url: string) => {
       const data = response(url);
 
@@ -339,10 +387,7 @@ test("keeps author attribution alongside a titled moderation post", async () => 
 });
 
 test("names the moderation tab list and keeps the tabs pattern", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string) => Response.json(response(url))),
-  );
+  serveFeed(vi.fn(async (url: string) => Response.json(response(url))));
   mount();
   await screen.findByText("Real update");
   const list = screen.getByRole("tablist", { name: "Moderation lists" });
@@ -359,10 +404,7 @@ test("names the moderation tab list and keeps the tabs pattern", async () => {
 });
 
 test("announces the loaded-update match count from a mounted status", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string) => Response.json(response(url))),
-  );
+  serveFeed(vi.fn(async (url: string) => Response.json(response(url))));
   mount();
   await screen.findByText("Real update");
 

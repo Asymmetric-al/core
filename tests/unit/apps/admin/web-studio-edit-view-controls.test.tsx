@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  onTestFinished,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   QueryClient,
@@ -9,7 +17,9 @@ import {
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
 
-import type { ComponentProps, ReactNode } from "react";
+import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import Link from "next/link";
+import type { ReactNode } from "react";
 
 const ME = "00000000-0000-4000-8000-0000000000a1";
 const OTHER = "00000000-0000-4000-8000-0000000000b2";
@@ -44,9 +54,14 @@ const fixture = {
   user: { id: ME },
 };
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload supplies lock ownership, publish permissions and form controls from its live document store. These cases hold those inputs fixed for the Studio refusal checks.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-  () => ({
+  async (original) => ({
+    ...(await original<
+      typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
+    >()),
+    useServerFunctions: () => ({}),
     DefaultEditView: ({
       BeforeDocumentControls,
       PublishButton,
@@ -64,7 +79,13 @@ vi.mock(
       </div>
     ),
     useAuth: () => ({ user: fixture.user }),
-    useConfig: () => ({ config: { routes: { api: "/web-studio/api" } } }),
+    useConfig: () => ({
+      config: {
+        admin: { routes: { account: "/account" } },
+        serverURL: "",
+        routes: { api: "/web-studio/api", admin: "/web-studio" },
+      },
+    }),
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useLocale: () => ({ code: "en" }),
@@ -86,36 +107,40 @@ vi.mock(
   }),
 );
 
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ children, ...props }: ComponentProps<"a">) => (
-    <a {...props}>{children}</a>
-  ),
-}));
+const router = {
+  back: vi.fn(),
+  forward: vi.fn(),
+  refresh: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  prefetch: vi.fn(),
+  bfcacheId: "admin-test",
+};
 
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
-  () => ({ StudioLayout: ({ children }: { children: ReactNode }) => children }),
-);
-
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeDocumentWorkspaceSettingsDialog",
-  () => ({ NativeDocumentWorkspaceSettingsDialog: () => null }),
-);
-
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/document-pin-toggle",
-  () => ({ DocumentPinToggle: () => null }),
-);
-
+const unexpected: string[] = [];
 let queryClient: QueryClient;
 
 beforeEach(() => {
+  onTestFinished(() => {
+    if (unexpected.length > 0) {
+      throw new Error(
+        `Unexpected network requests: ${unexpected.splice(0).join(", ")}`,
+      );
+    }
+  });
   fixture.user = { id: ME };
   fixture.info = documentInfo();
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => new Response("{}", { status: 404 })),
-  );
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (
+      (init?.method ?? "GET") === "GET" &&
+      url === "/web-studio/api/payload-preferences/pinned-documents"
+    ) {
+      return new Response("{}", { status: 404 });
+    }
+
+    unexpected.push(url);
+    throw new Error(`Unexpected request: ${url}`);
+  });
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -127,10 +152,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const adapter = {
+  Link,
+  pathname: "/web-studio/collections/pages/42",
+  params: {},
+  searchParams: new URLSearchParams(),
+  router,
+};
+
 function editor() {
   return render(
     <QueryClientProvider client={queryClient}>
-      <NativeCollectionEditView studioCollection="pages" />
+      <RouterAdapterContext.Provider value={adapter}>
+        <NativeCollectionEditView
+          studioCollection="pages"
+          documentSubViewType="default"
+          formState={{}}
+          viewType="document"
+        />
+      </RouterAdapterContext.Provider>
     </QueryClientProvider>,
   );
 }

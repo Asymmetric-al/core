@@ -2,20 +2,22 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
-vi.mock("@asym/database/hooks", () => ({
-  useMobilizeCandidates: () => {
-    throw new Error(
-      "The disconnected pipeline must not load sample candidates",
-    );
-  },
-}));
-
 const { default: Mobilize } =
   await import("../../../../../../apps/admin/app/(app)/mobilize/page-client");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 test("explains the disconnected pipeline and keeps the real Locations destination", () => {
+  const fetchCandidates = vi.fn(() => {
+    throw new Error(
+      "The disconnected pipeline must not load sample candidates",
+    );
+  });
+
+  vi.stubGlobal("fetch", fetchCandidates);
   render(<Mobilize />);
   expect(screen.getByText("Pipeline not connected yet")).toBeTruthy();
   expect(
@@ -50,4 +52,5 @@ test("explains the disconnected pipeline and keeps the real Locations destinatio
     screen.queryByText("Sample candidates"),
     "The disconnected pipeline must not show a sample candidate notice",
   ).toBeNull();
+  expect(fetchCandidates).not.toHaveBeenCalled();
 });

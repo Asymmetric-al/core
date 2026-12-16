@@ -1,8 +1,10 @@
 // @vitest-environment node
 
+import { OperatorAreaClient } from "../../../../apps/admin/app/(operator)/operator/operator-area-client";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { redirect } from "next/navigation";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   afterEach,
@@ -14,8 +16,6 @@ import {
   vi,
 } from "vitest";
 
-import type * as Navigation from "next/navigation";
-
 interface OperatorState {
   headers: Headers;
   user: {
@@ -25,9 +25,8 @@ interface OperatorState {
   list: { data: unknown; error: { code: string; message: string } | null };
   clientError: Error | null;
   clients: number;
-  scopes: unknown[];
+  scopes: (string | null)[];
   rpcCalls: string[];
-  notFound: number;
   order: string[];
 }
 
@@ -42,28 +41,27 @@ const state = vi.hoisted((): OperatorState => ({
   clients: 0,
   scopes: [],
   rpcCalls: [],
-  notFound: 0,
   order: [],
 }));
 
+let unexpected: Error | undefined;
+
+function sessionCookies() {
+  return [
+    {
+      name: "__Host-sb-127-auth-token",
+      value: JSON.stringify({
+        access_token: "offline-user",
+        refresh_token: "offline-refresh",
+        expires_at: 4_102_444_800,
+      }),
+    },
+  ];
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Operator admission must read headers only after connection and stop before opening the cookie store for a scoped request. Vitest has no request store.
 vi.mock("next/headers", () => ({
-  headers: async () => {
-    state.order.push("headers");
-
-    return state.headers;
-  },
-}));
-
-vi.mock("next/server", () => ({
-  connection: async () => {
-    state.order.push("connection");
-  },
-}));
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async (scope: unknown) => {
-    state.scopes.push(scope);
-
+  cookies: async () => {
     if (state.clientError !== null) {
       throw state.clientError;
     }
@@ -71,41 +69,29 @@ vi.mock("@asym/database/supabase/server", () => ({
     state.clients += 1;
 
     return {
-      auth: {
-        getUser: async () => ({ data: { user: state.user }, error: null }),
-      },
-      rpc: async (fn: string) => {
-        state.rpcCalls.push(fn);
-
-        return state.list;
-      },
+      getAll: () => (state.user === null ? [] : sessionCookies()),
+      get: () => undefined,
     };
   },
-}));
+  headers: async () => {
+    state.order.push("headers");
 
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof Navigation>()),
-  notFound: () => {
-    state.notFound += 1;
-    throw new Error("NEXT_NOT_FOUND");
+    return state.headers;
   },
 }));
 
-vi.mock(
-  "../../../../apps/admin/app/(operator)/operator/operator-area-client",
-  () => ({
-    OperatorAreaClient: () => <p data-testid="operator-area-client">client</p>,
-  }),
-);
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record connection before the first admission read without a running Next server or prerender pass.
+vi.mock("next/server", () => ({
+  connection: async () => {
+    state.order.push("connection");
+  },
+}));
 
 const page =
   await import("../../../../apps/admin/app/(operator)/operator/page");
 
 const { readOperatorAdmission } =
   await import("../../../../packages/auth/operator-area-server");
-
-const { redirect } =
-  await vi.importActual<typeof Navigation>("next/navigation");
 
 const OPS = "ops.example:3130";
 const TENANT = "00000000-0000-0000-0000-000000000001";
@@ -133,9 +119,11 @@ function admittedHeaders(extra: Record<string, string> = {}) {
 }
 
 async function expectRefused() {
-  state.notFound = 0;
-  await expect(page.default()).rejects.toThrow("NEXT_NOT_FOUND");
-  expect(state.notFound).toBe(1);
+  await expect(page.default()).rejects.toMatchObject({
+    digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    message: "NEXT_HTTP_ERROR_FALLBACK;404",
+  });
+  expect(state.order.filter((step) => step === "connection")).toHaveLength(1);
   await expect(page.generateMetadata()).resolves.toEqual({});
 }
 
@@ -147,15 +135,63 @@ beforeEach(() => {
   state.clients = 0;
   state.scopes = [];
   state.rpcCalls = [];
-  state.notFound = 0;
   state.order = [];
   vi.stubEnv("OPERATIONS_NAMES", OPS);
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      let request: Request;
+
+      try {
+        request = new Request(input, init);
+      } catch (error) {
+        unexpected = new Error("Malformed operator request", { cause: error });
+        throw unexpected;
+      }
+
+      const { url, method } = request;
+      const project = "http://127.0.0.1:54321";
+      state.scopes.push(
+        request.headers.get("x-asym-tenant"),
+        request.headers.get("x-asym-assignment"),
+      );
+
+      if (method === "GET" && url === `${project}/auth/v1/user` && state.user) {
+        return Response.json(state.user);
+      }
+
+      if (
+        method === "POST" &&
+        url === `${project}/rest/v1/rpc/caller_is_platform_operator`
+      ) {
+        state.rpcCalls.push("caller_is_platform_operator");
+
+        if (state.list.error) {
+          return Response.json(state.list.error, { status: 403 });
+        }
+
+        return Response.json(state.list.data);
+      }
+
+      unexpected = new Error(`Unexpected request: ${method} ${url}`);
+
+      throw unexpected;
+    },
+  );
+
   vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
@@ -195,7 +231,10 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
     });
     const html = renderToStaticMarkup(await page.default());
     expect(html).toMatch(/<h1[^>]*>Operator area<\/h1>/);
-    expect(html).toContain('data-testid="operator-area-client"');
+    const loadingClient = renderToStaticMarkup(<OperatorAreaClient />);
+    expect(loadingClient).toContain('aria-busy="true"');
+    expect(html).toContain(loadingClient);
+    expect(state.scopes.length).toBeGreaterThan(0);
     expect(state.scopes.every((scope) => scope === null)).toBe(true);
     expect(state.rpcCalls).toContain("caller_is_platform_operator");
   });

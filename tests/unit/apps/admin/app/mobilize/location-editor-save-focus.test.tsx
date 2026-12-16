@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 
 import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { z } from "zod";
+import {
   act,
   cleanup,
   fireEvent,
@@ -19,16 +24,8 @@ import { LocationEditor } from "../../../../../../apps/admin/features/mission-co
  * after a failure, and the closing sheet returns it to what opened it.
  */
 
-const upsert = vi.hoisted(() => vi.fn());
-
-vi.mock("@asym/database/hooks", () => ({
-  useLinkedEntities: () => ({ data: { missionaries: [] } }),
-  useUpsertLocation: () => ({ mutateAsync: upsert, isPending: false }),
-}));
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
-}));
+const upsert = vi.fn<(input: unknown) => Promise<undefined>>();
+let client: QueryClient;
 
 const LOCATION = {
   id: "loc-1",
@@ -67,7 +64,11 @@ function EditorHost() {
 async function startSave() {
   const request = Promise.withResolvers<undefined>();
   upsert.mockReturnValue(request.promise);
-  render(<EditorHost />);
+  render(
+    <QueryClientProvider client={client}>
+      <EditorHost />
+    </QueryClientProvider>,
+  );
 
   const trigger = screen.getByRole("button", {
     name: "Edit Amazon Medical Center",
@@ -105,6 +106,30 @@ async function startSave() {
 describe("Location editor save focus", () => {
   beforeEach(() => {
     upsert.mockReset();
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/admin/locations") {
+        if ((init?.method ?? "GET") === "GET") {
+          return Response.json({
+            locations: [LOCATION],
+            linkedEntities: { missionaries: [], projects: [] },
+          });
+        }
+
+        const payload = z.string().safeParse(init?.body);
+
+        if (init?.method === "POST" && payload.success) {
+          const body: unknown = JSON.parse(payload.data);
+          await upsert(body);
+
+          return Response.json({ location: LOCATION });
+        }
+      }
+
+      unexpected = new Error(`Unexpected request: ${url}`);
+
+      throw unexpected;
+    });
     vi.stubGlobal("matchMedia", (media: string) => ({
       media,
       matches: false,
@@ -121,9 +146,18 @@ describe("Location editor save focus", () => {
     );
   });
 
+  let unexpected: Error | undefined;
+
   afterEach(() => {
     cleanup();
+    client.clear();
     vi.unstubAllGlobals();
+    const failure = unexpected;
+    unexpected = undefined;
+
+    if (failure) {
+      throw failure;
+    }
   });
 
   it("parks focus on the busy form while the location saves", async () => {

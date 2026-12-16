@@ -175,6 +175,12 @@ describe("each way into or out of a session marks the browser, with no identifie
     const demo =
       await import("../../../../apps/admin/app/api/auth/demo-account/route");
 
-    expect(markOf(await demo.GET())).toEqual([]);
+    expect(
+      markOf(
+        await demo.GET(
+          new NextRequest("https://admin.test/api/auth/demo-account"),
+        ),
+      ),
+    ).toEqual([]);
   });
 });

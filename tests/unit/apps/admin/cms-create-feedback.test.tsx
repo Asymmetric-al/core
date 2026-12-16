@@ -12,11 +12,19 @@ import {
   assert,
   afterEach,
   beforeEach,
+  onTestFinished,
   describe,
   expect,
   it,
   vi,
 } from "vitest";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import Link from "next/link";
 import { z } from "zod";
 
 import {
@@ -36,19 +44,22 @@ const fixture = vi.hoisted(() => ({
   search: "template=standard",
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The create flow needs Payload route configuration and rail preferences without loading a live admin user or recent documents.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
     ...(await importOriginal<
       typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
     >()),
-    Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
-      <a href={href} {...props}>
-        {children}
-      </a>
-    ),
+    useAuth: () => ({ user: null }),
+    usePreferences: () => ({
+      getPreference: async () => undefined,
+      setPreference: vi.fn(),
+    }),
+    useServerFunctions: () => ({}),
     useConfig: () => ({
       config: {
+        admin: { routes: { account: "/account" } },
         routes: { api: "/api/cms", admin: "/web-studio" },
         serverURL: "",
       },
@@ -56,22 +67,49 @@ vi.mock(
   }),
 );
 
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  useSearchParams: () => new URLSearchParams(fixture.search),
-  useRouter: () => ({ push: fixture.push }),
-}));
+const router = {
+  back: vi.fn(),
+  forward: vi.fn(),
+  refresh: vi.fn(),
+  push: fixture.push,
+  replace: vi.fn(),
+  prefetch: vi.fn(),
+  bfcacheId: "admin-test",
+};
 
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
-  () => ({
-    StudioLayout: ({ children }: { children: React.ReactNode }) => (
-      <main>{children}</main>
-    ),
-  }),
-);
+const unexpected: string[] = [];
+
+function stubCreateFetch(
+  answer: (url: string, init?: RequestInit) => Promise<Response>,
+) {
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+
+    if (
+      (method === "GET" &&
+        [
+          "/api/cms/site-presentations?limit=100&pagination=false&depth=0",
+          "/api/admin/missionaries?limit=200&offset=0",
+          "/api/admin/funds?limit=200",
+        ].includes(url)) ||
+      (method === "POST" && url === "/api/cms/web-studio/create-from-template")
+    ) {
+      return answer(url, init);
+    }
+
+    unexpected.push(`${method} ${url}`);
+    throw new Error(`Unexpected request: ${method} ${url}`);
+  });
+}
 
 beforeEach(() => {
+  onTestFinished(() => {
+    if (unexpected.length > 0) {
+      throw new Error(
+        `Unexpected network requests: ${unexpected.splice(0).join(", ")}`,
+      );
+    }
+  });
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -120,14 +158,34 @@ function directoryResponse(url: string, sites: string[]) {
   });
 }
 
+function newPageAdapter(search: string) {
+  return {
+    Link,
+    pathname: "/web-studio/new",
+    params: {},
+    searchParams: new URLSearchParams(search),
+    router,
+  };
+}
+
 function renderFlow() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
 
+  const adapter = newPageAdapter(fixture.search);
+
   const view = render(
     <QueryClientProvider client={client}>
-      <StandardPageFromTemplateView />
+      <AppRouterContext.Provider value={router}>
+        <PathnameContext.Provider value="/web-studio/new">
+          <SearchParamsContext.Provider value={adapter.searchParams}>
+            <RouterAdapterContext.Provider value={adapter}>
+              <StandardPageFromTemplateView />
+            </RouterAdapterContext.Provider>
+          </SearchParamsContext.Provider>
+        </PathnameContext.Provider>
+      </AppRouterContext.Provider>
     </QueryClientProvider>,
   );
 
@@ -155,8 +213,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
         Response.json({ id: "page-1", collectionSlug: "pages" }),
       );
 
-    vi.stubGlobal(
-      "fetch",
+    stubCreateFetch(
       vi.fn((url: string, init?: RequestInit) =>
         init?.method === "POST"
           ? create(url, init)
@@ -218,12 +275,11 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
         : directoryResponse(url, [SITE]),
     );
 
-    vi.stubGlobal("fetch", fetchMock);
+    stubCreateFetch(fetchMock);
     const { client, form } = renderFlow();
 
     const selector = await screen.findByRole("combobox", {
       name: "Missionary",
-      exact: true,
     });
 
     await waitFor(() => expect(selector.hasAttribute("disabled")).toBe(false));
@@ -231,7 +287,6 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
     fireEvent.click(
       await screen.findByRole("option", {
         name: "Grace Okafor · Lima · Healthcare",
-        exact: true,
       }),
     );
     fireEvent.submit(form());
@@ -272,8 +327,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
         throw new Error("Unexpected create request");
       });
 
-      vi.stubGlobal(
-        "fetch",
+      stubCreateFetch(
         vi.fn((url: string, init?: RequestInit) =>
           init?.method === "POST"
             ? create(url, init)
@@ -284,7 +338,6 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
 
       const selector = await screen.findByRole("combobox", {
         name: label,
-        exact: true,
       });
 
       await waitFor(() =>
@@ -314,7 +367,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
         : directoryResponse(url, [SITE, OTHER_SITE]),
     );
 
-    vi.stubGlobal("fetch", fetchMock);
+    stubCreateFetch(fetchMock);
     const { client, form } = renderFlow();
     fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
       target: { value: "About us" },
@@ -322,7 +375,6 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
 
     const site = await screen.findByRole("combobox", {
       name: "Site",
-      exact: true,
     });
 
     await waitFor(() => expect(site.hasAttribute("disabled")).toBe(false));
@@ -337,7 +389,6 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
     fireEvent.click(
       await screen.findByRole("option", {
         name: `Site ${OTHER_SITE}`,
-        exact: true,
       }),
     );
     fireEvent.submit(form());
@@ -359,10 +410,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
   });
 
   it("says why no page can be created when the organization has no Site, and offers no create", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => directoryResponse(url, [])),
-    );
+    stubCreateFetch(vi.fn(async (url: string) => directoryResponse(url, [])));
     const { client } = renderFlow();
     await expect(screen.findByText(NO_SITE_NOTE)).resolves.toBeTruthy();
     expect(

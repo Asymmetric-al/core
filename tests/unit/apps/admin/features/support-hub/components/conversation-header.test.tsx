@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { supportHubQueryKeys } from "@asym/database/query-keys";
+import type { SupportInboxSettings } from "@asym/database/hooks";
 import { supportConversation } from "../support-conversation";
 import { supportQueries } from "../support-fixture";
 
@@ -8,48 +10,52 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { assert, afterEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  onTestFinished,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { ConversationHeader } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationHeader";
 
-const inboxSettingsState = vi.hoisted(() => ({
-  byInbox: {} as Record<string, { showContactSidecar: boolean }>,
-  requested: [] as (string | null | undefined)[],
-}));
+const requested: string[] = [];
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
-  () => ({
-    useSupportInboxSettings: (inboxId?: string | null) => {
-      inboxSettingsState.requested.push(inboxId);
+function inboxSettings(
+  inboxId: string,
+  showContactSidecar: boolean,
+): SupportInboxSettings {
+  return {
+    id: `settings-${inboxId}`,
+    tenantId: "tenant-1",
+    inboxId,
+    defaultSignatureId: null,
+    defaultSlaPolicyId: null,
+    defaultBusinessHoursId: null,
+    roundRobinEnabled: false,
+    autoResolveAfterDays: null,
+    get showContactSidecar() {
+      requested.push(inboxId);
 
-      return {
-        data: inboxId ? inboxSettingsState.byInbox[inboxId] : undefined,
-        all: [],
-        isLoading: false,
-        isReady: true,
-        isError: false,
-      };
+      return showContactSidecar;
     },
-  }),
-);
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+}
 
-function render(ui: React.ReactElement) {
+function render(ui: React.ReactElement, settings: SupportInboxSettings[] = []) {
   vi.setSystemTime(new Date("2026-11-09T12:00:00.000Z"));
 
-  const { staffWrapper, fetchSupport } = supportQueries();
-
-  fetchSupport.mockImplementation(async (path) => {
-    if (path === "/api/admin/support/agents") {
-      return Response.json({ agents: [] });
-    }
-
-    if (path === "/api/admin/support/labels") {
-      return Response.json({ labels: [] });
-    }
-
-    throw new Error(`Unexpected request: ${path}`);
-  });
+  const { client, staffWrapper, fetchSupport } = supportQueries();
+  client.setQueryData(supportHubQueryKeys.inboxSettings, settings);
+  client.setQueryData(supportHubQueryKeys.agents, []);
+  client.setQueryData(supportHubQueryKeys.labels, []);
+  client.setQueryData(supportHubQueryKeys.conversations, []);
+  onTestFinished(() => expect(fetchSupport).not.toHaveBeenCalled());
 
   return renderBase(ui, { wrapper: staffWrapper });
 }
@@ -57,8 +63,7 @@ function render(ui: React.ReactElement) {
 afterEach(() => {
   vi.useRealTimers();
   cleanup();
-  inboxSettingsState.byInbox = {};
-  inboxSettingsState.requested = [];
+  requested.length = 0;
 });
 
 const conversation: typeof supportConversation = {
@@ -124,16 +129,17 @@ describe("ConversationHeader", () => {
   });
 
   it("hides the donor panel when the conversation's inbox turns it off", () => {
-    inboxSettingsState.byInbox = {
-      "inbox-donor-care": { showContactSidecar: false },
-    };
     render(
       <ConversationHeader
         conversation={conversation}
         onClose={vi.fn<() => void>()}
       />,
+      [
+        inboxSettings("inbox-other", true),
+        inboxSettings("inbox-donor-care", false),
+      ],
     );
-    expect(inboxSettingsState.requested).toContain("inbox-donor-care");
+    expect(requested).toContain("inbox-donor-care");
     expect(screen.queryByText("Anita Gonzalez")).toBeNull();
     // The menus keep their row.
     expect(
@@ -142,14 +148,15 @@ describe("ConversationHeader", () => {
   });
 
   it("shows the donor panel when the inbox turns it on", () => {
-    inboxSettingsState.byInbox = {
-      "inbox-donor-care": { showContactSidecar: true },
-    };
     render(
       <ConversationHeader
         conversation={conversation}
         onClose={vi.fn<() => void>()}
       />,
+      [
+        inboxSettings("inbox-other", false),
+        inboxSettings("inbox-donor-care", true),
+      ],
     );
     expect(screen.getByText("Anita Gonzalez")).toBeTruthy();
   });

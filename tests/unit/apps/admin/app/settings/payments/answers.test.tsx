@@ -17,28 +17,13 @@ import {
   it,
   vi,
 } from "vitest";
+import { toast } from "sonner";
 import PaymentAccountsPage from "../../../../../../../apps/admin/app/(app)/settings/payments/page-client";
 import { forgetUnconfirmedWrites } from "../../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
   loadDocument: vi.fn(),
-  toastError: vi.fn(),
-  toastSuccess: vi.fn(),
-}));
-
-vi.mock("@asym/database/document-reload", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/document-reload")>()),
-  loadDocument: mocks.loadDocument,
-}));
-
-vi.mock("sonner", () => ({
-  toast: {
-    error: mocks.toastError,
-    success: mocks.toastSuccess,
-    info: vi.fn(),
-    warning: vi.fn(),
-  },
 }));
 
 const UNREAD =
@@ -70,11 +55,28 @@ const json = (body: unknown, status = 200) =>
     headers: { "content-type": "application/json" },
   });
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(toast, "success");
+  vi.spyOn(toast, "error");
   mocks.fetch.mockReset();
+  mocks.fetch.mockImplementation((path: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    const operation = `${method} ${path}`;
+
+    unexpected.push(operation);
+    throw new Error(operation);
+  });
   vi.stubGlobal("fetch", mocks.fetch);
   window.history.replaceState({}, "", "/settings/payments");
+  vi.stubGlobal(
+    "location",
+    Object.assign(new URL(window.location.href), {
+      assign: mocks.loadDocument,
+    }),
+  );
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     value: (query: string) => ({
@@ -92,8 +94,13 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   forgetUnconfirmedWrites();
+
+  if (unexpected.length > 0) {
+    throw new Error(unexpected.splice(0).join(", "));
+  }
 });
 
 async function startOnboarding() {
@@ -298,9 +305,11 @@ describe("a payment account write whose outcome is unknown is never offered agai
           screen.getByRole("button", { name: /start stripe onboarding/i }),
         ),
       ).toBe(true);
-      expect(mocks.toastError).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         "Stripe onboarding may have started",
-        { description: UNKNOWN_ONBOARDING },
+        {
+          description: UNKNOWN_ONBOARDING,
+        },
       );
       expect(screen.queryAllByText(/Failed to fetch|timed out/)).toHaveLength(
         0,
@@ -334,9 +343,11 @@ describe("a payment account write whose outcome is unknown is never offered agai
     await startOnboarding();
 
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         "Unable to start Stripe onboarding",
-        { description: "Enter a reason." },
+        {
+          description: "Enter a reason.",
+        },
       ),
     );
     expect(mocks.fetch).toHaveBeenCalledTimes(2);
@@ -405,10 +416,12 @@ describe("a payment account write whose outcome is unknown is never offered agai
       expect(
         unavailable(screen.getByRole("button", { name: "Save tax ID" })),
       ).toBe(true);
-      expect(mocks.toastSuccess).not.toHaveBeenCalled();
-      expect(mocks.toastError).toHaveBeenCalledWith(
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith(
         "Tax identifier may have been saved",
-        { description: UNKNOWN_CHANGE },
+        {
+          description: UNKNOWN_CHANGE,
+        },
       );
       expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
       expect(
@@ -438,7 +451,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
 
     await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(taxIdField().value).toBe("98-7654321"));
-    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+    expect(toast.success).toHaveBeenCalledWith(
       "Tax identifier saved",
       expect.anything(),
     );
@@ -536,9 +549,11 @@ describe("a payment account write whose outcome is unknown is never offered agai
     second.answer(json({ error: "Enter a reason." }, 400));
 
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         "Unable to start Stripe onboarding",
-        { description: "Enter a reason." },
+        {
+          description: "Enter a reason.",
+        },
       ),
     );
     expect(unavailable(start)).toBe(true);
@@ -576,9 +591,11 @@ describe("a payment account write whose outcome is unknown is never offered agai
     fireEvent.click(save1);
 
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         "Unable to save tax identifier",
-        { description: "Enter a valid tax ID." },
+        {
+          description: "Enter a valid tax ID.",
+        },
       ),
     );
     expect(unavailable(save)).toBe(true);
@@ -771,7 +788,7 @@ describe("The payment accounts screen reads each answer through the route's sche
     render(<PaymentAccountsPage />);
     await startOnboarding();
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         "Stripe onboarding may have started",
         {
           description:
@@ -789,9 +806,11 @@ describe("The payment accounts screen reads each answer through the route's sche
     render(<PaymentAccountsPage />);
     await startOnboarding();
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         "Unable to start Stripe onboarding",
-        { description: "Request failed." },
+        {
+          description: "Request failed.",
+        },
       ),
     );
   });
@@ -803,9 +822,11 @@ describe("The payment accounts screen reads each answer through the route's sche
     render(<PaymentAccountsPage />);
     await startOnboarding();
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         "Unable to start Stripe onboarding",
-        { description: "Request failed." },
+        {
+          description: "Request failed.",
+        },
       ),
     );
   });

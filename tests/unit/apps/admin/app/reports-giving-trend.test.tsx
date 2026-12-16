@@ -4,18 +4,16 @@ import { DashboardAuthorizationError as DashboardError } from "../../../../../ap
 import { ReportsGivingTrend } from "../../../../../apps/admin/app/(app)/reports/giving-trend-section";
 import { RefreshableGivingTrendCard } from "../../../../../apps/admin/app/(app)/reports/giving-trend-refresh";
 
-const { authMock, loadMock, redirectMock } = vi.hoisted(() => ({
+const { authMock, loadMock } = vi.hoisted(() => ({
   authMock: vi.fn(),
   loadMock: vi.fn(),
-  redirectMock: vi.fn((target: string) => {
-    throw new Error(`NEXT_REDIRECT:${target}`);
-  }),
 }));
 
 vi.mock("@asym/auth/context", () => ({ getAuthContext: authMock }));
 
-vi.mock("@asym/auth/tenant-server", () => ({
-  redirectInTenant: redirectMock,
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The reports server component has no Next request store. Supply an unprefixed request for the real tenant redirect.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
 }));
 
 vi.mock("../../../../../apps/admin/app/(app)/dashboard-stats-loader", () => {
@@ -79,14 +77,14 @@ describe("apps/admin/app/(app)/reports/giving-trend-section", () => {
 
   it("redirects on authorization refusal instead of swallowing to null or reaching error.tsx", async () => {
     loadMock.mockClear();
-    redirectMock.mockClear();
     const unauth = { isAuthenticated: false, userId: null, tenantId: null };
     authMock.mockResolvedValue(unauth);
     loadMock.mockRejectedValue(new DashboardError(unauth));
 
-    await expect(ReportsGivingTrend()).rejects.toThrow(
-      "NEXT_REDIRECT:/login?next=%2Freports",
-    );
+    await expect(ReportsGivingTrend()).rejects.toMatchObject({
+      message: "NEXT_REDIRECT",
+      digest: "NEXT_REDIRECT;replace;/login?next=%2Freports;307;",
+    });
 
     const refused = {
       isAuthenticated: true,
@@ -98,8 +96,9 @@ describe("apps/admin/app/(app)/reports/giving-trend-section", () => {
     authMock.mockResolvedValue(refused);
     loadMock.mockRejectedValue(new DashboardError(refused));
 
-    await expect(ReportsGivingTrend()).rejects.toThrow(
-      "NEXT_REDIRECT:/no-access",
-    );
+    await expect(ReportsGivingTrend()).rejects.toMatchObject({
+      message: "NEXT_REDIRECT",
+      digest: "NEXT_REDIRECT;replace;/no-access;307;",
+    });
   });
 });

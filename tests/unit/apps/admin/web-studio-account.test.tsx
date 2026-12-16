@@ -8,7 +8,19 @@ import { afterEach, assert, describe, expect, it, test, vi } from "vitest";
 
 import { RenderServerComponent } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/elements/RenderServerComponent/index.js";
 
-import type { ComponentType } from "react";
+import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import Link from "next/link";
+import { isObjectValue } from "../../../../apps/admin/lib/value-guards";
+
+const router = {
+  back: vi.fn(),
+  forward: vi.fn(),
+  refresh: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  prefetch: vi.fn(),
+  bfcacheId: "admin-test",
+};
 
 /*
  * `/web-studio/account` renders the configured `views.account` component
@@ -32,6 +44,17 @@ const accountComponentPath = /account:\s*{\s*Component:\s*"([^"]+)"/.exec(
   payloadConfigSource,
 )?.[1];
 
+const { DocumentInfoContext } = await vi.hoisted(async () => {
+  const { createContext } = await import("react");
+
+  return {
+    DocumentInfoContext: createContext<{
+      docConfig: { fields: unknown[] };
+    } | null>(null),
+  };
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The account form must read fields from its document provider. Payload form initialization requires an admin server and saved preferences.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => {
@@ -41,10 +64,6 @@ vi.mock(
       await importOriginal<
         typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
       >();
-
-    const DocumentInfoContext = React.createContext<{
-      docConfig: { fields: unknown[] };
-    } | null>(null);
 
     function DefaultEditView() {
       // Payload's form reads the collection config from DocumentInfoProvider;
@@ -61,7 +80,22 @@ vi.mock(
       );
     }
 
-    return { ...actual, DefaultEditView, DocumentInfoContext };
+    return {
+      ...actual,
+      DefaultEditView,
+      useConfig: () => ({
+        config: {
+          admin: { routes: { account: "/account" } },
+          routes: { admin: "/web-studio" },
+        },
+      }),
+      useAuth: () => ({ user: { email: "staff@example.org" } }),
+      usePreferences: () => ({
+        getPreference: async () => undefined,
+        setPreference: vi.fn(),
+      }),
+      useServerFunctions: () => ({}),
+    };
   },
 );
 
@@ -69,16 +103,22 @@ const { accountDocumentInfo } = vi.hoisted(() => ({
   accountDocumentInfo: { docConfig: { fields: ["email", "role"] } },
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload loads the account document on the server. Reproduce its nested render with a document provider and check the installed view contract offline.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/views/Account/index.js",
   async () => {
-    const client =
-      (await import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")) as unknown as {
-        DefaultEditView: ComponentType;
-        DocumentInfoContext: React.Context<{
-          docConfig: { fields: unknown[] };
-        } | null>;
-      };
+    const { DefaultEditView } =
+      await import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js");
+
+    function AccountForm() {
+      return (
+        <DefaultEditView
+          documentSubViewType="default"
+          formState={{}}
+          viewType="document"
+        />
+      );
+    }
 
     // The shape of Payload's AccountView (dist/views/Account/index.js): a
     // document provider, Payload's document header, then the configured
@@ -101,11 +141,11 @@ vi.mock(
       const { payload } = props.initPageResult.req;
 
       return (
-        <client.DocumentInfoContext.Provider value={accountDocumentInfo}>
+        <DocumentInfoContext.Provider value={accountDocumentInfo}>
           <h1 className="doc-header__title">{props.user.email}</h1>
           {RenderServerComponent({
             Component: payload.config.admin.components.views.account.Component,
-            Fallback: client.DefaultEditView,
+            Fallback: AccountForm,
             importMap: payload.importMap,
             serverProps: {
               ...props,
@@ -114,7 +154,7 @@ vi.mock(
               routeSegments: [],
             },
           })}
-        </client.DocumentInfoContext.Provider>
+        </DocumentInfoContext.Provider>
       );
     }
 
@@ -122,15 +162,21 @@ vi.mock(
   },
 );
 
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar",
-  () => ({ StudioTopBar: () => <header>Studio header</header> }),
-);
+const adapter = {
+  Link,
+  pathname: "/web-studio/account",
+  params: {},
+  searchParams: new URLSearchParams(),
+  router,
+};
 
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-nav-rail",
-  () => ({ StudioNavRail: () => <nav /> }),
-);
+function studio(children: React.ReactNode) {
+  return (
+    <RouterAdapterContext.Provider value={adapter}>
+      {children}
+    </RouterAdapterContext.Provider>
+  );
+}
 
 afterEach(cleanup);
 
@@ -143,11 +189,22 @@ async function renderAccountRoute() {
   assert.isDefined(file);
   assert.isDefined(exportName);
 
-  const module = (await import(
+  const module: unknown = await import(
     /* @vite-ignore */ path.join(adminDir, file)
-  )) as Record<string, ComponentType>;
+  );
 
-  const importMap = { [accountComponentPath]: module[exportName] };
+  if (
+    !isObjectValue(module) ||
+    exportName !== "StudioAccountView" ||
+    !(exportName in module)
+  ) {
+    throw new TypeError("Account view missing from configured module");
+  }
+
+  const accountView = module[exportName];
+  assert.isFunction(accountView);
+
+  const importMap = { [accountComponentPath]: accountView };
 
   const initPageResult = {
     req: {
@@ -178,7 +235,7 @@ async function renderAccountRoute() {
     },
   });
 
-  return render(view);
+  return render(studio(view));
 }
 
 describe("Web Studio account route", () => {
@@ -241,9 +298,11 @@ test("keeps the main landmark for ordinary Studio pages", async () => {
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout");
 
   render(
-    <StudioLayout>
-      <p>Studio work</p>
-    </StudioLayout>,
+    studio(
+      <StudioLayout>
+        <p>Studio work</p>
+      </StudioLayout>,
+    ),
   );
   expect(screen.getByRole("main").textContent).toContain("Studio work");
 });

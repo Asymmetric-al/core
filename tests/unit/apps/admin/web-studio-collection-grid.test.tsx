@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -90,6 +91,7 @@ type ListState = {
 
 let listState: ListState;
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Drive Payload list selection and observe bulk action inputs without an admin provider tree, document drawers or database writes.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
@@ -138,10 +140,19 @@ vi.mock(
   }),
 );
 
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  useRouter: () => ({ push: vi.fn(), refresh: fixture.refresh }),
-}));
+const router = {
+  bfcacheId: "initial",
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+  replace: vi.fn(),
+  refresh: fixture.refresh,
+  push: vi.fn(),
+};
+
+function GridRouter({ children }: { children: ReactNode }) {
+  return <AppRouterContext value={router}>{children}</AppRouterContext>;
+}
 
 beforeAll(() => {
   const matchMedia = (query: string) => ({
@@ -204,6 +215,19 @@ function column(
     renderedCells: cells.map((text) => <span key={text}>{text}</span>),
   };
 }
+
+const pagesBulk = {
+  collection: {
+    _sanitized: true,
+    slug: "pages",
+    admin: {},
+    authorship: { createdBy: false, updatedBy: false },
+    fields: [],
+    labels: { singular: "Page", plural: "Pages" },
+    timestamps: true,
+    upload: { staticDir: undefined, uploadInstructions: { useInAdmin: false } },
+  },
+} satisfies NonNullable<NativeCollectionGridProps["bulk"]>;
 
 function setup({
   docs = [
@@ -283,6 +307,7 @@ function setup({
       trashEnabled={trashEnabled}
       bulk={bulk as never}
     />,
+    { wrapper: GridRouter },
   );
 }
 
@@ -1464,6 +1489,7 @@ describe("NativeCollectionGrid", () => {
         listPath="/web-studio/collections/pages"
         fields={[]}
       />,
+      { wrapper: GridRouter },
     );
     const alert = screen.getByRole("alert");
     expect(within(alert).getByText("Couldn't load pages")).toBeTruthy();
@@ -2071,7 +2097,7 @@ describe("NativeCollectionGrid", () => {
           hasDrafts
           listPath="/web-studio/collections/pages"
           fields={tenantFields}
-          bulk={{ collection: { slug: "pages" } } as never}
+          bulk={pagesBulk}
         />,
       );
       await waitFor(() =>
@@ -2158,7 +2184,7 @@ describe("NativeCollectionGrid", () => {
         hasDrafts
         listPath="/web-studio/collections/pages"
         fields={[]}
-        bulk={{ collection: { slug: "pages" } } as never}
+        bulk={pagesBulk}
       />,
     );
     const region = screen.getByRole("region", { name: "Pages" });

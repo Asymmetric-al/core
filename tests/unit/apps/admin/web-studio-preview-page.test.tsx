@@ -4,12 +4,21 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
+  onTestFinished,
   assert,
   describe,
   expect,
   it,
   vi,
 } from "vitest";
+import { NextRequest } from "next/server";
+import config from "../../../../apps/admin/payload.config";
+import { BasePayload } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import { createSupabaseAuthStrategy } from "../../../../apps/admin/src/cms/auth/supabase-strategy";
+import {
+  signWebStudioSelection,
+  WEB_STUDIO_TENANT_COOKIE,
+} from "../../../../packages/auth/web-studio";
 import { z } from "zod";
 
 import PreviewPage, * as previewPage from "../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page";
@@ -33,50 +42,137 @@ vi.mock(
 );
 
 const fixture = vi.hoisted(() => ({
-  auth: vi.fn<
-    (args: unknown) => Promise<{ user: { id: string; role: string } | null }>
-  >(),
   findByID: vi.fn(),
-  user: { id: "editor-1", role: "admin" },
 }));
 
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+const TA = "00000000-0000-0000-0000-000000000001";
+const ROW = "00000000-0000-4000-8000-0000000000a1";
+const SECRET = "unit-test-web-studio-preview";
 
-vi.mock("next/server", () => ({ connection: async () => undefined }));
+const USER = "00000000-0000-4000-8000-0000000000c1";
 
-vi.mock("next/navigation", () => ({
-  notFound: () => {
-    throw new Error("not-found");
-  },
-  redirect: (url: string) => {
-    throw new Error(`redirect:${url}`);
-  },
+const session = {
+  access_token: "studio-test-access",
+  refresh_token: "studio-test-refresh",
+  expires_at: 4_102_444_800,
+  user: { id: USER },
+};
+
+const state = new NextRequest("https://admin.example.test/web-studio");
+let expireAfterAdmission = false;
+let userReads = 0;
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Preview resolves the editor assignment and Payload headers from one Next request. The unit render has no request cookie store.
+vi.mock("next/headers", () => ({
+  cookies: async () => state.cookies,
+  headers: async () => state.headers,
 }));
 
-vi.mock("../../../../apps/admin/node_modules/payload/dist/index.js", () => ({
-  createPayloadRequest: async (input: unknown) => input,
-  executeAuthStrategies: (args: unknown) => fixture.auth(args),
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Draft preview awaits a live request before reading a document. Vitest calls the page without an App Router connection.
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  connection: async () => undefined,
 }));
+
+async function installSession() {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://studio.example.test");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "test-anon-key");
+  vi.stubEnv("PAYLOAD_SECRET", SECRET);
+  vi.stubEnv("E2E_AUTH_BYPASS", undefined);
+  state.cookies.set(
+    "__Host-sb-studio-auth-token",
+    `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`,
+  );
+  state.cookies.set(
+    WEB_STUDIO_TENANT_COOKIE,
+    await signWebStudioSelection({ tenantId: TA, assignmentId: ROW }, SECRET),
+  );
+  expireAfterAdmission = false;
+  userReads = 0;
+  const unexpected: string[] = [];
+  onTestFinished(() => expect(unexpected).toEqual([]));
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      let request: Request;
+
+      try {
+        request = new Request(input, init);
+      } catch (error) {
+        unexpected.push("Malformed request");
+        throw error;
+      }
+
+      const call = `${request.method} ${request.url}`;
+
+      if (
+        request.headers.get("authorization") ===
+        `Bearer ${session.access_token}`
+      ) {
+        if (call === "GET https://studio.example.test/auth/v1/user") {
+          userReads += 1;
+
+          if (expireAfterAdmission && userReads > 1) {
+            return Response.json(
+              { code: "session_not_found", message: "Session expired" },
+              { status: 401 },
+            );
+          }
+
+          return Response.json(session.user);
+        }
+
+        if (
+          call ===
+          "POST https://studio.example.test/rest/v1/rpc/current_user_organizations"
+        ) {
+          return Response.json([{ tenant_id: TA, name: "Alpha Mission" }]);
+        }
+
+        if (
+          call ===
+          "POST https://studio.example.test/rest/v1/rpc/current_user_assignments"
+        ) {
+          return Response.json([
+            {
+              id: ROW,
+              user_id: USER,
+              tenant_id: TA,
+              updated_at: "r",
+              role: "staff",
+              staff_role: "development",
+              is_tenant_admin: false,
+            },
+          ]);
+        }
+      }
+
+      unexpected.push(call);
+      throw new Error(`Unexpected request: ${call}`);
+    },
+  );
+}
+
+const principalQuery = z.object({
+  collection: z.literal("principal-links"),
+  where: z.object({ id: z.object({ equals: z.literal(USER) }) }),
+});
 
 vi.mock("../../../../apps/admin/src/cms/get-payload", () => ({
-  getPayloadClient: async () => ({
-    auth: fixture.auth,
-    findByID: fixture.findByID,
-  }),
-}));
+  getPayloadClient: async () => {
+    const payload = new BasePayload();
+    payload.config = await config;
+    payload.authStrategies = [createSupabaseAuthStrategy()];
 
-// The page asks Web Studio's gate on every render (AL-2675, council C1;
-// web-studio-page-scope.test.tsx); here it admits the editor.
-vi.mock("../../../../apps/admin/src/cms/web-studio-access", () => ({
-  requireWebStudioAccess: async () => ({
-    scope: {
-      userId: "00000000-0000-4000-8000-0000000000c1",
-      tenantId: "00000000-0000-0000-0000-000000000001",
-      assignmentId: "00000000-0000-4000-8000-0000000000a1",
-      addressPrefix: "",
-    },
-    organization: { name: "Alpha Mission", canSwitch: false },
-  }),
+    return Object.assign(payload, {
+      find: async (options: Parameters<BasePayload["find"]>[0]) => {
+        principalQuery.parse(options);
+
+        return { docs: [{ id: USER, email: null }] };
+      },
+      findByID: fixture.findByID,
+    });
+  },
 }));
 
 function richText(text: string) {
@@ -167,8 +263,9 @@ const FILLED_BLOCKS = {
   },
 };
 
-beforeEach(() => {
-  fixture.auth.mockResolvedValue({ user: fixture.user });
+beforeEach(async () => {
+  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+  await installSession();
   fixture.findByID.mockResolvedValue({
     id: "page-1",
     title: "About our work",
@@ -193,6 +290,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  state.cookies.clear();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 async function renderPreview() {
@@ -217,9 +317,33 @@ describe("Web Studio private preview page", () => {
       expect.objectContaining({
         draft: true,
         overrideAccess: false,
-        user: fixture.user,
+        collection: "pages",
+        id: "page-1",
+        user: {
+          id: USER,
+          email: null,
+          createdAt: "",
+          updatedAt: "",
+          collection: "principal-links",
+          _strategy: "principal-links-supabase-session",
+          tenantId: TA,
+          assignmentId: ROW,
+          staffRole: "development",
+          isTenantAdmin: false,
+          canPublish: true,
+        },
       }),
     );
+    expect(fixture.findByID.mock.calls).toMatchObject([
+      [
+        {
+          req: {
+            payloadAPI: "local",
+            user: { id: USER, tenantId: TA, assignmentId: ROW },
+          },
+        },
+      ],
+    ]);
   });
 
   it("keeps preview CTAs inert, keyboard focusable, and visibly describes destinations", async () => {
@@ -373,8 +497,12 @@ describe("Web Studio private preview page", () => {
   });
 
   it("redirects signed-out visitors before reading content", async () => {
-    fixture.auth.mockResolvedValue({ user: null });
-    await expect(renderPreview()).rejects.toThrow("redirect:/login?next=");
+    expireAfterAdmission = true;
+    await expect(renderPreview()).rejects.toMatchObject({
+      digest:
+        "NEXT_REDIRECT;replace;/login?next=%2Fweb-studio%2Fpreview%2Fpages%2Fpage-1;307;",
+    });
+    expect(userReads).toBe(2);
     expect(fixture.findByID).not.toHaveBeenCalled();
   });
 });

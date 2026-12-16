@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { MemberCarePrivateNote } from "@asym/database/hooks";
 import {
   act,
   cleanup,
@@ -118,6 +119,13 @@ const entry = (
   authorName: "Staff",
   isPrivate: false,
 });
+
+function privateNote(
+  id: string,
+  content: string,
+): ActivityLogEntry & MemberCarePrivateNote {
+  return { ...entry(id, "activity", content), isPrivate: true };
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -353,7 +361,7 @@ test("keeps thread posts and private notes in compact type at every width", () =
     <PersonnelProfile
       personnel={person}
       activities={[entry("post", "thread", json)]}
-      privateNotes={[{ ...entry("note", "activity", json), isPrivate: true }]}
+      privateNotes={[privateNote("note", json)]}
     />,
   );
   fireEvent.click(screen.getByRole("tab", { name: "Care thread" }));
@@ -644,18 +652,11 @@ test("reads legacy private-note HTML without changing literal angle brackets", (
       personnel={person}
       activities={[]}
       privateNotes={[
-        {
-          ...entry(
-            "html",
-            "activity",
-            "<p>A &amp; B</p><p>Second paragraph</p><script>bad()</script>",
-          ),
-          isPrivate: true,
-        },
-        {
-          ...entry("literal", "activity", "Keep <person> and 2 < 3"),
-          isPrivate: true,
-        },
+        privateNote(
+          "html",
+          "<p>A &amp; B</p><p>Second paragraph</p><script>bad()</script>",
+        ),
+        privateNote("literal", "Keep <person> and 2 < 3"),
       ]}
     />,
   );
@@ -699,12 +700,7 @@ test("renders imported custody HTML images through RichTextViewer across care th
         entry("thread-html", "thread", threadHtml),
         entry("activity-html", "activity", activityHtml),
       ]}
-      privateNotes={[
-        {
-          ...entry("private-html", "activity", privateHtml),
-          isPrivate: true,
-        },
-      ]}
+      privateNotes={[privateNote("private-html", privateHtml)]}
     />,
   );
   const overviewPanel = screen.getByRole("region", { name: "Recent activity" });

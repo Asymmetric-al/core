@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+import { supportQueries, supportWriteBody } from "../support-fixture";
+import { forgetSupportWrites } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
 import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderBase,
   screen,
   waitFor,
   within,
@@ -32,51 +35,103 @@ import type {
   SupportLabel,
 } from "../../../../../../../apps/admin/features/support-hub/types";
 
-const mocks = vi.hoisted(() => ({
+const mocks = {
   setStatus: vi.fn(),
   setPriority: vi.fn(),
   assign: vi.fn(),
-  assignHeld: false,
-  readAgain: vi.fn(),
-  roundRobin: vi.fn().mockResolvedValue(null),
   toggleLabel: vi.fn(),
-  currentAgentId: "agent-1" as string | null,
-}));
+  readAgain: vi.fn(),
+};
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSetSupportConversationStatus: () => ({ mutate: mocks.setStatus }),
-    useSetSupportConversationPriority: () => ({ mutate: mocks.setPriority }),
-    useAssignSupportConversation: () => ({
-      mutate: mocks.assign,
-      heldFor: () => mocks.assignHeld,
-      readAgain: mocks.readAgain,
-    }),
-    useApplyRoundRobinAssignment: () => ({
-      mutateAsync: mocks.roundRobin,
-      isPending: false,
-    }),
-    useToggleSupportLabel: () => ({ mutate: mocks.toggleLabel }),
-  }),
-);
+let unexpected: Error | undefined;
+let currentAgentId: string | null;
+let loseAssignment = false;
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({
-      data: [
-        { id: "agent-1", name: "Ada Agent", avatarUrl: null },
-        { id: "agent-2", name: "Ben Agent", avatarUrl: null },
-      ],
-    }),
-  }),
-);
+function render(ui: React.ReactElement) {
+  const { client, staffWrapper, fetchSupport } = supportQueries();
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({ useCurrentSupportAgentId: () => mocks.currentAgentId }),
-);
+  const agents = [
+    {
+      id: "agent-1",
+      name: "Ada Agent",
+      avatarUrl: null,
+      title: null,
+      email:
+        currentAgentId === "agent-1"
+          ? "staff@example.test"
+          : "ada@example.test",
+    },
+    {
+      id: "agent-2",
+      name: "Ben Agent",
+      avatarUrl: null,
+      title: null,
+      email: "ben@example.test",
+    },
+  ];
+
+  client.setQueryData(keys.agents, agents);
+  client.setQueryData(keys.labels, LABELS);
+  client.setQueryData(keys.conversations, [conversation]);
+  fetchSupport.mockImplementation(async (path, init) => {
+    if ((init.method ?? "GET") === "GET") {
+      if (path === "/api/admin/support/agents") {
+        return Response.json({ agents });
+      }
+
+      if (path === "/api/admin/support/labels") {
+        return Response.json({ labels: LABELS });
+      }
+
+      if (path === "/api/admin/support/conversations") {
+        mocks.readAgain();
+
+        return loseAssignment
+          ? Response.json({ error: "Read failed" }, { status: 500 })
+          : Response.json({ conversations: [conversation] });
+      }
+    }
+
+    if (init.method === "PATCH") {
+      const routes = new Map([
+        [
+          "/api/admin/support/conversations/conversation-1/assign",
+          mocks.assign,
+        ],
+        [
+          "/api/admin/support/conversations/conversation-1/priority",
+          mocks.setPriority,
+        ],
+        [
+          "/api/admin/support/conversations/conversation-1/status",
+          mocks.setStatus,
+        ],
+        [
+          "/api/admin/support/conversations/conversation-1/labels",
+          mocks.toggleLabel,
+        ],
+      ]);
+
+      const send = routes.get(path);
+
+      if (send) {
+        send(supportWriteBody(init));
+
+        if (loseAssignment) {
+          throw new Error("Lost assignment response");
+        }
+
+        return Response.json({ conversation });
+      }
+    }
+
+    unexpected = new Error(`Unexpected request: ${path}`);
+
+    throw unexpected;
+  });
+
+  return renderBase(ui, { wrapper: staffWrapper });
+}
 
 const LABELS: SupportLabel[] = [
   {
@@ -96,13 +151,6 @@ const LABELS: SupportLabel[] = [
     tone: "blue",
   },
 ];
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({ useSupportLabels: () => ({ data: LABELS }) }),
-);
-
-vi.mock("sonner", () => ({ toast: { info: vi.fn(), error: vi.fn() } }));
 
 const [urgent] = LABELS;
 
@@ -154,6 +202,13 @@ const scrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(
 );
 
 beforeAll(() => {
+  Object.defineProperty(Element.prototype, "scrollIntoView", {
+    configurable: true,
+    value: vi.fn(),
+  });
+});
+
+beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -162,20 +217,20 @@ beforeAll(() => {
       disconnect() {}
     },
   );
-  Object.defineProperty(Element.prototype, "scrollIntoView", {
-    configurable: true,
-    value: vi.fn(),
-  });
-});
 
-beforeEach(() => {
-  mocks.currentAgentId = "agent-1";
-  mocks.assignHeld = false;
+  currentAgentId = "agent-1";
+  loseAssignment = false;
 });
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  forgetSupportWrites();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 afterAll(() => {
@@ -210,10 +265,12 @@ describe("conversation status menu", () => {
     fireEvent.click(
       within(menu).getByRole("menuitemradio", { name: "Resolved" }),
     );
-    expect(mocks.setStatus).toHaveBeenCalledWith({
-      conversationId: "conversation-1",
-      status: "resolved",
-    });
+    await waitFor(() =>
+      expect(mocks.setStatus).toHaveBeenCalledWith({
+        conversationId: "conversation-1",
+        status: "resolved",
+      }),
+    );
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 });
@@ -246,10 +303,12 @@ describe("conversation priority menu", () => {
     fireEvent.click(
       within(menu).getByRole("menuitemradio", { name: "Urgent" }),
     );
-    expect(mocks.setPriority).toHaveBeenCalledWith({
-      conversationId: "conversation-1",
-      priority: "urgent",
-    });
+    await waitFor(() =>
+      expect(mocks.setPriority).toHaveBeenCalledWith({
+        conversationId: "conversation-1",
+        priority: "urgent",
+      }),
+    );
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 });
@@ -283,15 +342,17 @@ describe("conversation assignee menu", () => {
     fireEvent.click(
       within(menu).getByRole("menuitemradio", { name: "Ada Agent" }),
     );
-    expect(mocks.assign).toHaveBeenCalledWith({
-      conversationId: "conversation-1",
-      assigneeAgentId: "agent-1",
-    });
+    await waitFor(() =>
+      expect(mocks.assign).toHaveBeenCalledWith({
+        conversationId: "conversation-1",
+        assigneeAgentId: "agent-1",
+      }),
+    );
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 
   it("checks no agent while unassigned and hides Assign to me without a current agent", async () => {
-    mocks.currentAgentId = null;
+    currentAgentId = null;
     render(
       <ConversationAssigneeMenu
         conversation={{ ...conversation, assignee: null }}
@@ -307,15 +368,30 @@ describe("conversation assignee menu", () => {
   });
 
   it("offers Read again while a lost assignment is held, and reads the conversation again without assigning (red: assigning again was the only way to read it again)", async () => {
-    mocks.assignHeld = true;
+    loseAssignment = true;
     render(<ConversationAssigneeMenu conversation={conversation} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Assigned to Ben Agent" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: "Ada Agent" }),
+    );
+    await waitFor(() => expect(mocks.readAgain).toHaveBeenCalledOnce());
+    expect(mocks.assign).toHaveBeenCalledExactlyOnceWith({
+      conversationId: "conversation-1",
+      assigneeAgentId: "agent-1",
+    });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    loseAssignment = false;
+    mocks.assign.mockClear();
+    mocks.readAgain.mockClear();
     fireEvent.click(
       screen.getByRole("button", { name: "Assigned to Ben Agent" }),
     );
     const menu = await screen.findByRole("menu");
 
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Read again" }));
-    expect(mocks.readAgain).toHaveBeenCalledOnce();
+    await waitFor(() => expect(mocks.readAgain).toHaveBeenCalledOnce());
     expect(mocks.assign).not.toHaveBeenCalled();
   });
 });
@@ -340,15 +416,19 @@ describe("conversation label menu", () => {
     ).toBe("false");
 
     fireEvent.click(screen.getByRole("option", { name: "Follow Up" }));
-    expect(mocks.toggleLabel).toHaveBeenLastCalledWith({
-      conversationId: "conversation-1",
-      labelId: "label-b",
-    });
+    await waitFor(() =>
+      expect(mocks.toggleLabel).toHaveBeenLastCalledWith({
+        conversationId: "conversation-1",
+        labelId: "label-b",
+      }),
+    );
     fireEvent.click(screen.getByRole("option", { name: "Urgent" }));
-    expect(mocks.toggleLabel).toHaveBeenLastCalledWith({
-      conversationId: "conversation-1",
-      labelId: "label-a",
-    });
+    await waitFor(() =>
+      expect(mocks.toggleLabel).toHaveBeenLastCalledWith({
+        conversationId: "conversation-1",
+        labelId: "label-a",
+      }),
+    );
     expect(mocks.toggleLabel).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("listbox")).toBeTruthy();
   });
@@ -383,9 +463,11 @@ describe("conversation label menu", () => {
       expect(search.getAttribute("aria-activedescendant")).toBe(option.id),
     );
     fireEvent.keyDown(search, { key: "Enter" });
-    expect(mocks.toggleLabel).toHaveBeenCalledWith({
-      conversationId: "conversation-1",
-      labelId: "label-b",
-    });
+    await waitFor(() =>
+      expect(mocks.toggleLabel).toHaveBeenCalledWith({
+        conversationId: "conversation-1",
+        labelId: "label-b",
+      }),
+    );
   });
 });

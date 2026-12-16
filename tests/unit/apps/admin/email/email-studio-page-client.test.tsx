@@ -28,7 +28,15 @@ import { isCallable } from "../../../../../packages/ui/lib/guards";
 import { z } from "zod";
 import type { EmailJsonObject } from "@asym/email/types";
 import { toast } from "sonner";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  onTestFinished,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import EmailStudio from "../../../../../apps/admin/app/(app)/email/page-client";
 import { READ_FAILED_TOO } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
@@ -75,13 +83,21 @@ const editorReadyControl = vi.hoisted(() => ({
   fireReady: null as null | (() => void),
 }));
 
-vi.mock("sonner", () => ({
-  toast: {
-    error: vi.fn(),
-    info: vi.fn(),
-    success: vi.fn(),
-  },
-}));
+let toastStart = 0;
+
+function recentToasts() {
+  return toast.getHistory().slice(toastStart);
+}
+
+function expectedToast(
+  type: "success" | "error",
+  title: string,
+  description: string,
+) {
+  const generatedId: unknown = expect.any(Number);
+
+  return { type, title, description, id: generatedId, dismissible: true };
+}
 
 vi.mock("@asym/ui/components/studio/EmailStudioPreview", () => ({
   EmailStudioPreviewDialog: ({
@@ -321,6 +337,8 @@ function hasThenMethod(value: unknown) {
   return isObjectValue(value) && "then" in value && isCallable(value.then);
 }
 
+const unexpectedRequests: string[] = [];
+
 function stubStudioFetch(
   overrides?: (
     url: string,
@@ -368,6 +386,7 @@ function stubStudioFetch(
         return jsonOk({ success: true, messageId: "msg_1", auditLogged: true });
       }
 
+      unexpectedRequests.push(`${method} ${url}`);
       throw new Error(`Unexpected fetch ${method} ${url}`);
     },
   );
@@ -451,7 +470,14 @@ describe("EmailStudio page", () => {
     editorReadyControl.defer = false;
     editorReadyControl.nestedReady = false;
     editorReadyControl.fireReady = null;
-    vi.mocked(toast.success).mockClear();
+    toastStart = toast.getHistory().length;
+    onTestFinished(() => {
+      if (unexpectedRequests.length > 0) {
+        throw new Error(
+          `Unexpected network requests: ${unexpectedRequests.splice(0).join(", ")}`,
+        );
+      }
+    });
     stubStudioFetch();
   });
 
@@ -548,8 +574,11 @@ describe("EmailStudio page", () => {
       "value",
       "Untitled email",
     );
-    expect(vi.mocked(toast.success)).not.toHaveBeenCalledWith(
-      "New template created",
+    expect(recentToasts()).not.toContainEqual(
+      expect.objectContaining({
+        type: "success",
+        title: "New template created",
+      }),
     );
   });
 
@@ -1934,11 +1963,12 @@ describe("EmailStudio page", () => {
     submitRecipient(recipient);
 
     await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledWith(
-        "Test email queued",
-        expect.objectContaining({
-          description: "Test email queued for qa@example.com.",
-        }),
+      expect(recentToasts()).toContainEqual(
+        expectedToast(
+          "success",
+          "Test email queued",
+          "Test email queued for qa@example.com.",
+        ),
       );
     });
 
@@ -1997,9 +2027,13 @@ describe("EmailStudio page", () => {
     await waitFor(() =>
       expect(screen.queryByLabelText(/recipient/i)).toBeNull(),
     );
-    expect(toast.success).toHaveBeenCalledWith("Test email queued", {
-      description: "Test email queued for qa@example.com.",
-    });
+    expect(recentToasts()).toContainEqual(
+      expectedToast(
+        "success",
+        "Test email queued",
+        "Test email queued for qa@example.com.",
+      ),
+    );
     fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
     expect(screen.queryByText("Resend is not connected")).toBeNull();
   });
@@ -2073,7 +2107,7 @@ describe("EmailStudio page", () => {
     it.each(unknownSaves)(
       "after %s, says the template may have been saved, reads the saved templates again at once, and keeps Save unavailable until that read succeeds",
       async (_, reply) => {
-        vi.mocked(toast.error).mockClear();
+        toastStart = toast.getHistory().length;
         let releaseRead: (() => void) | undefined;
 
         const fetchMock = stubStudioFetch((url, method) => {
@@ -2098,14 +2132,16 @@ describe("EmailStudio page", () => {
         await saveAs("April campaign");
 
         await waitFor(() =>
-          expect(toast.error).toHaveBeenCalledWith(
-            "Template may have been saved",
-            { description: UNKNOWN_SAVE },
+          expect(recentToasts()).toContainEqual(
+            expectedToast(
+              "error",
+              "Template may have been saved",
+              UNKNOWN_SAVE,
+            ),
           ),
         );
-        expect(toast.error).not.toHaveBeenCalledWith(
-          "Save failed",
-          expect.anything(),
+        expect(recentToasts()).not.toContainEqual(
+          expect.objectContaining({ type: "error", title: "Save failed" }),
         );
         await waitFor(() =>
           expect(callsTo(fetchMock, "GET", "/api/email/templates")).toBe(1),
@@ -2125,7 +2161,7 @@ describe("EmailStudio page", () => {
     );
 
     it("leaves Save available after a definite refusal, in the route's words, and reads nothing again", async () => {
-      vi.mocked(toast.error).mockClear();
+      toastStart = toast.getHistory().length;
 
       const fetchMock = stubStudioFetch((url, method) => {
         if (method === "POST" && url === "/api/email/templates") {
@@ -2149,9 +2185,13 @@ describe("EmailStudio page", () => {
       await saveAs("April campaign");
 
       await waitFor(() =>
-        expect(toast.error).toHaveBeenCalledWith("Save failed", {
-          description: "A template with this name already exists.",
-        }),
+        expect(recentToasts()).toContainEqual(
+          expectedToast(
+            "error",
+            "Save failed",
+            "A template with this name already exists.",
+          ),
+        ),
       );
       expect(callsTo(fetchMock, "GET", "/api/email/templates")).toBe(0);
       expect(

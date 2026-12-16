@@ -1,5 +1,14 @@
 // @vitest-environment jsdom
 
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY as attentionKey,
+  UNREVIEWED_WORKERS_COUNT_QUERY_KEY as reviewKey,
+} from "@asym/database/hooks";
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
 import type { Role } from "@asym/config/navigation";
@@ -53,56 +62,92 @@ function givingTrend(netCents = 0): GivingTrend {
   };
 }
 
-const { workspace, refresh } = vi.hoisted(() => ({
-  workspace: { role: "admin", capabilities: ["care.access"] as string[] },
-  refresh: vi.fn(),
-}));
+interface Workspace {
+  role: Role;
+  capabilities: string[];
+}
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const workspace: Workspace = {
+  role: "admin",
+  capabilities: ["care.access"],
+};
 
-const attention = vi.hoisted(() => ({
-  isError: false,
-  isLoading: false,
-  refetch: vi.fn(() => Promise.resolve()),
-  data: undefined as
-    | {
-        groups: {
-          key: string;
-          title: string;
-          urgency: "normal" | "high" | "critical";
-          count: number;
-          items: unknown[];
-        }[];
-        items: unknown[];
-      }
-    | undefined,
-}));
+const refresh = vi.fn<() => void>();
 
-const workerReview = vi.hoisted(() => ({ count: 0 }));
+interface AttentionState {
+  isError: boolean;
+  data?: {
+    groups: {
+      key: string;
+      title: string;
+      urgency: "normal" | "high" | "critical";
+      count: number;
+      items: unknown[];
+    }[];
+    items: unknown[];
+  };
+}
 
-vi.mock("@asym/database/hooks", () => ({
-  useMissionControlNeedsAttention: () => ({
-    data: attention.data,
-    isLoading: attention.isLoading,
-    isError: attention.isError,
-    refetch: attention.refetch,
-  }),
-  useUnreviewedWorkersCount: () => ({
-    data: workerReview.count,
-    isPending: false,
-    isError: false,
-    refetch: vi.fn(() => Promise.resolve()),
-  }),
-}));
+const attention: AttentionState = { isError: false };
+
+const workerReview = { count: 0 };
+const checkAttention = vi.fn();
+const clients: QueryClient[] = [];
+
+const router = {
+  back: vi.fn<() => void>(),
+  forward: vi.fn<() => void>(),
+  refresh,
+  push: vi.fn<() => void>(),
+  replace: vi.fn<() => void>(),
+  prefetch: vi.fn<() => void>(),
+  bfcacheId: "admin",
+};
 
 function mountHome(ui: React.ReactElement) {
   const user = { id: "staff", email: "staff@example.test" };
-  vi.stubGlobal("fetch", async (url: string) => {
-    if (url !== "/api/auth/session") {
-      throw new Error(`Unexpected request ${url}`);
+
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { refetchOnMount: attention.isError, retry: false },
+    },
+  });
+
+  clients.push(client);
+  client.setQueryData(reviewKey, workerReview.count);
+  client.setQueryDefaults(attentionKey, {
+    enabled: attention.data !== undefined,
+  });
+
+  if (attention.data) {
+    client.setQueryData(attentionKey, attention.data, {
+      updatedAt: attention.isError ? 1 : Date.now(),
+    });
+  }
+
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if ((init?.method ?? "GET") === "GET") {
+      if (url === "/api/auth/session") {
+        return Response.json({ user });
+      }
+
+      if (
+        url === "/api/admin/mission-control/needs-attention" &&
+        attention.isError
+      ) {
+        checkAttention();
+
+        return Response.json({ error: "Check failed" }, { status: 500 });
+      }
+
+      if (url === "/api/admin/workers/unreviewed-count") {
+        return Response.json({ count: workerReview.count });
+      }
     }
 
-    return Response.json({ user });
+    unexpected = new Error(`Unexpected request: ${url}`);
+
+    throw unexpected;
   });
 
   const initialState = createMCBootstrapState({
@@ -112,22 +157,41 @@ function mountHome(ui: React.ReactElement) {
     email: user.email,
   });
 
-  return render(ui, {
+  const view = render(ui, {
     wrapper: ({ children }) => (
-      <MCProvider initialState={initialState}>{children}</MCProvider>
+      <QueryClientProvider client={client}>
+        <AppRouterContext.Provider value={router}>
+          <MCProvider initialState={initialState}>{children}</MCProvider>
+        </AppRouterContext.Provider>
+      </QueryClientProvider>
     ),
   });
+
+  return { ...view, client };
 }
+
+let unexpected: Error | undefined;
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
   workspace.role = "admin";
   workspace.capabilities = ["care.access"];
   attention.data = undefined;
   attention.isError = false;
-  attention.isLoading = false;
+
+  for (const client of clients.splice(0)) {
+    client.clear();
+  }
+
   workerReview.count = 0;
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 describe("Mission Control overview", () => {
@@ -139,6 +203,7 @@ describe("Mission Control overview", () => {
     ).toBeNull();
 
     workerReview.count = 1;
+    view.client.setQueryData(reviewKey, workerReview.count);
     view.rerender(<MissionControlHome />);
 
     const notice = screen.getByRole("link", {
@@ -224,7 +289,7 @@ describe("Mission Control overview", () => {
     }
   });
 
-  it("reports a failed attention check even with cached groups and retries it", () => {
+  it("reports a failed attention check even with cached groups and retries it", async () => {
     attention.isError = true;
     attention.data = {
       groups: [
@@ -239,12 +304,15 @@ describe("Mission Control overview", () => {
       items: [],
     };
     mountHome(<MissionControlHome />);
-    expect(screen.getByText("Couldn't check Needs attention.")).toBeTruthy();
+    await expect(
+      screen.findByText("Couldn't check Needs attention."),
+    ).resolves.toBeTruthy();
     expect(
       screen.queryByRole("region", { name: "Needs attention" }),
     ).toBeNull();
+    expect(checkAttention).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(attention.refetch).toHaveBeenCalledOnce();
+    expect(checkAttention).toHaveBeenCalledTimes(2);
   });
 
   it("keeps exact large financial amounts", () => {

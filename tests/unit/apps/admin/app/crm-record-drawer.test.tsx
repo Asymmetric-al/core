@@ -1,21 +1,29 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "http://localhost/crm"}
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { toast } from "sonner";
+import type { CrmRecord } from "../../../../../apps/admin/app/(app)/crm/types";
 import { QueryProvider } from "@asym/database/providers";
 import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderBase,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import { checkPattern } from "@ui-sdk/core/testing";
+import { checkPattern } from "../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
   afterEach,
   assert,
   beforeAll,
+  onTestFinished,
   beforeEach,
   describe,
   expect,
@@ -38,7 +46,6 @@ import type {
 import type { ComponentType } from "react";
 
 /** The drawer's record: a grid row plus its (incremental) activity list. */
-type CrmRecord = CrmGridRow & { activities: [] };
 
 type DrawerProps = {
   contact: CrmRecord;
@@ -59,8 +66,6 @@ const hooks = vi.hoisted(() => ({
   grid: vi.fn(),
   createNote: vi.fn(),
 }));
-
-const toastSuccess = vi.hoisted(() => vi.fn());
 
 class DrawerResizeObserver {
   observe() {}
@@ -88,15 +93,48 @@ vi.mock("@asym/database/hooks", () => ({
   useDeleteCrmNamedView: mutation,
 }));
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/crm",
-  useRouter: () => ({ replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams({ donor: contact.id }),
-}));
+let unexpectedRequest = false;
 
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: toastSuccess },
-}));
+const fetchMock = vi.fn(async () => {
+  unexpectedRequest = true;
+  throw new Error("Unexpected CRM drawer request");
+});
+
+beforeEach(() => {
+  unexpectedRequest = false;
+  vi.stubGlobal("fetch", fetchMock);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+
+    if (unexpectedRequest) {
+      throw new Error("Unexpected CRM drawer request");
+    }
+  });
+});
+
+const router = {
+  back: vi.fn(),
+  forward: vi.fn(),
+  refresh: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  prefetch: vi.fn(),
+  bfcacheId: "admin-test",
+};
+
+function render(ui: React.ReactElement) {
+  return renderBase(ui, {
+    wrapper: ({ children }) => (
+      <AppRouterContext.Provider value={router}>
+        <PathnameContext.Provider value="/crm">
+          <SearchParamsContext.Provider value={params}>
+            {children}
+          </SearchParamsContext.Provider>
+        </PathnameContext.Provider>
+      </AppRouterContext.Provider>
+    ),
+  });
+}
 
 const contact = {
   id: "donor-theodore",
@@ -124,6 +162,8 @@ const contact = {
   updatedAt: "2026-10-31T16:07:00.000Z",
   activities: [],
 } satisfies CrmRecord;
+
+const params = new URLSearchParams({ donor: contact.id });
 
 function fullGiftRow(id: string, giftDate: string): CrmGiftHistoryRow {
   return {
@@ -315,7 +355,9 @@ describe("CRM record drawer", () => {
 
     await waitFor(() => expect(document.activeElement).toBe(close));
     await act(async () => {
-      await checkPattern(list.closest('[data-slot="tabs"]'), "tabs");
+      const tabs = list.closest('[data-slot="tabs"]');
+      assert.isNotNull(tabs);
+      await checkPattern(tabs, "tabs");
     });
   });
 
@@ -741,6 +783,7 @@ describe("CRM record drawer", () => {
   });
 
   it("drops note tools that never worked and saves notes to the record", async () => {
+    const prior = toast.getHistory().length;
     const mutateAsync = vi.fn().mockResolvedValue({});
     hooks.createNote.mockReturnValue({ isPending: false, mutateAsync });
     const dialog = renderDrawer();
@@ -763,7 +806,13 @@ describe("CRM record drawer", () => {
         visibility: "standard",
       }),
     );
-    expect(toastSuccess).toHaveBeenCalledWith("CRM note saved", {
+    const generatedId: unknown = expect.any(Number);
+
+    expect(toast.getHistory().slice(prior)).toContainEqual({
+      title: "CRM note saved",
+      type: "success",
+      dismissible: true,
+      id: generatedId,
       description: "Everyone with CRM access can read it now.",
     });
   });
@@ -1000,9 +1049,6 @@ describe("CRM record owner", () => {
       await import("../../../../../apps/admin/app/(app)/crm/detail-drawer"));
   }, 120_000);
 
-  /** The drawer names the owner from the detail read; it fetches nothing. */
-  const fetchMock = vi.fn();
-
   beforeEach(() => {
     hooks.createNote.mockReturnValue({
       isPending: false,
@@ -1022,7 +1068,6 @@ describe("CRM record owner", () => {
       })),
     );
     globalThis.ResizeObserver = DrawerResizeObserver;
-    vi.stubGlobal("fetch", fetchMock);
   });
 
   afterEach(() => {

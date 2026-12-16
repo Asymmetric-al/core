@@ -68,31 +68,84 @@ vi.mock("@asym/database/hooks", () => ({
   useDeleteLocation: () => ({ mutateAsync: remove, isPending: false }),
 }));
 
-// The real map needs WebGL; the page only needs its click and marker seams.
-vi.mock("@asym/ui/components/primitives/map", () => ({
-  Map: ({
-    children,
-    onClick,
-  }: {
-    children?: React.ReactNode;
-    onClick?: (event: { lngLat: { lng: number; lat: number } }) => void;
-  }) => (
-    <div>
-      <button type="button" onClick={() => onClick?.({ lngLat: mapPoint })}>
-        Simulated map click
-      </button>
-      {children}
-    </div>
-  ),
-  MapControls: () => null,
-  useMap: () => ({ map: null }),
-  MapMarker: ({ children }: { children?: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  MarkerContent: ({ children }: { children?: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: jsdom has no WebGL2 renderer or worker canvas. Deliver map clicks and mount marker elements through the real Core map.
+vi.mock("maplibre-gl", () => {
+  class MapSurface {
+    readonly container: HTMLElement;
+    readonly control = document.createElement("button");
+    readonly clicks = new Set<(event: { lngLat: typeof mapPoint }) => void>();
+
+    constructor({ container }: { container: HTMLElement }) {
+      this.container = container;
+      this.control.type = "button";
+      this.control.textContent = "Simulated map click";
+      this.control.addEventListener("click", () => {
+        for (const click of this.clicks) {
+          click({ lngLat: mapPoint });
+        }
+      });
+
+      container.append(this.control);
+    }
+
+    loaded() {
+      return true;
+    }
+    getStyle() {
+      return { name: "light" };
+    }
+    getCenter() {
+      return { lng: 0 };
+    }
+    project([lng, lat]: [number, number]) {
+      return { x: lng * 4, y: lat * 4 };
+    }
+    getContainer() {
+      return this.container;
+    }
+    fitBounds = vi.fn();
+    flyTo = vi.fn();
+    on(type: string, handler: (event: { lngLat: typeof mapPoint }) => void) {
+      if (type === "click") {
+        this.clicks.add(handler);
+      }
+    }
+
+    off(type: string, handler: (event: { lngLat: typeof mapPoint }) => void) {
+      if (type === "click") {
+        this.clicks.delete(handler);
+      }
+    }
+
+    remove() {
+      this.control.remove();
+    }
+  }
+
+  function Marker({ element }: { element: HTMLElement }) {
+    return {
+      setLngLat(point: [number, number]) {
+        element.dataset.point = point.join(",");
+
+        return this;
+      },
+      addTo(map: MapSurface) {
+        map.getContainer().append(element);
+
+        return this;
+      },
+      remove() {
+        element.remove();
+      },
+    };
+  }
+
+  return { Map: MapSurface, Marker, getWorkerUrl: () => "offline" };
+});
+
+function ResizeObserverFixture() {
+  return { observe() {}, unobserve() {}, disconnect() {} };
+}
 
 beforeEach(() => {
   Object.assign(mapPoint, { lng: 12.5, lat: 41.9 });
@@ -107,14 +160,7 @@ beforeEach(() => {
     addEventListener() {},
     removeEventListener() {},
   }));
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
+  vi.stubGlobal("ResizeObserver", ResizeObserverFixture);
 });
 
 afterEach(() => {

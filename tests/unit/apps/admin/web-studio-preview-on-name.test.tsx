@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import config from "../../../../apps/admin/payload.config";
+import { BasePayload } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import {
   signWebStudioSelection,
   WEB_STUDIO_TENANT_COOKIE,
@@ -19,10 +21,6 @@ const state = vi.hoisted(() => ({
     assignmentId: "",
     addressPrefix: "",
   },
-  strategies: [] as {
-    name: string;
-    authenticate: (args: never) => Promise<{ user: object | null }>;
-  }[],
   findByID:
     vi.fn<
       (args: {
@@ -31,42 +29,13 @@ const state = vi.hoisted(() => ({
     >(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Deliver the signed selection and verified name headers without document claims to the real preview strategy outside a Next request.
 vi.mock("next/headers", () => ({ headers: async () => state.headers }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The name-based preview calls connection before resolving its page parameters and has no Next render pass in jsdom.
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 
-vi.mock("next/navigation", () => ({
-  notFound: () => {
-    throw new Error("not-found");
-  },
-  redirect: (url: string) => {
-    throw new Error(`redirect:${url}`);
-  },
-}));
-
-async function runStrategies(args: Record<string, unknown>) {
-  for (const strategy of state.strategies) {
-    const result = await strategy.authenticate(args as never);
-
-    if (result.user !== null) {
-      return result;
-    }
-  }
-
-  return { user: null };
-}
-
-vi.mock("../../../../apps/admin/node_modules/payload/dist/index.js", () => ({
-  createPayloadRequest: async ({
-    req,
-    user,
-  }: {
-    req: { headers: Headers };
-    user?: unknown;
-  }) => ({ context: {}, ...req, user: user ?? null }),
-  executeAuthStrategies: async (args: Record<string, unknown>) =>
-    await runStrategies(args),
-}));
+let unexpected: Error | undefined;
 
 const payloadStore = {
   find: vi.fn(async () => ({ docs: [] })),
@@ -81,17 +50,13 @@ const payloadStore = {
 };
 
 vi.mock("../../../../apps/admin/src/cms/get-payload", () => ({
-  getPayloadClient: async () => ({
-    ...payloadStore,
-    authStrategies: state.strategies,
-    auth: async ({ headers, req }: { headers: Headers; req?: object }) =>
-      await runStrategies({
-        headers,
-        payload: payloadStore,
-        req: { context: {}, ...(req ?? { headers }) },
-      }),
-    findByID: state.findByID,
-  }),
+  getPayloadClient: async () => {
+    const payload = new BasePayload();
+    payload.config = await config;
+    payload.authStrategies = [createSupabaseAuthStrategy()];
+
+    return Object.assign(payload, payloadStore, { findByID: state.findByID });
+  },
 }));
 
 vi.mock("../../../../apps/admin/src/cms/web-studio-access", () => ({
@@ -151,8 +116,16 @@ async function signedInAs(
     SECRET,
   );
 
+  const session = Buffer.from(
+    JSON.stringify({
+      access_token: "offline-user",
+      refresh_token: "offline-refresh",
+      expires_at: 4_102_444_800,
+    }),
+  ).toString("base64url");
+
   state.headers = new Headers({
-    cookie: `sb=1; ${WEB_STUDIO_TENANT_COOKIE}=${cookie}`,
+    cookie: `sb=1; ${WEB_STUDIO_TENANT_COOKIE}=${cookie}; __Host-sb-example-auth-token=base64-${session}`,
     "x-asym-name-tenant": TA,
     "x-asym-name-generation": "7",
   });
@@ -166,29 +139,32 @@ beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 
-  const strategy = createSupabaseAuthStrategy({
-    createSupabaseClient: (() => ({
-      auth: {
-        getUser: async () => ({
-          data: { user: { id: state.userId, email: "staff@example.org" } },
-        }),
-      },
-      rpc: async (fn: string) => {
-        if (fn !== "current_user_assignments") {
-          throw new Error(fn);
-        }
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { url, method } = new Request(input, init);
 
-        return { data: state.rows, error: null };
-      },
-    })) as never,
-  });
+      if (
+        method === "GET" &&
+        url === "https://example.supabase.co/auth/v1/user"
+      ) {
+        return Response.json({ id: state.userId, email: "staff@example.org" });
+      }
 
-  state.strategies = [
-    {
-      name: strategy.name,
-      authenticate: async (args) => await strategy.authenticate(args),
+      if (
+        method === "POST" &&
+        url ===
+          "https://example.supabase.co/rest/v1/rpc/current_user_assignments"
+      ) {
+        return Response.json(state.rows);
+      }
+
+      unexpected = new Error(`Unexpected request: ${method} ${url}`);
+
+      throw unexpected;
     },
-  ];
+  );
+
   state.findByID.mockImplementation(
     async ({ user }: { user: { tenantId: string } }) =>
       user.tenantId === TA
@@ -199,8 +175,15 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 async function renderPreview() {
@@ -249,7 +232,12 @@ describe("on: a draft preview opens on the name's headers, which carry no claim 
 
   it("gives a person of another organization nothing (guard)", async () => {
     await signedInAs(R, [R_DEV], R_DEV);
-    await expect(renderPreview()).rejects.toThrow(/redirect:.*login\?next=/);
+    const redirect = await renderPreview().catch((error: unknown) => error);
+    expect(redirect).toBeInstanceOf(Error);
+    expect(redirect).toHaveProperty(
+      "digest",
+      expect.stringMatching(/^NEXT_REDIRECT;replace;.*\/login\?next=/),
+    );
     expect(state.findByID).not.toHaveBeenCalled();
   });
 });

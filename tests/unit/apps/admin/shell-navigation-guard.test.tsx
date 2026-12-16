@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  cleanup,
+  fireEvent,
+  render as renderBase,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "react";
 import { z } from "zod";
@@ -12,7 +18,25 @@ import {
 
 const push = vi.fn<(href: string) => void>();
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+const router = {
+  back: vi.fn(),
+  forward: vi.fn(),
+  refresh: vi.fn(),
+  push,
+  replace: vi.fn(),
+  prefetch: vi.fn(),
+  bfcacheId: "admin-test",
+};
+
+function render(ui: React.ReactElement) {
+  return renderBase(ui, {
+    wrapper: ({ children }) => (
+      <AppRouterContext.Provider value={router}>
+        {children}
+      </AppRouterContext.Provider>
+    ),
+  });
+}
 
 afterEach(() => {
   cleanup();
@@ -111,7 +135,7 @@ describe("shell editor navigation", () => {
   });
 
   it("does not overwrite a later framework history wrapper during cleanup", () => {
-    const originalPush = history.pushState;
+    const originalPush = Object.getOwnPropertyDescriptor(history, "pushState");
 
     try {
       const view = render(
@@ -120,7 +144,7 @@ describe("shell editor navigation", () => {
         </ShellNavigationProvider>,
       );
 
-      const wrappedPush = history.pushState;
+      const wrappedPush = history.pushState.bind(history);
 
       const frameworkPush: History["pushState"] = function frameworkPush(
         this: History,
@@ -128,18 +152,22 @@ describe("shell editor navigation", () => {
         unused,
         url,
       ) {
-        wrappedPush.call(this, data, unused, url);
+        wrappedPush(data, unused, url);
       };
 
       history.pushState = frameworkPush;
       view.unmount();
-      expect(history.pushState).toBe(frameworkPush);
+      expect(history).toHaveProperty("pushState", frameworkPush);
       history.pushState({}, "", "/crm");
       expect(
         z.record(z.string(), z.unknown()).parse(history.state).coreShellIndex,
       ).toBeUndefined();
     } finally {
-      history.pushState = originalPush;
+      if (originalPush) {
+        Object.defineProperty(history, "pushState", originalPush);
+      } else {
+        Reflect.deleteProperty(history, "pushState");
+      }
     }
   });
 

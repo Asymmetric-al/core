@@ -46,10 +46,6 @@ vi.mock("@asym/ui/components/studio/legacy/UnlayerDocumentEditor", async () => {
   };
 });
 
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
-}));
-
 const loadStudio = () =>
   import("../../../../../../apps/admin/app/(app)/pdf/page-client");
 
@@ -60,6 +56,8 @@ beforeAll(async () => {
 }, 60_000);
 
 beforeEach(() => {
+  vi.spyOn(toast, "success");
+  vi.spyOn(toast, "error");
   vi.useFakeTimers();
 });
 

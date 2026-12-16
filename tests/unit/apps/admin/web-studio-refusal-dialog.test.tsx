@@ -29,22 +29,8 @@ import {
  * the server sent it.
  */
 
-const reload = vi.hoisted(() => vi.fn());
-
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../../packages/database/document-reload")
-      >();
-
-    return {
-      ...actual,
-      reloadDocument: reload,
-    };
-  },
-);
+const reload = vi.fn();
+const unexpected: string[] = [];
 
 const SCOPE = {
   userId: "00000000-0000-4000-8000-0000000000c1",
@@ -60,7 +46,13 @@ const underlyingFetch = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : input.toString();
 
-    if (url.startsWith("/web-studio/api/") && init?.method === "PATCH") {
+    if (
+      [
+        "/web-studio/api/pages/7",
+        "/web-studio/api/pages/7?autosave=true&depth=0&draft=true",
+      ].includes(url) &&
+      init?.method === "PATCH"
+    ) {
       return Response.json(
         { message: MESSAGE, errors: [{ message: MESSAGE }] },
         {
@@ -70,7 +62,15 @@ const underlyingFetch = vi.fn(
       );
     }
 
-    return Response.json({ docs: [] });
+    if (
+      url === "/web-studio/api/pages?limit=10" &&
+      (init?.method ?? "GET") === "GET"
+    ) {
+      return Response.json({ docs: [] });
+    }
+
+    unexpected.push(url);
+    throw new Error(url);
   },
 );
 
@@ -82,22 +82,37 @@ beforeAll(async () => {
   // A Web Studio page: the document's scope, which the fetch wrapper reads,
   // is valid inside `/web-studio` only (slice B's segment, at the join).
   window.history.replaceState(null, "", "/web-studio/collections/pages/7");
+  vi.stubGlobal(
+    "location",
+    Object.assign(new URL(window.location.href), { reload }),
+  );
   window.fetch = underlyingFetch;
   ({ WebStudioDocument } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document"));
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+
+  if (unexpected.length > 0) {
+    throw new Error(unexpected.splice(0).join(", "));
+  }
+});
 
 afterAll(() => {
   window.fetch = originalFetch;
+  vi.unstubAllGlobals();
 });
 
 function openDocument() {
   render(
     <WebStudioDocument
       scope={SCOPE}
-      organization={{ name: "Alpha Mission", canSwitch: true }}
+      organization={{
+        name: "Alpha Mission",
+        canSwitch: true,
+        missionControlHref: "/",
+      }}
     >
       <p>Editing a page</p>
     </WebStudioDocument>,

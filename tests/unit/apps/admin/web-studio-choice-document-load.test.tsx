@@ -33,17 +33,9 @@ const state = vi.hoisted(() => ({
   },
   headers: new Headers(),
   set: new Array<{ name: string; value: string; path?: string }>(),
-  choices: {
-    kind: "ok",
-    organizations: new Array<{
-      tenantId: string;
-      name: string;
-      options: { subRole: string; assignmentId: string }[];
-    }>(),
-  },
 }));
 
-const loadDocument = vi.hoisted(() => vi.fn());
+const loadDocument = vi.fn();
 
 const actions = vi.hoisted(() => ({
   choose: vi.fn(async () => undefined),
@@ -52,50 +44,83 @@ const actions = vi.hoisted(() => ({
   })),
 }));
 
-vi.mock("@asym/auth/context", () => ({
-  getSignedInAssignments: async () => state.signedIn,
-}));
+const session = JSON.stringify({
+  access_token: "studio-access",
+  refresh_token: "studio-refresh",
+  expires_at: 4_102_444_800,
+  user: { id: USER, email: "staff@example.org" },
+});
 
-vi.mock("@asym/api/auth/organization-choices", () => ({
-  loadWebStudioOrganizationChoices: async () => state.choices,
-}));
+const unexpected: string[] = [];
 
+function provideSession() {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  unexpected.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      unexpected.push(input instanceof Request ? input.url : input.toString());
+      const request = new Request(input, init);
+      const operation = `${request.method} ${request.url}`;
+
+      if (request.headers.get("authorization") === "Bearer studio-access") {
+        if (operation === "GET https://example.supabase.co/auth/v1/user") {
+          unexpected.pop();
+
+          return Response.json({ id: USER, email: "staff@example.org" });
+        }
+
+        if (
+          operation ===
+          "POST https://example.supabase.co/rest/v1/rpc/current_user_assignments"
+        ) {
+          unexpected.pop();
+
+          return Response.json(
+            state.signedIn.assignments.map((assignmentRow) => ({
+              id: assignmentRow.assignmentId,
+              user_id: assignmentRow.userId,
+              tenant_id: assignmentRow.tenantId,
+              role: assignmentRow.membershipRole,
+              staff_role: assignmentRow.staffRole,
+              is_tenant_admin: assignmentRow.isTenantAdmin,
+              updated_at: assignmentRow.revision,
+            })),
+          );
+        }
+
+        if (
+          operation ===
+          "POST https://example.supabase.co/rest/v1/rpc/current_user_organizations"
+        ) {
+          unexpected.pop();
+
+          return Response.json(
+            Array.from(
+              state.signedIn.organizationNames,
+              ([tenant_id, name]) => ({ tenant_id, name }),
+            ),
+          );
+        }
+      }
+
+      throw new Error(operation);
+    },
+  );
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The chooser renders without a Next request lifecycle. Let its connection wait complete before resolving the document choice.
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Provide the chooser session and next-action header and capture both cookies outside Next server action storage.
 vi.mock("next/headers", () => ({
   cookies: async () => ({
+    getAll: () => [{ name: "__Host-sb-example-auth-token", value: session }],
     set: (cookie: { name: string; value: string; path?: string }) =>
       state.set.push(cookie),
   }),
   headers: async () => state.headers,
 }));
-
-class RedirectError extends Error {
-  readonly target: string;
-
-  constructor(target: string) {
-    super(`NEXT_REDIRECT:${target}`);
-    this.name = "RedirectError";
-    this.target = target;
-  }
-}
-
-vi.mock("next/navigation", () => ({
-  redirect: (target: string) => {
-    throw new RedirectError(target);
-  },
-  unstable_rethrow: () => undefined,
-}));
-
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../packages/database/document-reload")
-    >()),
-    loadDocument,
-  }),
-);
 
 vi.mock(
   "../../../../apps/admin/app/(auth)/web-studio/organization/actions",
@@ -162,20 +187,12 @@ beforeEach(() => {
   };
   state.headers = new Headers();
   state.set = [];
-  state.choices = {
-    kind: "ok",
-    organizations: [
-      {
-        tenantId: TA,
-        name: "Alpha Mission",
-        options: [
-          { subRole: "development", assignmentId: A_DEV },
-          { subRole: "finance", assignmentId: A_FIN },
-        ],
-      },
-    ],
-  };
+  provideSession();
   loadDocument.mockReset();
+  vi.stubGlobal(
+    "location",
+    Object.assign(new URL(window.location.href), { assign: loadDocument }),
+  );
   actions.choose.mockClear();
   actions.chooseToLoad.mockClear();
 });
@@ -183,6 +200,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.join(", ")}`);
+  }
 });
 
 describe("on: the choice's action", () => {
@@ -221,7 +243,9 @@ describe("on: the choice's action", () => {
         null,
         form({ tenant: TA, assignment: A_FIN, next: "/web-studio" }),
       ),
-    ).rejects.toMatchObject({ target: "/admin/web-studio" });
+    ).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/admin/web-studio;307;",
+    });
   });
 
   it("sets nothing for a row the person does not hold, and sends them back to the chooser", async () => {
@@ -240,7 +264,8 @@ describe("on: the choice's action", () => {
         }),
       ),
     ).rejects.toMatchObject({
-      target: "/web-studio/organization?next=%2Fweb-studio&refused=1",
+      digest:
+        "NEXT_REDIRECT;replace;/web-studio/organization?next=%2Fweb-studio&refused=1;307;",
     });
     expect(state.set).toEqual([]);
   });

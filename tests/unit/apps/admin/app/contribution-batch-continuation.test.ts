@@ -1,6 +1,6 @@
 import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import { NextRequest, NextResponse } from "next/server";
-import { assert, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   BULK_RECEIPT_CREATE_UNKNOWN,
@@ -10,25 +10,20 @@ import {
   readContributionBatchResponse,
 } from "../../../../../apps/admin/app/(app)/contributions/batch-continuation";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
-import { withPlatformOperation } from "../../../../../packages/api/src/shared/with-operation";
-
-import type * as AuthModule from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
 
-const auth = vi.hoisted(() => ({ context: vi.fn() }));
+let unexpected: Error | undefined;
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: auth.context,
-}));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  const failure = unexpected;
+  unexpected = undefined;
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: vi.fn(() => ({ client: {}, error: null })),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
-}));
+  if (failure) {
+    throw failure;
+  }
+});
 
 function response(body: unknown, ok = true) {
   return {
@@ -259,19 +254,84 @@ describe("contribution batch continuation", () => {
   });
 
   it("takes a refusal the batch route answers through its operation wrapper as a refusal in its words, and marks no success or failure of the server", async () => {
-    auth.context.mockResolvedValue(staff());
+    const expected = staff();
+    const { assignment } = expected;
+    assert.isOk(assignment);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-test-only");
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { method, url } = new Request(input, init);
+        const project = "http://127.0.0.1:54321";
+
+        if (method === "GET" && url === `${project}/auth/v1/user`) {
+          return Response.json({ id: expected.userId, email: expected.email });
+        }
+
+        if (
+          method === "GET" &&
+          url ===
+            `${project}/rest/v1/profiles?select=id&user_id=eq.${assignment.userId}`
+        ) {
+          return Response.json({ id: expected.profileId });
+        }
+
+        if (
+          method === "POST" &&
+          url === `${project}/rest/v1/rpc/current_user_assignments`
+        ) {
+          return Response.json([
+            {
+              id: assignment.assignmentId,
+              user_id: assignment.userId,
+              tenant_id: assignment.tenantId,
+              role: assignment.membershipRole,
+              staff_role: assignment.staffRole,
+              is_tenant_admin: assignment.isTenantAdmin,
+              updated_at: assignment.revision,
+            },
+          ]);
+        }
+
+        unexpected = new Error(`Unexpected request: ${method} ${url}`);
+
+        throw unexpected;
+      },
+    );
+
+    const { withPlatformOperation } =
+      await import("../../../../../packages/api/src/shared/with-operation");
+
+    const session = Buffer.from(
+      JSON.stringify({
+        access_token: "test-session",
+        refresh_token: "offline-refresh",
+        expires_at: 4_102_444_800,
+      }),
+    ).toString("base64url");
+
+    const admissions = vi.fn();
 
     const request = () =>
       new NextRequest(
         "https://admin.example.test/api/admin/contribution-batches",
         {
           method: "POST",
-          headers: { cookie: "__Host-sb-127-auth-token=test-session" },
+          headers: {
+            cookie: `__Host-sb-127-auth-token=base64-${session}`,
+            "x-asym-role-class": "staff",
+            "x-asym-tenant": TENANT,
+            "x-asym-assignment": assignment.assignmentId,
+          },
         },
       );
 
     const route = (answer: () => NextResponse) =>
-      withPlatformOperation(async () => answer())(request());
+      withPlatformOperation(async ({ auth }) => {
+        admissions(auth);
+
+        return answer();
+      })(request());
 
     const refused = await route(() => {
       throw new ApiHttpError(
@@ -305,6 +365,8 @@ describe("contribution batch continuation", () => {
     );
 
     expect(done.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
+    expect(admissions).toHaveBeenCalledTimes(3);
+    expect(admissions).toHaveBeenCalledWith(expect.objectContaining(expected));
   });
 
   it("gives the first request and each step a deadline that covers reading the answer, so an answer whose body never arrives is an unknown outcome, the request is aborted, and the step is kept (red: it waited for ever)", async () => {

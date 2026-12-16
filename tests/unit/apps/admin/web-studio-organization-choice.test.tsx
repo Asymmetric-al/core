@@ -17,6 +17,8 @@ import {
   vi,
 } from "vitest";
 
+import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { isValidElement } from "react";
 import { isAsyncFunction } from "node:util/types";
 import {
@@ -48,57 +50,93 @@ type ChoiceState = {
         assignments: ReturnType<typeof row>[];
         organizationNames: Map<string, string>;
       };
-  choices:
-    | { kind: "signed_out" }
-    | {
-        kind: "choices";
-        organizations: {
-          tenantId: string;
-          name: string;
-          options: { subRole: null; assignmentId: string }[];
-        }[];
-      };
 };
 
 let signedIn: ChoiceState["signedIn"];
-let choicesState: ChoiceState["choices"];
 let cookiesSet: Cookie[];
 
-vi.mock("@asym/auth/context", () => ({
-  getSignedInAssignments: async () => signedIn,
-}));
+const session = JSON.stringify({
+  access_token: "studio-access",
+  refresh_token: "studio-refresh",
+  expires_at: 4_102_444_800,
+  user: { id: USER, email: "staff@example.org" },
+});
 
-vi.mock("@asym/api/auth/organization-choices", () => ({
-  loadWebStudioOrganizationChoices: async () => choicesState,
-}));
+const unexpected: string[] = [];
 
-vi.mock("@asym/database/supabase/server", () => ({
-  readSessionSignal: async () => null,
-}));
+function provideSession() {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  unexpected.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      unexpected.push(input instanceof Request ? input.url : input.toString());
+      const request = new Request(input, init);
+      const operation = `${request.method} ${request.url}`;
 
+      if (
+        signedIn.kind === "signed_in" &&
+        request.headers.get("authorization") === "Bearer studio-access"
+      ) {
+        if (operation === "GET https://example.supabase.co/auth/v1/user") {
+          unexpected.pop();
+
+          return Response.json({ id: USER, email: "staff@example.org" });
+        }
+
+        if (
+          operation ===
+          "POST https://example.supabase.co/rest/v1/rpc/current_user_assignments"
+        ) {
+          unexpected.pop();
+
+          return Response.json(
+            signedIn.assignments.map((assignmentRow) => ({
+              id: assignmentRow.assignmentId,
+              user_id: assignmentRow.userId,
+              tenant_id: assignmentRow.tenantId,
+              role: assignmentRow.membershipRole,
+              staff_role: assignmentRow.staffRole,
+              is_tenant_admin: assignmentRow.isTenantAdmin,
+              updated_at: assignmentRow.revision,
+            })),
+          );
+        }
+
+        if (
+          operation ===
+          "POST https://example.supabase.co/rest/v1/rpc/current_user_organizations"
+        ) {
+          unexpected.pop();
+
+          return Response.json(
+            Array.from(signedIn.organizationNames, ([tenant_id, name]) => ({
+              tenant_id,
+              name,
+            })),
+          );
+        }
+      }
+
+      throw new Error(operation);
+    },
+  );
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The organization chooser has no live Next render lifecycle to resolve connection before the session read.
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Exercise signed-in and signed-out choices and record cookie writes without a Next action request store.
 vi.mock("next/headers", () => ({
   cookies: async () => ({
+    getAll: () =>
+      signedIn.kind === "signed_in"
+        ? [{ name: "__Host-sb-example-auth-token", value: session }]
+        : [],
     set: (cookie: Cookie) => cookiesSet.push(cookie),
   }),
   // Slice A's redirect reads the proxy's address prefix; Web Studio has none.
   headers: async () => new Headers(),
-}));
-
-class RedirectError extends Error {
-  readonly target: string;
-  constructor(target: string) {
-    super(`NEXT_REDIRECT:${target}`);
-    this.target = target;
-    this.name = "RedirectError";
-  }
-}
-
-vi.mock("next/navigation", () => ({
-  redirect: (target: string) => {
-    throw new RedirectError(target);
-  },
 }));
 
 const { chooseWebStudioOrganization } =
@@ -136,8 +174,14 @@ async function choose(fields: Record<string, string>) {
   try {
     await chooseWebStudioOrganization(form(fields));
   } catch (error) {
-    if (error instanceof RedirectError) {
-      return error.target;
+    if (!isRedirectError(error)) {
+      throw error;
+    }
+
+    const target = getURLFromRedirectError(error);
+
+    if (target !== null) {
+      return target;
     }
 
     throw error;
@@ -155,27 +199,24 @@ beforeEach(() => {
       row(B, TB),
       row("00000000-0000-4000-8000-0000000000b2", TB, "donor"),
     ],
-    organizationNames: new Map(),
+    organizationNames: new Map([
+      [TA, "Alpha Mission"],
+      [TB, "Bravo Mission"],
+    ]),
   };
   cookiesSet = [];
-  choicesState = {
-    kind: "choices",
-    organizations: [
-      {
-        tenantId: TA,
-        name: "Alpha Mission",
-        options: [{ subRole: null, assignmentId: A }],
-      },
-      {
-        tenantId: TB,
-        name: "Bravo Mission",
-        options: [{ subRole: null, assignmentId: B }],
-      },
-    ],
-  };
+  provideSession();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.join(", ")}`);
+  }
+});
 
 function isAsyncPage(
   value: React.ReactElement["type"],
@@ -208,8 +249,14 @@ async function openChooserPage(params: Record<string, string>) {
 
     return result;
   } catch (error) {
-    if (error instanceof RedirectError) {
-      return error.target;
+    if (!isRedirectError(error)) {
+      throw error;
+    }
+
+    const target = getURLFromRedirectError(error);
+
+    if (target !== null) {
+      return target;
     }
 
     throw error;
@@ -303,7 +350,7 @@ describe("choosing an organization inside Web Studio", () => {
 
 describe("the chooser page (council C11)", () => {
   it("keeps the return address when it sends a signed-out person to sign in", async () => {
-    choicesState = { kind: "signed_out" };
+    signedIn = { kind: "signed_out" };
     await expect(
       openChooserPage({ next: "/web-studio/collections/pages?limit=10" }),
     ).resolves.toBe(

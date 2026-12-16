@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "http://localhost/crm"}
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { useMemo, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { QueryProvider } from "@asym/database/providers";
 import {
@@ -66,8 +72,12 @@ vi.mock("@asym/database/hooks", () => ({
   useUpdateCrmNamedView: useUpdateCrmNamedViewMock,
 }));
 
-const routerPushMock = vi.fn();
-const routerReplaceMock = vi.fn();
+const routerPushMock =
+  vi.fn<(url: string, options?: { scroll?: boolean }) => void>();
+
+const routerReplaceMock =
+  vi.fn<(url: string, options?: { scroll?: boolean }) => void>();
+
 let mockSearch = "";
 const routeListeners = new Set<() => void>();
 
@@ -80,35 +90,40 @@ function syncMockSearchFromRouterUrl(url: string) {
   }
 }
 
-vi.mock("next/navigation", async () => {
-  const { useSyncExternalStore } = await import("react");
+const router = {
+  back: vi.fn<() => void>(),
+  forward: vi.fn<() => void>(),
+  refresh: vi.fn<() => void>(),
+  prefetch: vi.fn<() => void>(),
+  push: routerPushMock,
+  replace: routerReplaceMock,
+  bfcacheId: "crm",
+};
 
-  return {
-    usePathname: () => "/crm",
-    useRouter: () => ({
-      push: routerPushMock,
-      replace: routerReplaceMock,
-    }),
-    useSearchParams: () => {
-      const search = useSyncExternalStore(
-        (listener) => {
-          routeListeners.add(listener);
+function subscribeToRoute(listener: () => void) {
+  routeListeners.add(listener);
 
-          return () => {
-            routeListeners.delete(listener);
-          };
-        },
-        () => mockSearch,
-      );
-
-      return new URLSearchParams(search);
-    },
+  return () => {
+    routeListeners.delete(listener);
   };
-});
+}
 
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
+function CrmProviders({ children }: { children: React.ReactNode }) {
+  const search = useSyncExternalStore(subscribeToRoute, () => mockSearch);
+  const params = useMemo(() => new URLSearchParams(search), [search]);
+
+  return (
+    <QueryProvider>
+      <AppRouterContext.Provider value={router}>
+        <PathnameContext.Provider value="/crm">
+          <SearchParamsContext.Provider value={params}>
+            {children}
+          </SearchParamsContext.Provider>
+        </PathnameContext.Provider>
+      </AppRouterContext.Provider>
+    </QueryProvider>
+  );
+}
 
 const DONOR_RECORD_ID = "record-donor-1";
 const DONATION_ID = "00000000-0000-4000-8000-00000000d001";
@@ -342,6 +357,43 @@ function crmDonorDetailFor(
 
 let CrmPage: CrmPageComponent;
 let fetchDescriptor: PropertyDescriptor | undefined;
+let unexpected: Error | undefined;
+
+function serveGift(
+  id: string | null,
+  respond: (
+    path: string,
+    init?: RequestInit,
+  ) => Promise<Pick<Response, "ok" | "json">>,
+  allowWrite = false,
+) {
+  Object.defineProperty(globalThis, "fetch", {
+    configurable: true,
+    value: async (path: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+
+      if (
+        id !== null &&
+        method === "GET" &&
+        path === `/api/admin/contribution-operations/${id}`
+      ) {
+        return await respond(path, init);
+      }
+
+      if (
+        allowWrite &&
+        method === "POST" &&
+        path === "/api/admin/contribution-operations/actions"
+      ) {
+        return await respond(path, init);
+      }
+
+      unexpected = new Error(`Unexpected request: ${method} ${path}`);
+
+      throw unexpected;
+    },
+  });
+}
 
 function mockQuery<T>(partial: {
   data: T;
@@ -416,6 +468,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       syncMockSearchFromRouterUrl(url);
     });
     fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, "fetch");
+    serveGift(null, vi.fn());
     installDom();
 
     useAdminCrmRecordsInfiniteGridMock.mockReturnValue({
@@ -476,6 +529,13 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     } else {
       Reflect.deleteProperty(globalThis, "fetch");
     }
+
+    const failure = unexpected;
+    unexpected = undefined;
+
+    if (failure) {
+      throw failure;
+    }
   });
 
   it.each([
@@ -518,9 +578,9 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       );
 
       const view = render(
-        <QueryProvider>
+        <CrmProviders>
           <CrmPage />
-        </QueryProvider>,
+        </CrmProviders>,
       );
 
       await expect(
@@ -559,9 +619,9 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       );
 
       const view = render(
-        <QueryProvider>
+        <CrmProviders>
           <CrmPage />
-        </QueryProvider>,
+        </CrmProviders>,
       );
 
       await expect(view.findByText("Call logged")).resolves.toBeTruthy();
@@ -576,7 +636,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     useAdminCrmRecordDetailMock.mockReturnValue(mockQuery({ data: undefined }));
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <DetailDrawer
           contact={{
             ...crmGridRow,
@@ -593,7 +653,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
           onClose={vi.fn<() => void>()}
           onOpenGift={vi.fn<() => void>()}
         />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     await expect(view.findByText("$12.34")).resolves.toBeTruthy();
@@ -608,15 +668,12 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       Response.json(contributionDetailPayload),
     );
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    serveGift(DONATION_ID, fetchMock);
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     const giftButton = await view.findByRole("button", {
@@ -664,15 +721,12 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       json: async () => contributionDetailPayload,
     });
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    serveGift(DONATION_ID, fetchMock);
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     const giftButton = await view.findByRole("button", {
@@ -718,18 +772,18 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
   it("restores focus to the originating gift row after closing detail", async () => {
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      DONATION_ID,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () => contributionDetailPayload,
       }),
-    });
+    );
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     const giftButton = await view.findByRole("button", {
@@ -764,15 +818,12 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       json: async () => contributionDetailPayloadFor(donationId),
     });
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    serveGift(donationId, fetchMock);
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     // One server-computed next-best action per row (#270).
@@ -817,18 +868,18 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       sorting: [],
       tableError: null,
     });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      DONATION_ID,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () => contributionDetailPayload,
       }),
-    });
+    );
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     await expect(view.findByText("Gift history")).resolves.toBeTruthy();
@@ -882,15 +933,12 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       };
     });
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    serveGift(donationId, fetchMock, true);
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     fireEvent.click(
@@ -993,15 +1041,12 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       };
     });
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    serveGift(donationId, fetchMock, true);
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     fireEvent.click(
@@ -1059,15 +1104,12 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       };
     });
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    serveGift(donationId, fetchMock, true);
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     expect(view.queryByText("Updated just now")).toBeNull();
@@ -1125,15 +1167,12 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       json: async () => contributionDetailPayloadFor(donationId),
     });
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    serveGift(donationId, fetchMock);
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     fireEvent.click(
@@ -1200,15 +1239,12 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       };
     });
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    serveGift(donationId, fetchMock, true);
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     fireEvent.click(
@@ -1280,15 +1316,12 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       };
     });
 
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    serveGift(donationId, fetchMock, true);
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     fireEvent.click(
@@ -1329,7 +1362,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     );
 
     for (const [route] of routerPushMock.mock.calls) {
-      expect(String(route)).toMatch(/^\/crm(\?|$)/);
+      expect(route).toMatch(/^\/crm(\?|$)/);
     }
   });
 
@@ -1339,18 +1372,18 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     useAdminCrmRecordDetailMock.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      donationId,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () => contributionDetailPayloadFor(donationId),
       }),
-    });
+    );
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     const trigger = await view.findByRole("button", { name: "Resend receipt" });
@@ -1379,15 +1412,12 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   it("strips malformed gift deep links while preserving donor context", async () => {
     mockSearch = `donor=${DONOR_RECORD_ID}&gift=not-a-uuid`;
     const fetchMock = vi.fn();
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    serveGift(null, fetchMock);
 
     render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     await waitFor(() => {
@@ -1424,19 +1454,19 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         },
       }),
     );
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      donationId,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () =>
           contributionDetailPayloadFor(donationId, reviewOptions),
       }),
-    });
+    );
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     await expect(
@@ -1472,19 +1502,19 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         },
       }),
     );
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      donationId,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () =>
           contributionDetailPayloadFor(donationId, reviewOptions),
       }),
-    });
+    );
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     await expect(
@@ -1509,18 +1539,18 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       isPending: false,
       mutate: pinMutate,
     });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      donationId,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () => contributionDetailPayloadFor(donationId),
       }),
-    });
+    );
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     const trigger = await view.findByRole("button", {
@@ -1594,18 +1624,18 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         },
       }),
     );
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      giftA,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () => contributionDetailPayloadFor(giftA),
       }),
-    });
+    );
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     const giftButtons = await view.findAllByRole("button", {
@@ -1648,18 +1678,18 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       isPending: false,
       mutate: viewSettingsMutate,
     });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      donationId,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () => contributionDetailPayloadFor(donationId),
       }),
-    });
+    );
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     const trigger = await view.findByRole("button", {
@@ -1707,18 +1737,18 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         },
       }),
     );
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      donationId,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () => contributionDetailPayloadFor(donationId),
       }),
-    });
+    );
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     const trigger = await view.findByRole("button", {
@@ -1764,18 +1794,18 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       isPending: false,
       mutate: tenantDefaultMutate,
     });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      donationId,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () => contributionDetailPayloadFor(donationId),
       }),
-    });
+    );
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     const trigger = await view.findByRole("button", {
@@ -1841,18 +1871,18 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         },
       }),
     );
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      donationId,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () => contributionDetailPayloadFor(donationId),
       }),
-    });
+    );
 
     return render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
   }
 
@@ -1958,18 +1988,18 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       isPending: true,
       mutate: tenantDefaultMutate,
     });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      donationId,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () => contributionDetailPayloadFor(donationId),
       }),
-    });
+    );
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     const trigger = await view.findByRole("button", {
@@ -2032,18 +2062,18 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       isPending: false,
       mutate: viewSettingsMutate,
     });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      donationId,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () => contributionDetailPayloadFor(donationId),
       }),
-    });
+    );
 
     render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     await waitFor(() => {
@@ -2109,18 +2139,18 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       isPending: false,
       mutate: deleteMutate,
     });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: vi.fn().mockResolvedValue({
+    serveGift(
+      donationId,
+      vi.fn().mockResolvedValue({
         ok: true,
         json: async () => contributionDetailPayloadFor(donationId),
       }),
-    });
+    );
 
     const view = render(
-      <QueryProvider>
+      <CrmProviders>
         <CrmPage />
-      </QueryProvider>,
+      </CrmProviders>,
     );
 
     // The compact switcher sits near the gift-history toolbar and shows

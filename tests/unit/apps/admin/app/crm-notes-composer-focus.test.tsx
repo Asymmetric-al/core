@@ -55,10 +55,6 @@ vi.mock("@asym/database/hooks", () => ({
   }),
 }));
 
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn(), dismiss: vi.fn() },
-}));
-
 let NotesPage: ComponentType;
 
 function deferred() {

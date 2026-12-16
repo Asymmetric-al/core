@@ -22,21 +22,85 @@ const state = vi.hoisted(() => ({
   signedIn: {
     kind: "signed_in",
     userId: "",
-    assignments: new Array<unknown>(),
+    assignments: new Array<ReturnType<typeof assignment>>(),
     organizationNames: new Map<string, string>(),
   },
   cookie: undefined as string | undefined,
   headers: new Headers(),
 }));
 
-vi.mock("@asym/auth/context", () => ({
-  getSignedInAssignments: async () => state.signedIn,
-}));
+const session = JSON.stringify({
+  access_token: "studio-access",
+  refresh_token: "studio-refresh",
+  expires_at: 4_102_444_800,
+  user: { id: USER, email: "staff@example.org" },
+});
 
+const unexpected: string[] = [];
+
+function provideSession() {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  unexpected.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      unexpected.push(input instanceof Request ? input.url : input.toString());
+      const request = new Request(input, init);
+      const operation = `${request.method} ${request.url}`;
+
+      if (request.headers.get("authorization") === "Bearer studio-access") {
+        if (operation === "GET https://example.supabase.co/auth/v1/user") {
+          unexpected.pop();
+
+          return Response.json({ id: USER, email: "staff@example.org" });
+        }
+
+        if (
+          operation ===
+          "POST https://example.supabase.co/rest/v1/rpc/current_user_assignments"
+        ) {
+          unexpected.pop();
+
+          return Response.json(
+            state.signedIn.assignments.map((assignmentRow) => ({
+              id: assignmentRow.assignmentId,
+              user_id: assignmentRow.userId,
+              tenant_id: assignmentRow.tenantId,
+              role: assignmentRow.membershipRole,
+              staff_role: assignmentRow.staffRole,
+              is_tenant_admin: assignmentRow.isTenantAdmin,
+              updated_at: assignmentRow.revision,
+            })),
+          );
+        }
+
+        if (
+          operation ===
+          "POST https://example.supabase.co/rest/v1/rpc/current_user_organizations"
+        ) {
+          unexpected.pop();
+
+          return Response.json(
+            Array.from(
+              state.signedIn.organizationNames,
+              ([tenant_id, name]) => ({ tenant_id, name }),
+            ),
+          );
+        }
+      }
+
+      throw new Error(operation);
+    },
+  );
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The entry page runs outside a Next request. Resolve connection before reading the signed-in assignments for the named address.
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the stamped address and Web Studio selection cookie to access checks outside Next request storage.
 vi.mock("next/headers", () => ({
   cookies: async () => ({
+    getAll: () => [{ name: "__Host-sb-example-auth-token", value: session }],
     get: (name: string) =>
       name === WEB_STUDIO_TENANT_COOKIE && state.cookie !== undefined
         ? { name, value: state.cookie }
@@ -44,26 +108,6 @@ vi.mock("next/headers", () => ({
     set: () => undefined,
   }),
   headers: async () => state.headers,
-}));
-
-class RedirectError extends Error {
-  readonly target: string;
-
-  constructor(target: string) {
-    super(`NEXT_REDIRECT:${target}`);
-    this.name = "RedirectError";
-    this.target = target;
-  }
-}
-
-vi.mock("next/navigation", () => ({
-  redirect: (target: string) => {
-    throw new RedirectError(target);
-  },
-  permanentRedirect: (target: string) => {
-    throw new RedirectError(target);
-  },
-  unstable_rethrow: () => undefined,
 }));
 
 const { requireWebStudioAccess } =
@@ -95,7 +139,7 @@ const P_DEV_B = assignment(0x9_03, TB);
 const P = [P_DEV_A, P_FIN_A, P_DEV_B];
 const Q = [assignment(0x9_11, TA, "staff", "member_care")];
 
-function signedIn(assignments: unknown[]) {
+function signedIn(assignments: ReturnType<typeof assignment>[]) {
   state.signedIn = {
     kind: "signed_in",
     userId: USER,
@@ -132,6 +176,7 @@ const finance = {
 beforeEach(() => {
   vi.stubEnv("PAYLOAD_SECRET", SECRET);
   signedIn(P);
+  provideSession();
   state.cookie = undefined;
   state.headers = new Headers();
 });
@@ -139,6 +184,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.join(", ")}`);
+  }
 });
 
 describe("on: the entry link", () => {

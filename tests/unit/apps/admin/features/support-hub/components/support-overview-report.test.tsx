@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { supportHubQueryKeys } from "@asym/database/query-keys";
+import { supportQueries } from "../support-fixture";
+import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import {
+  cleanup,
+  render as renderBase,
+  screen,
+  within,
+} from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
@@ -74,35 +82,15 @@ const SERIES = {
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-reports",
   () => ({
-    useSupportReport: (slice: keyof typeof SERIES) => ({ data: SERIES[slice] }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/report-state",
-  () => ({
-    useSupportReportRouteState: () => ({
-      request: (slice: string) => slice,
-      state: { groupBy: "week" },
+    useSupportReport: ({ slice }: { slice: keyof typeof SERIES }) => ({
+      data: SERIES[slice],
     }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters",
-  () => ({
-    ReportFilters: ({ trailing }: { trailing: React.ReactNode }) => trailing,
   }),
 );
 
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportExportMenu",
   () => ({ ReportExportMenu: exportMenu }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportLineChart",
-  () => ({ ReportLineChart: () => null }),
 );
 
 vi.mock(
@@ -129,6 +117,39 @@ vi.mock(
   }),
 );
 
+const unexpected: string[] = [];
+
+function refuse(operation: string): never {
+  unexpected.push(operation);
+  throw new Error(operation);
+}
+
+function render(ui: React.ReactElement) {
+  const { client, wrapper: Queries, fetchSupport } = supportQueries();
+  vi.stubGlobal("fetch", fetchSupport);
+
+  for (const key of [
+    supportHubQueryKeys.agents,
+    supportHubQueryKeys.teams,
+    supportHubQueryKeys.inboxes,
+    supportHubQueryKeys.labels,
+  ]) {
+    client.setQueryData(key, []);
+  }
+
+  fetchSupport.mockImplementation(async (path) => refuse(path));
+
+  return renderBase(ui, {
+    wrapper: ({ children }) => (
+      <Queries>
+        <NuqsTestingAdapter searchParams="?groupBy=week">
+          {children}
+        </NuqsTestingAdapter>
+      </Queries>
+    ),
+  });
+}
+
 beforeEach(() => {
   // The report table sits on the shared data grid, which reads the
   // viewport and its own width.
@@ -153,6 +174,12 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(
+      `Unexpected support requests: ${unexpected.splice(0).join(", ")}`,
+    );
+  }
 });
 
 describe("Support overview report", () => {

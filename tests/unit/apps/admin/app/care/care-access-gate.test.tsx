@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 
 import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { adminSurfaceQueryKeys } from "@asym/database/query-keys";
+import {
   getNavItemsByRole,
   getNavSectionsByRole,
 } from "@asym/config/navigation";
@@ -30,58 +37,62 @@ import CareSettingsPage from "../../../../../../apps/admin/app/(app)/care/settin
 import { MissionControlNavigationSearch } from "../../../../../../apps/admin/features/mission-control/components/navigation-search";
 import { MissionControlHome } from "../../../../../../apps/admin/features/mission-control/components/tiles/mission-control-home";
 
-const hooks = vi.hoisted(() => ({
-  useCareDashboard: vi.fn(),
-  useCarePersonnel: vi.fn(),
-  useMemberCareDetailQuery: vi.fn(),
-}));
+const dashboard = {
+  personnel: [],
+  personnelTotal: 0,
+  activities: [],
+  requirements: [],
+  goals: [],
+  lastContacts: {},
+};
 
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ id: "missionary-1" }),
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
-}));
+const careRead = vi.fn<(path: string) => Response>();
+let client: QueryClient;
 
-vi.mock("@asym/database/hooks", () => ({
-  useCareDashboard: hooks.useCareDashboard,
-  useCarePersonnel: hooks.useCarePersonnel,
-  useMemberCareDetailQuery: hooks.useMemberCareDetailQuery,
-  useMissionControlNeedsAttention: () => ({
-    data: undefined,
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-  }),
-  useUnreviewedWorkersCount: () => ({
-    data: 0,
-    isPending: false,
-    isError: false,
-    refetch: vi.fn(),
-  }),
-  useCareProfile: vi.fn(),
-  useCareActivity: vi.fn(),
-  useCarePrivateNotes: vi.fn(),
-  useCreateCareThreadPost: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useCreateCarePrivateNote: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useCreatePrivateNote: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useCreateOrUpdateCareGoal: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useLogCareActivity: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useUpsertCareRequirement: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useSetManualAttentionFlag: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useLogActivity: () => ({ isPending: false, mutateAsync: vi.fn() }),
-}));
+const router = {
+  back: vi.fn<() => void>(),
+  forward: vi.fn<() => void>(),
+  refresh: vi.fn<() => void>(),
+  push: vi.fn<() => void>(),
+  replace: vi.fn<() => void>(),
+  prefetch: vi.fn<() => void>(),
+  bfcacheId: "admin",
+};
+
+const profileParams = { id: "missionary-1" };
 
 function renderWithBootstrap(
   ui: React.ReactNode,
   opts: { role: string; capabilities: string[] },
 ) {
-  vi.stubGlobal("fetch", async (url: string) => {
-    if (url !== "/api/auth/session") {
-      throw new Error(`Unexpected request ${url}`);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if ((init?.method ?? "GET") === "GET") {
+      if (url === "/api/auth/session") {
+        return Response.json({
+          user: { id: "user-1", email: "staff@example.test" },
+        });
+      }
+
+      if (url === "/api/admin/workers/unreviewed-count") {
+        return Response.json({ count: 0 });
+      }
+
+      if (url === "/api/admin/mission-control/needs-attention") {
+        return Response.json({ groups: [], items: [] });
+      }
+
+      if (
+        url === "/api/admin/member-care/dashboard" ||
+        url === "/api/admin/member-care/directory/missionary-1"
+      ) {
+        return careRead(url);
+      }
     }
 
-    return Response.json({
-      user: { id: "user-1", email: "staff@example.test" },
-    });
+    unexpected = new Error(`Unexpected request ${url}`);
+
+    throw unexpected;
   });
 
   const initialState = createMCBootstrapState({
@@ -95,40 +106,30 @@ function renderWithBootstrap(
     tenant: { id: "tenant-1", name: "Test Org", slug: "test-org" },
   });
 
-  return render(<MCProvider initialState={initialState}>{ui}</MCProvider>);
+  return render(
+    <QueryClientProvider client={client}>
+      <AppRouterContext.Provider value={router}>
+        <PathParamsContext.Provider value={profileParams}>
+          <MCProvider initialState={initialState}>{ui}</MCProvider>
+        </PathParamsContext.Provider>
+      </AppRouterContext.Provider>
+    </QueryClientProvider>,
+  );
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  hooks.useCareDashboard.mockReturnValue({
-    isLoading: false,
-    isError: false,
-    data: {
-      personnel: [],
-      personnelTotal: 0,
-      activities: [],
-      requirements: [],
-      goals: [],
-      lastContacts: {},
-    },
-    refetch: vi.fn(),
-  });
-  hooks.useCarePersonnel.mockReturnValue({
-    isLoading: false,
-    isError: false,
-    data: [],
-    personnelTotal: 0,
-    activities: [],
-    requirements: [],
-    lastContacts: {},
-    refetch: vi.fn(),
-  });
-  hooks.useMemberCareDetailQuery.mockReturnValue({
-    isPending: false,
-    isError: false,
-    data: null,
-    refetch: vi.fn(),
-  });
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  careRead.mockImplementation((path: string) =>
+    path === "/api/admin/member-care/dashboard"
+      ? Response.json(dashboard)
+      : Response.json(null, { status: 404 }),
+  );
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
     configurable: true,
     value: vi.fn(),
@@ -143,9 +144,18 @@ beforeEach(() => {
   );
 });
 
+let unexpected: Error | undefined;
+
 afterEach(() => {
   cleanup();
+  client?.clear();
   vi.unstubAllGlobals();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
@@ -296,66 +306,68 @@ describe("Member Care pages no-access state (W4b-R14)", () => {
         screen.queryByText(/Check your connection and try again/i),
       ).toBeNull();
       expect(screen.queryByRole("button", { name: /Try again/i })).toBeNull();
-      expect(hooks.useCareDashboard).not.toHaveBeenCalled();
-      expect(hooks.useCarePersonnel).not.toHaveBeenCalled();
-      expect(hooks.useMemberCareDetailQuery).not.toHaveBeenCalled();
+      expect(
+        client.getQueryState(adminSurfaceQueryKeys.memberCareDashboard),
+      ).toBeUndefined();
+      expect(
+        client
+          .getQueryCache()
+          .findAll({ queryKey: adminSurfaceQueryKeys.memberCareDetail }),
+      ).toHaveLength(0);
+      expect(careRead).not.toHaveBeenCalled();
     },
   );
 
-  it("renders explicit no-access state on mid-session 403 error across dashboard, directory, and profile", () => {
-    const forbidden = Object.assign(new Error("Forbidden"), { status: 403 });
-
-    hooks.useCareDashboard.mockReturnValue({
-      isLoading: false,
-      isError: true,
-      error: forbidden,
-      refetch: vi.fn(),
-    });
+  it("renders explicit no-access state on mid-session 403 error across dashboard, directory, and profile", async () => {
+    const refusal = Response.json({ error: "Forbidden" }, { status: 403 });
+    careRead
+      .mockReturnValueOnce(refusal.clone())
+      .mockReturnValueOnce(refusal.clone())
+      .mockReturnValueOnce(refusal);
     renderWithBootstrap(<MemberCareDashboardPage />, {
       role: "staff",
       capabilities: ["admin.dashboard.access", "care.access"],
     });
-    expect(screen.getByRole("note").textContent).toMatch(/Member Care/i);
+    expect((await screen.findByRole("note")).textContent).toMatch(
+      /Member Care/i,
+    );
+    expect(careRead).toHaveBeenLastCalledWith(
+      "/api/admin/member-care/dashboard",
+    );
     expect(
       screen.queryByText(/Check your connection and try again/i),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /Try again/i })).toBeNull();
     cleanup();
 
-    hooks.useCarePersonnel.mockReturnValue({
-      isLoading: false,
-      isError: true,
-      error: forbidden,
-      data: [],
-      personnelTotal: 0,
-      activities: [],
-      requirements: [],
-      lastContacts: {},
-      refetch: vi.fn(),
-    });
+    client.clear();
     renderWithBootstrap(<CareDirectoryPage />, {
       role: "staff",
       capabilities: ["admin.dashboard.access", "care.access"],
     });
-    expect(screen.getByRole("note").textContent).toMatch(/Member Care/i);
+    expect((await screen.findByRole("note")).textContent).toMatch(
+      /Member Care/i,
+    );
+    expect(careRead).toHaveBeenLastCalledWith(
+      "/api/admin/member-care/dashboard",
+    );
     expect(
       screen.queryByText(/Check your connection and try again/i),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /Try again/i })).toBeNull();
     cleanup();
 
-    hooks.useMemberCareDetailQuery.mockReturnValue({
-      isPending: false,
-      isError: true,
-      error: forbidden,
-      data: undefined,
-      refetch: vi.fn(),
-    });
+    client.clear();
     renderWithBootstrap(<CareProfilePage />, {
       role: "staff",
       capabilities: ["admin.dashboard.access", "care.access"],
     });
-    expect(screen.getByRole("note").textContent).toMatch(/Member Care/i);
+    expect((await screen.findByRole("note")).textContent).toMatch(
+      /Member Care/i,
+    );
+    expect(careRead).toHaveBeenLastCalledWith(
+      "/api/admin/member-care/directory/missionary-1",
+    );
     expect(
       screen.queryByText(/Check your connection and try again/i),
     ).toBeNull();
