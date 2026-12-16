@@ -554,7 +554,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         },
       });
 
-      return service("SELECT public.apply_invoice($1,$2,$3) AS answer", [
+      return await service("SELECT public.apply_invoice($1,$2,$3) AS answer", [
         args.p_event,
         args.p_attempt,
         args.p_payments,
