@@ -396,6 +396,42 @@ describe("the receipt resend worker", () => {
     expect(client.reads.indexOf("email_send_logs")).toBeGreaterThan(0);
   });
 
+  it("never falls back to the gift's latest delivery after the bound version was superseded", async () => {
+    const client = world({
+      ledger: [
+        ledgerRow({
+          context: {
+            donationId: DONATION,
+            requestedBy: ASSIGNMENT,
+            resendOf: PARENT,
+            factsId: CHILD,
+            factsVersion: 2,
+            donorId: DONOR,
+            intent: "copy",
+          },
+        }),
+      ],
+      answers: {
+        mail_delivery_receipt_request_anchored: { outcome: "superseded" },
+      },
+    });
+
+    expect(await run(client)).toBe("superseded");
+    expect(client.rpcs).toContainEqual([
+      "mail_delivery_receipt_request_anchored",
+      {
+        p_expected_tenant_id: TENANT,
+        p_source_id: GIFT,
+        p_dispatch_id: DISPATCH,
+        p_failure_code: null,
+      },
+    ]);
+    expect(client.rpcs.map(([name]) => name)).not.toContain(
+      "mail_delivery_open_anchored",
+    );
+    expect(providerCalls()).toBe(0);
+  });
+
   it("picks up a freshly queued row, which has no attempt yet, by counting its own attempt, and goes on to open the receipt delivery", async () => {
     const ledger = [ledgerRow({ dispatch_attempts: 0 })];
     const client = world({ ledger });

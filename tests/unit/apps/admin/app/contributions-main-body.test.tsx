@@ -548,11 +548,21 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
   });
 
-  it("includes already-sent receipts once the admin chooses to resend them", async () => {
+  it("includes the reviewed receipt and version once the admin chooses to resend it", async () => {
     const fetchMock = stubBatchFetch();
+    const parent = "11111111-1111-4111-8111-111111111119";
 
     const rows = [
       makeContribution({
+        receiptState: {
+          state: "sent",
+          factsVersion: 2,
+          receiptNumber: 7,
+          attemptedAt: null,
+          nextAttemptAt: null,
+          reason: null,
+          attemptId: parent,
+        },
         receiptStatus: "sent",
         receiptSent: true,
       }),
@@ -602,7 +612,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         .body,
     ) as { records: { id: string }[] };
 
-    expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
+    expect(body.records).toMatchObject([
+      { id: rows[0].id, expectedFactsVersion: 2, resendOf: parent },
+    ]);
   });
 
   it("does not claim skipped gifts need no first receipt when only resends are possible", async () => {

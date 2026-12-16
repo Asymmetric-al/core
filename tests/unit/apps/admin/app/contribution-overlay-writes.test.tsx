@@ -626,6 +626,7 @@ function queuedAnswer() {
 
 function stubReceiptRoutes(input: {
   attemptForRead: (read: number) => Attempt;
+  factsVersion?: number;
   answer?: () => Response;
 }) {
   const bodies: Record<string, unknown>[] = [];
@@ -642,7 +643,26 @@ function stubReceiptRoutes(input: {
 
       reads += 1;
 
-      return Response.json(receiptDetailAnswer(input.attemptForRead(reads)));
+      const answer = receiptDetailAnswer(input.attemptForRead(reads));
+
+      return Response.json({
+        ...answer,
+        contribution: {
+          ...answer.contribution,
+          ...(input.factsVersion
+            ? {
+                receiptState: {
+                  state: "sent",
+                  factsVersion: input.factsVersion,
+                  receiptNumber: 18,
+                  attemptedAt: null,
+                  nextAttemptAt: null,
+                  reason: null,
+                },
+              }
+            : {}),
+        },
+      });
     }),
   );
 
@@ -696,6 +716,21 @@ describe("a receipt send from the gift detail is queued", () => {
       actionType: "resend_receipt",
       sourceSurface: "contribution_hub",
       idempotencyKey: expect.stringMatching(UUID),
+    });
+  });
+
+  it("sends the reviewed leaf and the same version the confirmation displayed", async () => {
+    const routes = stubReceiptRoutes({
+      factsVersion: 2,
+      attemptForRead: () => ({ id: PARENT_ID, status: "sent" }),
+    });
+
+    const view = renderOverlay();
+    await confirmResend(view);
+    await waitFor(() => expect(routes.bodies).toHaveLength(1));
+    expect(routes.bodies[0]?.payload).toEqual({
+      resendOf: PARENT_ID,
+      expectedFactsVersion: 2,
     });
   });
 

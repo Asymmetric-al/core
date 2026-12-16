@@ -48,14 +48,18 @@ export function receiptFiles(db: pg.Client) {
     }),
   };
 
-  async function readyFile(tenantId: string, stagedGiftId: string) {
+  async function readyFile(
+    tenantId: string,
+    stagedGiftId: string,
+    factsId?: string,
+  ) {
     const file = (
       await db.query(
         `SELECT r.id,r.storage_key,r.facts_id,f.donor_id FROM public.gift_receipt_files r
         JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
         JOIN public.posted_gifts g ON (g.tenant_id,g.id)=(f.tenant_id,f.posted_gift_id)
-        WHERE g.tenant_id=$1 AND g.staged_gift_id=$2`,
-        [tenantId, stagedGiftId],
+        WHERE g.tenant_id=$1 AND g.staged_gift_id=$2 AND ($3::uuid IS NULL OR f.id=$3)`,
+        [tenantId, stagedGiftId, factsId ?? null],
       )
     ).rows[0];
 
@@ -96,7 +100,7 @@ export function receiptFiles(db: pg.Client) {
         ...(email ? { contact: { email, first: "Mail", last: "Donor" } } : {}),
       });
 
-      await pay(db, intake);
+      const { pi } = await pay(db, intake);
       const staged = (await giftOf(db, intake.donationId))!;
       await role(db, null);
 
@@ -143,6 +147,7 @@ export function receiptFiles(db: pg.Client) {
       return {
         tenantId: side.tenant,
         donationId: intake.donationId,
+        pi,
         stagedGiftId: staged.id as string,
         donorId: file.donor_id as string,
         fileId: file.id as string,

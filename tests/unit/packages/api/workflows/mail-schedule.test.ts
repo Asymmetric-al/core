@@ -1447,6 +1447,70 @@ describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under
     });
   });
 
+  it.each([
+    ["within the window", "2026-12-03T09:49:00.000Z", 1],
+    ["past 23 hours", "2026-12-02T11:00:00.000Z", 0],
+  ] as const)(
+    "takes up the exact child key %s",
+    async (_, requestedAt, calls) => {
+      const key = `${TARGET_KEY}/resend/${MOVED}`;
+
+      const { client, result } = await targetRun({
+        rows: [
+          sweepRow({
+            submission_key: key,
+            resend_of: MOVED,
+            status: "submitting",
+            requested_at: requestedAt,
+          }),
+        ],
+        targets: [],
+        log: {
+          id: RECORD,
+          status: "submitting",
+          resend_of: MOVED,
+          idempotency_key: key,
+          metadata: { ...PINS, receipt_attachment_version: 1 },
+        },
+        answers: {
+          mail_delivery_open_anchored: {
+            id: RECORD,
+            status: "submitting",
+            created: false,
+            requested_at: requestedAt,
+          },
+          mail_delivery_claim_anchored: {
+            id: RECORD,
+            claimed: true,
+            repeat: true,
+            status: "submitting",
+            submission_key: key,
+            address_format: 2,
+          },
+        },
+      });
+
+      expect(result).toMatchObject({ failures: 0, called: calls });
+      expect(sendEmailMock).toHaveBeenCalledTimes(calls);
+
+      if (calls) {
+        expect(
+          client.rpcs.find(
+            ([name]) => name === "mail_delivery_open_anchored",
+          )?.[1].p_request,
+        ).toMatchObject({
+          submission_key: key,
+          resend_of: null,
+          follow_up: false,
+        });
+        expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
+          idempotencyKey: key,
+          attachments: [{ content: PDF }],
+        });
+      }
+    },
+  );
+
   it("takes over a stalled target delivery from its stored key and pins, never from the gift's latest version", async () => {
     const { client, result } = await takeoverRun();
 

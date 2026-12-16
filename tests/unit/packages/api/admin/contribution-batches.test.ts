@@ -330,6 +330,25 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
     expect(session.client.from).not.toHaveBeenCalled();
   }, 30_000);
 
+  it("passes each confirmed receipt version and reviewed leaf to the batch command", async () => {
+    const session = sessionWith({ data: commandAnswer([]) });
+
+    const reviewed = records(2).map((record, index) => ({
+      ...record,
+      receiptStatus: index === 0 ? "sent" : "pending",
+      expectedFactsVersion: index + 2,
+      ...(index === 0 ? { resendOf: routeGift(8) } : {}),
+    }));
+
+    expect((await post(body({ records: reviewed }), session)).status).toBe(200);
+    expect(session.calls[0]?.[1]).toMatchObject({
+      p_items: [
+        { expected_facts_version: 2, copy: true, resend_of: routeGift(8) },
+        { expected_facts_version: 3 },
+      ],
+    });
+  });
+
   it("answers 403 without contributions.manage_receipts and makes no call", async () => {
     const session = sessionWith({ data: commandAnswer([]) });
 

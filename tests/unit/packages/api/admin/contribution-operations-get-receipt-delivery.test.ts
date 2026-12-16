@@ -440,6 +440,35 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     );
   });
 
+  it("never offers a historical delivery as the parent of an owed replacement", async () => {
+    const rpc = vi.spyOn(detailSession, "rpc").mockResolvedValueOnce({
+      data: [
+        {
+          contribution_id: CONTRIBUTION_ID,
+          state: "owed",
+          receipt_status: "pending",
+          facts_version: 2,
+          receipt_number: 21,
+          attempted_at: null,
+          next_attempt_at: null,
+          reason: null,
+          attempt_id: null,
+        },
+      ] as never,
+      error: null,
+    });
+
+    try {
+      const answer = await contributionOf({ receiptStatus: "sent" });
+      expect(answer).toMatchObject({
+        receiptState: { state: "owed", factsVersion: 2 },
+        receiptAttempt: null,
+      });
+    } finally {
+      rpc.mockRestore();
+    }
+  });
+
   it("offers evidence on the server answer only for the receipt manager and current deliverable unknown receipt", async () => {
     Object.assign(recordedDelivery, { status: "unknown" });
     const answer = await contributionOf({ receiptStatus: "pending" });
