@@ -1,3 +1,8 @@
+import {
+  getURLFromRedirectError,
+  getRedirectStatusCodeFromError,
+} from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +26,7 @@ const provider = vi.hoisted(() => ({
 
 beforeEach(() => stubSupabasePublicEnv("http://localhost:54321", "fixture"));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A persistent getUser outage must survive the chooser's second request without contacting Auth or running an assignment RPC.
 vi.mock("@supabase/ssr", async (original) => ({
   ...(await original()),
   createServerClient: () => ({
@@ -29,11 +35,13 @@ vi.mock("@supabase/ssr", async (original) => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The chooser calls connection() before checking the provider outage. Next throws outside a render request, so supply that request boundary for the server-render test.
 vi.mock("next/server", async (original) => ({
   ...(await original()),
   connection: async () => undefined,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The chooser action and its retry need the same local host and an observable cookie jar to prove an outage writes no selection.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3030" }),
   cookies: async () => ({
@@ -41,22 +49,6 @@ vi.mock("next/headers", () => ({
     get: () => undefined,
     set: provider.setCookie,
   }),
-}));
-
-class RedirectError extends Error {
-  readonly target: string;
-  constructor(target: string) {
-    super(target);
-    this.name = "RedirectError";
-    this.target = target;
-  }
-}
-
-vi.mock("next/navigation", async (original) => ({
-  ...(await original()),
-  redirect: (to: string) => {
-    throw new RedirectError(to);
-  },
 }));
 
 const nextPage = "/web-studio/collections/pages?limit=10";
@@ -74,18 +66,23 @@ async function renderChooser(address: URL) {
 
 async function followOutageRedirect(request: Promise<unknown>) {
   const redirect = await request.catch((error: unknown) => {
-    if (error instanceof RedirectError) {
+    if (isRedirectError(error)) {
       return error;
     }
 
     throw error;
   });
 
-  if (!(redirect instanceof RedirectError)) {
+  if (!isRedirectError(redirect)) {
     throw new TypeError("Expected an outage redirect");
   }
 
-  const address = new URL(redirect.target, "http://localhost:3030");
+  const address = new URL(
+    getURLFromRedirectError(redirect),
+    "http://localhost:3030",
+  );
+
+  expect(getRedirectStatusCodeFromError(redirect)).toBe(307);
   expect(address.searchParams.get("next")).toBe(nextPage);
   await expect(renderChooser(address)).resolves.toContain(
     "Your organizations didn’t load",

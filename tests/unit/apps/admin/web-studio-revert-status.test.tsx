@@ -16,6 +16,7 @@ interface RevisionInfo {
 
 let info: RevisionInfo;
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload's document provider loads permissions and version state from the editor. Revert must stay disabled for a changed revision and disappear for each ineligible document.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({ useDocumentInfo: () => info }),

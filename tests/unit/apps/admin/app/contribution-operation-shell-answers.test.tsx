@@ -28,10 +28,6 @@ import {
   useRereadAfterUnknown,
 } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
-
 const DONATION_ID = "00000000-0000-4000-8000-0000000000f1";
 
 const UNKNOWN =

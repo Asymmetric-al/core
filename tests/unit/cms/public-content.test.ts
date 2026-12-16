@@ -15,10 +15,12 @@ const { headersMock, notFoundMock } = vi.hoisted(() => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count ambient header reads even when the reader could catch Next's missing-request error. The retired CMS path must not inspect the host.
 vi.mock("next/headers", () => ({
   headers: headersMock,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The catch-all must call notFound exactly once. A thrown Next fallback digest alone cannot distinguish a repeated call after an intercepted fallback.
 vi.mock("next/navigation", () => ({
   notFound: notFoundMock,
 }));

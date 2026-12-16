@@ -93,6 +93,7 @@ const funds = [
 
 const state = { session: true, headers: {} as Record<string, string> };
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Page-family checks must inspect both scope headers at client construction and vary session and reference ownership without reading live missionary or fund rows.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(
     (

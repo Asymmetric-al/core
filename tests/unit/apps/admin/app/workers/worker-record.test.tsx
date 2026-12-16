@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 import {
+  PathParamsContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import {
   act,
   cleanup,
   fireEvent,
@@ -38,15 +42,10 @@ const SECRET = "Legal Kestrel";
 const NOT_PERMITTED =
   "Only staff with the Restrict publication permission can change these settings.";
 
-const state = vi.hoisted(() => ({
+const state = {
   search: "",
   mc: { capabilities: ["safety.restrict_publication"] },
-}));
-
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ assignmentId: "00000000-0000-4000-8000-00000000c0c1" }),
-  useSearchParams: () => new URLSearchParams(state.search),
-}));
+};
 
 function worker(overrides: Partial<Worker> = {}): Worker {
   return {
@@ -151,7 +150,11 @@ function show() {
           capabilities: state.mc.capabilities,
         }}
       >
-        <WorkerRecord />
+        <PathParamsContext value={{ assignmentId: WORKER }}>
+          <SearchParamsContext value={new URLSearchParams(state.search)}>
+            <WorkerRecord />
+          </SearchParamsContext>
+        </PathParamsContext>
       </MCProvider>
     </QueryClientProvider>,
   );

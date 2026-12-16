@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { toast } from "sonner";
 import {
   cleanup,
   fireEvent,
@@ -19,13 +20,6 @@ import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
 import { ConfirmProvider } from "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider";
 import type { SupportSettingsAccess } from "../../../../../../../apps/admin/features/support-hub/lib/settings-access";
-
-const toasts = vi.hoisted(() => ({
-  success: vi.fn(),
-  error: vi.fn(),
-}));
-
-vi.mock("sonner", () => ({ toast: toasts }));
 
 function view(
   id: string,
@@ -198,6 +192,8 @@ describe("Saved views settings list", () => {
   });
 
   it("copies the view's full link", async () => {
+    const toastStart = toast.getHistory().length;
+    const notificationId: unknown = expect.any(Number);
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -213,10 +209,16 @@ describe("Saved views settings list", () => {
         `${window.location.origin}${MY_OPEN_HREF}`,
       ),
     );
-    expect(toasts.success).toHaveBeenCalledWith("Link copied.");
+    expect(toast.getHistory().slice(toastStart)).toContainEqual({
+      type: "success",
+      title: "Link copied.",
+      dismissible: true,
+      id: notificationId,
+    });
   });
 
   it("says when the link couldn't be copied", async () => {
+    const toastStart = toast.getHistory().length;
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
@@ -226,8 +228,17 @@ describe("Saved views settings list", () => {
       screen.getByRole("button", { name: "Actions for My open" }),
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
-    await waitFor(() => expect(toasts.error).toHaveBeenCalledOnce());
-    expect(toasts.success).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        toast
+          .getHistory()
+          .slice(toastStart)
+          .filter((entry) => "type" in entry && entry.type === "error"),
+      ).toHaveLength(1),
+    );
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+      expect.objectContaining({ type: "success" }),
+    );
   });
 
   it("doesn't say there are no views while they load or after a failure", async () => {

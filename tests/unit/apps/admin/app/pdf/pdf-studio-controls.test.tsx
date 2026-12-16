@@ -106,6 +106,7 @@ vi.mock("next/dynamic", async () => ({
   default: (await import("next/dist/shared/lib/app-dynamic")).default,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The controls need a manually released onReady and design-update events through the editor ref. Unlayer would load a remote iframe and choose its own timing.
 vi.mock(
   "../../../../../../packages/ui/node_modules/react-email-editor/dist/index.mjs",
   () => ({

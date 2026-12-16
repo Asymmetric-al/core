@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { toast } from "sonner";
 import {
   act,
   cleanup,
@@ -14,12 +15,9 @@ import { z } from "zod";
 import ResendSettingsPage from "../../../../../../apps/admin/app/(app)/settings/integrations/resend/page-client";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
-const mocks = vi.hoisted(() => ({
+const mocks = {
   fetch: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() },
-}));
-
-vi.mock("sonner", () => ({ toast: mocks.toast }));
+};
 
 const UNREAD =
   "Email delivery settings couldn’t be read. Reload the page to try again.";
@@ -30,7 +28,11 @@ const json = (body: unknown) =>
     headers: { "content-type": "application/json" },
   });
 
+const notificationId: unknown = expect.any(Number);
+let toastStart = 0;
+
 beforeEach(() => {
+  toastStart = toast.getHistory().length;
   vi.clearAllMocks();
   mocks.fetch.mockReset();
 
@@ -271,10 +273,13 @@ describe("an email delivery write whose outcome is unknown is never offered agai
       expect(
         unavailable(screen.getByRole("button", { name: "Connect Resend" })),
       ).toBe(true);
-      expect(mocks.toast.error).toHaveBeenCalledWith(
-        "Resend may have been connected",
-        { description: UNKNOWN_CONNECT },
-      );
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Resend may have been connected",
+        description: UNKNOWN_CONNECT,
+        dismissible: true,
+        id: notificationId,
+      });
       expect(screen.getByText(UNKNOWN_CONNECT)).toBeTruthy();
       expect(screen.queryAllByText(/failed|Not stored|Internal/i)).toHaveLength(
         0,
@@ -418,7 +423,9 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     await connect();
 
     await expect(screen.findByText("Failed to connect")).resolves.toBeTruthy();
-    expect(mocks.toast.success).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+      expect.objectContaining({ type: "success" }),
+    );
     expect(screen.queryByText("Connection active")).toBeNull();
   });
 
@@ -463,11 +470,16 @@ describe("an email delivery write whose outcome is unknown is never offered agai
       expect(within(dialog).getByRole("alert").textContent).toBe(
         UNKNOWN_DISCONNECT,
       );
-      expect(mocks.toast.error).toHaveBeenCalledWith(
-        "Resend may have been disconnected",
-        { description: UNKNOWN_DISCONNECT },
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Resend may have been disconnected",
+        description: UNKNOWN_DISCONNECT,
+        dismissible: true,
+        id: notificationId,
+      });
+      expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+        expect.objectContaining({ type: "info" }),
       );
-      expect(mocks.toast.info).not.toHaveBeenCalled();
 
       reread.answer(answerOf(disconnectedState));
 
@@ -541,7 +553,9 @@ describe("an email delivery write whose outcome is unknown is never offered agai
       expect(
         unavailable(within(dialog).getByRole("button", { name: "Send test" })),
       ).toBe(true);
-      expect(mocks.toast.success).not.toHaveBeenCalled();
+      expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+        expect.objectContaining({ type: "success" }),
+      );
     },
   );
 
@@ -614,7 +628,9 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     await expect(
       within(dialog).findByText("Failed to send test email"),
     ).resolves.toBeTruthy();
-    expect(mocks.toast.success).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+      expect.objectContaining({ type: "success" }),
+    );
   });
 
   it("after an unknown test send, opening the dialog again still says the first may arrive, and sends again only when the person chooses to (note 7)", async () => {

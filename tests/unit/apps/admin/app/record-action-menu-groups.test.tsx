@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { toast } from "sonner";
 import {
   dataTableFeatures,
   flexRender,
@@ -18,10 +19,6 @@ import { getCrmColumns } from "../../../../../apps/admin/app/(app)/crm/columns";
 import type { ContributionGridRow } from "@asym/api/admin/contributions/types";
 import type { CrmGridRow } from "@asym/database/types";
 import type { ColumnDef } from "@asym/ui/components/shadcn/data-table/tanstack";
-
-const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
-
-vi.mock("sonner", () => ({ toast: toastMock }));
 
 afterEach(cleanup);
 
@@ -242,6 +239,8 @@ describe("record action menu groups", () => {
   });
 
   it("copies the canonical contribution link", async () => {
+    const toastStart = toast.getHistory().length;
+    const notificationId: unknown = expect.any(Number);
     const writeText = vi.fn().mockResolvedValue(undefined);
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", {
@@ -270,9 +269,12 @@ describe("record action menu groups", () => {
         `${window.location.origin}/contributions/${contribution.id}`,
       );
       await vi.waitFor(() =>
-        expect(toastMock.success).toHaveBeenCalledWith(
-          "Contribution link copied",
-        ),
+        expect(toast.getHistory().slice(toastStart)).toContainEqual({
+          type: "success",
+          title: "Contribution link copied",
+          dismissible: true,
+          id: notificationId,
+        }),
       );
     } finally {
       if (clipboard) {
@@ -308,6 +310,8 @@ describe("record action menu groups", () => {
   });
 
   it("says when the transaction ID could not be copied, instead of doing nothing", async () => {
+    const toastStart = toast.getHistory().length;
+    const notificationId: unknown = expect.any(Number);
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -331,9 +335,12 @@ describe("record action menu groups", () => {
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "Copy transaction ID" }),
       );
-      expect(toastMock.error).toHaveBeenCalledWith(
-        "Could not copy to clipboard",
-      );
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Could not copy to clipboard",
+        dismissible: true,
+        id: notificationId,
+      });
     } finally {
       if (clipboard) {
         Object.defineProperty(navigator, "clipboard", clipboard);

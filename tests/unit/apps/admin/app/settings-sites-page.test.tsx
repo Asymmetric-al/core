@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { toast } from "sonner";
 import { MCProvider } from "@asym/lib/mission-control/context";
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import {
@@ -26,18 +27,13 @@ import {
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const h = vi.hoisted(() => ({
+const h = {
   capabilities: ["sites.manage"],
   fetch:
     vi.fn<
       (url: string, init?: RequestInit) => Promise<ReturnType<typeof respond>>
     >(),
-  toastSuccess: vi.fn(),
-}));
-
-vi.mock("sonner", () => ({
-  toast: { success: h.toastSuccess, error: vi.fn() },
-}));
+};
 
 type Site = {
   id: string;
@@ -139,14 +135,17 @@ function postBody(index = 0, path?: string) {
 const staff = { id: "staff-user", email: "staff@example.test" };
 let client: QueryClient;
 
+const notificationId: unknown = expect.any(Number);
+let toastStart = 0;
+
 beforeEach(() => {
+  toastStart = toast.getHistory().length;
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
     url === "/api/auth/session"
       ? Promise.resolve(Response.json({ user: staff }))
       : h.fetch(url, init),
   );
   h.capabilities = ["sites.manage"];
-  h.toastSuccess.mockReset();
   server.reads = [];
   server.lastRead = { status: 200, body: settings() };
   server.posts = {};
@@ -438,9 +437,15 @@ describe("Mission Control's Sites screen (T4)", () => {
     ).resolves.toBeTruthy();
     expect(view.queryByText("Answered site")).toBeNull();
     expect(view.queryByText("Typed site")).toBeNull();
-    expect(h.toastSuccess).toHaveBeenCalledWith(
-      expect.stringContaining("Answered site"),
-    );
+
+    const answeredSite: unknown = expect.stringContaining("Answered site");
+
+    expect(toast.getHistory().slice(toastStart)).toContainEqual({
+      type: "success",
+      title: answeredSite,
+      dismissible: true,
+      id: notificationId,
+    });
     expect(posts()).toHaveLength(1);
   });
 
@@ -564,9 +569,12 @@ describe("Mission Control's Sites screen (T4)", () => {
     expect(
       within(rowOf(view, "Spanish site")).getByText("Inactive"),
     ).toBeTruthy();
-    expect(h.toastSuccess).toHaveBeenCalledWith(
-      "Spanish site is now inactive.",
-    );
+    expect(toast.getHistory().slice(toastStart)).toContainEqual({
+      type: "success",
+      title: "Spanish site is now inactive.",
+      dismissible: true,
+      id: notificationId,
+    });
   });
 
   it("shows a refused deactivation inside the dialog and keeps it open", async () => {
@@ -626,7 +634,12 @@ describe("Mission Control's Sites screen (T4)", () => {
     await expect(
       view.findByRole("button", { name: "Deactivate Old site" }),
     ).resolves.toBeTruthy();
-    expect(h.toastSuccess).toHaveBeenCalledWith("Old site is now active.");
+    expect(toast.getHistory().slice(toastStart)).toContainEqual({
+      type: "success",
+      title: "Old site is now active.",
+      dismissible: true,
+      id: notificationId,
+    });
   });
 
   it("saves the donor account name once for two clicks and two Enters, enabled only when it changes", async () => {
@@ -664,9 +677,17 @@ describe("Mission Control's Sites screen (T4)", () => {
     await waitFor(() =>
       expect(nameField(view).value).toBe("Hope Givers (stored)"),
     );
-    expect(h.toastSuccess).toHaveBeenCalledWith(
-      expect.stringContaining("Hope Givers (answered)"),
+
+    const answeredBrand: unknown = expect.stringContaining(
+      "Hope Givers (answered)",
     );
+
+    expect(toast.getHistory().slice(toastStart)).toContainEqual({
+      type: "success",
+      title: answeredBrand,
+      dismissible: true,
+      id: notificationId,
+    });
 
     const again = nameField(view);
 
@@ -827,9 +848,12 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     assert.isNotNull(form);
     fireEvent.submit(form);
     await waitFor(() =>
-      expect(h.toastSuccess).toHaveBeenCalledWith(
-        "Donor account name saved as Hope Givers.",
-      ),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "success",
+        title: "Donor account name saved as Hope Givers.",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
     await waitFor(() => expect(reads()).toHaveLength(2));
     await waitFor(() => expect(siteButton(view, "Save").disabled).toBe(true));
@@ -1006,7 +1030,9 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
         within(dialog).findByText(UNAVAILABLE_TEXT),
       ).resolves.toBeTruthy();
       expect(view.getByRole("dialog", { name: "Create a Site" })).toBeTruthy();
-      expect(h.toastSuccess).not.toHaveBeenCalled();
+      expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+        expect.objectContaining({ type: "success" }),
+      );
     },
   );
 
@@ -1016,7 +1042,9 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     server.posts[BRAND] = [{ status: 200, body: { brand: {} } }];
     fireEvent.click(view.getByRole("button", { name: "Save" }));
     await expect(view.findByText(UNAVAILABLE_TEXT)).resolves.toBeTruthy();
-    expect(h.toastSuccess).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+      expect.objectContaining({ type: "success" }),
+    );
   });
 
   it("F5: keeps Deactivate open with the unavailable alert for an answer that is not a Site", async () => {
@@ -1037,7 +1065,9 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
       within(dialog).findByText(UNAVAILABLE_TEXT),
     ).resolves.toBeTruthy();
     expect(view.getByRole("alertdialog")).toBeTruthy();
-    expect(h.toastSuccess).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+      expect.objectContaining({ type: "success" }),
+    );
   });
 
   it("F5: shows the unavailable alert, not a success, for a reactivation answer that is not a Site", async () => {
@@ -1045,7 +1075,9 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     server.posts[STATUS] = [{ status: 200, body: { site: { id: OLD.id } } }];
     fireEvent.click(view.getByRole("button", { name: "Reactivate Old site" }));
     await expect(view.findByText(UNAVAILABLE_TEXT)).resolves.toBeTruthy();
-    expect(h.toastSuccess).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+      expect.objectContaining({ type: "success" }),
+    );
   });
 });
 
@@ -1064,9 +1096,12 @@ describe("Mission Control's Sites screen, the last round of pull request 2827", 
       ),
     ).resolves.toBeTruthy();
     await waitFor(() =>
-      expect(h.toastSuccess).toHaveBeenCalledWith(
-        "Donor account name saved as Hope Givers (saved).",
-      ),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "success",
+        title: "Donor account name saved as Hope Givers (saved).",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
     await waitFor(() =>
       expect(nameField(view).value).toBe("Hope Givers (saved)"),
@@ -1196,9 +1231,12 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
       name: "GiveHope Global",
       footerCredit: true,
     });
-    expect(h.toastSuccess).toHaveBeenCalledWith(
-      "GiveHope Global identity saved.",
-    );
+    expect(toast.getHistory().slice(toastStart)).toContainEqual({
+      type: "success",
+      title: "GiveHope Global identity saved.",
+      dismissible: true,
+      id: notificationId,
+    });
     const updatedRow = rowOf(view, "GiveHope Global");
     expect(within(updatedRow).getByText("On")).toBeTruthy();
   });
@@ -1356,9 +1394,12 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
     });
 
     await waitFor(() =>
-      expect(h.toastSuccess).toHaveBeenCalledWith(
-        "GiveHope In Flight identity saved.",
-      ),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "success",
+        title: "GiveHope In Flight identity saved.",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
     expect(nameInput.disabled).toBe(true);
     expect(creditSwitch.getAttribute("aria-disabled")).toBe("true");

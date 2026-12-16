@@ -22,10 +22,6 @@ import {
   ReceiptFileField,
 } from "../../../../../apps/admin/app/(app)/contributions/receipt-file-field";
 
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
-
 const CONTRIBUTION = "00000000-0000-4000-8000-000000000101";
 const STATE_URL = `/api/admin/contributions/${CONTRIBUTION}/receipt-file`;
 const PDF_URL = `${STATE_URL}/pdf`;

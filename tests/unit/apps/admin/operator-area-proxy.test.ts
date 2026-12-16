@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   expectNoAreaHeaders,
@@ -16,13 +16,26 @@ import {
 } from "./operator-area-proxy-harness";
 import { isCoreName } from "../../../../packages/auth/core-names";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Operator admission must distinguish a failed list RPC from a negative answer and preserve refresh headers only after the host gate permits a session.
 vi.mock("@supabase/ssr", async () =>
   (await import("./operator-area-proxy-harness")).supabaseSsrModule(),
 );
 
-vi.mock("@supabase/supabase-js", async () =>
-  (await import("./operator-area-proxy-harness")).supabaseJsModule(),
-);
+const lookupHost = vi.fn<typeof fetch>(async () => {
+  throw new Error("The operator proxy cannot consult a remote host directory");
+});
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", lookupHost);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (lookupHost.mock.calls.length > 0) {
+    throw new Error("Operator admission relied on a network lookup");
+  }
+});
 
 const { proxy } = await import("../../../../apps/admin/proxy");
 

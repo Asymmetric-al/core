@@ -1,4 +1,12 @@
-import { beforeEach, assert, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   NO_SESSION_READS,
@@ -12,13 +20,26 @@ import {
   USER,
 } from "./operator-area-proxy-harness";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Counting client construction and cookie reads distinguishes an early path refusal from a signed-out result returned after consulting Auth.
 vi.mock("@supabase/ssr", async () =>
   (await import("./operator-area-proxy-harness")).supabaseSsrModule(),
 );
 
-vi.mock("@supabase/supabase-js", async () =>
-  (await import("./operator-area-proxy-harness")).supabaseJsModule(),
-);
+const network = vi.fn<typeof fetch>(async () => {
+  throw new Error("Unexpected network request during path normalization");
+});
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", network);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (network.mock.calls.length > 0) {
+    throw new Error("A normalized operator path triggered a remote lookup");
+  }
+});
 
 const { proxy } = await import("../../../../apps/admin/proxy");
 

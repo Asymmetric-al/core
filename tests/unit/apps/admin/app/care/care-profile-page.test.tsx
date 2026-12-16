@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { PathParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -37,11 +38,6 @@ const PERSON: MemberCarePersonnel = {
   healthSignals: { emotional: 80, spiritual: 70, physical: 60, financial: 50 },
   careGaps: ["Monthly call overdue"],
 };
-
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ id: "p-1" }),
-  useRouter: () => ({ push: vi.fn() }),
-}));
 
 const detail: MemberCareDetailResponse = {
   personnel: PERSON,
@@ -92,9 +88,11 @@ async function renderProfile(
 
   render(
     <QueryClientProvider client={client}>
-      <MCProvider initialState={initialState}>
-        <CareProfilePage />
-      </MCProvider>
+      <PathParamsContext value={{ id: PERSON.id }}>
+        <MCProvider initialState={initialState}>
+          <CareProfilePage />
+        </MCProvider>
+      </PathParamsContext>
     </QueryClientProvider>,
   );
 

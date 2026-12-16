@@ -2,7 +2,7 @@ import {
   appBasePath,
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   NO_SESSION_READS,
@@ -16,12 +16,9 @@ import {
   USER,
 } from "./operator-area-proxy-harness";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The mutation harness records SSR construction, cookie reads and operator checks separately. Unrecognized writes must stop before the first of these, even if no provider request follows.
 vi.mock("@supabase/ssr", async () =>
   (await import("./operator-area-proxy-harness")).supabaseSsrModule(),
-);
-
-vi.mock("@supabase/supabase-js", async () =>
-  (await import("./operator-area-proxy-harness")).supabaseJsModule(),
 );
 
 const { proxy } = await import("../../../../apps/admin/proxy");
@@ -31,6 +28,22 @@ const { isOperatorApiPath } =
   await import("../../../../packages/auth/operator-area");
 
 installProxyHarness();
+
+const lookup = vi.fn(async () => {
+  throw new Error("Operator API writes must stay on the operations host");
+});
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", lookup);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (lookup.mock.calls.length > 0) {
+    throw new Error("Operator mutation triggered a lookup");
+  }
+});
 
 const UNRECOGNISED = [
   ["an upper-case API segment", "/API/operator/domains"],

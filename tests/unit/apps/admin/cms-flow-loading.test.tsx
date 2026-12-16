@@ -9,6 +9,7 @@ import { TemplateGalleryView } from "../../../../apps/admin/src/cms-ui/web-studi
 
 const pendingSearch = new Promise<URLSearchParams>(() => {});
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Force the search-parameter read inside each view to suspend. Next's ordinary client context supplies a value or null and cannot reproduce the pending route that exposes the loading status.
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   useSearchParams: () => use(pendingSearch),

@@ -26,6 +26,7 @@ const supabase = vi.hoisted(() => ({
   headers: {} as Record<string, string>,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Inspect tenant headers at SSR construction and vary getSession independently of the caller's subject RPCs, so missing sessions and restricted missionary and fund names can be tested without a CMS login.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(
     (

@@ -34,24 +34,22 @@ import type {
 } from "@asym/api/admin/contribution-batches";
 import type { ContributionGridRow as Contribution } from "@asym/api/admin/contributions/types";
 
-const toastErrorMock = vi.fn();
-const toastSuccessMock = vi.fn();
-const toastWarningMock = vi.fn();
-const onBulkReceiptSuccessMock = vi.fn<() => void>();
+const toastId: unknown = expect.any(Number);
+let receiptHistory: typeof import("sonner").toast.getHistory;
+let beforeBatch: number;
 
-vi.mock("sonner", () => ({
-  toast: {
-    error: toastErrorMock,
-    success: toastSuccessMock,
-    warning: toastWarningMock,
-    info: vi.fn(),
-  },
-}));
+function receiptToasts() {
+  return receiptHistory().slice(beforeBatch);
+}
+
+function receiptNotice(type: "success" | "warning" | "error", title: unknown) {
+  return { type, title, id: toastId, dismissible: true };
+}
+
+const onBulkReceiptSuccessMock = vi.fn<() => void>();
 
 const root = new NodeURL("../../../../../", import.meta.url);
 
-// Loaded after the mocks above are registered; tests may not import
-// apps/admin statically, so the loader's return type supplies the types.
 const loadMainBodyModule = () =>
   import("../../../../../apps/admin/app/(app)/contributions/main-body");
 
@@ -321,6 +319,8 @@ beforeEach(async () => {
       randomUUID,
     },
   });
+  receiptHistory = (await import("sonner")).toast.getHistory;
+  beforeBatch = receiptHistory().length;
   const mainBodyModule = await loadMainBodyModule();
   ContributionsMainBody = mainBodyModule.ContributionsMainBody;
   forgetHeldBulkReceipt = mainBodyModule.forgetHeldBulkReceipt;
@@ -453,7 +453,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     ).toEqual({
       "content-type": "application/json",
     });
-    expect(toastSuccessMock).toHaveBeenCalledWith("Sent 2 receipts.");
+    expect(receiptToasts()).toContainEqual(
+      receiptNotice("success", "Sent 2 receipts."),
+    );
   });
 
   it("counts a gift whose payment has not completed as skipped, with the server's reason", async () => {
@@ -726,7 +728,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 2 receipts.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Sent 2 receipts."),
+      );
     });
     // The page wires this to invalidateContributionOperationQueries
     // (ADR-CD-032) so the table and needs-attention panel reload.
@@ -751,7 +755,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith("Batch rejected.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("error", "Batch rejected."),
+      );
     });
     expect(onBulkReceiptSuccessMock).not.toHaveBeenCalled();
   });
@@ -781,8 +787,8 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith(
-        "Sent 29 receipts; 1 failed.",
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Sent 29 receipts; 1 failed."),
       );
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
@@ -846,7 +852,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 30 receipts.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Sent 30 receipts."),
+      );
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
@@ -887,12 +895,16 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastWarningMock).toHaveBeenCalledWith(PROCESS_UNKNOWN);
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", PROCESS_UNKNOWN),
+      );
     });
     fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Sent 1 receipt."),
+      );
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -932,11 +944,15 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", CREATE_UNKNOWN),
+      );
     });
     fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Sent 1 receipt."),
+      );
     });
 
     const tokens = sentTokens(fetchMock).map(
@@ -973,7 +989,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: "Resend receipts" }));
 
     await waitFor(() => {
-      expect(toastWarningMock).toHaveBeenCalledWith(PROCESS_UNKNOWN);
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", PROCESS_UNKNOWN),
+      );
     });
 
     // The saved batch already holds the resend, so the choice can no
@@ -989,7 +1007,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
     fireEvent.click(view.getByRole("button", { name: "Resend receipts" }));
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Sent 1 receipt."),
+      );
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
@@ -1043,16 +1063,24 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       );
 
       await waitFor(() => {
-        expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("warning", CREATE_UNKNOWN),
+        );
       });
-      expect(toastErrorMock).not.toHaveBeenCalled();
+      expect(
+        receiptToasts().filter(
+          (item) => "type" in item && item.type === "error",
+        ),
+      ).toHaveLength(0);
       expect(view.getByRole("alertdialog").textContent).toContain(
         CREATE_UNKNOWN,
       );
 
       fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
       await waitFor(() => {
-        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("success", "Sent 1 receipt."),
+        );
       });
       const [first, second] = sentTokens(fetchMock);
       expect(second).toEqual(first);
@@ -1076,7 +1104,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", CREATE_UNKNOWN),
+      );
     });
     fireEvent.click(view.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
@@ -1088,7 +1118,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(dialog.textContent).toContain(CREATE_UNKNOWN);
     fireEvent.click(again.getByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Sent 1 receipt."),
+      );
     });
 
     const sent = sentTokens(fetchMock);
@@ -1097,7 +1129,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       "11111111-1111-4111-8111-111111111111",
     ]);
     expect(sent[1]?.records).toEqual(sent[0]?.records);
-    expect(toastErrorMock).not.toHaveBeenCalled();
+    expect(
+      receiptToasts().filter((item) => "type" in item && item.type === "error"),
+    ).toHaveLength(0);
   });
 
   it("keeps the batch on the page from the moment its first request goes out, so a fresh page waits for that request instead of making a second batch (red: a second token)", async () => {
@@ -1133,13 +1167,19 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       answerCreate(okBatchResponse({ processed: 1, succeeded: 1 }));
     });
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Sent 1 receipt."),
+      );
     });
 
     expect(
       sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
     ).toEqual(["11111111-1111-4111-8111-111111111111"]);
-    expect(toastSuccessMock).toHaveBeenCalledOnce();
+    expect(
+      receiptToasts().filter(
+        (item) => "type" in item && item.type === "success",
+      ),
+    ).toHaveLength(1);
   });
 
   it("retires a dialog opened on a fresh page for a pending batch when that batch finishes before Send is pressed, so it never makes a second batch (red: the dialog stayed open with a new token to send)", async () => {
@@ -1173,7 +1213,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       answerCreate(okBatchResponse({ processed: 1, succeeded: 1 }));
     });
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Sent 1 receipt."),
+      );
     });
 
     await waitFor(() => expect(again.queryByRole("alertdialog")).toBeNull());
@@ -1213,7 +1255,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     await act(async () => {
       answerCreate(okBatchResponse({ processed: 1, succeeded: 1 }));
       await vi.waitFor(() =>
-        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt."),
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("success", "Sent 1 receipt."),
+        ),
       );
       expect(send.isConnected).toBe(true);
       send.click();
@@ -1252,8 +1296,8 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        "The batch is busy. Try again.",
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("error", "The batch is busy. Try again."),
       );
     });
     fireEvent.click(view.getByRole("button", { name: "Cancel" }));
@@ -1262,7 +1306,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Sent 1 receipt."),
+      );
     });
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
       cache: "no-store",
@@ -1289,7 +1335,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", CREATE_UNKNOWN),
+      );
     });
     fireEvent.click(view.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
@@ -1331,7 +1379,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       within(dialog).getByRole("button", { name: "Resume earlier batch" }),
     );
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Sent 1 receipt."),
+      );
     });
     const sent = sentTokens(fetchMock);
     expect(sent.map(({ confirmationToken }) => confirmationToken)).toEqual([
@@ -1380,7 +1430,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         await view.findByRole("button", { name: "Send receipts" }),
       );
       await waitFor(() => {
-        expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("warning", CREATE_UNKNOWN),
+        );
       });
       fireEvent.click(view.getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
@@ -1420,7 +1472,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         await view.findByRole("button", { name: "Send receipts" }),
       );
       await waitFor(() =>
-        expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN),
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("warning", CREATE_UNKNOWN),
+        ),
       );
       expect(sentTokens(fetchMock)[0]?.records).toEqual([
         expect.objectContaining({ id: a.id, stagedGiftId: a.stagedGiftId }),
@@ -1453,7 +1507,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         within(dialog).getByRole("button", { name: "Resume earlier batch" }),
       );
       await waitFor(() =>
-        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt."),
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("success", "Sent 1 receipt."),
+        ),
       );
       await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
       const submissions = sentTokens(fetchMock);
@@ -1485,7 +1541,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         within(dialog).getByRole("button", { name: "Resume earlier batch" }),
       );
       await waitFor(() => {
-        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 2 receipts.");
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("success", "Sent 2 receipts."),
+        );
       });
       await waitFor(() => expect(later.queryByRole("alertdialog")).toBeNull());
       fireEvent.click(
@@ -1554,7 +1612,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         within(dialog).getByRole("button", { name: "Resume earlier batch" }),
       );
       await waitFor(() => {
-        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("success", "Sent 1 receipt."),
+        );
       });
       await waitFor(() => expect(later.queryByRole("alertdialog")).toBeNull());
       fireEvent.change(search, { target: { value: "" } });
@@ -1609,8 +1669,8 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       within(exactDialog).getByRole("button", { name: "Send receipts" }),
     );
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith(
-        expect.stringMatching(/^Sent /),
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", expect.stringMatching(/^Sent /)),
       );
     });
     expect(sentTokens(fetchMock).map(({ records }) => records.length)).toEqual([
@@ -1682,8 +1742,8 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        "The receipt batch failed: 0 sent, 1 failed.",
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("error", "The receipt batch failed: 0 sent, 1 failed."),
       );
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -1713,11 +1773,15 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastWarningMock).toHaveBeenCalledWith(
-        "Sent 1 receipt; 1 failed and 1 skipped.",
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", "Sent 1 receipt; 1 failed and 1 skipped."),
       );
     });
-    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(
+      receiptToasts().filter(
+        (item) => "type" in item && item.type === "success",
+      ),
+    ).toHaveLength(0);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

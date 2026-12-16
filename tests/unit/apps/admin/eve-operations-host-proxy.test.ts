@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Eve's page and transport paths must agree on whether an operations request can construct a client or read cookies, even when getUser would return no user.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -43,14 +44,6 @@ vi.mock("@supabase/ssr", () => ({
       },
     };
   },
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: () => ({
-      abortSignal: async () => ({ data: [], error: null }),
-    }),
-  }),
 }));
 
 const { proxy } = await import("../../../../apps/admin/proxy");
@@ -198,7 +191,12 @@ const OFF_OPERATIONS_HOSTS = [
   "ops.asymmetric.al:3130",
 ];
 
+const lookup = vi.fn<typeof fetch>(async () => {
+  throw new Error("Eve host admission attempted a remote lookup");
+});
+
 beforeEach(() => {
+  vi.stubGlobal("fetch", lookup);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "");
@@ -216,6 +214,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+
+  if (lookup.mock.calls.length > 0) {
+    throw new Error("Eve must decide the operations host locally");
+  }
 });
 
 describe.each(MODES)(

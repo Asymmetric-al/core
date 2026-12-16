@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { MCProvider } from "@asym/lib/mission-control/context";
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import {
@@ -30,13 +31,11 @@ import {
   QueryClientProvider,
 } from "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const state = vi.hoisted(() => ({ search: "", caps: [] as string[] }));
+const caps: string[] = [];
+
+const state = { search: "", caps };
 
 const ORGANIZATION = "00000000-0000-4000-8000-0000000000f1";
-
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(state.search),
-}));
 
 function worker(id: string, overrides: Partial<Worker> = {}): Worker {
   return {
@@ -128,7 +127,9 @@ function show() {
           tenant: { id: ORGANIZATION, name: "Give Hope", slug: "give-hope" },
         })}
       >
-        <WorkersDirectory />
+        <SearchParamsContext value={new URLSearchParams(state.search)}>
+          <WorkersDirectory />
+        </SearchParamsContext>
       </MCProvider>
     </QueryClientProvider>,
   );

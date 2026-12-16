@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { toast } from "sonner";
 import {
   cleanup,
   fireEvent,
@@ -25,12 +26,6 @@ import {
   WorkflowSummariesTable,
 } from "../../../../../../apps/admin/features/mission-control/components/WorkflowSummariesTable";
 import type { WorkflowSummaryRow } from "../../../../../../apps/admin/features/mission-control/components/WorkflowSummariesTable";
-
-const { toastMock } = vi.hoisted(() => ({
-  toastMock: { success: vi.fn(), error: vi.fn() },
-}));
-
-vi.mock("sonner", () => ({ toast: toastMock }));
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", (media: string) => ({
@@ -389,6 +384,8 @@ describe("WorkflowSummariesTable on phones", () => {
   });
 
   it("lets touch users copy a shortened record ID in full", async () => {
+    const toastStart = toast.getHistory().length;
+    const notificationId: unknown = expect.any(Number);
     vi.stubGlobal("innerWidth", 390);
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { clipboard: { writeText } });
@@ -408,11 +405,18 @@ describe("WorkflowSummariesTable on phones", () => {
     fireEvent.click(copy);
     expect(writeText).toHaveBeenCalledWith(longId);
     await vi.waitFor(() =>
-      expect(toastMock.success).toHaveBeenCalledWith("Record ID copied"),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "success",
+        title: "Record ID copied",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
   });
 
   it("says the copy failed when the clipboard refuses the record ID", async () => {
+    const toastStart = toast.getHistory().length;
+    const notificationId: unknown = expect.any(Number);
     vi.stubGlobal("innerWidth", 390);
     const writeText = vi.fn().mockRejectedValue(new Error("denied"));
     vi.stubGlobal("navigator", { clipboard: { writeText } });
@@ -426,11 +430,19 @@ describe("WorkflowSummariesTable on phones", () => {
       within(card).getByRole("button", { name: `Copy record ID ${longId}` }),
     );
     await vi.waitFor(() =>
-      expect(toastMock.error).toHaveBeenCalledWith(
-        "Couldn't copy to the clipboard.",
-      ),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Couldn't copy to the clipboard.",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
-    expect(toastMock.success).not.toHaveBeenCalledWith("Record ID copied");
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual({
+      type: "success",
+      title: "Record ID copied",
+      dismissible: true,
+      id: notificationId,
+    });
   });
 
   it("does not offer to copy a record ID shown in full", () => {

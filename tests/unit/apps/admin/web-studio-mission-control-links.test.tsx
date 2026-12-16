@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import {
@@ -39,6 +40,7 @@ const fixture = vi.hoisted(() => ({
   serverFunction: vi.fn(async () => ({ items: [], page: 1, totalDocs: 0 })),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The rail needs authenticated preferences and recent documents from Payload's admin providers while the real router adapter tracks link interception.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
@@ -63,11 +65,6 @@ vi.mock(
   }),
 );
 
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  usePathname: () => "/web-studio/collections/pages",
-}));
-
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -83,22 +80,24 @@ function NativeLink({ href, children, ...props }: LinkAdapterProps) {
 
 function withRouter(children: React.ReactNode) {
   return (
-    <RouterAdapterContext
-      value={{
-        Link: NativeLink,
-        pathname: "/web-studio/collections/pages",
-        params: {},
-        searchParams: new URLSearchParams(),
-        router: {
-          push: fixture.push,
-          replace: fixture.replace,
-          refresh: vi.fn<() => void>(),
-          back: vi.fn<() => void>(),
-        },
-      }}
-    >
-      {children}
-    </RouterAdapterContext>
+    <PathnameContext value="/web-studio/collections/pages">
+      <RouterAdapterContext
+        value={{
+          Link: NativeLink,
+          pathname: "/web-studio/collections/pages",
+          params: {},
+          searchParams: new URLSearchParams(),
+          router: {
+            push: fixture.push,
+            replace: fixture.replace,
+            refresh: vi.fn<() => void>(),
+            back: vi.fn<() => void>(),
+          },
+        }}
+      >
+        {children}
+      </RouterAdapterContext>
+    </PathnameContext>
   );
 }
 

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { toast } from "sonner";
 import {
   cleanup,
   fireEvent,
@@ -18,7 +19,8 @@ import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
 import type { ReactElement } from "react";
 
-const toastError = vi.hoisted(() => vi.fn<(message: string) => void>());
+const toastId: unknown = expect.any(Number);
+let beforeRule: number;
 
 const inbox = {
   id: "inbox-1",
@@ -36,6 +38,7 @@ const inbox = {
 };
 
 function renderRule(element: ReactElement) {
+  beforeRule = toast.getHistory().length;
   const { client, wrapper, fetchSupport } = supportQueries();
   client.setQueryData(keys.inboxes, [inbox]);
   client.setQueryData(keys.labels, []);
@@ -47,10 +50,6 @@ function renderRule(element: ReactElement) {
 
   return fetchSupport;
 }
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: toastError, info: vi.fn() },
-}));
 
 const rule: SupportAutomationRule = {
   id: "rule-1",
@@ -104,9 +103,12 @@ describe("Inbox rule editor", () => {
     expect(
       describedText(screen.getByRole("combobox", { name: "Action 1 label" })),
     ).toContain("Pick a label.");
-    expect(toastError).toHaveBeenCalledWith(
-      "Finish condition 2 and action 1 before saving.",
-    );
+    expect(toast.getHistory().slice(beforeRule)).toContainEqual({
+      type: "error",
+      title: "Finish condition 2 and action 1 before saving.",
+      id: toastId,
+      dismissible: true,
+    });
     expect(fetchSupport).not.toHaveBeenCalled();
   });
 
@@ -260,7 +262,9 @@ describe("Inbox rule editor", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
-    expect(toastError).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(beforeRule)).not.toContainEqual(
+      expect.objectContaining({ type: "error" }),
+    );
 
     const writes = fetchSupport.mock.calls.filter(
       ([, init]) => init.method === "PATCH",

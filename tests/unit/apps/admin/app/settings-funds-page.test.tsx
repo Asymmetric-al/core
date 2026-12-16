@@ -33,10 +33,6 @@ const h = {
   listStatus: 200,
 };
 
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
-}));
-
 const GENERAL = "aaaaaaaa-0000-4000-8000-00000000000a";
 const BUILDING = "aaaaaaaa-0000-4000-8000-00000000000b";
 const STARTER = "aaaaaaaa-0000-4000-8000-00000000000c";

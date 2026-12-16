@@ -8,6 +8,7 @@ import RouteNotFound from "../../../../apps/admin/app/(app)/not-found";
 
 const { captureException } = vi.hoisted(() => ({ captureException: vi.fn() }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The boundary must report the original exception while hiding its detail in the alert, without initializing a telemetry transport.
 vi.mock("@sentry/nextjs", () => ({ captureException }));
 
 afterEach(cleanup);

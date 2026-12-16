@@ -82,6 +82,7 @@ const fixture = vi.hoisted(() => ({
   replace: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The rail must reconcile stale cross-organization preferences with a separate recent-document response, including a missing server function, without starting Payload.
 vi.mock(
   "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => {

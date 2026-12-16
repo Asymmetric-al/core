@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   rpcCalls: 0,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The REST pass-through and two-organization chooser require different session answers and an exact count of assignment RPCs without a database.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {

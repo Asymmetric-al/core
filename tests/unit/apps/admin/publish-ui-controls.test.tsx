@@ -73,6 +73,7 @@ const payloadUiMocks = vi.hoisted(() => {
   return { docInfo };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The publish dialogs need the editor's changing document, locale and API root. Mounting Payload's full editor would fetch its own revisions during the controlled release-head race.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({
@@ -81,10 +82,6 @@ vi.mock(
     useLocale: () => ({ code: "en" }),
   }),
 );
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
-}));
 
 function SiteSettings({
   canRestrictPublication = true,

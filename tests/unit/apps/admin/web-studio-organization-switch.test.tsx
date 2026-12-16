@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -19,6 +20,7 @@ import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/
  * document load.
  */
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The organization menu needs an authenticated Payload account and admin routes without booting Payload's session provider or routing the full-document switch.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
@@ -40,11 +42,6 @@ vi.mock(
   }),
 );
 
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  usePathname: () => "/web-studio/collections/pages",
-}));
-
 afterEach(cleanup);
 
 const SCOPE = {
@@ -60,16 +57,18 @@ function openAccountMenu() {
 
 test("names the organization and offers a switch to a person in more than one", async () => {
   render(
-    <WebStudioDocument
-      scope={SCOPE}
-      organization={{
-        name: "Bravo Mission",
-        canSwitch: true,
-        missionControlHref: "/00000000-0000-0000-0000-000000000002",
-      }}
-    >
-      <StudioTopBar sectionLabel="Pages" />
-    </WebStudioDocument>,
+    <PathnameContext value="/web-studio/collections/pages">
+      <WebStudioDocument
+        scope={SCOPE}
+        organization={{
+          name: "Bravo Mission",
+          canSwitch: true,
+          missionControlHref: "/00000000-0000-0000-0000-000000000002",
+        }}
+      >
+        <StudioTopBar sectionLabel="Pages" />
+      </WebStudioDocument>
+    </PathnameContext>,
   );
   openAccountMenu();
 
@@ -89,16 +88,18 @@ test("names the organization and offers a switch to a person in more than one", 
 
 test("offers no switch to a person with one place to work", async () => {
   render(
-    <WebStudioDocument
-      scope={SCOPE}
-      organization={{
-        name: "Bravo Mission",
-        canSwitch: false,
-        missionControlHref: "/00000000-0000-0000-0000-000000000002",
-      }}
-    >
-      <StudioTopBar sectionLabel="Pages" />
-    </WebStudioDocument>,
+    <PathnameContext value="/web-studio/collections/pages">
+      <WebStudioDocument
+        scope={SCOPE}
+        organization={{
+          name: "Bravo Mission",
+          canSwitch: false,
+          missionControlHref: "/00000000-0000-0000-0000-000000000002",
+        }}
+      >
+        <StudioTopBar sectionLabel="Pages" />
+      </WebStudioDocument>
+    </PathnameContext>,
   );
   openAccountMenu();
 

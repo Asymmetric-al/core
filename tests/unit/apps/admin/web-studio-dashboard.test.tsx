@@ -20,6 +20,7 @@ import { WebStudioDashboard } from "../../../../apps/admin/src/cms-ui/web-studio
 
 import type { WebStudioDashboardData } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The dashboard renders permissions from its supplied data without starting Payload's admin session, loading preferences or fetching recent documents.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({

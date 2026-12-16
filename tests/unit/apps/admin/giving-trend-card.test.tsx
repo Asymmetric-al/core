@@ -1,7 +1,21 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { GivingTrendCard } from "../../../../apps/admin/features/mission-control/components/giving-trend-card";
 
@@ -10,17 +24,32 @@ import type {
   GivingTrendMonth,
 } from "@asym/api/reads/dashboard-stats";
 
-const chart = vi.hoisted(() => ({ render: vi.fn() }));
+const PLOT_HEIGHT = 280;
+const X_AXIS_HEIGHT = 30;
 
-vi.mock("next/dynamic", () => ({
-  default: () => (props: unknown) => {
-    chart.render(props);
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function measure(this: HTMLElement) {
+      return this.classList.contains("recharts-responsive-container")
+        ? new DOMRect(0, 0, 800, PLOT_HEIGHT + X_AXIS_HEIGHT)
+        : new DOMRect();
+    },
+  );
+});
 
-    return null;
-  },
-}));
-
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const MONTHS = [
   "2025-11",
@@ -99,11 +128,11 @@ describe("GivingTrendCard", () => {
   });
 
   it.each([
-    ["JPY", 10_000, "¥10,000", 10_000],
-    ["KWD", 1230, "KWD\u00A01.230", 1.23],
+    ["JPY", 10_000, "¥10,000", 10_000, 10_000, "¥10K"],
+    ["KWD", 1230, "KWD\u00A01.230", 1.23, 1.4, "KWD\u00A01.4"],
   ])(
     "preserves %s minor-unit precision in exact labels",
-    (currency, minorUnits, expected, majorUnits) => {
+    async (currency, minorUnits, expected, majorUnits, axisMax, topTick) => {
       const values = trend({ currency, currencies: [currency] });
       values.months = values.months.map((month) => ({
         ...month,
@@ -119,15 +148,35 @@ describe("GivingTrendCard", () => {
       const summary = caption.textContent;
 
       expect(summary).toContain(`February 2026: ${expected} from 2 gifts`);
-      const lastRender = chart.render.mock.lastCall;
-      assert.isDefined(lastRender);
-      expect(lastRender).toHaveLength(1);
-      expect(lastRender[0]).toHaveProperty(
-        "data",
-        expect.arrayContaining([
-          expect.objectContaining({ net: majorUnits, exact: expected }),
-        ]),
+
+      const chart = await screen.findByRole(
+        "application",
+        {},
+        { timeout: 10_000 },
       );
+
+      expect(screen.getAllByRole("application")).toHaveLength(1);
+      await waitFor(
+        () => {
+          const bars = chart.querySelectorAll(".recharts-bar-rectangle path");
+          expect(bars).toHaveLength(MONTHS.length);
+          expect(Array.from(bars, (bar) => bar.getAttribute("height"))).toEqual(
+            MONTHS.map(() => String((PLOT_HEIGHT * majorUnits) / axisMax)),
+          );
+        },
+        { timeout: 10_000 },
+      );
+      expect(
+        Array.from(
+          chart.querySelectorAll("text"),
+          (tick) => tick.textContent,
+        ).at(-1),
+      ).toBe(topTick);
+      fireEvent.focus(chart);
+      await expect(screen.findByText("November 2025")).resolves.toBeTruthy();
+      expect(
+        document.querySelector(".recharts-tooltip-wrapper")?.textContent,
+      ).toBe(`November 2025${expected}`);
     },
   );
 

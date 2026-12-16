@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, assert, expect, test, vi } from "vitest";
+import { afterEach, onTestFinished, assert, expect, test, vi } from "vitest";
 
 import {
   holdDocumentUpdate,
@@ -21,17 +21,18 @@ import {
 import { DocumentPinToggle } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/document-pin-toggle";
 import { TooltipProvider } from "../../../../packages/ui/components/shadcn/tooltip";
 
-vi.mock(
-  "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
-    >()),
-    useConfig: () => ({
-      config: { routes: { api: "/api", admin: "/web-studio" }, serverURL: "" },
-    }),
-  }),
-);
+import { ConfigProvider } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import { createClientConfig } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import { dashboardRequest } from "./web-studio-dashboard-payload";
+
+const { payload, i18n } = await dashboardRequest();
+
+const config = createClientConfig({
+  config: payload.config,
+  i18n,
+  importMap: {},
+  user: true,
+});
 
 afterEach(() => {
   cleanup();
@@ -46,6 +47,7 @@ function setup(
 
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     expect(url).toBe("/api/payload-preferences/pinned-documents");
+    expect(["GET", "POST"]).toContain(init?.method ?? "GET");
 
     if (init?.method === "POST") {
       await save;
@@ -58,6 +60,13 @@ function setup(
   });
 
   vi.stubGlobal("fetch", fetchMock);
+  onTestFinished(() => {
+    expect(
+      fetchMock.mock.settledResults.filter(
+        (result) => result.type === "rejected",
+      ),
+    ).toEqual([]);
+  });
 
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -65,9 +74,17 @@ function setup(
 
   render(
     <QueryClientProvider client={client}>
-      <TooltipProvider>
-        <DocumentPinToggle collectionSlug="pages" documentId={7} />
-      </TooltipProvider>
+      <ConfigProvider
+        config={{
+          ...config,
+          serverURL: "",
+          routes: { ...config.routes, api: "/api", admin: "/web-studio" },
+        }}
+      >
+        <TooltipProvider>
+          <DocumentPinToggle collectionSlug="pages" documentId={7} />
+        </TooltipProvider>
+      </ConfigProvider>
     </QueryClientProvider>,
   );
 

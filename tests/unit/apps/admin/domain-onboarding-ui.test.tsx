@@ -16,16 +16,10 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const h = vi.hoisted(() => ({
+const h = {
   fetch: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
-  toastSuccess: vi.fn(),
-  toastError: vi.fn(),
   clipboardWrite: vi.fn(),
-}));
-
-vi.mock("sonner", () => ({
-  toast: { success: h.toastSuccess, error: h.toastError },
-}));
+};
 
 const SITE_ID = "00000000-0000-4000-8000-00000000c0c1";
 const ATTEMPT_ID = "00000000-0000-4000-8000-00000000d0d1";
@@ -63,8 +57,6 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
   let client: QueryClient;
 
   beforeEach(() => {
-    h.toastSuccess.mockReset();
-    h.toastError.mockReset();
     h.clipboardWrite.mockReset().mockResolvedValue(undefined);
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", {

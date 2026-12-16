@@ -1,21 +1,28 @@
 // @vitest-environment jsdom
 
+import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
+import pagesRouter from "next/router";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { assert, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { MCShell } from "../../../../apps/admin/app/mc-shell";
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/crm",
-  useRouter: () => ({ push: vi.fn() }),
-}));
-
 function renderShell() {
   const markup = renderToStaticMarkup(
-    createElement(MCShell, {
-      children: createElement("h1", null, "CRM records"),
-    }),
+    createElement(
+      AppRouterContext,
+      { value: adaptForAppRouterInstance(pagesRouter) },
+      createElement(
+        PathnameContext,
+        { value: "/crm" },
+        createElement(MCShell, {
+          children: createElement("h1", null, "CRM records"),
+        }),
+      ),
+    ),
   );
 
   return new DOMParser().parseFromString(markup, "text/html");

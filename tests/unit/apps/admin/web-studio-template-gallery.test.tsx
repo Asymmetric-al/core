@@ -1,70 +1,171 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { isDeepStrictEqual } from "node:util";
+import NextLink from "next/link";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { useEffect } from "react";
 import {
   afterEach,
   assert,
-  beforeEach,
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
+import {
+  AuthProvider,
+  ConfigProvider,
+  PreferencesProvider,
+  RouterAdapterContext,
+  ServerFunctionsProvider,
+  usePreferences,
+} from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import { createClientConfig } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import { dashboardRequest } from "./web-studio-dashboard-payload";
 import { TemplateGalleryView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/TemplateGalleryView";
 
-const fixture = vi.hoisted(() => ({ search: "" }));
+const fixture = { search: "" };
 
-vi.mock("next/navigation", async (original) => ({
-  ...(await original<typeof import("next/navigation")>()),
-  useSearchParams: () => new URLSearchParams(fixture.search),
-  usePathname: () => "/web-studio/templates",
-}));
+const { payload, i18n } = await dashboardRequest();
 
-vi.mock(
-  "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
-    >()),
-    Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
-      <a href={href} {...props}>
-        {children}
-      </a>
-    ),
-    useAuth: () => ({ user: { email: "editor@example.test" } }),
-    useConfig: () => ({
-      config: {
-        admin: { routes: { account: "/account", logout: "/logout" } },
-        routes: { admin: "/web-studio" },
-      },
-    }),
-    usePreferences: () => ({
-      getPreference: async () => null,
-      setPreference: vi.fn(),
-    }),
-    useServerFunctions: () => ({
-      serverFunction: async () => ({ items: [], page: 1, totalDocs: 0 }),
-    }),
-  }),
-);
-
-const fetchMock = vi.fn();
-
-beforeEach(() => {
-  vi.stubGlobal("fetch", fetchMock);
+const config = createClientConfig({
+  config: payload.config,
+  i18n,
+  importMap: {},
+  user: true,
 });
+
+const user = {
+  id: 1,
+  collection: config.admin.user,
+  email: "editor@example.test",
+};
+
+const pathname = "/web-studio/templates";
+
+function SeedNavigation() {
+  const { syncPreference } = usePreferences();
+
+  useEffect(() => {
+    syncPreference("web-studio.navCollapsed", null);
+  }, [syncPreference]);
+
+  return null;
+}
+
+const navigate = vi.fn((): never => {
+  throw new Error("Unexpected gallery navigation");
+});
+
+const fetchMock = vi.fn(async (): Promise<Response> => {
+  throw new Error("Unexpected gallery fetch");
+});
+
+const recentQuery = {
+  name: "get-activity-widget-docs",
+  args: { type: "recents", limit: 5, page: 1, excludedCollections: [] },
+};
+
+const recentDocs = vi.fn(async (call: unknown) => {
+  if (!isDeepStrictEqual(call, recentQuery)) {
+    throw new Error("Unexpected gallery server function");
+  }
+
+  return { items: [], page: 1, totalDocs: 0 };
+});
+
+async function renderGallery() {
+  const searchParams = new URLSearchParams(fixture.search);
+
+  const session = vi.fn(async (url: string, init?: RequestInit) => {
+    expect(url).toBe("/api/users/me");
+    expect(init?.method ?? "GET").toBe("GET");
+
+    return Response.json({ user });
+  });
+
+  vi.stubGlobal("fetch", session);
+
+  const { rerender } = await act(async () =>
+    render(<SeedNavigation />, {
+      wrapper: ({ children }) => (
+        <RouterAdapterContext
+          value={{
+            Link: NextLink,
+            pathname,
+            params: {},
+            searchParams,
+            router: {
+              back: navigate,
+              push: navigate,
+              replace: navigate,
+              refresh: navigate,
+            },
+          }}
+        >
+          <ConfigProvider
+            config={{
+              ...config,
+              collections: [],
+              admin: {
+                ...config.admin,
+                routes: {
+                  ...config.admin.routes,
+                  account: "/account",
+                  logout: "/logout",
+                },
+              },
+              routes: { ...config.routes, admin: "/web-studio" },
+            }}
+          >
+            <ServerFunctionsProvider serverFunction={recentDocs}>
+              <AuthProvider user={user}>
+                <PreferencesProvider>{children}</PreferencesProvider>
+              </AuthProvider>
+            </ServerFunctionsProvider>
+          </ConfigProvider>
+        </RouterAdapterContext>
+      ),
+    }),
+  );
+
+  expect(session).toHaveBeenCalledOnce();
+  expect(session.mock.settledResults).toEqual([
+    expect.objectContaining({ type: "fulfilled" }),
+  ]);
+  onTestFinished(() => {
+    expect(navigate).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(recentDocs).toHaveBeenCalledExactlyOnceWith(recentQuery);
+    expect(
+      recentDocs.mock.settledResults.map((outcome) => outcome.type),
+    ).toEqual(["fulfilled"]);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  rerender(
+    <PathnameContext value={pathname}>
+      <SearchParamsContext value={searchParams}>
+        <TemplateGalleryView />
+      </SearchParamsContext>
+    </PathnameContext>,
+  );
+}
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  fetchMock.mockReset();
   fixture.search = "";
 });
 
 describe("the starter gallery (D-18: WP6 part 2b replaces the page-templates collection, its thumbnails and New template with three starters in code)", () => {
-  it("lists the three starters as cards that start New page with the matching starter, loading nothing", () => {
-    render(<TemplateGalleryView />);
+  it("lists the three starters as cards that start New page with the matching starter, loading nothing", async () => {
+    await renderGallery();
     const cards = screen.getAllByRole("article");
     expect(
       cards.map((card) => within(card).getByRole("heading").textContent),
@@ -85,9 +186,9 @@ describe("the starter gallery (D-18: WP6 part 2b replaces the page-templates col
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("filters by page type with named links that keep the missionary context", () => {
+  it("filters by page type with named links that keep the missionary context", async () => {
     fixture.search = "family=missionary&missionaryId=m-1";
-    render(<TemplateGalleryView />);
+    await renderGallery();
     const cards = screen.getAllByRole("article");
     expect(cards).toHaveLength(1);
     const card1 = cards[0];
@@ -112,9 +213,9 @@ describe("the starter gallery (D-18: WP6 part 2b replaces the page-templates col
     ).toBe("/web-studio/templates?family=project&missionaryId=m-1");
   });
 
-  it("says so, and offers every starter, when a filter matches none", () => {
+  it("says so, and offers every starter, when a filter matches none", async () => {
     fixture.search = "family=ministry_update";
-    render(<TemplateGalleryView />);
+    await renderGallery();
     expect(screen.queryAllByRole("article")).toEqual([]);
     expect(screen.getByText("No templates yet")).toBeTruthy();
     expect(

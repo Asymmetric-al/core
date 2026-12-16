@@ -37,10 +37,6 @@ import {
   useRereadAfterUnknown,
 } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
-
 const DONATION_ID = "00000000-0000-4000-8000-0000000000e1";
 
 const UNKNOWN =
@@ -137,9 +133,11 @@ function renderOverlay() {
   return render(overlayOf(DONATION_ID));
 }
 
+const notificationId: unknown = expect.any(Number);
+let toastStart = 0;
+
 beforeEach(() => {
-  vi.mocked(toast.error).mockClear();
-  vi.mocked(toast.success).mockClear();
+  toastStart = toast.getHistory().length;
   getQueryClient().setQueryDefaults(ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY, {
     retry: false,
   });
@@ -191,11 +189,17 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       );
 
       await waitFor(() =>
-        expect(toast.error).toHaveBeenCalledWith("Receipt may have been sent", {
+        expect(toast.getHistory().slice(toastStart)).toContainEqual({
+          type: "error",
+          title: "Receipt may have been sent",
           description: UNKNOWN,
+          dismissible: true,
+          id: notificationId,
         }),
       );
-      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+        expect.objectContaining({ type: "success" }),
+      );
       await waitFor(() => expect(routes.detailReads()).toBeGreaterThan(1));
       expect(
         view.getByRole("button", { name: /send receipt/i }),
@@ -222,8 +226,12 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
 
     fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Receipt may have been sent", {
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Receipt may have been sent",
         description: UNKNOWN,
+        dismissible: true,
+        id: notificationId,
       }),
     );
     await waitFor(() => expect(routes.detailReads()).toBeGreaterThan(1));
@@ -378,8 +386,12 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     );
     approval.open();
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Gift may have been approved", {
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Gift may have been approved",
         description: UNKNOWN,
+        dismissible: true,
+        id: notificationId,
       }),
     );
     expect(
@@ -472,8 +484,12 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     const view = renderOverlay();
     fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Receipt may have been sent", {
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Receipt may have been sent",
         description: UNKNOWN,
+        dismissible: true,
+        id: notificationId,
       }),
     );
 
@@ -497,8 +513,12 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     );
 
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Gift may have been approved", {
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Gift may have been approved",
         description: UNKNOWN,
+        dismissible: true,
+        id: notificationId,
       }),
     );
   });
@@ -516,9 +536,12 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
 
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        "The receipt can't be sent for this gift.",
-      ),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "The receipt can't be sent for this gift.",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
     expect(routes.detailReads()).toBe(1);
     await waitFor(() =>
@@ -536,9 +559,16 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
 
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Receipt send recorded."),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "success",
+        title: "Receipt send recorded.",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+      expect.objectContaining({ type: "error" }),
+    );
   });
 });
 

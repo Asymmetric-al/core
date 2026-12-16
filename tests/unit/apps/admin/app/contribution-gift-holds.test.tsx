@@ -27,10 +27,6 @@ import { ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY } from "../../../../../apps/admin/a
 import { ADMIN_CONTRIBUTIONS_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
-
 const DONATION_ID = "00000000-0000-4000-8000-0000000000e1";
 const STAGED_GIFT_ID = "00000000-0000-4000-8000-0000000000f1";
 const OPEN_HOLD_ID = "00000000-0000-4000-8000-0000000000a1";
@@ -153,9 +149,11 @@ async function holdsRegion(view: ReturnType<typeof renderOverlay>) {
   return await view.findByRole("region", { name: "Gift holds" });
 }
 
+const toastId: unknown = expect.any(Number);
+let beforeHold: number;
+
 beforeEach(() => {
-  vi.mocked(toast.error).mockClear();
-  vi.mocked(toast.success).mockClear();
+  beforeHold = toast.getHistory().length;
   getQueryClient().setQueryDefaults(ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY, {
     retry: false,
   });
@@ -228,7 +226,12 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
     });
 
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Hold resolved."),
+      expect(toast.getHistory().slice(beforeHold)).toContainEqual({
+        type: "success",
+        title: "Hold resolved.",
+        id: toastId,
+        dismissible: true,
+      }),
     );
     await waitFor(() => expect(routes.detailReads()).toBe(2));
     await waitFor(() =>
@@ -296,7 +299,9 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
     );
     expect(field.value).toBe("Confirmed with the donor");
     expect(routes.resolveCalls()).toHaveLength(1);
-    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(beforeHold)).not.toContainEqual(
+      expect.objectContaining({ type: "success" }),
+    );
     expect(
       within(card).getByRole<HTMLButtonElement>("button", {
         name: "Resolve hold",

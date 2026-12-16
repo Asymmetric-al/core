@@ -1,34 +1,24 @@
 // @vitest-environment jsdom
 
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { ReactNode } from "react";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { useRelationshipFilterOptions } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/relationship-filter-options";
 
-type EntityLookup = (args: {
-  collectionSlug: string;
-}) => { admin?: { useAsTitle?: string } } | null;
-
-interface PayloadFixture {
-  config: { serverURL: string; routes: { api: string } };
-  getEntityConfig: EntityLookup;
-}
-
-const payload = vi.hoisted((): PayloadFixture => ({
-  config: { serverURL: "", routes: { api: "/api" } },
-  getEntityConfig: () => null,
-}));
-
-// Payload's client config is the external boundary: its provider needs a full
-// sanitized config, so the hook reads this one instead.
-vi.mock(
-  "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-  () => ({
-    useConfig: () => ({
-      config: payload.config,
-      getEntityConfig: payload.getEntityConfig,
-    }),
-  }),
-);
+import { postgresAdapter } from "../../../../apps/admin/node_modules/@payloadcms/db-postgres/dist/index.js";
+import { ConfigProvider } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import {
+  buildConfig,
+  createClientConfig,
+  getLocalI18n,
+} from "../../../../apps/admin/node_modules/payload/dist/index.js";
 
 /**
  * Web Studio list filters load the documents each relationship can point at
@@ -36,15 +26,34 @@ vi.mock(
  * Payload config with the same relationships must not load them again.
  */
 
-const titles = new Map([
-  ["tenants", "name"],
-  ["users", "email"],
-]);
-
-function lookupTitles(): EntityLookup {
-  return ({ collectionSlug }) => ({
-    admin: { useAsTitle: titles.get(collectionSlug) },
+async function relationshipConfig(api = "/api") {
+  const config = await buildConfig({
+    secret: "",
+    telemetry: false,
+    db: postgresAdapter({ pool: {} }),
+    routes: { api },
+    collections: [
+      {
+        slug: "tenants",
+        fields: [{ name: "name", type: "text" }],
+        admin: { useAsTitle: "name" },
+      },
+      { slug: "users", auth: true, fields: [], admin: { useAsTitle: "email" } },
+    ],
   });
+
+  return createClientConfig({
+    config,
+    i18n: await getLocalI18n({ config, language: "en" }),
+    importMap: {},
+    user: true,
+  });
+}
+
+let config: Awaited<ReturnType<typeof relationshipConfig>>;
+
+function wrapper({ children }: { children: ReactNode }) {
+  return <ConfigProvider config={config}>{children}</ConfigProvider>;
 }
 
 const tenantField = {
@@ -63,17 +72,25 @@ const fetchMock = vi.fn(
   async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = input instanceof Request ? input.url : input.toString();
 
-    if (url.includes("/tenants?")) {
+    if (
+      url.startsWith("/api/tenants?") ||
+      url.startsWith("/cms-api/tenants?")
+    ) {
       return Response.json({ docs: [{ id: 1, name: "E2E Tenant" }] });
     }
 
-    if (url.includes("/users?")) {
+    if (url.startsWith("/api/users?")) {
       return Response.json({
         docs: [{ id: "u1", email: "editor@example.org" }],
       });
     }
 
-    throw new Error(`Unexpected request: ${url}`);
+    const error = new Error(`Unexpected request: ${url}`);
+
+    onTestFinished(() => {
+      throw error;
+    });
+    throw error;
   },
 );
 
@@ -83,11 +100,10 @@ function requestedUrls() {
   );
 }
 
-beforeEach(() => {
-  payload.config = { serverURL: "", routes: { api: "/api" } };
-  payload.getEntityConfig = lookupTitles();
+beforeEach(async () => {
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
+  config = await relationshipConfig();
 });
 
 afterEach(() => {
@@ -96,8 +112,9 @@ afterEach(() => {
 });
 
 test("loads each relationship's documents once, named by the related collection's title field", async () => {
-  const { result } = renderHook(() =>
-    useRelationshipFilterOptions([tenantField]),
+  const { result } = renderHook(
+    () => useRelationshipFilterOptions([tenantField]),
+    { wrapper },
   );
 
   await waitFor(() =>
@@ -118,12 +135,12 @@ test("does not load again when the fields or Payload's config are rebuilt with t
     }: {
       fields: Parameters<typeof useRelationshipFilterOptions>[0];
     }) => useRelationshipFilterOptions(fields),
-    { initialProps: { fields: [tenantField] } },
+    { wrapper, initialProps: { fields: [tenantField] } },
   );
 
   await waitFor(() => expect(result.current.tenant).toHaveLength(1));
 
-  payload.getEntityConfig = lookupTitles();
+  config = await relationshipConfig();
   rerender({ fields: [{ ...tenantField }] });
   rerender({ fields: [{ ...tenantField }] });
 
@@ -139,7 +156,7 @@ test("loads again when the relationships change", async () => {
     }: {
       fields: Parameters<typeof useRelationshipFilterOptions>[0];
     }) => useRelationshipFilterOptions(fields),
-    { initialProps: { fields: [tenantField] } },
+    { wrapper, initialProps: { fields: [tenantField] } },
   );
 
   await waitFor(() => expect(result.current.tenant).toHaveLength(1));
@@ -154,21 +171,23 @@ test("loads again when the relationships change", async () => {
 });
 
 test("loads again from a changed API route", async () => {
-  const { result, rerender } = renderHook(() =>
-    useRelationshipFilterOptions([tenantField]),
+  const { result, rerender } = renderHook(
+    () => useRelationshipFilterOptions([tenantField]),
+    { wrapper },
   );
 
   await waitFor(() => expect(result.current.tenant).toHaveLength(1));
 
-  payload.config = { serverURL: "", routes: { api: "/cms-api" } };
+  config = await relationshipConfig("/cms-api");
   rerender();
   await waitFor(() => expect(requestedUrls()).toHaveLength(2));
   expect(requestedUrls()[1]?.startsWith("/cms-api/tenants?")).toBe(true);
 });
 
 test("requests nothing for a collection without relationships", async () => {
-  const { result } = renderHook(() =>
-    useRelationshipFilterOptions([{ name: "title", type: "text" }]),
+  const { result } = renderHook(
+    () => useRelationshipFilterOptions([{ name: "title", type: "text" }]),
+    { wrapper },
   );
 
   await Promise.resolve();
@@ -177,8 +196,9 @@ test("requests nothing for a collection without relationships", async () => {
 });
 
 test("cancels an unfinished load when the list unmounts", async () => {
-  const { unmount } = renderHook(() =>
-    useRelationshipFilterOptions([tenantField]),
+  const { unmount } = renderHook(
+    () => useRelationshipFilterOptions([tenantField]),
+    { wrapper },
   );
 
   await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());

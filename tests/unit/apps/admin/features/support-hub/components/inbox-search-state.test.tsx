@@ -5,51 +5,96 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { InboxToolbar } from "../../../../../../../apps/admin/features/support-hub/components/toolbar/InboxToolbar";
+import {
+  debounce,
+  useQueryState,
+} from "../../../../../../../apps/admin/node_modules/nuqs/dist/index.js";
+import {
+  NuqsTestingAdapter,
+  withNuqsTestingAdapter,
+} from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+
 import { supportQueries } from "../support-fixture";
 import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
-const hooks = vi.hoisted(() => ({
-  q: "",
-  setState: vi.fn(async () => new URLSearchParams()),
-}));
-
-vi.mock(
-  "../../../../../../../apps/admin/node_modules/nuqs/dist/index.js",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../../../../apps/admin/node_modules/nuqs/dist/index.js")
-    >()),
-    useQueryStates: () => [
-      {
-        q: hooks.q,
-        view: "all",
-        layout: "board",
-        status: "all",
-        label: [],
-        assignee: "",
-        id: "",
-        section: "inbox",
-      },
-      hooks.setState,
-    ],
-  }),
-);
-
-function mountToolbar() {
-  const { client, wrapper } = supportQueries();
+function mountToolbar(searchParams = "") {
+  const { client, wrapper, fetchSupport } = supportQueries();
   client.setQueryData(keys.agents, []);
   client.setQueryData(keys.labels, []);
+  onTestFinished(() => {
+    expect(fetchSupport).not.toHaveBeenCalled();
+  });
 
-  return render(<InboxToolbar />, { wrapper });
+  const { result: query } = renderHook(
+    () => useQueryState("q", { limitUrlUpdates: debounce(Infinity) }),
+    {
+      wrapper: withNuqsTestingAdapter({ searchParams }),
+    },
+  );
+
+  const updates = vi.fn<(query: string) => void>();
+
+  function toolbar(params: string, hasMemory: boolean) {
+    return (
+      <NuqsTestingAdapter
+        searchParams={params}
+        hasMemory={hasMemory}
+        onUrlUpdate={({ queryString }) => updates(queryString)}
+      >
+        <InboxToolbar />
+      </NuqsTestingAdapter>
+    );
+  }
+
+  const { unmount, rerender } = render(toolbar(searchParams, false), {
+    wrapper,
+  });
+
+  function navigate(q: string) {
+    rerender(toolbar(q ? new URLSearchParams({ q }).toString() : "", true));
+  }
+
+  async function keepUrlPending(send: () => void) {
+    const [persisted, setQuery] = query.current;
+
+    await act(async () => {
+      send();
+      await setQuery(persisted);
+    });
+  }
+
+  async function advanceWithUrlPending(ms: number) {
+    await keepUrlPending(() => {
+      vi.advanceTimersByTime(ms);
+      vi.advanceTimersByTime(1);
+    });
+  }
+
+  return {
+    updates,
+    navigate,
+    advanceWithUrlPending,
+    keepUrlPending,
+    query,
+    unmount,
+  };
 }
 
 beforeEach(() => {
-  hooks.q = "";
   vi.useFakeTimers();
 });
 
@@ -66,29 +111,30 @@ function advance(ms: number) {
 
 describe("InboxToolbar search", () => {
   it("shows persisted search and debounces the latest typed draft for 200 ms", () => {
-    hooks.q = "receipt";
-    mountToolbar();
+    const { updates, query } = mountToolbar("?q=receipt");
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
     });
 
     expect(search.value).toBe("receipt");
-    expect(hooks.setState).not.toHaveBeenCalled();
+    expect(updates).not.toHaveBeenCalled();
 
     fireEvent.change(search, { target: { value: "thank" } });
     advance(100);
     fireEvent.change(search, { target: { value: "thank you" } });
     expect(search.value).toBe("thank you");
     advance(199);
-    expect(hooks.setState).not.toHaveBeenCalled();
+    expect(query.current[0]).toBe("receipt");
+    expect(updates).not.toHaveBeenCalled();
     advance(1);
-    expect(hooks.setState).toHaveBeenCalledExactlyOnceWith({ q: "thank you" });
+    expect(query.current[0]).toBe("thank you");
+    advance(1);
+    expect(updates).toHaveBeenCalledExactlyOnceWith("?q=thank+you");
   });
 
   it("clears the visible search immediately and persists it after the debounce", () => {
-    hooks.q = "receipt";
-    mountToolbar();
+    const { updates, query } = mountToolbar("?q=receipt");
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
@@ -97,14 +143,16 @@ describe("InboxToolbar search", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(search.value).toBe("");
     expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
-    expect(hooks.setState).not.toHaveBeenCalled();
+    expect(updates).not.toHaveBeenCalled();
+    expect(query.current[0]).toBe("receipt");
     advance(200);
-    expect(hooks.setState).toHaveBeenCalledExactlyOnceWith({ q: "" });
+    expect(query.current[0]).toBeNull();
+    advance(1);
+    expect(updates).toHaveBeenCalledExactlyOnceWith("");
   });
 
   it("replaces a pending draft when a saved view or URL changes the persisted search", () => {
-    hooks.q = "receipt";
-    const { rerender } = mountToolbar();
+    const { updates, navigate } = mountToolbar("?q=receipt");
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
@@ -113,100 +161,94 @@ describe("InboxToolbar search", () => {
     search.focus();
     fireEvent.change(search, { target: { value: "unsaved search" } });
     advance(100);
-    hooks.q = "urgent";
-    rerender(<InboxToolbar />);
+    navigate("urgent");
     expect(search.value).toBe("urgent");
     expect(document.activeElement).toBe(search);
     advance(200);
-    expect(hooks.setState).not.toHaveBeenCalled();
+    advance(1);
+    expect(updates).not.toHaveBeenCalled();
   });
 
-  it("keeps a cleared search when the earlier debounced query lands late", () => {
-    const { rerender } = mountToolbar();
+  it("keeps a cleared search when the earlier debounced query lands late", async () => {
+    const { updates, navigate, advanceWithUrlPending } = mountToolbar();
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
     });
 
     fireEvent.change(search, { target: { value: "jkes" } });
-    advance(200);
-    expect(hooks.setState).toHaveBeenCalledExactlyOnceWith({ q: "jkes" });
+    await advanceWithUrlPending(200);
+    expect(updates).toHaveBeenCalledExactlyOnceWith("?q=jkes");
 
     // Select all + Backspace before the URL reflects "jkes".
     fireEvent.change(search, { target: { value: "" } });
     advance(200);
-    hooks.q = "jkes";
-    rerender(<InboxToolbar />);
+    navigate("jkes");
     expect(search.value).toBe("");
 
     advance(200);
-    expect(hooks.setState).toHaveBeenLastCalledWith({ q: "" });
-    hooks.q = "";
-    rerender(<InboxToolbar />);
+    advance(1);
+    expect(updates).toHaveBeenLastCalledWith("");
+    navigate("");
     advance(200);
+    advance(1);
     expect(search.value).toBe("");
-    expect(hooks.setState.mock.calls).toEqual([[{ q: "jkes" }], [{ q: "" }]]);
+    expect(updates.mock.calls).toEqual([["?q=jkes"], [""]]);
   });
 
-  it("keeps typing ahead of debounced queries that land one by one", () => {
-    const { rerender } = mountToolbar();
+  it("keeps typing ahead of debounced queries that land one by one", async () => {
+    const { updates, navigate, advanceWithUrlPending } = mountToolbar();
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
     });
 
     fireEvent.change(search, { target: { value: "jk" } });
-    advance(200);
+    await advanceWithUrlPending(200);
     fireEvent.change(search, { target: { value: "jkes" } });
-    advance(200);
+    await advanceWithUrlPending(200);
     fireEvent.change(search, { target: { value: "jkes r" } });
 
-    hooks.q = "jk";
-    rerender(<InboxToolbar />);
+    navigate("jk");
     expect(search.value).toBe("jkes r");
-    hooks.q = "jkes";
-    rerender(<InboxToolbar />);
+    navigate("jkes");
     expect(search.value).toBe("jkes r");
 
     advance(200);
-    expect(hooks.setState.mock.calls).toEqual([
-      [{ q: "jk" }],
-      [{ q: "jkes" }],
-      [{ q: "jkes r" }],
-    ]);
-    hooks.q = "jkes r";
-    rerender(<InboxToolbar />);
+    advance(1);
+    expect(updates.mock.calls).toEqual([["?q=jk"], ["?q=jkes"], ["?q=jkes+r"]]);
+    navigate("jkes r");
     advance(200);
+    advance(1);
     expect(search.value).toBe("jkes r");
-    expect(hooks.setState).toHaveBeenCalledTimes(3);
+    expect(updates).toHaveBeenCalledTimes(3);
   });
 
-  it("keeps typing that follows Reset filters before the reset lands", () => {
-    hooks.q = "receipt";
-    const { rerender } = mountToolbar();
+  it("keeps typing that follows Reset filters before the reset lands", async () => {
+    const { updates, navigate, keepUrlPending } = mountToolbar(
+      "?q=receipt&status=open&label=vip&assignee=me",
+    );
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
-    expect(hooks.setState).toHaveBeenCalledExactlyOnceWith({
-      q: "",
-      status: "all",
-      label: [],
-      assignee: "",
+    await keepUrlPending(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+      vi.advanceTimersByTime(0);
     });
+    expect(updates).toHaveBeenCalledExactlyOnceWith("");
     fireEvent.change(search, { target: { value: "urgent" } });
 
-    hooks.q = "";
-    rerender(<InboxToolbar />);
+    navigate("");
     expect(search.value).toBe("urgent");
     advance(200);
-    expect(hooks.setState).toHaveBeenLastCalledWith({ q: "urgent" });
+    advance(1);
+    expect(updates).toHaveBeenLastCalledWith("?q=urgent");
   });
 
   it("follows back and forward navigation after its own query has landed", () => {
-    const { rerender } = mountToolbar();
+    const { updates, navigate } = mountToolbar();
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
@@ -214,22 +256,21 @@ describe("InboxToolbar search", () => {
 
     fireEvent.change(search, { target: { value: "receipt" } });
     advance(200);
-    hooks.q = "receipt";
-    rerender(<InboxToolbar />);
+    advance(1);
+    navigate("receipt");
     expect(search.value).toBe("receipt");
 
-    hooks.q = "";
-    rerender(<InboxToolbar />);
+    navigate("");
     expect(search.value).toBe("");
-    hooks.q = "receipt";
-    rerender(<InboxToolbar />);
+    navigate("receipt");
     expect(search.value).toBe("receipt");
     advance(200);
-    expect(hooks.setState).toHaveBeenCalledExactlyOnceWith({ q: "receipt" });
+    advance(1);
+    expect(updates).toHaveBeenCalledExactlyOnceWith("?q=receipt");
   });
 
   it("cancels a pending URL update when the toolbar unmounts", () => {
-    const { unmount } = mountToolbar();
+    const { updates, unmount } = mountToolbar();
     fireEvent.change(
       screen.getByRole<HTMLInputElement>("textbox", {
         name: "Search conversations",
@@ -240,6 +281,7 @@ describe("InboxToolbar search", () => {
     );
     unmount();
     advance(200);
-    expect(hooks.setState).not.toHaveBeenCalled();
+    advance(1);
+    expect(updates).not.toHaveBeenCalled();
   });
 });

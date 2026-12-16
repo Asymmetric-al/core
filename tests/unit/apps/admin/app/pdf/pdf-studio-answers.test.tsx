@@ -29,16 +29,13 @@ vi.hoisted(() => {
   process.env.SKIP_ENV_VALIDATION ??= "1";
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Mounting the studio would load Unlayer's hosted editor while these cases replay unreadable save and archive responses offline.
 vi.mock(
   "../../../../../../packages/ui/node_modules/react-email-editor/dist/index.mjs",
   () => ({
     default: () => <iframe title="Offline document editor" sandbox="" />,
   }),
 );
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
-}));
 
 type StudioModule =
   typeof import("../../../../../../apps/admin/app/(app)/pdf/page-client");
@@ -50,9 +47,10 @@ beforeAll(async () => {
     await import("../../../../../../apps/admin/app/(app)/pdf/page-client");
 }, 60_000);
 
+let beforeStudio: number;
+
 beforeEach(() => {
-  vi.mocked(toast.success).mockReset();
-  vi.mocked(toast.error).mockReset();
+  beforeStudio = toast.getHistory().length;
 });
 
 afterEach(() => {
@@ -180,11 +178,16 @@ describe("The PDF studio reads each answer through its route's schema, and an un
       const fetchMock = answering(answer(), readFailed());
       const { result } = mountController();
       await act(() => result.current.handleConfirmSave());
-      expect(toast.error).toHaveBeenCalledWith(
-        "Template may have been saved",
-        expect.objectContaining({ description: UNKNOWN_SAVE }),
+      expect(toast.getHistory().slice(beforeStudio)).toContainEqual(
+        expect.objectContaining({
+          type: "error",
+          title: "Template may have been saved",
+          description: UNKNOWN_SAVE,
+        }),
       );
-      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.getHistory().slice(beforeStudio)).not.toContainEqual(
+        expect.objectContaining({ type: "success" }),
+      );
       expect(result.current.metadata.id).toBeNull();
       expect(result.current.isWriteHeld).toBe(true);
       await act(() => result.current.handleConfirmSave());
@@ -409,9 +412,12 @@ describe("The PDF studio reads each answer through its route's schema, and an un
 
     const { result } = mountController();
     await act(() => result.current.handleConfirmSave());
-    expect(toast.error).toHaveBeenCalledWith(
-      "Save failed",
-      expect.objectContaining({ description: "Template name is required" }),
+    expect(toast.getHistory().slice(beforeStudio)).toContainEqual(
+      expect.objectContaining({
+        type: "error",
+        title: "Save failed",
+        description: "Template name is required",
+      }),
     );
     expect(result.current.isWriteHeld).toBe(false);
     await act(() => result.current.handleConfirmSave());
@@ -452,9 +458,12 @@ describe("The PDF studio reads each answer through its route's schema, and an un
         })),
       );
       await act(() => result.current.handleDelete());
-      expect(toast.error).toHaveBeenCalledWith(
-        "Template may have been archived",
-        expect.objectContaining({ description: UNKNOWN_ARCHIVE }),
+      expect(toast.getHistory().slice(beforeStudio)).toContainEqual(
+        expect.objectContaining({
+          type: "error",
+          title: "Template may have been archived",
+          description: UNKNOWN_ARCHIVE,
+        }),
       );
       expect(result.current.metadata.id).toBe(
         "6f7a1c2e-0000-4000-8000-000000000001",
@@ -478,7 +487,9 @@ describe("The PDF studio reads each answer through its route's schema, and an un
       })),
     );
     await act(() => result.current.handleDelete());
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(beforeStudio)).not.toContainEqual(
+      expect.objectContaining({ type: "error" }),
+    );
     expect(result.current.metadata.id).toBeNull();
     expect(result.current.isWriteHeld).toBe(false);
   });
@@ -572,14 +583,17 @@ describe("The PDF studio reads each answer through its route's schema, and an un
       const { result } = mountController();
       act(() => result.current.handleNewNativeTemplate());
       await act(() => result.current.handleExportPDF());
-      expect(toast.error).toHaveBeenCalledWith(
-        "Test render couldn’t be read",
+      expect(toast.getHistory().slice(beforeStudio)).toContainEqual(
         expect.objectContaining({
+          type: "error",
+          title: "Test render couldn’t be read",
           description:
             "The render may have finished, but its answer couldn’t be read. No file was saved or downloaded.",
         }),
       );
-      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.getHistory().slice(beforeStudio)).not.toContainEqual(
+        expect.objectContaining({ type: "success" }),
+      );
     },
   );
 
@@ -593,9 +607,10 @@ describe("The PDF studio reads each answer through its route's schema, and an un
     const { result } = mountController();
     act(() => result.current.handleNewNativeTemplate());
     await act(() => result.current.handleExportPDF());
-    expect(toast.error).toHaveBeenCalledWith(
-      "Test render unavailable",
+    expect(toast.getHistory().slice(beforeStudio)).toContainEqual(
       expect.objectContaining({
+        type: "error",
+        title: "Test render unavailable",
         description: "Template content is not valid",
       }),
     );

@@ -1,13 +1,30 @@
 // @vitest-environment jsdom
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RefreshableGivingTrendCard } from "../../../../../apps/admin/app/(app)/reports/giving-trend-refresh";
 import type { GivingTrend } from "@asym/api/reads/dashboard-stats";
 
-const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+const refresh = vi.fn();
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const router = {
+  refresh,
+  back: vi.fn(),
+  forward: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  prefetch: vi.fn(),
+  bfcacheId: "reports",
+};
+
+function renderTrend(trend: GivingTrend | null) {
+  render(
+    <AppRouterContext value={router}>
+      <RefreshableGivingTrendCard trend={trend} />
+    </AppRouterContext>,
+  );
+}
 
 const loaded: GivingTrend = {
   periodStart: "2025-11-01T00:00:00.000Z",
@@ -29,7 +46,7 @@ afterEach(() => {
 
 describe("Reports net giving by month", () => {
   it("states a failed trend once in a compact notice with Try again, not a tall empty chart", () => {
-    render(<RefreshableGivingTrendCard trend={null} />);
+    renderTrend(null);
     const region = screen.getByRole("region", { name: "Net giving by month" });
     expect(region.textContent).toContain("Net giving by month couldn't load");
     expect(region.querySelector('[data-slot="alert"]')).not.toBeNull();
@@ -40,7 +57,7 @@ describe("Reports net giving by month", () => {
   });
 
   it("says its period is fixed, whatever the page's grouping and period", () => {
-    render(<RefreshableGivingTrendCard trend={loaded} />);
+    renderTrend(loaded);
     const region = screen.getByRole("region", { name: "Net giving by month" });
     expect(region.textContent).toContain(
       "Period: November 2025 to November 11, 2026 (UTC).",
@@ -51,7 +68,7 @@ describe("Reports net giving by month", () => {
   });
 
   it("states that applied amount and currency corrections are included", () => {
-    render(<RefreshableGivingTrendCard trend={loaded} />);
+    renderTrend(loaded);
     const region = screen.getByRole("region", { name: "Net giving by month" });
     expect(region.textContent).toContain("Settled gifts, after refunds.");
     expect(region.textContent).toContain(

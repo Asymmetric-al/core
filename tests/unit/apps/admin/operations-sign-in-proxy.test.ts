@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   lookups: 0,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count getUser and membership reads separately so operations sign-in can admit a known operator while proving the callback and refused hosts never consult a session.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -32,16 +33,6 @@ vi.mock("@supabase/ssr", () => ({
       state.rpcCalls.push(fn);
 
       return { data: [], error: null };
-    },
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: () => {
-      state.lookups += 1;
-
-      return { abortSignal: async () => ({ data: [], error: null }) };
     },
   }),
 }));
@@ -114,6 +105,10 @@ beforeEach(() => {
   state.rpcCalls = [];
   state.user = null;
   state.lookups = 0;
+  vi.stubGlobal("fetch", async () => {
+    state.lookups += 1;
+    throw new Error("Operations sign-in must not resolve an organization");
+  });
   vi.stubEnv("OPERATIONS_NAMES", OPS);
   vi.stubEnv("FRONT_STAMP_KEY", randomBytes(32).toString("hex").slice(0, 32));
   vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", "");
@@ -124,7 +119,12 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
+
+  if (state.lookups !== 0) {
+    throw new Error("Unexpected name lookup during operations sign-in");
+  }
 });
 
 describe("on: an operations address admits sign-in, and nothing else, unstamped", () => {

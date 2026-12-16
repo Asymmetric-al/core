@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
+import pagesRouter from "next/router";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
   cleanup,
@@ -31,8 +34,6 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-
 let client: QueryClient;
 const summaryCalls = vi.fn<(path: string) => Promise<Response>>();
 
@@ -45,13 +46,20 @@ const summaryKey = [
 
 function showHome(capabilities: string[]) {
   return render(
-    <QueryClientProvider client={client}>
-      <MCProvider
-        initialState={{ role: "admin", user: null, tenant: null, capabilities }}
-      >
-        <MissionControlHome />
-      </MCProvider>
-    </QueryClientProvider>,
+    <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+      <QueryClientProvider client={client}>
+        <MCProvider
+          initialState={{
+            role: "admin",
+            user: null,
+            tenant: null,
+            capabilities,
+          }}
+        >
+          <MissionControlHome />
+        </MCProvider>
+      </QueryClientProvider>
+    </AppRouterContext>,
   );
 }
 

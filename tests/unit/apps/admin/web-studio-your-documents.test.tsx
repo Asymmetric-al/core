@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import NextLink from "next/link";
 import {
   act,
   cleanup,
@@ -9,8 +10,27 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, assert, beforeAll, expect, test, vi } from "vitest";
+import { useEffect } from "react";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  beforeEach,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
+import {
+  AuthProvider,
+  ConfigProvider,
+  PreferencesProvider,
+  RouterAdapterContext,
+  ServerFunctionsProvider,
+  useAuth,
+} from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import {
   holdDocumentUpdate,
   readPinnedPost,
@@ -40,10 +60,9 @@ const fixture = vi.hoisted(() => ({
         args: { type: DocumentsTab; page: number; limit: number };
       }) => Promise<DashboardDocumentsPage>
     >(),
-  getPreference: vi.fn(async () => undefined),
-  setPreference: vi.fn(async () => undefined),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload imports DocumentHeader/Tabs/Tab/index.css before Vitest can collect this dashboard test, so the registry supplies both initial pages while browser reads stay pending.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/serverFunctionRegistry.js",
   () => ({
@@ -53,48 +72,113 @@ vi.mock(
   }),
 );
 
-vi.mock(
-  "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
-    >()),
-    Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
-      <a href={href} {...props}>
-        {children}
-      </a>
-    ),
-    usePreferences: () => ({
-      getPreference: fixture.getPreference,
-      setPreference: fixture.setPreference,
-    }),
-    useServerFunctions: () => ({ serverFunction: fixture.serverFunction }),
-    useAuth: () => ({
-      user: { id: 1 },
-      // Tenant-scoped reads stay objects in Payload's sanitized permissions.
-      permissions: {
-        collections: {
-          pages: { read: { permission: true, where: { tenant: 1 } } },
-          media: { read: true },
-          tenants: {},
-        },
-      },
-    }),
-    useConfig: () => ({
-      config: {
-        admin: { routes: { account: "/account" } },
-        routes: { api: "/api/cms", admin: "/web-studio" },
-        serverURL: "",
-        collections: [
-          { slug: "pages", admin: {} },
-          { slug: "media", admin: {} },
-          { slug: "tenants", admin: {} },
-          { slug: "payload-preferences", admin: { group: false } },
-        ],
-      },
-    }),
+const request = await dashboardRequest();
+
+const config = createClientConfig({
+  config: request.payload.config,
+  i18n: request.i18n,
+  importMap: {},
+  user: true,
+});
+
+const permissions = {
+  collections: {
+    pages: { read: { permission: true, where: { tenant: 1 } } },
+    media: { read: true },
+    tenants: {},
+  },
+};
+
+const collections = ["pages", "media", "tenants", "payload-preferences"].map(
+  (slug): (typeof config.collections)[number] => ({
+    slug,
+    admin: slug === "payload-preferences" ? { group: false } : {},
+    _sanitized: true,
+    fields: [],
+    labels: { singular: slug, plural: slug },
+    timestamps: true,
+    authorship: { createdBy: false, updatedBy: false },
+    upload: { staticDir: undefined, uploadInstructions: { useInAdmin: false } },
   }),
 );
+
+const unexpectedCalls: Error[] = [];
+
+function unexpectedClientCall(detail?: unknown): never {
+  const error = new Error("Unexpected dashboard operation", { cause: detail });
+  unexpectedCalls.push(error);
+  throw error;
+}
+
+const activityCall = z.strictObject({
+  name: z.literal("get-activity-widget-docs"),
+  args: z.strictObject({
+    type: z.enum(["pinned", "recents"]),
+    page: z.number().int().positive(),
+    limit: z.literal(5),
+    excludedCollections: z
+      .tuple([z.literal("tenants"), z.literal("payload-preferences")])
+      .optional(),
+  }),
+});
+
+function readDocuments(call: unknown) {
+  const parsed = activityCall.safeParse(call);
+
+  if (!parsed.success) {
+    return unexpectedClientCall(call);
+  }
+
+  return fixture.serverFunction(parsed.data);
+}
+
+function Providers({ children }: React.PropsWithChildren) {
+  return (
+    <RouterAdapterContext
+      value={{
+        Link: NextLink,
+        pathname: "/web-studio",
+        params: {},
+        searchParams: new URLSearchParams(),
+        router: {
+          back: unexpectedClientCall,
+          push: unexpectedClientCall,
+          replace: unexpectedClientCall,
+          refresh: unexpectedClientCall,
+        },
+      }}
+    >
+      <ConfigProvider
+        config={{
+          ...config,
+          admin: {
+            ...config.admin,
+            routes: { ...config.admin.routes, account: "/account" },
+          },
+          routes: { ...config.routes, api: "/api/cms", admin: "/web-studio" },
+          serverURL: "",
+          collections,
+        }}
+      >
+        <ServerFunctionsProvider serverFunction={readDocuments}>
+          <AuthProvider user={request.user}>
+            <PreferencesProvider>{children}</PreferencesProvider>
+          </AuthProvider>
+        </ServerFunctionsProvider>
+      </ConfigProvider>
+    </RouterAdapterContext>
+  );
+}
+
+function LoadPermissions() {
+  const { refreshPermissions } = useAuth();
+
+  useEffect(() => {
+    refreshPermissions().catch(unexpectedClientCall);
+  }, [refreshPermissions]);
+
+  return null;
+}
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -104,10 +188,71 @@ beforeAll(() => {
   };
 });
 
+let renderDocuments: ReturnType<typeof render>["rerender"];
+
+beforeEach(async () => {
+  const bootstrap = new Map([
+    ["/api/cms/users/me", Response.json({ user: request.user })],
+    ["/api/cms/access", Response.json(permissions)],
+  ]);
+
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const response = bootstrap.get(url);
+
+    if (!response || (init?.method ?? "GET") !== "GET") {
+      return unexpectedClientCall(url);
+    }
+
+    bootstrap.delete(url);
+
+    return response;
+  });
+
+  const view = await act(async () =>
+    render(<LoadPermissions />, { wrapper: Providers }),
+  );
+
+  if (bootstrap.size > 0) {
+    throw new Error("Payload did not load the dashboard user and permissions");
+  }
+
+  renderDocuments = view.rerender;
+  vi.stubGlobal("fetch", unexpectedClientCall);
+});
+
+function stubPins(
+  handler: (url: string, init?: RequestInit) => Promise<Response>,
+  writable = false,
+) {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    expect(url).toBe("/api/cms/payload-preferences/pinned-documents");
+    expect(writable ? ["GET", "POST"] : ["GET"]).toContain(
+      init?.method ?? "GET",
+    );
+
+    return await handler(url, init);
+  });
+
+  vi.stubGlobal("fetch", fetchMock);
+  onTestFinished(() => {
+    expect(
+      fetchMock.mock.settledResults.filter(
+        (result) => result.type !== "fulfilled",
+      ),
+    ).toEqual([]);
+  });
+}
+
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
   vi.unstubAllGlobals();
+
+  if (unexpectedCalls.length > 0) {
+    throw new AggregateError(
+      unexpectedCalls.splice(0),
+      "Unexpected dashboard operations",
+    );
+  }
 });
 
 const PINNED: [DashboardDocument, DashboardDocument] = [
@@ -197,13 +342,13 @@ function setup({
     return Response.json({ value: { items: stored } });
   });
 
-  vi.stubGlobal("fetch", fetchMock);
+  stubPins(fetchMock, true);
 
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
 
-  render(
+  renderDocuments(
     <QueryClientProvider client={client}>
       <YourDocuments />
     </QueryClientProvider>,
@@ -382,8 +527,25 @@ test("shows the two access-checked initial pages while browser reads are pending
     importMap: {},
   });
 
+  const navigation = vi.fn(async (url: string, init?: RequestInit) => {
+    expect(url).toBe("/api/cms/payload-preferences/web-studio.navCollapsed");
+    expect(init?.method ?? "GET").toBe("GET");
+
+    return Response.json({});
+  });
+
+  vi.stubGlobal("fetch", navigation);
+  onTestFinished(() => {
+    expect(navigation.mock.settledResults.map((result) => result.type)).toEqual(
+      ["fulfilled"],
+    );
+  });
   const client = new QueryClient();
-  render(<QueryClientProvider client={client}>{page}</QueryClientProvider>);
+  renderDocuments(
+    <QueryClientProvider client={client}>{page}</QueryClientProvider>,
+  );
+
+  expect(fixture.initialDocuments).toHaveBeenCalledTimes(2);
 
   for (const type of ["pinned", "recents"]) {
     expect(fixture.initialDocuments).toHaveBeenCalledWith(
@@ -425,15 +587,14 @@ test("shows only what the access-checked read returns, never a stored pin", asyn
     page: 1,
     totalDocs: 0,
   }));
-  vi.stubGlobal(
-    "fetch",
+  stubPins(
     vi.fn(async () =>
       Response.json({
         value: { items: [{ id: "other-9", collectionSlug: "pages" }] },
       }),
     ),
   );
-  render(
+  renderDocuments(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -542,8 +703,7 @@ test("moves back to the last page when unpinning empties the current one", async
       };
     },
   );
-  vi.stubGlobal(
-    "fetch",
+  stubPins(
     vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
         stored = readPinnedPost(init).value.items;
@@ -556,8 +716,9 @@ test("moves back to the last page when unpinning empties the current one", async
 
       return Response.json({ value: { items: stored } });
     }),
+    true,
   );
-  render(
+  renderDocuments(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -618,11 +779,8 @@ test("keeps Previous on a page another session emptied", async () => {
       };
     },
   );
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ value: { items: [] } })),
-  );
-  render(
+  stubPins(vi.fn(async () => Response.json({ value: { items: [] } })));
+  renderDocuments(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -691,11 +849,8 @@ function renderPages({
       };
     },
   );
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ value: { items: [] } })),
-  );
-  render(
+  stubPins(vi.fn(async () => Response.json({ value: { items: [] } })));
+  renderDocuments(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })

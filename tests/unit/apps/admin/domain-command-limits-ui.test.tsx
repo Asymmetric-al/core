@@ -19,10 +19,6 @@ import {
 
 const send = vi.fn<(path: string, init: RequestInit) => Promise<Response>>();
 
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
-}));
-
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const SITE_ID = "00000000-0000-4000-8000-00000000c0c1";
 const ATTEMPT_ID = "00000000-0000-4000-8000-00000000d0d1";
