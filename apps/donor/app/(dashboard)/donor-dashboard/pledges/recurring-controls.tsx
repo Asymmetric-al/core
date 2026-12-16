@@ -7,6 +7,7 @@ import {
 import { DonorCommitment } from "@asym/api/donate/recurring-contract";
 import type { DonorCommitmentRow } from "@asym/api/donate/recurring-contract";
 import { useDonorRecurring, useMonthlyChange } from "@asym/database/hooks";
+import type { MonthlyCardSetup as Setup } from "@asym/database/hooks";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
@@ -20,7 +21,6 @@ import {
 import { loadStripe } from "@stripe/stripe-js/pure";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { z } from "zod";
 
 const statusText = {
   active: "Active",
@@ -47,16 +47,6 @@ const cardStatus = {
   uncertain:
     "We couldn’t confirm the card change. Contact the organization before trying again.",
 };
-
-const setupSchema = z.object({
-  setupId: z.uuid(),
-  setupIntentId: z.string(),
-  account: z.string(),
-  clientSecret: z.string(),
-  publishableKey: z.string(),
-});
-
-type Setup = z.infer<typeof setupSchema>;
 
 type Gift = DonorCommitmentRow;
 
@@ -361,7 +351,11 @@ function Controls({
           body: { revision: gift.revision },
         });
 
-        setSetup(setupSchema.parse(result));
+        if (!("setupId" in result)) {
+          throw new Error("Card setup was not confirmed.");
+        }
+
+        setSetup(result);
 
         return;
       }

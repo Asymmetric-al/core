@@ -6,15 +6,23 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { parseJsonResponse } from "../http/parse-json-response";
 
 const root = "/api/donor/recurring";
 const key = (donorId: string) => ["donor", "recurring", donorId] as const;
 
+const pageSchema = z.object({
+  commitments: z.array(z.unknown()),
+  nextCursor: z.uuid().nullable(),
+});
+
+type MonthlyPage = z.infer<typeof pageSchema>;
+
 export function useDonorRecurring<T>(
   donorId: string,
-  parse: (rows: unknown) => T[],
+  parse: (rows: MonthlyPage["commitments"]) => T[],
 ) {
   return useInfiniteQuery({
     queryKey: key(donorId),
@@ -26,10 +34,10 @@ export function useDonorRecurring<T>(
 
       const response = await ownApiFetch(path, { signal, cache: "no-store" });
 
-      const { commitments, nextCursor } = await parseJsonResponse<{
-        commitments: unknown;
-        nextCursor: string | null;
-      }>(response);
+      const { commitments, nextCursor } = await parseJsonResponse(
+        response,
+        pageSchema,
+      );
 
       return { gifts: parse(commitments), nextCursor };
     },
@@ -39,14 +47,38 @@ export function useDonorRecurring<T>(
   });
 }
 
-type MonthlyChange = {
-  action:
-    | "amount"
-    | "cancel"
-    | "payment-method/setup"
-    | "payment-method/confirm";
-  body: Record<string, unknown>;
-};
+const setupSchema = z.object({
+  setupId: z.uuid(),
+  setupIntentId: z.string(),
+  account: z.string(),
+  clientSecret: z.string(),
+  publishableKey: z.string(),
+});
+
+export type MonthlyCardSetup = z.infer<typeof setupSchema>;
+
+const changeAnswer = z.object({
+  revision: z.int().nonnegative(),
+  status: z.string().optional(),
+  effectiveDate: z.iso.date().optional(),
+});
+
+interface ChangeIdentity {
+  revision: number;
+  key: string;
+}
+
+type MonthlyChange =
+  | { action: "cancel"; body: ChangeIdentity }
+  | {
+      action: "amount";
+      body: ChangeIdentity & { lineId: string; cents: number; fee: number };
+    }
+  | { action: "payment-method/setup"; body: { revision: number } }
+  | {
+      action: "payment-method/confirm";
+      body: ChangeIdentity & { setupId: string; setupIntentId: string };
+    };
 
 export function useMonthlyChange(donorId: string, groupId: string) {
   const client = useQueryClient();
@@ -62,7 +94,11 @@ export function useMonthlyChange(donorId: string, groupId: string) {
         },
       );
 
-      return await parseJsonResponse<unknown>(response);
+      if (action === "payment-method/setup") {
+        return await parseJsonResponse(response, setupSchema);
+      }
+
+      return await parseJsonResponse(response, changeAnswer);
     },
     onSuccess: async (_, input) => {
       if (input.action !== "payment-method/setup") {

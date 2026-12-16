@@ -1,6 +1,10 @@
 "use client";
 
-export { useDonorRecurring, useMonthlyChange } from "./donor-recurring";
+export {
+  useDonorRecurring,
+  useMonthlyChange,
+  type MonthlyCardSetup,
+} from "./donor-recurring";
 
 export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinite";
 
