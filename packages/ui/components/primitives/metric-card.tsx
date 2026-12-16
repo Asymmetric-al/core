@@ -112,12 +112,7 @@ export function MetricCard({
         className,
       )}
     >
-      <CardHeader
-        className={cn(
-          "min-w-0 grid-cols-1 gap-1",
-          alignRows && "@container-normal row-span-2 grid-rows-subgrid",
-        )}
-      >
+      <CardHeader subgrid={alignRows} className="min-w-0 grid-cols-1 gap-1">
         {/* The icon shares the label's row. A CardAction would switch the
             header to two columns even while hidden on phones, squeezing the
             value beside the label. */}

@@ -845,9 +845,9 @@
       "path": "components/shadcn/card.tsx",
       "diffComponent": "card",
       "owners": ["card", "chart"],
-      "localSha256": "c9a85543fa334081523da77393b252553cff4c64cadb1b2c189d84833d83d120",
-      "diffSha256": "3b4d7edf3e96882d5a4f2550cab4c714aa4e2042e4af652c06f67347d49674f5",
-      "reason": "Preserve current shared card sizing and compound layout; upstream adds size options and changes surface geometry rather than repairing a verified defect.",
+      "localSha256": "b5e0e427ab9b661c8c643ef8444e32d003d0c8096a8e12c05b84b938e97500d7",
+      "diffSha256": "d1305994949dc75c1a7d7fa5287c4c1a4ce2a2a168efebbed7368e879416955f",
+      "reason": "Keep Core's card spacing and sizing. CardHeader uses its named container by default. With subgrid it gives the label and value a row each in the parent grid so amounts align when adjacent labels wrap. The upstream card adds size options and changes the surface geometry.",
       "proofs": [
         "packages/ui/components/shadcn/card.tsx",
         "docs/ai/rules/frontend.md"
@@ -2280,7 +2280,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/card.tsx",
-      "sha256": "c9a85543fa334081523da77393b252553cff4c64cadb1b2c189d84833d83d120"
+      "sha256": "b5e0e427ab9b661c8c643ef8444e32d003d0c8096a8e12c05b84b938e97500d7"
     },
     {
       "path": "packages/ui/components/shadcn/carousel.tsx",

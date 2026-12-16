@@ -8,7 +8,26 @@ import {
   MetricGrid,
 } from "../../../../../../packages/ui/components/primitives/metric-card";
 
+import { CardHeader } from "../../../../../../packages/ui/components/shadcn/card";
+
 afterEach(cleanup);
+
+describe("CardHeader row alignment", () => {
+  it("uses its own container by default and follows the parent rows on request", () => {
+    const view = render(<CardHeader>Summary</CardHeader>);
+    const header = screen.getByText("Summary");
+
+    expect(header.classList).toContain("@container/card-header");
+    expect(header.classList).not.toContain("grid-rows-subgrid");
+
+    view.rerender(<CardHeader subgrid>Summary</CardHeader>);
+
+    expect(header.classList).not.toContain("@container/card-header");
+    expect(header.classList).toContain("grid-rows-subgrid");
+    expect(header.classList).toContain("row-span-2");
+    expect(header.hasAttribute("subgrid")).toBe(false);
+  });
+});
 
 describe("MetricCard", () => {
   it("marks a count that needs attention with a tone and a named status", () => {
