@@ -1,4 +1,4 @@
-import { EventEmitter } from "node:events";
+import { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
@@ -330,8 +330,8 @@ describe("the runner never runs against a server it did not start (#2858 items 4
   });
 
   it("reports a server that exits or fails to start", () => {
-    const admin = new EventEmitter();
-    const donor = new EventEmitter();
+    const admin = new ChildProcess();
+    const donor = new ChildProcess();
 
     const watch = watchServers([
       { name: "admin", process: admin },
@@ -344,7 +344,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     donor.emit("error", new Error("spawn ENOENT"));
     expect(watch.failure()).toMatch(/admin exited/);
 
-    const missionary = new EventEmitter();
+    const missionary = new ChildProcess();
     const second = watchServers([{ name: "missionary", process: missionary }]);
     missionary.emit("error", new Error("spawn ENOENT"));
     expect(second.failure()).toMatch(
@@ -454,7 +454,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 
   it("leaves the startup wait with 130 on a recorded interrupt, before any row is prepared (#2845 item 10)", async () => {
     const watch = watchServers([
-      { name: "donor", process: new EventEmitter() },
+      { name: "donor", process: new ChildProcess() },
     ]);
 
     const interrupted = { signal: () => "SIGINT" as NodeJS.Signals };
@@ -470,7 +470,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 
   it("runs the specs asynchronously, so an interrupt or a failed server stops them at once (#2845 item 9)", async () => {
     function fakeSpawn() {
-      const child = Object.assign(new EventEmitter(), {
+      const child = Object.assign(new ChildProcess(), {
         kill: vi.fn(() => {
           setTimeout(() => {
             child.emit("exit", null, "SIGTERM");
@@ -484,7 +484,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     }
 
     const quiet = () =>
-      watchServers([{ name: "admin", process: new EventEmitter() }]);
+      watchServers([{ name: "admin", process: new ChildProcess() }]);
 
     const never = {
       wait: () => new Promise<NodeJS.Signals>(() => {}),
@@ -504,7 +504,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     expect(run.child.kill).toHaveBeenCalledWith("SIGTERM");
 
     const failing = fakeSpawn();
-    const server = new EventEmitter();
+    const server = new ChildProcess();
     const watch = watchServers([{ name: "missionary", process: server }]);
     setTimeout(() => {
       server.emit("exit", 1, null);
@@ -525,7 +525,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
   });
 
   it("tells a waiter at once when a watched server fails", async () => {
-    const donor = new EventEmitter();
+    const donor = new ChildProcess();
     const watch = watchServers([{ name: "donor", process: donor }]);
     setTimeout(() => {
       donor.emit("exit", 1, null);
@@ -534,7 +534,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
   });
 
   it("stops serving with a failing exit as soon as a watched server dies, and ends cleanly on an interrupt", async () => {
-    const admin = new EventEmitter();
+    const admin = new ChildProcess();
     const watch = watchServers([{ name: "admin", process: admin }]);
     const never = { wait: () => new Promise<NodeJS.Signals>(() => {}) };
     setTimeout(() => {
@@ -545,7 +545,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     );
 
     const quiet = watchServers([
-      { name: "missionary", process: new EventEmitter() },
+      { name: "missionary", process: new ChildProcess() },
     ]);
 
     const interrupted = {

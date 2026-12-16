@@ -1,5 +1,5 @@
 import { test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import {
   CMS_FIXTURE_CONTRACT,
@@ -21,9 +21,23 @@ export const requireCmsSetup = requireSetupUnder(
   process.env,
 );
 
-const payloadDbGetterByPage = new WeakMap<Page, PayloadDbGetter>();
+type PayloadDocument = Pick<Page, "content"> & {
+  locator: (selector: string) => Pick<Locator, "textContent">;
+};
 
-export function attachPayloadDbConsoleListener(page: Page): PayloadDbGetter {
+type ShellLocator = Pick<Locator, "waitFor" | "isVisible">;
+
+type PayloadShellPage = PayloadDocument &
+  Pick<Page, "on"> & {
+    getByTestId: (id: string) => ShellLocator;
+    getByText: (pattern: RegExp) => ShellLocator;
+  };
+
+const payloadDbGetterByPage = new WeakMap<Pick<Page, "on">, PayloadDbGetter>();
+
+export function attachPayloadDbConsoleListener(
+  page: Pick<Page, "on">,
+): PayloadDbGetter {
   const existing = payloadDbGetterByPage.get(page);
 
   if (existing) {
@@ -59,7 +73,7 @@ export function attachPayloadDbConsoleListener(page: Page): PayloadDbGetter {
  * or fail it where ASYM_E2E_REQUIRE_CMS_FIXTURES promises Payload.
  * Use after navigation to a Payload-backed route (for example Web Studio).
  */
-export async function skipIfPayloadDatabaseUnreachable(page: Page) {
+export async function skipIfPayloadDatabaseUnreachable(page: PayloadDocument) {
   const html = await page.content();
 
   const bodyText =
@@ -79,7 +93,7 @@ export async function skipIfPayloadDatabaseUnreachable(page: Page) {
  * missing shell), and fails it instead where ASYM_E2E_REQUIRE_CMS_FIXTURES promises them.
  */
 export async function waitForWebStudioShellOrSkip(
-  page: Page,
+  page: PayloadShellPage,
   sawFailureViaConsole?: () => boolean,
 ) {
   const consoleGetter =

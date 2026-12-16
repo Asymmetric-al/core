@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,13 +6,36 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TENANTS } from "../../e2e/helpers/tenant-address";
 import { chooseOrganization } from "../../e2e/helpers/web-studio";
 
-import type { Page } from "@playwright/test";
+import type { LandingEvents } from "../../e2e/helpers/web-studio";
 
 const ORIGIN = "http://127.0.0.1:3030";
 const SESSION_READ = "/web-studio/api/principal-links/me";
 
+type LandingListeners = {
+  [K in keyof LandingEvents]: ((event: LandingEvents[K]) => void)[];
+};
+
 function fakeChooserPage() {
-  const events = new EventEmitter();
+  const listeners: LandingListeners = {
+    request: [],
+    response: [],
+    framenavigated: [],
+    load: [],
+    console: [],
+    pageerror: [],
+  };
+
+  function emit<K extends keyof LandingEvents>(
+    name: K,
+    event: LandingEvents[K],
+  ) {
+    const registered = [...listeners[name]];
+
+    for (const listener of registered) {
+      listener(event);
+    }
+  }
+
   let committed = `${ORIGIN}/web-studio/organization`;
   const mainFrame = { url: () => committed };
   const otherFrame = { url: () => `${ORIGIN}/web-studio` };
@@ -22,12 +44,10 @@ function fakeChooserPage() {
 
   function tracked<T>(call: Promise<T>) {
     pending.add(call);
-    call.then(
-      () => pending.delete(call),
-      () => pending.delete(call),
-    );
 
-    return call;
+    return call.finally(() => {
+      pending.delete(call);
+    });
   }
 
   let cardShown = false;
@@ -50,25 +70,41 @@ function fakeChooserPage() {
   };
 
   const page = {
-    on: (name: string, listener: (...args: unknown[]) => void) => {
-      events.on(name, listener);
+    on<K extends keyof LandingEvents>(
+      name: K,
+      listener: (event: LandingEvents[K]) => void,
+    ) {
+      listeners[name].push(listener);
 
       return page;
     },
-    off: (name: string, listener: (...args: unknown[]) => void) => {
-      events.off(name, listener);
+    off<K extends keyof LandingEvents>(
+      name: K,
+      listener: (event: LandingEvents[K]) => void,
+    ) {
+      const registered = listeners[name];
+      const index = registered.lastIndexOf(listener);
+
+      if (index !== -1) {
+        registered.splice(index, 1);
+      }
 
       return page;
     },
     mainFrame: () => mainFrame,
-    getByRole: (role: string, options: { name: unknown }) =>
-      role === "button"
-        ? {
-            click: async () => {
-              clicks.push(String(options.name));
-            },
-          }
-        : locator,
+    getByRole: (
+      role: "button" | "heading",
+      options: { name: string | RegExp },
+    ) => ({
+      ...locator,
+      click: async () => {
+        if (role !== "button") {
+          throw new Error("Only the chooser button can be clicked");
+        }
+
+        clicks.push(String(options.name));
+      },
+    }),
     getByText: () => locator,
     waitForFunction: (predicate: () => boolean) => {
       readyStateChecks.push(predicate);
@@ -90,16 +126,16 @@ function fakeChooserPage() {
   });
 
   const navigate = (pathname: string) => {
-    events.emit("request", request(`${ORIGIN}${pathname}`, true, mainFrame));
+    emit("request", request(`${ORIGIN}${pathname}`, true, mainFrame));
   };
 
   const commit = (pathname: string) => {
     committed = `${ORIGIN}${pathname}`;
-    events.emit("framenavigated", mainFrame);
+    emit("framenavigated", mainFrame);
   };
 
   return {
-    page: page as unknown as Page,
+    page,
     clicks,
     otherFrame,
     navigate,
@@ -107,9 +143,7 @@ function fakeChooserPage() {
     readyStateChecks,
     pendingCalls: () => pending.size,
     listeners: () =>
-      events
-        .eventNames()
-        .reduce((sum, name) => sum + events.listenerCount(name), 0),
+      Object.values(listeners).reduce((sum, group) => sum + group.length, 0),
     showFailureCard() {
       cardShown = true;
       showCard();
@@ -134,42 +168,58 @@ function fakeChooserPage() {
       return release;
     },
     report(text: string) {
-      events.emit("console", { text: () => text });
+      emit("console", { text: () => text });
     },
     throwInPage(message: string) {
-      events.emit("pageerror", new Error(message));
+      emit("pageerror", new Error(message));
     },
     requestDocument(pathname: string) {
       navigate(pathname);
       commit(pathname);
     },
     load() {
-      events.emit("load", page);
+      emit("load", undefined);
     },
     readSession({ status = 200, frame = mainFrame, origin = ORIGIN } = {}) {
       const read = request(`${origin}${SESSION_READ}`, false, frame);
-      events.emit("request", read);
-      events.emit("response", {
+      emit("request", read);
+
+      const response = {
         url: read.url,
         status: () => status,
         ok: () => status >= 200 && status < 300,
         request: () => read,
-      });
+      };
+
+      emit("response", response);
     },
   };
 }
 
+interface ChoiceState {
+  settled: boolean;
+  error: unknown;
+}
+
+const observations = new Set<Promise<void>>();
+
 function track(promise: Promise<unknown>) {
-  const state = { settled: false, error: null as unknown };
-  promise.then(
-    () => {
-      state.settled = true;
-    },
-    (error: unknown) => {
-      state.settled = true;
+  const state: ChoiceState = {
+    settled: false,
+    error: null,
+  };
+
+  async function observe() {
+    try {
+      await promise;
+    } catch (error) {
       state.error = error;
-    },
-  );
+    } finally {
+      state.settled = true;
+    }
+  }
+
+  observations.add(observe());
 
   return state;
 }
@@ -182,9 +232,14 @@ async function flush() {
   }
 }
 
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
+afterEach(async () => {
+  try {
+    await Promise.all(observations);
+  } finally {
+    observations.clear();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });
 
 describe("chooseOrganization", () => {

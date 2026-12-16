@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { z } from "zod";
+
 import {
   conjuncts,
   evaluateExpression,
@@ -17,19 +19,52 @@ import { isBoolean, isNumber, isObject, isString } from "./workflow-values";
 import { MIGRATION_JOBS, PROGRAM_SHARDS, SEED_READY } from "./migrate-jobs";
 import { validateCiGate } from "../../../scripts/verify/ci-build-policy.mjs";
 
+const stringOrList = z.union([z.string(), z.array(z.string())]);
+
+const conditionSchema = z.union([
+  z.string(),
+  z.boolean(),
+  z.number(),
+  z.null(),
+]);
+
+const workflowMap = z.record(z.string(), z.json());
+
+const stepSchema = z.looseObject({
+  uses: z.string().optional(),
+  run: z.string().optional(),
+  name: z.string().optional(),
+  if: conditionSchema.optional(),
+  shell: z.string().optional(),
+  env: workflowMap.optional(),
+  with: workflowMap.optional(),
+});
+
+const runnerMapping = z
+  .looseObject({
+    group: z.string().optional(),
+    labels: stringOrList.optional(),
+  })
+  .refine(({ group, labels }) => group !== undefined || labels !== undefined);
+
+const jobSchema = z.looseObject({
+  "runs-on": z.union([stringOrList, runnerMapping]).optional(),
+  "timeout-minutes": z.number().optional(),
+  if: conditionSchema.optional(),
+  needs: stringOrList.optional(),
+  name: z.string().optional(),
+  uses: z.string().optional(),
+  steps: z.array(stepSchema).optional(),
+});
+
 /** Parsed GitHub Actions workflow (jobs map only). */
 export type WorkflowJobs = Record<string, WorkflowJob>;
 
-export type WorkflowJob = {
-  "runs-on"?: string | string[];
-  "timeout-minutes"?: number;
-  if?: string | boolean;
-  needs?: string | string[];
-  name?: string;
-  uses?: string;
-  steps?: WorkflowStep[];
-  [key: string]: unknown;
-};
+export type WorkflowJob = z.infer<typeof jobSchema>;
+
+type RunsOn = WorkflowJob["runs-on"];
+
+export type WorkflowStep = z.infer<typeof stepSchema>;
 
 export function jobTimeoutMinutes(job: WorkflowJob): number | undefined {
   const value = job["timeout-minutes"];
@@ -37,24 +72,13 @@ export function jobTimeoutMinutes(job: WorkflowJob): number | undefined {
   return isNumber(value) ? value : undefined;
 }
 
-export function jobRunsOn(job: WorkflowJob): string | string[] | undefined {
+export function jobRunsOn(job: WorkflowJob): RunsOn {
   return job["runs-on"];
 }
 
 export function jobCallsReusableWorkflow(job: WorkflowJob): boolean {
   return isString(job.uses) && job.uses.length > 0;
 }
-
-export type WorkflowStep = {
-  uses?: string;
-  run?: string;
-  name?: string;
-  if?: string | boolean;
-  shell?: string;
-  env?: Record<string, unknown>;
-  with?: Record<string, unknown>;
-  [key: string]: unknown;
-};
 
 export const SPEC_COMMENT_URL =
   "https://github.com/Asymmetric-al/core/issues/2158#issuecomment-6269823612";
@@ -104,6 +128,17 @@ export function isPinnedForkRejectIf(condition: unknown): boolean {
   );
 }
 
+type GateCondition = { role: "gate"; jobIf: string };
+
+interface JobConditions {
+  readonly [id: string]: { role: ModelledRole; jobIf: string | null };
+  readonly smoke: { role: "reject"; jobIf: string };
+  readonly "ci-gate": GateCondition;
+  readonly "e2e-gate": GateCondition;
+  readonly "integration-gate": GateCondition;
+  readonly "e2e-smoke-gate": GateCondition;
+}
+
 /**
  * Exact `if:` pins for the reject and gate jobs, as the real workflows write
  * them today (compared after {@link normalizeWorkflowExpression}); `null`
@@ -111,10 +146,7 @@ export function isPinnedForkRejectIf(condition: unknown): boolean {
  * {@link FORK_REJECT_IF} and database proofs to SEED_READY. Other reject and gate
  * steps run with the default success condition.
  */
-export const PINNED_JOB_IFS: Record<
-  string,
-  { role: ModelledRole; jobIf: string | null }
-> = {
+export const PINNED_JOB_IFS: JobConditions = {
   ...Object.fromEntries(
     MIGRATION_JOBS.map((id) => [id, { role: "reject" as const, jobIf: null }]),
   ),
@@ -133,6 +165,12 @@ export const PINNED_JOB_IFS: Record<
   "ci-gate": { role: "gate", jobIf: "always()" },
 };
 
+function inheritedPolicyProblems(id: string | undefined): string[] {
+  return id !== undefined && Object.hasOwn(Object.prototype, id)
+    ? [`Job '${id}' conflicts with an inherited policy key`]
+    : [];
+}
+
 function pinnedText(value: unknown): string | null {
   if (value === undefined || value === null) {
     return null;
@@ -150,10 +188,14 @@ function pinnedText(value: unknown): string | null {
  */
 export function pinnedIfProblems(job: WorkflowJob): string[] {
   const jobId = jobIdByJob.get(job);
-  const pin = jobId === undefined ? undefined : PINNED_JOB_IFS[jobId];
+
+  const pin =
+    jobId === undefined || !Object.hasOwn(PINNED_JOB_IFS, jobId)
+      ? undefined
+      : PINNED_JOB_IFS[jobId];
 
   if (!pin) {
-    return [];
+    return inheritedPolicyProblems(jobId);
   }
 
   const problems: string[] = [];
@@ -230,40 +272,105 @@ export const SELF_HOSTED_LABELS = [
 export const FORK_FAIL_MESSAGE = "fork PRs need a maintainer to run CI";
 
 /** Parsed GitHub Actions workflow document (`on`, `jobs`, and the rest). */
-export type WorkflowDocument = {
-  on?: unknown;
+const documentSchema = z.looseObject({
+  on: z.json().optional(),
+  env: z.json().optional(),
+  jobs: z.unknown().optional(),
+});
+
+export type WorkflowDocument = z.infer<typeof documentSchema> & {
   jobs?: WorkflowJobs;
-  [key: string]: unknown;
 };
 
+function isWorkflowDocument(
+  input: unknown,
+  label: string,
+): input is WorkflowDocument {
+  const result = documentSchema.safeParse(input);
+
+  if (!result.success) {
+    return false;
+  }
+
+  const { jobs } = result.data;
+
+  if (jobs === undefined) {
+    return true;
+  }
+
+  if (!isObject(jobs) || Array.isArray(jobs)) {
+    throw new TypeError(`${label}: expected a jobs map`);
+  }
+
+  for (const [id, job] of Object.entries(jobs)) {
+    const parsed = jobSchema.safeParse(job);
+
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const field = ["jobs", id, ...(issue?.path ?? [])].join(".");
+      throw new TypeError(
+        `${label}: ${field}: ${issue?.message ?? "Invalid job"}`,
+      );
+    }
+  }
+
+  return true;
+}
+
+const runtime = z
+  .object({
+    Bun: z
+      .object({
+        YAML: z
+          .object({
+            parse: z.function({ input: [z.string()] }),
+          })
+          .optional(),
+      })
+      .optional(),
+  })
+  .parse(globalThis);
+
 /** Parse workflow YAML text with Bun's YAML parser (in-process under Bun, else via `bun`). */
-export function parseWorkflowSource(source: string): WorkflowDocument {
-  const bun = globalThis.Bun as
-    | { YAML: { parse: (input: string) => unknown } }
-    | undefined;
+export function parseWorkflowSource(
+  source: string,
+  label = "workflow",
+): WorkflowDocument {
+  let document: unknown;
 
-  if (bun?.YAML) {
-    return bun.YAML.parse(source) as WorkflowDocument;
+  if (runtime.Bun?.YAML) {
+    document = runtime.Bun.YAML.parse(source);
+  } else {
+    const result = spawnSync(
+      "bun",
+      [
+        "-e",
+        "console.log(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))",
+      ],
+      { encoding: "utf-8", input: source },
+    );
+
+    if (result.status !== 0) {
+      throw new Error(
+        `${label}: Bun YAML parse failed: ${result.stderr || result.stdout}`,
+      );
+    }
+
+    document = JSON.parse(result.stdout);
   }
 
-  const result = spawnSync(
-    "bun",
-    [
-      "-e",
-      "console.log(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))",
-    ],
-    { encoding: "utf-8", input: source },
-  );
-
-  if (result.status !== 0) {
-    throw new Error(`Bun YAML parse failed: ${result.stderr || result.stdout}`);
+  if (!isWorkflowDocument(document, label)) {
+    throw new TypeError(`${label}: Invalid workflow document`);
   }
 
-  return JSON.parse(result.stdout) as WorkflowDocument;
+  return document;
 }
 
 export function loadWorkflowDocument(relativePath: string): WorkflowDocument {
-  return parseWorkflowSource(readFileSync(path.resolve(relativePath), "utf-8"));
+  return parseWorkflowSource(
+    readFileSync(path.resolve(relativePath), "utf-8"),
+    relativePath,
+  );
 }
 
 /** Owning workflow document of each job handed out by {@link workflowJobs}. */
@@ -283,14 +390,30 @@ export function jobIdOf(job: WorkflowJob): string | undefined {
 export const DATABASE_SETUP_ACTION =
   "./.github/actions/setup-migration-database";
 
-type DatabaseAction = { runs: { using: string; steps: WorkflowStep[] } };
+const databaseActionSchema = z.looseObject({
+  runs: z.looseObject({ using: z.string(), steps: z.array(stepSchema) }),
+});
+
+type DatabaseAction = z.infer<typeof databaseActionSchema>;
+
+function isDatabaseAction(
+  input: WorkflowDocument,
+): input is WorkflowDocument & DatabaseAction {
+  return databaseActionSchema.safeParse(input).success;
+}
 
 let defaultDatabaseAction: DatabaseAction | undefined;
 
 export function loadDatabaseAction(): DatabaseAction {
-  defaultDatabaseAction ??= parseWorkflowSource(
-    readFileSync(`${DATABASE_SETUP_ACTION}/action.yml`, "utf-8"),
-  ) as unknown as DatabaseAction;
+  if (!defaultDatabaseAction) {
+    const action = loadWorkflowDocument(`${DATABASE_SETUP_ACTION}/action.yml`);
+
+    if (!isDatabaseAction(action)) {
+      throw new Error("Invalid database setup action");
+    }
+
+    defaultDatabaseAction = action;
+  }
 
   return structuredClone(defaultDatabaseAction);
 }
@@ -372,7 +495,7 @@ export function workflowJobs(
 }
 
 /** The workflow-level `env` of the document a job was loaded from (undefined for fixtures). */
-export function workflowEnvOf(job: WorkflowJob): unknown {
+export function workflowEnvOf(job: WorkflowJob) {
   return workflowDocByJob.get(job)?.env;
 }
 
@@ -448,6 +571,22 @@ const MIGRATION_SETUP_KEYS = {
   "name:Apply demo seed": ["name", "id", "run"],
 };
 
+type KeyPolicy = {
+  job: readonly string[];
+  steps: Record<string, readonly string[]>;
+};
+
+interface JobKeyPolicies {
+  readonly [id: string]: KeyPolicy;
+  readonly migrate: KeyPolicy;
+  readonly "migrate-release": KeyPolicy;
+  readonly smoke: KeyPolicy;
+  readonly "ci-gate": KeyPolicy;
+  readonly "e2e-gate": KeyPolicy;
+  readonly "integration-gate": KeyPolicy;
+  readonly "e2e-smoke-gate": KeyPolicy;
+}
+
 /**
  * Exact keys per real reject/gate job and per step, as ci.yml and
  * ci-integration.yml have them today (no union per role). Steps are identified
@@ -458,10 +597,7 @@ const MIGRATION_SETUP_KEYS = {
  * to the role lists {@link MODELLED_JOB_KEYS} / {@link MODELLED_STEP_KEYS}.
  * The only step `env` is ci.yml ci-gate's policy step.
  */
-export const MODELLED_KEYS_BY_JOB: Record<
-  string,
-  { job: readonly string[]; steps: Record<string, readonly string[]> }
-> = {
+export const MODELLED_KEYS_BY_JOB: JobKeyPolicies = {
   migrate: {
     job: MIGRATION_JOB_KEYS,
     steps: {
@@ -588,14 +724,23 @@ export const MODELLED_KEYS_BY_JOB: Record<
   },
 };
 
-/** Exact positions, commands and database inputs of proofs in the fork-rejecting database jobs. */
-export const PINNED_STEP_BODIES: Record<
+type StepBodies = Record<
   string,
-  Record<
-    string,
-    { index: number; run: string; env: Readonly<Record<string, string>> }
-  >
-> = {
+  {
+    index: number;
+    run: string;
+    env: Readonly<Record<string, string>>;
+  }
+>;
+
+interface DatabaseStepBodies {
+  readonly [id: string]: StepBodies;
+  readonly migrate: StepBodies;
+  readonly "migrate-release": StepBodies;
+}
+
+/** Exact positions, commands and database inputs of proofs in the fork-rejecting database jobs. */
+export const PINNED_STEP_BODIES: DatabaseStepBodies = {
   migrate: {
     // AL-2674: the seed-count check reads its expectation from
     // supabase/seed-expectations.json, so this text holds when the seed
@@ -710,107 +855,6 @@ export function assertStepKeysModelled(
   assertKeysModelled(step, MODELLED_STEP_KEYS[role], `${label} (${role})`);
 }
 
-/**
- * Every allowlist problem for a reject or gate job: its owning workflow's top
- * level (when the job was loaded from a document), the job, and each step.
- */
-export function modelledKeyProblems(
-  job: WorkflowJob,
-  role: ModelledRole,
-): string[] {
-  const problems: string[] = [];
-
-  const check = (fn: () => void) => {
-    try {
-      fn();
-    } catch (error) {
-      problems.push(error instanceof Error ? error.message : String(error));
-    }
-  };
-
-  const doc = workflowDocByJob.get(job);
-
-  if (doc) {
-    check(() => assertWorkflowKeysModelled(doc));
-  }
-
-  const jobId = jobIdByJob.get(job);
-  const exact = jobId === undefined ? undefined : MODELLED_KEYS_BY_JOB[jobId];
-
-  const pinnedSteps =
-    jobId === undefined ? undefined : PINNED_STEP_BODIES[jobId];
-
-  check(() =>
-    assertKeysModelled(
-      job,
-      exact?.job ?? MODELLED_JOB_KEYS[role],
-      `Job (${role})`,
-    ),
-  );
-  const seen = new Set<string>();
-  allSteps(job).forEach((step, index) =>
-    check(() => {
-      if (!exact) {
-        assertStepKeysModelled(step, role, `Step ${index}`);
-
-        return;
-      }
-
-      const identity = stepIdentity(step);
-      const allowed = exact.steps[identity];
-
-      if (allowed === undefined || seen.has(identity)) {
-        throw new Error(
-          `Step ${index} (${role}) ${JSON.stringify(identity)} of job '${jobId}' is not modelled (${allowed === undefined ? "not a step of the real job" : "repeated step"})`,
-        );
-      }
-
-      seen.add(identity);
-      assertKeysModelled(step, allowed, `Step ${index} (${role})`);
-      const body = pinnedSteps?.[identity];
-
-      if (body && body.index !== index) {
-        throw new Error(
-          `Step ${index} (${role}) ${JSON.stringify(identity)} of job '${jobId}' is not modelled (pinned to position ${body.index})`,
-        );
-      }
-
-      if (body && (!isString(step.run) || step.run.trim() !== body.run)) {
-        throw new Error(
-          `Step ${index} (${role}) ${JSON.stringify(identity)} of job '${jobId}' is not modelled (run differs from the pinned body ${JSON.stringify(body.run)})`,
-        );
-      }
-    }),
-  );
-
-  // A pinned step that is gone (deleted, or renamed away) is a problem too.
-  if (exact) {
-    for (const [identity, body] of Object.entries(pinnedSteps ?? {})) {
-      if (!seen.has(identity)) {
-        problems.push(
-          `Pinned step ${JSON.stringify(identity)} of job '${jobId}' is missing (pinned to position ${body.index})`,
-        );
-      }
-    }
-  }
-
-  problems.push(...envKeyProblems(job));
-
-  return problems;
-}
-
-/** Throws the first {@link modelledKeyProblems} entry, if any. */
-export function assertJobKeysModelled(
-  job: WorkflowJob,
-  role: ModelledRole,
-): void {
-  const [first] = modelledKeyProblems(job, role);
-
-  if (first !== undefined) {
-    throw new Error(first);
-  }
-}
-
 // ---------------------------------------------------------------------------
 // `run:` shell and working-directory resolution (GitHub order, fail closed)
 // ---------------------------------------------------------------------------
@@ -820,14 +864,20 @@ export type RunSetting = {
   source: "step" | "job defaults.run" | "workflow defaults.run" | "unset";
 };
 
-function isMapping(value: unknown): value is Record<string, unknown> {
-  return isObject(value) && !Array.isArray(value);
+const settingsMap = z.record(z.string(), z.json().optional());
+
+function isMapping(value: unknown): value is z.infer<typeof settingsMap> {
+  return (
+    isObject(value) &&
+    !Array.isArray(value) &&
+    settingsMap.safeParse(value).success
+  );
 }
 
 function runDefaults(
   defaults: unknown,
   label: string,
-): Record<string, unknown> {
+): z.infer<typeof settingsMap> {
   if (defaults === undefined || defaults === null) {
     return {};
   }
@@ -868,7 +918,7 @@ function runDefaults(
 export function resolveRunSettings(
   step: WorkflowStep,
   job: WorkflowJob | undefined = jobByStep.get(step),
-): { shell: RunSetting; workingDirectory: RunSetting } {
+) {
   const jobRun = runDefaults(job?.defaults, "Job");
   const doc = job ? workflowDocByJob.get(job) : undefined;
   const workflowRun = runDefaults(doc?.defaults, "Workflow");
@@ -902,7 +952,7 @@ export function stepEnvContextOf(job: WorkflowJob): StepEnvContext {
   return { workflowEnv: workflowEnvOf(job), jobEnv: job.env };
 }
 
-function envLevel(level: unknown, label: string): Record<string, unknown> {
+function envLevel(level: unknown, label: string): z.infer<typeof settingsMap> {
   if (level === undefined || level === null) {
     return {};
   }
@@ -983,10 +1033,7 @@ export const MODELLED_WORKFLOW_ENV_KEYS: readonly string[] = [
   "NODE_VERSION",
 ];
 
-export const MODELLED_ENV_KEYS_BY_JOB: Record<
-  string,
-  { job: readonly string[]; steps: Record<string, readonly string[]> }
-> = {
+export const MODELLED_ENV_KEYS_BY_JOB: JobKeyPolicies = {
   migrate: {
     job: MIGRATION_ENV_KEYS,
     steps: {
@@ -1065,9 +1112,13 @@ export const MODELLED_ENV_KEYS_BY_JOB: Record<
  * under a pinned `jobs:` key, and their workflow).
  */
 export function envKeyProblems(job: WorkflowJob): string[] {
-  const problems: string[] = [];
   const jobId = jobIdByJob.get(job);
-  const pin = jobId === undefined ? undefined : MODELLED_ENV_KEYS_BY_JOB[jobId];
+  const problems = inheritedPolicyProblems(jobId);
+
+  const pin =
+    jobId === undefined || !Object.hasOwn(MODELLED_ENV_KEYS_BY_JOB, jobId)
+      ? undefined
+      : MODELLED_ENV_KEYS_BY_JOB[jobId];
 
   const check = (
     env: unknown,
@@ -1105,13 +1156,120 @@ export function envKeyProblems(job: WorkflowJob): string[] {
       step.env,
       pin ? `step ${index} env of job '${jobId}'` : `step ${index} env`,
       pin ? (pin.steps[stepIdentity(step)] ?? []) : undefined,
-      jobId === undefined
+      jobId === undefined || !Object.hasOwn(PINNED_STEP_BODIES, jobId)
         ? undefined
         : PINNED_STEP_BODIES[jobId]?.[stepIdentity(step)]?.env,
     ),
   );
 
   return problems;
+}
+
+/**
+ * Every allowlist problem for a reject or gate job: its owning workflow's top
+ * level (when the job was loaded from a document), the job, and each step.
+ */
+export function modelledKeyProblems(
+  job: WorkflowJob,
+  role: ModelledRole,
+): string[] {
+  const problems: string[] = [];
+
+  const check = (fn: () => void) => {
+    try {
+      fn();
+    } catch (error) {
+      problems.push(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const doc = workflowDocByJob.get(job);
+
+  if (doc) {
+    check(() => assertWorkflowKeysModelled(doc));
+  }
+
+  const jobId = jobIdByJob.get(job);
+
+  const exact =
+    jobId === undefined || !Object.hasOwn(MODELLED_KEYS_BY_JOB, jobId)
+      ? undefined
+      : MODELLED_KEYS_BY_JOB[jobId];
+
+  const pinnedSteps =
+    jobId === undefined || !Object.hasOwn(PINNED_STEP_BODIES, jobId)
+      ? undefined
+      : PINNED_STEP_BODIES[jobId];
+
+  check(() =>
+    assertKeysModelled(
+      job,
+      exact?.job ?? MODELLED_JOB_KEYS[role],
+      `Job (${role})`,
+    ),
+  );
+  const seen = new Set<string>();
+  allSteps(job).forEach((step, index) =>
+    check(() => {
+      if (!exact) {
+        assertStepKeysModelled(step, role, `Step ${index}`);
+
+        return;
+      }
+
+      const identity = stepIdentity(step);
+      const allowed = exact.steps[identity];
+
+      if (allowed === undefined || seen.has(identity)) {
+        throw new Error(
+          `Step ${index} (${role}) ${JSON.stringify(identity)} of job '${jobId}' is not modelled (${allowed === undefined ? "not a step of the real job" : "repeated step"})`,
+        );
+      }
+
+      seen.add(identity);
+      assertKeysModelled(step, allowed, `Step ${index} (${role})`);
+      const body = pinnedSteps?.[identity];
+
+      if (body && body.index !== index) {
+        throw new Error(
+          `Step ${index} (${role}) ${JSON.stringify(identity)} of job '${jobId}' is not modelled (pinned to position ${body.index})`,
+        );
+      }
+
+      if (body && (!isString(step.run) || step.run.trim() !== body.run)) {
+        throw new Error(
+          `Step ${index} (${role}) ${JSON.stringify(identity)} of job '${jobId}' is not modelled (run differs from the pinned body ${JSON.stringify(body.run)})`,
+        );
+      }
+    }),
+  );
+
+  // A pinned step that is gone (deleted, or renamed away) is a problem too.
+  if (exact) {
+    for (const [identity, body] of Object.entries(pinnedSteps ?? {})) {
+      if (!seen.has(identity)) {
+        problems.push(
+          `Pinned step ${JSON.stringify(identity)} of job '${jobId}' is missing (pinned to position ${body.index})`,
+        );
+      }
+    }
+  }
+
+  problems.push(...envKeyProblems(job));
+
+  return problems;
+}
+
+/** Throws the first {@link modelledKeyProblems} entry, if any. */
+export function assertJobKeysModelled(
+  job: WorkflowJob,
+  role: ModelledRole,
+): void {
+  const [first] = modelledKeyProblems(job, role);
+
+  if (first !== undefined) {
+    throw new Error(first);
+  }
 }
 
 /**
@@ -1124,7 +1282,7 @@ export function effectiveStepEnv(
   workflowEnv: unknown,
   jobEnv: unknown,
   stepEnv: unknown,
-): Record<string, string> {
+) {
   const merged: Record<string, string> = {};
 
   for (const [label, level] of [
@@ -1172,9 +1330,17 @@ export function unmodeledTriggerEvents(doc: WorkflowDocument): string[] {
   return workflowTriggerEvents(doc).filter((event) => !modeled.has(event));
 }
 
-export function normalizeRunsOn(
-  runsOn: string | string[] | undefined,
-): string[] {
+function mappingText(
+  value: z.infer<typeof runnerMapping> | z.infer<typeof workflowMap>,
+): string {
+  if (Object.hasOwn(value, "toString")) {
+    throw new TypeError("Cannot convert object to primitive value");
+  }
+
+  return Object.prototype.toString.call(value);
+}
+
+export function normalizeRunsOn(runsOn: RunsOn): string[] {
   if (runsOn === undefined) {
     return [];
   }
@@ -1183,7 +1349,7 @@ export function normalizeRunsOn(
     return runsOn.map(String);
   }
 
-  return [String(runsOn)];
+  return [isString(runsOn) ? runsOn : mappingText(runsOn)];
 }
 
 export function labelsEqual(
@@ -1229,10 +1395,7 @@ export function isHostedUbuntuLabels(labels: readonly string[]): boolean {
   );
 }
 
-export function evaluateRunsOn(
-  runsOn: string | string[] | undefined,
-  ctx: EvalContext,
-): string[] {
+export function evaluateRunsOn(runsOn: RunsOn, ctx: EvalContext): string[] {
   if (isString(runsOn) && runsOn.includes("${{")) {
     const value = evaluateExpression(parseExpression(runsOn), ctx);
 
@@ -1251,13 +1414,48 @@ export function evaluateRunsOn(
 }
 
 /**
+ * Expression contexts for one modeled event. Fail closed: only what is listed
+ * here is modelled, and a member missing from it throws "not modelled" (see
+ * `lookup` in github-expression.ts) instead of defaulting to null.
+ * - `github`: the scenario's object (see {@link EVENT_SCENARIOS}).
+ * - `needs.<id>.result` / `needs.<id>.outputs.*`: from the needs state given
+ *   (only the job's declared needs; only the outputs supplied).
+ * - `inputs`: modelled as empty, so every member throws.
+ * - `vars`: only {@link RUNNER_FALLBACK_VAR} is modelled (default unset, which
+ *   GitHub renders as `''`); every other member throws.
+ * - `env`, `secrets`, `runner`, `steps`, `matrix`, `job`, `strategy`: not
+ *   contexts here, so any reference throws "Unknown context ... not modelled".
+ * - Status functions: `success()`/`failure()` from the needs results,
+ *   `cancelled()` false, `always()` true; other functions throw.
+ */
+export function scenarioContext(
+  scenario: EventScenario,
+  needs: NeedsState,
+  runnerFallback: RunnerFallback = RUNNER_FALLBACK_UNSET,
+): EvalContext {
+  const results = Object.values(needs).map((need) => need.result);
+
+  return {
+    contexts: {
+      github: scenario.github,
+      needs,
+      inputs: {},
+      vars: { [RUNNER_FALLBACK_VAR]: runnerFallback },
+    },
+    status: {
+      success: results.every((result) => result === "success"),
+      failure: results.some((result) => result === "failure"),
+      cancelled: false,
+    },
+  };
+}
+
+/**
  * Self-hosted runs-on: the literal proxmox labels, or an expression that sends
  * every same-repo event to exactly those labels while the fallback is unset
  * and to a GitHub-hosted `ubuntu-*` runner when it is `github-hosted`.
  */
-export function isSelfHostedRunsOn(
-  runsOn: string | string[] | undefined,
-): boolean {
+export function isSelfHostedRunsOn(runsOn: RunsOn): boolean {
   if (isString(runsOn) && runsOn.includes("${{")) {
     try {
       return EVENT_SCENARIOS.filter((scenario) => !scenario.fork).every(
@@ -1283,17 +1481,13 @@ export function isSelfHostedRunsOn(
   return labelsEqual(labels, SELF_HOSTED_LABELS);
 }
 
-export function isHostedUbuntuLatest(
-  runsOn: string | string[] | undefined,
-): boolean {
+export function isHostedUbuntuLatest(runsOn: RunsOn): boolean {
   const labels = normalizeRunsOn(runsOn);
 
   return labels.length === 1 && labels[0] === "ubuntu-latest";
 }
 
-export function isHostedUbuntuSlim(
-  runsOn: string | string[] | undefined,
-): boolean {
+export function isHostedUbuntuSlim(runsOn: RunsOn): boolean {
   const labels = normalizeRunsOn(runsOn);
 
   return labels.length === 1 && labels[0] === "ubuntu-slim";
@@ -1306,9 +1500,7 @@ export function isHostedUbuntuSlim(
  * exactly the proxmox labels while the fallback is unset (a hosted `ubuntu-*`
  * runner when it is `github-hosted`).
  */
-export function isForkAwareRunsOnExpression(
-  runsOn: string | string[] | undefined,
-): boolean {
+export function isForkAwareRunsOnExpression(runsOn: RunsOn): boolean {
   if (!isString(runsOn) || !runsOn.includes("${{")) {
     return false;
   }
@@ -1613,43 +1805,6 @@ export function needsScenarios(job: WorkflowJob): NeedsState[] {
   return states;
 }
 
-/**
- * Expression contexts for one modeled event. Fail closed: only what is listed
- * here is modelled, and a member missing from it throws "not modelled" (see
- * `lookup` in github-expression.ts) instead of defaulting to null.
- * - `github`: the scenario's object (see {@link EVENT_SCENARIOS}).
- * - `needs.<id>.result` / `needs.<id>.outputs.*`: from the needs state given
- *   (only the job's declared needs; only the outputs supplied).
- * - `inputs`: modelled as empty, so every member throws.
- * - `vars`: only {@link RUNNER_FALLBACK_VAR} is modelled (default unset, which
- *   GitHub renders as `''`); every other member throws.
- * - `env`, `secrets`, `runner`, `steps`, `matrix`, `job`, `strategy`: not
- *   contexts here, so any reference throws "Unknown context ... not modelled".
- * - Status functions: `success()`/`failure()` from the needs results,
- *   `cancelled()` false, `always()` true; other functions throw.
- */
-export function scenarioContext(
-  scenario: EventScenario,
-  needs: NeedsState,
-  runnerFallback: RunnerFallback = RUNNER_FALLBACK_UNSET,
-): EvalContext {
-  const results = Object.values(needs).map((need) => need.result);
-
-  return {
-    contexts: {
-      github: scenario.github,
-      needs,
-      inputs: {},
-      vars: { [RUNNER_FALLBACK_VAR]: runnerFallback },
-    },
-    status: {
-      success: results.every((result) => result === "success"),
-      failure: results.some((result) => result === "failure"),
-      cancelled: false,
-    },
-  };
-}
-
 /** GitHub job/step `if`: absent means `success()`; no status function means `success() && (...)`. */
 export function evaluateIfCondition(
   condition: unknown,
@@ -1747,7 +1902,12 @@ function expressionUsesSecret(ast: ExprNode): boolean {
  * cannot be parsed but mentions `secrets` or `token` counts as a secret use.
  */
 export function referencesSecrets(value: unknown): boolean {
-  if (isMapping(value) && value.secrets !== undefined) {
+  if (
+    isObject(value) &&
+    !Array.isArray(value) &&
+    "secrets" in value &&
+    value.secrets !== undefined
+  ) {
     return true;
   }
 
@@ -1757,7 +1917,7 @@ export function referencesSecrets(value: unknown): boolean {
       const ast = tryParse(body);
 
       if (!ast) {
-        if (/secrets|token/i.test(body)) {
+        if (/\bsecrets\b|\btoken\b/i.test(body)) {
           return true;
         }
 
@@ -1794,28 +1954,28 @@ export function isPinnedServiceCredentials(value: unknown): boolean {
   );
 }
 
-function withoutPinnedServiceCredentials(services: unknown): unknown {
-  if (!isMapping(services)) {
-    return services;
-  }
+function withoutPinnedServiceCredentials(
+  services: z.infer<typeof settingsMap>,
+) {
+  const filtered = { ...services };
 
-  return Object.fromEntries(
-    Object.entries(services).map(([id, service]) => {
-      if (!isMapping(service)) {
-        return [id, service];
-      }
-
+  for (const [id, service] of Object.entries(services)) {
+    if (isMapping(service)) {
       const { credentials, ...rest } = service;
 
-      return [id, isPinnedServiceCredentials(credentials) ? rest : service];
-    }),
-  );
+      if (isPinnedServiceCredentials(credentials)) {
+        filtered[id] = rest;
+      }
+    }
+  }
+
+  return filtered;
 }
 
 export function jobLevelReferencesSecrets(job: WorkflowJob): boolean {
   const keys = JOB_LEVEL_KEYS_EXCLUDING_STEPS(job);
 
-  if ("services" in keys) {
+  if (isMapping(keys.services)) {
     keys.services = withoutPinnedServiceCredentials(keys.services);
   }
 
@@ -1824,262 +1984,6 @@ export function jobLevelReferencesSecrets(job: WorkflowJob): boolean {
 
 export function firstSecretStepIndex(job: WorkflowJob): number {
   return allSteps(job).findIndex((step) => referencesSecrets(step));
-}
-
-// ---------------------------------------------------------------------------
-// Fork-reject step and self-hosted fork safety
-// ---------------------------------------------------------------------------
-
-/**
- * Structural fork-reject check: a `run:` step (no `uses:`) whose `if` is exactly
- * the pinned {@link FORK_REJECT_IF}, that cannot be neutralized by `continue-on-error` on any
- * fork event, and whose body — executed under the step's real shell
- * (`bash -e` by default) with the runner's effective env (workflow, then job,
- * then step `env`) — exits non-zero and prints {@link FORK_FAIL_MESSAGE}.
- * A substring match is not enough: `exit 0` before `exit 1` must fail this.
- * `ctx` defaults to the workflow/job the step was loaded from; any env value
- * containing `${{` (or an env that cannot be built statically) fails closed.
- */
-export function isForkRejectStep(
-  step: WorkflowStep,
-  ctx?: StepEnvContext,
-): boolean {
-  const run = step.run;
-
-  if (!isString(run) || step.uses !== undefined) {
-    return false;
-  }
-
-  if (!isPinnedForkRejectIf(step.if)) {
-    return false;
-  }
-
-  const owner = jobByStep.get(step);
-  const envCtx = ctx ?? (owner ? stepEnvContextOf(owner) : {});
-
-  try {
-    assertStepKeysModelled(step, "reject");
-
-    if (owner) {
-      assertJobKeysModelled(owner, "reject");
-    }
-
-    const env = effectiveStepEnv(envCtx.workflowEnv, envCtx.jobEnv, step.env);
-
-    if ([run, ...Object.values(env)].some((text) => text.includes("${{"))) {
-      return false;
-    }
-
-    const neutralized = EVENT_SCENARIOS.filter((s) => s.fork).some((scenario) =>
-      evaluateFlag(step["continue-on-error"], scenarioContext(scenario, {})),
-    );
-
-    if (neutralized) {
-      return false;
-    }
-
-    const result = executeRunScript(step, run, env, owner);
-
-    return (
-      !result.error &&
-      result.status !== 0 &&
-      `${result.stdout}\n${result.stderr}`.includes(FORK_FAIL_MESSAGE)
-    );
-  } catch {
-    return false;
-  }
-}
-
-export function forkRejectStepIndex(job: WorkflowJob): number {
-  const ctx = stepEnvContextOf(job);
-
-  return allSteps(job).findIndex((step) => isForkRejectStep(step, ctx));
-}
-
-/**
- * Problems with a fork-reachable job's fork-reject ordering. The reject step
- * must be the first step (so no action — including implicit `github.token`
- * users such as checkout — runs first), must run for every fork event and no
- * same-repo event, must precede every step that references secrets, and the
- * job must have no job-level secret references (job-level env/services/
- * container values exist before any step, so no step can precede them).
- */
-export function forkRejectProblems(job: WorkflowJob): string[] {
-  const problems: string[] = [
-    ...modelledKeyProblems(job, "reject"),
-    ...pinnedIfProblems(job),
-  ];
-
-  const steps = allSteps(job);
-  const rejectIndex = forkRejectStepIndex(job);
-
-  const rejectStep = steps[rejectIndex];
-
-  if (rejectIndex === -1 || !rejectStep) {
-    // A job-level `${{ }}` env value also makes the reject step unprovable,
-    // so report the job-level secret use alongside the missing reject step.
-    // A step that prints the reject message under a different `if:` is named.
-    const unpinned = steps.flatMap((step, index) => {
-      if (!isString(step.run) || !step.run.includes(FORK_FAIL_MESSAGE)) {
-        return [];
-      }
-
-      try {
-        assertPinnedForkRejectIf(step);
-
-        return [];
-      } catch (error) {
-        return [
-          `step ${index}: ${error instanceof Error ? error.message : String(error)}`,
-        ];
-      }
-    });
-
-    return [
-      "no fork-reject step (pinned FORK_REJECT_IF; body exits non-zero printing the message; no continue-on-error)",
-      ...problems,
-      ...unpinned,
-      ...(jobLevelReferencesSecrets(job)
-        ? ["job-level keys reference secrets in a fork-reachable job"]
-        : []),
-    ];
-  }
-
-  if (rejectIndex !== 0) {
-    problems.push(
-      `fork-reject step is step ${rejectIndex}, not the first step`,
-    );
-  }
-
-  const secretIndex = firstSecretStepIndex(job);
-
-  if (secretIndex !== -1 && secretIndex <= rejectIndex) {
-    problems.push(
-      `step ${secretIndex} references secrets at or before the fork-reject step (${rejectIndex})`,
-    );
-  }
-
-  if (jobLevelReferencesSecrets(job)) {
-    problems.push("job-level keys reference secrets in a fork-reachable job");
-  }
-
-  for (const scenario of EVENT_SCENARIOS) {
-    const runs = evaluateIfCondition(
-      rejectStep.if,
-      scenarioContext(scenario, {}),
-    );
-
-    if (scenario.fork && !runs) {
-      problems.push(`fork-reject step does not run for ${scenario.label}`);
-    }
-
-    if (!scenario.fork && runs) {
-      problems.push(`fork-reject step runs for same-repo ${scenario.label}`);
-    }
-  }
-
-  return problems;
-}
-
-export type ForkSafetyReport = {
-  /** Some fork event (with some needs results) runs the job. */
-  forkReachable: boolean;
-  /** Every fork event, for every needs combination, runs the job. */
-  runsForEveryFork: boolean;
-  /** Some same-repo event runs the job (it is not dead code). */
-  runsForSomeSameRepo: boolean;
-  problems: string[];
-};
-
-/**
- * Evaluate a legacy self-hosted or literal hosted job's `if` and `runs-on`
- * across every modeled event and needs-result combination: fork events must either skip the job or put
- * it on a hosted `ubuntu-*` runner (then fail closed via the reject step);
- * same-repo events must preserve legacy fallback routing or use literal
- * ubuntu-latest placement. Dynamic expressions never count as permanently
- * hosted.
- */
-export function analyzeSelfHostedForkSafety(
-  job: WorkflowJob,
-): ForkSafetyReport {
-  const problems: string[] = [...pinnedIfProblems(job)];
-  let forkReachable = false;
-  let runsForEveryFork = true;
-  let runsForSomeSameRepo = false;
-  const needsStates = needsScenarios(job);
-
-  for (const scenario of EVENT_SCENARIOS) {
-    if (!scenario.fork) {
-      for (const fallback of RUNNER_FALLBACK_VALUES) {
-        const labels = evaluateRunsOn(
-          jobRunsOn(job),
-          scenarioContext(scenario, {}, fallback),
-        );
-
-        const ok =
-          isHostedUbuntuLatest(jobRunsOn(job)) ||
-          (fallback === RUNNER_FALLBACK_HOSTED
-            ? isHostedUbuntuLabels(labels)
-            : labelsEqual(labels, SELF_HOSTED_LABELS));
-
-        if (!ok) {
-          problems.push(
-            fallback === RUNNER_FALLBACK_HOSTED
-              ? `same-repo ${scenario.label} with ${RUNNER_FALLBACK_VAR}=${fallback} resolves runs-on to ${JSON.stringify(labels)}`
-              : `same-repo ${scenario.label} resolves runs-on to ${JSON.stringify(labels)}`,
-          );
-        }
-      }
-    }
-
-    // The job if and runs-on are evaluated together under each fallback state,
-    // so a condition that admits forks only while the fallback is on is caught.
-    for (const needs of needsStates) {
-      for (const fallback of RUNNER_FALLBACK_VALUES) {
-        const ctx = scenarioContext(scenario, needs, fallback);
-        const runs = evaluateIfCondition(ifExpression(job) || undefined, ctx);
-
-        if (!scenario.fork) {
-          if (runs) {
-            runsForSomeSameRepo = true;
-          }
-
-          continue;
-        }
-
-        if (!runs) {
-          runsForEveryFork = false;
-          continue;
-        }
-
-        forkReachable = true;
-        const labels = evaluateRunsOn(jobRunsOn(job), ctx);
-
-        if (!isHostedUbuntuLabels(labels)) {
-          problems.push(
-            fallback === RUNNER_FALLBACK_HOSTED
-              ? `fork ${scenario.label} (needs ${JSON.stringify(needs)}) with ${RUNNER_FALLBACK_VAR}=${fallback} runs on ${JSON.stringify(labels)}`
-              : `fork ${scenario.label} (needs ${JSON.stringify(needs)}) runs on ${JSON.stringify(labels)}`,
-          );
-        }
-      }
-    }
-  }
-
-  if (!runsForSomeSameRepo) {
-    problems.push("job never runs for a same-repo event");
-  }
-
-  if (forkReachable) {
-    problems.push(...forkRejectProblems(job));
-  }
-
-  return {
-    forkReachable,
-    runsForEveryFork,
-    runsForSomeSameRepo,
-    problems: [...new Set(problems)],
-  };
 }
 
 export function checkoutSteps(job: WorkflowJob): WorkflowStep[] {
@@ -2110,12 +2014,24 @@ export function findCiGatePolicyStep(
 
 const DEFAULT_CI_GATE_HEAVY_NEEDS = ["build", "test-unit"] as const;
 
+function ciResultsText(
+  value: z.infer<typeof workflowMap>[string] | undefined,
+): string {
+  if (Array.isArray(value)) {
+    return value.map(ciResultsText).join(",");
+  }
+
+  return isObject(value)
+    ? mappingText(value)
+    : envValueText("CI_RESULTS", value);
+}
+
 export function ciGateStepReferencesNeedResults(
   step: WorkflowStep,
   needIds: readonly string[],
 ): boolean {
   const env = step.env ?? {};
-  const ciResults = String(env.CI_RESULTS ?? "");
+  const ciResults = ciResultsText(env.CI_RESULTS);
 
   return needIds.every(
     (needId) =>
@@ -2355,10 +2271,10 @@ const scriptExecutionCache = new Map<string, GateExecution>();
  * Runner variables modelled with the values Actions sets on every job, so a
  * script or a child program that branches on them behaves as on the runner.
  */
-export const MODELLED_RUNNER_ENV: Readonly<Record<string, string>> = {
+export const MODELLED_RUNNER_ENV = {
   GITHUB_ACTIONS: "true",
   CI: "true",
-};
+} as const;
 
 /**
  * Env for a spawned `run:` script: `PATH` from the test process (so the shell
@@ -2368,9 +2284,7 @@ export const MODELLED_RUNNER_ENV: Readonly<Record<string, string>> = {
  * own env reads (for example `node scripts/verify/ci-build-policy.mjs --gate`
  * reading `CI_RESULTS`) cannot be text-checked; they see only this env.
  */
-export function scriptSpawnEnv(
-  env: Record<string, string>,
-): Record<string, string> {
+export function scriptSpawnEnv(env: Record<string, string>) {
   return {
     PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
     ...env,
@@ -2425,7 +2339,12 @@ export type ScriptVariables = {
 };
 
 /** Index just past `$...` starting at `start`; records referenced names. */
-function scanDollar(script: string, start: number, refs: Set<string>): number {
+function scanDollar(
+  script: string,
+  start: number,
+  refs: Set<string>,
+  scan: (fragment: string) => ScriptVariables,
+): number {
   const next = script[start + 1];
 
   if (next === "(") {
@@ -2464,7 +2383,7 @@ function scanDollar(script: string, start: number, refs: Set<string>): number {
     const rest = body.slice(match[0].length);
 
     if (rest.includes("$")) {
-      for (const ref of scanScriptVariables(rest).references) {
+      for (const ref of scan(rest).references) {
         refs.add(ref);
       }
     }
@@ -2660,7 +2579,7 @@ export function scanScriptVariables(script: string): ScriptVariables {
     }
 
     if (c === "$") {
-      i = scanDollar(script, i, refs);
+      i = scanDollar(script, i, refs, scanScriptVariables);
 
       if (!inDouble) {
         bare += PLACEHOLDER;
@@ -2746,6 +2665,18 @@ type ShellToken =
 function notAllowed(what: string): never {
   throw new Error(`${what} is not allowed in reject/gate run bodies`);
 }
+
+const FORBIDDEN_OPERATORS = new Map([
+  ["|", "A pipe `|`"],
+  ["&", "Background or redirection `&`"],
+  ["(", "A subshell, `((` or function definition `(`"],
+  [")", "`)`"],
+  ["<", "A redirection `<`"],
+  [">", "A redirection `>`"],
+  ["{", "A group or brace expansion `{`"],
+  ["}", "`}`"],
+  ["`", "Backtick command substitution"],
+]);
 
 const UNQUOTED_WORD_CHAR = /[A-Za-z0-9_./:=+,@%!-]/;
 const TEST_UNARY = new Set(["-n", "-z"]);
@@ -2957,20 +2888,10 @@ function tokenizeAllowedScript(script: string): ShellToken[] {
       continue;
     }
 
-    if ("|&()<>{}`".includes(c)) {
-      const what: Record<string, string> = {
-        "|": "A pipe `|`",
-        "&": "Background or redirection `&`",
-        "(": "A subshell, `((` or function definition `(`",
-        ")": "`)`",
-        "<": "A redirection `<`",
-        ">": "A redirection `>`",
-        "{": "A group or brace expansion `{`",
-        "}": "`}`",
-        "`": "Backtick command substitution",
-      };
+    const forbidden = FORBIDDEN_OPERATORS.get(c);
 
-      notAllowed(what[c]!);
+    if (forbidden !== undefined) {
+      notAllowed(forbidden);
     }
 
     const w = current();
@@ -3360,6 +3281,262 @@ export function evaluateFlag(value: unknown, ctx: EvalContext): boolean {
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// Fork-reject step and self-hosted fork safety
+// ---------------------------------------------------------------------------
+
+/**
+ * Structural fork-reject check: a `run:` step (no `uses:`) whose `if` is exactly
+ * the pinned {@link FORK_REJECT_IF}, that cannot be neutralized by `continue-on-error` on any
+ * fork event, and whose body — executed under the step's real shell
+ * (`bash -e` by default) with the runner's effective env (workflow, then job,
+ * then step `env`) — exits non-zero and prints {@link FORK_FAIL_MESSAGE}.
+ * A substring match is not enough: `exit 0` before `exit 1` must fail this.
+ * `ctx` defaults to the workflow/job the step was loaded from; any env value
+ * containing `${{` (or an env that cannot be built statically) fails closed.
+ */
+export function isForkRejectStep(
+  step: WorkflowStep,
+  ctx?: StepEnvContext,
+): boolean {
+  const run = step.run;
+
+  if (!isString(run) || step.uses !== undefined) {
+    return false;
+  }
+
+  if (!isPinnedForkRejectIf(step.if)) {
+    return false;
+  }
+
+  const owner = jobByStep.get(step);
+  const envCtx = ctx ?? (owner ? stepEnvContextOf(owner) : {});
+
+  try {
+    assertStepKeysModelled(step, "reject");
+
+    if (owner) {
+      assertJobKeysModelled(owner, "reject");
+    }
+
+    const env = effectiveStepEnv(envCtx.workflowEnv, envCtx.jobEnv, step.env);
+
+    if ([run, ...Object.values(env)].some((text) => text.includes("${{"))) {
+      return false;
+    }
+
+    const neutralized = EVENT_SCENARIOS.filter((s) => s.fork).some((scenario) =>
+      evaluateFlag(step["continue-on-error"], scenarioContext(scenario, {})),
+    );
+
+    if (neutralized) {
+      return false;
+    }
+
+    const result = executeRunScript(step, run, env, owner);
+
+    return (
+      !result.error &&
+      result.status !== 0 &&
+      `${result.stdout}\n${result.stderr}`.includes(FORK_FAIL_MESSAGE)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function forkRejectStepIndex(job: WorkflowJob): number {
+  const ctx = stepEnvContextOf(job);
+
+  return allSteps(job).findIndex((step) => isForkRejectStep(step, ctx));
+}
+
+/**
+ * Problems with a fork-reachable job's fork-reject ordering. The reject step
+ * must be the first step (so no action — including implicit `github.token`
+ * users such as checkout — runs first), must run for every fork event and no
+ * same-repo event, must precede every step that references secrets, and the
+ * job must have no job-level secret references (job-level env/services/
+ * container values exist before any step, so no step can precede them).
+ */
+export function forkRejectProblems(job: WorkflowJob): string[] {
+  const problems: string[] = [
+    ...modelledKeyProblems(job, "reject"),
+    ...pinnedIfProblems(job),
+  ];
+
+  const steps = allSteps(job);
+  const rejectIndex = forkRejectStepIndex(job);
+
+  const rejectStep = steps[rejectIndex];
+
+  if (rejectIndex === -1 || !rejectStep) {
+    // A job-level `${{ }}` env value also makes the reject step unprovable,
+    // so report the job-level secret use alongside the missing reject step.
+    // A step that prints the reject message under a different `if:` is named.
+    const unpinned = steps.flatMap((step, index) => {
+      if (!isString(step.run) || !step.run.includes(FORK_FAIL_MESSAGE)) {
+        return [];
+      }
+
+      try {
+        assertPinnedForkRejectIf(step);
+
+        return [];
+      } catch (error) {
+        return [
+          `step ${index}: ${error instanceof Error ? error.message : String(error)}`,
+        ];
+      }
+    });
+
+    return [
+      "no fork-reject step (pinned FORK_REJECT_IF; body exits non-zero printing the message; no continue-on-error)",
+      ...problems,
+      ...unpinned,
+      ...(jobLevelReferencesSecrets(job)
+        ? ["job-level keys reference secrets in a fork-reachable job"]
+        : []),
+    ];
+  }
+
+  if (rejectIndex !== 0) {
+    problems.push(
+      `fork-reject step is step ${rejectIndex}, not the first step`,
+    );
+  }
+
+  const secretIndex = firstSecretStepIndex(job);
+
+  if (secretIndex !== -1 && secretIndex <= rejectIndex) {
+    problems.push(
+      `step ${secretIndex} references secrets at or before the fork-reject step (${rejectIndex})`,
+    );
+  }
+
+  if (jobLevelReferencesSecrets(job)) {
+    problems.push("job-level keys reference secrets in a fork-reachable job");
+  }
+
+  for (const scenario of EVENT_SCENARIOS) {
+    const runs = evaluateIfCondition(
+      rejectStep.if,
+      scenarioContext(scenario, {}),
+    );
+
+    if (scenario.fork && !runs) {
+      problems.push(`fork-reject step does not run for ${scenario.label}`);
+    }
+
+    if (!scenario.fork && runs) {
+      problems.push(`fork-reject step runs for same-repo ${scenario.label}`);
+    }
+  }
+
+  return problems;
+}
+
+export type ForkSafetyReport = {
+  /** Some fork event (with some needs results) runs the job. */
+  forkReachable: boolean;
+  /** Every fork event, for every needs combination, runs the job. */
+  runsForEveryFork: boolean;
+  /** Some same-repo event runs the job (it is not dead code). */
+  runsForSomeSameRepo: boolean;
+  problems: string[];
+};
+
+/**
+ * Evaluate a legacy self-hosted or literal hosted job's `if` and `runs-on`
+ * across every modeled event and needs-result combination: fork events must either skip the job or put
+ * it on a hosted `ubuntu-*` runner (then fail closed via the reject step);
+ * same-repo events must preserve legacy fallback routing or use literal
+ * ubuntu-latest placement. Dynamic expressions never count as permanently
+ * hosted.
+ */
+export function analyzeSelfHostedForkSafety(
+  job: WorkflowJob,
+): ForkSafetyReport {
+  const problems: string[] = [...pinnedIfProblems(job)];
+  let forkReachable = false;
+  let runsForEveryFork = true;
+  let runsForSomeSameRepo = false;
+  const needsStates = needsScenarios(job);
+
+  for (const scenario of EVENT_SCENARIOS) {
+    if (!scenario.fork) {
+      for (const fallback of RUNNER_FALLBACK_VALUES) {
+        const labels = evaluateRunsOn(
+          jobRunsOn(job),
+          scenarioContext(scenario, {}, fallback),
+        );
+
+        const ok =
+          isHostedUbuntuLatest(jobRunsOn(job)) ||
+          (fallback === RUNNER_FALLBACK_HOSTED
+            ? isHostedUbuntuLabels(labels)
+            : labelsEqual(labels, SELF_HOSTED_LABELS));
+
+        if (!ok) {
+          problems.push(
+            fallback === RUNNER_FALLBACK_HOSTED
+              ? `same-repo ${scenario.label} with ${RUNNER_FALLBACK_VAR}=${fallback} resolves runs-on to ${JSON.stringify(labels)}`
+              : `same-repo ${scenario.label} resolves runs-on to ${JSON.stringify(labels)}`,
+          );
+        }
+      }
+    }
+
+    // The job if and runs-on are evaluated together under each fallback state,
+    // so a condition that admits forks only while the fallback is on is caught.
+    for (const needs of needsStates) {
+      for (const fallback of RUNNER_FALLBACK_VALUES) {
+        const ctx = scenarioContext(scenario, needs, fallback);
+        const runs = evaluateIfCondition(ifExpression(job) || undefined, ctx);
+
+        if (!scenario.fork) {
+          if (runs) {
+            runsForSomeSameRepo = true;
+          }
+
+          continue;
+        }
+
+        if (!runs) {
+          runsForEveryFork = false;
+          continue;
+        }
+
+        forkReachable = true;
+        const labels = evaluateRunsOn(jobRunsOn(job), ctx);
+
+        if (!isHostedUbuntuLabels(labels)) {
+          problems.push(
+            fallback === RUNNER_FALLBACK_HOSTED
+              ? `fork ${scenario.label} (needs ${JSON.stringify(needs)}) with ${RUNNER_FALLBACK_VAR}=${fallback} runs on ${JSON.stringify(labels)}`
+              : `fork ${scenario.label} (needs ${JSON.stringify(needs)}) runs on ${JSON.stringify(labels)}`,
+          );
+        }
+      }
+    }
+  }
+
+  if (!runsForSomeSameRepo) {
+    problems.push("job never runs for a same-repo event");
+  }
+
+  if (forkReachable) {
+    problems.push(...forkRejectProblems(job));
+  }
+
+  return {
+    forkReachable,
+    runsForEveryFork,
+    runsForSomeSameRepo,
+    problems: [...new Set(problems)],
+  };
+}
+
 /** Render `${{ needs.* }}` (dot or bracket form) in step text; throws on any other expression. */
 export function renderStepText(text: string, context: NeedsContext): string {
   return renderNeedsContextExpressions(
@@ -3521,15 +3698,20 @@ export function executeCiGateResultsStep(
     executeGateJob(job, context, scenario),
   );
 
-  return (
-    executions.find((execution) => execution.status === 0) ?? executions[0]!
-  );
+  const result =
+    executions.find((execution) => execution.status === 0) ?? executions[0];
+
+  if (!result) {
+    throw new Error("No CI gate event scenarios");
+  }
+
+  return result;
 }
 
 export function buildNeedResultsForGateJob(
   job: WorkflowJob,
   overrides: Record<string, string>,
-): Record<string, string> {
+) {
   const base = Object.fromEntries(
     needsList(job).map((needId) => [needId, "success"]),
   );

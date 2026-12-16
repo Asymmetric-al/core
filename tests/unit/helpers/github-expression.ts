@@ -561,24 +561,23 @@ function coerceTypes(
  * callers that prove safety treat the expression as unproven (fail closed).
  */
 function foldOrdinalIgnoreCase(value: string): string {
-  let folded = "";
-
   for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
+    const unit = value.charAt(i);
 
-    if (code > 0x7f) {
+    if (unit > "\u007F") {
+      const code = unit
+        .codePointAt(0)
+        ?.toString(16)
+        .toUpperCase()
+        .padStart(4, "0");
+
       throw new Error(
-        `Non-ASCII string comparison is not modeled (U+${code.toString(16).toUpperCase().padStart(4, "0")} in ${JSON.stringify(value)})`,
+        `Non-ASCII string comparison is not modeled (U+${code} in ${JSON.stringify(value)})`,
       );
     }
-
-    folded +=
-      code >= 0x61 && code <= 0x7a
-        ? String.fromCodePoint(code - 0x20)
-        : value[i];
   }
 
-  return folded;
+  return value.toUpperCase();
 }
 
 function compareOrdinalIgnoreCase(a: string, b: string): number {
@@ -716,15 +715,37 @@ function contextObjects(ctx: EvalContext): WeakSet<object> {
   return seen;
 }
 
-const FUNCTIONS: Record<
-  string,
-  (args: ExprValue[], ctx: EvalContext) => ExprValue
-> = {
+type ExpressionFunction = (args: ExprValue[], ctx: EvalContext) => ExprValue;
+
+function isExpressionValue(value: unknown): value is ExprValue {
+  if (
+    value === null ||
+    isString(value) ||
+    isNumber(value) ||
+    isBoolean(value)
+  ) {
+    return true;
+  }
+
+  return isObject(value) && Object.values(value).every(isExpressionValue);
+}
+
+function fromJson(text: string): ExprValue {
+  const value: unknown = JSON.parse(text);
+
+  if (!isExpressionValue(value)) {
+    throw new Error("Unsupported expression JSON");
+  }
+
+  return value;
+}
+
+const FUNCTIONS = {
   always: () => true,
   success: (_args, ctx) => ctx.status?.success ?? true,
   failure: (_args, ctx) => ctx.status?.failure ?? false,
   cancelled: (_args, ctx) => ctx.status?.cancelled ?? false,
-  fromjson: ([value]) => JSON.parse(stringify(value ?? null)) as ExprValue,
+  fromjson: ([value]) => fromJson(stringify(value ?? null)),
   tojson: ([value]) => JSON.stringify(value ?? null),
   contains: ([haystack, needle]) =>
     Array.isArray(haystack)
@@ -740,7 +761,11 @@ const FUNCTIONS: Record<
     foldOrdinalIgnoreCase(stringify(s ?? null)).endsWith(
       foldOrdinalIgnoreCase(stringify(p ?? null)),
     ),
-};
+} satisfies Record<string, ExpressionFunction>;
+
+const functionsByName = new Map<string, ExpressionFunction>(
+  Object.entries(FUNCTIONS),
+);
 
 export function evaluateExpression(
   node: ExprNode,
@@ -783,7 +808,7 @@ export function evaluateExpression(
     }
 
     case "call": {
-      const fn = FUNCTIONS[node.name];
+      const fn = functionsByName.get(node.name);
 
       if (!fn) {
         throw new Error(

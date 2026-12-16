@@ -19,8 +19,6 @@ import { z } from "zod";
 
 import { isString } from "../helpers/workflow-values";
 
-import type { BrowserContext, Page } from "@playwright/test";
-
 const STUB = fileURLToPath(
   new URL("../../e2e/fixtures/supabase-stub.mjs", import.meta.url),
 );
@@ -156,11 +154,20 @@ async function control(
   return { status: response.status, body: (await response.json()) as unknown };
 }
 
-const deadlines = {
-  idle_ends_at: expect.any(String),
-  ends_at: expect.any(String),
-  checked_at: expect.any(String),
-};
+function activeSession(sessionId: string) {
+  return z.strictObject({
+    status: z.literal(200),
+    body: z.strictObject({
+      state: z.literal("active"),
+      user_id: z.literal(TWO_TENANTS),
+      session_id: z.literal(sessionId),
+      proof: z.null(),
+      idle_ends_at: z.string(),
+      ends_at: z.string(),
+      checked_at: z.string(),
+    }),
+  });
+}
 
 async function requestToken(
   grant: "password" | "refresh_token",
@@ -190,8 +197,8 @@ function recordingPage() {
   };
 
   return {
-    page: { context: () => context } as unknown as Page,
-    context: context as unknown as BrowserContext,
+    page: { context: () => context },
+    context,
     session: () => {
       const cookie = cookies.find((c) => /^sb-.+-auth-token$/.test(c.name));
 
@@ -221,23 +228,14 @@ describe("the Supabase stub answers the staff session check as the database does
     const sessionId = claimsOf(session.access_token).session_id;
     expect(sessionId).toMatch(UUID);
 
-    const active = {
-      status: 200,
-      body: {
-        state: "active",
-        user_id: TWO_TENANTS,
-        session_id: sessionId,
-        proof: null,
-        ...deadlines,
-      },
-    };
+    const active = activeSession(sessionId);
 
     await expect(
       checkStaffSession(session.access_token, null),
-    ).resolves.toEqual(active);
+    ).resolves.toEqual(expect.schemaMatching(active));
     await expect(
       checkStaffSession(session.access_token, DEMO),
-    ).resolves.toEqual(active);
+    ).resolves.toEqual(expect.schemaMatching(active));
     await expect(
       checkStaffSession(session.access_token, FOREIGN),
     ).resolves.toEqual({
@@ -291,16 +289,9 @@ describe("the Supabase stub answers the staff session check as the database does
       await helpers.signInAs(signedIn.page, "admin", "twoTenants", base);
       const minted = signedIn.session().access_token;
       expect(claimsOf(minted).session_id).toMatch(UUID);
-      await expect(checkStaffSession(minted, null)).resolves.toEqual({
-        status: 200,
-        body: {
-          state: "active",
-          user_id: TWO_TENANTS,
-          session_id: claimsOf(minted).session_id,
-          proof: null,
-          ...deadlines,
-        },
-      });
+      await expect(checkStaffSession(minted, null)).resolves.toEqual(
+        expect.schemaMatching(activeSession(claimsOf(minted).session_id)),
+      );
 
       const expired = recordingPage();
       await helpers.addExpiredStubSession(expired.context, base, "twoTenants", {
@@ -329,8 +320,8 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
   const advance = (ms: number) => control("/__stub/clock", { advanceMs: ms });
 
   beforeEach(async () => {
-    expect((await control("/__stub/reset")).status).toBe(200);
-    await expect(control("/__stub/clock", { at: at(0) })).resolves.toEqual({
+    assert.strictEqual((await control("/__stub/reset")).status, 200);
+    assert.deepStrictEqual(await control("/__stub/clock", { at: at(0) }), {
       status: 200,
       body: { now: at(0) },
     });

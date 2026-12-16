@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { DEMO_PROFILE_ID } from "../../../packages/auth/constants";
 
-import type { Page } from "@playwright/test";
+import type { APIResponse, Page, Request, Route } from "@playwright/test";
 
 const demoSessionPayloadSchema = z.object({
   ok: z.boolean().optional(),
@@ -22,8 +22,25 @@ export type DemoAccountRole =
   | "ticketing"
   | "machinery";
 
+type SessionRoute = Pick<Route, "abort" | "fulfill"> & {
+  request: () => Pick<Request, "method" | "url">;
+};
+
+interface DemoSessionPage {
+  request: {
+    post: (
+      url: string,
+      options: { data: string; headers: Record<string, string> },
+    ) => Promise<Pick<APIResponse<unknown>, "ok" | "status" | "url" | "json">>;
+  };
+  route: (
+    matches: (url: URL) => boolean,
+    handler: (route: SessionRoute) => Promise<void>,
+  ) => ReturnType<Page["route"]>;
+}
+
 async function installHermeticClientIdentity(
-  page: Page,
+  page: DemoSessionPage,
   origin: string,
   role: "admin" | "donor",
 ) {
@@ -69,7 +86,7 @@ async function installHermeticClientIdentity(
  * `page.request` for host aliases (e.g. `127.0.0.1` vs `localhost`).
  */
 export async function installDemoSessionInBrowser(
-  page: Page,
+  page: DemoSessionPage,
   role: DemoAccountRole,
   baseURL?: string,
 ): Promise<{ ok: boolean; status: number; synthetic: boolean }> {

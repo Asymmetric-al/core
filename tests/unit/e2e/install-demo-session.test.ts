@@ -20,22 +20,27 @@ function browserPage(answer?: {
           fulfill: Route["fulfill"];
           abort: () => Promise<void>;
         }) => Promise<void>,
-      ) => Promise<void>
+      ) => ReturnType<Page["route"]>
     >()
-    .mockResolvedValue(undefined);
+    .mockResolvedValue({
+      dispose: async () => undefined,
+      [Symbol.asyncDispose]: async () => undefined,
+    });
 
-  const post = vi.fn().mockResolvedValue({
-    ok: () => true,
-    status: () => 200,
-    url: () => "http://127.0.0.1:3005/api/auth/demo-account",
-    json: async () => answer ?? { ok: true, role: "donor", bypass: true },
-  });
+  const post = vi
+    .fn<Parameters<typeof installDemoSessionInBrowser>[0]["request"]["post"]>()
+    .mockResolvedValue({
+      ok: () => true,
+      status: () => 200,
+      url: () => "http://127.0.0.1:3005/api/auth/demo-account",
+      json: async () => answer ?? { ok: true, role: "donor", bypass: true },
+    });
 
   const page = {
     request: { post },
     context: () => ({ addCookies }),
     route,
-  } as unknown as Page;
+  };
 
   return { page, post, addCookies, route };
 }
@@ -48,16 +53,18 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     async (baseURL) => {
       const fixture = browserPage();
       await installDemoSessionInBrowser(fixture.page, "donor", baseURL);
-      expect(fixture.post).toHaveBeenCalledWith(
+      expect(fixture.post).toHaveBeenCalledExactlyOnceWith(
         expect.any(String),
-        expect.objectContaining({
-          headers: expect.objectContaining(
-            baseURL
-              ? { Origin: new URL(baseURL).origin }
-              : { "Sec-Fetch-Site": "same-origin" },
-          ),
-        }),
+        expect.any(Object),
       );
+      const [call] = fixture.post.mock.calls;
+      assert.isDefined(call);
+      expect(call[1]).toMatchObject({
+        data: JSON.stringify({ role: "donor" }),
+        headers: baseURL
+          ? { Origin: new URL(baseURL).origin }
+          : { "Sec-Fetch-Site": "same-origin" },
+      });
     },
   );
 
