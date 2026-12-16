@@ -98,14 +98,16 @@ function runFixture(
   overrides: { report?: string; output?: string } = {},
   startsTest = true,
 ) {
-  const environment: Record<string, string> = {
-    CI: "1",
-    FORCE_COLOR: "0",
-    QA_TEST_EMAIL: sentinels.email,
-    QA_TEST_PASSWORD: sentinels.password,
-    VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: sentinels.bypass,
-    OUTSIDE_EVIDENCE_PATH: path.join(directory, "outside-evidence.txt"),
-  };
+  const environment = new Map(
+    Object.entries({
+      CI: "1",
+      FORCE_COLOR: "0",
+      QA_TEST_EMAIL: sentinels.email,
+      QA_TEST_PASSWORD: sentinels.password,
+      VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: sentinels.bypass,
+      OUTSIDE_EVIDENCE_PATH: path.join(directory, "outside-evidence.txt"),
+    }),
+  );
 
   // Never inherit real QA or provider credentials into the subprocess.
   for (const key of [
@@ -119,16 +121,16 @@ function runFixture(
     const value = process.env[key];
 
     if (value) {
-      environment[key] = value;
+      environment.set(key, value);
     }
   }
 
   if (overrides.report !== undefined) {
-    environment.PLAYWRIGHT_REPORT_DIR = overrides.report;
+    environment.set("PLAYWRIGHT_REPORT_DIR", overrides.report);
   }
 
   if (overrides.output !== undefined) {
-    environment.PLAYWRIGHT_OUTPUT_DIR = overrides.output;
+    environment.set("PLAYWRIGHT_OUTPUT_DIR", overrides.output);
   }
 
   const result = spawnSync(
@@ -141,7 +143,12 @@ function runFixture(
       "--project",
       "development-admin",
     ],
-    { cwd: directory, env: environment, encoding: "utf-8", timeout: 30_000 },
+    {
+      cwd: directory,
+      env: Object.fromEntries(environment),
+      encoding: "utf-8",
+      timeout: 30_000,
+    },
   );
 
   expect(result.error).toBeUndefined();
@@ -260,6 +267,7 @@ function expectSafeArtifacts(
 
 describe("development smoke artifact output", () => {
   it("redacts URL and base64 canaries placed in retained fields", () => {
+    expect.hasAssertions();
     const directory = mkdtempSync(path.join(tmpdir(), "core-smoke-encoded-"));
 
     try {
@@ -353,6 +361,8 @@ export default {...config, testDir:${JSON.stringify(directory)}, reporter:[[${JS
   );
 
   it("retains safe failures from separate workflow-selected surface paths", () => {
+    expect.hasAssertions();
+
     const directory = mkdtempSync(
       path.join(tmpdir(), "core-preview-artifacts-"),
     );
@@ -380,6 +390,8 @@ export default {...config, testDir:${JSON.stringify(directory)}, reporter:[[${JS
   }, 60_000);
 
   it("keeps safe local defaults when overrides are blank", () => {
+    expect.hasAssertions();
+
     const directory = mkdtempSync(
       path.join(tmpdir(), "core-development-artifacts-"),
     );

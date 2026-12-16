@@ -1,21 +1,11 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { useTasks } from "../../../../packages/lib/hooks/use-tasks";
 
 import type { Task } from "../../../../packages/lib/hooks/use-tasks";
-
-const auth: { id: string | null } = vi.hoisted(() => ({
-  id: "missionary-fixture",
-}));
-
-vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
-  useAuth: () => ({ profile: auth.id ? { id: auth.id } : null }),
-}));
-
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 const created: Task = {
   id: "created-task",
@@ -46,10 +36,69 @@ function response(tasks: Task[]) {
 
 const fetchMock = vi.fn<typeof fetch>();
 
+const failures: unknown[] = [];
+let session = Promise.withResolvers<Response>();
+
+async function signIn() {
+  await act(async () => {
+    session.resolve(
+      Response.json({
+        user: { id: "user-1", email: null },
+        profile: {
+          id: "missionary-fixture",
+          user_id: "user-1",
+          email: null,
+          first_name: null,
+          last_name: null,
+          display_name: null,
+          avatar_url: null,
+        },
+      }),
+    );
+    await session.promise;
+  });
+}
+
+async function transport(input: RequestInfo | URL, init?: RequestInit) {
+  try {
+    if (input === "/api/auth/session?profile=1" && init?.method === "GET") {
+      return await session.promise;
+    }
+
+    const method = init?.method;
+
+    const reading =
+      method === "GET" &&
+      (input === "/api/missionary/tasks?" ||
+        input === "/api/missionary/tasks?donorId=donor-fixture");
+
+    if (
+      !reading &&
+      !(
+        (method === "POST" && input === "/api/missionary/tasks") ||
+        (method === "DELETE" && input === "/api/missionary/tasks/next")
+      )
+    ) {
+      throw new Error("Unexpected task request");
+    }
+
+    const reply = await fetchMock(input, init);
+
+    if (!(reply instanceof Response)) {
+      throw new TypeError("Unexpected extra task request");
+    }
+
+    return reply;
+  } catch (error) {
+    failures.push(error);
+    throw error;
+  }
+}
+
 beforeEach(() => {
-  auth.id = "missionary-fixture";
   fetchMock.mockReset();
-  vi.stubGlobal("fetch", fetchMock);
+  session = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", transport);
 });
 
 afterEach(() => {
@@ -57,6 +106,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  assert.deepEqual(failures.splice(0), []);
 });
 
 test("keeps task fields on read and create, and still parses acknowledgements for deletes", async () => {
@@ -82,6 +132,7 @@ test("keeps task fields on read and create, and still parses acknowledgements fo
     .mockResolvedValueOnce(new Response("unfinished", { status: 200 }))
     .mockResolvedValueOnce(Response.json(false));
   const { result } = renderHook(() => useTasks({ autoFetch: false }));
+  await signIn();
   await act(() => result.current.refresh());
   expect(result.current.tasks).toStrictEqual([task]);
   await act(async () => {
@@ -114,6 +165,7 @@ test("keeps a null donor email and extra fields on a created task", async () => 
 
   fetchMock.mockResolvedValueOnce(Response.json({ task }, { status: 201 }));
   const { result } = renderHook(() => useTasks({ autoFetch: false }));
+  await signIn();
 
   await act(async () => {
     await expect(
@@ -133,6 +185,7 @@ test("does not insert or report success for a create response without a valid ta
     Response.json({ task: { ...created, sort_key: "0" } }),
   );
   const { result } = renderHook(() => useTasks({ autoFetch: false }));
+  await signIn();
   await act(async () => {
     await expect(
       result.current.createTask({
@@ -147,22 +200,18 @@ test("does not insert or report success for a create response without a valid ta
 });
 
 test("keeps the post-save refresh after auth bootstrap starts the initial fetch", async () => {
-  auth.id = null;
   const older = pendingResponse();
   const newer = pendingResponse();
   fetchMock
     .mockReturnValueOnce(older.promise)
     .mockReturnValueOnce(newer.promise);
 
-  const { result, rerender } = renderHook(() =>
-    useTasks({ donorId: "donor-fixture" }),
-  );
+  const { result } = renderHook(() => useTasks({ donorId: "donor-fixture" }));
 
   expect(result.current.loading).toBe(false);
   expect(fetchMock).not.toHaveBeenCalled();
 
-  auth.id = "missionary-fixture";
-  rerender();
+  await signIn();
   expect(fetchMock).toHaveBeenCalledOnce();
   let refresh = Promise.resolve();
   act(() => {
@@ -192,6 +241,8 @@ test("keeps the newest refresh result when an older empty response arrives last"
   const { result } = renderHook(() =>
     useTasks({ donorId: "donor-fixture", autoFetch: false }),
   );
+
+  await signIn();
 
   let first = Promise.resolve();
   let second = Promise.resolve();
@@ -229,6 +280,7 @@ test("ignores an older failure while the newest refresh is pending", async () =>
     .mockReturnValueOnce(older.promise)
     .mockReturnValueOnce(newer.promise);
   const { result } = renderHook(() => useTasks({ autoFetch: false }));
+  await signIn();
   let first = Promise.resolve();
   let second = Promise.resolve();
   act(() => {
@@ -265,6 +317,7 @@ test("preserves the newest error when an older success arrives afterward", async
     .mockReturnValueOnce(older.promise)
     .mockReturnValueOnce(newer.promise);
   const { result } = renderHook(() => useTasks({ autoFetch: false }));
+  await signIn();
   let first = Promise.resolve();
   let second = Promise.resolve();
   act(() => {
@@ -303,6 +356,7 @@ test("updates the local calendar when the tasks change, not on filter changes", 
     .mockResolvedValueOnce(response([due]));
 
   const { result } = renderHook(() => useTasks({ autoFetch: false }));
+  await signIn();
 
   await act(() => result.current.refresh());
   expect(result.current.stats).toMatchObject({ dueToday: 1, overdue: 0 });
@@ -324,6 +378,7 @@ test("counts a refresh committed after local midnight against the new day", asyn
   fetchMock.mockResolvedValueOnce(response([due]));
 
   const { result } = renderHook(() => useTasks({ autoFetch: false }));
+  await signIn();
 
   await act(async () => {
     await result.current.refresh();

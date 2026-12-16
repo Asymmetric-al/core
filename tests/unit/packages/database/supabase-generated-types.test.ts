@@ -19,7 +19,8 @@ import type { Database, Json, Tables } from "@asym/database/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { assert, afterEach, describe, expect, expectTypeOf, it } from "vitest";
+import { createFakeSupabaseClient } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { z } from "zod";
 
 import {
@@ -783,20 +784,41 @@ export async function negSeedDemoUsersTenantsWrongProjection(
   });
 
   describe("review regression guards", () => {
+    const failures: unknown[] = [];
+
+    afterEach(() => {
+      assert.deepEqual(failures.splice(0), []);
+    });
+
+    function rpcClient(respond: (fn: string, args: unknown) => Response) {
+      return createFakeSupabaseClient(async (input, init) => {
+        try {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+          expect(request.method).toBe("POST");
+          expect(url.pathname).toMatch(/^\/rest\/v1\/rpc\/[^/]+$/);
+
+          return respond(
+            url.pathname.slice("/rest/v1/rpc/".length),
+            await request.json(),
+          );
+        } catch (error) {
+          failures.push(error);
+          throw error;
+        }
+      });
+    }
+
     it("withTenant throws TenantGuardError on empty, wrong-typed, or unexpected RPC arguments without fabricating empty strings", async () => {
       const calls: { fn: string; args: unknown }[] = [];
       const tenantId = "11111111-1111-4111-8111-111111111111";
 
-      const fakeAdmin = {
-        rpc: (fn: string, args: unknown) => {
-          calls.push({ fn, args });
+      const fakeAdmin = rpcClient((fn, args) => {
+        calls.push({ fn, args });
+        expect(fn).toBe("acquire_workflow_work_claim");
 
-          return Promise.resolve({
-            data: { tenant_id: tenantId, claimed: true },
-            error: null,
-          });
-        },
-      } as unknown as AdminSupabaseClient;
+        return Response.json({ tenant_id: tenantId, claimed: true });
+      });
 
       await expect(
         withTenant(
@@ -858,31 +880,25 @@ export async function negSeedDemoUsersTenantsWrongProjection(
       const largeGeneration = "9007199254740993";
       const rpcCalls: { fn: string; args: unknown }[] = [];
 
-      const typedLikeClient = {
-        from: () => {
-          throw new Error("not used");
-        },
-        rpc: (fn: string, args: unknown) => {
-          rpcCalls.push({ fn, args });
+      const typedLikeClient = rpcClient((fn, args) => {
+        rpcCalls.push({ fn, args });
 
-          if (fn === "website_recheck_page") {
-            return Promise.resolve({
-              data: [
-                {
-                  generation: largeGeneration,
-                  host: "example.org",
-                  record_name: null,
-                  digest: null,
-                  observed_at: "2026-12-14T00:00:00Z",
-                },
-              ],
-              error: null,
-            });
-          }
+        if (fn === "website_recheck_page") {
+          return Response.json([
+            {
+              generation: largeGeneration,
+              host: "example.org",
+              record_name: null,
+              digest: null,
+              observed_at: "2026-12-14T00:00:00Z",
+            },
+          ]);
+        }
 
-          return Promise.resolve({ data: true, error: null });
-        },
-      } as unknown as AdminSupabaseClient;
+        expect(fn).toBe("record_website_recheck");
+
+        return Response.json(true);
+      });
 
       await recheckPage(largeGeneration, typedLikeClient, async () => ({
         p_control: true,
@@ -910,16 +926,11 @@ export async function negSeedDemoUsersTenantsWrongProjection(
     });
 
     it("createRpcAssignmentReader validates rows on a typed Supabase client with from()", async () => {
-      const typedLikeClient = {
-        from: () => {
-          throw new Error("not used");
-        },
-        rpc: () =>
-          Promise.resolve({
-            data: [{ id: "a1", user_id: 123 }],
-            error: null,
-          }),
-      } as unknown as SupabaseClient<Database>;
+      const typedLikeClient = rpcClient((fn) => {
+        expect(fn).toBe("current_user_assignments");
+
+        return Response.json([{ id: "a1", user_id: 123 }]);
+      });
 
       await expect(
         createRpcAssignmentReader(typedLikeClient).listActiveAssignments(),

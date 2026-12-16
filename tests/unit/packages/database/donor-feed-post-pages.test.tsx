@@ -9,11 +9,26 @@ import {
   useDonorFeedPostPages,
   useDonorFeedPosts,
 } from "../../../../packages/database/hooks/donor-feed-posts";
-import { onlineManager } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { z } from "zod";
+import * as reactQuery from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
+const queryModule = z.object({
+  onlineManager: z.object({
+    setOnline: z.function({ input: [z.boolean()] }),
+  }),
+});
+
+function hasOnlineManager(
+  module: typeof reactQuery,
+): module is typeof reactQuery & z.infer<typeof queryModule> {
+  return queryModule.safeParse(module).success;
+}
+
 const post = (id: number) => ({ id: `post-${id}` });
+
+const failures: unknown[] = [];
 
 function respondWith(pages: { id: string }[][]) {
   const fetchMock = vi.fn(async (url: string) => {
@@ -29,7 +44,24 @@ function respondWith(pages: { id: string }[][]) {
     );
   });
 
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    try {
+      const target = new URL(url, "http://local");
+
+      if (
+        target.origin !== "http://local" ||
+        target.pathname !== "/api/posts" ||
+        (init?.method ?? "GET") !== "GET"
+      ) {
+        throw new Error("Unexpected feed request");
+      }
+
+      return await fetchMock(url);
+    } catch (error) {
+      failures.push(error);
+      throw error;
+    }
+  });
 
   return fetchMock;
 }
@@ -46,7 +78,11 @@ function renderPages() {
  */
 function setOnline(online: boolean) {
   act(() => {
-    onlineManager.setOnline(online);
+    if (!hasOnlineManager(reactQuery)) {
+      throw new TypeError("Expected TanStack Query's online manager");
+    }
+
+    reactQuery.onlineManager.setOnline(online);
   });
 }
 
@@ -55,6 +91,7 @@ afterEach(() => {
   setOnline(true);
   vi.unstubAllGlobals();
   getQueryClient().clear();
+  assert.deepEqual(failures.splice(0), []);
 });
 
 describe("useDonorFeedPostPages", () => {
@@ -327,11 +364,17 @@ describe("useDonorFeedPosts", () => {
     expect(result.current.isPending).toBe(false);
 
     setOnline(false);
+    let refresh: ReturnType<typeof result.current.refetch> | undefined;
     act(() => {
-      void result.current.refetch();
+      refresh = result.current.refetch();
     });
+    assert.isDefined(refresh);
     await waitFor(() => expect(result.current.isPaused).toBe(true));
     expect(result.current.isPending).toBe(false);
     expect(result.current.data).toEqual([]);
+    await act(async () => {
+      setOnline(true);
+      await refresh;
+    });
   });
 });

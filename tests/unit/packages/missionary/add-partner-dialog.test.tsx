@@ -11,6 +11,7 @@ import {
   within,
 } from "@testing-library/react";
 import React, { useState } from "react";
+import { toast } from "sonner";
 import {
   afterEach,
   assert,
@@ -24,15 +25,17 @@ import { z } from "zod";
 
 import { AddPartnerDialog } from "../../../../packages/missionary/components/add-partner-dialog";
 
-const boundary = vi.hoisted(() => ({
+const boundary = {
   fetch: vi.fn<typeof fetch>(),
-  success: vi.fn(),
-  error: vi.fn(),
-}));
+  get success() {
+    return vi.mocked(toast.success);
+  },
+  get error() {
+    return vi.mocked(toast.error);
+  },
+};
 
-vi.mock("sonner", () => ({
-  toast: { success: boundary.success, error: boundary.error },
-}));
+const failures: unknown[] = [];
 
 const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -116,18 +119,32 @@ async function submit() {
 
 describe("AddPartnerDialog public form behavior", () => {
   beforeEach(() => {
-    boundary.fetch
-      .mockReset()
-      .mockImplementation(async () => answer(201, ADDED));
-    vi.stubGlobal("fetch", boundary.fetch);
-    boundary.success.mockReset();
-    boundary.error.mockReset();
+    boundary.fetch.mockReset().mockImplementation(async () => {
+      throw new Error("Unexpected partner submission");
+    });
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        try {
+          assert.equal(input, "/api/missionary/donors");
+          assert.equal(init?.method, "POST");
+
+          return await boundary.fetch(input, init);
+        } catch (error) {
+          failures.push(error);
+          throw error;
+        }
+      },
+    );
+    vi.spyOn(toast, "success");
+    vi.spyOn(toast, "error");
   });
 
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    assert.deepEqual(failures.splice(0), []);
   });
 
   it.each(["cancel", "escape", "close"] as const)(
@@ -200,6 +217,7 @@ describe("AddPartnerDialog public form behavior", () => {
     render(<AddPartnerDialog trigger={<Button>Open partner</Button>} />);
     await openDialog();
     fillValidFields("Command partner");
+    boundary.fetch.mockResolvedValueOnce(answer(201, ADDED));
     await submit();
     await waitFor(() => expect(boundary.fetch).toHaveBeenCalledOnce());
     const call = sent(0);
@@ -332,8 +350,9 @@ describe("AddPartnerDialog public form behavior", () => {
 
   it("after a lost answer the other button, given the same partner, sends the same submission key, so the server answers the partner it stored; a later new partner gets a new key (AL-2678 WP5 rest, brief section 4)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
+    const lostAnswer = new TypeError("Failed to fetch");
     boundary.fetch
-      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(lostAnswer)
       .mockResolvedValueOnce(answer(200, { ...ADDED, duplicate: true }))
       .mockResolvedValueOnce(answer(201, ADDED));
     const onSuccess = vi.fn<() => void>();
@@ -369,6 +388,7 @@ describe("AddPartnerDialog public form behavior", () => {
     fillValidFields("Lost answer partner");
     await submit();
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(2));
+    expect(failures.splice(0)).toEqual([lostAnswer]);
     expect(sent(2).key).toMatch(KEY);
     expect(sent(2).key).not.toBe(sent(0).key);
   });

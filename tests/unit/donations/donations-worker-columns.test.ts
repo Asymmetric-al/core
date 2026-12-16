@@ -1,23 +1,22 @@
-import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { isRecord } from "../../../packages/api/src/shared/json-coerce";
-
 import { GET } from "../../../packages/api/src/donations";
+import {
+  callerHeaders,
+  offlineCaller,
+  tenantId as T,
+} from "../../../packages/api/tests/unit/offline-supabase";
 import {
   expectedFieldPolicyRows,
   loadManifest,
 } from "../../../scripts/verify/field-policy-census.mjs";
 
-import type * as AuthModule from "../../../packages/auth/context";
-import type { AuthContext } from "../../../packages/auth/context";
-import { membershipsForRole } from "../../fixtures/auth-memberships";
-
 const POLICY_ROWS = expectedFieldPolicyRows(loadManifest());
 
 const RPC_WORKER = {
   id: "missionary-1",
-  tenant_id: "tenant-a",
+  tenant_id: T,
   worker_public_profile: {
     story: "Approved biography",
     tagline: null,
@@ -63,99 +62,16 @@ const PUBLIC_WORKER_KEYS = [
   "worker_public_name",
 ];
 
-interface WorkerFixture {
-  auth: AuthContext | null;
-  donation: ReturnType<typeof donationFixture> | null;
-}
-
-const s = vi.hoisted((): WorkerFixture => ({ auth: null, donation: null }));
-
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
-}));
-
-vi.mock(
-  "../../../packages/api/src/shared/request-session-client",
-  async (orig) => {
-    const actual =
-      await orig<
-        typeof import("../../../packages/api/src/shared/request-session-client")
-      >();
-
-    const fetchStub = async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(input instanceof Request ? input.url : input);
-
-      const table = url.pathname.split("/").pop();
-
-      const one = (new Headers(init?.headers).get("accept") ?? "").includes(
-        "vnd.pgrst.object",
-      );
-
-      if (url.pathname.endsWith("/rpc/donor_own_donations") && s.donation) {
-        return Response.json([s.donation]);
-      }
-
-      if (table === "field_policies") {
-        const recordType = url.searchParams
-          .get("record_type")
-          ?.replace(/^eq\./, "");
-
-        const surface = url.searchParams.get("surface")?.replace(/^eq\./, "");
-
-        const matched = POLICY_ROWS.filter(
-          (r: { record_type: string; surface: string }) =>
-            (!recordType || r.record_type === recordType) &&
-            (!surface || r.surface === surface),
-        );
-
-        return Response.json(matched);
-      }
-
-      return Response.json(one ? null : []);
-    };
-
-    const client = createClient("http://postgrest.test", "anon-key", {
-      auth: { persistSession: false, autoRefreshToken: false },
-      global: { fetch: fetchStub },
-    });
-
-    return {
-      ...actual,
-      createRequestSessionClient: async () => client,
-    };
-  },
-);
-
-const donor: AuthContext = {
-  userId: "profile-d",
-  email: null,
-  tenantId: "tenant-a",
-  role: "donor",
-  memberships: membershipsForRole("donor", "tenant-a"),
-  assignment: {
-    assignmentId: "assignment-donor",
-    userId: "profile-d",
-    tenantId: "tenant-a",
-    membershipRole: "donor",
-    staffRole: null,
-    isTenantAdmin: false,
-    revision: "rev-1",
-  },
-  profileId: "profile-d",
-  isAuthenticated: true,
-};
-
-const request = (method: "GET") =>
+const donorRequest = (method: "GET") =>
   new NextRequest("http://localhost/api/donations", {
     method,
-    headers: { authorization: "Bearer test-token" },
+    headers: callerHeaders("donor"),
   });
 
-function donationFixture() {
+function donationFixture(missionary: typeof RPC_WORKER) {
   return {
     id: "gift-1",
-    tenant_id: "tenant-a",
+    tenant_id: T,
     donor_id: "donor-1",
     missionary_id: "missionary-1",
     fund_id: null,
@@ -164,17 +80,39 @@ function donationFixture() {
     currency: "usd",
     status: "completed",
     donor: { id: "donor-1", profile: { id: "profile-d" } },
-    missionary: RPC_WORKER,
+    missionary,
   };
 }
 
-beforeEach(() => {
-  s.auth = donor;
-  s.donation = donationFixture();
-});
+async function listedWorker(workerRow = RPC_WORKER) {
+  offlineCaller(
+    (url, request) => {
+      if (url.pathname === "/rest/v1/rpc/donor_own_donations") {
+        assert.equal(request.method, "POST");
 
-async function listedWorker() {
-  const response = await GET(request("GET"));
+        return Response.json([donationFixture(workerRow)]);
+      }
+
+      assert.equal(url.pathname, "/rest/v1/field_policies");
+      assert.equal(request.method, "GET");
+
+      const recordType = url.searchParams
+        .get("record_type")
+        ?.replace(/^eq\./, "");
+
+      assert.include(["donations", "missionaries"], recordType);
+      assert.equal(url.searchParams.get("surface"), "eq.donor");
+
+      return Response.json(
+        POLICY_ROWS.filter(
+          (row: { record_type: string; surface: string }) =>
+            row.record_type === recordType && row.surface === "donor",
+        ),
+      );
+    },
+    { role: "donor" },
+  );
+  const response = await GET(donorRequest("GET"));
 
   const body: unknown = await response.json();
 
@@ -186,6 +124,7 @@ async function listedWorker() {
 
   const donation1: unknown = body.donations[0];
   assert.isDefined(donation1);
+  assert.isNotNull(donation1);
 
   if (!isRecord(donation1) || !isRecord(donation1.missionary)) {
     throw new TypeError("Expected a donation with a worker and profile");
@@ -219,8 +158,6 @@ describe("AL-2678 r1 (Q4): a donor's donations responses carry none of a worker'
   });
 
   it("GET /api/donations drops a worker's private columns, its unreviewed biography and its profile's name when the RPC answer carries them", async () => {
-    assert.isNotNull(s.donation);
-
     const workerWithPrivateFields = {
       ...RPC_WORKER,
       ...PRIVATE_WORKER,
@@ -232,8 +169,7 @@ describe("AL-2678 r1 (Q4): a donor's donations responses carry none of a worker'
       },
     };
 
-    s.donation.missionary = workerWithPrivateFields;
-    const { worker, profile } = await listedWorker();
+    const { worker, profile } = await listedWorker(workerWithPrivateFields);
     expect(Object.keys(worker).sort()).toEqual(PUBLIC_WORKER_KEYS);
     expect(worker.bio).toBe("Approved biography");
     expect(Object.keys(profile).sort()).toEqual(["avatar_url", "id"]);

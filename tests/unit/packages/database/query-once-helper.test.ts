@@ -4,13 +4,29 @@ import path from "node:path";
 import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import ts from "typescript";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
+import {
+  BaseQueryBuilder,
+  IR,
+  createCollection,
+  localOnlyCollectionOptions,
+} from "../../../../packages/database/node_modules/@tanstack/db/dist/esm/index.js";
+import { getQueryIR } from "../../../../packages/database/node_modules/@tanstack/db/dist/esm/query/builder/query-ir.js";
 import { querySupabaseCollectionOnce } from "../../../../packages/database/collections/query-once";
 
 const supabaseQueryOnceMock = vi.hoisted(() => vi.fn());
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The callback, client, result and thrown error must retain their identity across delegation to upstream queryOnce. Non-aggregate queries run locally, so a fetch adapter cannot observe this handoff.
 vi.mock("@supabase-labs/tanstack-db", () => ({
   queryOnce: supabaseQueryOnceMock,
 }));
@@ -28,12 +44,35 @@ type QueryCall =
   | ["limit", number]
   | ["range", number, number];
 
+const unexpectedRequests: unknown[] = [];
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  assert.deepEqual(unexpectedRequests.splice(0), []);
+});
+
 function createSupabaseStub(data: unknown[]) {
   const calls: QueryCall[] = [];
 
   const client = createClient<Database>("https://example.test", "unit-test", {
     auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch: async () => Response.json(data) },
+    global: {
+      fetch: async (input, init) => {
+        try {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+          assert.equal(request.method, "GET");
+          assert.equal(url.origin, "https://example.test");
+          assert.equal(url.pathname, "/rest/v1/posts");
+          assert.equal(url.searchParams.get("select"), "*");
+
+          return Response.json(data);
+        } catch (error) {
+          unexpectedRequests.push(error);
+          throw error;
+        }
+      },
+    },
   });
 
   const from = client.from.bind(client);
@@ -104,35 +143,29 @@ function createSupabaseStub(data: unknown[]) {
   return { calls, client };
 }
 
-function createQueryCallback(query: CollectionQuery): QueryOnceCallback {
-  return (() => ({
-    _getQuery: () => query,
-  })) as unknown as QueryOnceCallback;
+function createQueryCallback(query: IR.QueryIR): QueryOnceCallback {
+  return () => new BaseQueryBuilder(query);
 }
 
-interface CollectionQuery {
-  from: { type: string; collection: { id: string } };
-  where?: readonly object[];
-  orderBy?: readonly object[];
-  limit?: number;
-  offset?: number;
-  singleResult?: boolean;
-  distinct?: boolean;
-  select?: object;
-  join?: readonly object[];
-  fnWhere?: () => object;
-  fnHaving?: () => object;
-  fnSelect?: () => object;
+function collection(id: string, alias: string) {
+  const rows = createCollection(
+    localOnlyCollectionOptions({ id, getKey: (row: { id: string }) => row.id }),
+  );
+
+  const { from } = getQueryIR(new BaseQueryBuilder().from({ [alias]: rows }));
+
+  if (from.type !== "collectionRef") {
+    throw new TypeError("Expected a collection reference");
+  }
+
+  return from;
 }
 
 function createCollectionQuery(
-  overrides: Partial<CollectionQuery> = {},
-): CollectionQuery {
+  overrides: Partial<IR.QueryIR> = {},
+): IR.QueryIR {
   return {
-    from: {
-      type: "collectionRef",
-      collection: { id: "posts" },
-    },
+    from: collection("posts", "post"),
     ...overrides,
   };
 }
@@ -232,7 +265,9 @@ function compileBindingFixture(
 
 describe("querySupabaseCollectionOnce", () => {
   beforeEach(() => {
-    supabaseQueryOnceMock.mockReset();
+    supabaseQueryOnceMock.mockReset().mockImplementation(() => {
+      throw new Error("Unexpected query delegation");
+    });
   });
 
   it("runs bare collection reads without requiring optional clauses", async () => {
@@ -279,14 +314,10 @@ describe("querySupabaseCollectionOnce", () => {
     const callback = createQueryCallback(
       createCollectionQuery({
         where: [
-          {
-            type: "func",
-            name: "eq",
-            args: [
-              { type: "ref", path: ["post", "id"] },
-              { type: "val", value: "post-1" },
-            ],
-          },
+          new IR.Func<boolean>("eq", [
+            new IR.PropRef(["post", "id"]),
+            new IR.Value("post-1"),
+          ]),
         ],
       }),
     );
@@ -310,14 +341,10 @@ describe("querySupabaseCollectionOnce", () => {
     const callback = createQueryCallback(
       createCollectionQuery({
         where: [
-          {
-            type: "func",
-            name: "eq",
-            args: [
-              { type: "ref", path: ["post", "id"] },
-              { type: "val", value: "post-1" },
-            ],
-          },
+          new IR.Func<boolean>("eq", [
+            new IR.PropRef(["post", "id"]),
+            new IR.Value("post-1"),
+          ]),
         ],
         limit: 3,
       }),
@@ -344,14 +371,10 @@ describe("querySupabaseCollectionOnce", () => {
     const callback = createQueryCallback(
       createCollectionQuery({
         where: [
-          {
-            type: "func",
-            name: "in",
-            args: [
-              { type: "ref", path: ["post", "status"] },
-              { type: "val", value: ["published", "scheduled"] },
-            ],
-          },
+          new IR.Func<boolean>("in", [
+            new IR.PropRef(["post", "status"]),
+            new IR.Value(["published", "scheduled"]),
+          ]),
         ],
       }),
     );
@@ -383,14 +406,10 @@ describe("querySupabaseCollectionOnce", () => {
       const callback = createQueryCallback(
         createCollectionQuery({
           where: [
-            {
-              type: "func",
-              name: "eq",
-              args: [
-                { type: "ref", path: ["row", virtualProperty] },
-                { type: "val", value: "virtual-value" },
-              ],
-            },
+            new IR.Func<boolean>("eq", [
+              new IR.PropRef(["row", virtualProperty]),
+              new IR.Value("virtual-value"),
+            ]),
           ],
         }),
       );
@@ -420,14 +439,10 @@ describe("querySupabaseCollectionOnce", () => {
     const callback = createQueryCallback(
       createCollectionQuery({
         where: [
-          {
-            type: "func",
-            name: "eq",
-            args: [
-              { type: "ref", path: ["row"] },
-              { type: "val", value: "post-1" },
-            ],
-          },
+          new IR.Func<boolean>("eq", [
+            new IR.PropRef(["row"]),
+            new IR.Value("post-1"),
+          ]),
         ],
       }),
     );
@@ -452,8 +467,8 @@ describe("querySupabaseCollectionOnce", () => {
       createCollectionQuery({
         orderBy: [
           {
-            expression: { type: "ref", path: ["post", "created_at"] },
-            compareOptions: { direction: "desc" },
+            expression: new IR.PropRef(["post", "created_at"]),
+            compareOptions: { direction: "desc", nulls: "last" },
           },
         ],
       }),
@@ -483,8 +498,8 @@ describe("querySupabaseCollectionOnce", () => {
         createCollectionQuery({
           orderBy: [
             {
-              expression: { type: "ref", path: ["row", virtualProperty] },
-              compareOptions: { direction: "asc" },
+              expression: new IR.PropRef(["row", virtualProperty]),
+              compareOptions: { direction: "asc", nulls: "last" },
             },
           ],
         }),
@@ -513,8 +528,8 @@ describe("querySupabaseCollectionOnce", () => {
       createCollectionQuery({
         orderBy: [
           {
-            expression: { type: "ref", path: ["row"] },
-            compareOptions: { direction: "asc" },
+            expression: new IR.PropRef(["row"]),
+            compareOptions: { direction: "asc", nulls: "last" },
           },
         ],
       }),
@@ -541,19 +556,15 @@ describe("querySupabaseCollectionOnce", () => {
     const callback = createQueryCallback(
       createCollectionQuery({
         where: [
-          {
-            type: "func",
-            name: "eq",
-            args: [
-              { type: "ref", path: ["post", "id"] },
-              { type: "val", value: "post-1" },
-            ],
-          },
+          new IR.Func<boolean>("eq", [
+            new IR.PropRef(["post", "id"]),
+            new IR.Value("post-1"),
+          ]),
         ],
         orderBy: [
           {
-            expression: { type: "ref", path: ["post", "created_at"] },
-            compareOptions: { direction: "asc" },
+            expression: new IR.PropRef(["post", "created_at"]),
+            compareOptions: { direction: "asc", nulls: "last" },
           },
         ],
         limit: 5,
@@ -586,8 +597,8 @@ describe("querySupabaseCollectionOnce", () => {
       createCollectionQuery({
         orderBy: [
           {
-            expression: { type: "ref", path: ["post", "created_at"] },
-            compareOptions: { direction: "desc" },
+            expression: new IR.PropRef(["post", "created_at"]),
+            compareOptions: { direction: "desc", nulls: "last" },
           },
         ],
         limit: 5,
@@ -656,39 +667,27 @@ describe("querySupabaseCollectionOnce", () => {
 
     const firstQuery = createCollectionQuery({
       where: [
-        {
-          type: "func",
-          name: "eq",
-          args: [
-            { type: "ref", path: ["post", "id"] },
-            { type: "val", value: "post-1" },
-          ],
-        },
+        new IR.Func<boolean>("eq", [
+          new IR.PropRef(["post", "id"]),
+          new IR.Value("post-1"),
+        ]),
       ],
     });
 
     const secondQuery = createCollectionQuery({
-      from: {
-        type: "collectionRef",
-        collection: { id: "comments" },
-      },
+      from: collection("comments", "comment"),
       where: [
-        {
-          type: "func",
-          name: "eq",
-          args: [
-            { type: "ref", path: ["comment", "id"] },
-            { type: "val", value: "comment-1" },
-          ],
-        },
+        new IR.Func<boolean>("eq", [
+          new IR.PropRef(["comment", "id"]),
+          new IR.Value("comment-1"),
+        ]),
       ],
     });
 
-    const queryQueue = [firstQuery, secondQuery];
-
-    const callback = vi.fn(() => ({
-      _getQuery: () => queryQueue.shift(),
-    })) as unknown as QueryOnceCallback;
+    const first = new BaseQueryBuilder(firstQuery);
+    const second = new BaseQueryBuilder(secondQuery);
+    const materialize = vi.spyOn(first, "_getQuery");
+    const callback = vi.fn(() => second).mockReturnValueOnce(first);
 
     const result = await querySupabaseCollectionOnce(
       { callback, table: "posts", cardinality: "many" },
@@ -697,6 +696,7 @@ describe("querySupabaseCollectionOnce", () => {
 
     expect(result).toEqual([{ id: "post-1" }]);
     expect(callback).toHaveBeenCalledOnce();
+    expect(materialize).toHaveBeenCalledOnce();
     expect(calls).toEqual([
       ["from", "posts"],
       ["select", "*"],
@@ -717,7 +717,10 @@ describe("querySupabaseCollectionOnce", () => {
 
       const callback = createQueryCallback(
         createCollectionQuery({
-          [functionalClause]: () => ({ type: "raw" }),
+          [functionalClause]:
+            functionalClause === "fnSelect"
+              ? () => ({ type: "raw" })
+              : [() => ({ type: "raw" })],
         }),
       );
 
@@ -736,81 +739,48 @@ describe("querySupabaseCollectionOnce", () => {
     },
   );
 
-  const unsupportedWhereCases: [
-    string,
-    { type: string; name: string; args: object[] },
-  ][] = [
+  const unsupportedWhereCases: [string, IR.Func<boolean>][] = [
     [
       "or",
-      {
-        type: "func",
-        name: "or",
-        args: [
-          {
-            type: "func",
-            name: "eq",
-            args: [
-              { type: "ref", path: ["post", "id"] },
-              { type: "val", value: "post-1" },
-            ],
-          },
-          {
-            type: "func",
-            name: "eq",
-            args: [
-              { type: "ref", path: ["post", "id"] },
-              { type: "val", value: "post-2" },
-            ],
-          },
-        ],
-      },
+      new IR.Func<boolean>("or", [
+        new IR.Func<boolean>("eq", [
+          new IR.PropRef(["post", "id"]),
+          new IR.Value("post-1"),
+        ]),
+        new IR.Func<boolean>("eq", [
+          new IR.PropRef(["post", "id"]),
+          new IR.Value("post-2"),
+        ]),
+      ]),
     ],
     [
       "like",
-      {
-        type: "func",
-        name: "like",
-        args: [
-          { type: "ref", path: ["post", "title"] },
-          { type: "val", value: "%update%" },
-        ],
-      },
+      new IR.Func<boolean>("like", [
+        new IR.PropRef(["post", "title"]),
+        new IR.Value("%update%"),
+      ]),
     ],
     [
       "ilike",
-      {
-        type: "func",
-        name: "ilike",
-        args: [
-          { type: "ref", path: ["post", "title"] },
-          { type: "val", value: "%update%" },
-        ],
-      },
+      new IR.Func<boolean>("ilike", [
+        new IR.PropRef(["post", "title"]),
+        new IR.Value("%update%"),
+      ]),
     ],
     [
       "not",
-      {
-        type: "func",
-        name: "not",
-        args: [
-          {
-            type: "func",
-            name: "eq",
-            args: [
-              { type: "ref", path: ["post", "id"] },
-              { type: "val", value: "post-1" },
-            ],
-          },
-        ],
-      },
+      new IR.Func<boolean>("not", [
+        new IR.Func<boolean>("eq", [
+          new IR.PropRef(["post", "id"]),
+          new IR.Value("post-1"),
+        ]),
+      ]),
     ],
     [
       "isUndefined",
-      {
-        type: "func",
-        name: "isUndefined",
-        args: [{ type: "ref", path: ["post", "deleted_at"] }],
-      },
+      new IR.Func<boolean>("isUndefined", [
+        new IR.PropRef(["post", "deleted_at"]),
+      ]),
     ],
   ];
 
@@ -900,12 +870,12 @@ describe("querySupabaseCollectionOnce", () => {
     );
   });
 
-  const delegatedQueryCases: [string, CollectionQuery][] = [
+  const delegatedQueryCases: [string, IR.QueryIR][] = [
     [
       "projection selects",
       createCollectionQuery({
         select: {
-          id: { type: "ref", path: ["post", "id"] },
+          id: new IR.PropRef(["post", "id"]),
         },
       }),
     ],
@@ -914,7 +884,12 @@ describe("querySupabaseCollectionOnce", () => {
       createCollectionQuery({
         join: [
           {
-            type: "join",
+            type: "inner",
+            from: collection("comments", "comment"),
+            on: new IR.Func<boolean>("eq", [
+              new IR.PropRef(["post", "id"]),
+              new IR.PropRef(["comment", "post_id"]),
+            ]),
           },
         ],
       }),

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { getFullTaskMoveIndex } from "../../../../packages/lib/hooks/task-move-index";
 import { useTasks } from "../../../../packages/lib/hooks/use-tasks";
@@ -10,23 +10,6 @@ import type {
   Task,
   TaskStatus,
 } from "../../../../packages/lib/hooks/use-tasks";
-
-// WP2b, AL-2675: these calls go through the own-API wrapper, whose own suite
-// (tests/unit/packages/database/own-api.test.ts) proves what it adds: the
-// document's tenant and assignment, and no HTTP cache. Here it passes each
-// call through unchanged, so the assertions below still read exactly the
-// request the caller sends.
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiFetch: (path: string, init?: RequestInit) =>
-    globalThis.fetch(path, init),
-}));
-
-vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
-  useAuth: () => ({ profile: { id: "missionary-fixture" } }),
-}));
-
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 const tasks: [Task, ...Task[]] = [
   {
@@ -77,6 +60,62 @@ const tasks: [Task, ...Task[]] = [
 
 const fetchMock = vi.fn<typeof fetch>();
 
+const failures: unknown[] = [];
+let session = Promise.withResolvers<Response>();
+
+async function signIn() {
+  await act(async () => {
+    session.resolve(
+      Response.json({
+        user: { id: "user-1", email: null },
+        profile: {
+          id: "missionary-fixture",
+          user_id: "user-1",
+          email: null,
+          first_name: null,
+          last_name: null,
+          display_name: null,
+          avatar_url: null,
+        },
+      }),
+    );
+    await session.promise;
+  });
+}
+
+async function transport(input: RequestInfo | URL, init?: RequestInit) {
+  try {
+    if (input === "/api/auth/session?profile=1" && init?.method === "GET") {
+      return await session.promise;
+    }
+
+    const method = init?.method;
+
+    const reading =
+      method === "GET" &&
+      (input === "/api/missionary/tasks?" ||
+        input === "/api/missionary/tasks?donorId=donor-fixture");
+
+    if (
+      !reading &&
+      !(method === "PATCH" && input === "/api/missionary/tasks/a")
+    ) {
+      throw new Error("Unexpected task request");
+    }
+
+    const response = await fetchMock(input, init);
+
+    if (!(response instanceof Response)) {
+      throw new TypeError("Unexpected extra task request");
+    }
+
+    return response;
+  } catch (error) {
+    failures.push(error);
+    throw error;
+  }
+}
+
 function json(body: unknown, status = 200) {
   return Response.json(body, {
     status,
@@ -87,9 +126,12 @@ function json(body: unknown, status = 200) {
 async function loadedTasks(rows: Task[] = tasks) {
   fetchMock.mockResolvedValueOnce(json({ tasks: rows }));
   const hook = renderHook(() => useTasks({ autoFetch: false }));
+  await signIn();
+  expect(fetchMock).not.toHaveBeenCalled();
   await act(async () => {
     await hook.result.current.refresh();
   });
+  expect(fetchMock).toHaveBeenCalledOnce();
   fetchMock.mockClear();
 
   return hook;
@@ -98,7 +140,9 @@ async function loadedTasks(rows: Task[] = tasks) {
 beforeEach(() => {
   fetchMock.mockReset();
   vi.clearAllMocks();
-  vi.stubGlobal("fetch", fetchMock);
+  vi.spyOn(toast, "error");
+  session = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", transport);
   vi.spyOn(Date, "now").mockReturnValue(2_000_000);
 });
 
@@ -106,6 +150,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  assert.deepEqual(failures.splice(0), []);
 });
 
 test.each<{
@@ -166,10 +211,11 @@ test.each<{
       {
         method: "PATCH",
         credentials: "same-origin",
-        headers: {
+        cache: "no-store",
+        headers: new Headers({
           Accept: "application/json",
           "Content-Type": "application/json",
-        },
+        }),
         body: JSON.stringify({ status, sort_key: sortKey }),
       },
     );
@@ -195,6 +241,7 @@ test.each(["denied", "network"] as const)(
     const { result } = await loadedTasks();
     const response = Promise.withResolvers<Response>();
     fetchMock.mockReturnValueOnce(response.promise);
+    const networkError = new Error("Network unavailable");
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     let saved = Promise.resolve(true);
     act(() => {
@@ -207,7 +254,7 @@ test.each(["denied", "network"] as const)(
       if (failure === "denied") {
         response.resolve(json({ error: "No task access" }, 403));
       } else {
-        response.reject(new Error("Network unavailable"));
+        response.reject(networkError);
       }
 
       await expect(saved).resolves.toBe(false);
@@ -215,6 +262,9 @@ test.each(["denied", "network"] as const)(
     expect(result.current.tasks).toEqual(tasks);
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(toast.error).not.toHaveBeenCalled();
+    expect(failures.splice(0)).toEqual(
+      failure === "network" ? [networkError] : [],
+    );
     expect(logged).toHaveBeenCalledOnce();
   },
 );
@@ -279,7 +329,11 @@ test("persists a filtered move after the last shown sibling in the full column",
   expect(fetchMock).toHaveBeenCalledWith("/api/missionary/tasks/a", {
     method: "PATCH",
     credentials: "same-origin",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    cache: "no-store",
+    headers: new Headers({
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    }),
     body: JSON.stringify({ status: "not_started", sort_key: 400 }),
   });
   expect(result.current.tasks.map((task) => task.id)).toEqual(["b", "c", "a"]);
@@ -465,10 +519,11 @@ test.each(
       {
         method: "PATCH",
         credentials: "same-origin",
-        headers: {
+        cache: "no-store",
+        headers: new Headers({
           Accept: "application/json",
           "Content-Type": "application/json",
-        },
+        }),
         body: JSON.stringify({
           status: scenario.status,
           sort_key: scenario.rank,
