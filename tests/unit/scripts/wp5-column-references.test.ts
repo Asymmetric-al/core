@@ -1577,11 +1577,18 @@ SELECT m.profile_id FROM m;`;
   });
 
   it("leaves no live reference in the repository outside the retirement list", () => {
-    const { stale, unallowed } = evaluate(scanRepository());
+    const { stale, unallowed } = z
+      .object({
+        stale: evaluated.shape.stale,
+        unallowed: z.array(
+          z.object({ path: z.string(), line: z.number(), kind: z.string() }),
+        ),
+      })
+      .parse(evaluate(scanRepository()));
+
     expect(
       unallowed.map(
-        (finding: { path: string; line: number; kind: string }) =>
-          `${finding.path}:${finding.line} ${finding.kind}`,
+        (finding) => `${finding.path}:${finding.line} ${finding.kind}`,
       ),
     ).toEqual([]);
     expect(stale).toEqual([]);

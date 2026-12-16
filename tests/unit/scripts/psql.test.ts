@@ -5,6 +5,7 @@
  * are loopback. The runner is driven here with a fake psql that records what
  * it received.
  */
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -1109,7 +1110,15 @@ describe("the ambient libpq settings a builder may keep (review M3)", () => {
       ),
     ).toEqual({ PGPASSWORD: "p" });
     expect(() =>
-      shared.keptAmbientLibpqEnv({ PGSSLKEY: "k" }, ["PGSSLKEY" as never]),
+      execFileSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "--eval",
+          'import { keptAmbientLibpqEnv } from "./packages/env/src/database-url.mjs"; keptAmbientLibpqEnv({ PGSSLKEY: "k" }, ["PGSSLKEY"]);',
+        ],
+        { stdio: "pipe" },
+      ),
     ).toThrow(/PGSSLKEY is not on KEPT_AMBIENT_LIBPQ_ENV/);
   });
 });

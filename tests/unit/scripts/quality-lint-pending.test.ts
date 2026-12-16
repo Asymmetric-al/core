@@ -115,7 +115,7 @@ describe("pending lint policy", () => {
     const catalogue: unknown = JSON.parse(listed.stdout);
 
     if (!Array.isArray(catalogue)) {
-      throw new Error("Expected native Oxlint rule catalogue");
+      throw new TypeError("Expected native Oxlint rule catalogue");
     }
 
     const typed = catalogue.flatMap((item: unknown) => {

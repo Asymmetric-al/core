@@ -228,13 +228,17 @@ const literal = (escape: Escape, content: string) =>
 const identifier = (escape: Escape, content: string) =>
   `U&"${content}"${escape.uescape ? ` UESCAPE '${escape.uescape}'` : ""}`;
 
+function codeUnitAt(text: string, index: number) {
+  return text.charAt(index).codePointAt(0) ?? Number.NaN;
+}
+
 const spelled = (
   name: string,
   position: number,
   escape: Escape,
   shift: number,
 ) => {
-  const encoded = escape.encode(name.charCodeAt(position) + shift);
+  const encoded = escape.encode(codeUnitAt(name, position) + shift);
 
   return encoded === null
     ? null
@@ -308,8 +312,8 @@ function escapedColumnReads(shift: number) {
           continue;
         }
 
-        const head = first.encode(column.charCodeAt(0) + shift);
-        const tail = last.encode(column.charCodeAt(column.length - 1) + shift);
+        const head = first.encode(codeUnitAt(column, 0) + shift);
+        const tail = last.encode(codeUnitAt(column, column.length - 1) + shift);
 
         if (head === null || tail === null) {
           continue;
@@ -327,10 +331,10 @@ function escapedColumnReads(shift: number) {
     for (let split = 1; split < column.length; split += 1) {
       const e_form = E_FORMS[0];
       assert.isDefined(e_form);
-      const rest = `${e_form.encode(column.charCodeAt(split) + shift)}${column.slice(split + 1)}`;
+      const rest = `${e_form.encode(codeUnitAt(column, split) + shift)}${column.slice(split + 1)}`;
       const u_form = U_FORMS[0];
       assert.isDefined(u_form);
-      const unicodeRest = `${u_form.encode(column.charCodeAt(split) + shift)}${column.slice(split + 1)}`;
+      const unicodeRest = `${u_form.encode(codeUnitAt(column, split) + shift)}${column.slice(split + 1)}`;
       execute.push(
         {
           label: `${table}.${column}, E'' continued after ${split} characters, octal in the continuation`,
@@ -443,8 +447,10 @@ function unsupportedReads() {
         label: `${table}.${column}, a plain literal with a backslash under standard_conforming_strings off`,
         table,
         text: fn(
-          `EXECUTE 'SELECT ${column.slice(0, -1)}\\${column
-            .charCodeAt(column.length - 1)
+          `EXECUTE 'SELECT ${column.slice(0, -1)}\\${codeUnitAt(
+            column,
+            column.length - 1,
+          )
             .toString(8)
             .padStart(3, "0")} FROM public.${table}';`,
           " SET standard_conforming_strings TO 'off'",
@@ -621,8 +627,7 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
 
   it("leaves a plain literal's backslash alone under the server's standard_conforming_strings, and an E'' or U&'' continuation decodes only in its own mode", () => {
     for (const { column, table } of RETIRED_COLUMNS) {
-      const octal = `\\${column
-        .charCodeAt(column.length - 1)
+      const octal = `\\${codeUnitAt(column, column.length - 1)
         .toString(8)
         .padStart(3, "0")}`;
 
@@ -1393,13 +1398,14 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
             ["routine.sql", fn(sql)],
             ["upsert.ts", `const q = \`${sql}\`;`],
           ]) {
-            expect(scanText(file, source, { columns }), source).toContainEqual(
-              expect.objectContaining({
-                table: "profiles",
-                kind: "sql-write",
-                uses: expect.arrayContaining([use]),
-              }),
+            const uses = scanText(file, source, { columns }).flatMap(
+              (finding: Finding & { uses?: string[] }) =>
+                finding.table === "profiles" && finding.kind === "sql-write"
+                  ? [finding.uses]
+                  : [],
             );
+
+            expect(uses, source).toContainEqual(expect.arrayContaining([use]));
           }
         }
 
@@ -1501,7 +1507,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
       git("init", "--quiet");
       mkdirSync(path.join(root, "scripts"));
 
-      const files: Record<string, string> = {
+      const files = {
         "scripts/clean.mjs":
           "export const q = `SELECT d.id FROM public.donors d`;\n",
         "scripts/escaped.mjs":

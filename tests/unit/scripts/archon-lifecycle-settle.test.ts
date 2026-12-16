@@ -243,10 +243,36 @@ const nativeFault = (action: string) => ({
   automaticRetry: false,
 });
 
+type RoundOverride =
+  | string
+  | null
+  | { node_id: string; state: string; error?: string }[]
+  | (Omit<NativeFaultReport, "faults"> & { faults: object[] })
+  | { maxRounds: number; maxFeedbackRounds: number; noProgressRepeats: number }
+  | ((input: { cleanup: CleanupEvidence }) => Promise<object>)
+  | ((input: {
+      cleanup: { receiptReference: { path: string } };
+      labels: Record<string, string>;
+    }) => Promise<object>);
+
 function settle(
   seed: Record<string, Doc<StoredValue>>,
-  ledger: Record<string, unknown>,
-  extra: Record<string, unknown> = {},
+  ledger: {
+    claim?: object;
+    "claim-lease"?: object;
+    context?: object;
+    "executor-capacity"?: object;
+    freeze?: object;
+    publish?: object;
+    readiness?: object;
+    "mcp-cleanup-first"?: object;
+    "mcp-cleanup-second"?: object;
+    "executor-cleanup"?: object;
+    "after-define"?: object;
+    "after-assess"?: object;
+    "after-scope"?: object;
+  },
+  extra: Record<string, RoundOverride> = {},
 ) {
   const state = store({
     "core/factory": { revision: 3, value: RUNNING, lease: null },
@@ -671,13 +697,13 @@ describe("executor capacity and native faults", () => {
             preserveOwnership: true,
             automaticRetry: false,
           },
-          blocker: {
-            code: "reconcile",
-            recovery: expect.stringMatching(/external.*readback/i),
-          },
+          blocker: { code: "reconcile" },
         },
         lease: active.lease,
       });
+      expect(state.doc("core/issues/12")?.value.blocker?.recovery).toMatch(
+        /external.*readback/i,
+      );
       expect(state.doc("core/reservations")?.value.areas).toEqual({
         lockfile: 12,
       });
@@ -739,11 +765,12 @@ describe("executor capacity and native faults", () => {
         });
         expect(fire).not.toHaveBeenCalled();
 
-        if (fault !== "snapshot") {
-          expect(present(document.value.blocker).recovery).toContain(
-            "archival failed",
-          );
+        const recovery = document.value.blocker?.recovery;
+        expect(recovery?.includes("archival failed") ?? false).toBe(
+          fault !== "snapshot",
+        );
 
+        if (fault !== "snapshot") {
           return;
         }
 
@@ -1797,15 +1824,14 @@ describe("freeze cleanup settlement", () => {
           value: {
             status: "active",
             cleanup: active.value.cleanup,
-            cleanupReconciliation: {
-              confirmed: false,
-              evidence: {
-                error: { message: expect.stringMatching(/trusted|no-follow/i) },
-              },
-            },
+            cleanupReconciliation: { confirmed: false },
           },
           lease: active.lease,
         });
+        expect(state.doc("core/issues/12")).toHaveProperty(
+          "value.cleanupReconciliation.evidence.error.message",
+          expect.stringMatching(/trusted|no-follow/i),
+        );
         expect(state.doc("core/reservations")?.value.areas).toEqual({
           lockfile: 12,
         });

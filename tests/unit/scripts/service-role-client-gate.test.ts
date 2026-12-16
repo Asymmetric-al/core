@@ -912,13 +912,15 @@ describe("test-path exclusions are anchored (review F2)", () => {
     try {
       const { ok, failures } = runServiceRoleClientGate({ root });
       expect(ok).toBe(false);
-      expect(failures).toEqual(
-        flaggedFiles.map((f) =>
-          expect.stringMatching(
-            new RegExp(`^NEW_SITE admin_client ${f}: .*\\(sites: ${f}:2\\)$`),
+      expect(failures).toHaveLength(flaggedFiles.length);
+
+      for (const [index, file] of flaggedFiles.entries()) {
+        expect(failures[index]).toMatch(
+          new RegExp(
+            `^NEW_SITE admin_client ${file}: .*\\(sites: ${file}:2\\)$`,
           ),
-        ),
-      );
+        );
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -1078,7 +1080,7 @@ const cleanEnv = () =>
       ([name]) =>
         !name.startsWith("GIT_") && !name.startsWith("SERVICE_ROLE_CEILING_"),
     ),
-  ) as Record<string, string>;
+  );
 
 const repoGit = (root: string, ...args: string[]) => {
   const r = spawnSync("git", [...IDENTITY, ...args], {
@@ -1137,12 +1139,12 @@ type SiteState = { sites: number; listed: number; row: string | null };
 const commitSiteState = (
   root: string,
   file: string,
-  { sites, listed, row }: SiteState,
+  { sites: siteCount, listed, row }: SiteState,
 ) => {
   mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
   writeFileSync(
     path.join(root, file),
-    `import { getAdminClient } from "${FACTORY}";\n${"getAdminClient();\n".repeat(sites)}`,
+    `import { getAdminClient } from "${FACTORY}";\n${"getAdminClient();\n".repeat(siteCount)}`,
   );
   writeFileSync(
     path.join(root, "docs/security/service-role-client-allowlist.json"),
@@ -1180,7 +1182,7 @@ const commitSiteState = (
     root,
     "commit",
     "--quiet",
-    `--message=${file}: ${sites} sites, ${listed} listed, row ${row}`,
+    `--message=${file}: ${siteCount} sites, ${listed} listed, row ${row}`,
   );
 };
 
@@ -1439,12 +1441,15 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
       found.set(key, (found.get(key) ?? 0) + 1);
     }
 
-    const room = [...CEILING]
-      .filter(([key, count]) => count > (found.get(key) ?? 0))
-      .map(
-        ([key, count]) =>
-          `${key}: ceiling ${count}, ${found.get(key) ?? 0} found`,
-      );
+    const room: string[] = [];
+
+    for (const [key, count] of CEILING) {
+      const actual = found.get(key) ?? 0;
+
+      if (count > actual) {
+        room.push(`${key}: ceiling ${count}, ${actual} found`);
+      }
+    }
 
     expect(room).toEqual([]);
   });

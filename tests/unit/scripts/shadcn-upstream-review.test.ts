@@ -1,5 +1,6 @@
 import * as childProcess from "node:child_process";
 import { X509Certificate } from "node:crypto";
+import { channel } from "node:diagnostics_channel";
 import {
   chmodSync,
   existsSync,
@@ -12,7 +13,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PassThrough } from "node:stream";
 
 import { afterEach, assert, describe, expect, it, test, vi } from "vitest";
 import type { MockInstance } from "vitest";
@@ -34,12 +34,6 @@ import {
   sourceHash,
 } from "../../../scripts/verify/shadcn-diff.mjs";
 
-vi.mock(import("node:child_process"), async (importOriginal) => {
-  const actual = await importOriginal();
-
-  return { ...actual, spawn: vi.fn(actual.spawn) };
-});
-
 const temporaryDirectories: string[] = [];
 
 function cliJson(output: unknown) {
@@ -48,7 +42,6 @@ function cliJson(output: unknown) {
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.mocked(childProcess.spawn).mockReset();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 
@@ -103,27 +96,39 @@ function fixture() {
     aliases: { ui: "@/components/shadcn", utils: "@/lib/utils" },
   };
 
-  const sources: Record<string, string> = {
-    "packages/ui/components.json": JSON.stringify(config),
-    "packages/ui/components/shadcn/button.tsx":
-      "export const value = 'Core';\n",
-    "packages/ui/components/shadcn/dialog.tsx":
-      "export const value = 'Core';\n",
-    "packages/ui/components/shadcn/toolbar.tsx":
-      "export const Toolbar = 'owned';\n",
-    "packages/ui/styles/globals.css": ":root { --radius: 1rem; }\n",
-    "packages/ui/lib/base-ui.ts": "export const callbackClassName = 'owned';\n",
-    "docs/ui-contract.md":
-      "Reviewed native form, styling and portal contracts.\n",
-    "docs/keyboard-contract.md":
-      "Reviewed keyboard activation and focus contracts.\n",
-  };
+  const sources = new Map(
+    Object.entries({
+      "packages/ui/components.json": JSON.stringify(config),
+      "packages/ui/components/shadcn/button.tsx":
+        "export const value = 'Core';\n",
+      "packages/ui/components/shadcn/dialog.tsx":
+        "export const value = 'Core';\n",
+      "packages/ui/components/shadcn/toolbar.tsx":
+        "export const Toolbar = 'owned';\n",
+      "packages/ui/styles/globals.css": ":root { --radius: 1rem; }\n",
+      "packages/ui/lib/base-ui.ts":
+        "export const callbackClassName = 'owned';\n",
+      "docs/ui-contract.md":
+        "Reviewed native form, styling and portal contracts.\n",
+      "docs/keyboard-contract.md":
+        "Reviewed keyboard activation and focus contracts.\n",
+    }),
+  );
 
   for (const file of SHADCN_REQUIRED_SUPPORTING_SOURCES) {
-    sources[file] ??= "export const reviewedSupport = 'owned';\n";
+    if (!sources.has(file)) {
+      sources.set(file, "export const reviewedSupport = 'owned';\n");
+    }
   }
 
-  for (const [file, source] of Object.entries(sources)) {
+  function hash(file: string) {
+    const source = sources.get(file);
+    assert.isDefined(source, file);
+
+    return sourceHash(source);
+  }
+
+  for (const [file, source] of sources) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), source);
   }
@@ -155,9 +160,7 @@ function fixture() {
       path: `components/shadcn/${name}.tsx`,
       diffComponent: name,
       owners: name === "button" ? ["button", "dialog"] : ["dialog"],
-      localSha256: sourceHash(
-        sources[`packages/ui/components/shadcn/${name}.tsx`],
-      ),
+      localSha256: hash(`packages/ui/components/shadcn/${name}.tsx`),
       diffSha256: parseFileDiff(
         diffs[name],
         name,
@@ -169,21 +172,19 @@ function fixture() {
     localOnly: [
       {
         path: "components/shadcn/toolbar.tsx",
-        localSha256: sourceHash(
-          sources["packages/ui/components/shadcn/toolbar.tsx"],
-        ),
+        localSha256: hash("packages/ui/components/shadcn/toolbar.tsx"),
         ...review,
       },
     ],
     excludedDirectories: [{ path: "custom-kit", ...review }],
     protectedSources: SHADCN_REQUIRED_SUPPORTING_SOURCES.map((file) => ({
       path: file,
-      localSha256: sourceHash(sources[file]),
+      localSha256: hash(file),
       ...review,
     })),
     proofSources: [...review.proofs].sort().map((file) => ({
       path: file,
-      sha256: sourceHash(sources[file]),
+      sha256: hash(file),
     })),
   };
 
@@ -451,77 +452,85 @@ describe("shadcn upstream review gate", () => {
     ])(
       "keeps the original $timeoutMs ms deadline across attempts and backoff",
       async ({ timeoutMs, attempts }) => {
-        const input = installedCliFixture();
-        const kills: MockInstance<childProcess.ChildProcess["kill"]>[] = [];
+        const input = failingCli({ laterDelayMs: 15_000 });
         vi.spyOn(console, "warn").mockImplementation(() => {});
-        // Real process startup is covered above. Control this test's process
-        // events and clock so a loaded worker cannot consume the retry budget.
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
-        const spawn = vi.mocked(childProcess.spawn).mockImplementation(() => {
-          const child = new childProcess.ChildProcess();
-          const stdout = new PassThrough();
-          child.stdout = stdout;
-          child.stderr = new PassThrough();
+        const processes = channel("child_process");
 
-          const kill = vi.spyOn(child, "kill").mockImplementation(() => {
-            queueMicrotask(() => {
-              child.emit("close", null, "SIGTERM");
-            });
+        const children: {
+          child: childProcess.ChildProcess;
+          kill: MockInstance<childProcess.ChildProcess["kill"]>;
+          closed: Promise<void>;
+        }[] = [];
 
-            return true;
+        const observe = (message: unknown) => {
+          const { process: child } = z
+            .object({
+              process: z.instanceof(childProcess.ChildProcess),
+            })
+            .parse(message);
+
+          const closed = new Promise<void>((resolve) => {
+            child.once("close", () => resolve());
           });
 
-          kills.push(kill);
+          children.push({ child, kill: vi.spyOn(child, "kill"), closed });
+        };
 
-          if (kills.length === 1) {
-            setTimeout(() => {
-              stdout.end(publicFailure(503));
-              child.emit("close", 1);
-            }, 180);
-          }
-
-          return child;
-        });
-
-        let completed = false;
-
-        const outcome = createCliRunner({ ...input, timeoutMs })(
-          readOnlyArgs,
-        ).then(
-          (value: unknown) => {
-            completed = true;
-
-            return value;
-          },
-          (error: unknown) => {
-            completed = true;
-
-            return error;
-          },
-        );
+        processes.subscribe(observe);
 
         try {
-          await vi.advanceTimersByTimeAsync(timeoutMs - 1);
-          expect(spawn).toHaveBeenCalledTimes(attempts);
-          expect(kills.at(-1)).not.toHaveBeenCalled();
+          const outcome = Promise.allSettled([
+            createCliRunner({ ...input, timeoutMs })(readOnlyArgs),
+          ]);
+
+          vi.advanceTimersByTime(180);
+          const [first] = children;
+          assert.isDefined(first);
+          await first.closed;
+          await vi.advanceTimersByTimeAsync(timeoutMs - 180 - 1);
+          expect(children).toHaveLength(attempts);
+          expect(children.at(-1)?.kill).not.toHaveBeenCalled();
+          await expect(
+            Promise.race([outcome, Promise.resolve("pending")]),
+          ).resolves.toBe("pending");
           await vi.advanceTimersByTimeAsync(1);
-          expect(completed).toBe(true);
-          const error = await outcome;
-          expect(error).toBeInstanceOf(Error);
-          expect(error).toHaveProperty(
-            "message",
-            "shadcn CLI coverage timed out",
+          expect(children.map(({ kill }) => kill.mock.calls.length)).toEqual(
+            attempts === 2 ? [0, 1] : [0],
           );
+          await Promise.all(children.map(({ closed }) => closed));
 
-          if (attempts === 2) {
-            expect(kills[1]).toHaveBeenCalledOnce();
-          }
+          const result = await Promise.race([
+            outcome,
+            Promise.resolve("pending"),
+          ]);
 
+          expect(result).toMatchObject([
+            {
+              status: "rejected",
+              reason: { message: "shadcn CLI coverage timed out" },
+            },
+          ]);
+          expect(result).toHaveProperty("0.reason", expect.any(Error));
           await vi.advanceTimersByTimeAsync(2000);
-          expect(spawn).toHaveBeenCalledTimes(attempts);
+          expect(children).toHaveLength(attempts);
           expect(vi.getTimerCount()).toBe(0);
         } finally {
+          processes.unsubscribe(observe);
+
+          for (const { child } of children) {
+            if (
+              child.spawnargs[1] ===
+                path.join(input.packageDirectory, "dist/index.js") &&
+              child.exitCode === null &&
+              child.signalCode === null
+            ) {
+              child.kill();
+            }
+          }
+
+          await Promise.all(children.map(({ closed }) => closed));
           await vi.runAllTimersAsync();
           vi.useRealTimers();
         }

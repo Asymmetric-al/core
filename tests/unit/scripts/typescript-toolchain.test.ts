@@ -87,11 +87,22 @@ describe("type-aware lint backend ownership", () => {
       const verify = () =>
         z.string().parse(verifyLintBackends(root, ["apps/app/package.json"]));
 
-      if (variant === "valid") {
-        expect(verify()).toBe(version);
-      } else {
-        expect(verify).toThrow(/tsrs|oxlint-tsgolint/i);
+      let result: ["returned" | "threw", string];
+
+      try {
+        result = ["returned", verify()];
+      } catch (error) {
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+
+        result = ["threw", error.message];
       }
+
+      const refusal = ["threw", expect.stringMatching(/tsrs|oxlint-tsgolint/i)];
+      expect(result).toEqual(
+        variant === "valid" ? ["returned", version] : refusal,
+      );
     } finally {
       if (path.dirname(root) === parent) {
         rmSync(root, { recursive: true, force: true });

@@ -539,7 +539,9 @@ describe("release database steps", () => {
       const local = "postgresql://localhost/test";
 
       const query = (options: Parameters<typeof queryJson>[0]) =>
-        queryJson({ ...options, run: () => ({ status, stderr }) });
+        z
+          .json()
+          .parse(queryJson({ ...options, run: () => ({ status, stderr }) }));
 
       expect(() => {
         readSupabaseLedger({ databaseUrl: local, query });
@@ -1464,25 +1466,31 @@ describe("release database steps", () => {
         const fake = fakeDatabase(state);
         const runCommand = withPinnedCli(() => ({ status: resetStatus }));
 
-        const failure = rebuild({
-          settings: settings("preview"),
-          mode: "disposable",
-          confirmation: `rebuild ${ref}`,
-          env: passwords,
-          query: fake.query,
-          run: fake.run,
-          runCommand,
-          requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
-          log: silent,
-        });
+        let failure: unknown;
 
-        await expect(failure).rejects.toThrow(
+        try {
+          await rebuild({
+            settings: settings("preview"),
+            mode: "disposable",
+            confirmation: `rebuild ${ref}`,
+            env: passwords,
+            query: fake.query,
+            run: fake.run,
+            runCommand,
+            requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+            log: silent,
+          });
+        } catch (error) {
+          failure = error;
+        }
+
+        assert.instanceOf(failure, Error);
+        expect(failure.message).toMatch(
           /may still carry the password published in the repository.*do not use the database.*replace-seeded-login-passwords/s,
         );
-
-        if (resetStatus) {
-          await expect(failure).rejects.toThrow(/The reset failed/);
-        }
+        expect(failure.message.includes("The reset failed")).toBe(
+          resetStatus !== 0,
+        );
 
         expect(
           fake.run.mock.calls.map(([call]) => call.sql?.includes(DEFAULTS_SQL)),
@@ -1571,6 +1579,8 @@ describe("release database steps", () => {
 
   it("first rebuild: resets an unmarked database with the pinned CLI directly, the one exception to the wrapper's reset rule", async () => {
     const fake = fakeDatabase({ environment: null });
+    const resets: string[][] = [];
+    const otherCommands: string[][] = [];
     const order: string[] = [];
 
     const runCommand = vi.fn((command: string, args: string[]) => {
@@ -1583,13 +1593,12 @@ describe("release database steps", () => {
       }
 
       if (command === "supabase") {
-        expect(args.slice(0, 2)).toEqual(["db", "reset"]);
-        expect(args).toContain("--yes");
+        resets.push([...args]);
         // The migrations write the marker on the emptied database.
         fake.db.environment = "disposable";
         order.push("direct reset");
       } else {
-        expect(args).not.toContain("scripts/supabase-cli.mjs");
+        otherCommands.push([...args]);
         order.push(command === "bun" ? "payload" : command);
       }
 
@@ -1613,6 +1622,9 @@ describe("release database steps", () => {
       }),
       log: silent,
     });
+    expect(resets.map((args) => args.slice(0, 2))).toEqual([["db", "reset"]]);
+    expect(resets[0]).toContain("--yes");
+    expect(otherCommands.flat()).not.toContain("scripts/supabase-cli.mjs");
     expect(order).toEqual(["direct reset", "payload"]);
     expect(pinnedSupabaseCliVersion()).toMatch(/^\d+\.\d+\.\d+$/);
   });
@@ -1842,15 +1854,13 @@ describe("release database steps", () => {
         if (command === "bun") {
           // The runner's own preflight accepts what the release job passes.
           const chosen = resolveCmsMigrationDatabaseUrl(options.env);
+          assertCmsMigrationTarget({
+            databaseUrl: chosen.databaseUrl,
+            supabaseUrl: options.env.NEXT_PUBLIC_SUPABASE_URL,
+            approvedProjectRef: options.env.CMS_HOSTED_MIGRATION_REF,
+            environment: options.env,
+          });
           migrations.push({ env: options.env, source: chosen.source });
-          expect(() =>
-            assertCmsMigrationTarget({
-              databaseUrl: chosen.databaseUrl,
-              supabaseUrl: options.env.NEXT_PUBLIC_SUPABASE_URL,
-              approvedProjectRef: options.env.CMS_HOSTED_MIGRATION_REF,
-              environment: options.env,
-            }),
-          ).not.toThrow();
         }
 
         return { status: 0 };
@@ -2517,11 +2527,11 @@ describe("CMS role passwords through a hosted pooler", () => {
           throw new Error(`unexpected query: ${sql.slice(0, 60)}`);
         }
 
-        const role = decodeURIComponent(new URL(connectionUrl).username).split(
-          ".",
-        )[0]!;
-
-        const next = script[role]!.shift();
+        const username = decodeURIComponent(new URL(connectionUrl).username);
+        const role = username.split(".", 1).join("");
+        const logins = script[role];
+        assert.isDefined(logins, role);
+        const next = logins.shift();
 
         if (next === undefined) {
           throw new Error(`no more logins for ${role}`);
@@ -2759,11 +2769,14 @@ describe("the CA file of a hosted release", () => {
       expect(before).toBe(withQuery);
       const file = decodeURIComponent(added);
       expect(path.dirname(path.dirname(file))).toBe(root);
-      expect(readFileSync(file, "utf-8")).toBe(REAL_CA);
-
-      if (process.platform !== "win32") {
-        expect(statSync(file).mode & 0o777).toBe(0o600);
-      }
+      expect({
+        pem: readFileSync(file, "utf-8"),
+        mode: statSync(file).mode & 0o777,
+      }).toMatchObject(
+        process.platform === "win32"
+          ? { pem: REAL_CA }
+          : { pem: REAL_CA, mode: 0o600 },
+      );
 
       expect(cmsOwnerDatabaseUrl).toBe(base.cmsOwnerDatabaseUrl);
       ca.remove();
@@ -3401,8 +3414,12 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
     const runtime = base.cmsRuntimeDatabaseUrl;
     assert.isDefined(runtime, "the cms_runtime connection");
 
+    const policy = z
+      .looseObject({ forbiddenRefs: z.array(z.string()) })
+      .parse(base.policy);
+
     for (const changed of [
-      { ...base, policy: { ...base.policy, forbiddenRefs: [ref] } },
+      { ...base, policy: { ...policy, forbiddenRefs: [ref] } },
       {
         ...base,
         cmsRuntimeDatabaseUrl: runtime.replace(

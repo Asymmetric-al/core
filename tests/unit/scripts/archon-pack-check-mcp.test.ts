@@ -11,11 +11,11 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { isString } from "../helpers/workflow-values";
+import { processSignals } from "./support/process-signals";
 import { z } from "zod";
 
 import {
@@ -1675,7 +1675,7 @@ describe("serve", () => {
     const input = new PassThrough();
     const output = new PassThrough();
     inputs.push(input);
-    const signals = new EventEmitter();
+    const signals = processSignals();
     const exit = vi.fn();
     let seen: AbortSignal | undefined;
     let finish: () => void = () => {};

@@ -67,7 +67,7 @@ const SHARED_BUILDERS = PSQL_STARTERS.slice(0, 3);
  * that holds the letters (in any case, comments included), trimmed and
  * sorted as psqlLines gives them, duplicates kept.
  */
-const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
+const PSQL_NAMERS = {
   "scripts/platform/operators.mjs": {
     reason:
       "imports the shared connection checker and calls the shared runner with transaction inputs and arguments that never ask for a password (review 4650094359 on #2741: a comment line changed, no psql is started)",
@@ -342,7 +342,9 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "psqlBin,",
     ],
   },
-};
+} satisfies Record<string, { reason: string; lines: string[] }>;
+
+const namersByFile = new Map(Object.entries(PSQL_NAMERS));
 
 /**
  * Every file git tracks under `dir` that holds the letters psql in any case,
@@ -395,7 +397,7 @@ function psqlProblem(file: string, source: string): string | null {
     return null;
   }
 
-  const listed = PSQL_NAMERS[file];
+  const listed = namersByFile.get(file);
 
   if (!listed) {
     return `${file} names psql ${count} time(s) and is neither a listed starter nor listed in PSQL_NAMERS. A script runs psql through scripts/lib/psql.mjs, or a shell script through scripts/lib/local-database.mjs; list a file that only names it, with the reason and its lines.`;
@@ -580,15 +582,18 @@ describe("the files under scripts/ that start psql (review M4)", () => {
     roots.push(root);
     const foreignIndex = path.join(root, "caller-index");
     const inherited = { ...process.env, GIT_INDEX_FILE: foreignIndex };
-    const env: NodeJS.ProcessEnv = { ...inherited };
 
-    for (const key of execFileSync("git", ["rev-parse", "--local-env-vars"], {
-      encoding: "utf-8",
-    })
-      .trim()
-      .split(/\r?\n/)) {
-      delete env[key];
-    }
+    const localKeys = new Set(
+      execFileSync("git", ["rev-parse", "--local-env-vars"], {
+        encoding: "utf-8",
+      })
+        .trim()
+        .split(/\r?\n/),
+    );
+
+    const env = Object.fromEntries(
+      Object.entries(inherited).filter(([key]) => !localKeys.has(key)),
+    );
 
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: root, stdio: "pipe", env });
@@ -784,8 +789,9 @@ function databaseArgumentOf(
   let positional: DatabaseArgument | null = null;
   let options = true;
 
-  for (let index = 0; index < list.length; index++) {
-    const element = list[index]!;
+  const args = list.entries();
+
+  for (const [index, element] of args) {
     const value = literal(element);
 
     if (options && value === "--") {
@@ -805,7 +811,7 @@ function databaseArgumentOf(
       }
 
       if (!attached && PSQL_LONG_OPTIONS_WITH_VALUE.has(name)) {
-        index++;
+        args.next();
       }
 
       continue;
@@ -828,7 +834,7 @@ function databaseArgumentOf(
         }
 
         if (!attached) {
-          index++;
+          args.next();
         }
 
         break;

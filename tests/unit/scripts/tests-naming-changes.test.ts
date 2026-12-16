@@ -1087,7 +1087,7 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
       const file = path.join(sandbox.dir, "node_modules", `${name}.json`);
 
       return existsSync(file)
-        ? (JSON.parse(readFileSync(file, "utf-8")) as string[])
+        ? z.array(z.string()).parse(JSON.parse(readFileSync(file, "utf-8")))
         : null;
     };
 

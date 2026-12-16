@@ -75,10 +75,15 @@ function fakeDatabase(
     );
 
     if (check) {
-      const call: Call = { kind: "check", sql, tenant: check[1] };
+      const [, tenant] = check;
+      const call: Call = { kind: "check", sql, tenant };
       calls.push(call);
       script.onCheck?.(call);
-      const answer = script.checks?.[check[1]] ?? COMPLETE;
+
+      const answer =
+        Object.entries(script.checks ?? {}).find(
+          ([id]) => id === tenant,
+        )?.[1] ?? COMPLETE;
 
       if (answer instanceof Error) {
         throw answer;
