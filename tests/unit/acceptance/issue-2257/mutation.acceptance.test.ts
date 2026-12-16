@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import path from "node:path";
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -26,10 +26,10 @@ const drop = (src: string, id: string) => {
 };
 
 const tmp = (files: Record<string, string>) => {
-  const dir = mkdtempSync(join(tmpdir(), "acc2257-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "acc2257-"));
 
   for (const [f, s] of Object.entries(files)) {
-    writeFileSync(join(dir, f), s);
+    writeFileSync(path.join(dir, f), s);
   }
 
   return dir;
@@ -43,7 +43,7 @@ function tscErrors(concepts: string, fixture = "") {
   });
 
   const program = ts.createProgram(
-    [join(dir, "concepts.ts"), join(dir, "fixture.ts")],
+    [path.join(dir, "concepts.ts"), path.join(dir, "fixture.ts")],
     {
       strict: true,
       noEmit: true,
@@ -70,12 +70,12 @@ function parity(mutate: (root: string) => void = () => {}) {
   });
 
   for (const p of [MIG, "packages/api/src/crm", PARITY]) {
-    cpSync(p, join(root, p), { recursive: true });
+    cpSync(p, path.join(root, p), { recursive: true });
   }
 
-  symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+  symlinkSync(path.resolve("node_modules"), path.join(root, "node_modules"));
   mutate(root);
-  const vitest = resolve("node_modules/vitest/vitest.mjs");
+  const vitest = path.resolve("node_modules/vitest/vitest.mjs");
 
   const { status } = spawnSync(
     process.execPath,
@@ -89,11 +89,11 @@ function parity(mutate: (root: string) => void = () => {}) {
 }
 
 const edit = (f: (s: string) => string) => (r: string) =>
-  writeFileSync(join(r, CONCEPTS), f(read(join(r, CONCEPTS))));
+  writeFileSync(path.join(r, CONCEPTS), f(read(path.join(r, CONCEPTS))));
 
 const migration = (sql: string) => (r: string) =>
   writeFileSync(
-    join(r, MIG, "29991231235959_acc2257_probe.sql"),
+    path.join(r, MIG, "29991231235959_acc2257_probe.sql"),
     `ALTER TYPE public.crm_link_entity_type ${sql};\n`,
   );
 

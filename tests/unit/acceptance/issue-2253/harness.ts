@@ -5,6 +5,7 @@
  *
  * The spec adds no migration, so no migration-text check exists here.
  */
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -95,7 +96,8 @@ function copyModule(rel: string, root: string, seen = new Set<string>()) {
   const re = /(?:from|import\(|require\()\s*["'](\.{1,2}\/[^"']+)["']/g;
 
   for (const m of read(rel).matchAll(re)) {
-    copyModule(path.posix.join(path.posix.dirname(rel), m[1]!), root, seen);
+    assert.ok(m[1] !== undefined);
+    copyModule(path.posix.join(path.posix.dirname(rel), m[1]), root, seen);
   }
 }
 

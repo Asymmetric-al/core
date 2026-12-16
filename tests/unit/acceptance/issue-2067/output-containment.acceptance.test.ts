@@ -30,7 +30,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   LOCAL_TARGET_ENV,
@@ -187,7 +187,8 @@ describe("issue #2067 addendum 4 — criterion 9 (m3): --out must resolve inside
   it("control: --out docs/ops/document-cutover/proofs records the no_go proof there", async () => {
     const { written } = await runWithOut("no_go", PROOFS_DIR_REL);
     expect(written).toHaveLength(1);
-    expect(path.dirname(written[0] as string)).toBe(PROOFS_DIR);
+    assert.isDefined(written[0]);
+    expect(path.dirname(written[0])).toBe(PROOFS_DIR);
   });
 
   it.each(OUTSIDE_OUT)(

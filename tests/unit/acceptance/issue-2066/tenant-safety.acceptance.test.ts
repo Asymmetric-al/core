@@ -141,7 +141,12 @@ describe("issue #2066 — DC5 tenant safety: caller-supplied identity cannot ove
         },
         store,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      expect.objectContaining({
+        name: "DocumentCutoverApprovalError",
+        code: "unsafe_assessment",
+      }),
+    );
   });
 
   // Linked to #2067 (which implements the --verify environment comparison in

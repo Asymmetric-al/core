@@ -26,7 +26,7 @@
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { assert, beforeAll, describe, expect, it } from "vitest";
 
 import {
   CANONICAL_SAMPLE_EXPECTED,
@@ -52,7 +52,9 @@ describe.each(LOCALE_CASES)("issue #2206 under $lang", (locale) => {
       `the locale probe under ${locale.lang} produced no report (exit ${run.status}):\n${run.output}`,
     ).not.toBeNull();
 
-    return report as LocaleProbeReport;
+    assert.isNotNull(report);
+
+    return report;
   }
 
   it(`precondition: the child process really ran under ${locale.lang}`, () => {
@@ -116,7 +118,8 @@ describe("issue #2206 locale matrix is not vacuous", () => {
       report,
       `the locale probe under haw_US.UTF-8 produced no report (exit ${run.status}):\n${run.output}`,
     ).not.toBeNull();
-    expect((report as LocaleProbeReport).localeSortedPurposeIds).not.toEqual([
+    assert.isNotNull(report);
+    expect(report.localeSortedPurposeIds).not.toEqual([
       ...CODE_POINT_PURPOSE_ORDER,
     ]);
   });

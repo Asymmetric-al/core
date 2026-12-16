@@ -2,6 +2,7 @@
  * #2252 shared fixtures (spec r2 = issue comment "Spec r2 (consolidated)",
  * approved by Samson Oct 24, 2026). Owned by Acceptance.
  */
+import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
 /**
@@ -141,7 +142,9 @@ export function body(file: string) {
 
   const m = /^\s*BEGIN\s*;\s*$([\s\S]*)^\s*COMMIT\s*;\s*$/im.exec(src);
 
-  return m![1]!;
+  assert.ok(m && m[1] !== undefined, file);
+
+  return m[1];
 }
 
 /** One catalog row per FK into donors (or named like a spine FK). */

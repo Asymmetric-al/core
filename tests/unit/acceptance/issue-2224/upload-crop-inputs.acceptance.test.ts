@@ -7,6 +7,7 @@
  * the fixtures in this directory.
  * Spec: https://github.com/Asymmetric-al/core/issues/2224#issuecomment-6369737684
  */
+import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
@@ -26,7 +27,7 @@ import {
 } from "./harness";
 import type { RunResult } from "./harness";
 
-const NAMES: Record<string, RegExp> = {
+const NAMES = {
   "image/jpeg": /jpe?g/i,
   "image/png": /png/i,
   "image/webp": /webp/i,
@@ -37,7 +38,9 @@ const NAMES: Record<string, RegExp> = {
 function failureLabels(r: RunResult) {
   return [
     ...r.steps.filter((s) => s.error).map((s) => s.title),
-    ...r.softErrors.map((s) => s.message.split(/\n|: expected /)[0]!),
+    ...r.softErrors.map((s) =>
+      s.message.replace(/(?:\n|: expected )[\s\S]*$/, ""),
+    ),
   ];
 }
 
@@ -64,10 +67,10 @@ describe("#2224 criterion 5: one accepted-types test checks the exact accept set
       });
 
       expect(r.outcome).toBe("failed");
-      const others = ACCEPT_SET.filter((t) => t !== type).map((t) => NAMES[t]!);
+      const others = ACCEPT_SET.filter((t) => t !== type).map((t) => NAMES[t]);
 
       const specific = failureLabels(r).filter(
-        (l) => NAMES[type]!.test(l) && !others.some((o) => o.test(l)),
+        (l) => NAMES[type].test(l) && !others.some((o) => o.test(l)),
       );
 
       expect(
@@ -113,7 +116,8 @@ describe("#2224 criterion 6: drag/drop dispatches dragover then drop with the fi
     expect(types).toContain("dragover");
     expect(types).toContain("drop");
     expect(types.indexOf("dragover")).toBeLessThan(types.lastIndexOf("drop"));
-    const drop = onUpload.filter((e) => e.type === "drop").at(-1)!;
+    const drop = onUpload.findLast((e) => e.type === "drop");
+    assert.ok(drop);
     expect(drop.files).toHaveLength(1);
     expect(drop.files[0]).toMatchObject({
       type: "image/png",
@@ -151,17 +155,28 @@ describe("#2224 criterion 7: invalid type uses an in-memory payload and asserts 
     const r = await runFresh(pick.invalid);
     const files = r.world.inputFiles.flatMap((x) => x.files);
     expect(files).toHaveLength(1);
-    const f = files[0]!;
+    const f = files[0];
+    assert.ok(f);
 
-    if (f.path) {
-      expect(f.path.startsWith(FIXTURES_DIR + path.sep), f.path).toBe(false);
-      expect(f.path).toMatch(/acc-2224-out-/);
-      expect(path.extname(f.path)).toBe(".txt");
-    } else {
+    const checkPath = (filePath: string) => {
+      expect(filePath.startsWith(FIXTURES_DIR + path.sep), filePath).toBe(
+        false,
+      );
+      expect(filePath).toMatch(/acc-2224-out-/);
+      expect(path.extname(filePath)).toBe(".txt");
+    };
+
+    const checkInMemory = () => {
       expect(f).toMatchObject({
         name: INVALID_PAYLOAD.name,
         mimeType: INVALID_PAYLOAD.mimeType,
       });
+    };
+
+    if (f.path) {
+      checkPath(f.path);
+    } else {
+      checkInMemory();
     }
   });
 

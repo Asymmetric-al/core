@@ -8,13 +8,15 @@
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
 
+import { z } from "zod";
+import { isObject } from "../../../helpers/workflow-values";
 import { mutatedLeaf, withLeaf } from "../catalog-scan";
 import { DOCUMENT_PURPOSE_CATALOG as REAL_CATALOG } from "../../../../../packages/api/src/generated-documents/purpose-catalog/catalog";
 
 export * from "../../../../../packages/api/src/generated-documents/purpose-catalog/catalog";
 
 function deepFreeze<T>(value: T): T {
-  if (typeof value === "object" && value !== null) {
+  if (isObject(value)) {
     for (const child of Object.values(value)) {
       deepFreeze(child);
     }
@@ -28,10 +30,9 @@ function deepFreeze<T>(value: T): T {
 function mutate(): typeof REAL_CATALOG {
   const purposeId = process.env.ACC_2068_MUTANT_PURPOSE ?? "";
 
-  const leafPath = JSON.parse(process.env.ACC_2068_MUTANT_PATH ?? "[]") as (
-    | string
-    | number
-  )[];
+  const leafPath = z
+    .array(z.union([z.string(), z.number()]))
+    .parse(JSON.parse(process.env.ACC_2068_MUTANT_PATH ?? "[]"));
 
   const catalog = structuredClone(REAL_CATALOG) as Record<string, unknown>;
 
@@ -44,7 +45,13 @@ function mutate(): typeof REAL_CATALOG {
   let current: unknown = catalog[purposeId];
 
   for (const key of leafPath) {
-    current = (current as Record<string | number, unknown>)[key];
+    if (!isObject(current)) {
+      throw new TypeError(`catalog mutant: invalid path at ${key}`);
+    }
+
+    current = Object.entries(current).find(
+      ([name]) => name === String(key),
+    )?.[1];
   }
 
   catalog[purposeId] = withLeaf(

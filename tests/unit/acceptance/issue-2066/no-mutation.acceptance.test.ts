@@ -68,11 +68,8 @@ const FS_WRITE_METHODS = vi.hoisted(() => [
   "createWriteStream",
 ]);
 
-function guardedModule<T extends Record<string, unknown>>(
-  actual: T,
-  label: string,
-): T {
-  const wrapped: Record<string, unknown> = { ...actual };
+function guardedModule(actual: Record<string, unknown>, label: string) {
+  const wrapped = { ...actual };
 
   for (const name of FS_WRITE_METHODS) {
     const original = actual[name];
@@ -91,15 +88,18 @@ function guardedModule<T extends Record<string, unknown>>(
     };
   }
 
-  return { ...wrapped, default: wrapped } as unknown as T;
+  return { ...wrapped, default: wrapped };
 }
 
 vi.mock("node:fs", async (importOriginal) =>
-  guardedModule(await importOriginal<Record<string, unknown>>(), "fs"),
+  guardedModule(await importOriginal<typeof import("node:fs")>(), "fs"),
 );
 
 vi.mock("node:fs/promises", async (importOriginal) =>
-  guardedModule(await importOriginal<Record<string, unknown>>(), "fs/promises"),
+  guardedModule(
+    await importOriginal<typeof import("node:fs/promises")>(),
+    "fs/promises",
+  ),
 );
 
 /**
@@ -109,7 +109,7 @@ vi.mock("node:fs/promises", async (importOriginal) =>
  * method (including `rpc`) is a throwing spy recorded in `guard.calls`.
  */
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
+  const actual = await importOriginal<typeof import("@supabase/supabase-js")>();
   const { readOnlySupabaseClient } = await import("./migrations-read-mock");
 
   return {

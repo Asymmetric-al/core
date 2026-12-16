@@ -22,6 +22,7 @@ import { createHash } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
+import { isObject } from "../../helpers/workflow-values";
 import { DOCUMENT_PURPOSE_CATALOG } from "../../../../packages/api/src/generated-documents/purpose-catalog/catalog";
 import {
   CANONICAL_SAMPLE_EXPECTED,
@@ -47,12 +48,12 @@ function referenceCanonicalize(value: unknown): unknown {
     return value.map(referenceCanonicalize);
   }
 
-  if (typeof value !== "object" || value === null) {
+  if (!isObject(value)) {
     return value;
   }
 
   return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
+    Object.entries(value)
       .filter(([, child]) => child !== undefined)
       .sort(([left], [right]) => codeUnitCompare(left, right))
       .map(([key, child]) => [key, referenceCanonicalize(child)]),

@@ -62,7 +62,12 @@ describe("issue #2277 criterion 8: wiring and placement (source)", () => {
 
   it("has exactly two calls, placed per §2.2, at main()'s top level", () => {
     expect(calls).toHaveLength(2);
-    const [first, second] = calls as [number, number];
+    const [first, second] = calls;
+
+    if (first === undefined || second === undefined) {
+      throw new Error("Missing release blocker check");
+    }
+
     const clean = source.indexOf("assertCleanWorktree();");
     const discipline = source.indexOf('runGate("verify deployment discipline"');
 
@@ -92,7 +97,7 @@ describe("issue #2277 criterion 8: wiring and placement (source)", () => {
     // Neither call sits inside a dryRun branch: same indent as
     // `assertCleanWorktree();`, and no dryRun test between anchor and call.
     const indentAt = (index: number) =>
-      /^[ \t]*/u.exec(source.slice(source.lastIndexOf("\n", index) + 1))![0];
+      /^[ \t]*/u.exec(source.slice(source.lastIndexOf("\n", index) + 1))?.[0];
 
     expect(indentAt(first)).toBe(indentAt(clean));
     expect(indentAt(second)).toBe(indentAt(clean));
@@ -174,7 +179,7 @@ describe("issue #2277 criterion 8: release:production behavior", () => {
     expect(box.bunCalls()).toEqual(GATES);
     expect(box.ghCalls()).toHaveLength(4);
     expect(box.productionMoved()).toBe(false);
-    expect(r.output).not.toMatch(/==> pushing /u);
+    expect(r.output).not.toMatch(/[=]=> pushing /u);
   });
 
   it("with none open, both stages pass in order and the release proceeds", () => {

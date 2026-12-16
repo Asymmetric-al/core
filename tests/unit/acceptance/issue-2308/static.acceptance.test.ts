@@ -17,6 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 const ROOT = new URL("../../../../", import.meta.url);
 
@@ -30,9 +31,17 @@ const read = (file: string) => {
 /** An allowlist row: a whole `count` and exactly that many line numbers. */
 const isAllowlistEntry = (
   e: unknown,
-): e is { kind: string; reason: string; count: number; lines: number[] } =>
+): e is {
+  file: string;
+  kind: string;
+  reason: string;
+  count: number;
+  lines: number[];
+} =>
   typeof e === "object" &&
   e !== null &&
+  "file" in e &&
+  typeof e.file === "string" &&
   "kind" in e &&
   typeof e.kind === "string" &&
   "reason" in e &&
@@ -56,27 +65,32 @@ describe("#2308 static contracts (A)", () => {
 
   it("C11: API package exports the shared handler", () => {
     expect(
-      JSON.parse(read("packages/api/package.json")).exports["./upload/image"],
+      z
+        .object({ exports: z.object({ "./upload/image": z.string() }) })
+        .parse(JSON.parse(read("packages/api/package.json"))).exports[
+        "./upload/image"
+      ],
     ).toBe("./src/upload/image.ts");
   });
 
-  it.each(["donor"])("C11: runtime map has the %s upload row", (app) => {
-    const rows = read("docs/guides/architecture/runtime-map.md")
-      .split("\n")
-      .filter((row) =>
-        new RegExp(
-          `^\\|\\s*${app}\\s*\\|\\s*\`/api/upload/image\`\\s*\\|`,
-        ).test(row),
-      );
+  it.each(["donor"] as const)(
+    "C11: runtime map has the %s upload row",
+    (app) => {
+      const rows = read("docs/guides/architecture/runtime-map.md")
+        .split("\n")
+        .filter((row) =>
+          new RegExp(
+            `^\\|\\s*${app}\\s*\\|\\s*\`/api/upload/image\`\\s*\\|`,
+          ).test(row),
+        );
 
-    expect(rows).toHaveLength(1);
+      expect(rows).toHaveLength(1);
 
-    if (app === "donor") {
       expect(rows[0]).toContain(
         "Shared profile-photo upload, request-scoped client",
       );
-    }
-  });
+    },
+  );
 
   it("C11: handler imports nothing from the service-role admin module", () => {
     expect(read("packages/api/src/upload/image.ts")).not.toContain(
@@ -100,13 +114,7 @@ describe("#2308 static contracts (A)", () => {
       read("docs/security/service-role-client-allowlist.json"),
     );
 
-    const entries: unknown[] =
-      typeof doc === "object" &&
-      doc !== null &&
-      "entries" in doc &&
-      Array.isArray(doc.entries)
-        ? doc.entries
-        : [];
+    const { entries } = z.object({ entries: z.array(z.unknown()) }).parse(doc);
 
     expect(entries.length, "allowlist entries").toBeGreaterThan(0);
     // Each row holds `count` line numbers; a malformed row cannot be counted.

@@ -14,6 +14,7 @@ import { existsSync } from "node:fs";
 
 import * as pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import {
   D,
@@ -25,6 +26,7 @@ import {
   exceptions,
   migrationBatch,
 } from "./harness";
+import { isObject, isString } from "../../helpers/workflow-values";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -51,14 +53,6 @@ const PARITY = [
   "crm_table_preference_audit_events",
 ];
 
-type Target = {
-  t: string;
-  rls: boolean;
-  force: boolean;
-  bypass: boolean;
-  policies: number;
-};
-
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -79,27 +73,18 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
 
   afterAll(() => db.end());
 
-  const q = async <T = Record<string, unknown>>(
-    sql: string,
-    args?: unknown[],
-  ) => (await db.query(sql, args)).rows as T[];
-
-  const targets = () => q<Target>(TARGETS);
-
-  /** One check = one transaction, always rolled back; `seed` adds the two-tenant fixture. */
-  async function tx(fn: () => Promise<void>, seed = false) {
-    await db.query("begin");
-
-    try {
-      if (seed) {
-        await fixture();
-      }
-
-      await fn();
-    } finally {
-      await db.query("rollback");
-    }
-  }
+  const targets = async () =>
+    z
+      .array(
+        z.object({
+          t: z.string(),
+          rls: z.boolean(),
+          force: z.boolean(),
+          bypass: z.boolean(),
+          policies: z.number(),
+        }),
+      )
+      .parse((await db.query(TARGETS)).rows);
 
   async function fixture() {
     const sql = `insert into public.tenants (id, name, slug) values (:A, 'acc2251 A', 'acc2251-' || :A), (:B, 'acc2251 B', 'acc2251-' || :B);
@@ -117,10 +102,28 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
       insert into public.legal_entities(id,tenant_id,name,country_code,currency,legal_name) values (:A,:A,'A','US','usd','A'),(:B,:B,'B','US','usd','B');
       insert into public.funds (tenant_id, name, legal_entity_id) values (:A, 'acc2251', :A), (:B, 'acc2251', :B);`;
 
-    const ids: Record<string, string> = { A: TA, B: TB, U, DA, DB };
+    const ids = { A: TA, B: TB, U, DA, DB };
     await db.query(
-      sql.replaceAll(/:(DA|DB|A|B|U)\b/g, (_m, k: string) => `'${ids[k]}'`),
+      sql.replaceAll(
+        /:(DA|DB|A|B|U)\b/g,
+        (_m, k: keyof typeof ids) => `'${ids[k]}'`,
+      ),
     );
+  }
+
+  /** One check = one transaction, always rolled back; `seed` adds the two-tenant fixture. */
+  async function tx(fn: () => Promise<void>, seed = false) {
+    await db.query("begin");
+
+    try {
+      if (seed) {
+        await fixture();
+      }
+
+      await fn();
+    } finally {
+      await db.query("rollback");
+    }
   }
 
   /**
@@ -154,17 +157,21 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
         ],
       );
       const r = await db.query(sql, args);
+      const rows: unknown[] = r.rows;
 
       return {
-        rows: r.rows as Record<string, unknown>[],
+        rows,
         count: r.rowCount,
-        code: null as string | null,
+        code: null,
       };
     } catch (error) {
       return {
         rows: [],
         count: null,
-        code: (error as { code?: string }).code ?? String(error),
+        code:
+          isObject(error) && "code" in error && isString(error.code)
+            ? error.code
+            : String(error),
       };
     } finally {
       await db.query("rollback to savepoint q");
@@ -187,7 +194,9 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
     } catch (error) {
       await db.query("rollback to savepoint m");
 
-      return error as { code?: string; message: string };
+      return z
+        .object({ code: z.string().optional(), message: z.string() })
+        .parse(error);
     }
   }
 
@@ -302,7 +311,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
       );
 
       const read = async () => {
-        const out: Record<string, unknown> = {};
+        const out: Record<string, string | string[]> = {};
 
         for (const [role, claims] of [
           ["anon", null],
@@ -317,7 +326,9 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
               [[TA, TB]],
             );
 
-            out[`${role} ${t}`] = r.code ?? r.rows.map((x) => x.tid);
+            out[`${role} ${t}`] =
+              r.code ??
+              r.rows.map((x) => z.object({ tid: z.string() }).parse(x).tid);
           }
         }
 
@@ -352,15 +363,23 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
           .filter((x) => !x.bypass)
           .map((x) => x.t);
 
-        const fns = await q<{
-          f: string;
-          owner: string;
-          schema: string;
-          bypass: boolean;
-        }>(
-          `select p.oid::regprocedure::text f, pg_get_userbyid(p.proowner) owner, n.nspname schema, ${BYPASS("p.proowner")} bypass
+        const fns = z
+          .array(
+            z.object({
+              f: z.string(),
+              owner: z.string(),
+              schema: z.string(),
+              bypass: z.boolean(),
+            }),
+          )
+          .parse(
+            (
+              await db.query(
+                `select p.oid::regprocedure::text f, pg_get_userbyid(p.proowner) owner, n.nspname schema, ${BYPASS("p.proowner")} bypass
              from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.prosecdef`,
-        );
+              )
+            ).rows,
+          );
 
         const bad = fns.filter(
           (x) => DEFINER_SCHEMAS.includes(x.schema) && !x.bypass,
@@ -405,12 +424,15 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
   it("criterion 6: re-running the migration succeeds and changes no RLS flag and no pg_policies row", () =>
     tx(async () => {
       const snap = async () => ({
-        flags:
-          await q(`select c.oid::regclass::text t, c.relrowsecurity, c.relforcerowsecurity from pg_class c
-          join pg_namespace n on n.oid = c.relnamespace where n.nspname not in ('pg_catalog', 'information_schema') and c.relkind in ('r', 'p') order by 1`),
-        policies: await q(
-          "select schemaname, tablename, policyname, permissive, roles::text, cmd, qual, with_check from pg_policies order by 1, 2, 3",
-        ),
+        flags: (
+          await db.query(`select c.oid::regclass::text t, c.relrowsecurity, c.relforcerowsecurity from pg_class c
+          join pg_namespace n on n.oid = c.relnamespace where n.nspname not in ('pg_catalog', 'information_schema') and c.relkind in ('r', 'p') order by 1`)
+        ).rows,
+        policies: (
+          await db.query(
+            "select schemaname, tablename, policyname, permissive, roles::text, cmd, qual, with_check from pg_policies order by 1, 2, 3",
+          )
+        ).rows,
       });
 
       const before = await snap();
@@ -425,10 +447,12 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
       );
       await expect(rerun()).resolves.toBeNull();
 
-      const r = await q<{ t: string; f: string }>(
-        `select relname t, relrowsecurity || '/' || relforcerowsecurity f from pg_class
+      const r = (
+        await db.query(
+          `select relname t, relrowsecurity || '/' || relforcerowsecurity f from pg_class
           where oid in ('public.acc2251_probe'::regclass, 'public.acc2251_plain'::regclass) order by 1`,
-      );
+        )
+      ).rows;
 
       expect(r).toEqual([
         { t: "acc2251_plain", f: "false/false" },

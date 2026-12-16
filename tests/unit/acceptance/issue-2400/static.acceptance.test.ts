@@ -43,7 +43,7 @@ const withHarness = (f: string, own = H.read(f)): string =>
 
 const runs = () =>
   (loadWorkflowDocument(WF).jobs?.migrate?.steps ?? [])
-    .map((s) => String(s.run ?? ""))
+    .map((s) => s.run ?? "")
     .filter((r) => H.realstackFiles(r).length > 1);
 
 const TENANT_RUN = () => runs().find((r) => r.includes(F2260)) ?? "";
@@ -103,8 +103,12 @@ describe("#2400 criteria 1-2: parallel real-stack isolation", () => {
       /\{ connection, env \} = psqlConnection\(url\.toString\(\)\)/,
     );
     expect(t).toMatch(/\|\| "psql",\s*\[\s*connection,/);
-    const titles = [...t.matchAll(/"(\d{1,2}): [^"\n]+"/g)].map((m) => +m[1]!);
-    expect(titles).toEqual([...Array(16).keys()].map((i) => i + 1));
+
+    const titles = [...t.matchAll(/"(\d{1,2}): [^"\n]+"/g)].map((m) =>
+      Number(m[1]),
+    );
+
+    expect(titles).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
     expect(t.match(/expect\(/g)?.length).toBeGreaterThanOrEqual(38);
     expect(
       t.match(/await rerun\(\)|expect\(rerun\(\)\)\.resolves/g)?.length,

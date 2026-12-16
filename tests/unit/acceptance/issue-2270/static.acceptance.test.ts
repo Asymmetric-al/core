@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   DOC,
@@ -59,7 +60,7 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
           /^CREATE (?:OR REPLACE )?FUNCTION "?authz"?\."?(\w+)"?\s*\(/i.exec(s);
 
         if (m && /\bSECURITY DEFINER\b/i.test(s)) {
-          definers.add(m[1]!);
+          definers.add(z.string().parse(m[1]));
         }
       }
     }
@@ -124,30 +125,39 @@ describe("#2270 C12 and §7 pins", () => {
     expect(doc).toMatch(/^#+\s*Production deploy\b/im);
     const rows = doc.split("\n").filter((l) => l.trim().startsWith("|"));
 
-    for (const [fn, want] of Object.entries(GRANTS)) {
+    const rowsFor = (fn: string) => {
       const name = fn.slice(0, fn.indexOf("("));
 
-      const row = rows.filter((l) =>
+      return rows.filter((l) =>
         new RegExp(`\`(public\\.)?${name.replace(".", "\\.")}\\(`).test(l),
       );
+    };
 
-      if (fn === "authz.is_super_admin()") {
-        expect(row, `${fn} left the §1.2 table`).toHaveLength(0);
-        expect(doc).toMatch(/authz\.is_super_admin\(\)[^\n]*\n[^\n]*dropped/);
-        expect(doc).toContain("authz.staff_read()");
-        continue;
-      }
+    const retired = "authz.is_super_admin()";
+    expect(rowsFor(retired), `${retired} left the §1.2 table`).toHaveLength(0);
+    expect(doc).toMatch(/authz\.is_super_admin\(\)[^\n]*\n[^\n]*dropped/);
+    expect(doc).toContain("authz.staff_read()");
 
+    const standing = Object.entries(GRANTS).filter(([fn]) => fn !== retired);
+
+    for (const [fn, want] of standing) {
+      const row = rowsFor(fn);
       expect(row, `one §1.2 table row for ${fn}`).toHaveLength(1);
-      const cells = row[0]!.split("|").map((c) => c.trim());
+
+      const cells = z
+        .string()
+        .parse(row[0])
+        .split("|")
+        .map((c) => c.trim());
+
       expect(
         cells.some((c) => /^DEFINER$/i.test(c)),
         fn,
       ).toBe(true);
 
-      const roles = cells
-        .filter(Boolean)
-        .at(-1)!
+      const roles = z
+        .string()
+        .parse(cells.findLast((cell) => cell !== ""))
         .match(/\b(postgres|authenticated|service_role|anon|PUBLIC)\b/g);
 
       expect([...new Set(roles)].sort(), `${fn} grantees`).toEqual(want);
@@ -182,6 +192,7 @@ describe("#2270 C12 and §7 pins", () => {
 
 describe("#2270 CI step (Samson's ruling: own explicit-path step)", () => {
   it("'Verify authz EXECUTE grants (real stack)' is a blocking migrate step that runs #2270's real-stack file", () => {
+    expect.hasAssertions();
     expectRealstackStep(
       "Verify authz EXECUTE grants (real stack)",
       [

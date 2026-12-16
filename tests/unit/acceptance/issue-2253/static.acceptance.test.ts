@@ -2,11 +2,13 @@
  * #2253 static acceptance (runs in test:unit): r1 §6 criteria 1 and 12 and
  * the lead's CI-step ruling. Owned by Acceptance.
  */
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { isObject } from "../../helpers/workflow-values";
 
 import {
   ALLOWLIST,
@@ -27,9 +29,13 @@ describe("#2253 static (1, 12)", () => {
   it(`1: ${CATALOG} exports the marked SQL, the evaluator and the runner`, async () => {
     expect(read(CATALOG), `${CATALOG} exists`).not.toBe("");
 
-    const m = (await import(
-      pathToFileURL(path.resolve(CATALOG)).href
-    )) as Record<string, unknown>;
+    const m: unknown = await import(pathToFileURL(path.resolve(CATALOG)).href);
+    assert.ok(
+      isObject(m) &&
+        "TENANT_RLS_CATALOG_SQL" in m &&
+        "evaluateTenantRlsCatalog" in m &&
+        "runTenantRlsCatalogGate" in m,
+    );
 
     expect(String(m.TENANT_RLS_CATALOG_SQL)).toContain(MARKER);
     expect(m.evaluateTenantRlsCatalog).toBeTypeOf("function");
@@ -79,6 +85,7 @@ describe("#2253 static (1, 12)", () => {
 
 describe("#2253 CI step (lead's ruling: own explicit-path migrate step, relative order only)", () => {
   it(`migrate has one blocking '${CI_STEP.name}' step that runs ${REALSTACK}`, () => {
+    expect.hasAssertions();
     expectRealstackStep(CI_STEP.name, [REALSTACK], CI_STEP.env);
   });
 
@@ -89,7 +96,8 @@ describe("#2253 CI step (lead's ruling: own explicit-path migrate step, relative
       GITHUB_JOB: "migrate",
     };
 
-    env.TENANT_GUARD_IT_ADMIN_DATABASE_URL = env.VITEST = "";
+    env.VITEST = "";
+    env.TENANT_GUARD_IT_ADMIN_DATABASE_URL = "";
 
     const r = spawnSync(
       process.execPath,

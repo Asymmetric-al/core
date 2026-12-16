@@ -28,6 +28,7 @@ import { existsSync, readdirSync } from "node:fs";
 
 import * as pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import * as H from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
@@ -186,13 +187,19 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       const r = await db.query(sql);
       await db.query("rollback to savepoint q");
 
-      return { rows: r.rows as Record<string, unknown>[], code: null };
+      return { rows: z.array(z.looseObject({})).parse(r.rows), code: null };
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        throw error;
+      }
+
       await db.query("rollback to savepoint q");
 
       return {
         rows: [],
-        code: (error as { code?: string }).code ?? String(error),
+        code:
+          z.object({ code: z.string().nullish() }).safeParse(error).data
+            ?.code ?? String(error),
       };
     }
   }
@@ -220,19 +227,26 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         throw new Error(`rpc failed: ${r.code}`);
       }
 
-      return r.rows[0]!.rows as H.Row[];
+      return z
+        .object({
+          rows: z.array(
+            z.looseObject({
+              id: z.string(),
+              user_id: z.string(),
+              tenant_id: z.string(),
+              role: z.string(),
+              staff_role: z.string().nullable(),
+              is_tenant_admin: z.boolean(),
+              updated_at: z.string(),
+            }),
+          ),
+        })
+        .parse(r.rows[0]).rows;
     },
   });
 
-  const resolver = async () => {
-    const spec: string = H.MOD.assignment;
-
-    return (
-      (await import(/* @vite-ignore */ spec)) as {
-        resolveActiveAssignment: H.Resolve;
-      }
-    ).resolveActiveAssignment;
-  };
+  const resolver = async (): Promise<H.Resolve> =>
+    (await H.MOD.assignment()).resolveActiveAssignment;
 
   /**
    * Re-runs the function's current definition. Since AL-2675 that is the
@@ -275,13 +289,15 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
 
     expect(r.rows, `${H.FN} must exist`).toHaveLength(1);
 
-    return r.rows[0] as {
-      prosecdef: boolean;
-      provolatile: string;
-      pronargs: number;
-      proconfig: string[] | null;
-      grantees: string[];
-    };
+    return z
+      .object({
+        prosecdef: z.boolean(),
+        provolatile: z.string(),
+        pronargs: z.number(),
+        proconfig: z.array(z.string()).nullable(),
+        grantees: z.array(z.string()),
+      })
+      .parse(r.rows[0]);
   }
 
   describe("criterion 7 (R): rows", () => {
@@ -290,7 +306,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         const r = await rows("U1");
         expect(r.map((x) => keyOf(x.id)).sort()).toEqual(["m1", "m2"]);
         expect(new Set(r.map((x) => x.user_id))).toEqual(new Set([id.U1]));
-        expect(Object.keys(r[0]!).sort()).toEqual([
+        expect(Object.keys(z.looseObject({}).parse(r[0])).sort()).toEqual([
           "id",
           "is_tenant_admin",
           "role",
@@ -375,7 +391,10 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
     ) =>
       await (
         await resolver()
-      )({ userId: id[sub]!, roleClass, ...extra }, reader(sub));
+      )(
+        { userId: z.string().parse(id[sub]), roleClass, ...extra },
+        reader(sub),
+      );
 
     const pick = (r: Awaited<ReturnType<typeof resolve>>) =>
       r.ok
@@ -451,14 +470,19 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       ],
     ] as const)("%s", (_n, sub, roleClass, extra, want) =>
       tx(async () => {
-        const e =
-          "expectedTenantId" in extra
-            ? { expectedTenantId: id[extra.expectedTenantId] }
-            : "proposedAssignmentId" in extra
-              ? { proposedAssignmentId: id[extra.proposedAssignmentId] }
-              : {};
+        function options() {
+          if ("expectedTenantId" in extra) {
+            return { expectedTenantId: id[extra.expectedTenantId] };
+          }
 
-        expect(pick(await resolve(sub, roleClass, e))).toEqual(want);
+          if ("proposedAssignmentId" in extra) {
+            return { proposedAssignmentId: id[extra.proposedAssignmentId] };
+          }
+
+          return {};
+        }
+
+        expect(pick(await resolve(sub, roleClass, options()))).toEqual(want);
       }),
     );
   });

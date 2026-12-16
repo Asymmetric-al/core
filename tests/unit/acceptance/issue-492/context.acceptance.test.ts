@@ -1,9 +1,28 @@
 /** #492 done criteria 6, 7, 8, 11: one selected context, threat model, non-disclosure, determinism (spec r1). Owned by Acceptance. */
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import * as H from "./harness";
 
 const EFF = "effective-capabilities";
+
+function hasArity(value: unknown): value is { length: number } {
+  return typeof value === "function" && Number.isInteger(value.length);
+}
+
+async function loadResolver() {
+  const resolve: unknown = (await H.load(EFF)).resolveEffectiveCapabilities;
+
+  if (!hasArity(resolve)) {
+    throw new TypeError("Missing capability resolver");
+  }
+
+  return {
+    resolve: z.function({ input: z.array(z.unknown()) }).parse(resolve),
+    arity: resolve.length,
+  };
+}
+
 const financeHat = H.assignment("staff", "finance");
 
 describe("#492 criterion 6: multi-hat resolves only the selected context", () => {
@@ -13,7 +32,7 @@ describe("#492 criterion 6: multi-hat resolves only the selected context", () =>
   ])(
     "criterion 6: a selected %s assignment resolves to its own %j, nothing of the finance staff the person also holds (D-18, AL-2678 WP5 rest: a missionary holds partners.add)",
     async (role, own) => {
-      const { resolveEffectiveCapabilities: resolve } = await H.load(EFF);
+      const { resolve, arity } = await loadResolver();
       const selected = H.assignment(role, null);
       expect(resolve(H.ctx(selected))).toEqual(own);
       // Smuggled hats (memberships, profileRole, a third argument) never elevate.
@@ -22,13 +41,15 @@ describe("#492 criterion 6: multi-hat resolves only the selected context", () =>
       let out: unknown = own;
 
       try {
-        out = Reflect.apply(resolve, undefined, args);
+        out = resolve(...args);
       } catch (error) {
-        expect(H.CODES).toContain((error as { code?: string }).code);
+        expect(H.CODES).toContain(
+          z.object({ code: z.string() }).parse(error).code,
+        );
       }
 
       expect(out).toEqual(own);
-      expect(resolve.length).toBeLessThanOrEqual(2);
+      expect(arity).toBeLessThanOrEqual(2);
     },
   );
 
@@ -76,7 +97,7 @@ const [A, N, F] = [H.assignment, H.named, { tenantId: H.T2 }];
 const [off, gone, fin] = [{ isActive: false }, { active: false }, financeHat];
 
 /** code -> label -> context, for forged, foreign, revoked and empty inputs. */
-const BAD: Record<string, Record<string, unknown>> = {
+const BAD = {
   foreign_tenant: {
     "foreign assignment": H.ctx(A("staff", "finance", F)),
     "foreign named grant": H.ctx(N("tenant_admin", F)),
@@ -100,7 +121,7 @@ const BAD: Record<string, Record<string, unknown>> = {
     // Pin (review F1, 6389255491): a non-string staffRole fails closed.
     "array staffRole": H.ctx(A("staff", null, { staffRole: ["finance"] })),
     "boxed staffRole": H.ctx(
-      A("staff", null, { staffRole: Object("finance") }),
+      A("staff", null, { staffRole: new Object("finance") }),
     ),
     "symbol staffRole": H.ctx(
       A("staff", null, { staffRole: Symbol("finance") }),
@@ -142,7 +163,7 @@ describe("#492 criterion 8: errors disclose only the code", () => {
       expect([code, err.name]).toContain(v);
     }
 
-    const surface = `${err.message} ${String(err)} ${JSON.stringify(err)} ${own}`;
+    const surface = `${err.message} ${String(err)} ${JSON.stringify(err)} ${own.join(",")}`;
 
     for (const s of SECRETS) {
       expect(surface, `leaks ${s}`).not.toContain(s);
@@ -152,7 +173,7 @@ describe("#492 criterion 8: errors disclose only the code", () => {
 
 describe("#492 criterion 11: determinism", () => {
   it("criterion 11: sorted, de-duplicated, frozen, order-independent and repeatable", async () => {
-    const { resolveEffectiveCapabilities: resolve } = await H.load(EFF);
+    const { resolve } = await loadResolver();
     const subjects = ["staff:finance", "tenant_admin"];
     const sources = subjects.map(H.sourceFor);
     const out = resolve(H.ctx(...sources));
@@ -161,6 +182,11 @@ describe("#492 criterion 11: determinism", () => {
     expect(resolve(H.ctx(...[...sources].reverse()))).toEqual(out);
     expect(resolve(H.ctx(...sources))).toEqual(out);
     expect(Object.isFrozen(out)).toBe(true);
+
+    if (!Array.isArray(out)) {
+      throw new TypeError("Expected a capabilities array");
+    }
+
     expect(() => out.push("admin.crm.manage")).toThrow(TypeError);
   });
 });

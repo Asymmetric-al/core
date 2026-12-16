@@ -3,7 +3,7 @@
  * release-source.yml and on synthetic workflows for every OQ-5 trigger.
  * Owned by Acceptance; implementers must not edit.
  */
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   PROXMOX,
@@ -38,12 +38,15 @@ const synthetic = (on: string, value: string) =>
     "",
   ].join("\n");
 
+function releaseSource() {
+  const yaml = realTree()["release-source.yml"];
+  assert.isDefined(yaml);
+
+  return yaml;
+}
+
 const SUBJECTS: [file: string, job: string, source: () => string][] = [
-  [
-    "release-source.yml",
-    "release-source-gate",
-    () => realTree()["release-source.yml"]!,
-  ],
+  ["release-source.yml", "release-source-gate", releaseSource],
   ...(
     [
       ["workflow_run", "\n    workflows: [CI]\n    types: [completed]"],
@@ -191,36 +194,42 @@ const MUTATIONS: [label: string, edit: (s: string) => string, slot: Slot][] = [
 ];
 
 describe("#2180 criterion 5: R3 privileged-trigger hygiene", () => {
-  for (const [file, job, source] of SUBJECTS) {
-    describe(file, () => {
-      it("control: the unmutated workflow passes", async () => {
-        const g = await guard();
-        expect(g.selfHostedRunnerProblems(treeWith(file, source()))).toEqual(
-          [],
-        );
-      });
+  describe.each(SUBJECTS)("%s", (file, job, source) => {
+    it("control: the unmutated workflow passes", async () => {
+      const g = await guard();
+      expect(g.selfHostedRunnerProblems(treeWith(file, source()))).toEqual([]);
+    });
 
-      for (const [label, edit, slot] of MUTATIONS) {
+    const cases = MUTATIONS.map(
+      ([label, edit, slot]): [string, typeof edit, string | undefined] => {
         const want = slot === "job" ? job : slot;
 
-        it(`${label} fails R3${want ? ` in slot ${want}` : ""}`, async () => {
-          const g = await guard();
-          const tree = treeWith(file, edit(source()));
-          expectProblem(g.selfHostedRunnerProblems(tree), file, 3, want);
-        });
-      }
+        return [
+          `${label} fails R3${want ? ` in slot ${want}` : ""}`,
+          edit,
+          want,
+        ];
+      },
+    );
+
+    it.each(cases)("%s", async (_title, edit, want) => {
+      const g = await guard();
+      const tree = treeWith(file, edit(source()));
+      expect.hasAssertions();
+      expectProblem(g.selfHostedRunnerProblems(tree), file, 3, want);
     });
-  }
+  });
 
   it("job-scoped R3 problems name the job (release-source-gate)", async () => {
     const g = await guard();
-    const src = realTree()["release-source.yml"]!;
+    const src = releaseSource();
 
     const tree = treeWith(
       "release-source.yml",
       step(`      - uses: ${CHECKOUT}`)(src),
     );
 
+    expect.hasAssertions();
     expectProblem(
       g.selfHostedRunnerProblems(tree),
       "release-source.yml",

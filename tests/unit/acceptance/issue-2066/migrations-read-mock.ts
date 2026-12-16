@@ -18,6 +18,8 @@
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
 
+import { isString } from "../../helpers/workflow-values";
+
 export const SUPABASE_WRITE_METHODS: ReadonlySet<string> = new Set([
   "insert",
   "update",
@@ -77,7 +79,7 @@ export function readOnlySupabaseClient(
     trail: string,
     state: ChainState,
     lastProp?: string,
-  ): unknown =>
+  ): (() => void) =>
     new Proxy(function fakeSupabase() {}, {
       get(_target, prop) {
         if (prop === "then") {
@@ -85,7 +87,7 @@ export function readOnlySupabaseClient(
             resolve(readResult(state, options));
         }
 
-        if (typeof prop === "symbol") {
+        if (!isString(prop)) {
           return undefined;
         }
 
@@ -99,7 +101,7 @@ export function readOnlySupabaseClient(
         return makeProxy(`${trail}.${prop}`, state, prop);
       },
       apply(_target, _thisArg, args: unknown[]) {
-        const name = typeof args[0] === "string" ? args[0] : "";
+        const name = isString(args[0]) ? args[0] : "";
 
         const next: ChainState = {
           migrations:

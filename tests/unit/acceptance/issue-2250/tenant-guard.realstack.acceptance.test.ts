@@ -59,10 +59,12 @@
  * command re-checks its authority under that lock; the guard still holds no
  * SELECT on public.tenants. Criterion 17 lists it.
  */
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import * as pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import { callsIntoCommandSchemas } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
@@ -77,7 +79,7 @@ const enter = (t: string) => `select tenant_guard.enter(${t}::uuid)`;
 const acq = (t: string, s: string) =>
   `select public.acquire_workflow_work_claim(p_tenant_id => ${t}, p_subject_type => 'acc2250', p_subject_id => '${s}', p_claimed_by => 'acc', p_ttl_seconds => 60) r`;
 
-const rel = (t: string, id: string) =>
+const rel = (t: string, id: string | null | undefined) =>
   `select public.release_workflow_work_claim(p_tenant_id => ${t}, p_claim_id => '${id}', p_status => 'released') r`;
 
 const ins = (t: string, s: string) =>
@@ -194,7 +196,11 @@ select string_agg(concat_ws(' ', f, pg_get_userbyid(proowner), prosecdef, coales
   .map((block) => {
     const lines = block.split("\n");
 
-    return [lines[0]!, lines.slice(1, -1).join("\n"), lines.at(-1)!.slice(3)];
+    const title = lines[0];
+    const expected = lines.at(-1);
+    assert.ok(title && expected && expected.startsWith("=> "));
+
+    return [title, lines.slice(1, -1).join("\n"), expected.slice(3)] as const;
   });
 
 /** Bare (unqualified) targets after FROM|JOIN|INTO|UPDATE|TABLE, ignoring declared variables (criterion 14 lint). */
@@ -207,16 +213,20 @@ function bareTargets(src: string, args: string[]): string[] {
   const ok = new Set([..."set skip nowait strict of only".split(" "), ...args]);
 
   for (const m of decl.matchAll(/(\w+)\s+[^;]+;/g)) {
-    ok.add(m[1]!.toLowerCase());
+    assert.ok(m[1] !== undefined);
+    ok.add(m[1].toLowerCase());
   }
 
   return [
     ...body.matchAll(
       /(?<!\bdistinct\s+)\b(?:from|join|into|update|table)\s+([a-z_][\w$.]*)/gi,
     ),
-  ]
-    .map((m) => m[1]!)
-    .filter((t) => !t.includes(".") && !ok.has(t.toLowerCase()));
+  ].flatMap((m) => {
+    const t = m[1];
+    assert.ok(t !== undefined);
+
+    return !t.includes(".") && !ok.has(t.toLowerCase()) ? [t] : [];
+  });
 }
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -228,15 +238,35 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   const [A, B] = [randomUUID(), randomUUID()];
   const [a, b] = [`'${A}'`, `'${B}'`];
-  const ids: Record<string, string> = {};
-  const v = async (sql: string) => (await db.query(sql)).rows[0]?.v;
+
+  type ClaimIds = { a?: string | null; b?: string | null };
+
+  const ids: ClaimIds = {};
+  const scalarRow = z.object({ v: z.string().nullable() }).optional();
+
+  const transactionRow = z
+    .object({
+      v: z.union([z.string(), z.number()]).nullish(),
+      r: z
+        .object({
+          acquired: z.boolean().optional(),
+          released: z.boolean().optional(),
+          claim_id: z.string().nullish(),
+          tenant_id: z.string().nullish(),
+        })
+        .nullish(),
+    })
+    .optional();
+
+  const v = async (sql: string) =>
+    scalarRow.parse((await db.query(sql)).rows[0])?.v;
 
   const snapshot = () =>
     v(
       `select count(*) || string_agg(row_to_json(c)::text, ',' order by id) v from ${CLAIMS} c where tenant_id in (${a}, ${b})`,
     );
 
-  const status = (id: string, col = "status") =>
+  const status = (id: string | null | undefined, col = "status") =>
     v(`select ${col}::text v from ${CLAIMS} where id = '${id}'`);
 
   /**
@@ -244,10 +274,11 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
    * `done` counts the statements that succeeded; `last` is the last result's first row.
    */
   async function tx(role: string, script: string, end = "commit") {
-    const res: pg.QueryResult[] = [];
+    const res: { rowCount: number | null; rows: unknown[] }[] = [];
 
     const out = (err = "", code = "") => {
-      const [n, last] = [res.at(-1)?.rowCount, res.at(-1)?.rows[0]];
+      const n = res.at(-1)?.rowCount;
+      const last = transactionRow.parse(res.at(-1)?.rows[0]);
 
       return { err, code, done: res.length, n, last };
     };
@@ -265,14 +296,21 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     } catch (error) {
       await db.query("rollback");
 
-      return out((error as Error).message, (error as { code: string }).code);
+      const { message, code } = z
+        .object({ message: z.string(), code: z.string().optional() })
+        .parse(error);
+
+      return out(message, code);
     }
   }
 
   const tg = (script: string, end?: string) => tx("tenant_guard", script, end);
 
   /** A wrapper call as service_role: "err|<jsonb key values...>". */
-  async function rpc(sql: string, ...keys: string[]) {
+  async function rpc(
+    sql: string,
+    ...keys: ("acquired" | "tenant_id" | "released")[]
+  ) {
     const r = await tx("service_role", sql);
 
     return [r.err, ...keys.map((k) => r.last?.r?.[k])].join("|");
@@ -308,7 +346,8 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     );
 
     expect(block).toBeDefined();
-    const [, sql, want] = block!;
+    assert.ok(block);
+    const [, sql, want] = block;
     expect(want).toBe(GUARD_REACH.join(", "));
     let got: unknown;
 
@@ -331,27 +370,32 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
    * lane, as "name: shape", and the names checked.
    */
   async function laneProblems() {
-    const fns = (
-      (
-        await db.query(
-          `select f, pg_get_userbyid(proowner) owner, prosecdef definer, coalesce(${SP_OK}, false) sp,
+    const fns = z
+      .array(
+        z.object({
+          f: z.string(),
+          owner: z.string(),
+          definer: z.boolean(),
+          sp: z.boolean(),
+          acl: z.boolean(),
+          grantees: z.string(),
+          body: z.string(),
+        }),
+      )
+      .parse(
+        (
+          await db.query(
+            `select f, pg_get_userbyid(proowner) owner, prosecdef definer, coalesce(${SP_OK}, false) sp,
                   proacl is not null acl, ${GRANTEES} grantees, body
              from (${FN}) x order by f`,
-        )
-      ).rows as {
-        f: string;
-        owner: string;
-        definer: boolean;
-        sp: boolean;
-        acl: boolean;
-        grantees: string;
-        body: string;
-      }[]
-    ).filter(isGuardFunction);
+          )
+        ).rows,
+      )
+      .filter(isGuardFunction);
 
     const lane = new Map(fns.map((fn) => [fn.f, fn.grantees]));
 
-    const shape = (fn: (typeof fns)[number]) =>
+    const privileges = (fn: (typeof fns)[number]) =>
       `${fn.owner} ${fn.definer ? "definer" : "invoker"} sp=${fn.sp} acl=${fn.acl} ${fn.grantees}`;
 
     const problems: string[] = [];
@@ -385,8 +429,8 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
         ];
       }
 
-      if (!expected.includes(shape(fn))) {
-        problems.push(`${fn.f}: ${shape(fn)}`);
+      if (!expected.includes(privileges(fn))) {
+        problems.push(`${fn.f}: ${privileges(fn)}`);
       }
     }
 
@@ -401,6 +445,45 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
       expect.arrayContaining(CLAIM_FNS.replaceAll("'", "").split(", ")),
     );
   });
+
+  /** The functions of criteria 14/15 whose bodies are not schema-qualified. */
+  async function schemaQualifiedProblems() {
+    const fns = z
+      .array(
+        z.object({
+          f: z.string(),
+          prosrc: z.string(),
+          body: z.string(),
+          a: z.array(z.string()),
+        }),
+      )
+      .parse(
+        (
+          await db.query(
+            `select f, prosrc, body, coalesce(proargnames, '{}') a from (${FN}) x`,
+          )
+        ).rows,
+      )
+      .filter(isGuardFunction);
+
+    const problems: string[] = [];
+
+    for (const f of fns) {
+      for (const target of bareTargets(f.prosrc, f.a)) {
+        problems.push(`${f.f}: bare ${target}`);
+      }
+
+      if (
+        /(?<![\w.])(enter|current_tenant_id|set_config|current_setting)\s*\(/i.test(
+          f.prosrc,
+        )
+      ) {
+        problems.push(`${f.f}: unqualified guard helper or setting`);
+      }
+    }
+
+    return { problems, names: fns.map((f) => f.f) };
+  }
 
   // Council round 3, lens 1 A4: the suite matches code, not comments.
   it("14/15: a public function whose comment names a guard function is not a wrapper; one that calls it still is", async () => {
@@ -428,33 +511,6 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
       await db.query("rollback");
     }
   });
-
-  /** The functions of criteria 14/15 whose bodies are not schema-qualified. */
-  async function schemaQualifiedProblems() {
-    const fns = (
-      await db.query(
-        `select f, prosrc, body, coalesce(proargnames, '{}') a from (${FN}) x`,
-      )
-    ).rows.filter(isGuardFunction);
-
-    const problems: string[] = [];
-
-    for (const f of fns) {
-      for (const target of bareTargets(f.prosrc, f.a)) {
-        problems.push(`${f.f}: bare ${target}`);
-      }
-
-      if (
-        /(?<![\w.])(enter|current_tenant_id|set_config|current_setting)\s*\(/i.test(
-          f.prosrc,
-        )
-      ) {
-        problems.push(`${f.f}: unqualified guard helper or setting`);
-      }
-    }
-
-    return { problems, names: fns.map((f) => f.f as string) };
-  }
 
   it("14: function bodies are schema-qualified under the empty search_path", async () => {
     const { problems, names } = await schemaQualifiedProblems();
@@ -530,8 +586,8 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
   });
 
   it("3: release(A, B's claim) returns released false and B stays active", async () => {
-    await expect(rpc(rel(a, ids.b!), "released")).resolves.toBe("|false");
-    await expect(status(ids.b!)).resolves.toBe("active");
+    await expect(rpc(rel(a, ids.b), "released")).resolves.toBe("|false");
+    await expect(status(ids.b)).resolves.toBe("active");
   });
 
   it("3: release(A, A's claim) releases it", async () => {
@@ -552,20 +608,22 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
   it("5: a NULL tenant raises in both wrappers (not 'undefined function') before any write", async () => {
     const before = await snapshot();
 
-    for (const sql of [acq("NULL", "null"), rel("NULL", ids.a!)]) {
+    for (const sql of [acq("NULL", "null"), rel("NULL", ids.a)]) {
       const r = await tx("service_role", sql);
       expect(r.err !== "" && r.code !== "42883", `${r.code} ${r.err}`).toBe(
         true,
       );
     }
 
-    expect((await snapshot()) + (await status(ids.a!))).toBe(`${before}active`);
+    expect(String(await snapshot()) + (await status(ids.a))).toBe(
+      `${before}active`,
+    );
   });
 
   it("16(i): '' as p_tenant_id raises 22P02 in both wrappers", async () => {
     const codes = [
       (await tx("service_role", acq("''", "e"))).code,
-      (await tx("service_role", rel("''", ids.a!))).code,
+      (await tx("service_role", rel("''", ids.a))).code,
     ];
 
     expect(codes.join(",")).toBe("22P02,22P02");

@@ -22,7 +22,12 @@ function section(doc: string, heading: string): string {
   const lines = doc.split("\n");
   const start = lines.indexOf(heading);
   expect(start, `heading "${heading}"`).toBeGreaterThan(-1);
-  const level = /^#+ /u.exec(heading)![0];
+  const level = /^#+ /u.exec(heading)?.[0];
+
+  if (!level) {
+    throw new Error(`Missing heading prefix: ${heading}`);
+  }
+
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((l) => /^#+ /u.test(l) && l.startsWith(level));
 
@@ -100,7 +105,7 @@ describe("issue #2277 criterion 12: label docs", () => {
 
     expect(bullet, "- Release controls: bullet").not.toBeNull();
     // The label itself, not just the `release-blockers.mjs` file name.
-    expect(bullet![0]).toMatch(/release-blocker(?!s)/u);
+    expect(bullet?.[0]).toMatch(/release-blocker(?!s)/u);
   });
 });
 

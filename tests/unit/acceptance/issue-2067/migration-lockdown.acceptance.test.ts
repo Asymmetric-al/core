@@ -18,7 +18,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { REPO_ROOT } from "./command-harness";
 import {
@@ -29,6 +29,14 @@ import { committedExposedSchemas } from "./fake-supabase";
 import { PHASE_18_PROTOTYPE_DOCUMENT_TABLES } from "../../../../packages/api/src/document-cutover";
 
 const MIGRATIONS_DIR = path.join(REPO_ROOT, "supabase", "migrations");
+
+function capture(match: RegExpExecArray, index: number) {
+  const value = match[index];
+  assert.isDefined(value);
+
+  return value;
+}
+
 const READER = "document_cutover_reader";
 const REVOKED_ROLES = ["public", "anon", "authenticated", "service_role"];
 
@@ -61,11 +69,13 @@ function resultColumns(
     );
 
   if (table) {
-    return (table[1] as string).split(",").map((column) => {
-      const [name, ...type] = column.trim().replaceAll('"', "").split(/\s+/);
+    return capture(table, 1)
+      .split(",")
+      .map((column) => {
+        const [name, ...type] = column.trim().replaceAll('"', "").split(/\s+/);
 
-      return { name: name ?? "", type: type.join(" ") };
-    });
+        return { name: name ?? "", type: type.join(" ") };
+      });
   }
 
   const scalar =
@@ -73,7 +83,7 @@ function resultColumns(
       clause,
     );
 
-  return scalar ? [{ name: "", type: (scalar[1] as string).trim() }] : null;
+  return scalar ? [{ name: "", type: capture(scalar, 1).trim() }] : null;
 }
 
 function argumentList(args: string): { name: string; type: string }[] {
@@ -90,9 +100,12 @@ function argumentList(args: string): { name: string; type: string }[] {
       .replace(/^in\s+/, "")
       .split(/\s+/);
 
+    const first = parts[0];
+    assert.isDefined(first);
+
     return parts.length > 1
-      ? { name: parts[0] as string, type: parts.slice(1).join(" ") }
-      : { name: "", type: parts[0] as string };
+      ? { name: first, type: parts.slice(1).join(" ") }
+      : { name: "", type: first };
   });
 }
 
@@ -105,6 +118,10 @@ interface MigrationFunction {
   returnsClause: string;
   attributes: string;
   body: string;
+}
+
+function stripComments(sql: string): string {
+  return sql.replaceAll(/--[^\n]*/g, " ").replaceAll(/\/\*[\s\S]*?\*\//g, " ");
 }
 
 function documentCutoverMigrations(): { file: string; sql: string }[] {
@@ -120,10 +137,6 @@ function documentCutoverMigrations(): { file: string; sql: string }[] {
         stripComments(sql),
       ),
     );
-}
-
-function stripComments(sql: string): string {
-  return sql.replaceAll(/--[^\n]*/g, " ").replaceAll(/\/\*[\s\S]*?\*\//g, " ");
 }
 
 function allSql(): string {
@@ -142,7 +155,7 @@ function migrationFunctions(): MigrationFunction[] {
     for (const match of stripComments(sql).matchAll(FUNCTION_RE)) {
       out.push({
         file,
-        name: (match[1] as string).toLowerCase(),
+        name: capture(match, 1).toLowerCase(),
         args: match[2] ?? "",
         returnsClause: match[3] ?? "",
         attributes: `${match[3] ?? ""} ${match[6] ?? ""}`,
@@ -193,7 +206,7 @@ function functionsCovered(
     for (const match of statement.matchAll(
       /"?document_cutover"?\s*\.\s*"?([a-z_][a-z0-9_]*)"?/g,
     )) {
-      names.add(match[1] as string);
+      names.add(capture(match, 1));
     }
   }
 
@@ -291,7 +304,9 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
     // (`public.pdf_templates`) or, for a whitelisted dynamic census
     // (`format('select ... from public.%I', p_table)`), as a literal.
     const missing = relations.filter((relation) => {
-      const [schema, table] = relation.split(".") as [string, string];
+      const [schema, table] = relation.split(".");
+      assert.isDefined(schema);
+      assert.isDefined(table);
 
       const qualified = new RegExp(
         `"?${schema}"?\\s*\\.\\s*"?${table}"?\\b`,
@@ -417,8 +432,8 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
             statement,
           );
 
-        if (match && !created.has(match[2] as string)) {
-          created.set(match[2] as string, index);
+        if (match && !created.has(capture(match, 2))) {
+          created.set(capture(match, 2), index);
         }
       });
       const covered = new Set<string>();
@@ -536,23 +551,25 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
         granteeList(statement, "to").includes(READER),
     );
 
-    const allowed = toReader.filter(
-      (statement) =>
-        /^grant\s+usage\s+on\s+schema\s+"?document_cutover"?\s+to\s/.test(
-          statement,
-        ) ||
-        (/^grant\s+execute\s+on\s/.test(statement) &&
-          functionsCovered(statement, "grant") !== undefined &&
-          (functionsCovered(statement, "grant") === "all" ||
-            (functionsCovered(statement, "grant") as Set<string>).size > 0) &&
-          !/\son\s+(table|sequence|all\s+tables|all\s+sequences)\b/.test(
+    const allowed = new Set(
+      toReader.filter((statement) => {
+        const covered = functionsCovered(statement, "grant");
+
+        return (
+          /^grant\s+usage\s+on\s+schema\s+"?document_cutover"?\s+to\s/.test(
             statement,
-          )),
+          ) ||
+          (/^grant\s+execute\s+on\s/.test(statement) &&
+            covered !== undefined &&
+            (covered === "all" || covered.size > 0) &&
+            !/\son\s+(table|sequence|all\s+tables|all\s+sequences)\b/.test(
+              statement,
+            ))
+        );
+      }),
     );
 
-    expect(
-      toReader.filter((statement) => !allowed.includes(statement)),
-    ).toEqual([]);
+    expect(toReader.filter((statement) => !allowed.has(statement))).toEqual([]);
     expect(
       toReader.some((statement) =>
         /^grant\s+usage\s+on\s+schema/.test(statement),
@@ -626,16 +643,17 @@ describe("issue #2067 addendum 4 — rulings 2 and 11: the functions match the p
       const columns = resultColumns(fn?.returnsClause ?? "");
       expect(columns, fn?.returnsClause).not.toBeNull();
 
-      if (contract.columns.length === 1) {
-        expect(columns?.map(({ type }) => type)).toEqual(["bigint"]);
-      } else {
-        expect(columns).toEqual(
-          contract.columns.map((column) => ({
+      const scalar = contract.columns.length === 1;
+      const actual = scalar ? columns?.map(({ type }) => type) : columns;
+
+      const expected = scalar
+        ? ["bigint"]
+        : contract.columns.map((column) => ({
             name: column.name,
             type: column.type,
-          })),
-        );
-      }
+          }));
+
+      expect(actual).toEqual(expected);
     },
   );
 
@@ -707,7 +725,7 @@ describe("issue #2067 addendum 4 — ruling 9: the reader role is created idempo
     expect(creates.length).toBeGreaterThan(0);
 
     const blocks = [...sql.matchAll(/\bdo\s+(\$[a-z_]*\$)([\s\S]*?)\1/gi)].map(
-      (match) => (match[2] as string).replaceAll(/\s+/g, " ").toLowerCase(),
+      (match) => capture(match, 2).replaceAll(/\s+/g, " ").toLowerCase(),
     );
 
     const guarded = blocks.filter((body) =>

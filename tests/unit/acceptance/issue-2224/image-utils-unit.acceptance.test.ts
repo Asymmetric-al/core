@@ -8,6 +8,7 @@
  * the fixtures in this directory.
  * Spec: https://github.com/Asymmetric-al/core/issues/2224#issuecomment-6369737684
  */
+import assert from "node:assert/strict";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -60,7 +61,8 @@ describe("#2224 criterion 8: a unit file pins the image-utils size and type rule
 
   it("passes against the real image-utils with at least the six §1.6 cases", () => {
     expect(file).toBeDefined();
-    const r = runs.get("original")!;
+    const r = runs.get("original");
+    assert.ok(r, "missing original run");
     expect(r.status, r.output).toBe(0);
     expect(r.numFailed, r.output).toBe(0);
     expect(r.numTotal, r.output).toBeGreaterThanOrEqual(6);
@@ -68,7 +70,8 @@ describe("#2224 criterion 8: a unit file pins the image-utils size and type rule
 
   it("fakes sizes with Object.defineProperty instead of allocating them", () => {
     expect(file).toBeDefined();
-    const src = read(file!);
+    assert.ok(file !== undefined);
+    const src = read(file);
     expect(src).toMatch(/Object\.defineProperty\([^;]*["'`]size["'`]/s);
     expect(src).not.toMatch(
       /(alloc\w*|ArrayBuffer|Uint8Array)\(\s*(50\s*\*|MAX_SAFEGUARD|52_?428_?80)/,
@@ -80,7 +83,8 @@ describe("#2224 criterion 8: a unit file pins the image-utils size and type rule
     "fails when %s (%s)",
     (id) => {
       expect(file).toBeDefined();
-      const r = runs.get(id)!;
+      const r = runs.get(id);
+      assert.ok(r, id);
       expect(r.numTotal, r.output).toBeGreaterThanOrEqual(6);
       expect(r.numFailed, r.output).toBeGreaterThan(0);
       expect(r.status, r.output).not.toBe(0);

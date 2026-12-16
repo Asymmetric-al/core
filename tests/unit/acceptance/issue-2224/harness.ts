@@ -39,15 +39,22 @@
  *   fileChooser.setFiles; APIRequestContext get/post/fetch; APIResponse
  *   ok()/status()/json()/text()/headers()/url().
  */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as realFs from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { compileFunction } from "node:vm";
 
 import ts from "typescript";
 import { afterAll, expect as vexpect } from "vitest";
+import { z } from "zod";
+import { isString, isObject } from "../../helpers/workflow-values";
+import { isCallable } from "../../../../packages/ui/lib/guards";
 
 export const ROOT = process.cwd();
 export const SPEC_REL = "tests/e2e/upload-crop.spec.ts";
@@ -102,7 +109,7 @@ export const ACCEPT_SET = [
   "image/png",
   "image/webp",
   "image/gif",
-];
+] as const;
 
 /** §1.3 in-memory payload. */
 export const INVALID_PAYLOAD = {
@@ -244,12 +251,22 @@ export class FakeUnsupported extends Error {
 }
 
 class SkipSignal extends Error {
-  constructor(public reason: string) {
+  reason: string;
+  constructor(reason: string) {
     super(`skipped: ${reason}`);
+    this.reason = reason;
   }
 }
 
 type FileLike = { name: string; mimeType: string; buffer: Buffer };
+
+type FilterOptions = {
+  has?: Locator;
+  hasNot?: Locator;
+  hasText?: string | RegExp;
+  hasNotText?: string | RegExp;
+  visible?: boolean;
+};
 
 type Step =
   | { k: "css"; sel: string }
@@ -262,7 +279,7 @@ type Step =
   | { k: "label"; text: string | RegExp; exact?: boolean }
   | { k: "testid"; id: string }
   | { k: "nth"; n: number }
-  | { k: "filter"; opts: Record<string, unknown> };
+  | { k: "filter"; opts: FilterOptions };
 
 type El = {
   id: string;
@@ -286,14 +303,16 @@ const isImageBytes = (b: Buffer) =>
   b.subarray(0, 3).toString() === "GIF" ||
   b.subarray(8, 12).toString() === "WEBP";
 
-const MIME_BY_EXT: Record<string, string> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-  ".txt": "text/plain",
-};
+const MIME_BY_EXT = new Map(
+  Object.entries({
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".txt": "text/plain",
+  }),
+);
 
 const normCss = (s: string) =>
   s
@@ -323,7 +342,28 @@ const textMatch = (
 
 export type Request = { method: string; url: string };
 
-type Listener = (arg: unknown) => unknown;
+type Listener = (arg: unknown) => void;
+
+type Predicate = (arg: unknown) => boolean | Promise<boolean>;
+
+type UrlPattern = string | RegExp | ((url: URL) => boolean | Promise<boolean>);
+
+type RequestPattern = string | RegExp | Predicate;
+
+function fakeResponse(status: number, body: unknown, url = BASE_URL) {
+  return {
+    __fakeResponse: true,
+    ok: () => status >= 200 && status < 300,
+    status: () => status,
+    statusText: () => String(status),
+    url: () => url,
+    headers: () => ({ "content-type": "application/json" }),
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+    body: async () => Buffer.from(JSON.stringify(body)),
+    dispose: async () => undefined,
+  };
+}
 
 export class World {
   cfg: WorldConfig;
@@ -345,7 +385,7 @@ export class World {
   listeners = new Map<string, Set<Listener>>();
   routes: {
     match: (u: string) => boolean;
-    handler: (route: unknown, req: unknown) => unknown;
+    handler: (route: unknown, req: unknown) => void | Promise<void>;
   }[] = [];
   vfs: Map<string, Buffer>;
   fsLog = { fixtureWrites: [] as string[], otherWrites: [] as string[] };
@@ -472,11 +512,11 @@ export class World {
 
     const photoInput = baseline ? 1 : 0;
 
-    const uploadName = baseline
-      ? "Upload New"
-      : this.avatar?.src
-        ? "Change photo"
-        : "Upload photo";
+    let uploadName = "Upload New";
+
+    if (!baseline) {
+      uploadName = this.avatar?.src ? "Change photo" : "Upload photo";
+    }
 
     els.push(root(photoInput), input(photoInput), {
       id: baseline ? "upload-new" : "upload-photo",
@@ -600,7 +640,15 @@ export class World {
   }
 
   emit(event: string, arg: unknown) {
-    for (const l of [...(this.listeners.get(event) ?? [])]) {
+    const current = this.listeners.get(event);
+
+    if (!current) {
+      return;
+    }
+
+    const snapshot = [...current];
+
+    for (const l of snapshot) {
       l(arg);
     }
   }
@@ -618,13 +666,15 @@ export class World {
     };
 
     for (const r of this.routes) {
-      if (r.match(abs)) {
+      const matches = r.match;
+
+      if (matches(abs)) {
         const route = {
           request: () => req,
-          fulfill: async () => {},
-          abort: async () => {},
-          continue: async () => {},
-          fallback: async () => {},
+          fulfill: async () => undefined,
+          abort: async () => undefined,
+          continue: async () => undefined,
+          fallback: async () => undefined,
         };
 
         await r.handler(route, req);
@@ -658,7 +708,7 @@ export class World {
     const ext = `.${(f.name.split(".").pop() ?? "").toLowerCase()}`;
 
     const typeOk =
-      ACCEPT_SET.includes(f.mimeType) ||
+      ACCEPT_SET.some((mime) => mime === f.mimeType) ||
       [".jpg", ".jpeg", ".png", ".webp", ".gif"].includes(ext);
 
     if (!typeOk) {
@@ -713,21 +763,6 @@ export class World {
   }
 }
 
-function fakeResponse(status: number, body: unknown, url = BASE_URL) {
-  return {
-    __fakeResponse: true,
-    ok: () => status >= 200 && status < 300,
-    status: () => status,
-    statusText: () => String(status),
-    url: () => url,
-    headers: () => ({ "content-type": "application/json" }),
-    json: async () => body,
-    text: async () => JSON.stringify(body),
-    body: async () => Buffer.from(JSON.stringify(body)),
-    dispose: async () => {},
-  };
-}
-
 const PASS_THROUGH = new Set([
   "then",
   "toJSON",
@@ -742,12 +777,8 @@ const PASS_THROUGH = new Set([
 function strict<T extends object>(obj: T, label: string): T {
   return new Proxy(obj, {
     get(t, k, r) {
-      if (typeof k === "symbol" || PASS_THROUGH.has(k)) {
-        return Reflect.get(t, k, r);
-      }
-
-      if (!(k in t)) {
-        throw new FakeUnsupported(`${label}.${String(k)}`);
+      if (isString(k) && !PASS_THROUGH.has(k) && !(k in t)) {
+        throw new FakeUnsupported(`${label}.${k}`);
       }
 
       return Reflect.get(t, k, r);
@@ -760,16 +791,16 @@ function strict<T extends object>(obj: T, label: string): T {
 /** Real milliseconds a fake wait lasts before it times out. */
 const REAL_WAIT_MS = 150;
 
-function urlMatcher(u: unknown): (url: string) => boolean {
-  if (typeof u === "function") {
-    return (url) => Boolean((u as (x: unknown) => unknown)(new URL(url)));
+function urlMatcher(u: UrlPattern): (url: string) => boolean {
+  if (isCallable(u)) {
+    return (url) => Boolean(u(new URL(url)));
   }
 
   if (u instanceof RegExp) {
     return (url) => u.test(url);
   }
 
-  if (typeof u === "string") {
+  if (isString(u)) {
     if (u.includes("*")) {
       const re = new RegExp(
         `^${u
@@ -788,12 +819,15 @@ function urlMatcher(u: unknown): (url: string) => boolean {
   throw new FakeUnsupported(`url matcher of type ${typeof u}`);
 }
 
-type Locator = Record<string, unknown> & { __steps: Step[]; __world: World };
+type Locator = { __steps: Step[]; __world: World };
 
-const isLocator = (v: unknown): v is Locator =>
-  typeof v === "object" && v !== null && "__steps" in (v as object);
+const isLocator = (v: unknown): v is Locator => isObject(v) && "__steps" in v;
 
-const SUPPORTED_CSS = [
+function isMethod(value: unknown): value is (...args: unknown[]) => unknown {
+  return isCallable(value);
+}
+
+const SUPPORTED_CSS = new Set([
   "body",
   "div",
   "span",
@@ -815,37 +849,33 @@ const SUPPORTED_CSS = [
   '[aria-label="Upload public avatar"]',
   '[data-slot="card"]',
   '[data-slot="avatar"]',
-];
+]);
 
 function matchStep(el: El, s: Step): boolean {
-  switch (s.k) {
-    case "css": {
-      return el.css.includes(normCss(s.sel));
-    }
-
-    case "role": {
-      return (
-        el.role === s.role &&
-        (s.opts?.name === undefined ||
-          textMatch(el.name, s.opts.name, s.opts.exact))
-      );
-    }
-
-    case "text": {
-      return textMatch(el.text, s.text, s.exact);
-    }
-
-    case "label": {
-      return textMatch(el.label, s.text, s.exact);
-    }
-
-    default: {
-      return false;
-    }
+  if (s.k === "css") {
+    return el.css.includes(normCss(s.sel));
   }
+
+  if (s.k === "role") {
+    return (
+      el.role === s.role &&
+      (s.opts?.name === undefined ||
+        textMatch(el.name, s.opts.name, s.opts.exact))
+    );
+  }
+
+  if (s.k === "text") {
+    return textMatch(el.text, s.text, s.exact);
+  }
+
+  if (s.k === "label") {
+    return textMatch(el.label, s.text, s.exact);
+  }
+
+  return false;
 }
 
-function resolve(w: World, steps: Step[], scope?: El[]): El[] {
+function resolveElements(w: World, steps: Step[], scope?: El[]): El[] {
   const all = w.elements();
   const byId = new Map(all.map((e) => [e.id, e]));
 
@@ -863,19 +893,30 @@ function resolve(w: World, steps: Step[], scope?: El[]): El[] {
 
   for (const s of steps) {
     if (s.k === "css" && isParentSel(s.sel)) {
-      const ids = new Set((cur ?? []).map((e) => e.parent).filter(Boolean));
-      cur = [...ids].map((id) => byId.get(id!)!);
+      const ids = new Set(
+        (cur ?? [])
+          .map((e) => e.parent)
+          .filter((id): id is string => Boolean(id)),
+      );
+
+      cur = Array.from(ids, (id) => {
+        const parent = byId.get(id);
+        assert.ok(parent, id);
+
+        return parent;
+      });
       continue;
     }
 
-    if (s.k === "css" && !SUPPORTED_CSS.includes(normCss(s.sel))) {
+    if (s.k === "css" && !SUPPORTED_CSS.has(normCss(s.sel))) {
       throw new FakeUnsupported(`CSS selector ${JSON.stringify(s.sel)}`);
     }
 
     if (s.k === "nth") {
       const list = cur ?? [];
       const i = s.n < 0 ? list.length + s.n : s.n;
-      cur = list[i] ? [list[i]!] : [];
+      const element = list[i];
+      cur = element ? [element] : [];
     } else if (s.k === "filter") {
       const o = s.opts;
 
@@ -888,24 +929,24 @@ function resolve(w: World, steps: Step[], scope?: El[]): El[] {
       }
 
       cur = (cur ?? []).filter((e) => {
-        if (o.has && resolve(w, (o.has as Locator).__steps, [e]).length === 0) {
+        if (o.has && resolveElements(w, o.has.__steps, [e]).length === 0) {
           return false;
         }
 
-        if (o.hasNot && resolve(w, (o.hasNot as Locator).__steps, [e]).length) {
+        if (o.hasNot && resolveElements(w, o.hasNot.__steps, [e]).length > 0) {
           return false;
         }
 
         if (
           o.hasText !== undefined &&
-          !textMatch(w.textContent(e.id), o.hasText as string | RegExp)
+          !textMatch(w.textContent(e.id), o.hasText)
         ) {
           return false;
         }
 
         if (
           o.hasNotText !== undefined &&
-          textMatch(w.textContent(e.id), o.hasNotText as string | RegExp)
+          textMatch(w.textContent(e.id), o.hasNotText)
         ) {
           return false;
         }
@@ -918,10 +959,11 @@ function resolve(w: World, steps: Step[], scope?: El[]): El[] {
       });
     } else {
       const base = all.filter((e) => matchStep(e, s));
+      const previous = cur;
       cur =
-        cur === undefined
+        previous === undefined
           ? base
-          : base.filter((e) => cur!.some((a) => isDesc(e, a)));
+          : base.filter((e) => previous.some((a) => isDesc(e, a)));
     }
   }
 
@@ -941,7 +983,7 @@ class FakeDataTransfer {
       if (f instanceof File) {
         this.files.push(f);
         this.types.push("Files");
-      } else if (typeof f === "string" && type) {
+      } else if (isString(f) && type) {
         this.types.push(type);
       }
     },
@@ -949,15 +991,18 @@ class FakeDataTransfer {
       this.files.length = 0;
     },
   };
-  setData() {}
+  setData = () => undefined;
   getData() {
     return "";
   }
-  clearData() {}
+  clearData = () => undefined;
 }
 
 async function inBrowser<T>(fn: (arg: unknown) => T, arg: unknown) {
-  const g = globalThis as Record<string, unknown>;
+  const g: {
+    DataTransfer?: typeof globalThis.DataTransfer | typeof FakeDataTransfer;
+  } = globalThis;
+
   const prev = g.DataTransfer;
   g.DataTransfer = FakeDataTransfer;
 
@@ -972,16 +1017,32 @@ async function inBrowser<T>(fn: (arg: unknown) => T, arg: unknown) {
   }
 }
 
-function toFiles(w: World, files: unknown): FileLike[] {
+function vfsRead(w: World, p: string): Buffer {
+  const cached = w.vfs.get(p);
+
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  if (w.cfg.fixtureMissing && p === TEST_IMAGE) {
+    throw enoent(p);
+  }
+
+  return realFs.readFileSync(p);
+}
+
+type FileInput = string | FileLike | (string | FileLike)[];
+
+function toFiles(w: World, files: FileInput): FileLike[] {
   const list = Array.isArray(files) ? files : [files];
 
   return list.map((f) => {
-    if (typeof f === "string") {
+    if (isString(f)) {
       const abs = path.resolve(E2E_DIR, f);
       const buffer = vfsRead(w, abs);
 
       const mimeType =
-        MIME_BY_EXT[path.extname(abs).toLowerCase()] ??
+        MIME_BY_EXT.get(path.extname(abs).toLowerCase()) ??
         "application/octet-stream";
 
       const name = path.basename(abs);
@@ -993,21 +1054,19 @@ function toFiles(w: World, files: unknown): FileLike[] {
       return { name, mimeType, buffer };
     }
 
-    const o = f as FileLike;
-
     return {
-      name: o.name,
-      mimeType: o.mimeType,
-      buffer: Buffer.from(o.buffer),
+      name: f.name,
+      mimeType: f.mimeType,
+      buffer: Buffer.from(f.buffer),
     };
   });
 }
 
-function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
+function makeLocator(w: World, steps: Step[], page: () => Page): Locator {
   const one = (action: string) => {
-    const els = resolve(w, steps);
+    const els = resolveElements(w, steps);
 
-    if (els.length === 0) {
+    if (!els[0]) {
       throw new Error(
         `locator.${action}: Timeout exceeded. waiting for locator(${describeSteps(steps)})`,
       );
@@ -1019,7 +1078,7 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
       );
     }
 
-    return els[0]!;
+    return els[0];
   };
 
   const chain = (s: Step) => makeLocator(w, [...steps, s], page);
@@ -1038,21 +1097,21 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
             ],
             page,
           ),
-        setFiles: async (files: unknown) =>
+        setFiles: async (files: FileInput) =>
           await w.handleFiles(toFiles(w, files), "chooser"),
       },
       "fileChooser",
     );
 
-  const loc: Record<string, unknown> = {
+  const loc = {
     __steps: steps,
     __world: w,
     first: () => chain({ k: "nth", n: 0 }),
     last: () => chain({ k: "nth", n: -1 }),
     nth: (n: number) => chain({ k: "nth", n }),
-    filter: (opts: Record<string, unknown>) => chain({ k: "filter", opts }),
-    locator: (sel: string | Locator, opts?: Record<string, unknown>) => {
-      if (isLocator(sel)) {
+    filter: (opts: FilterOptions) => chain({ k: "filter", opts }),
+    locator: (sel: string | Locator, opts?: FilterOptions) => {
+      if (isObject(sel) && "__steps" in sel) {
         return makeLocator(w, [...steps, ...sel.__steps], page);
       }
 
@@ -1072,10 +1131,11 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
       chain({ k: "label", text, exact: opts?.exact }),
     getByTestId: (id: string) => chain({ k: "testid", id }),
     page: () => page(),
-    count: async () => resolve(w, steps).length,
-    all: async () => resolve(w, steps).map((_, i) => chain({ k: "nth", n: i })),
+    count: async () => resolveElements(w, steps).length,
+    all: async () =>
+      resolveElements(w, steps).map((_, i) => chain({ k: "nth", n: i })),
     isVisible: async () => {
-      const els = resolve(w, steps);
+      const els = resolveElements(w, steps);
 
       if (els.length > 1) {
         one("isVisible");
@@ -1083,7 +1143,7 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
 
       return els[0]?.visible ?? false;
     },
-    isHidden: async () => !(resolve(w, steps)[0]?.visible ?? false),
+    isHidden: async () => !(resolveElements(w, steps)[0]?.visible ?? false),
     isEnabled: async () => one("isEnabled").enabled !== false,
     isDisabled: async () => one("isDisabled").enabled === false,
     getAttribute: async (name: string) =>
@@ -1095,9 +1155,9 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
       return e.visible ? w.textContent(e.id) : "";
     },
     allTextContents: async () =>
-      resolve(w, steps).map((e) => w.textContent(e.id)),
+      resolveElements(w, steps).map((e) => w.textContent(e.id)),
     boundingBox: async () => {
-      const els = resolve(w, steps);
+      const els = resolveElements(w, steps);
 
       if (els.length > 1) {
         one("boundingBox");
@@ -1110,17 +1170,20 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
       return w.box(els[0].id);
     },
     waitFor: async (opts?: { state?: string }) => {
-      const els = resolve(w, steps);
+      const els = resolveElements(w, steps);
       const state = opts?.state ?? "visible";
 
-      const ok =
-        state === "attached"
-          ? els.length > 0
-          : state === "detached"
-            ? els.length === 0
-            : state === "hidden"
-              ? !els.some((e) => e.visible)
-              : els.some((e) => e.visible);
+      let ok: boolean;
+
+      if (state === "attached") {
+        ok = els.length > 0;
+      } else if (state === "detached") {
+        ok = els.length === 0;
+      } else if (state === "hidden") {
+        ok = !els.some((e) => e.visible);
+      } else {
+        ok = els.some((e) => e.visible);
+      }
 
       if (!ok) {
         throw new Error(
@@ -1152,7 +1215,7 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
         await w.request("POST", "/api/upload/image");
       }
     },
-    setInputFiles: async (files: unknown) => {
+    setInputFiles: async (files: FileInput) => {
       const e = one("setInputFiles");
 
       if (!e.id.startsWith("input-")) {
@@ -1163,10 +1226,13 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
 
       await w.handleFiles(toFiles(w, files), "input");
     },
-    dispatchEvent: async (type: string, init?: { dataTransfer?: unknown }) => {
+    dispatchEvent: async (
+      type: string,
+      init?: { dataTransfer?: { __handle?: true; __value?: unknown } },
+    ) => {
       const e = one("dispatchEvent");
-      const h = init?.dataTransfer as { __handle?: true; __value?: unknown };
-      const dt = h && h.__handle ? h.__value : undefined;
+      const h = init?.dataTransfer;
+      const dt = h?.__handle ? h.__value : undefined;
       const files: File[] = dt instanceof FakeDataTransfer ? dt.files : [];
       w.events.push({
         el: e.id,
@@ -1185,8 +1251,8 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
         );
       }
     },
-    evaluate: async (
-      fn: (el: unknown, arg: unknown) => unknown,
+    evaluate: async <T>(
+      fn: (el: unknown, arg: unknown) => T,
       arg?: unknown,
     ) => {
       const e = one("evaluate");
@@ -1203,7 +1269,7 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
     },
   };
 
-  return strict(loc, "locator") as Locator;
+  return strict(loc, "locator");
 }
 
 function makeRequestContext(w: World) {
@@ -1226,11 +1292,11 @@ function makeRequestContext(w: World) {
 
       const u = w.cfg.upload;
 
-      const status = auth
-        ? auth === "Bearer invalid-token"
-          ? u.invalid
-          : u.other
-        : u.missing;
+      let status = u.missing;
+
+      if (auth) {
+        status = auth === "Bearer invalid-token" ? u.invalid : u.other;
+      }
 
       const body =
         status === 401 && u.errorBody ? { error: "Unauthorized" } : {};
@@ -1246,15 +1312,16 @@ function makeRequestContext(w: World) {
       get: (u: string, o?: Opts) => respond("GET", u, o),
       post: (u: string, o?: Opts) => respond("POST", u, o),
       fetch: (u: string, o?: Opts) => respond(o?.method ?? "GET", u, o),
-      dispose: async () => {},
+      dispose: async () => undefined,
     },
     "request",
   );
 }
 
+type Page = { __fakePage: boolean; url: () => string };
+
 function makePage(w: World) {
-  let page: Record<string, unknown> = {};
-  const getPage = () => page;
+  const getPage = (): Page => page;
 
   const listen = (event: string, l: Listener) => {
     const set = w.listeners.get(event) ?? new Set();
@@ -1264,16 +1331,18 @@ function makePage(w: World) {
     return set;
   };
 
-  const waiter = (event: string, pred?: Listener, timeout?: number) =>
-    new Promise<unknown>((res, rej) => {
+  const waiter = (event: string, pred?: Predicate, timeout?: number) =>
+    new Promise<unknown>((resolve, reject) => {
       const l: Listener = (a) => {
-        if (pred && !pred(a)) {
+        const accepts = !pred || Boolean(pred(a));
+
+        if (!accepts) {
           return;
         }
 
         set.delete(l);
         clearTimeout(timer);
-        res(a);
+        resolve(a);
       };
 
       const set = listen(event, l);
@@ -1281,7 +1350,7 @@ function makePage(w: World) {
       const timer = setTimeout(
         () => {
           set.delete(l);
-          rej(
+          reject(
             new Error(
               `page.waitForEvent: Timeout ${timeout ?? 30_000}ms exceeded while waiting for event "${event}"`,
             ),
@@ -1291,19 +1360,23 @@ function makePage(w: World) {
       );
     });
 
-  const reqPred = (m: unknown): Listener => {
-    if (typeof m === "function") {
-      return (r) => (m as Listener)(r);
+  const reqPred = (m: RequestPattern): Predicate => {
+    if (isCallable(m)) {
+      return (r) => m(r);
     }
 
     const f = urlMatcher(m);
 
-    return (r) => f((r as { url: () => string }).url());
+    return (r) => {
+      assert.ok(isObject(r) && "url" in r && isMethod(r.url));
+
+      return f(z.string().parse(r.url()));
+    };
   };
 
   const root = (s: Step) => makeLocator(w, [s], getPage);
 
-  const EVENTS = [
+  const EVENTS = new Set([
     "request",
     "response",
     "requestfinished",
@@ -1311,9 +1384,9 @@ function makePage(w: World) {
     "filechooser",
     "console",
     "pageerror",
-  ];
+  ]);
 
-  page = strict(
+  const page: Page = strict(
     {
       __fakePage: true,
       goto: async (url: string) => {
@@ -1330,7 +1403,7 @@ function makePage(w: World) {
         w.viewport = { ...v };
       },
       viewportSize: () => ({ ...w.viewport }),
-      locator: (sel: string, opts?: Record<string, unknown>) =>
+      locator: (sel: string, opts?: FilterOptions) =>
         opts
           ? makeLocator(
               w,
@@ -1350,11 +1423,11 @@ function makePage(w: World) {
       getByLabel: (text: string | RegExp, opts?: { exact?: boolean }) =>
         root({ k: "label", text, exact: opts?.exact }),
       getByTestId: (id: string) => root({ k: "testid", id }),
-      waitForEvent: (event: string, o?: unknown) => {
-        const opts =
-          typeof o === "function"
-            ? { predicate: o as Listener, timeout: undefined }
-            : (o as { predicate?: Listener; timeout?: number } | undefined);
+      waitForEvent: (
+        event: string,
+        o?: Predicate | { predicate?: Predicate; timeout?: number },
+      ) => {
+        const opts = isCallable(o) ? { predicate: o, timeout: undefined } : o;
 
         if (
           !["filechooser", "request", "response", "requestfinished"].includes(
@@ -1366,14 +1439,14 @@ function makePage(w: World) {
 
         return waiter(event, opts?.predicate, opts?.timeout);
       },
-      waitForRequest: (m: unknown, o?: { timeout?: number }) =>
+      waitForRequest: (m: RequestPattern, o?: { timeout?: number }) =>
         waiter("request", reqPred(m), o?.timeout),
-      waitForResponse: (m: unknown, o?: { timeout?: number }) =>
+      waitForResponse: (m: RequestPattern, o?: { timeout?: number }) =>
         waiter("response", reqPred(m), o?.timeout),
-      waitForTimeout: async () => {},
-      waitForLoadState: async () => {},
+      waitForTimeout: async () => undefined,
+      waitForLoadState: async () => undefined,
       on: (event: string, l: Listener) => {
-        if (!EVENTS.includes(event)) {
+        if (!EVENTS.has(event)) {
           throw new FakeUnsupported(`page.on("${event}")`);
         }
 
@@ -1402,22 +1475,21 @@ function makePage(w: World) {
         return page;
       },
       route: async (
-        m: unknown,
-        handler: (route: unknown, req: unknown) => unknown,
+        m: UrlPattern,
+        handler: (route: unknown, req: unknown) => void | Promise<void>,
       ) => {
         w.routes.push({ match: urlMatcher(m), handler });
       },
-      unroute: async () => {},
-      evaluate: (fn: (a: unknown) => unknown, arg?: unknown) =>
-        inBrowser(fn, arg),
-      evaluateHandle: async (fn: (a: unknown) => unknown, arg?: unknown) => {
+      unroute: async () => undefined,
+      evaluate: <T>(fn: (a: unknown) => T, arg?: unknown) => inBrowser(fn, arg),
+      evaluateHandle: async <T>(fn: (a: unknown) => T, arg?: unknown) => {
         const value = await inBrowser(fn, arg);
 
         return strict(
           {
             __handle: true,
             __value: value,
-            dispose: async () => {},
+            dispose: async () => undefined,
             jsonValue: async () => value,
           },
           "jsHandle",
@@ -1434,7 +1506,7 @@ function makePage(w: World) {
         "page.keyboard",
       ),
       request: makeRequestContext(w),
-      close: async () => {},
+      close: async () => undefined,
     },
     "page",
   );
@@ -1449,18 +1521,22 @@ type Current = {
   stepStack: string[];
 };
 
-type Matchers = Record<string, (...a: unknown[]) => unknown>;
+type MatchTarget =
+  | Locator
+  | { __fakePage: unknown }
+  | { __fakeResponse: unknown };
 
 function pwMatchers(
-  target: Locator | Record<string, unknown>,
+  target: MatchTarget,
   msg: string | undefined,
   soft: boolean,
   cur: () => Current,
   negated = false,
-): unknown {
-  const label = isLocator(target)
-    ? `locator(${describeSteps(target.__steps)})`
-    : "page/response";
+) {
+  const label =
+    "__steps" in target
+      ? `locator(${describeSteps(target.__steps)})`
+      : "page/response";
 
   const check = (name: string, pass: boolean, detail: string) => {
     if (pass !== negated) {
@@ -1479,8 +1555,13 @@ function pwMatchers(
     c.softErrors.push({ step: c.stepStack.at(-1), message: err.message });
   };
 
-  const w = isLocator(target) ? target.__world : undefined;
-  const els = () => resolve(w!, (target as Locator).__steps);
+  const locator = () => {
+    assert.ok("__steps" in target);
+
+    return target;
+  };
+
+  const els = () => resolveElements(locator().__world, locator().__steps);
 
   const single = (name: string) => {
     const e = els();
@@ -1497,10 +1578,10 @@ function pwMatchers(
   const text = (name: string) => {
     const e = single(name);
 
-    return e ? w!.textContent(e.id) : undefined;
+    return e ? locator().__world.textContent(e.id) : undefined;
   };
 
-  const m: Record<string, unknown> = {
+  const m = {
     toBeVisible: async (o?: { visible?: boolean }) => {
       const v = single("toBeVisible")?.visible ?? false;
       check("toBeVisible", o?.visible === false ? !v : v, `visible=${v}`);
@@ -1565,11 +1646,21 @@ function pwMatchers(
       check("toHaveAttribute", pass, `${name}=${JSON.stringify(v)}`);
     },
     toBeOK: async () => {
-      const r = target as { ok: () => boolean; status: () => number };
-      check("toBeOK", r.ok(), `status=${r.status()}`);
+      assert.ok(
+        "ok" in target &&
+          isMethod(target.ok) &&
+          "status" in target &&
+          isMethod(target.status),
+      );
+      check(
+        "toBeOK",
+        z.boolean().parse(target.ok()),
+        `status=${String(target.status())}`,
+      );
     },
     toHaveURL: async (u: string | RegExp) => {
-      const url = (target as { url: () => string }).url();
+      assert.ok("url" in target && isMethod(target.url));
+      const url = z.string().parse(target.url());
 
       const pass =
         u instanceof RegExp
@@ -1587,12 +1678,12 @@ function pwMatchers(
   return strict(m, "expect(locator)");
 }
 
-function softProxy(v: object, cur: () => Current): unknown {
+function softProxy<T extends object>(v: T, cur: () => Current) {
   return new Proxy(v, {
     get(t, k) {
-      const val = Reflect.get(t, k);
+      const val: unknown = Reflect.get(t, k);
 
-      if (typeof val === "function") {
+      if (isMethod(val)) {
         return (...a: unknown[]) => {
           const record = (e: unknown) => {
             const c = cur();
@@ -1602,17 +1693,20 @@ function softProxy(v: object, cur: () => Current): unknown {
             });
           };
 
-          try {
-            const r = (val as (...x: unknown[]) => unknown).apply(t, a);
+          let result: unknown;
 
-            return r instanceof Promise ? r.catch(record) : r;
+          try {
+            const r = val.apply(t, a);
+            result = r instanceof Promise ? r.catch(record) : r;
           } catch (error) {
             record(error);
           }
+
+          return result;
         };
       }
 
-      if (val && typeof val === "object") {
+      if (isObject(val)) {
         return softProxy(val, cur);
       }
 
@@ -1622,34 +1716,31 @@ function softProxy(v: object, cur: () => Current): unknown {
 }
 
 function makeExpect(cur: () => Current) {
-  const wrap = (actual: unknown, msg: unknown, soft: boolean) => {
-    const message =
-      typeof msg === "string" ? msg : (msg as { message?: string })?.message;
+  type Message = string | { message?: string } | undefined;
 
-    const isPw =
-      isLocator(actual) ||
-      (!!actual &&
-        typeof actual === "object" &&
-        ("__fakePage" in actual || "__fakeResponse" in actual));
+  const wrap = (actual: unknown, msg: Message, soft: boolean) => {
+    const message = isString(msg) ? msg : msg?.message;
 
-    if (isPw) {
-      return pwMatchers(actual as Locator, message, soft, cur);
+    if (isLocator(actual)) {
+      return pwMatchers(actual, message, soft, cur);
+    }
+
+    if (
+      isObject(actual) &&
+      ("__fakePage" in actual || "__fakeResponse" in actual)
+    ) {
+      return pwMatchers(actual, message, soft, cur);
     }
 
     const v =
       message === undefined ? vexpect(actual) : vexpect(actual, message);
 
-    return soft ? softProxy(v as object, cur) : v;
+    return soft ? softProxy(v, cur) : v;
   };
 
-  const e = ((a: unknown, m?: unknown) => wrap(a, m, false)) as ((
-    a: unknown,
-    m?: unknown,
-  ) => unknown) &
-    Record<string, unknown>;
-
-  e.soft = (a: unknown, m?: unknown) => wrap(a, m, true);
-  e.poll = (fn: () => unknown, m?: unknown) => {
+  const e = (a: unknown, m?: Message) => wrap(a, m, false);
+  e.soft = (a: unknown, m?: Message) => wrap(a, m, true);
+  e.poll = (fn: () => unknown, m?: string) => {
     const run = (neg: boolean) =>
       new Proxy(
         {},
@@ -1658,10 +1749,13 @@ function makeExpect(cur: () => Current) {
             k === "not" && !neg
               ? run(true)
               : async (...a: unknown[]) => {
-                  const v = vexpect(await fn(), m as string);
-                  const target = (neg ? v.not : v) as unknown as Matchers;
+                  const v = vexpect(await fn(), m);
+                  const target = neg ? v.not : v;
+                  const matcher: unknown = Reflect.get(target, k);
+                  assert.ok(isMethod(matcher));
+                  const result = matcher.apply(target, a);
 
-                  return target[k as string]!(...a);
+                  return result;
                 },
         },
       );
@@ -1672,16 +1766,12 @@ function makeExpect(cur: () => Current) {
   e.configure = () => e;
   e.extend = () => e;
 
-  for (const k of [
-    "any",
-    "anything",
-    "arrayContaining",
-    "objectContaining",
-    "stringContaining",
-    "stringMatching",
-  ]) {
-    e[k] = (vexpect as unknown as Record<string, unknown>)[k];
-  }
+  e.any = vexpect.any;
+  e.anything = vexpect.anything;
+  e.arrayContaining = vexpect.arrayContaining;
+  e.objectContaining = vexpect.objectContaining;
+  e.stringContaining = vexpect.stringContaining;
+  e.stringMatching = vexpect.stringMatching;
 
   return e;
 }
@@ -1699,18 +1789,6 @@ const enoent = (p: string) =>
     code: "ENOENT",
   });
 
-function vfsRead(w: World, p: string): Buffer {
-  if (w.vfs.has(p)) {
-    return w.vfs.get(p)!;
-  }
-
-  if (w.cfg.fixtureMissing && p === TEST_IMAGE) {
-    throw enoent(p);
-  }
-
-  return realFs.readFileSync(p);
-}
-
 function makeFs(getWorld: () => World) {
   const w = getWorld;
 
@@ -1718,9 +1796,13 @@ function makeFs(getWorld: () => World) {
     w().vfs.has(p) ||
     (!(w().cfg.fixtureMissing && p === TEST_IMAGE) && realFs.existsSync(p));
 
-  const write = (p: string, data: unknown) => {
+  type FileData = string | Buffer;
+
+  const write = (p: string, data: FileData) => {
     if (isTmp(p)) {
-      return realFs.writeFileSync(p, data as string);
+      realFs.writeFileSync(p, data);
+
+      return;
     }
 
     const log = p.startsWith(FIXTURES_DIR + path.sep)
@@ -1728,12 +1810,14 @@ function makeFs(getWorld: () => World) {
       : w().fsLog.otherWrites;
 
     log.push(p);
-    w().vfs.set(p, Buffer.from(data as string));
+    w().vfs.set(p, Buffer.from(data));
   };
 
   const unlink = (p: string) => {
     if (isTmp(p)) {
-      return realFs.rmSync(p);
+      realFs.rmSync(p);
+
+      return;
     }
 
     if (!w().vfs.delete(p)) {
@@ -1741,9 +1825,11 @@ function makeFs(getWorld: () => World) {
     }
   };
 
-  type F = (...a: unknown[]) => unknown;
+  type Encoding = BufferEncoding | { encoding?: BufferEncoding | null } | null;
 
-  const fsObj: Record<string, unknown> = {
+  type DirectoryOptions = realFs.MakeDirectoryOptions | realFs.Mode;
+
+  const fsObj = {
     ...realFs,
     existsSync: (p: unknown) => exists(vfsPath(p)),
     accessSync: (p: unknown) => {
@@ -1751,7 +1837,7 @@ function makeFs(getWorld: () => World) {
         throw enoent(vfsPath(p));
       }
     },
-    statSync: (p: unknown, o?: unknown) => {
+    statSync: (p: unknown, o?: realFs.StatOptions) => {
       const ap = vfsPath(p);
       const b = w().vfs.get(ap);
 
@@ -1763,20 +1849,17 @@ function makeFs(getWorld: () => World) {
         throw enoent(ap);
       }
 
-      return realFs.statSync(ap, o as never);
+      return realFs.statSync(ap, o);
     },
-    readFileSync: (p: unknown, enc?: unknown) => {
+    readFileSync: (p: unknown, enc?: Encoding) => {
       const b = vfsRead(w(), vfsPath(p));
 
-      const e =
-        typeof enc === "string"
-          ? enc
-          : (enc as { encoding?: string })?.encoding;
+      const e = isString(enc) ? enc : enc?.encoding;
 
-      return e ? b.toString(e as BufferEncoding) : b;
+      return e ? b.toString(e) : b;
     },
-    writeFileSync: (p: unknown, d: unknown) => write(vfsPath(p), d),
-    appendFileSync: (p: unknown, d: unknown) => write(vfsPath(p), d),
+    writeFileSync: (p: unknown, d: FileData) => write(vfsPath(p), d),
+    appendFileSync: (p: unknown, d: FileData) => write(vfsPath(p), d),
     unlinkSync: (p: unknown) => unlink(vfsPath(p)),
     rmSync: (p: unknown, o?: { force?: boolean }) => {
       try {
@@ -1787,11 +1870,11 @@ function makeFs(getWorld: () => World) {
         }
       }
     },
-    mkdirSync: (p: unknown, o?: unknown) => {
+    mkdirSync: (p: unknown, o?: DirectoryOptions): string | undefined => {
       const ap = vfsPath(p);
 
       if (isTmp(ap)) {
-        return realFs.mkdirSync(ap, o as never);
+        return realFs.mkdirSync(ap, o);
       }
 
       if (!realFs.existsSync(ap)) {
@@ -1802,24 +1885,40 @@ function makeFs(getWorld: () => World) {
     },
   };
 
-  fsObj.promises = {
+  const promises = {
     ...realFs.promises,
-    readFile: async (p: unknown, e?: unknown) =>
-      (fsObj.readFileSync as F)(p, e),
-    writeFile: async (p: unknown, d: unknown) => write(vfsPath(p), d),
+    readFile: async (p: unknown, e?: Encoding) => fsObj.readFileSync(p, e),
+    writeFile: async (p: unknown, d: FileData) => write(vfsPath(p), d),
     unlink: async (p: unknown) => unlink(vfsPath(p)),
-    rm: async (p: unknown, o?: unknown) => (fsObj.rmSync as F)(p, o),
-    access: async (p: unknown) => (fsObj.accessSync as F)(p),
-    stat: async (p: unknown) => (fsObj.statSync as F)(p),
-    mkdir: async (p: unknown, o?: unknown) => (fsObj.mkdirSync as F)(p, o),
+    rm: async (p: unknown, o?: { force?: boolean }) => fsObj.rmSync(p, o),
+    access: async (p: unknown) => fsObj.accessSync(p),
+    stat: async (p: unknown) => fsObj.statSync(p),
+    mkdir: async (p: unknown, o?: DirectoryOptions) => fsObj.mkdirSync(p, o),
   };
 
-  return fsObj;
+  return Object.assign(fsObj, { promises });
 }
 
 /* Loader: transpile the spec against the fake @playwright/test --------- */
 
-type Fn = (...a: unknown[]) => unknown;
+type Fn = (
+  fixtures: Binding["fixtures"],
+  info?: Binding["testInfo"],
+) => undefined | Promise<void> | boolean;
+
+type TestDetails = { tag?: string | string[]; annotation?: unknown };
+
+type ModifierArg = string | boolean | undefined | Fn | TestDetails;
+
+type TestModifier = (...args: ModifierArg[]) => void;
+
+type TestControls = {
+  skip: TestModifier;
+  fixme: TestModifier;
+  fail: TestModifier;
+  slow: TestModifier;
+  setTimeout: (ms: number) => void;
+};
 
 export type TestCase = {
   title: string;
@@ -1834,8 +1933,21 @@ type Hook = { kind: string; describes: string[]; fn: Fn };
 type Binding = Current & {
   world: World;
   modifiers: string[];
-  testInfo: Record<string, unknown>;
-  fixtures: Record<string, unknown>;
+  testInfo: TestControls & {
+    title: string;
+    titlePath: string[];
+    file: string;
+    outputDir: string;
+    timeout: number;
+  };
+  fixtures: {
+    page: Page;
+    request: ReturnType<typeof makeRequestContext>;
+    browserName: string;
+    baseURL: string;
+    isMobile: boolean;
+    context: { request: ReturnType<typeof makeRequestContext> };
+  };
   steps: { title: string; error?: string }[];
 };
 
@@ -1846,7 +1958,7 @@ export type Registry = {
   calls: { kind: string; args: unknown[] }[];
   requires: string[];
   env: Record<string, string | undefined>;
-  test: Record<string, unknown>;
+  test: TestControls;
   bind: (b: Binding | undefined) => void;
 };
 
@@ -1875,15 +1987,14 @@ export function loadSpec(
   opts: { source?: string; env?: Record<string, string | undefined> } = {},
 ): Registry {
   const source = opts.source ?? specSource();
-  const env: Record<string, string | undefined> = { ...process.env };
-  delete env.CI;
-  Object.assign(env, opts.env ?? {});
+  const inherited = { ...process.env };
+  delete inherited.CI;
 
-  for (const k of Object.keys(env)) {
-    if (env[k] === undefined) {
-      delete env[k];
-    }
-  }
+  const env = Object.fromEntries(
+    Object.entries({ ...inherited, ...opts.env }).filter(
+      ([, value]) => value !== undefined,
+    ),
+  );
 
   const proc = new Proxy(process, {
     get(t, k) {
@@ -1891,9 +2002,15 @@ export function loadSpec(
         return env;
       }
 
-      const v = Reflect.get(t, k);
+      const v: unknown = Reflect.get(t, k);
 
-      return typeof v === "function" ? v.bind(t) : v;
+      if (isMethod(v)) {
+        const bound = v.bind(t);
+
+        return bound;
+      }
+
+      return v;
     },
   });
 
@@ -1909,11 +2026,18 @@ export function loadSpec(
     return binding;
   };
 
-  const test = ((title: string, a: unknown, b?: unknown) =>
-    registerTest(
-      title,
-      (typeof a === "function" ? a : b) as Fn,
-    )) as unknown as Record<string, unknown>;
+  const testBody = (a: Fn | TestDetails | string, b?: Fn) => {
+    if (isCallable(a)) {
+      return a;
+    }
+
+    assert.ok(b);
+
+    return b;
+  };
+
+  const test = (title: string, a: Fn | TestDetails, b?: Fn) =>
+    registerTest(title, testBody(a, b));
 
   const reg: Registry = {
     tests: [],
@@ -1942,11 +2066,13 @@ export function loadSpec(
 
   const modifier =
     (kind: string) =>
-    (...args: unknown[]) => {
+    (...args: ModifierArg[]) => {
       reg.calls.push({ kind, args });
 
-      if (typeof args[0] === "string" && typeof args.at(-1) === "function") {
-        registerTest(args[0], args.at(-1) as Fn, [kind]);
+      const last = args.at(-1);
+
+      if (isString(args[0]) && isCallable(last)) {
+        registerTest(args[0], last, [kind]);
 
         return;
       }
@@ -1958,20 +2084,23 @@ export function loadSpec(
         return;
       }
 
-      let cond: unknown = args.length === 0 ? true : args[0];
+      const condition = args.length === 0 ? true : args[0];
 
-      if (typeof cond === "function") {
-        cond = (cond as Fn)(binding.fixtures);
+      const cond = isCallable(condition)
+        ? condition(binding.fixtures)
+        : condition;
+
+      let reason = "";
+
+      if (isString(args[1])) {
+        reason = args[1];
+      } else if (isString(args[0])) {
+        reason = args[0];
       }
 
-      const reason =
-        typeof args[1] === "string"
-          ? args[1]
-          : typeof args[0] === "string"
-            ? args[0]
-            : "";
+      const applies = Boolean(cond);
 
-      if (!cond) {
+      if (!applies) {
         return;
       }
 
@@ -1983,12 +2112,22 @@ export function loadSpec(
     };
 
   const describe =
-    (mods: string[]) => (title: unknown, a?: unknown, b?: unknown) => {
-      const fn = (
-        typeof title === "function" ? title : typeof a === "function" ? a : b
-      ) as () => void;
+    (mods: string[]) =>
+    (
+      title: string | (() => void),
+      a?: TestDetails | (() => void),
+      b?: () => void,
+    ) => {
+      let fn = b;
 
-      const named = typeof title === "string";
+      if (isCallable(title)) {
+        fn = title;
+      } else if (isCallable(a)) {
+        fn = a;
+      }
+
+      assert.ok(fn);
+      const named = isString(title);
 
       if (named) {
         describeStack.push(title);
@@ -2003,28 +2142,32 @@ export function loadSpec(
       }
     };
 
-  const d = describe([]) as unknown as Record<string, unknown>;
-  d.serial = describe(["serial"]);
-  d.parallel = describe(["parallel"]);
-  d.skip = describe(["skip"]);
-  d.fixme = describe(["fixme"]);
-  d.only = describe(["only"]);
-  d.configure = (o: unknown) =>
-    reg.calls.push({ kind: "describe.configure", args: [o] });
-  test.describe = d;
+  test.describe = Object.assign(describe([]), {
+    serial: describe(["serial"]),
+    parallel: describe(["parallel"]),
+    skip: describe(["skip"]),
+    fixme: describe(["fixme"]),
+    only: describe(["only"]),
+    configure: (o: unknown) =>
+      reg.calls.push({ kind: "describe.configure", args: [o] }),
+  });
 
-  for (const kind of ["beforeEach", "afterEach", "beforeAll", "afterAll"]) {
-    test[kind] = (a: unknown, b?: unknown) =>
-      reg.hooks.push({
-        kind,
-        describes: [...describeStack],
-        fn: (typeof a === "function" ? a : b) as Fn,
-      });
-  }
+  const hook = (kind: string) => (a: Fn | string, b?: Fn) =>
+    reg.hooks.push({
+      kind,
+      describes: [...describeStack],
+      fn: testBody(a, b),
+    });
 
-  for (const kind of ["skip", "fixme", "fail", "slow"]) {
-    test[kind] = modifier(kind);
-  }
+  test.beforeEach = hook("beforeEach");
+  test.afterEach = hook("afterEach");
+  test.beforeAll = hook("beforeAll");
+  test.afterAll = hook("afterAll");
+
+  test.skip = modifier("skip");
+  test.fixme = modifier("fixme");
+  test.fail = modifier("fail");
+  test.slow = modifier("slow");
 
   test.only = (t: string, fn: Fn) => registerTest(t, fn, ["only"]);
   test.setTimeout = (ms: number) => {
@@ -2035,9 +2178,9 @@ export function loadSpec(
   test.use = (o: unknown) => reg.calls.push({ kind: "use", args: [o] });
   test.extend = () => test;
   test.info = () => cur().testInfo;
-  test.step = async (title: string, fn: () => unknown) => {
+  test.step = async <T>(title: string, fn: () => T) => {
     const c = cur();
-    const s: { title: string; error?: string } = { title };
+    const s: Binding["steps"][number] = { title };
     c.steps.push(s);
     c.stepStack.push(title);
     const before = c.softErrors.length;
@@ -2063,8 +2206,8 @@ export function loadSpec(
   const fsObj = makeFs(() => cur().world);
   const cache = new Map<string, unknown>();
 
-  const load = (code: string, file: string): unknown => {
-    const mod = { exports: {} as Record<string, unknown> };
+  const load = (code: string, file: string) => {
+    const mod = { exports: {} };
 
     const req = (id: string) => {
       reg.requires.push(id);
@@ -2115,18 +2258,18 @@ export function loadSpec(
         return cache.get(hit);
       }
 
-      return createRequire(file)(id);
+      const external: unknown = createRequire(file)(id);
+
+      return external;
     };
 
-    new Function(
-      "require",
-      "module",
-      "exports",
-      "__dirname",
-      "__filename",
-      "process",
+    const execute = compileFunction(
       code,
-    )(req, mod, mod.exports, path.dirname(file), file, proc);
+      ["require", "module", "exports", "__dirname", "__filename", "process"],
+      { filename: file },
+    );
+
+    execute(req, mod, mod.exports, path.dirname(file), file, proc);
 
     return mod.exports;
   };
@@ -2157,13 +2300,13 @@ export function find(
 ) {
   const hits = reg.tests.filter(pred);
 
-  if (hits.length !== 1) {
+  if (hits.length !== 1 || !hits[0]) {
     throw new Error(
       `#2224 harness: expected exactly one ${what}; found ${hits.length} in ${JSON.stringify(reg.tests.map((t) => t.title))}`,
     );
   }
 
-  return hits[0]!;
+  return hits[0];
 }
 
 /** Locates the spec's tests by the roles §1 gives them. */
@@ -2257,7 +2400,7 @@ export async function runTest(
       outputPath: (...s: string[]) => path.join(out, ...s),
       annotations: [] as unknown[],
       attachments: [] as unknown[],
-      attach: async () => {},
+      attach: async () => undefined,
       skip: t.skip,
       fixme: t.fixme,
       fail: t.fail,
@@ -2329,9 +2472,10 @@ export async function runTest(
   try {
     await Promise.race([
       body(),
-      new Promise((_, rej) => {
+      new Promise((_resolve, reject) => {
         timer = setTimeout(
-          () => rej(new Error("#2224 harness: fake test timed out after 15s")),
+          () =>
+            reject(new Error("#2224 harness: fake test timed out after 15s")),
           15_000,
         );
       }),
@@ -2480,7 +2624,6 @@ export async function runUnitFile(
   file: string,
   mutant?: string,
 ): Promise<UnitRun> {
-  const { spawn } = await import("node:child_process");
   const dir = tempDir("acc-2224-unit-");
   const report = path.join(dir, "report.json");
   const env: Record<string, string> = {};
@@ -2511,25 +2654,36 @@ export async function runUnitFile(
     "--coverage.enabled=false",
   ];
 
-  return await new Promise((res) => {
-    const child = spawn(process.execPath, args, { cwd: ROOT, env });
+  return await new Promise((resolve) => {
+    const child: ChildProcessWithoutNullStreams = spawn(
+      process.execPath,
+      args,
+      { cwd: ROOT, env },
+    );
+
     let output = "";
-    child.stdout.on("data", (b) => (output += b));
-    child.stderr.on("data", (b) => (output += b));
-    child.on("close", (status) => {
-      let j: {
-        numTotalTests?: number;
-        numFailedTests?: number;
-        numPassedTests?: number;
-      } = {};
+    child.stdout.on("data", (b: Buffer) => {
+      output += String(b);
+    });
+    child.stderr.on("data", (b: Buffer) => {
+      output += String(b);
+    });
+    child.on("close", (status: number | null) => {
+      const counts = z.object({
+        numTotalTests: z.number().optional(),
+        numFailedTests: z.number().optional(),
+        numPassedTests: z.number().optional(),
+      });
+
+      let j: z.infer<typeof counts> = {};
 
       try {
-        j = JSON.parse(realFs.readFileSync(report, "utf-8"));
+        j = counts.parse(JSON.parse(realFs.readFileSync(report, "utf-8")));
       } catch {
         // No report: the counts stay 0, which every caller treats as a failure.
       }
 
-      res({
+      resolve({
         status,
         numTotal: j.numTotalTests ?? 0,
         numFailed: j.numFailedTests ?? 0,
