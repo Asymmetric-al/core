@@ -338,6 +338,7 @@ const flaggedAccount = (answer: ReconcileAnswer) =>
 const invoiceDetail = z.object({
   event_type: z.string().optional().catch(undefined),
   has_subscription: z.boolean().optional().catch(undefined),
+  zero_due: z.boolean().optional().catch(undefined),
   provider_account_id: z.string().optional().catch(undefined),
   invoice_id: z.string().optional().catch(undefined),
 });
@@ -354,7 +355,9 @@ function invoiceRead(detail: unknown): Due["invoice"] {
 
   if (
     event_type !== undefined &&
-    (event_type !== "invoice.paid" || has_subscription === false)
+    (event_type !== "invoice.paid" ||
+      has_subscription === false ||
+      parsed.data.zero_due === true)
   ) {
     return null;
   }
@@ -630,6 +633,18 @@ export async function runMoneySchedule(
   }
 
   return { parts };
+}
+
+function recordPartError(result: PartResult, error: unknown) {
+  if (error instanceof CallUnfinishedError) {
+    result.unfinished += 1;
+  } else {
+    result.failures += 1;
+  }
+
+  if (!/^comparison_(refused|unrecorded)/.test(result.error ?? "")) {
+    result.error = failureMessage.parse(error);
+  }
 }
 
 async function runDueRows(
@@ -1313,15 +1328,7 @@ async function runDueRows(
           result.handled += 1;
         }
       } catch (error) {
-        if (error instanceof CallUnfinishedError) {
-          result.unfinished += 1;
-        } else {
-          result.failures += 1;
-        }
-
-        if (!/^comparison_(refused|unrecorded)/.test(result.error ?? "")) {
-          result.error = failureMessage.parse(error);
-        }
+        recordPartError(result, error);
       }
     }
 
@@ -1413,7 +1420,12 @@ async function runDueRows(
       const queued = queuedDisable.safeParse(committed);
 
       if (queued.success && withinBudget(operationReserve)) {
-        await dispatchMonthly(queued.data.disable_op_id);
+        try {
+          await dispatchMonthly(queued.data.disable_op_id);
+        } catch (error) {
+          worker.status = worker.status === "idle" ? "done" : worker.status;
+          recordPartError(worker, error);
+        }
       }
     }
 
@@ -1449,68 +1461,70 @@ async function runDueRows(
     }
   }
 
+  const worker = await part(
+    "worker",
+    ["operation", "refund_operation", "recurring_op"],
+    () => {
+      const workerAdapter = rows.some(
+        (row) => row.kind === "operation" || row.kind === "refund_operation",
+      )
+        ? deps.paymentAdapter()
+        : null;
+
+      adapter = workerAdapter;
+
+      return async (row) => {
+        if (row.kind === "recurring_op") {
+          return await dispatchMonthly(row.id);
+        }
+
+        if (workerAdapter === null) {
+          return false;
+        }
+
+        const run = await runOperation({
+          rpc: operationRpc,
+          adapter: workerAdapter,
+          operationId: row.id,
+          budgetMs: budget - (clock() - started),
+        });
+
+        const lost = takeCarried();
+
+        if (lost) {
+          throw lost;
+        }
+
+        if (run.claim.error) {
+          return false;
+        }
+
+        const claimed = run.claim.data;
+
+        if (
+          isObjectValue(claimed) &&
+          "outcome" in claimed &&
+          REFUSED_CLAIMS.has(String(claimed.outcome))
+        ) {
+          return "deferred";
+        }
+
+        if (nothingFound.safeParse(claimed).success) {
+          return false;
+        }
+
+        return (
+          !("report" in run) ||
+          (!run.report.error &&
+            !nothingFound.safeParse(run.report.data).success)
+        );
+      };
+    },
+    () => operationReserve,
+  );
+
   parts.push(
-    await part(
-      "worker",
-      ["operation", "refund_operation", "recurring_op"],
-      () => {
-        const workerAdapter = rows.some(
-          (row) => row.kind === "operation" || row.kind === "refund_operation",
-        )
-          ? deps.paymentAdapter()
-          : null;
-
-        adapter = workerAdapter;
-
-        return async (row) => {
-          if (row.kind === "recurring_op") {
-            return await dispatchMonthly(row.id);
-          }
-
-          if (workerAdapter === null) {
-            return false;
-          }
-
-          const run = await runOperation({
-            rpc: operationRpc,
-            adapter: workerAdapter,
-            operationId: row.id,
-            budgetMs: budget - (clock() - started),
-          });
-
-          const lost = takeCarried();
-
-          if (lost) {
-            throw lost;
-          }
-
-          if (run.claim.error) {
-            return false;
-          }
-
-          const claimed = run.claim.data;
-
-          if (
-            isObjectValue(claimed) &&
-            "outcome" in claimed &&
-            REFUSED_CLAIMS.has(String(claimed.outcome))
-          ) {
-            return "deferred";
-          }
-
-          if (nothingFound.safeParse(claimed).success) {
-            return false;
-          }
-
-          return (
-            !("report" in run) ||
-            (!run.report.error &&
-              !nothingFound.safeParse(run.report.data).success)
-          );
-        };
-      },
-      () => operationReserve,
-    ),
+    worker,
     await part(
       "sweep",
       ["unpaid"],

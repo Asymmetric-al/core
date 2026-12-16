@@ -107,6 +107,7 @@ const invoiceIdentitySchema = z.object({ id: z.string() });
 const subscriptionInvoiceSchema = z.object({
   data: z.object({
     object: invoiceIdentitySchema.extend({
+      amount_due: z.unknown().optional(),
       parent: z.object({
         subscription_details: z.object({ subscription: z.string() }),
       }),
@@ -185,9 +186,9 @@ function defaultInvoiceReader(): InvoicePaymentsReader {
 }
 
 function paidSubscriptionInvoice(event: unknown): string | null {
-  return (
-    subscriptionInvoiceSchema.safeParse(event).data?.data.object.id ?? null
-  );
+  const invoice = subscriptionInvoiceSchema.safeParse(event).data?.data.object;
+
+  return invoice && invoice.amount_due !== 0 ? invoice.id : null;
 }
 
 function retryLater(eventId: string, outcome: string) {

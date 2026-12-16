@@ -37,6 +37,10 @@ function schedule(monthly: unknown[], legacy: unknown[] = []) {
 
   const rpc = vi.fn<MoneyScheduleRpc>(async (fn, args) => {
     if (fn === "claim_recurring_op") {
+      if (!("p_op" in args) || typeof args.p_op !== "string") {
+        throw new Error("Expected an operation ID in the claim");
+      }
+
       return {
         data: {
           outcome: "claimed",

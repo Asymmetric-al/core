@@ -33,6 +33,10 @@ export function previewMonthlySchedule(
     end.setUTCFullYear(year, month + offset, 0);
     end.setUTCDate(Math.min(day, end.getUTCDate()));
 
+    if (end.getUTCFullYear() < 0 || end.getUTCFullYear() > 9999) {
+      throw new RangeError("Monthly gift dates need a four-digit year.");
+    }
+
     return end.toISOString().slice(0, 10);
   }
 

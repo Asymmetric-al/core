@@ -44,7 +44,9 @@ export const claim = z.object({
   attempt: z.int().positive(),
   lease_at: z.iso.datetime({ offset: true }),
   send_deadline: z.iso.datetime({ offset: true }),
-  request_kind: z.enum(methodsKeys()),
+  request_kind: z.custom<keyof typeof methods>(
+    (key) => typeof key === "string" && Object.hasOwn(methods, key),
+  ),
   idem_key: z.string().min(1).max(255),
   request: z.record(z.string(), z.unknown()),
   req_digest: z.string().min(1),
@@ -52,10 +54,6 @@ export const claim = z.object({
   livemode: z.literal(false),
   recurring_product_id: productId.nullable(),
 });
-
-function methodsKeys() {
-  return Object.keys(methods) as (keyof typeof methods)[];
-}
 
 export const answer = z.union([
   z.object({
