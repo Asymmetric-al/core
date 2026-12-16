@@ -14,9 +14,11 @@ async function runWithAdminClient() {
   });
 }
 
+type ReceiptFileScheduleResult = Awaited<ReturnType<typeof runWithAdminClient>>;
+
 export async function receiptFileScheduleHandler(
-  run: () => Promise<unknown> = runWithAdminClient,
-) {
+  run: () => Promise<ReceiptFileScheduleResult> = runWithAdminClient,
+): Promise<ReceiptFileScheduleResult> {
   return await run();
 }
 

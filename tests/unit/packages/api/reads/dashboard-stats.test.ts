@@ -788,6 +788,42 @@ describe("api/reads/dashboard-stats", () => {
     );
   });
 
+  it.each([
+    { data: null },
+    { data: { rows: [] } },
+    { data: [gift(200), { ...gift(300), amount: "300" }] },
+    { data: [gift(200), { ...gift(300), id: null }] },
+  ])("refuses a malformed second gift page %j", async ({ data }) => {
+    mockClient([
+      giftPage(
+        Array.from({ length: 1000 }, (_, index) =>
+          gift(100, { id: String(index) }),
+        ),
+      ),
+      createThenableQuery({ data, error: null }),
+    ]);
+    await expect(getDashboardStats(activeClient, "tenant-1")).rejects.toThrow(
+      "Failed to load settled giving.",
+    );
+  });
+
+  it.each([
+    { data: null },
+    {
+      data: [
+        adjustment({ amountCents: 123 }),
+        { ...adjustment({}), donation_id: null },
+      ],
+    },
+  ])("refuses a malformed correction page %j", async ({ data }) => {
+    mockClient([giftPage([gift(100)])], {}, [
+      createThenableQuery({ data, error: null }),
+    ]);
+    await expect(getDashboardStats(activeClient, "tenant-1")).rejects.toThrow(
+      "Failed to load contribution corrections.",
+    );
+  });
+
   it("does not report a partial total or trend when a later page fails", async () => {
     mockClient(
       [

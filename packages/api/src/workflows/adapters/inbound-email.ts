@@ -14,6 +14,7 @@ import { isInboundResumeKey, isInitialInboundKey } from "../ledger";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 import { rpcArgs } from "@asym/database/types";
+import { z } from "zod";
 
 type InboundWorkflowClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
@@ -46,6 +47,32 @@ export interface InboundEmailRow {
   conversation_id: string | null;
   support_message_id: string | null;
 }
+
+const inboundEmailRowSchema = z.object({
+  id: z.string(),
+  tenant_id: z.string(),
+  resend_email_id: z.string(),
+  received_via_connection: z.boolean(),
+  from_email: z.string(),
+  subject: z.string().nullable(),
+  to_recipients: z.array(z.string()),
+  cc_recipients: z.array(z.string()),
+  bcc_recipients: z.array(z.string()),
+  received_at: z.string().nullable(),
+  parsed_text: z.string().nullable(),
+  parsed_html: z.string().nullable(),
+  message_id_header: z.string().nullable(),
+  in_reply_to_header: z.string().nullable(),
+  references_headers: z.array(z.string()),
+  attachment_count: z.number().nullable(),
+  body_retrieval_status: z.string(),
+  body_retrieval_attempts: z.number(),
+  attachment_retrieval_status: z.string(),
+  attachment_retrieval_attempts: z.number(),
+  attachments_retrieved_at: z.string().nullable(),
+  conversation_id: z.string().nullable(),
+  support_message_id: z.string().nullable(),
+});
 
 const INBOUND_COLUMNS =
   "id, tenant_id, resend_email_id, received_via_connection, from_email, subject, to_recipients, cc_recipients, bcc_recipients, received_at, parsed_text, parsed_html, message_id_header, in_reply_to_header, references_headers, attachment_count, body_retrieval_status, body_retrieval_attempts, attachment_retrieval_status, attachment_retrieval_attempts, attachments_retrieved_at, conversation_id, support_message_id";
@@ -153,7 +180,7 @@ export async function loadInboundEmailForWorkflow(
     throw new Error("inbound_email_not_found");
   }
 
-  const row = data as unknown as InboundEmailRow;
+  const row = inboundEmailRowSchema.parse(data);
 
   if (row.tenant_id !== input.tenantId) {
     // Tenant isolation: a workflow event may never operate on another
@@ -219,10 +246,10 @@ type ProviderAnswer<T> = {
   data?: T | null;
 };
 
-function providerFailure(error: unknown) {
+function providerFailure(cause: unknown) {
   return {
     success: false,
-    error: error instanceof Error ? error.message : "provider call failed",
+    error: cause instanceof Error ? cause.message : "provider call failed",
     data: null,
   };
 }
@@ -239,12 +266,18 @@ async function callProviderWhileActive<T>(
   try {
     key = await inboundKey(provider, row);
   } catch (error) {
-    const code =
-      error instanceof Error && ALLOWED_PROVIDER_ERROR_CODES.has(error.message)
-        ? error.message
-        : row.received_via_connection
-          ? "inbound_email_connection_unavailable"
-          : "inbound_email_provider_unconfigured";
+    let code: string;
+
+    if (
+      error instanceof Error &&
+      ALLOWED_PROVIDER_ERROR_CODES.has(error.message)
+    ) {
+      code = error.message;
+    } else if (row.received_via_connection) {
+      code = "inbound_email_connection_unavailable";
+    } else {
+      code = "inbound_email_provider_unconfigured";
+    }
 
     return { success: false, error: code, data: null };
   }
@@ -544,11 +577,9 @@ export async function routeReadyInboundEmail(
   const existingRow = existingMessage.data?.[0];
 
   if (existingRow?.id) {
-    const recoveredConversationId = existingRow.conversation_id
-      ? String(existingRow.conversation_id)
-      : null;
+    const recoveredConversationId = existingRow.conversation_id ?? null;
 
-    const recoveredMessageId = String(existingRow.id);
+    const recoveredMessageId = existingRow.id;
 
     const recovered = await client.rpc(
       "inbound_email_link_support_message",

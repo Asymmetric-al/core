@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
-import { receiptFileMayBeReleased } from "./publication";
+import { receiptFileMayBeReleased, receiptJsonSchema } from "./publication";
 import { receiptFileRenderingOn } from "./render-job";
 import { loadReceiptDeliveryContext } from "../admin/contribution-operations/operations";
 import { resolveContributionCapabilities } from "../admin/contribution-operations/permissions";
 import { assertReceiptSnapshotPdfCapability } from "../admin/contribution-operations/receipt-delivery";
 import { ApiHttpError, toErrorResponse } from "../shared/http-errors";
-import { asString, isRecord } from "../shared/json-coerce";
+import { asString } from "../shared/json-coerce";
 import { withPlatformOperation } from "../shared/with-operation";
 import type {
   OperationRouteContext,
@@ -15,6 +16,7 @@ import type {
 import { openReceiptFileStream } from "../storage/receipt-file-store";
 
 import type { ReceiptFilePendingReason, ReceiptFileState } from "./staff-state";
+import type { Json } from "@asym/database/types";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,20 +59,52 @@ async function contributionIdOf(
   return id;
 }
 
-function assertRead(error: unknown, message: string) {
+const pendingReasonSchema = z.enum([
+  "awaiting_safe_reissue",
+  "awaiting_render",
+  "renderer_not_configured",
+  "render_failed",
+  "template_unknown",
+]);
+
+const positiveNumberSchema = z
+  .union([z.number(), z.string().transform(Number)])
+  .refine((value) => Number.isFinite(value) && value > 0);
+
+const postedGiftRowSchema = z.object({
+  id: z.string().refine((value) => value.trim().length > 0),
+});
+
+const staffReceiptFactsSchema = z.object({
+  id: z.string().refine((value) => value.trim().length > 0),
+  facts_version: positiveNumberSchema,
+  receipt_number: positiveNumberSchema,
+  lines_snapshot: receiptJsonSchema.optional(),
+});
+
+const staffReceiptFileRowSchema = z.object({
+  status: z.string().nullish(),
+  pending_reason: receiptJsonSchema.optional(),
+  storage_key: z.string().nullish(),
+  sha256: z.string().nullish(),
+  byte_size: positiveNumberSchema.nullish().catch(null),
+  receipt_file_reissue_pending: z.boolean().nullish(),
+});
+
+function assertRead(error: { message?: string } | null, message: string) {
   if (error) {
     throw new Error(message);
   }
 }
 
-function pendingReason(value: unknown): ReceiptFilePendingReason {
-  return typeof value === "string" && Object.hasOwn(PENDING_MESSAGES, value)
-    ? (value as ReceiptFilePendingReason)
-    : "awaiting_render";
+function pendingReason(value: Json | undefined): ReceiptFilePendingReason {
+  const parsed = pendingReasonSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : "awaiting_render";
 }
 
 export function receiptFileWaitingReason(
-  fileRow: Record<string, unknown> | null,
+  fileRow: { status?: Json; pending_reason?: Json } | null,
   renderingOn: boolean,
 ): ReceiptFilePendingReason {
   const reason =
@@ -89,14 +123,6 @@ export function receiptFileWaitingReason(
   return reason;
 }
 
-function positiveNumber(value: unknown): number | null {
-  const number = typeof value === "string" ? Number(value) : value;
-
-  return typeof number === "number" && Number.isFinite(number) && number > 0
-    ? number
-    : null;
-}
-
 async function loadCurrentReceiptFile({
   supabaseAdmin,
   auth,
@@ -113,11 +139,13 @@ async function loadCurrentReceiptFile({
     .maybeSingle();
 
   assertRead(gift.error, "Failed to load the posted gift.");
-  const postedGiftId = isRecord(gift.data) ? asString(gift.data.id) : null;
+  const parsedGift = postedGiftRowSchema.safeParse(gift.data);
 
-  if (!postedGiftId) {
+  if (!parsedGift.success) {
     throw new ApiHttpError(404, NOT_FOUND);
   }
+
+  const postedGiftId = parsedGift.data.id;
 
   const facts = await supabaseAdmin
     .from("gift_receipt_facts")
@@ -129,17 +157,16 @@ async function loadCurrentReceiptFile({
     .maybeSingle();
 
   assertRead(facts.error, "Failed to load the receipt facts.");
-  const factsRow = isRecord(facts.data) ? facts.data : null;
-  const factsId = factsRow ? asString(factsRow.id) : null;
-  const factsVersion = factsRow ? positiveNumber(factsRow.facts_version) : null;
+  const parsedFacts = staffReceiptFactsSchema.safeParse(facts.data);
 
-  const receiptNumber = factsRow
-    ? positiveNumber(factsRow.receipt_number)
-    : null;
-
-  if (!factsId || factsVersion === null || receiptNumber === null) {
+  if (!parsedFacts.success) {
     throw new ApiHttpError(404, NOT_FOUND);
   }
+
+  const factsRow = parsedFacts.data;
+  const factsId = factsRow.id;
+  const factsVersion = factsRow.facts_version;
+  const receiptNumber = factsRow.receipt_number;
 
   const receiptContext = await loadReceiptDeliveryContext({
     supabaseAdmin,
@@ -164,7 +191,8 @@ async function loadCurrentReceiptFile({
     .maybeSingle();
 
   assertRead(file.error, "Failed to load the receipt file.");
-  const fileRow = isRecord(file.data) ? file.data : null;
+  const parsedFile = staffReceiptFileRowSchema.safeParse(file.data);
+  const fileRow = parsedFile.success ? parsedFile.data : null;
 
   if (fileRow?.receipt_file_reissue_pending === true) {
     return {
@@ -181,15 +209,20 @@ async function loadCurrentReceiptFile({
 
   const storageKey = fileRow ? asString(fileRow.storage_key) : null;
   const sha256 = fileRow ? asString(fileRow.sha256) : null;
-  const byteSize = fileRow ? positiveNumber(fileRow.byte_size) : null;
+  const byteSize = fileRow?.byte_size ?? null;
 
-  if (fileRow?.status === "ready" && storageKey && sha256 && byteSize) {
+  if (
+    fileRow?.status === "ready" &&
+    storageKey &&
+    sha256 &&
+    byteSize !== null
+  ) {
     if (
       !(await receiptFileMayBeReleased(
         supabaseAdmin,
         tenantId,
         storageKey,
-        factsRow?.lines_snapshot,
+        factsRow.lines_snapshot,
       ))
     ) {
       return {

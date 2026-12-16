@@ -367,10 +367,32 @@ function requestContext(command: Request): FixtureContext {
   }
 }
 
+const RESUMED_BY_ROUTE = "99999999-9999-4999-8999-999999999999";
+
+function requestKey(command: Request) {
+  return command.resumeMessageId === undefined
+    ? `key-${command.key}`
+    : `inbound-email-route-resume/${command.resumeMessageId}/route-${RESUMED_BY_ROUTE}`;
+}
+
 function requestInput(command: Request): FixtureInput {
+  const tenantId = entryAt(tenants, command.tenant);
+  const idempotencyKey = requestKey(command);
+
+  if (command.resumeMessageId !== undefined) {
+    return {
+      tenantId,
+      idempotencyKey,
+      productArea: "email",
+      workflowName: "email/inbound-email.process.requested",
+      subject: { type: "email_inbound_message", id: command.resumeMessageId },
+      context: { resumedByRouteId: RESUMED_BY_ROUTE },
+    };
+  }
+
   return {
-    tenantId: entryAt(tenants, command.tenant),
-    idempotencyKey: `key-${command.key}`,
+    tenantId,
+    idempotencyKey,
     productArea: command.area ?? "email",
     workflowName: `${command.area ?? "email"}/process-${command.key}`,
     subject: { type: "outbox", id: `subject-${command.key}` },
@@ -381,7 +403,7 @@ function requestInput(command: Request): FixtureInput {
 const rowKey = (row: Row) => keyOf(row.tenant_id, row.idempotency_key);
 
 const commandKey = (cmd: Request) =>
-  keyOf(entryAt(tenants, cmd.tenant), `key-${cmd.key}`);
+  keyOf(entryAt(tenants, cmd.tenant), requestKey(cmd));
 
 const fixtureId = (prefix: string, n: number) =>
   prefix + String(n).padStart(12, "0");
@@ -2269,6 +2291,7 @@ type ReportScan = {
 };
 
 type Report = {
+  resumeFirstMessage?: true;
   rows: ("refuse" | "throw" | "disabled")[];
   scans: ReportScan[];
 };
@@ -2294,16 +2317,25 @@ const reportScans: fc.Arbitrary<ReportScan> = fc.record(
   { requiredKeys: ["send", "release", "messages", "deferred"] },
 );
 
-const reportCases: fc.Arbitrary<Report> = fc.record({
-  rows: fc.array(fc.constantFrom("refuse", "throw", "disabled"), {
-    minLength: 1,
-    maxLength: 3,
+const reportSequence = fc.array(reportScans, { minLength: 1, maxLength: 3 });
+
+const reportCases: fc.Arbitrary<Report> = fc.oneof(
+  fc.record({
+    rows: fc.array(fc.constantFrom("refuse", "throw", "disabled"), {
+      minLength: 1,
+      maxLength: 3,
+    }),
+    scans: reportSequence,
   }),
-  scans: fc.array(reportScans, { minLength: 1, maxLength: 3 }),
-});
+  fc.record({
+    resumeFirstMessage: fc.constant(true),
+    rows: fc.tuple(),
+    scans: reportSequence,
+  }),
+);
 
 function resolveReport(history: Report): History {
-  return [
+  const commands: History = [
     ...history.rows.map((start, key): Request => ({
       ...request(key % 2, key, start === "disabled" ? "accept" : start),
       area: "donations",
@@ -2323,7 +2355,27 @@ function resolveReport(history: Report): History {
       ...(item.dueUnreadable && { fault: "read" as const }),
     })),
   ];
+
+  if (!history.resumeFirstMessage) {
+    return commands;
+  }
+
+  const initial = { ...scan(10), messages: 1 };
+  const message = entryAt(entryAt(inboxAt([initial]), 0).messages, 0);
+
+  return [
+    initial,
+    {
+      ...request(0, 0, "refuse"),
+      preexisting: true,
+      resumeMessageId: message.id,
+    },
+    ...commands,
+  ];
 }
+
+const ROUTE_RESUME_DUE =
+  "a refused route resume is due after the first handoff of the same message";
 
 const RELEASE_AFTER_THROW = "a thrown handoff whose claim release is refused";
 const RELEASE_AFTER_SEND = "a finished handoff whose claim release is refused";
@@ -2384,6 +2436,7 @@ const reportHistories = {
     },
   ],
   states: [
+    ROUTE_RESUME_DUE,
     RELEASE_AFTER_THROW,
     RELEASE_AFTER_SEND,
     INBOUND_THROWN,
@@ -2400,6 +2453,23 @@ const reportHistories = {
     NO_BATCH,
   ],
   constructed: [
+    {
+      name: ROUTE_RESUME_DUE,
+      enters: [ROUTE_RESUME_DUE, WORK_AFTER_FAILURE],
+      build: (): Report => ({
+        resumeFirstMessage: true,
+        rows: [],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 0,
+            deferred: 0,
+            inboxFault: "settings",
+          },
+        ],
+      }),
+    },
     {
       name: BATCH_FAILED,
       enters: [BATCH_FAILED],
@@ -2686,10 +2756,30 @@ function reportStates(plan: History, trace: Trace) {
       }
     }
 
+    const previousRows = steps[i - 1]?.rows ?? [];
+
+    if (
+      previousRows.some(
+        (row) =>
+          row.idempotency_key.startsWith("inbound-email-route-resume/") &&
+          row.status === "failed" &&
+          Date.parse(row.next_attempt_at) <= step.at &&
+          previousRows.some(
+            (first) =>
+              first.tenant_id === row.tenant_id &&
+              first.subject_id === row.subject_id &&
+              first.id !== row.id &&
+              first.status === "dispatched",
+          ),
+      )
+    ) {
+      states.add(ROUTE_RESUME_DUE);
+    }
+
     const kept = new Set(steps[i - 1]?.remainingClaims);
 
     if (
-      (steps[i - 1]?.rows ?? []).some(
+      previousRows.some(
         (row) =>
           (row.status === "pending" || row.status === "failed") &&
           kept.has(claimOf(row.tenant_id, row.subject_type, row.subject_id)),
@@ -3586,6 +3676,14 @@ oracleProperty({
   driver: runDispatch,
   check: checkReport,
   calibrations: [
+    {
+      name: "drop the due route resume after a deferred inbox read fails",
+      law: "reported recovery failures",
+      history: { constructed: ROUTE_RESUME_DUE },
+      corrupt: changeTrace((steps) => {
+        entryAt(steps, 2).calls = [];
+      }),
+    },
     {
       name: "replace the previous failures with the batch error",
       law: "reported recovery failures",

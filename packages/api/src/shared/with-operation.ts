@@ -26,6 +26,8 @@ import {
   toApiHttpError,
   toErrorResponse,
 } from "./http-errors";
+import { isText } from "./json-coerce";
+import { isNextPrerenderControlFlowError } from "./prerender-control-flow";
 import { confirmPlatformOperator } from "./platform-operator";
 import {
   createRequestSessionClient,
@@ -89,33 +91,9 @@ export interface OperationOptions {
 const NOT_AN_OPERATOR =
   "Forbidden: requires a platform operator whose session passed a second factor";
 
-/**
- * Next.js Cache Components may prerender GET Route Handlers. Control-flow errors
- * (bail out / resume at request time) must propagate — never map them to JSON 500s.
- */
-function isNextPrerenderControlFlowError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-
-  const digest =
-    "digest" in error ? (error as { digest?: unknown }).digest : undefined;
-
-  if (
-    digest === "NEXT_PRERENDER_INTERRUPTED" ||
-    digest === "HANGING_PROMISE_REJECTION"
-  ) {
-    return true;
-  }
-
-  return (
-    error instanceof Error && error.message.includes("bail out of prerendering")
-  );
-}
-
 function isJsonErrorBody(
   body: unknown,
-): body is Record<string, unknown> & { error: string } {
+): body is { error: string; requestId?: unknown } {
   return (
     typeof body === "object" &&
     body !== null &&
@@ -144,9 +122,9 @@ async function normalizeHandlerErrorResponse(
   }
 
   try {
-    const body = await response.clone().json();
+    const body: unknown = await response.clone().json();
 
-    if (!isJsonErrorBody(body) || typeof body.requestId === "string") {
+    if (!isJsonErrorBody(body) || isText(body.requestId)) {
       return response;
     }
 
@@ -296,6 +274,10 @@ function authenticatedOperation<
         await normalizeHandlerErrorResponse(response, requestId),
       );
     } catch (error) {
+      /**
+       * Next.js Cache Components may prerender GET Route Handlers. Control-flow errors
+       * (bail out / resume at request time) must propagate — never map them to JSON 500s.
+       */
       if (isNextPrerenderControlFlowError(error)) {
         throw error;
       }

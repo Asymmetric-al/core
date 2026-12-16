@@ -1,5 +1,6 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { visitorAddress } from "@asym/auth/visitor-address";
+import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
 import { quoteGiftProcessingFee } from "../fee-policy";
@@ -20,7 +21,7 @@ export type GuestIntakeCommand =
 
 export type GuestIntakeRpc = (
   fn: GuestIntakeCommand,
-  args: Record<string, unknown>,
+  args: JsonObject,
 ) => Promise<{ data: unknown; error: GuestRpcError | null }>;
 
 export type ProviderPaymentReading = {
@@ -70,7 +71,7 @@ const contactNameSchema = z
 const cleanContactName = (value: string | null | undefined) => {
   const trimmed = value?.trim();
 
-  return trimmed ? trimmed : null;
+  return trimmed || null;
 };
 
 const lineSchema = z
@@ -143,7 +144,9 @@ const INPUT_REFUSALS = new Set([
   "source_site_not_admitted",
 ]);
 
-const json = (status: number, body: unknown) => Response.json(body, { status });
+const json = (status: number, body: JsonObject) =>
+  Response.json(body, { status });
+
 const unavailable = () => json(503, { error: "giving_unavailable" });
 
 const notStarted = () =>
@@ -166,11 +169,14 @@ function refusal(error: GuestRpcError): Response {
       error.details ?? "",
     );
 
-    return bounds
+    const minRaw = bounds?.[1];
+    const maxRaw = bounds?.[2];
+
+    return minRaw && maxRaw
       ? json(400, {
           error: "amount_out_of_range",
-          minCents: Number(bounds[1]!.replaceAll(",", "")),
-          maxCents: Number(bounds[2]!.replaceAll(",", "")),
+          minCents: Number(minRaw.replaceAll(",", "")),
+          maxCents: Number(maxRaw.replaceAll(",", "")),
           currency: "usd",
         })
       : json(400, { error: "amount_out_of_range" });
@@ -276,7 +282,7 @@ const RECHECK = new Set([
 async function readings(
   deps: GuestIntakeDeps,
   reads: { payment_intent: string; account: string }[],
-) {
+): Promise<Record<string, ProviderPaymentReading | { fault: true }>> {
   const answers = await Promise.all(
     reads.map(async (read) => {
       try {
@@ -291,18 +297,24 @@ async function readings(
 
         return [read.payment_intent, reading] as const;
       } catch {
-        return [read.payment_intent, { fault: true }] as const;
+        return [read.payment_intent, { fault: true as const }] as const;
       }
     }),
   );
 
-  return Object.fromEntries(answers);
+  const result: Record<string, ProviderPaymentReading | { fault: true }> = {};
+
+  for (const [key, value] of answers) {
+    result[key] = value;
+  }
+
+  return result;
 }
 
 async function call(
   rpc: GuestIntakeRpc,
   fn: GuestIntakeCommand,
-  args: Record<string, unknown>,
+  args: JsonObject,
 ) {
   try {
     return await rpc(fn, args);
@@ -501,17 +513,21 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
     };
 
     const signedInGift = async (who: GuestActor) => {
-      const first = body.lines[0]!;
+      const first = body.lines.at(0);
+
+      if (!first) {
+        return invalid();
+      }
 
       const wrapper: GuestIntakeCommand = first.fundId
         ? "signed_in_gift_for_fund"
         : "signed_in_gift_for_worker";
 
-      const anchor = first.fundId
+      const anchor: JsonObject = first.fundId
         ? { p_fund_id: first.fundId }
-        : { p_missionary_id: first.missionaryId };
+        : { p_missionary_id: first.missionaryId ?? null };
 
-      const giftRequest = {
+      const giftRequest: JsonObject = {
         host,
         key: body.key,
         lines,
@@ -525,7 +541,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
         address,
       };
 
-      const step = (name: string, extra: Record<string, unknown> = {}) =>
+      const step = (name: string, extra: JsonObject = {}) =>
         call(rpc, wrapper, {
           ...anchor,
           p_step: name,
@@ -534,10 +550,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
 
       const noAccount = async () => noDonorAccount(await step("guest_way"));
 
-      const begin = async (
-        name: string,
-        extra: Record<string, unknown> = {},
-      ) => {
+      const begin = async (name: string, extra: JsonObject = {}) => {
         const answer = await step(name, extra);
 
         return isNoDonorAccount(answer.error) ? await noAccount() : answer;
@@ -559,13 +572,21 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
         Response | "existing" | "clear"
       > => {
         let asked = await step("check", { provider: {} });
-        let parsed = asked.error ? null : repeatSchema.safeParse(asked.data);
 
-        if (parsed?.success && parsed.data.state === "needs_provider") {
+        let repeatParsed = asked.error
+          ? null
+          : repeatSchema.safeParse(asked.data);
+
+        if (
+          repeatParsed?.success &&
+          repeatParsed.data.state === "needs_provider"
+        ) {
           asked = await step("check", {
-            provider: await readings(deps, parsed.data.reads),
+            provider: await readings(deps, repeatParsed.data.reads),
           });
-          parsed = asked.error ? null : repeatSchema.safeParse(asked.data);
+          repeatParsed = asked.error
+            ? null
+            : repeatSchema.safeParse(asked.data);
         }
 
         if (isNoDonorAccount(asked.error)) {
@@ -580,11 +601,14 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
           return refusal(asked.error);
         }
 
-        if (!parsed?.success || parsed.data.state === "needs_provider") {
+        if (
+          !repeatParsed?.success ||
+          repeatParsed.data.state === "needs_provider"
+        ) {
           return notStarted();
         }
 
-        const checked = parsed.data;
+        const checked = repeatParsed.data;
 
         if (checked.state !== "paused") {
           return checked.state;

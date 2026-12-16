@@ -19965,7 +19965,7 @@
     },
     {
       "file": "tests/unit/packages/api/donate/guest-intake-route.test.ts",
-      "line": 22,
+      "line": 30,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -19975,7 +19975,7 @@
     },
     {
       "file": "tests/unit/packages/api/donate/guest-intake-route.test.ts",
-      "line": 24,
+      "line": 32,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -19985,7 +19985,7 @@
     },
     {
       "file": "tests/unit/packages/api/donate/guest-intake-route.test.ts",
-      "line": 62,
+      "line": 70,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -19995,7 +19995,7 @@
     },
     {
       "file": "tests/unit/packages/api/donate/guest-intake-route.test.ts",
-      "line": 76,
+      "line": 84,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -20005,7 +20005,7 @@
     },
     {
       "file": "tests/unit/packages/api/donate/guest-intake-route.test.ts",
-      "line": 84,
+      "line": 92,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -20275,7 +20275,7 @@
     },
     {
       "file": "tests/unit/packages/api/donor-portal/patch-avatar-url.test.ts",
-      "line": 74,
+      "line": 73,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -23425,7 +23425,7 @@
     },
     {
       "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
-      "line": 7,
+      "line": 18,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -23435,7 +23435,7 @@
     },
     {
       "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
-      "line": 12,
+      "line": 23,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -23485,7 +23485,7 @@
     },
     {
       "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
-      "line": 33,
+      "line": 35,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -23495,7 +23495,7 @@
     },
     {
       "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
-      "line": 38,
+      "line": 40,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -23505,7 +23505,7 @@
     },
     {
       "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
-      "line": 46,
+      "line": 48,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -23515,7 +23515,7 @@
     },
     {
       "file": "tests/unit/packages/api/wp4b-wave2a-zero-admin-fallback.test.ts",
-      "line": 38,
+      "line": 39,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -23525,7 +23525,7 @@
     },
     {
       "file": "tests/unit/packages/api/wp4b-wave2a-zero-admin-fallback.test.ts",
-      "line": 44,
+      "line": 45,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -23535,7 +23535,7 @@
     },
     {
       "file": "tests/unit/packages/api/wp4b-wave2a-zero-admin-fallback.test.ts",
-      "line": 49,
+      "line": 50,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -23545,7 +23545,7 @@
     },
     {
       "file": "tests/unit/packages/api/wp4b-wave2a-zero-admin-fallback.test.ts",
-      "line": 57,
+      "line": 58,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

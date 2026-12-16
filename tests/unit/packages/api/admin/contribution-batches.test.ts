@@ -2334,6 +2334,242 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
     30_000,
   );
 
+  it("refuses a donor before reading or writing a receipt batch", async () => {
+    const { POST } = await routeModule();
+    const client = memoryClient(routeTables(1));
+
+    const response = await POST({
+      auth: {
+        ...routeAuth,
+        role: "donor",
+        memberships: membershipsForRole("donor", ROUTE_TENANT),
+      },
+      requestId: "request_route",
+      supabaseAdmin: client,
+      request: new Request(
+        "https://admin.example.test/api/admin/contribution-batches",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            actionType: "resend_receipt",
+            confirmationToken: ROUTE_TOKEN,
+            records: [{ id: routeGift(1), stagedGiftId: routeStaged(1) }],
+          }),
+        },
+      ),
+    });
+
+    expect(response.status).toBe(403);
+    expect(client.calls).toEqual([]);
+    expect(client.writes).toEqual([]);
+    expect(spies.action).not.toHaveBeenCalled();
+  });
+
+  it("leaves the id to the database for a non-GUID token and preserves preview extras", async () => {
+    const { POST } = await routeModule();
+    const client = memoryClient(routeTables(11));
+
+    const previewSnapshot = {
+      previewId: "preview",
+      totalCount: 11,
+      selectionHash: "selection",
+      reviewed: { amount: -12, note: "" },
+    };
+
+    const response = await POST({
+      auth: routeAuth,
+      requestId: "request_route",
+      supabaseAdmin: client,
+      request: new Request(
+        "https://admin.example.test/api/admin/contribution-batches",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            actionType: "resend_receipt",
+            confirmationToken: "confirm",
+            previewSnapshot,
+            records: Array.from({ length: 11 }, (_, i) => ({
+              id: routeGift(i + 1),
+            })),
+          }),
+        },
+      ),
+    });
+
+    expect(response.status).toBe(200);
+    expect(client.writes[0]?.rows).not.toHaveProperty("id");
+    expect(client.writes[0]?.rows).toMatchObject({
+      confirmation_snapshot: { confirmationToken: "confirm" },
+      preview_snapshot: previewSnapshot,
+      total_count: 11,
+    });
+    expect(client.writes[1]?.rows).toHaveLength(11);
+  });
+
+  it.each([1, 11])(
+    "propagates a competing insert conflict for %i gifts to the operation handler",
+    async (count) => {
+      const { POST } = await routeModule();
+      const client = memoryClient(routeTables(count));
+
+      const conflict = { data: null, error: { code: "23505" } };
+
+      const supabaseAdmin = {
+        from(table: string) {
+          const query = client.from(table);
+
+          if (table !== "contribution_operation_batches") {
+            return query;
+          }
+
+          return Object.assign(query, {
+            insert: () =>
+              Object.assign(Promise.resolve(conflict), {
+                select: () => ({ single: async () => conflict }),
+              }),
+          });
+        },
+      };
+
+      await expect(
+        POST({
+          auth: routeAuth,
+          requestId: "request_route",
+          supabaseAdmin,
+          request: new Request(
+            "https://admin.example.test/api/admin/contribution-batches",
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                actionType: "resend_receipt",
+                confirmationToken: ROUTE_TOKEN,
+                records: Array.from({ length: count }, (_, i) => ({
+                  id: routeGift(i + 1),
+                })),
+              }),
+            },
+          ),
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        message:
+          "This confirmation was already used. Close the dialog and start again.",
+      });
+      expect(
+        client.calls.filter(
+          (call) => call === "from:contribution_operation_batches",
+        ),
+      ).toHaveLength(3);
+      expect(spies.action).not.toHaveBeenCalled();
+      expect(client.writes).toEqual([]);
+    },
+  );
+
+  it.each([
+    {
+      column: "operation",
+      operation: "not_an_operation",
+      source: "bulk_action",
+    },
+    { column: "source", operation: "resend_receipt", source: "not_a_source" },
+  ])(
+    "rejects a malformed stored $column as a server error before claiming work",
+    async ({ operation, source }) => {
+      const { POST_PROCESS_BATCH } = await routeModule();
+
+      const client = memoryClient({
+        ...routeTables(1),
+        contribution_operation_batches: [
+          {
+            id: ROUTE_TOKEN,
+            tenant_id: ROUTE_TENANT,
+            created_by_profile_id: ROUTE_ACTOR,
+            operation,
+            source_surface: source,
+            execution_mode: "background",
+            status: "running",
+            total_count: 1,
+          },
+        ],
+        contribution_operation_batch_items: [
+          {
+            id: "pending",
+            tenant_id: ROUTE_TENANT,
+            batch_id: ROUTE_TOKEN,
+            donation_id: routeGift(1),
+            status: "pending",
+          },
+        ],
+      });
+
+      const response = await POST_PROCESS_BATCH({
+        auth: routeAuth,
+        requestId: "request_route",
+        supabaseAdmin: client,
+        routeContext: { params: Promise.resolve({ batchId: ROUTE_TOKEN }) },
+      });
+
+      expect(response.status).toBe(500);
+      await expect(response.json()).resolves.toEqual({
+        error: "Internal error",
+        requestId: "request_route",
+      });
+      expect(client.writes).toEqual([]);
+      expect(client.calls).toEqual(["from:contribution_operation_batches"]);
+    },
+  );
+
+  it("returns zero, missing and signed counts for a closed batch without writing", async () => {
+    const { POST_PROCESS_BATCH } = await routeModule();
+
+    const client = memoryClient({
+      ...routeTables(0),
+      contribution_operation_batches: [
+        {
+          id: ROUTE_TOKEN,
+          tenant_id: ROUTE_TENANT,
+          created_by_profile_id: ROUTE_ACTOR,
+          operation: "resend_receipt",
+          status: "complete_with_issues",
+          processed_count: -3,
+          succeeded_count: 0,
+          skipped_count: 2,
+          failed_count: null,
+        },
+      ],
+    });
+
+    const response = await POST_PROCESS_BATCH({
+      auth: routeAuth,
+      requestId: "request_route",
+      supabaseAdmin: client,
+      routeContext: {
+        params: Promise.resolve({ batchId: [ROUTE_TOKEN, "other"] }),
+      },
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      batch: {
+        results: [],
+        status: "complete_with_issues",
+        summary: {
+          processed: -3,
+          succeeded: 0,
+          skipped: 2,
+          failed: 0,
+          followUpTasksCreated: 0,
+        },
+      },
+      requestId: "request_route",
+    });
+    expect(client.writes).toEqual([]);
+    expect(spies.action).not.toHaveBeenCalled();
+  });
+
   it("answers a resend_receipt batch of 3 gifts at once, as before", async () => {
     const { POST } = await routeModule();
     const client = memoryClient(routeTables(3));

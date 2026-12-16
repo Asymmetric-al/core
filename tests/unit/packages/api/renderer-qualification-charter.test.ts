@@ -68,6 +68,20 @@ function candidateIssueCodes(
 }
 
 describe("canonicalizeQualificationValue", () => {
+  it("keeps raw qualification fields and JSON failures on the version 1 path", () => {
+    const marker = Symbol("extra");
+
+    const raw = {
+      z: [new Date(0), new Set([1]), new Map([["x", 2]])],
+      a: { z: 1, [marker]: 2, a: [marker, undefined, () => 1] },
+    };
+
+    expect(canonicalizeQualificationValue(raw)).toBe(
+      '{"a":{"a":[null,null,null],"z":1},"z":[{},{},{}]}',
+    );
+    expect(() => digestQualificationValue({ count: 1n })).toThrow(TypeError);
+  });
+
   it("orders keys by code unit so digests do not depend on the runtime locale", () => {
     // "a".localeCompare("B") is negative under locale collation but "a" sorts
     // after "B" by code unit. Pinning the code-unit result keeps the digest
@@ -82,6 +96,35 @@ describe("canonicalizeQualificationValue", () => {
 });
 
 describe("freezeRendererQualificationCharter", () => {
+  it("checks all own fields of approval and budget records", () => {
+    const input = buildFixtureContestInput();
+
+    const issues = validateRendererQualificationCharterInput({
+      ...input,
+      approvals: input.approvals.map((approval) => ({
+        ...approval,
+        ["__proto__"]: false,
+      })),
+      budgets: input.budgets.map((budget) => ({
+        ...budget,
+        ["__proto__"]: false,
+      })),
+    });
+
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        path: "approvals.0",
+        code: "approval_invalid",
+      }),
+    );
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        path: "budgets.0",
+        code: "protocol_fixed_field_changed",
+      }),
+    );
+  });
+
   it("freezes a complete charter with exact candidates, corpus, gates, weights, and budgets", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
@@ -128,6 +171,27 @@ describe("freezeRendererQualificationCharter", () => {
     expect(() => {
       (charter.budgets as unknown as unknown[]).push({});
     }).toThrow(TypeError);
+  });
+
+  it("freezes a value an accepted charter keeps under an own __proto__ key", () => {
+    const input = structuredClone(buildFixtureContestInput());
+
+    Object.defineProperty(input.roles, "__proto__", {
+      value: { planted: 1 },
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+
+    const charter = freezeRendererQualificationCharter(input);
+
+    const kept: unknown = Object.getOwnPropertyDescriptor(
+      charter.roles,
+      "__proto__",
+    )?.value;
+
+    expect(kept).toEqual({ planted: 1 });
+    expect(Object.isFrozen(kept)).toBe(true);
   });
 
   it("digests identically for reordered order-insensitive collections", () => {

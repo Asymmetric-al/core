@@ -1,4 +1,5 @@
 import { toJsonObject } from "@asym/database/types";
+import type { TablesInsert } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -15,6 +16,7 @@ import {
   processPersistedContributionBatch,
 } from "./process-batch";
 import { assertSelectionInTenant } from "./selection";
+import { batchPayloadSchema } from "./types";
 import {
   ApiHttpError,
   ensureJsonBody,
@@ -40,16 +42,14 @@ const batchRecordSchema = z.object({
   id: lowerCaseGuid,
   stagedGiftId: lowerCaseGuid.nullable().optional(),
   receiptStatus: z.string().nullable().optional(),
-  payload: z.record(z.string(), z.unknown()).optional().default({}),
+  payload: batchPayloadSchema.optional().default({}),
 });
 
-const previewSnapshotSchema = z
-  .object({
-    previewId: z.string().trim().min(1),
-    totalCount: z.number().int().positive(),
-    selectionHash: z.string().trim().min(1),
-  })
-  .passthrough();
+const previewSnapshotSchema = z.looseObject({
+  previewId: z.string().trim().min(1),
+  totalCount: z.number().int().positive(),
+  selectionHash: z.string().trim().min(1),
+});
 
 export const batchRequestSchema = z
   .object({
@@ -65,7 +65,7 @@ export const batchRequestSchema = z
     for (const [index, record] of body.records.entries()) {
       if (seenRecordIds.has(record.id)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           path: ["records", index, "id"],
           message: "Duplicate contribution id in batch request.",
         });
@@ -75,6 +75,8 @@ export const batchRequestSchema = z
       seenRecordIds.add(record.id);
     }
   });
+
+const routeBatchId = z.string().min(1);
 
 async function getBatchIdFromRouteContext(
   routeContext: OperationRouteContext | undefined,
@@ -86,11 +88,15 @@ async function getBatchIdFromRouteContext(
     return batchId[0] ?? null;
   }
 
-  return typeof batchId === "string" && batchId.length > 0 ? batchId : null;
+  const parsed = routeBatchId.safeParse(batchId);
+
+  return parsed.success ? parsed.data : null;
 }
 
 export const POST = withPlatformOperation(
   async ({ auth, request, requestId, supabaseAdmin }) => {
+    let replayingDuplicate = false;
+
     try {
       const body = batchRequestSchema.parse(await ensureJsonBody(request));
 
@@ -129,6 +135,8 @@ export const POST = withPlatformOperation(
         : null;
 
       const replayOrConflict = async () => {
+        replayingDuplicate = true;
+
         const replayed = replayInput
           ? await replayContributionBatch(replayInput)
           : null;
@@ -158,41 +166,42 @@ export const POST = withPlatformOperation(
       });
 
       if (executionMode === "background") {
+        const batchRow: TablesInsert<"contribution_operation_batches"> = {
+          tenant_id: auth.tenantId,
+          operation: body.actionType,
+          risk_level: bulkPolicy.riskLevel,
+          source_surface: "bulk_action",
+          status: "running",
+          execution_mode: "background",
+          total_count: body.records.length,
+          reason: body.reason ?? null,
+          selection_snapshot: toJsonObject({
+            records: body.records,
+          }),
+          preview_snapshot: toJsonObject(body.previewSnapshot ?? {}),
+          confirmation_snapshot: {
+            confirmationToken: body.confirmationToken,
+          },
+          created_by_profile_id: auth.profileId,
+          started_at: new Date().toISOString(),
+        };
+
         const { data, error } = await supabaseAdmin
           .from("contribution_operation_batches")
-          .insert({
-            ...(tokenBatchId ? { id: tokenBatchId } : {}),
-            tenant_id: auth.tenantId,
-            operation: body.actionType,
-            risk_level: bulkPolicy.riskLevel,
-            source_surface: "bulk_action",
-            status: "running",
-            execution_mode: "background",
-            total_count: body.records.length,
-            reason: body.reason ?? null,
-            selection_snapshot: toJsonObject({
-              records: body.records,
-            }),
-            preview_snapshot: toJsonObject(body.previewSnapshot ?? {}),
-            confirmation_snapshot: {
-              confirmationToken: body.confirmationToken,
-            },
-            created_by_profile_id: auth.profileId,
-            started_at: new Date().toISOString(),
-          })
+          .insert(tokenBatchId ? { id: tokenBatchId, ...batchRow } : batchRow)
           .select("id")
           .single();
 
         // A concurrent duplicate of this request created the batch first.
         if (isUniqueViolation(error)) {
-          return replayOrConflict();
+          return await replayOrConflict();
         }
 
         if (error) {
           throw new Error(error.message);
         }
 
-        const batchId = (data as { id?: string } | null)?.id ?? null;
+        const batchId = data?.id ?? null;
 
         if (batchId) {
           const { error: itemError } = await supabaseAdmin
@@ -274,7 +283,7 @@ export const POST = withPlatformOperation(
           });
 
         if (isUniqueViolation(error)) {
-          return replayOrConflict();
+          return await replayOrConflict();
         }
 
         if (error) {
@@ -375,6 +384,10 @@ export const POST = withPlatformOperation(
 
       return NextResponse.json({ batch, requestId });
     } catch (error) {
+      if (replayingDuplicate) {
+        throw error;
+      }
+
       return toErrorResponse(
         error,
         "Failed to process contribution batch.",

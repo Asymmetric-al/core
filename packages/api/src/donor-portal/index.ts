@@ -1,15 +1,14 @@
 import { getAuthContext, requireRoleClass } from "@asym/auth/context";
-import type { AuthenticatedContext } from "@asym/auth/context";
 import { isE2EAuthBypassEnabled } from "@asym/auth/e2e-auth";
 import { custodyImagePath } from "@asym/database/media-address";
 import { toJsonObject } from "@asym/database/types";
+import type { JsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
 
 import { getDemoDonorPortalSnapshot } from "./demo-snapshot";
 import {
   getDonorPortalSnapshot,
   readCurrentDonorAvatarState,
-  readCurrentDonorAvatarUrl,
   resolveDonorPortalContext,
 } from "./service";
 import { donorPortalPatchSchema } from "./settings-patch";
@@ -35,9 +34,33 @@ const AVATAR_CHOICE_ERROR = "Choose a profile photo from your uploads.";
 const PROFILE_NOT_FOUND_ERROR =
   "Your account profile was not found. Nothing was saved.";
 
+function isExplicitlyTrue(value: boolean | null | undefined): boolean {
+  return value === true;
+}
+
+type PatchDonorAvatarState = {
+  state: "custody" | "cleared" | "none";
+  url: string | null;
+};
+
+async function resolvePatchDonorAvatarState(
+  sessionClient: Parameters<typeof readCurrentDonorAvatarState>[0],
+  input: { tenantId: string; donorId: string; loginId: string | null },
+): Promise<PatchDonorAvatarState> {
+  if (!input.loginId) {
+    return { state: "none", url: null };
+  }
+
+  return await readCurrentDonorAvatarState(sessionClient, {
+    tenantId: input.tenantId,
+    donorId: input.donorId,
+    loginId: input.loginId,
+  });
+}
+
 const getDonorPortal = withOperation(
   async ({ sessionClient, auth, request }) => {
-    const ctx = auth as AuthenticatedContext;
+    const ctx = auth;
 
     const [portal, organizationWebsiteHost] = await Promise.all([
       getDonorPortalSnapshot({
@@ -63,7 +86,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
       if (
         authContext.isAuthenticated &&
-        typeof authContext.userId === "string" &&
+        authContext.userId !== null &&
         authContext.userId.startsWith("e2e-") &&
         authContext.tenantId
       ) {
@@ -83,7 +106,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
 export const PATCH = withOperation(
   async ({ sessionClient, auth, request }) => {
-    const ctx = auth as AuthenticatedContext;
+    const ctx = auth;
     const patch = donorPortalPatchSchema.parse(await ensureJsonBody(request));
 
     const { profile, donor, loginId } = await resolveDonorPortalContext(
@@ -98,34 +121,22 @@ export const PATCH = withOperation(
       if (patch.avatarUrl === null) {
         avatarAssetToSet = null;
       } else {
-        const avatarState =
-          typeof readCurrentDonorAvatarState === "function" && loginId
-            ? await readCurrentDonorAvatarState(sessionClient, {
-                tenantId: ctx.tenantId,
-                donorId: donor.id,
-                loginId,
-              })
-            : typeof readCurrentDonorAvatarUrl === "function" && loginId
-              ? {
-                  state: "none" as const,
-                  url: await readCurrentDonorAvatarUrl(sessionClient, {
-                    tenantId: ctx.tenantId,
-                    donorId: donor.id,
-                    loginId,
-                  }),
-                }
-              : { state: "none" as const, url: null };
+        const avatarState = await resolvePatchDonorAvatarState(sessionClient, {
+          tenantId: ctx.tenantId,
+          donorId: donor.id,
+          loginId,
+        });
 
         const isCustodyPatch = Boolean(custodyImagePath(patch.avatarUrl));
+        let unchanged = false;
 
-        const unchanged =
-          avatarState.state === "cleared"
-            ? false
-            : isCustodyPatch
-              ? patch.avatarUrl === avatarState.url
-              : patch.avatarUrl === avatarState.url ||
-                patch.avatarUrl === profile.avatar_url ||
-                patch.avatarUrl === donor.avatar_url;
+        if (avatarState.state !== "cleared") {
+          unchanged = isCustodyPatch
+            ? patch.avatarUrl === avatarState.url
+            : patch.avatarUrl === avatarState.url ||
+              patch.avatarUrl === profile.avatar_url ||
+              patch.avatarUrl === donor.avatar_url;
+        }
 
         if (!unchanged) {
           const canonical = custodyImagePath(patch.avatarUrl);
@@ -179,13 +190,13 @@ export const PATCH = withOperation(
         );
       }
 
-      if (ready !== true) {
+      if (!isExplicitlyTrue(ready)) {
         throw new ApiHttpError(400, AVATAR_CHOICE_ERROR);
       }
     }
 
-    const profileUpdate: Record<string, unknown> = {};
-    const donorUpdate: Record<string, unknown> = {};
+    const profileUpdate: JsonObject = {};
+    const donorUpdate: JsonObject = {};
 
     if (patch.firstName !== undefined) {
       profileUpdate.first_name = patch.firstName || null;

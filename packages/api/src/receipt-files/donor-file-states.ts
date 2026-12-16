@@ -6,18 +6,6 @@ import type { RequestSessionClient } from "../shared/request-session-client";
 const IDS_PER_READ = 100;
 const CLAIM_LEASE_MS = 10 * 60_000;
 
-type ReadResult = {
-  data: unknown;
-  error: { message?: string } | null;
-};
-
-type ReceiptFileStateClient = {
-  rpc(
-    fn: "donor_own_receipt_file_states",
-    args: { p_posted_gift_ids: string[] },
-  ): PromiseLike<ReadResult>;
-};
-
 const stateRowSchema = z.object({
   posted_gift_id: z.guid(),
   facts_id: z.guid(),
@@ -45,7 +33,7 @@ function claimIsLive(file: StateRow | undefined, now: number) {
     return false;
   }
 
-  if (typeof file.claimed_at !== "string") {
+  if (file.claimed_at === null) {
     return false;
   }
 
@@ -78,11 +66,10 @@ export async function loadDonorReceiptFiles(
     return files;
   }
 
-  const rpcClient = sessionClient as unknown as ReceiptFileStateClient;
   const latestByGift = new Map<string, StateRow>();
 
   for (const group of inGroups(giftIds)) {
-    const result = await rpcClient.rpc("donor_own_receipt_file_states", {
+    const result = await sessionClient.rpc("donor_own_receipt_file_states", {
       p_posted_gift_ids: group,
     });
 

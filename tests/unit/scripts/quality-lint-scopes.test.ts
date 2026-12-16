@@ -2210,4 +2210,77 @@ describe("lint scopes through the real root config", () => {
     },
     timeout,
   );
+
+  it(
+    "checks each retired API policy in its workspace (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "eslint/preserve-caught-error",
+          file: "packages/api/rethrow.ts",
+          fail: 'export function run(work: () => void) { try { work(); } catch (error) { throw new Error("The work failed"); } }\n',
+          clean:
+            'export function run(work: () => void) { try { work(); } catch (error) { throw new Error("The work failed", { cause: error }); } }\n',
+        },
+        {
+          rule: "unicorn/no-useless-undefined",
+          file: "packages/api/finish.ts",
+          fail: "export function finish(): void { return undefined; }\n",
+          clean:
+            'export function finish(log: (text: string) => void): void { log("done"); }\n',
+        },
+        {
+          rule: "typescript/no-base-to-string",
+          file: "packages/api/label.ts",
+          typed: true,
+          fail: "export function label(input: { id: number }) { return input.toString(); }\n",
+          clean:
+            "export function label(input: { id: number }) { return input.id.toFixed(0); }\n",
+        },
+        {
+          rule: "typescript/no-deprecated",
+          file: "packages/api/tail.ts",
+          typed: true,
+          fail: "export function tail(text: string) { return text.substr(1); }\n",
+          clean:
+            "export function tail(text: string) { return text.slice(1); }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-argument",
+          file: "packages/api/size.ts",
+          typed: true,
+          fail: "export function size(text: string) { return Math.abs(JSON.parse(text)); }\n",
+          clean:
+            "export function size(text: string) { return Math.abs(text.length); }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-assignment",
+          file: "packages/api/assigned.ts",
+          typed: true,
+          fail: "export function assigned(text: string) { const value: string = JSON.parse(text); return value.length; }\n",
+          clean:
+            "export function assigned(text: string) { return text.trim().length; }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-member-access",
+          file: "packages/api/member.ts",
+          typed: true,
+          fail: "export function member(text: string) { return JSON.parse(text).id; }\n",
+          clean:
+            "export function member(text: string) { return text.length; }\n",
+        },
+        {
+          rule: "typescript/no-unsafe-return",
+          file: "packages/api/returned.ts",
+          typed: true,
+          fail: "export function returned(text: string): string { return JSON.parse(text); }\n",
+          clean:
+            "export function returned(text: string): string { return text.trim(); }\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
 });

@@ -147,6 +147,7 @@ function ownerIsAllowlisted(
     );
   }
 
+  // oxlint-disable-next-line typescript/no-deprecated -- AL-2728 preserves the legacy ID check from #2066 only when the role-bound owners list is absent.
   const ids = authorization?.allowedOwnerIds;
 
   return ids ? ids.includes(owner.ownerId) : null;
@@ -158,6 +159,7 @@ function hasNonEmptyAllowlist(
   return (
     (authorization?.owners?.length ?? 0) > 0 ||
     (!authorization?.owners &&
+      // oxlint-disable-next-line typescript/no-deprecated -- AL-2728 counts the legacy IDs from #2066 only when no role-bound owners list was supplied.
       (authorization?.allowedOwnerIds?.length ?? 0) > 0)
   );
 }
@@ -184,6 +186,10 @@ function requireAuthorizedGoOwner(
       "The named owner and role are not in the owner allowlist.",
     );
   }
+}
+
+function isNumber(value: number | undefined): value is number {
+  return typeof value === "number";
 }
 
 /**
@@ -249,7 +255,7 @@ function requireCleanAssessment(
       item.completeness !== "complete" ||
       item.failure !== undefined ||
       Object.values(item.relianceCounts).some(
-        (count) => typeof count === "number" && count !== 0,
+        (count) => isNumber(count) && count !== 0,
       ),
   );
 
