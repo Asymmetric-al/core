@@ -46,9 +46,13 @@ type PurposeValue =
   | readonly PurposeValue[]
   | { readonly [key: string]: PurposeValue };
 
-function isRecord(
-  value: unknown,
-): value is Readonly<Record<string, PurposeValue>> {
+type PurposeFields<T> = {
+  readonly [Key in keyof T]: PurposeValue | PurposeFields<T[Key]>;
+};
+
+function isRecord<T>(
+  value: T,
+): value is Exclude<T, PurposeValueLeaf | readonly unknown[]> & object {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -73,13 +77,17 @@ function canonicalize(value: PurposeValue): PurposeValue {
   );
 }
 
-export function canonicalizeDocumentPurposeValue(value: unknown): string {
+export function canonicalizeDocumentPurposeValue<T>(
+  value: PurposeValue | (keyof T extends never ? never : PurposeFields<T>),
+): string {
   return JSON.stringify(
     Array.isArray(value) || isRecord(value) ? canonicalize(value) : value,
   );
 }
 
-export function digestDocumentPurposeValue(value: unknown): string {
+export function digestDocumentPurposeValue<T>(
+  value: PurposeValue | (keyof T extends never ? never : PurposeFields<T>),
+): string {
   return createHash("sha256")
     .update(canonicalizeDocumentPurposeValue(value))
     .digest("hex");
