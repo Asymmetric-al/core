@@ -148,7 +148,7 @@ describe("#2225 C3 Support Hub smoke", () => {
 
         Object.setPrototypeOf(page, original);
 
-        return layoutTest.fn({ ...fixtures, page }, ...args.slice(1));
+        await layoutTest.fn({ ...fixtures, page }, ...args.slice(1));
       },
     });
 
