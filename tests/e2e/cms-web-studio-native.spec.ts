@@ -559,9 +559,11 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         });
 
         await expect(select).toBeVisible();
-        const size = await target.boundingBox();
-        expect(size?.width).toBeGreaterThanOrEqual(44);
-        expect(size?.height).toBeGreaterThanOrEqual(44);
+        await expect(async () => {
+          const size = await target.boundingBox();
+          expect(size?.width).toBeGreaterThanOrEqual(44);
+          expect(size?.height).toBeGreaterThanOrEqual(44);
+        }).toPass({ timeout: 5000 });
         await target.tap({ position: { x: 3, y: 3 } });
         await expect(select).toBeChecked();
         await select.tap();
