@@ -52,6 +52,7 @@ export async function seedDonor(
   side: ImportTenantFixture,
   name: string,
   email: string | null = null,
+  id: string = randomUUID(),
 ): Promise<string> {
   await resetRole(db);
   const party = randomUUID();
@@ -62,10 +63,47 @@ export async function seedDonor(
 
   return (
     await db.query(
-      "INSERT INTO public.donors (tenant_id, party_id, name, email) VALUES ($1, $2, $3, $4) RETURNING id",
-      [side.tenant, party, name, email],
+      "INSERT INTO public.donors (tenant_id, party_id, name, email, id) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+      [side.tenant, party, name, email, id],
     )
   ).rows[0]!.id as string;
+}
+
+export async function postPriorGiving(
+  db: pg.Client,
+  side: ImportTenantFixture,
+  targets: GiftTargets,
+  room: bigint,
+) {
+  await resetRole(db);
+  const id = randomUUID();
+  const amount = 9_223_372_036_854_775_807n - room;
+  await db.query("BEGIN");
+
+  try {
+    await db.query(
+      `INSERT INTO public.posted_gifts
+         (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
+          amount, fee_cover_amount_cents, currency, gift_date, receipt_eligibility, posted_by_mode)
+       VALUES ($1, $2, $3, 'manual', $4, $5, $6, 1, 'usd', '2024-03-15', 'eligible', 'human')`,
+      [id, side.tenant, `manual:${id}`, targets.donor, side.entity, amount],
+    );
+    await db.query(
+      `WITH fee AS (
+         INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose, currency)
+         VALUES ($1, $2, 'WP13 fee cover', 'fee_cover', 'usd') RETURNING id
+       )
+       INSERT INTO public.posted_gift_lines
+         (tenant_id, legal_entity_id, posted_gift_id, currency, line_number, fund_id, amount, is_fee_cover)
+       VALUES ($1, $2, $3, 'usd', 1, $4, $5, false),
+              ($1, $2, $3, 'usd', 2, (SELECT id FROM fee), 1, true)`,
+      [side.tenant, side.entity, id, targets.fund, amount - 1n],
+    );
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  }
 }
 
 export async function seedGiftTargets(
