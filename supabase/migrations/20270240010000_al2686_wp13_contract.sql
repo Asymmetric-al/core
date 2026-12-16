@@ -3,7 +3,7 @@
 -- raising owner stubs.
 --
 -- 1. Adds nullable public.parties.import_archived_at (metadata-only expand).
--- 2. Creates private.import_batches, private.import_rows,
+-- 2. Creates private.import_batches, private.import_rows, private.import_gift_deltas,
 --    private.import_bindings and private.import_outcomes with forced RLS,
 --    tenant_guard isolation policies, immutability and typed-target triggers,
 --    per-tenant commit/reverse serialization (including paused), and zero
@@ -24,10 +24,14 @@
 --    frees the organization's commit and reverse slot, and the batch ends
 --    'stopped', which nothing resumes, commits or reverses. Each reversal
 --    records reversed_at when it ends.
+--    Stage sums only new gifts by donor, currency and month. At EOF and
+--    confirmation the private capacity check reads those keys and the giving
+--    projections, never the whole file. Overflow during posting rolls back
+--    the current chunk before recording an apply pause.
 -- 6. Seeds five baseline public.field_policies rows for
 --    public.parties.import_archived_at only.
 --
--- Expand only: one nullable column on public.parties, four new private tables,
+-- Expand only: one nullable column on public.parties, five new private tables,
 -- one worker view, one private bucket, new functions and grants, and five policy rows
 -- for the new public column.
 -- Nothing is dropped, renamed, or revoked from existing callers.
@@ -35,7 +39,7 @@
 --
 -- Locks: read on a replay of every migration, ALTER TABLE public.parties ADD
 -- COLUMN import_archived_at TIMESTAMPTZ takes a brief ACCESS EXCLUSIVE lock on
--- public.parties with no table scan or rewrite (nullable, no default). The four
+-- public.parties with no table scan or rewrite (nullable, no default). The five
 -- new private tables are created empty. Literal INSERT into public.field_policies
 -- takes ROW EXCLUSIVE. CREATE FUNCTION, ALTER FUNCTION OWNER and GRANT take
 -- AccessShareLock on system catalogs only; no existing business table is
@@ -45,6 +49,9 @@
 -- Check begins
 -- SELECT to_regclass('private.import_batches') IS NOT NULL
 --    AND to_regclass('private.import_rows') IS NOT NULL
+--    AND to_regclass('private.import_gift_deltas') IS NOT NULL
+--    AND has_function_privilege('tenant_guard', 'private.import_giving_overflow(uuid,uuid)', 'EXECUTE')
+--    AND NOT has_function_privilege('service_role', 'private.import_giving_overflow(uuid,uuid)', 'EXECUTE')
 --    AND to_regclass('private.import_bindings') IS NOT NULL
 --    AND to_regclass('private.import_outcomes') IS NOT NULL
 --    AND to_regprocedure('public.issue_import_upload(text,uuid)') IS NOT NULL
@@ -68,7 +75,9 @@
 -- Expected: true.
 --
 -- Grants: docs/security/function-execute-grants/al-2686-wp13-contract.md.
+-- Capacity helper: docs/security/function-execute-grants/al-2686-wp13-giving-capacity.md.
 -- Guard reach: tests/unit/acceptance/issue-2250/guard-reach/al-2686-wp13-contract.json.
+-- Capacity grant: tests/unit/acceptance/issue-2250/guard-reach/al-2686-wp13-giving-capacity.json.
 --
 -- Down: roll back application code and later WP13 lanes (lanes 1-4) first so
 -- nothing calls the import RPCs or reads parties.import_archived_at, and
@@ -115,8 +124,10 @@
 -- DROP FUNCTION IF EXISTS tenant_guard.accumulate_import_summary(jsonb, text, text, jsonb);
 -- DROP FUNCTION IF EXISTS tenant_guard.empty_import_summary();
 -- DROP FUNCTION IF EXISTS tenant_guard.import_enabled();
+-- DROP FUNCTION IF EXISTS private.import_giving_overflow(uuid, uuid);
 -- DROP TABLE IF EXISTS private.import_outcomes;
 -- DROP TABLE IF EXISTS private.import_bindings;
+-- DROP TABLE IF EXISTS private.import_gift_deltas;
 -- DROP TABLE IF EXISTS private.import_rows;
 -- DROP VIEW IF EXISTS tenant_guard.import_batch_anchors;
 -- DROP TABLE IF EXISTS private.import_batches;
@@ -384,6 +395,39 @@ CREATE TRIGGER enforce_import_rows_lifecycle_truncate
   BEFORE TRUNCATE ON private.import_rows
   FOR EACH STATEMENT
   EXECUTE FUNCTION private.enforce_import_rows_lifecycle();
+
+-- The donor can be a reserved ID from this file. Anchor each subtotal to
+-- its first staged row so it expires with the file, even after a rejection.
+CREATE TABLE private.import_gift_deltas (
+  tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
+  batch_id UUID NOT NULL,
+  first_row_no BIGINT NOT NULL,
+  donor_id UUID NOT NULL,
+  currency TEXT NOT NULL,
+  month_start DATE NOT NULL,
+  amount NUMERIC NOT NULL CHECK (amount > 0),
+  gift_count BIGINT NOT NULL CHECK (gift_count > 0),
+  PRIMARY KEY (tenant_id, batch_id, donor_id, currency, month_start),
+  UNIQUE (tenant_id, batch_id, first_row_no),
+  FOREIGN KEY (tenant_id, batch_id, first_row_no)
+    REFERENCES private.import_rows (tenant_id, batch_id, row_no) ON DELETE CASCADE
+);
+ALTER TABLE private.import_gift_deltas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.import_gift_deltas FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.import_gift_deltas
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+CREATE POLICY tenant_guard_isolation ON private.import_gift_deltas
+  FOR ALL TO tenant_guard
+  USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
+  WITH CHECK (
+    tenant_id = (SELECT tenant_guard.current_tenant_id())
+    AND EXISTS (
+      SELECT 1 FROM private.import_batches AS b
+       WHERE b.tenant_id = import_gift_deltas.tenant_id AND b.id = import_gift_deltas.batch_id
+         AND b.state = 'validating' AND b.phase = 'validate'
+    )
+  );
+GRANT SELECT, INSERT, UPDATE (amount, gift_count) ON TABLE private.import_gift_deltas TO tenant_guard;
 
 CREATE TABLE private.import_bindings (
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -779,6 +823,91 @@ ALTER FUNCTION tenant_guard.accumulate_import_summary(JSONB, TEXT, TEXT, JSONB) 
 REVOKE ALL ON FUNCTION tenant_guard.accumulate_import_summary(JSONB, TEXT, TEXT, JSONB)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION tenant_guard.accumulate_import_summary(JSONB, TEXT, TEXT, JSONB) TO tenant_guard;
+
+-- The giving tables and their ledger reducers stay postgres-only. Match
+-- upkeep: add to a ready row, otherwise use the effective posted history.
+-- The donor index and the month balance check both add fee cover. Named
+-- giving is a subset, and imported gifts add no fee cover.
+CREATE FUNCTION private.import_giving_overflow(p_tenant_id UUID, p_batch_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+PARALLEL UNSAFE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  c_max CONSTANT NUMERIC := 9223372036854775807;
+BEGIN
+  IF p_tenant_id IS NULL OR p_tenant_id IS DISTINCT FROM
+     NULLIF(pg_catalog.current_setting('app.current_tenant_id', TRUE), '')::uuid THEN
+    RAISE EXCEPTION 'Import organization not entered' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM private.import_batches AS b
+     WHERE b.tenant_id = p_tenant_id AND b.id = p_batch_id
+       AND (b.state, b.phase) IN (('validating', 'validate'), ('committing', 'apply'))
+  ) THEN
+    RAISE EXCEPTION 'Import batch not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  RETURN EXISTS (
+    WITH additions AS MATERIALIZED (
+      SELECT d.donor_id, d.currency, d.month_start, private.giving_month_shard(d.donor_id) AS shard,
+             pg_catalog.sum(d.amount) AS cents, pg_catalog.sum(d.gift_count) AS gifts
+        FROM private.import_gift_deltas AS d
+       WHERE d.tenant_id = p_tenant_id AND d.batch_id = p_batch_id
+       GROUP BY GROUPING SETS (
+         (d.donor_id, d.currency),
+         (d.currency, d.month_start, private.giving_month_shard(d.donor_id))
+       )
+    )
+    SELECT 1
+      FROM additions AS a
+      LEFT JOIN private.donor_giving AS g
+        ON g.tenant_id = p_tenant_id AND g.donor_id = a.donor_id AND g.currency = a.currency
+     WHERE a.donor_id IS NOT NULL
+       AND CASE
+         WHEN a.cents > c_max THEN TRUE
+         WHEN g.ready THEN a.cents + g.designated_cents + g.fee_cover_cents > c_max
+                           OR a.gifts + g.gift_count > c_max
+         ELSE EXISTS (
+           SELECT 1 FROM private.compute_donor_giving_snapshot(p_tenant_id, ARRAY[a.donor_id]) AS s
+            WHERE s.currency = a.currency
+              AND (a.cents + s.designated_cents + s.fee_cover_cents > c_max
+                   OR a.gifts + s.gift_count > c_max)
+         )
+       END
+    UNION ALL
+    SELECT 1
+      FROM additions AS a
+      LEFT JOIN private.giving_month AS g
+        ON g.tenant_id = p_tenant_id AND g.currency = a.currency
+       AND g.month_start = a.month_start AND g.shard = a.shard
+     WHERE a.month_start IS NOT NULL
+       AND CASE
+         WHEN a.cents > c_max THEN TRUE
+         WHEN g.ready THEN a.cents + g.designated_cents + g.fee_cover_cents > c_max
+                           OR a.gifts + g.gift_count > c_max
+         ELSE EXISTS (
+           SELECT 1 FROM private.compute_giving_month_bucket(
+             p_tenant_id, a.currency, a.month_start, a.shard
+           ) AS s
+            WHERE a.cents + s.designated_cents + s.fee_cover_cents > c_max
+               OR a.gifts + s.gift_count > c_max
+         )
+       END
+  );
+EXCEPTION WHEN numeric_value_out_of_range THEN
+  -- A rebuild can itself exceed the bigint result type before adding this file.
+  RETURN TRUE;
+END;
+$$;
+ALTER FUNCTION private.import_giving_overflow(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.import_giving_overflow(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.import_giving_overflow(UUID, UUID) TO tenant_guard;
 
 CREATE FUNCTION tenant_guard.import_batch_status(
   p_tenant_id UUID,
@@ -2103,6 +2232,18 @@ BEGIN
            AND ib.archived_at IS NULL
       ) INTO v_is_repeat;
 
+      IF v_kind = 'gift' AND NOT v_is_repeat THEN
+        INSERT INTO private.import_gift_deltas AS d (
+          tenant_id, batch_id, first_row_no, donor_id, currency, month_start, amount, gift_count
+        ) VALUES (
+          p_tenant_id, p_batch_id, v_row_no, (v_payload->>'donor_ref')::uuid, v_payload->>'currency',
+          pg_catalog.date_trunc('month', (v_payload->>'gift_date')::date::timestamp)::date,
+          (v_payload->>'amount')::numeric, 1
+        )
+        ON CONFLICT (tenant_id, batch_id, donor_id, currency, month_start) DO UPDATE
+          SET amount = d.amount + EXCLUDED.amount, gift_count = d.gift_count + 1;
+      END IF;
+
       v_expected := tenant_guard.accumulate_import_summary(
         v_expected,
         v_kind,
@@ -2127,6 +2268,11 @@ BEGIN
       v_next_state := 'rejected';
       v_next_phase := NULL;
       v_next_at := NULL;
+    ELSIF private.import_giving_overflow(p_tenant_id, p_batch_id) THEN
+      v_next_state := 'rejected';
+      v_next_phase := NULL;
+      v_next_at := NULL;
+      v_problem := 'gift_total_overflow';
     ELSE
       v_next_state := 'ready';
       v_next_phase := NULL;
@@ -2312,91 +2458,102 @@ BEGIN
     ELSE
       v_limit := CASE WHEN v_first.kind = 'gift' THEN 5 ELSE 25 END;
 
-      FOR v_row IN
-        SELECT r.*
-          FROM private.import_rows AS r
-         WHERE r.tenant_id = p_tenant_id
-           AND r.batch_id = p_batch_id
-           AND r.row_no > v_cursor
-         ORDER BY r.row_no ASC
-         LIMIT v_limit
-      LOOP
-        IF v_row.code IS NOT NULL OR v_row.kind IS NULL THEN
-          v_pause_problem := 'unexpected_rejected_row';
-          EXIT;
-        END IF;
-
-        EXIT WHEN v_row.kind IS DISTINCT FROM v_first.kind;
-
-        v_row_bytes := pg_catalog.octet_length(v_row.payload::text);
-        EXIT WHEN v_count > 0 AND (v_bytes + v_row_bytes) > 262144;
-
-        BEGIN
-          IF v_row.kind = 'gift' THEN
-            v_outcome := tenant_guard.post_import_gift(p_tenant_id, p_batch_id, v_row.row_no);
-          ELSE
-            v_outcome := tenant_guard.apply_import_person_or_fund(p_tenant_id, p_batch_id, v_row.row_no);
-          END IF;
-        EXCEPTION WHEN raise_exception THEN
-          GET STACKED DIAGNOSTICS v_err_hint = PG_EXCEPTION_HINT, v_err_msg = MESSAGE_TEXT;
-          IF v_err_hint = 'import_pause' THEN
-            v_pause_problem := CASE
-              WHEN v_err_msg ~ '^[a-z0-9_]{1,64}$' THEN v_err_msg
-              ELSE 'apply_conflict'
-            END;
+      BEGIN
+        FOR v_row IN
+          SELECT r.*
+            FROM private.import_rows AS r
+           WHERE r.tenant_id = p_tenant_id
+             AND r.batch_id = p_batch_id
+             AND r.row_no > v_cursor
+           ORDER BY r.row_no ASC
+           LIMIT v_limit
+        LOOP
+          IF v_row.code IS NOT NULL OR v_row.kind IS NULL THEN
+            v_pause_problem := 'unexpected_rejected_row';
             EXIT;
           END IF;
-          RAISE;
-        END;
 
-        IF v_outcome IS NULL OR pg_catalog.jsonb_typeof(v_outcome) <> 'object' THEN
-          RAISE EXCEPTION 'Invalid apply owner outcome' USING ERRCODE = '22023';
-        END IF;
+          EXIT WHEN v_row.kind IS DISTINCT FROM v_first.kind;
 
-        v_result := v_outcome->>'result';
+          v_row_bytes := pg_catalog.octet_length(v_row.payload::text);
+          EXIT WHEN v_count > 0 AND (v_bytes + v_row_bytes) > 262144;
 
-        IF v_result = 'paused' THEN
-          v_pause_problem := COALESCE(NULLIF(v_outcome->>'problem', ''), 'apply_conflict');
-          IF v_pause_problem !~ '^[a-z0-9_]{1,64}$' THEN
-            v_pause_problem := 'apply_conflict';
+          BEGIN
+            IF v_row.kind = 'gift' THEN
+              v_outcome := tenant_guard.post_import_gift(p_tenant_id, p_batch_id, v_row.row_no);
+            ELSE
+              v_outcome := tenant_guard.apply_import_person_or_fund(p_tenant_id, p_batch_id, v_row.row_no);
+            END IF;
+          EXCEPTION WHEN raise_exception THEN
+            GET STACKED DIAGNOSTICS v_err_hint = PG_EXCEPTION_HINT, v_err_msg = MESSAGE_TEXT;
+            IF v_err_hint = 'import_pause' THEN
+              v_pause_problem := CASE
+                WHEN v_err_msg ~ '^[a-z0-9_]{1,64}$' THEN v_err_msg
+                ELSE 'apply_conflict'
+              END;
+              EXIT;
+            END IF;
+            RAISE;
+          END;
+
+          IF v_outcome IS NULL OR pg_catalog.jsonb_typeof(v_outcome) <> 'object' THEN
+            RAISE EXCEPTION 'Invalid apply owner outcome' USING ERRCODE = '22023';
           END IF;
-          EXIT;
+
+          v_result := v_outcome->>'result';
+
+          IF v_result = 'paused' THEN
+            v_pause_problem := COALESCE(NULLIF(v_outcome->>'problem', ''), 'apply_conflict');
+            IF v_pause_problem !~ '^[a-z0-9_]{1,64}$' THEN
+              v_pause_problem := 'apply_conflict';
+            END IF;
+            EXIT;
+          END IF;
+
+          IF v_result NOT IN ('created', 'unchanged') THEN
+            RAISE EXCEPTION 'Invalid apply result' USING ERRCODE = '22023';
+          END IF;
+
+          v_target_id := NULLIF(v_outcome->>'target_id', '')::uuid;
+
+          INSERT INTO private.import_outcomes (
+            tenant_id,
+            batch_id,
+            row_no,
+            phase,
+            result,
+            target_id,
+            actor_id,
+            assignment_id,
+            at
+          )
+          VALUES (
+            p_tenant_id,
+            p_batch_id,
+            v_row.row_no,
+            'apply',
+            v_result,
+            v_target_id,
+            v_batch.actor_id,
+            v_batch.assignment_id,
+            v_now
+          );
+
+          v_actual := tenant_guard.accumulate_import_summary(v_actual, v_row.kind, v_result, v_row.payload);
+          v_cursor := v_row.row_no;
+          v_count := v_count + 1;
+          v_bytes := v_bytes + v_row_bytes;
+        END LOOP;
+      EXCEPTION WHEN numeric_value_out_of_range THEN
+        IF v_first.kind IS DISTINCT FROM 'gift' THEN
+          RAISE;
         END IF;
-
-        IF v_result NOT IN ('created', 'unchanged') THEN
-          RAISE EXCEPTION 'Invalid apply result' USING ERRCODE = '22023';
-        END IF;
-
-        v_target_id := NULLIF(v_outcome->>'target_id', '')::uuid;
-
-        INSERT INTO private.import_outcomes (
-          tenant_id,
-          batch_id,
-          row_no,
-          phase,
-          result,
-          target_id,
-          actor_id,
-          assignment_id,
-          at
-        )
-        VALUES (
-          p_tenant_id,
-          p_batch_id,
-          v_row.row_no,
-          'apply',
-          v_result,
-          v_target_id,
-          v_batch.actor_id,
-          v_batch.assignment_id,
-          v_now
-        );
-
-        v_actual := tenant_guard.accumulate_import_summary(v_actual, v_row.kind, v_result, v_row.payload);
-        v_cursor := v_row.row_no;
-        v_count := v_count + 1;
-        v_bytes := v_bytes + v_row_bytes;
-      END LOOP;
+        -- A concurrent posting can consume capacity after confirmation.
+        -- The subtransaction undid this chunk's writes, but not its locals.
+        v_cursor := v_batch.cursor;
+        v_actual := v_batch.actual;
+        v_pause_problem := 'gift_total_overflow';
+      END;
     END IF;
   END IF;
 

@@ -29,8 +29,9 @@
 --    and a second upload of the same file would pause on its first gift; in
 --    both cases the batch would hold the organization's commit slot. The
 --    check runs after the batch takes the slot, so a commit that waited on
---    another batch's final apply sees that commit. Every other branch is
---    unchanged.
+--    another batch's final apply sees that commit. At the same point it
+--    refuses a dry run if intervening giving exhausted a donor or monthly
+--    shard's capacity for the new gifts.
 -- 3. tenant_guard.import_enabled() returns true.
 --
 -- Expand only: three function bodies replaced in place with the same
@@ -522,7 +523,7 @@ BEGIN
            AND (o.reversed_at IS NULL OR o.reversed_at > v_batch.created_at)
          )
        )
-  ) THEN
+  ) OR private.import_giving_overflow(v_ctx.tenant_id, p_batch_id) THEN
     RAISE EXCEPTION 'dry_run_stale' USING ERRCODE = '55000';
   END IF;
 
