@@ -4,8 +4,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { createSetupAdapter, donorRecurring } from "./recurring";
-import type { DonorRecurringRpc } from "./recurring";
-import { commandClient } from "../posts/command-client";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 import { createStripeClient } from "../stripe/client";
@@ -23,14 +21,9 @@ function stripe() {
 function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
   return withOperation(
     async ({ request, auth, sessionClient }, context) => {
-      const client = commandClient(sessionClient);
-
-      const rpc: DonorRecurringRpc = (name, args) =>
-        client.rpc(name as never, args as never);
-
       const portal = donorRecurring({
         tenantId: auth.tenantId,
-        rpc,
+        rpc: (name, args) => sessionClient.rpc(name, args),
         adapter: {
           createSetupIntent: (input) => stripe().createSetupIntent(input),
           retrieveSetupIntent: (input) => stripe().retrieveSetupIntent(input),

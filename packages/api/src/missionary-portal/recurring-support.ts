@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -7,12 +8,14 @@ import { ApiHttpError } from "../shared/api-http-error";
 import { toApiHttpError, toErrorResponse } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
-import type { RecurringSession } from "../admin/recurring/service";
-
 export const SUPPORT_LIMIT = 100;
 
 export function supportArgs(tenantId: string, donorIds: string[] | null) {
-  return { p_tenant: tenantId, p_donor_ids: donorIds, p_limit: SUPPORT_LIMIT };
+  return rpcArgs("missionary_recurring_support", {
+    p_tenant: tenantId,
+    p_donor_ids: donorIds,
+    p_limit: SUPPORT_LIMIT,
+  });
 }
 
 const donorFilter = z.uuid().nullable();
@@ -31,9 +34,7 @@ export const GET = withOperation(
     }
 
     try {
-      const { data, error } = await (
-        sessionClient as unknown as RecurringSession
-      ).rpc(
+      const { data, error } = await sessionClient.rpc(
         "missionary_recurring_support",
         supportArgs(auth.tenantId, donor.data ? [donor.data] : null),
       );

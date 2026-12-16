@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { z } from "zod";
 
 import { DonorCommitment } from "../donate/recurring-contract";
@@ -120,9 +121,23 @@ export function createSetupAdapter(stripe: SetupClient): RecurringSetupAdapter {
   };
 }
 
-export type DonorRecurringRpc = (
-  name: string,
-  args: Record<string, unknown>,
+type ChangeCommand =
+  | "change_recurring_amount"
+  | "cancel_recurring"
+  | "set_recurring_pm";
+
+type DonorCommand =
+  | ChangeCommand
+  | "donor_recurring_commitments"
+  | "prepare_recurring_pm_setup"
+  | "attach_recurring_setup";
+
+type CommandArgs<Name extends DonorCommand> =
+  Database["public"]["Functions"][Name]["Args"];
+
+export type DonorRecurringRpc = <Name extends DonorCommand>(
+  name: Name,
+  args: CommandArgs<Name>,
 ) => PromiseLike<{ data: unknown; error: { code?: string } | null }>;
 
 type Dependencies = {
@@ -146,11 +161,11 @@ export function donorRecurring({
   adapter,
   dispatch,
 }: Dependencies) {
-  async function call(name: string, args: Record<string, unknown>) {
-    const { data, error } = await rpc(name, {
-      p_tenant: tenantId,
-      ...args,
-    });
+  async function call<Name extends DonorCommand>(
+    name: Name,
+    args: CommandArgs<Name>,
+  ) {
+    const { data, error } = await rpc(name, args);
 
     if (!error) {
       return data;
@@ -174,20 +189,23 @@ export function donorRecurring({
     throw new ApiHttpError(503, "Monthly gifts are unavailable. Try again.");
   }
 
-  async function enqueue(
-    name: string,
+  function changeArgs(
     groupId: string,
     input: { revision: number; key: string },
-    fields: Record<string, unknown> = {},
   ) {
-    const result = answer.parse(
-      await call(name, {
-        p_group: groupId,
-        p_rev: input.revision,
-        p_key: input.key,
-        ...fields,
-      }),
-    );
+    return {
+      p_tenant: tenantId,
+      p_group: groupId,
+      p_rev: input.revision,
+      p_key: input.key,
+    };
+  }
+
+  async function enqueue<Name extends ChangeCommand>(
+    name: Name,
+    args: CommandArgs<Name>,
+  ) {
+    const result = answer.parse(await call(name, args));
 
     if (dispatch && result.outcome === "queued") {
       try {
@@ -203,6 +221,7 @@ export function donorRecurring({
   async function prepare(groupId: string, rev: number) {
     const row = prepared.parse(
       await call("prepare_recurring_pm_setup", {
+        p_tenant: tenantId,
         p_group: groupId,
         p_rev: rev,
       }),
@@ -218,7 +237,10 @@ export function donorRecurring({
   return {
     async list() {
       return DonorCommitment.array().parse(
-        await call("donor_recurring_commitments", { p_limit: 50 }),
+        await call("donor_recurring_commitments", {
+          p_tenant: tenantId,
+          p_limit: 50,
+        }),
       );
     },
     async amount(groupId: string, body: unknown) {
@@ -231,7 +253,8 @@ export function donorRecurring({
         })
         .parse(body);
 
-      return enqueue("change_recurring_amount", groupId, input, {
+      return enqueue("change_recurring_amount", {
+        ...changeArgs(groupId, input),
         p_line: input.lineId,
         p_cents: input.cents,
         p_fee: input.fee,
@@ -240,8 +263,7 @@ export function donorRecurring({
     async cancel(groupId: string, body: unknown) {
       return enqueue(
         "cancel_recurring",
-        groupId,
-        z.strictObject(command).parse(body),
+        changeArgs(groupId, z.strictObject(command).parse(body)),
       );
     },
     async setup(groupId: string, body: unknown) {
@@ -259,6 +281,7 @@ export function donorRecurring({
       );
 
       await call("attach_recurring_setup", {
+        p_tenant: tenantId,
         p_setup: row.setup_id,
         p_setup_intent_id: intent.setupIntentId,
       });
@@ -306,7 +329,8 @@ export function donorRecurring({
 
       const method = intent.data.payment_method;
 
-      return enqueue("set_recurring_pm", groupId, input, {
+      return enqueue("set_recurring_pm", {
+        ...changeArgs(groupId, input),
         p_setup: input.setupId,
         p_pm_id: method.id,
         p_card: { ...method.card, setup_intent_id: intent.data.id },

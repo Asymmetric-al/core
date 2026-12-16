@@ -10,7 +10,6 @@ import {
   COMMITMENT_STATUSES,
   listStaffCommitments,
 } from "./service";
-import type { RecurringSession } from "./service";
 import type { RecurringDispatchPort } from "../../donate/recurring-contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
@@ -72,7 +71,7 @@ export function recurringRoutes(
 
       try {
         const commitments = await listStaffCommitments(
-          sessionClient as unknown as RecurringSession,
+          sessionClient,
           auth.tenantId,
           query.data,
         );
@@ -127,7 +126,7 @@ export function recurringRoutes(
         }
 
         const result = await cancelCommitmentAsStaff(
-          sessionClient as unknown as RecurringSession,
+          sessionClient,
           auth.tenantId,
           group.data,
           { ...body.data, key: key.data },
@@ -168,7 +167,7 @@ export function recurringRoutes(
         }
 
         const result = await adoptInvoiceCase(
-          sessionClient as unknown as RecurringSession,
+          sessionClient,
           auth.tenantId,
           invoiceCase.data,
           body.data,

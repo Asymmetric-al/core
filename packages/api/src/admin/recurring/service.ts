@@ -1,3 +1,5 @@
+import { rpcArgs } from "@asym/database/types";
+import type { Database } from "@asym/database/types";
 import { z } from "zod";
 
 import { StaffCommitment } from "../../donate/recurring-contract";
@@ -22,10 +24,15 @@ export const COMMITMENT_STATUSES = [
 
 type DatabaseError = { code?: string; message: string; hint?: string };
 
+type StaffCommand =
+  | "staff_recurring_commitments"
+  | "cancel_recurring_staff"
+  | "adopt_recurring_invoice_case";
+
 export interface RecurringSession {
-  rpc(
-    fn: string,
-    args: Record<string, unknown>,
+  rpc<Name extends StaffCommand>(
+    fn: Name,
+    args: Database["public"]["Functions"][Name]["Args"],
   ): PromiseLike<{ data: unknown; error: DatabaseError | null }>;
 }
 
@@ -67,12 +74,12 @@ export function staffCommitmentsArgs(
   tenantId: string,
   filter: { donorId?: string | null; status?: string | null },
 ) {
-  return {
+  return rpcArgs("staff_recurring_commitments", {
     p_tenant: tenantId,
     p_donor: filter.donorId ?? null,
     p_status: filter.status ?? null,
     p_limit: STAFF_COMMITMENT_LIMIT,
-  };
+  });
 }
 
 export function staffCancelArgs(
