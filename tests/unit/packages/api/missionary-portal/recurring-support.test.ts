@@ -63,7 +63,7 @@ function caller(role: "missionary" | "staff"): AuthContext {
       staffRole: role === "staff" ? "finance" : null,
       isTenantAdmin: false,
     },
-  } as AuthContext;
+  };
 }
 
 const LINES = [

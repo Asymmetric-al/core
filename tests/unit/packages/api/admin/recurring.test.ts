@@ -70,7 +70,7 @@ function staff(
       staffRole,
       isTenantAdmin,
     },
-  } as AuthContext;
+  };
 }
 
 const COMMITMENT = {

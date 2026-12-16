@@ -94,7 +94,7 @@ const CASE_LABELS: Record<StaffCommitmentRow["cases"][number]["kind"], string> =
 
 const CANCELLABLE = new Set(["pending", "active", "past_due"]);
 
-function shouldRefresh(error: unknown) {
+function shouldRefresh(error: Error) {
   return (
     isUnknownOutcome(error) ||
     (error instanceof RefusedWrite && error.status === 409)
@@ -146,131 +146,6 @@ function loadCommitments(
   );
 }
 
-export function RecurringCommitmentsPanel({ donorId }: { donorId?: string }) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <Collapsible
-      open={open}
-      onOpenChange={setOpen}
-      className="flex flex-col gap-3"
-      data-testid="recurring-commitments-panel"
-    >
-      <CollapsibleTrigger
-        render={
-          <Button variant="outline" className="self-start">
-            Monthly gifts
-            <ChevronRight
-              aria-hidden="true"
-              className="transition-transform in-data-panel-open:rotate-90"
-            />
-          </Button>
-        }
-      />
-      <CollapsibleContent>
-        {open ? (
-          <RecurringCommitmentsList key={donorId} donorId={donorId} />
-        ) : null}
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
-  const [cursors, setCursors] = useState<string[]>([]);
-  const after = cursors.at(-1);
-
-  const list = useQuery({
-    queryKey: [...RECURRING_KEY, donorId ?? "all", after],
-    queryFn: ({ signal }) => loadCommitments(donorId, after, signal),
-    retry: false,
-    refetchOnMount: "always",
-    refetchInterval: ({ state }) =>
-      state.status === "success" &&
-      state.data?.commitments.some(
-        (gift) =>
-          gift.ctrl_state === "managed" &&
-          ((gift.status === "stop_pending" && !gift.stop_failed) ||
-            gift.amount_change === "pending" ||
-            (gift.status === "pending" && !gift.has_subscription)),
-      )
-        ? 5000
-        : false,
-  });
-
-  if (list.isPending) {
-    return <Skeleton className="h-24 w-full" />;
-  }
-
-  const newer = after ? (
-    <Button
-      type="button"
-      variant="outline"
-      onClick={() => setCursors((current) => current.slice(0, -1))}
-    >
-      Newer gifts
-    </Button>
-  ) : null;
-
-  if (list.isError) {
-    return (
-      <Alert variant="destructive">
-        <TriangleAlert aria-hidden="true" />
-        <AlertDescription>
-          {list.error.message}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={list.isFetching}
-              onClick={() => {
-                runDetached(list.refetch());
-              }}
-            >
-              Retry
-            </Button>
-            {newer}
-          </div>
-        </AlertDescription>
-      </Alert>
-    );
-  }
-
-  const { commitments, canCancel, canAdopt, nextCursor } = list.data;
-
-  return (
-    <div className="flex flex-col gap-3">
-      {commitments.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {after ? "No older monthly gifts." : "No monthly gifts."}
-        </p>
-      ) : null}
-      {commitments.map((commitment) => (
-        <CommitmentCard
-          key={commitment.group_id}
-          commitment={commitment}
-          canCancel={canCancel}
-          canAdopt={canAdopt}
-        />
-      ))}
-      {newer || nextCursor ? (
-        <div className="flex flex-wrap justify-end gap-2">
-          {newer}
-          {nextCursor ? (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setCursors((current) => [...current, nextCursor])}
-            >
-              Older gifts
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function invoiceFee(
   commitment: StaffCommitmentRow,
   invoice: StaffCommitmentRow["cases"][number],
@@ -278,7 +153,7 @@ function invoiceFee(
   const fees = commitment.lines.filter((line) => line.is_fee_cover);
   const fee = invoice.fee_cover;
 
-  if (!fee) {
+  if (fee === null || fee === undefined) {
     return fees.length ? "unverified" : null;
   }
 
@@ -294,144 +169,6 @@ function invoiceFee(
   }
 
   return fee;
-}
-
-function CommitmentCard({
-  commitment,
-  canCancel,
-  canAdopt,
-}: {
-  commitment: StaffCommitmentRow;
-  canCancel: boolean;
-  canAdopt: boolean;
-}) {
-  const titleId = useId();
-  const [adoptionIssue, setAdoptionIssue] = useState<string | null>(null);
-  const label = commitment.lines.map((line) => line.label).join(", ");
-
-  const stopFailed =
-    commitment.status === "stop_pending" && commitment.stop_failed;
-
-  const awaitingSubscription =
-    commitment.status === "pending" && !commitment.has_subscription;
-
-  return (
-    <Card role="group" aria-labelledby={titleId}>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div id={titleId} className="min-w-0 text-sm">
-              <p className="font-medium text-foreground">
-                {commitment.donor_label ??
-                  (commitment.needs_proof
-                    ? "Unverified donor"
-                    : "Donor not shown")}
-                {" · "}
-                {formatCents(commitment.amount_cents, commitment.currency)} a
-                month · {label}
-              </p>
-              <p className="break-all text-muted-foreground">
-                Commitment {commitment.group_id}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Badge
-                variant={
-                  stopFailed ? "destructive" : statusVariant(commitment.status)
-                }
-              >
-                {stopFailed ? "Stop failed" : STATUS_LABELS[commitment.status]}
-              </Badge>
-              {commitment.invoice_status === "payment_failed" ? (
-                <Badge variant="destructive">Last payment failed</Badge>
-              ) : commitment.has_failed_invoice ? (
-                <Badge variant="warning">Earlier payment failed</Badge>
-              ) : null}
-              {commitment.needs_proof ? (
-                <Badge variant="warning">Needs proof</Badge>
-              ) : null}
-              {commitment.ctrl_state === "managed" ? null : (
-                <Badge variant="warning">Not controlled by Core</Badge>
-              )}
-            </div>
-          </div>
-          {awaitingSubscription && commitment.ctrl_state === "managed" ? (
-            <p role="status">
-              You can cancel this gift once the payment provider finishes setup.
-            </p>
-          ) : null}
-          {commitment.status === "stop_pending" ? (
-            <p role="status">
-              Payments may continue until the payment provider confirms the
-              stop.
-            </p>
-          ) : null}
-          {commitment.amount_change ? (
-            <p role="status">{AMOUNT_STATUS[commitment.amount_change]}</p>
-          ) : null}
-          <p className="text-sm text-muted-foreground">
-            {commitment.next_date
-              ? `Next gift ${formatGiftDate(commitment.next_date)}`
-              : `Gift day ${formatGiftDate(commitment.anchor_date)}`}
-          </p>
-        </div>
-        {adoptionIssue ? (
-          <Alert variant="warning">
-            <TriangleAlert aria-hidden="true" />
-            <AlertDescription>{adoptionIssue}</AlertDescription>
-          </Alert>
-        ) : null}
-        {commitment.cases.map((invoiceCase) => {
-          const fee = invoiceFee(commitment, invoiceCase);
-
-          return (
-            <div key={invoiceCase.case_id} className="flex flex-col gap-3">
-              <p className="text-sm text-foreground">
-                {CASE_LABELS[invoiceCase.kind]}: paid{" "}
-                {formatCents(invoiceCase.paid_cents, invoiceCase.currency)}
-                {invoiceCase.expected_cents === null
-                  ? ""
-                  : `, expected ${formatCents(invoiceCase.expected_cents, invoiceCase.currency)}`}
-              </p>
-              {fee === "unverified" ? (
-                <p className="text-sm text-muted-foreground">
-                  Fee cover could not be verified. This payment remains in
-                  review.
-                </p>
-              ) : fee ? (
-                <p className="text-sm text-muted-foreground">
-                  Fee cover is fixed at{" "}
-                  {formatCents(fee.amount_cents, invoiceCase.currency)} for this
-                  payment.
-                </p>
-              ) : null}
-              {canAdopt &&
-              fee !== "unverified" &&
-              commitment.ctrl_state !== "quarantined" &&
-              invoiceCase.kind !== "retry_fired_anyway" &&
-              invoiceCase.paid_cents > 0 &&
-              moneyCurrency(invoiceCase.currency) ? (
-                <AdoptCaseForm
-                  caseId={invoiceCase.case_id}
-                  commitment={commitment}
-                  currency={invoiceCase.currency}
-                  fee={fee}
-                  paidCents={invoiceCase.paid_cents}
-                  onIssue={setAdoptionIssue}
-                />
-              ) : null}
-            </div>
-          );
-        })}
-        {canCancel &&
-        !awaitingSubscription &&
-        (CANCELLABLE.has(commitment.status) || stopFailed) &&
-        commitment.ctrl_state === "managed" ? (
-          <CancelCommitmentForm commitment={commitment} titleId={titleId} />
-        ) : null}
-      </CardContent>
-    </Card>
-  );
 }
 
 function useReasonField() {
@@ -619,6 +356,34 @@ const adoptionReason = z
   .trim()
   .min(3, REASON_REQUIRED)
   .max(500, REASON_REQUIRED);
+
+function AmountField({
+  label,
+  value,
+  errorId,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  errorId?: string;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+
+  return (
+    <Field data-invalid={Boolean(errorId)}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Input
+        id={id}
+        inputMode="decimal"
+        aria-invalid={Boolean(errorId)}
+        aria-describedby={errorId}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </Field>
+  );
+}
 
 function AdoptCaseForm({
   caseId,
@@ -835,30 +600,268 @@ function AdoptCaseForm({
   );
 }
 
-function AmountField({
-  label,
-  value,
-  errorId,
-  onChange,
+function CommitmentCard({
+  commitment,
+  canCancel,
+  canAdopt,
 }: {
-  label: string;
-  value: string;
-  errorId?: string;
-  onChange: (value: string) => void;
+  commitment: StaffCommitmentRow;
+  canCancel: boolean;
+  canAdopt: boolean;
 }) {
-  const id = useId();
+  const titleId = useId();
+  const [adoptionIssue, setAdoptionIssue] = useState<string | null>(null);
+  const label = commitment.lines.map((line) => line.label).join(", ");
+
+  const stopFailed =
+    commitment.status === "stop_pending" && commitment.stop_failed;
+
+  const awaitingSubscription =
+    commitment.status === "pending" && !commitment.has_subscription;
 
   return (
-    <Field data-invalid={Boolean(errorId)}>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input
-        id={id}
-        inputMode="decimal"
-        aria-invalid={Boolean(errorId)}
-        aria-describedby={errorId}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
+    <Card role="group" aria-labelledby={titleId}>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div id={titleId} className="min-w-0 text-sm">
+              <p className="font-medium text-foreground">
+                {commitment.donor_label ??
+                  (commitment.needs_proof
+                    ? "Unverified donor"
+                    : "Donor not shown")}
+                {" · "}
+                {formatCents(commitment.amount_cents, commitment.currency)} a
+                month · {label}
+              </p>
+              <p className="break-all text-muted-foreground">
+                Commitment {commitment.group_id}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Badge
+                variant={
+                  stopFailed ? "destructive" : statusVariant(commitment.status)
+                }
+              >
+                {stopFailed ? "Stop failed" : STATUS_LABELS[commitment.status]}
+              </Badge>
+              {commitment.invoice_status === "payment_failed" ? (
+                <Badge variant="destructive">Last payment failed</Badge>
+              ) : null}
+              {commitment.invoice_status !== "payment_failed" &&
+              commitment.has_failed_invoice ? (
+                <Badge variant="warning">Earlier payment failed</Badge>
+              ) : null}
+              {commitment.needs_proof ? (
+                <Badge variant="warning">Needs proof</Badge>
+              ) : null}
+              {commitment.ctrl_state === "managed" ? null : (
+                <Badge variant="warning">Not controlled by Core</Badge>
+              )}
+            </div>
+          </div>
+          {awaitingSubscription && commitment.ctrl_state === "managed" ? (
+            <p role="status">
+              You can cancel this gift once the payment provider finishes setup.
+            </p>
+          ) : null}
+          {commitment.status === "stop_pending" ? (
+            <p role="status">
+              Payments may continue until the payment provider confirms the
+              stop.
+            </p>
+          ) : null}
+          {commitment.amount_change ? (
+            <p role="status">{AMOUNT_STATUS[commitment.amount_change]}</p>
+          ) : null}
+          <p className="text-sm text-muted-foreground">
+            {commitment.next_date
+              ? `Next gift ${formatGiftDate(commitment.next_date)}`
+              : `Gift day ${formatGiftDate(commitment.anchor_date)}`}
+          </p>
+        </div>
+        {adoptionIssue ? (
+          <Alert variant="warning">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>{adoptionIssue}</AlertDescription>
+          </Alert>
+        ) : null}
+        {commitment.cases.map((invoiceCase) => {
+          const fee = invoiceFee(commitment, invoiceCase);
+
+          return (
+            <div key={invoiceCase.case_id} className="flex flex-col gap-3">
+              <p className="text-sm text-foreground">
+                {CASE_LABELS[invoiceCase.kind]}: paid{" "}
+                {formatCents(invoiceCase.paid_cents, invoiceCase.currency)}
+                {invoiceCase.expected_cents === null
+                  ? ""
+                  : `, expected ${formatCents(invoiceCase.expected_cents, invoiceCase.currency)}`}
+              </p>
+              {fee === "unverified" ? (
+                <p className="text-sm text-muted-foreground">
+                  Fee cover could not be verified. This payment remains in
+                  review.
+                </p>
+              ) : null}
+              {fee !== null && fee !== "unverified" ? (
+                <p className="text-sm text-muted-foreground">
+                  Fee cover is fixed at{" "}
+                  {formatCents(fee.amount_cents, invoiceCase.currency)} for this
+                  payment.
+                </p>
+              ) : null}
+              {canAdopt &&
+              fee !== "unverified" &&
+              commitment.ctrl_state !== "quarantined" &&
+              invoiceCase.kind !== "retry_fired_anyway" &&
+              invoiceCase.paid_cents > 0 &&
+              moneyCurrency(invoiceCase.currency) ? (
+                <AdoptCaseForm
+                  caseId={invoiceCase.case_id}
+                  commitment={commitment}
+                  currency={invoiceCase.currency}
+                  fee={fee}
+                  paidCents={invoiceCase.paid_cents}
+                  onIssue={setAdoptionIssue}
+                />
+              ) : null}
+            </div>
+          );
+        })}
+        {canCancel &&
+        !awaitingSubscription &&
+        (CANCELLABLE.has(commitment.status) || stopFailed) &&
+        commitment.ctrl_state === "managed" ? (
+          <CancelCommitmentForm commitment={commitment} titleId={titleId} />
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
+  const [cursors, setCursors] = useState<string[]>([]);
+  const after = cursors.at(-1);
+
+  const list = useQuery({
+    queryKey: [...RECURRING_KEY, donorId ?? "all", after],
+    queryFn: ({ signal }) => loadCommitments(donorId, after, signal),
+    retry: false,
+    refetchOnMount: "always",
+    refetchInterval: ({ state }) =>
+      state.status === "success" &&
+      state.data?.commitments.some(
+        (gift) =>
+          gift.ctrl_state === "managed" &&
+          ((gift.status === "stop_pending" && !gift.stop_failed) ||
+            gift.amount_change === "pending" ||
+            (gift.status === "pending" && !gift.has_subscription)),
+      )
+        ? 5000
+        : false,
+  });
+
+  if (list.isPending) {
+    return <Skeleton className="h-24 w-full" />;
+  }
+
+  const newer = after ? (
+    <Button
+      type="button"
+      variant="outline"
+      onClick={() => setCursors((current) => current.slice(0, -1))}
+    >
+      Newer gifts
+    </Button>
+  ) : null;
+
+  if (list.isError) {
+    return (
+      <Alert variant="destructive">
+        <TriangleAlert aria-hidden="true" />
+        <AlertDescription>
+          {list.error.message}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={list.isFetching}
+              onClick={() => {
+                runDetached(list.refetch());
+              }}
+            >
+              Retry
+            </Button>
+            {newer}
+          </div>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  const { commitments, canCancel, canAdopt, nextCursor } = list.data;
+
+  return (
+    <div className="flex flex-col gap-3">
+      {commitments.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {after ? "No older monthly gifts." : "No monthly gifts."}
+        </p>
+      ) : null}
+      {commitments.map((commitment) => (
+        <CommitmentCard
+          key={commitment.group_id}
+          commitment={commitment}
+          canCancel={canCancel}
+          canAdopt={canAdopt}
+        />
+      ))}
+      {newer || nextCursor ? (
+        <div className="flex flex-wrap justify-end gap-2">
+          {newer}
+          {nextCursor ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCursors((current) => [...current, nextCursor])}
+            >
+              Older gifts
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function RecurringCommitmentsPanel({ donorId }: { donorId?: string }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="flex flex-col gap-3"
+      data-testid="recurring-commitments-panel"
+    >
+      <CollapsibleTrigger
+        render={
+          <Button variant="outline" className="self-start">
+            Monthly gifts
+            <ChevronRight
+              aria-hidden="true"
+              className="transition-transform in-data-panel-open:rotate-90"
+            />
+          </Button>
+        }
       />
-    </Field>
+      <CollapsibleContent>
+        {open ? (
+          <RecurringCommitmentsList key={donorId} donorId={donorId} />
+        ) : null}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
