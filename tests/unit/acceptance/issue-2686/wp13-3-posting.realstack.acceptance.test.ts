@@ -989,6 +989,172 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("pauses without posting when a concurrent fund closure commits while apply waits", async () => {
+      const { w, targets } = await fresh();
+      const funds = [targets.fund, await closableFund(w.A)].sort();
+
+      const gift = giftRow(SOURCE, "g-1", targets, {
+        lines: [
+          { kind: "fund", amount: "500" },
+          { kind: "worker", amount: "1000" },
+          { kind: "fund", amount: "300" },
+        ],
+      });
+
+      gift.lines[0]!.target_ref = `core:${funds[1]}`;
+      gift.lines[2]!.target_ref = `core:${funds[0]}`;
+      const sealed = await sealGiftFile(db, w.A.admin, SOURCE, [gift]);
+      ok(await commitSealed(db, w.A.admin, sealed));
+      const claim = await claimFor(db, "apply", sealed.batchId);
+
+      const { rows } = await db.query<{ pid: number }>(
+        "SELECT pg_backend_pid() AS pid",
+      );
+
+      const closer = new pg.Client({ connectionString: ADMIN_URL });
+      await closer.connect();
+
+      try {
+        await closer.query("BEGIN");
+        const fund = [w.A.tenant, funds[1]];
+        await closer.query(
+          "SELECT id FROM public.funds WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+          fund,
+        );
+
+        const closed = await closer.query(
+          "UPDATE public.funds SET is_active = false WHERE tenant_id = $1 AND id = $2",
+          fund,
+        );
+
+        expect(closed.rowCount).toBe(1);
+
+        const applying = applyImportChunkRpc(db, {
+          p_batch_id: sealed.batchId,
+          p_attempt: claim.attempt,
+        });
+
+        await expect
+          .poll(
+            async () => {
+              const locks = await closer.query<{ waiting: boolean }>(
+                "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting",
+                [rows[0]!.pid],
+              );
+
+              return locks.rows[0]!.waiting;
+            },
+            { timeout: 5000 },
+          )
+          .toBe(true);
+
+        const earlierFund = await closer.query(
+          "SELECT id FROM public.funds WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE SKIP LOCKED",
+          [w.A.tenant, funds[0]],
+        );
+
+        await closer.query("COMMIT");
+
+        expect(ok(await applying)).toEqual({
+          state: "paused",
+          cursor: 0,
+          problem: "gift_target_unavailable",
+        });
+        expect(earlierFund.rowCount, "funds lock in UUID order").toBe(0);
+      } finally {
+        await closer.end();
+      }
+
+      expect(await batchRow(db, sealed.batchId)).toMatchObject({
+        state: "paused",
+        phase: "apply",
+        cursor: "0",
+        problem: "gift_target_unavailable",
+        actual: { counts: { gift: 0 } },
+      });
+      expect(await giftTotals(w.A.tenant)).toEqual({
+        gifts: 0,
+        keys: 0,
+        amount: "0",
+        lines: "0",
+      });
+      expect(await outcomes(w.A.tenant, sealed.batchId)).toEqual([]);
+
+      const bindings = await db.query(
+        "SELECT 1 FROM private.import_bindings WHERE tenant_id = $1 AND batch_id = $2",
+        [w.A.tenant, sealed.batchId],
+      );
+
+      expect(bindings.rowCount).toBe(0);
+    });
+
+    it("holds the donor, parties, entity and split targets through the posting transaction", async () => {
+      const { w, targets } = await fresh();
+
+      const sealed = await sealGiftFile(db, w.A.admin, SOURCE, [
+        giftRow(SOURCE, "g-1", targets, {
+          lines: [
+            { kind: "worker", amount: "1000" },
+            { kind: "fund", amount: "500" },
+            { kind: "worker", amount: "300" },
+          ],
+        }),
+      ]);
+
+      ok(await commitSealed(db, w.A.admin, sealed));
+      const claim = await claimFor(db, "apply", sealed.batchId);
+
+      const parties = await db.query<{ donor: string; worker: string }>(
+        `SELECT d.party_id AS donor, m.party_id AS worker
+           FROM public.donors d JOIN public.missionaries m ON m.tenant_id = d.tenant_id
+          WHERE d.tenant_id = $1 AND d.id = $2 AND m.id = $3`,
+        [w.A.tenant, targets.donor, targets.worker],
+      );
+
+      const poster = new pg.Client({ connectionString: ADMIN_URL });
+      await poster.connect();
+
+      try {
+        await poster.query("BEGIN");
+        await poster.query("SET LOCAL ROLE service_role");
+
+        const posted = await poster.query(
+          "SELECT public.apply_import_chunk($1, $2) AS tick",
+          [sealed.batchId, claim.attempt],
+        );
+
+        expect(posted.rows[0]!.tick.state).toBe("committed");
+
+        for (const [table, id] of [
+          ["donors", targets.donor],
+          ["parties", parties.rows[0]!.donor],
+          ["legal_entities", w.A.entity],
+          ["funds", targets.fund],
+          ["missionaries", targets.worker],
+          ["parties", parties.rows[0]!.worker],
+        ]) {
+          await expect(
+            db.query(
+              `SELECT id FROM public.${table} WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE NOWAIT`,
+              [w.A.tenant, id],
+            ),
+            table,
+          ).rejects.toMatchObject({ code: "55P03" });
+        }
+
+        await poster.query("COMMIT");
+      } finally {
+        await poster.end();
+      }
+
+      expect(await giftTotals(w.A.tenant)).toEqual({
+        gifts: 1,
+        keys: 1,
+        amount: "1800",
+        lines: "1800",
+      });
+    });
+
     it("stops a batch paused in apply for good: the stop reverses it, frees the organization's slot, and the batch can never resume or commit", async () => {
       const { w, targets } = await fresh();
       const fund = await closableFund(w.A);
