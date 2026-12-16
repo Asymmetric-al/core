@@ -52,18 +52,12 @@ const client = createFakeSupabaseClient(async (input, init) => {
   }
 });
 
-type GuardModule = {
-  withTenant: <T>(
-    id: unknown,
-    fn: (g: GuardedClient) => T,
-    injected: typeof client,
-  ) => Promise<Awaited<T>>;
-  TenantGuardError: new (...args: never[]) => Error;
-};
+const guard = () =>
+  import(
+    /* @vite-ignore */ "../../../../packages/api/src/identity/tenant-guard"
+  );
 
-const guard = () => import(/* @vite-ignore */ GUARD) as Promise<GuardModule>;
-
-const run = async <T>(id: unknown, fn: (g: GuardedClient) => T) =>
+const run = async <T>(id: string, fn: (g: GuardedClient) => T) =>
   await (await guard()).withTenant(id, fn, client);
 
 /** The client answers every RPC with this jsonb (or the PostgREST error). */
@@ -90,6 +84,7 @@ describe("#2250 withTenant fail-closed (criteria 6, 16(ii))", () => {
     async (id) => {
       const { TenantGuardError } = await guard();
       const fn = vi.fn();
+      // @ts-expect-error AL-2728: The null and undefined cases deliberately pass non-string tenant IDs to verify rejection before I/O.
       await expect(run(id, fn)).rejects.toBeInstanceOf(TenantGuardError);
       expect([fn.mock.calls.length, rpc.mock.calls.length]).toEqual([0, 0]);
     },

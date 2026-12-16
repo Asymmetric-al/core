@@ -89,6 +89,7 @@ test.describe("@perf Performance Budgets", () => {
     });
 
     await page.goto("/privacy");
+    // oxlint-disable-next-line playwright/no-networkidle -- AL-2728: The public page budget samples its completed asset requests at network idle, as pinned by #2225.
     await page.waitForLoadState("networkidle");
 
     for (const asset of staticAssetRequests) {
@@ -107,6 +108,7 @@ test.describe("@perf Performance Budgets", () => {
 
   test("Login page LCP should be under 2.5s", async ({ page }) => {
     await page.goto("/login");
+    // oxlint-disable-next-line playwright/no-networkidle -- AL-2728: The login LCP and TTFB comparison uses the network-idle measurement point required by #2225.
     await page.waitForLoadState("networkidle");
 
     const vitals = await measureWebVitals(page);
@@ -152,6 +154,7 @@ test.describe("@perf SSR Integrity", () => {
     });
 
     await page.goto("/login");
+    // oxlint-disable-next-line playwright/no-networkidle -- AL-2728: The #2225 hydration check collects console errors through network idle so it includes late client work.
     await page.waitForLoadState("networkidle");
 
     const hydrationErrors = consoleErrors.filter(

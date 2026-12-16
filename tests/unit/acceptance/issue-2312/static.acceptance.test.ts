@@ -364,10 +364,12 @@ describe("#2312 unchanged (criterion 8)", () => {
     expectRealstackStep(STEP, [H.REALSTACK]);
   });
 
+  // oxlint-disable-next-line vitest/warn-todo -- AL-2728: Criterion 8 records the pull request closing reference, which is visible to reviewers only on the host.
   it.todo(
     "8: the PR body contains `Closes #2312` (review check; not visible in the tree)",
   );
 
+  // oxlint-disable-next-line vitest/warn-todo -- AL-2728: The development catalog review is an external handback check. The disposable stack cannot attest to that project.
   it.todo(
     "9 (Handback): read-only development-project catalog check (pg_policies, has_table_privilege, schema_migrations); reviewed in the handback, not testable here",
   );

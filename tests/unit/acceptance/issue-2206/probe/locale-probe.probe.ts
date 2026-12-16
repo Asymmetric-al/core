@@ -26,6 +26,7 @@ import { canonicalSampleInput } from "../oracle";
 
 import type { LocaleProbeReport } from "../oracle";
 
+// oxlint-disable-next-line vitest/expect-expect -- AL-2728: This child only records locale observations. The #2206 parent verifies ICU adoption and compares the report against independent digest, ordering and version pins.
 test("reports the catalog digest seams under the process locale", async () => {
   const outFile = process.env.ACC_2206_PROBE_OUT;
 

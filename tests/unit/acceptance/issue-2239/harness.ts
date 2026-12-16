@@ -242,12 +242,17 @@ export type Counters = {
   skipped: number;
 };
 
-/** A report with literal stats (no counting in the harness). */
-export function report(suites: JSONReportSuite[], stats: Counters): JSONReport {
-  const config = { projects: [] } as unknown as JSONReport["config"];
+type FixtureReport = Omit<JSONReport, "config"> & {
+  config: Pick<JSONReport["config"], "projects">;
+};
 
+/** A report with literal stats (no counting in the harness). */
+export function report(
+  suites: JSONReportSuite[],
+  stats: Counters,
+): FixtureReport {
   return {
-    config,
+    config: { projects: [] },
     suites,
     errors: [],
     stats: {
