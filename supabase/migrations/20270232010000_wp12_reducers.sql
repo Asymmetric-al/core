@@ -1658,11 +1658,13 @@ BEGIN
        JOIN public.recurring_groups AS stopped ON stopped.tenant_id = i.tenant_id AND stopped.id = i.group_id
        JOIN public.recurring_invoice_effects AS fx ON fx.tenant_id = i.tenant_id AND fx.inv_row_id = i.id
          AND (fx.provider_account_id, fx.livemode, fx.invoice_id) = (i.provider_account_id, i.livemode, i.invoice_id)
-       JOIN public.stripe_connect_events AS e ON e.tenant_id = fx.tenant_id AND e.id = fx.event_id
-       CROSS JOIN LATERAL (
-         SELECT e.raw_payload #> '{data,object,lines,data}' AS items,
+       JOIN (
+         SELECT e.tenant_id, e.id,
+                e.raw_payload #> '{data,object,lines,data}' AS items,
+                e.raw_payload #> '{data,object,lines,has_more}' AS has_more,
                 e.raw_payload #>> '{data,object,status_transitions,paid_at}' AS paid_at
-       ) AS evidence
+           FROM public.stripe_connect_events AS e
+       ) AS evidence ON evidence.tenant_id = fx.tenant_id AND evidence.id = fx.event_id
        WHERE i.tenant_id = p_tenant AND i.id = inv.id AND i.group_id = g.id AND i.currency = k.currency
          AND fx.event_id = k.event_id AND fx.effect_kind = 'paid' AND fx.amount_cents = k.paid_cents
          AND stopped.ended_at <= f.updated_at
@@ -1670,7 +1672,7 @@ BEGIN
                   WHEN evidence.paid_at ~ '^[1-9][0-9]{0,10}$'
                   THEN pg_catalog.to_timestamp(evidence.paid_at::double precision)
              END < pg_catalog.date_trunc('second', stopped.ended_at)
-         AND e.raw_payload #> '{data,object,lines,has_more}' = 'false'::jsonb
+         AND evidence.has_more = 'false'::jsonb
          -- Require a bijection between the complete paid items and the
          -- submitted split, using the destinations sealed for this invoice.
          AND CASE WHEN pg_catalog.jsonb_typeof(evidence.items) = 'array' THEN (
@@ -1680,13 +1682,14 @@ BEGIN
              JOIN public.recurring_item_bindings AS b
                ON b.tenant_id = i.tenant_id AND b.leg_id = i.leg_id
               AND b.item_id = item.value #>> '{parent,subscription_item_details,subscription_item}'
-             JOIN LATERAL (
-               SELECT t.fund_id, t.missionary_id, t.is_fee_cover
-                 FROM public.recurring_line_terms AS t
-                WHERE t.tenant_id = i.tenant_id AND t.group_id = i.group_id
-                  AND t.line_id = b.line_id AND t.term_rev <= i.term_rev
-                ORDER BY t.term_rev DESC LIMIT 1
-             ) AS term ON true
+             JOIN public.recurring_line_terms AS term
+               ON term.tenant_id = i.tenant_id AND term.group_id = i.group_id AND term.line_id = b.line_id
+              AND term.term_rev = (
+                SELECT pg_catalog.max(t.term_rev)
+                  FROM public.recurring_line_terms AS t
+                 WHERE t.tenant_id = i.tenant_id AND t.group_id = i.group_id
+                   AND t.line_id = b.line_id AND t.term_rev <= i.term_rev
+              )
             WHERE item.value ->> 'currency' = k.currency
               AND v_lines @> pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
                 'line_id', b.line_id, 'fund_id', term.fund_id, 'missionary_id', term.missionary_id,
