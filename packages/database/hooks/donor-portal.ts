@@ -1,12 +1,16 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
 import { getQueryClient } from "../providers/query-client";
+import { jsonObjectSchema } from "../types/json";
+
+import type { JsonObject } from "../types/json";
 
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -77,19 +81,19 @@ export type DonorPortalRecurringGift = {
 };
 
 export type DonorPortalSnapshot = {
-  profile: {
-    id: string;
-    displayName: string;
-    firstName: string | null;
-    lastName: string | null;
+  profile?: {
+    id?: string;
+    displayName?: string;
+    firstName?: string | null;
+    lastName?: string | null;
     fullName?: string | null;
-    email: string | null;
-    phone: string | null;
-    avatarUrl: string | null;
+    email?: string | null;
+    phone?: string | null;
+    avatarUrl?: string | null;
   };
-  donor: {
+  donor?: {
     id: string;
-    name: string | null;
+    name?: string | null;
     status: string;
     joinedDate: string | null;
     preferredContact: string;
@@ -98,45 +102,45 @@ export type DonorPortalSnapshot = {
     preferredLanguage: string;
     doNotContact: boolean;
     doNotEmail: boolean;
-    givingPreferences: Record<string, unknown>;
+    givingPreferences: JsonObject;
     address: DonorPortalAddress | null;
     stripeCustomerConfigured: boolean;
   };
-  summary: {
-    yearToDateCents: number | null;
-    yearToDateByCurrency: {
+  summary?: {
+    yearToDateCents?: number | null;
+    yearToDateByCurrency?: {
       currency: string;
       amountCents: number;
       amount: number;
     }[];
-    lifetimeGivenCents: number;
-    giftCount: number;
-    activeRecurringGiftCount: number;
-    supportedDesignationCount: number;
-    receiptCount: number;
-    statementYears: number[];
-    latestImpactLabel: string | null;
+    lifetimeGivenCents?: number;
+    giftCount?: number;
+    activeRecurringGiftCount?: number;
+    supportedDesignationCount?: number;
+    receiptCount?: number;
+    statementYears?: number[];
+    latestImpactLabel?: string | null;
   };
-  donations: DonorPortalDonation[];
+  donations?: DonorPortalDonation[];
   /**
    * False when only the newest gifts were loaded, so totals over `donations`
    * can miss older gifts. Absent means the list is complete.
    */
   donationsComplete?: boolean;
-  recurringGifts: DonorPortalRecurringGift[];
+  recurringGifts?: DonorPortalRecurringGift[];
   /**
    * False when only the newest recurring gifts were loaded, so a total over
    * them can miss an older active gift. Absent means the list is complete.
    */
   recurringGiftsComplete?: boolean;
-  paymentMethods: {
+  paymentMethods?: {
     id: string;
     label: string;
     source: "stripe_subscription" | "donation_history";
     stripeManaged: boolean;
     recurringGiftIds: string[];
   }[];
-  feedPreferences: {
+  feedPreferences?: {
     showOrgPosts: boolean;
     showMissionaryPosts: boolean;
     followOrg: boolean;
@@ -169,11 +173,179 @@ export type DonorPortalPatch = {
   preferredLanguage?: string;
   doNotContact?: boolean;
   doNotEmail?: boolean;
-  givingPreferences?: Record<string, unknown>;
+  givingPreferences?: JsonObject;
   address?: Partial<DonorPortalAddress> | null;
 };
 
 const DONOR_PORTAL_QUERY_KEY = ["donor", "portal"] as const;
+
+const giftMissionarySchema: z.ZodType<DonorPortalGiftMissionary> =
+  z.looseObject({
+    id: z.string(),
+    name: z.string(),
+    avatarUrl: z.string().nullable(),
+  });
+
+const giftFundSchema: z.ZodType<DonorPortalGiftFund> = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+});
+
+const designationSchema: z.ZodType<DonorPortalDonation["designation"]> =
+  z.looseObject({
+    id: z.string().nullable(),
+    name: z.string(),
+    type: z.enum(["missionary", "fund", "general"]),
+    avatarUrl: z.string().nullable(),
+  });
+
+const donationSchema: z.ZodType<DonorPortalDonation> = z.looseObject({
+  id: z.string(),
+  date: z.string(),
+  amountCents: z.number(),
+  amount: z.number(),
+  refundedAmountCents: z.number().optional(),
+  reversedAmountCents: z.number().optional(),
+  refundedAmount: z.number().optional(),
+  currency: z.string(),
+  status: z.enum([
+    "Paid",
+    "Received",
+    "Processing",
+    "Failed",
+    "Refunded",
+    "Voided",
+    "Reversed",
+  ]),
+  type: z.enum(["Recurring", "One-Time"]),
+  method: z.string(),
+  statementYear: z.number().nullable(),
+  designation: designationSchema,
+  missionary: giftMissionarySchema.nullable(),
+  fund: giftFundSchema.nullable(),
+});
+
+const recurringGiftSchema: z.ZodType<DonorPortalRecurringGift> = z.looseObject({
+  id: z.string(),
+  amountCents: z.number(),
+  amount: z.number(),
+  currency: z.string(),
+  frequency: z.string(),
+  status: z.string(),
+  startedAt: z.string().nullable(),
+  endsAt: z.string().nullable(),
+  nextChargeAt: z.string().nullable(),
+  stripeSubscriptionId: z.string().nullable(),
+  paymentMethodLabel: z.string(),
+  totalPaidCents: z.number(),
+  totalExpectedCents: z.number(),
+  paymentsCompleted: z.number(),
+  paymentsRemaining: z.number().nullable(),
+  designation: designationSchema,
+  missionary: giftMissionarySchema.nullable(),
+  fund: giftFundSchema.nullable(),
+});
+
+const addressSchema: z.ZodType<DonorPortalAddress> = z.looseObject({
+  street: z.string(),
+  street2: z.string(),
+  city: z.string(),
+  state: z.string(),
+  zip: z.string(),
+  country: z.string(),
+});
+
+const donorPortalSnapshotSchema: z.ZodType<DonorPortalSnapshot> = z.looseObject(
+  {
+    profile: z
+      .looseObject({
+        id: z.string().optional(),
+        displayName: z.string().optional(),
+        firstName: z.string().nullish(),
+        lastName: z.string().nullish(),
+        fullName: z.string().nullish(),
+        email: z.string().nullish(),
+        phone: z.string().nullish(),
+        avatarUrl: z.string().nullish(),
+      })
+      .optional(),
+    donor: z
+      .looseObject({
+        id: z.string(),
+        name: z.string().nullish(),
+        status: z.string(),
+        joinedDate: z.string().nullable(),
+        preferredContact: z.string(),
+        receiptEmailFrequency: z.string(),
+        defaultUpdateFrequency: z.string().nullable(),
+        preferredLanguage: z.string(),
+        doNotContact: z.boolean(),
+        doNotEmail: z.boolean(),
+        givingPreferences: jsonObjectSchema,
+        address: addressSchema.nullable(),
+        stripeCustomerConfigured: z.boolean(),
+      })
+      .optional(),
+    summary: z
+      .looseObject({
+        yearToDateCents: z.number().nullish(),
+        yearToDateByCurrency: z
+          .array(
+            z.looseObject({
+              currency: z.string(),
+              amountCents: z.number(),
+              amount: z.number(),
+            }),
+          )
+          .optional(),
+        lifetimeGivenCents: z.number().optional(),
+        giftCount: z.number().optional(),
+        activeRecurringGiftCount: z.number().optional(),
+        supportedDesignationCount: z.number().optional(),
+        receiptCount: z.number().optional(),
+        statementYears: z.array(z.number()).optional(),
+        latestImpactLabel: z.string().nullish(),
+      })
+      .optional(),
+    donations: z.array(donationSchema).optional(),
+    donationsComplete: z.boolean().optional(),
+    recurringGifts: z.array(recurringGiftSchema).optional(),
+    recurringGiftsComplete: z.boolean().optional(),
+    paymentMethods: z
+      .array(
+        z.looseObject({
+          id: z.string(),
+          label: z.string(),
+          source: z.enum(["stripe_subscription", "donation_history"]),
+          stripeManaged: z.boolean(),
+          recurringGiftIds: z.array(z.string()),
+        }),
+      )
+      .optional(),
+    feedPreferences: z
+      .looseObject({
+        showOrgPosts: z.boolean(),
+        showMissionaryPosts: z.boolean(),
+        followOrg: z.boolean(),
+        emailOrgPosts: z.boolean(),
+        emailMissionaryPosts: z.boolean(),
+        pushOrgPosts: z.boolean(),
+        pushMissionaryPosts: z.boolean(),
+      })
+      .optional(),
+    organizationWebsiteHost: z.string().nullish(),
+  },
+);
+
+const donorPortalResponseSchema = z.looseObject({
+  portal: donorPortalSnapshotSchema,
+});
+
+const donorPortalSaveResponseSchema = z.looseObject({
+  saved: z.literal(true),
+  portal: donorPortalSnapshotSchema.nullable().catch(null),
+  refreshError: z.string().min(1).optional().catch(undefined),
+});
 
 const EMPTY_DONOR_PORTAL_ADDRESS: DonorPortalAddress = {
   street: "",
@@ -341,9 +513,7 @@ export async function fetchDonorPortalSnapshot(
 
   const response = await ownApiFetch("/api/donor/portal", init);
 
-  const payload = await parseJsonResponse<{ portal: DonorPortalSnapshot }>(
-    response,
-  );
+  const payload = await parseJsonResponse(response, donorPortalResponseSchema);
 
   return payload.portal;
 }
@@ -417,11 +587,20 @@ export function useUpdateDonorPortal() {
         method: "PATCH",
       });
 
-      return await parseJsonResponse<{
-        portal: DonorPortalSnapshot | null;
-        saved: true;
-        refreshError?: string;
-      }>(response);
+      const receipt = await parseJsonResponse(
+        response,
+        donorPortalSaveResponseSchema,
+      );
+
+      if (receipt.portal !== null || receipt.refreshError) {
+        return receipt;
+      }
+
+      return {
+        ...receipt,
+        refreshError:
+          "Your changes were saved. Reload to see your latest giving history.",
+      };
     },
     onSuccess: async ({ portal }, patch) => {
       bumpDonorPortalMutationGeneration(queryClient);
@@ -466,6 +645,31 @@ export type DonorBillingPortalSession =
   | { url: string; stripeManaged: true }
   | { status: "unavailable" };
 
+const billingSessionSchema = z.looseObject({
+  url: z.string(),
+  stripeManaged: z.literal(true),
+});
+
+const walletSchema = z.discriminatedUnion("status", [
+  z.looseObject({
+    status: z.literal("linked"),
+    methods: z.array(
+      z.looseObject({
+        id: z.string(),
+        kind: z.enum(["card", "bank"]),
+        brand: z.string(),
+        last4: z.string(),
+        expMonth: z.number().nullable(),
+        expYear: z.number().nullable(),
+        isDefault: z.boolean(),
+        recurringGiftIds: z.array(z.string()),
+      }),
+    ),
+  }),
+  z.looseObject({ status: z.literal("not_linked"), methods: z.tuple([]) }),
+  z.looseObject({ status: z.literal("unavailable"), methods: z.tuple([]) }),
+]);
+
 interface BillingUnavailableFailure {
   status: 503;
   code: "billing_unavailable";
@@ -493,9 +697,7 @@ export async function openDonorBillingPortal(): Promise<DonorBillingPortalSessio
   });
 
   try {
-    return await parseJsonResponse<{ url: string; stripeManaged: true }>(
-      response,
-    );
+    return await parseJsonResponse(response, billingSessionSchema);
   } catch (error) {
     if (isBillingUnavailable(error)) {
       return { status: "unavailable" };
@@ -513,7 +715,7 @@ export async function fetchDonorWallet(): Promise<DonorWallet> {
   });
 
   try {
-    return await parseJsonResponse<DonorWallet>(response);
+    return await parseJsonResponse(response, walletSchema);
   } catch (error) {
     if (isBillingUnavailable(error)) {
       return { status: "unavailable", methods: [] };

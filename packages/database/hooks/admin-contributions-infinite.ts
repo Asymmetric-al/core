@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { SHARED_CONTRIBUTION_PAYMENT_STATUSES } from "../types/contribution-shared";
 import { runDetached } from "../detached";
 import { readErrorBody } from "../http/parse-json-response";
 
@@ -22,11 +23,8 @@ import type { SharedContributionPaymentStatus } from "../types/contribution-shar
 import type { ColumnFiltersState, SortingState } from "@tanstack/react-table";
 
 export const adminContributionStatusSchema = z.enum([
-  "completed",
-  "pending",
+  ...SHARED_CONTRIBUTION_PAYMENT_STATUSES,
   "processing",
-  "failed",
-  "refunded",
 ]);
 
 export type ContributionGridStatus =

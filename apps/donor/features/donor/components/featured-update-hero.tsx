@@ -116,9 +116,19 @@ export function FeaturedUpdateHero({
   }
 
   const [image] = postImages(post);
-  const excerpt = postPlainText(post.content);
+
+  const excerpt =
+    post.content === undefined || post.content === null
+      ? ""
+      : postPlainText(post.content);
+
   const category = postCategory(post) ?? "Ministry update";
-  const meta = `${postAuthorName(post)} · ${formatPostRelativeTime(post.created_at)}`;
+
+  const meta =
+    post.created_at === undefined || post.created_at === null
+      ? postAuthorName(post)
+      : `${postAuthorName(post)} · ${formatPostRelativeTime(post.created_at)}`;
+
   const title = postTitle(post);
 
   if (!image) {

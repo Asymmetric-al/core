@@ -153,7 +153,7 @@ API truth is the committed dependency version and its published package.
 1. **Browser-visible table rows:** use `@asym/database/hooks`, which call a route of the app's own API through `ownApiFetch`, directly or through a route-backed collection.
 2. **Browser-visible joins, filters, feeds, lists, dashboards, and tables:** use TanStack DB live queries over route-backed collections.
 3. **Simple single-table writes:** use collection mutations that send the write to the app's own route when optimistic UI is useful.
-4. **Server reads that benefit from shared query shape:** use the approved `@asym/database/collections/query-once` helper only when it is bounded and safer/clearer than a plain server Supabase query.
+4. **Bounded server reads.** Use `querySupabaseCollectionOnce({ callback, table, cardinality }, supabase)` from `@asym/database/collections/query-once` with a shared query shape and the scoped session client. Bind the source to a supported table and choose `"one"` or `"many"`. The helper checks both before performing a read. Direct reads can return partial database rows without TanStack virtual fields. The adapter handles projections and unsupported operations.
 5. **Privileged, multi-table, payment, email, audit, webhook, receipt, RPC counter, file, external sync, or secret-backed workflows:** use `packages/api`, Server Actions, or thin route handlers. Do not move these into collection mutations.
 6. **Reporting and aggregate-heavy workflows:** keep SQL/views/functions/server Supabase queries as the reporting engine. Collections may display bounded report results, not replace the engine.
 

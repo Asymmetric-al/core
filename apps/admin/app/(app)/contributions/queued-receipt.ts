@@ -3,6 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 
+import { runDetached } from "../_lib/route-guards";
 import { contributionDetailQueryKey } from "./contribution-detail-query";
 
 import type { ViewerProjectedContributionDetail } from "@asym/api/admin/contribution-operations";
@@ -24,7 +25,8 @@ export function receiptReplayMessage(current?: {
     return message;
   }
 
-  const version = current.factsVersion ? ` v${current.factsVersion}` : "";
+  const version =
+    (current.factsVersion ?? 0) > 0 ? ` v${current.factsVersion}` : "";
 
   return `${message} Current receipt${version} is ${current.state.replaceAll("_", " ")}.`;
 }
@@ -61,22 +63,28 @@ export function useQueuedReceiptRefetch() {
     const queryKey = contributionDetailQueryKey(watch.contributionId);
 
     const timer = setTimeout(() => {
-      void queryClient.refetchQueries({ queryKey, exact: true }).finally(() => {
-        const tries = watch.tries + 1;
+      runDetached(
+        queryClient.refetchQueries({ queryKey, exact: true }).finally(() => {
+          const tries = watch.tries + 1;
 
-        const done =
-          tries >= QUEUED_RECEIPT_REFETCH_TRIES ||
-          deliverySettled(
-            queryClient.getQueryData<ViewerProjectedContributionDetail>(
-              queryKey,
-            ),
-            watch.since,
-          );
+          const done =
+            tries >= QUEUED_RECEIPT_REFETCH_TRIES ||
+            deliverySettled(
+              queryClient.getQueryData<ViewerProjectedContributionDetail>(
+                queryKey,
+              ),
+              watch.since,
+            );
 
-        setWatch((current) =>
-          current === watch ? (done ? null : { ...watch, tries }) : current,
-        );
-      });
+          setWatch((current) => {
+            if (current !== watch) {
+              return current;
+            }
+
+            return done ? null : { ...watch, tries };
+          });
+        }),
+      );
     }, QUEUED_RECEIPT_REFETCH_MS);
 
     return () => clearTimeout(timer);

@@ -247,6 +247,30 @@ describe("missionary home", () => {
     expect(mocks.metrics).toHaveBeenCalledWith("explicit-fixture");
   });
 
+  it.each([
+    { data: { support: snapshot.support }, count: "Unavailable" },
+    { data: { support: snapshot.support, donorRelationships: [] }, count: "0" },
+  ])(
+    "keeps monthly support visible when the partner count is $count",
+    ({ data, count }) => {
+      setup({ data });
+      show();
+
+      const card = within(
+        screen.getByRole("region", { name: "Monthly support" }),
+      );
+
+      expect(card.getByText("$2,000.00")).toBeTruthy();
+      expect(card.getByRole("meter").getAttribute("aria-valuetext")).toBe(
+        "40% of your monthly goal",
+      );
+      expect(
+        card.getByText("Monthly partners").nextElementSibling?.textContent,
+      ).toBe(count);
+      expect(card.queryByText(/No partners have committed/)).toBeNull();
+    },
+  );
+
   it("celebrates a reached goal without overfilling the meter", () => {
     setup({
       data: {

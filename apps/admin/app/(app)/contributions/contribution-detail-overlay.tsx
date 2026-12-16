@@ -47,15 +47,22 @@ import {
   writeRouteWithRefusal,
 } from "@/features/mission-control/route-answer";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import { runDetached } from "@/lib/detached";
 
 type OverlayActionType = "approve_staged_gift" | "resend_receipt";
+
+interface OverlayActionPayload {
+  resendOf?: string;
+  expectedFactsVersion?: number;
+  copy?: boolean;
+}
 
 async function postContributionOperation(input: {
   actionType: OverlayActionType;
   contributionId: string;
   stagedGiftId: string;
   sourceSurface: ContributionSourceSurface;
-  payload?: Record<string, unknown>;
+  payload?: OverlayActionPayload;
   /**
    * Revision of the detail the staffer is acting on (ADR-CD-022). The server
    * rejects the action with a 409 when the gift changed since this load, so
@@ -75,9 +82,7 @@ async function postContributionOperation(input: {
           expectedRevision: input.expectedRevision ?? null,
           expectedStagedGiftUpdatedAt:
             input.expectedStagedGiftUpdatedAt ?? null,
-          ...(input.idempotencyKey
-            ? { idempotencyKey: input.idempotencyKey }
-            : {}),
+          idempotencyKey: input.idempotencyKey || undefined,
           payload: input.payload ?? {},
           sourceSurface: input.sourceSurface,
           stagedGiftId: input.stagedGiftId,
@@ -161,6 +166,20 @@ function sourceFromDetail(detail: ContributionDetail): Contribution["source"] {
   }
 }
 
+function reconciliationStatusFromCrmPostStatus(
+  crmPostStatus: ContributionDetail["shared"]["crmPostStatus"],
+): Contribution["reconciliationStatus"] {
+  if (crmPostStatus === "posted") {
+    return "reconciled";
+  }
+
+  if (crmPostStatus === "failed" || crmPostStatus === "blocked") {
+    return "review";
+  }
+
+  return "unreconciled";
+}
+
 function contributionFromDetail(
   detail: ViewerProjectedContributionDetail,
 ): Contribution {
@@ -228,12 +247,7 @@ function contributionFromDetail(
     crmPostStatus,
     annualStatementEligible: true,
     entryMethod: "api",
-    reconciliationStatus:
-      crmPostStatus === "posted"
-        ? "reconciled"
-        : crmPostStatus === "failed" || crmPostStatus === "blocked"
-          ? "review"
-          : "unreconciled",
+    reconciliationStatus: reconciliationStatusFromCrmPostStatus(crmPostStatus),
     // Only a processor reference counts as a transaction ID (matches the
     // list row projection).
     transactionId:
@@ -244,7 +258,7 @@ function contributionFromDetail(
     processorTransactionId: detail.payment.stripe.paymentIntentId,
     notes: null,
     notesPreview: null,
-    isAnonymous: shared.donorId == null,
+    isAnonymous: shared.donorId === null,
   };
 }
 
@@ -271,13 +285,13 @@ function useContributionDetailOverlayActions({
    * because the gift changed, refetch the latest detail so the staff member
    * can review and retry from current truth.
    */
-  const recoverFromStaleSave = (error: unknown) => {
+  const recoverFromStaleSave = (error: Error | null) => {
     if (
       error instanceof Error &&
       isStaleContributionErrorMessage(error.message) &&
       donationId
     ) {
-      void invalidateContributionOperationQueries(queryClient);
+      runDetached(invalidateContributionOperationQueries(queryClient));
     }
   };
 
@@ -292,7 +306,7 @@ function useContributionDetailOverlayActions({
         description: error.message,
       });
       afterWriteError(error, actionType, sent.contributionId);
-      void invalidateContributionOperationQueries(queryClient);
+      runDetached(invalidateContributionOperationQueries(queryClient));
 
       return;
     }
@@ -379,6 +393,49 @@ function useContributionDetailOverlayActions({
   });
 
   return { approveMutation, receiptMutation, watchQueuedReceipt };
+}
+
+function resolveOverlayPendingAction({
+  approveMutation,
+  receiptMutation,
+}: Pick<
+  ReturnType<typeof useContributionDetailOverlayActions>,
+  "approveMutation" | "receiptMutation"
+>): ContributionDetailPendingAction | null {
+  if (approveMutation.isPending) {
+    return {
+      actionType: "approve_staged_gift",
+      ...approveMutation.variables,
+    };
+  }
+
+  if (receiptMutation.isPending) {
+    return {
+      actionType: "resend_receipt",
+      ...receiptMutation.variables,
+    };
+  }
+
+  return null;
+}
+
+function resolveOverlayDetailError(
+  donationId: string | null,
+  validDonationId: string | null,
+  isError: boolean,
+  error: Error | null,
+): string | null {
+  if (donationId && !validDonationId) {
+    return INVALID_CONTRIBUTION_LINK_MESSAGE;
+  }
+
+  if (!isError) {
+    return null;
+  }
+
+  return error instanceof Error
+    ? error.message
+    : "Could not load contribution detail.";
 }
 
 /**
@@ -506,7 +563,9 @@ export function ContributionDetailOverlay({
             expectedFactsVersion:
               detailQuery.data?.receiptState?.factsVersion ?? undefined,
             copy:
-              resendOf && detailQuery.data?.receiptState?.factsVersion
+              resendOf &&
+              detailQuery.data?.receiptState &&
+              Boolean(detailQuery.data.receiptState.factsVersion)
                 ? receiptDeliveryAction(detailQuery.data.receiptState)
                     .sendsCopy === true
                 : undefined,
@@ -529,39 +588,4 @@ export function ContributionDetailOverlay({
       />
     </>
   );
-}
-
-function resolveOverlayPendingAction({
-  approveMutation,
-  receiptMutation,
-}: Pick<
-  ReturnType<typeof useContributionDetailOverlayActions>,
-  "approveMutation" | "receiptMutation"
->): ContributionDetailPendingAction | null {
-  return approveMutation.isPending && approveMutation.variables
-    ? {
-        actionType: "approve_staged_gift",
-        ...approveMutation.variables,
-      }
-    : receiptMutation.isPending && receiptMutation.variables
-      ? {
-          actionType: "resend_receipt",
-          ...receiptMutation.variables,
-        }
-      : null;
-}
-
-function resolveOverlayDetailError(
-  donationId: string | null,
-  validDonationId: string | null,
-  isError: boolean,
-  error: unknown,
-): string | null {
-  return donationId && !validDonationId
-    ? INVALID_CONTRIBUTION_LINK_MESSAGE
-    : isError
-      ? error instanceof Error
-        ? error.message
-        : "Could not load contribution detail."
-      : null;
 }

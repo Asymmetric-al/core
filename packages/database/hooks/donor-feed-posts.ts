@@ -10,8 +10,6 @@ import { runDetached } from "../detached";
 import { readErrorBody } from "../http/parse-json-response";
 import { custodyImagePath } from "../media-address";
 
-import type { PostWithAuthor } from "../types/database";
-
 /**
  * View shape for the dashboard "Ministry Updates" widget, with `authorAvatar`.
  */
@@ -19,12 +17,68 @@ interface DonorRecentUpdate {
   id: string | number;
   author: string;
   title: string;
-  time: string;
+  time?: string;
   image?: string;
   avatar: string;
   /** The author's photo, for when the update has none. */
   authorAvatar?: string;
 }
+
+export type DonorFeedPostMedia = {
+  type: string;
+  url: string;
+};
+
+export type DonorFeedPost = {
+  id: string;
+  tenant_id?: string | null;
+  ministry_assignment_id?: string | null;
+  title?: string | null;
+  content?: string | null;
+  media?: DonorFeedPostMedia[] | null;
+  post_type?: string | null;
+  like_count?: number | null;
+  prayer_count?: number | null;
+  fires_count?: number | null;
+  comment_count?: number | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  author?: {
+    id: string;
+    avatar_url: string | null;
+  } | null;
+  post_author_public_name?: string | null;
+  user_liked?: boolean;
+  user_prayed?: boolean;
+};
+
+const donorFeedPostSchema: z.ZodType<DonorFeedPost> = z.looseObject({
+  id: z.string(),
+  tenant_id: z.string().nullish(),
+  ministry_assignment_id: z.string().nullish(),
+  title: z.string().nullish(),
+  content: z.string().nullish(),
+  media: z
+    .array(z.looseObject({ type: z.string(), url: z.string() }))
+    .nullish(),
+  post_type: z.string().nullish(),
+  like_count: z.number().nullish(),
+  prayer_count: z.number().nullish(),
+  fires_count: z.number().nullish(),
+  comment_count: z.number().nullish(),
+  created_at: z.string().nullish(),
+  updated_at: z.string().nullish(),
+  author: z
+    .looseObject({ id: z.string(), avatar_url: z.string().nullable() })
+    .nullish(),
+  post_author_public_name: z.string().nullish(),
+  user_liked: z.boolean().optional(),
+  user_prayed: z.boolean().optional(),
+});
+
+const donorFeedPostsResponseSchema = z.looseObject({
+  posts: z.array(donorFeedPostSchema).nullish(),
+});
 
 /**
  * Donor feed posts.
@@ -80,9 +134,15 @@ async function fetchDonorFeedPostsResponse(
     throw Object.assign(new Error(message), { status: response.status });
   }
 
-  const body = (await response.json()) as { posts?: DonorFeedPost[] };
+  const body = donorFeedPostsResponseSchema.safeParse(await response.json());
 
-  return body.posts ?? [];
+  if (!body.success) {
+    throw new Error("Request returned an unexpected response.", {
+      cause: body.error,
+    });
+  }
+
+  return body.data.posts ?? [];
 }
 
 function accessDenied(error: Error | null): boolean {
@@ -264,7 +324,7 @@ export function formatPostRelativeTime(
 
 /** Author display name, with a neutral fallback. */
 export function postAuthorName(
-  post: Pick<PostWithAuthor, "post_author_public_name">,
+  post: Pick<DonorFeedPost, "post_author_public_name">,
 ): string {
   const name = post.post_author_public_name?.trim() ?? "";
 
@@ -283,11 +343,6 @@ export function postInitials(post: DonorFeedPost): string {
 
   return `${first}${last}`.toUpperCase();
 }
-
-export type DonorFeedPost = PostWithAuthor & {
-  title?: string | null;
-  post_type?: string | null;
-};
 
 /** The author's category label (e.g. "Prayer Request"), if any. */
 export function postCategory(post: DonorFeedPost): string | undefined {
@@ -369,7 +424,10 @@ export function postTitle(post: DonorFeedPost, maxLength = 80): string {
     return ownTitle;
   }
 
-  const text = postPlainText(post.content);
+  const text =
+    post.content === undefined || post.content === null
+      ? ""
+      : postPlainText(post.content);
 
   if (text.length === 0) {
     return "Ministry Update";
@@ -386,14 +444,18 @@ export function postTitle(post: DonorFeedPost, maxLength = 80): string {
  * Reading-time estimate from the post's body at about 200 words a minute,
  * never less than one minute.
  */
-export function postReadTime(post: DonorFeedPost): string {
+export function postReadTime(post: DonorFeedPost): string | undefined {
+  if (post.content === undefined || post.content === null) {
+    return undefined;
+  }
+
   const words = postPlainText(post.content).split(" ").filter(Boolean).length;
 
   return `${Math.max(1, Math.round(words / 200))} min read`;
 }
 
 export function postImages(post: DonorFeedPost): string[] {
-  return post.media.flatMap((item) => {
+  return (post.media ?? []).flatMap((item) => {
     const path = item.type === "image" ? custodyImagePath(item.url) : null;
 
     return path ? [path] : [];
@@ -414,7 +476,10 @@ export function mapToRecentUpdate(
     id: post.id,
     author: postAuthorName(post),
     title: postTitle(post),
-    time: formatPostRelativeTime(post.created_at, now),
+    time:
+      post.created_at === undefined || post.created_at === null
+        ? undefined
+        : formatPostRelativeTime(post.created_at, now),
     avatar: postInitials(post),
   };
 

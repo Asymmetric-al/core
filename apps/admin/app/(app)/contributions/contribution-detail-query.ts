@@ -110,6 +110,19 @@ async function fetchContributionDetail(
   return contribution;
 }
 
+export function receiptPollInterval(
+  tracker: { state: ReceiptDeliveryStateName | null; since: number },
+  state: ReceiptDeliveryStateName | null,
+  updates: number,
+): number | false {
+  if (tracker.state !== state) {
+    tracker.state = state;
+    tracker.since = updates;
+  }
+
+  return receiptDeliveryPollDelay(state, updates - tracker.since);
+}
+
 export function useContributionDetail(donationId: string | null) {
   const validDonationId = isContributionGiftParam(donationId)
     ? donationId
@@ -139,17 +152,4 @@ export function useContributionDetail(donationId: string | null) {
     refetchOnWindowFocus: false,
     staleTime: 30_000,
   });
-}
-
-export function receiptPollInterval(
-  tracker: { state: ReceiptDeliveryStateName | null; since: number },
-  state: ReceiptDeliveryStateName | null,
-  updates: number,
-): number | false {
-  if (tracker.state !== state) {
-    tracker.state = state;
-    tracker.since = updates;
-  }
-
-  return receiptDeliveryPollDelay(state, updates - tracker.since);
 }

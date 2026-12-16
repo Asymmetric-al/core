@@ -5,6 +5,7 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
@@ -41,7 +42,7 @@ export type RecurringStatus = "active" | "completed" | "paused" | "cancelled";
 export interface MissionaryDonorActivity {
   id: string;
   type: string;
-  date: string;
+  date: string | null;
   title: string;
   description?: string;
   amount?: number | null;
@@ -57,7 +58,7 @@ export interface MissionaryRecurringDonation {
   currency: string | null;
   frequency: string;
   status: string;
-  start_date: string;
+  start_date: string | null;
   end_date?: string;
   next_payment_date?: string;
   total_paid: number;
@@ -118,6 +119,85 @@ interface MissionaryDonorRowsPage {
   nextOffset: number | null;
 }
 
+const addressSchema = z.looseObject({
+  street: z.string().optional(),
+  street2: z.string().optional(),
+  city: z.string().optional(),
+  state: z.string().optional(),
+  zip: z.string().optional(),
+  country: z.string().optional(),
+});
+
+const activitySchema = z.looseObject({
+  id: z.string(),
+  type: z.string(),
+  date: z.string().nullable(),
+  title: z.string(),
+  description: z.string().optional(),
+  amount: z.number().nullish(),
+  currency: z.string().nullable(),
+  status: z.string().optional(),
+  gift_type: z.string().optional(),
+  note: z.string().optional(),
+});
+
+const recurringDonationSchema = z.looseObject({
+  id: z.string(),
+  amount: z.number(),
+  currency: z.string().nullable(),
+  frequency: z.string(),
+  status: z.string(),
+  start_date: z.string().nullable(),
+  end_date: z.string().optional(),
+  next_payment_date: z.string().optional(),
+  total_paid: z.number(),
+  total_expected: z.number(),
+  payments_completed: z.number(),
+  payments_remaining: z.number(),
+  payment_method: z.string().optional(),
+});
+
+const partnerSchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  initials: z.string(),
+  type: z.enum(["Individual", "Organization", "Church"]),
+  status: z.enum(["Active", "Lapsed", "New", "At Risk"]),
+  total_given: z.number().nullable(),
+  last_gift_date: z.string().nullable(),
+  last_gift_amount: z.number().nullable(),
+  frequency: z.string(),
+  email: z.string(),
+  phone: z.string(),
+  mobile: z.string().optional(),
+  work_phone: z.string().optional(),
+  preferred_contact: z.enum(["email", "phone", "text"]).nullable(),
+  avatar_url: z.string().optional(),
+  location: z.string(),
+  address: addressSchema,
+  work_address: addressSchema.optional(),
+  website: z.string().optional(),
+  organization: z.string().optional(),
+  title: z.string().optional(),
+  joined_date: z.string(),
+  birthday: z.string().optional(),
+  anniversary: z.string().optional(),
+  spouse: z.string().optional(),
+  notes: z.string().optional(),
+  tags: z.array(z.string()),
+  score: z.number(),
+  activities: z.array(activitySchema),
+  recurring_donations: z.array(recurringDonationSchema),
+  has_active_pledge: z.boolean(),
+  is_anonymous: z.boolean().optional(),
+});
+
+const partnersPageSchema = z.looseObject({
+  donors: z.array(partnerSchema).nullish(),
+  hasMore: z.boolean().nullish(),
+  nextOffset: z.number().nullable().catch(null),
+});
+
 const MISSIONARY_DONOR_PAGE_SIZE = 50;
 
 async function fetchMissionaryDonorRowsPage(
@@ -144,18 +224,12 @@ async function fetchMissionaryDonorRowsPage(
     });
   }
 
-  const body = (await response.json()) as Partial<MissionaryDonorRowsPage>;
-  const { nextOffset } = body;
+  const body = partnersPageSchema.parse(await response.json());
 
   return {
     donors: body.donors ?? [],
     hasMore: body.hasMore ?? false,
-    nextOffset:
-      nextOffset !== undefined &&
-      nextOffset !== null &&
-      Number.isFinite(nextOffset)
-        ? nextOffset
-        : null,
+    nextOffset: body.nextOffset,
   };
 }
 

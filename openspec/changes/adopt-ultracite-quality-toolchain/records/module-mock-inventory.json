@@ -1,18 +1,18 @@
 {
   "summary": {
-    "total": 2596,
-    "moduleMocks": 2596,
+    "total": 2592,
+    "moduleMocks": 2592,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1974,
-      "external-boundary": 621,
+      "core-internal": 1971,
+      "external-boundary": 620,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2570, "packages/api": 26 },
+    "byWorkspace": { "tests": 2566, "packages/api": 26 },
     "byExternalSpecifier": {
       "@supabase/ssr": 86,
       "next/navigation": 85,
-      "sonner": 76,
+      "sonner": 75,
       "next/headers": 74,
       "@supabase/supabase-js": 58,
       "next/cache": 41,
@@ -3444,46 +3444,6 @@
       "category": "external-boundary"
     },
     {
-      "file": "tests/unit/apps/admin/app/contribution-operation-shell.test.tsx",
-      "line": 37,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/own-api",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/apps/admin/app/contribution-operation-shell.test.tsx",
-      "line": 42,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/hooks",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/apps/admin/app/contribution-operation-shell.test.tsx",
-      "line": 59,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/api/admin/contribution-operations",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/apps/admin/app/contribution-operation-shell.test.tsx",
-      "line": 77,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "sonner",
-      "category": "external-boundary"
-    },
-    {
       "file": "tests/unit/apps/admin/app/contribution-overlay-writes.test.tsx",
       "line": 35,
       "column": 1,
@@ -3505,7 +3465,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/contribution-posting-stale-recovery.test.tsx",
-      "line": 10,
+      "line": 18,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -18555,7 +18515,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/locations.test.ts",
-      "line": 22,
+      "line": 27,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -18565,7 +18525,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/locations.test.ts",
-      "line": 28,
+      "line": 33,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -18575,7 +18535,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/locations.test.ts",
-      "line": 33,
+      "line": 38,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -23835,7 +23795,7 @@
     },
     {
       "file": "tests/unit/packages/database/query-once-helper.test.ts",
-      "line": 10,
+      "line": 14,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -24295,7 +24255,7 @@
     },
     {
       "file": "tests/unit/packages/missionary/worker-record-not-set-up.test.tsx",
-      "line": 26,
+      "line": 27,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -24305,7 +24265,7 @@
     },
     {
       "file": "tests/unit/packages/missionary/worker-record-not-set-up.test.tsx",
-      "line": 30,
+      "line": 31,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

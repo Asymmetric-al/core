@@ -19,7 +19,13 @@ export type PostAssignmentContract = [
       { ministry_assignment_id: string | null }
     >
   >,
-  Assert<DonorFeedPost extends PostWithAuthor ? true : false>,
+  Assert<PostWithAuthor extends DonorFeedPost ? true : false>,
+  Assert<
+    Same<
+      Pick<DonorFeedPost, "ministry_assignment_id">,
+      { ministry_assignment_id?: string | null }
+    >
+  >,
   Assert<Same<NonNullable<DonorFeedPost["author"]>["id"], string>>,
   Assert<
     Same<

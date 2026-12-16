@@ -4,12 +4,14 @@ import { useLiveQuery } from "@tanstack/react-db";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 import {
   adminLocationsCollection,
   fetchAdminLocationsResponse,
+  savedLocationSchema,
 } from "../collections/admin-locations";
 import { parseJsonResponse } from "../http/parse-json-response";
 import {
@@ -92,7 +94,7 @@ export function useUpsertLocation() {
         method: "POST",
       });
 
-      return await parseJsonResponse<{ location: Location }>(response);
+      return await parseJsonResponse(response, savedLocationSchema);
     },
     onSuccess: () => invalidateAdminLocationCaches(queryClient),
   });
@@ -113,7 +115,10 @@ export function useDeleteLocation() {
         method: "DELETE",
       });
 
-      await parseJsonResponse<{ success: true }>(response);
+      await parseJsonResponse(
+        response,
+        z.looseObject({ success: z.literal(true) }),
+      );
     },
     onSuccess: () => invalidateAdminLocationCaches(queryClient),
   });

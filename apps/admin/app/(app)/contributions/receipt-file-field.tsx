@@ -49,6 +49,7 @@ import {
   RefusedWrite,
   writeRouteWithRefusal,
 } from "@/features/mission-control/route-answer";
+import { runDetached } from "@/lib/detached";
 
 type ReceiptFileFieldState =
   | ReceiptFileState
@@ -158,7 +159,7 @@ export function ReceiptFileField({
           variant="outline"
           size="sm"
           disabled={query.isFetching}
-          onClick={() => void query.refetch()}
+          onClick={() => runDetached(query.refetch())}
         >
           Retry
         </Button>
@@ -172,7 +173,7 @@ export function ReceiptFileField({
         variant="outline"
         size="sm"
         {...buttonProps}
-        onClick={() => void download(receiptFilePdfUrl(contributionId))}
+        onClick={() => runDetached(download(receiptFilePdfUrl(contributionId)))}
       >
         Download PDF
       </Button>
@@ -247,8 +248,16 @@ export function LinkedReceiptResendForm({
   const queryClient = useQueryClient();
 
   const needsCopyConfirmation = Boolean(
-    previouslyAccepted && expectedFactsVersion && !previousVersion,
+    previouslyAccepted && Boolean(expectedFactsVersion) && !previousVersion,
   );
+
+  let confirmationSummary = "One email will go to the donor.";
+
+  if (previousVersion) {
+    confirmationSummary = `This confirms non-delivery of the earlier receipt and requests version ${expectedFactsVersion}.`;
+  } else if (needsCopyConfirmation) {
+    confirmationSummary = `The provider accepted an earlier email for receipt version ${expectedFactsVersion}. Only the latest copy is in question.`;
+  }
 
   const mutation = useMutation({
     retry: false,
@@ -290,9 +299,11 @@ export function LinkedReceiptResendForm({
         (error instanceof RefusedWrite && error.status === 409) ||
         isStaleContributionErrorMessage(error.message)
       ) {
-        void queryClient.invalidateQueries({
-          queryKey: contributionDetailQueryKey(contributionId),
-        });
+        runDetached(
+          queryClient.invalidateQueries({
+            queryKey: contributionDetailQueryKey(contributionId),
+          }),
+        );
       }
     },
     onSuccess: async (answer) => {
@@ -347,13 +358,8 @@ export function LinkedReceiptResendForm({
           <DialogHeader>
             <DialogTitle>Authorize one linked resend?</DialogTitle>
             <DialogDescription>
-              {previousVersion
-                ? `This confirms non-delivery of the earlier receipt and requests version ${expectedFactsVersion}.`
-                : needsCopyConfirmation
-                  ? `The provider accepted an earlier email for receipt version ${expectedFactsVersion}. Only the latest copy is in question.`
-                  : "One email will go to the donor."}{" "}
-              Confirm that the provider case or event proves this exact delivery
-              did not reach the donor.
+              {confirmationSummary} Confirm that the provider case or event
+              proves this exact delivery did not reach the donor.
             </DialogDescription>
           </DialogHeader>
           <form

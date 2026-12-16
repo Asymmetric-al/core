@@ -22,6 +22,12 @@ import { isString } from "../_lib/route-guards";
 /** Cap chart series so long fund lists stay legible; the endpoint already sorts by amount desc. */
 export const TOP_FUNDS = 8;
 
+export type LoadedReport = Omit<
+  AdminCrmReportResponse,
+  "audit" | "completeness"
+> &
+  Partial<Pick<AdminCrmReportResponse, "audit" | "completeness">>;
+
 export interface ReportKpi {
   label: string;
   value: string;
@@ -42,7 +48,7 @@ export function readReportCompleteness(
   return report?.completeness;
 }
 
-export function reportGroupLabels(report: AdminCrmReportResponse | null) {
+export function reportGroupLabels(report: LoadedReport | null) {
   switch (report?.slice) {
     case "missionaries": {
       return {
@@ -142,7 +148,7 @@ function inspectRowCurrency(row: CrmReportRow) {
   };
 }
 
-function inspectReportCurrency(report: AdminCrmReportResponse | null) {
+function inspectReportCurrency(report: LoadedReport | null) {
   if (!report || report.rows.length === 0) {
     return {
       currency: null,
@@ -213,15 +219,11 @@ function inspectReportCurrency(report: AdminCrmReportResponse | null) {
   };
 }
 
-export function reportCurrency(
-  report: AdminCrmReportResponse | null,
-): string | null {
+export function reportCurrency(report: LoadedReport | null): string | null {
   return inspectReportCurrency(report).currency;
 }
 
-export function reportCurrencies(
-  report: AdminCrmReportResponse | null,
-): string[] {
+export function reportCurrencies(report: LoadedReport | null): string[] {
   return inspectReportCurrency(report).currencies;
 }
 
@@ -244,7 +246,7 @@ const NO_AVERAGE_UNKNOWN_CURRENCY =
   "Some gifts in this period have no currency recorded, so average gift can't be calculated.";
 
 export function reportCurrencyNotice(
-  report: AdminCrmReportResponse | null,
+  report: LoadedReport | null,
 ): string | null {
   const state = inspectReportCurrency(report);
 
@@ -259,9 +261,7 @@ export function reportCurrencyNotice(
 }
 
 /** All KPI figures come from the report totals — no fabricated benchmarks. */
-export function deriveReportKpis(
-  report: AdminCrmReportResponse | null,
-): ReportKpi[] {
+export function deriveReportKpis(report: LoadedReport | null): ReportKpi[] {
   const totals = report?.totals;
   const state = inspectReportCurrency(report);
   const amountMinorUnits = totals?.amountCents ?? 0;
@@ -317,7 +317,7 @@ export function deriveReportKpis(
 }
 
 export function deriveGivingByFund(
-  report: AdminCrmReportResponse | null,
+  report: LoadedReport | null,
 ): GivingByFundPoint[] {
   if (!report || reportCurrencyNotice(report) !== null) {
     return [];
@@ -332,7 +332,7 @@ export function deriveGivingByFund(
 }
 
 export function deriveDonorsByFund(
-  report: AdminCrmReportResponse | null,
+  report: LoadedReport | null,
 ): DonorsByFundPoint[] {
   return (report?.rows ?? []).slice(0, TOP_FUNDS).map((row) => ({
     donors: row.donorCount,
@@ -345,9 +345,7 @@ function formatDay(value: string) {
 }
 
 /** The period the report covers, from its date filters. */
-export function describeReportPeriod(
-  report: AdminCrmReportResponse | null,
-): string {
+export function describeReportPeriod(report: LoadedReport | null): string {
   const from = report?.filters.dateFrom ?? null;
   const to = report?.filters.dateTo ?? null;
 
@@ -367,9 +365,7 @@ export function describeReportPeriod(
 }
 
 /** Says which funds the charts show, so a capped chart never hides that. */
-export function describeChartCoverage(
-  report: AdminCrmReportResponse | null,
-): string {
+export function describeChartCoverage(report: LoadedReport | null): string {
   const { singular, plural } = reportGroupLabels(report);
   const funds = report?.rows.length ?? 0;
 
@@ -412,9 +408,7 @@ function restrictionClassLabel(row: CrmReportRow) {
 }
 
 /** Every fund in the report, with its share of total giving. */
-export function deriveFundRows(
-  report: AdminCrmReportResponse | null,
-): FundRow[] {
+export function deriveFundRows(report: LoadedReport | null): FundRow[] {
   const total = report?.totals.amountCents ?? 0;
 
   const shareOf = (amountCents: number) =>
@@ -452,7 +446,7 @@ export function deriveFundRows(
  * Null when nothing was given, so no empty summary is offered.
  */
 export function buildGivingSummaryText(
-  report: AdminCrmReportResponse | null,
+  report: LoadedReport | null,
 ): string | null {
   const totals = report?.totals;
 

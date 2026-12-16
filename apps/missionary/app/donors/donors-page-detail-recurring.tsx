@@ -123,11 +123,9 @@ export function DonorsPageDetailRecurring() {
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                         <span className="flex items-center gap-1">
                           <Calendar className="size-3.5" />
-                          Started{" "}
-                          {format(
-                            parseDisplayDate(recurring.start_date),
-                            "MMM d, yyyy",
-                          )}
+                          {recurring.start_date
+                            ? `Started ${format(parseDisplayDate(recurring.start_date), "MMM d, yyyy")}`
+                            : "Start date unavailable"}
                         </span>
                         {recurring.end_date ? (
                           <span className="flex items-center gap-1 text-muted-foreground">

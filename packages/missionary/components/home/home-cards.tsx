@@ -129,7 +129,7 @@ export function SupportCard({
   thisMonthCents: number | null;
   lastMonthCents: number | null;
   yearCents: number | null;
-  monthlyPartners: number;
+  monthlyPartners: number | undefined;
   metricsLoading: boolean;
   metricsFailed?: boolean;
   onRetryMetrics?: () => void;
@@ -146,7 +146,7 @@ export function SupportCard({
   const percent = progress?.percent ?? 0;
   const stillNeeded = progress?.remaining ?? null;
   // No commitments have no currency to show a zero in.
-  const noCommitments = monthlyPartners === 0;
+  const noCommitments = monthlyPartners === 0 && committedCents === null;
   const totalsRetryButton = React.useRef<HTMLButtonElement>(null);
 
   const { failureView, ...totalsRetry } = useLoadRetry({
@@ -248,7 +248,10 @@ export function SupportCard({
               value={formatCents(yearCents, metricsCurrency)}
               loading={metricsLoading}
             />
-            <Stat label="Monthly partners" value={String(monthlyPartners)} />
+            <Stat
+              label="Monthly partners"
+              value={monthlyPartners?.toString() ?? "Unavailable"}
+            />
           </dl>
         )}
       </div>
@@ -411,7 +414,7 @@ export function RecentGiftsCard({
   );
 }
 
-type Update = MissionaryPortalSnapshot["ministryUpdates"][number];
+type Update = NonNullable<MissionaryPortalSnapshot["ministryUpdates"]>[number];
 
 function responses(count: number) {
   return `${count} ${count === 1 ? "response" : "responses"}`;

@@ -29,20 +29,13 @@ export const WORKER_RECORD_CHANGED = "WORKER_RECORD_CHANGED";
 export const WORKER_RECORD_CHANGED_MESSAGE =
   "Your worker record changed while this was saving. Nothing was saved: reload and try again.";
 
-const answeredCodeSchema = z.object({ code: z.string() });
+const answerCode = z
+  .object({ code: z.string() })
+  .transform(({ code }) => code)
+  .optional()
+  .catch(undefined);
 
-export function answeredCode(payload: unknown): string | undefined {
-  const parsed = answeredCodeSchema.safeParse(payload);
-
-  return parsed.success ? parsed.data.code : undefined;
-}
-
-export function isWorkerRecordNotSetUp(
-  status: number | undefined,
-  payload: unknown,
-): boolean {
-  return status === 409 && answeredCode(payload) === WORKER_RECORD_NOT_SET_UP;
-}
+export const answeredCode = answerCode.parse.bind(answerCode);
 
 interface WorkerRecordNotSetUpFailure {
   status: 409;
@@ -63,7 +56,9 @@ export function isWorkerRecordNotSetUpError(
   const code = "code" in error ? error.code : undefined;
   const payload = "payload" in error ? error.payload : undefined;
 
-  return code === WORKER_RECORD_NOT_SET_UP
-    ? error.status === 409
-    : isWorkerRecordNotSetUp(error.status, payload);
+  return (
+    error.status === 409 &&
+    (code === WORKER_RECORD_NOT_SET_UP ||
+      answeredCode(payload) === WORKER_RECORD_NOT_SET_UP)
+  );
 }
