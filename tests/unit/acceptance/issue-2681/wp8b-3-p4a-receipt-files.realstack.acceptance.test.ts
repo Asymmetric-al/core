@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
@@ -52,7 +52,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-const MIGRATION = join(
+const MIGRATION = path.join(
   process.cwd(),
   "supabase/migrations/20261228010000_wp8b_3_p4a_receipt_files.sql",
 );
@@ -93,22 +93,22 @@ const STORAGE_DELETE_GUARD = `
 function headerDown() {
   const text = readFileSync(MIGRATION, "utf-8");
   const block = /-- Down \([\s\S]*?\n((?:--   .*\n)+)/.exec(text);
-  expect(block, "the migration header holds the Down").not.toBe(null);
+  expect(block, "the migration header holds the Down").not.toBeNull();
 
   const sql = must(must(block)[1])
     .split("\n")
-    .map((line) => line.replace(/^--   /, ""))
+    .map((line) => line.replace(/^-- {3}/, ""))
     .join("\n");
 
   const body = /^BEGIN;\n([\s\S]*)\nCOMMIT;$/m.exec(sql);
-  expect(body, "the Down's SQL runs in one transaction").not.toBe(null);
+  expect(body, "the Down's SQL runs in one transaction").not.toBeNull();
 
   return { text, body: must(must(body)[1]) };
 }
 
 function reissueDown() {
   const text = readFileSync(
-    join(
+    path.join(
       process.cwd(),
       "supabase/migrations/20270121010000_wp8b_3_p6_receipt_reissue.sql",
     ),
@@ -127,11 +127,11 @@ function reissueDown() {
 function operatorReset(fileId: string) {
   const text = readFileSync(MIGRATION, "utf-8");
   const block = /-- Operator words\.[\s\S]*?\n((?:--   .*\n)+)/.exec(text);
-  expect(block, "the migration header holds the operator words").not.toBe(null);
+  expect(block, "the migration header holds the operator words").not.toBeNull();
 
   return must(must(block)[1])
     .split("\n")
-    .map((line) => line.replace(/^--   /, ""))
+    .map((line) => line.replace(/^-- {3}/, ""))
     .join("\n")
     .replace("<file id>", fileId);
 }
@@ -187,23 +187,6 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([{ allowed: false }]);
     });
 
-    async function world() {
-      const fx = await seedTwoTenants(db);
-      await role(db, null);
-      await db.query(
-        "UPDATE public.legal_entities SET tax_id = $2 WHERE id = ANY($1::uuid[])",
-        [[fx.A.entity, fx.B.entity], TAX_ID],
-      );
-      const adminA = await staff(db, fx.A, "admin");
-      const financeA = await staff(db, fx.A, "finance");
-      const financeB = await staff(db, fx.B, "finance");
-      const w = await worker(db, fx.A, "standard");
-      const own = await workerFund(fx.A, w);
-      const general = await orgFund(adminA, fx.A, "General Fund");
-
-      return { fx, adminA, financeA, financeB, w, own, general };
-    }
-
     async function workerFund(side: Side, missionaryId: string) {
       await role(db, null);
 
@@ -229,6 +212,23 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ),
       );
+    }
+
+    async function world() {
+      const fx = await seedTwoTenants(db);
+      await role(db, null);
+      await db.query(
+        "UPDATE public.legal_entities SET tax_id = $2 WHERE id = ANY($1::uuid[])",
+        [[fx.A.entity, fx.B.entity], TAX_ID],
+      );
+      const adminA = await staff(db, fx.A, "admin");
+      const financeA = await staff(db, fx.A, "finance");
+      const financeB = await staff(db, fx.B, "finance");
+      const w = await worker(db, fx.A, "standard");
+      const own = await workerFund(fx.A, w);
+      const general = await orgFund(adminA, fx.A, "General Fund");
+
+      return { fx, adminA, financeA, financeB, w, own, general };
     }
 
     async function setting(admin: Staff, enabled: boolean) {
@@ -519,7 +519,7 @@ describe.skipIf(!ADMIN_URL)(
 
     function printed(row: Claimed) {
       const template = receiptFileTemplate(row.template_version);
-      expect(template).not.toBe(null);
+      expect(template).not.toBeNull();
 
       return must(template)(
         receiptFileInputSchema.parse({ facts: row.facts, lines: row.lines }),
@@ -795,7 +795,7 @@ describe.skipIf(!ADMIN_URL)(
             reason: expected,
           });
 
-          if (expected === "awaiting_render") {
+          const advanceRenderRetry = async () => {
             await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
             await role(db, null);
             expect(
@@ -806,6 +806,10 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows,
             ).toEqual([{ id: c.id }]);
+          };
+
+          if (expected === "awaiting_render") {
+            await advanceRenderRetry();
           }
         }
 

@@ -51,6 +51,8 @@ const stripeEventId = () => `evt_${randomUUID().replaceAll("-", "")}`;
 
 type Outcome = ReturnType<typeof readRow>;
 
+const parkedStatuses: unknown = expect.stringContaining("parked");
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -338,7 +340,12 @@ describe.skipIf(!ADMIN_URL)(
         ).res,
       );
 
-    const confirm = (snap: object, livemode = false) =>
+    const confirm = (
+      snap: Omit<ReturnType<typeof snapshot>, "metadata"> & {
+        metadata: { asym_onboarding_intent?: string | null };
+      },
+      livemode = false,
+    ) =>
       svcValue(
         "SELECT public.confirm_payment_account_onboarding($1, $2, $3::jsonb) AS res",
         [stripeEventId(), livemode, JSON.stringify(snap)],
@@ -440,7 +447,7 @@ describe.skipIf(!ADMIN_URL)(
     const applyEvent = (
       eventId: string,
       attempt: number,
-      snap: object | null,
+      snap: ReturnType<typeof snapshot> | null,
       client = db,
     ) =>
       svcValue(
@@ -459,7 +466,7 @@ describe.skipIf(!ADMIN_URL)(
     async function cycle(
       tenantId: string,
       accountId: string,
-      snap: object | null,
+      snap: ReturnType<typeof snapshot> | null,
       type?: string,
     ) {
       const event = await storeConnectEvent({ tenantId, accountId, type });
@@ -533,10 +540,10 @@ describe.skipIf(!ADMIN_URL)(
       return result;
     }
 
-    async function underContention(opts: {
+    async function underContention<T>(opts: {
       holderSql: string;
       holderParams: unknown[];
-      run: (client: Client) => Promise<unknown>;
+      run: (client: Client) => Promise<T>;
       restoreSql: string;
       restoreParams: unknown[];
     }) {
@@ -547,17 +554,31 @@ describe.skipIf(!ADMIN_URL)(
       await holder.query(opts.holderSql, opts.holderParams);
       let settled = false;
 
-      const pending = opts.run(caller).then(
-        (value) => ({ ok: true as const, value }),
-        (error: { code?: string }) => ({ ok: false as const, error }),
-      );
+      async function observe(): Promise<
+        { ok: true; value: T } | { ok: false; error: { code?: string } }
+      > {
+        try {
+          return { ok: true, value: await opts.run(caller) };
+        } catch (error) {
+          const { code } = readRow(error);
 
-      void pending.finally(() => {
-        settled = true;
-      });
+          return {
+            ok: false,
+            error: { code: code === undefined ? undefined : readText(code) },
+          };
+        } finally {
+          settled = true;
+        }
+      }
+
+      const pending = observe();
       let blocked = false;
 
-      for (let i = 0; i < 100 && !settled; i += 1) {
+      for (let i = 0; i < 100; i += 1) {
+        if (settled) {
+          break;
+        }
+
         const row = readRow(
           (
             await db.query(
@@ -646,10 +667,18 @@ describe.skipIf(!ADMIN_URL)(
             );
           }
 
-          return await db.query(preflight).then(
-            () => null,
-            (error: { code?: string; message?: string }) => error,
-          );
+          try {
+            await db.query(preflight);
+
+            return null;
+          } catch (error) {
+            const { code, message } = readRow(error);
+
+            return {
+              code,
+              message: message === undefined ? undefined : readText(message),
+            };
+          }
         } finally {
           await db.query("ROLLBACK");
         }
@@ -1216,11 +1245,15 @@ describe.skipIf(!ADMIN_URL)(
     ) =>
       asOwnerInReplica(legacyInsertSql, legacyParams(tenantId, accountId, id));
 
-    const svcCode = (sql: string, params: unknown[] = []) =>
-      svc(sql, params).then(
-        () => "ok",
-        (error: unknown) => readRow(error).code ?? "?",
-      );
+    async function svcCode(sql: string, params: unknown[] = []) {
+      try {
+        await svc(sql, params);
+
+        return "ok";
+      } catch (error) {
+        return readRow(error).code ?? "?";
+      }
+    }
 
     it("R30 (finding 2): the deployed legacy insert carrying a provider account and a resolved tenant is refused, mapped or not, and stores nothing (D-18, AL-2681 WP8b: stripe_raw_events is sealed read-only, 42501 for service_role; at the base it succeeded)", () =>
       withTwoTenants(async (fx) => {
@@ -1323,7 +1356,7 @@ describe.skipIf(!ADMIN_URL)(
           triggers: 2,
           guard_events: false,
           guard_outbox: false,
-          outbox_statuses: expect.stringContaining("parked"),
+          outbox_statuses: parkedStatuses,
           outbox_new_columns: "lease_expires_at",
           dispatch_triggers: 0,
         });
@@ -2056,7 +2089,10 @@ describe.skipIf(!ADMIN_URL)(
           `DECLARE v_tenant uuid; BEGIN ${stored} PERFORM public.acc2681_rebuild(p_event_id); RETURN tenant_guard.apply_account_event(v_tenant, p_event_id, 1, NULL); END`,
         );
 
-        const catalog = await queryTenantRlsCatalog(db, { rowMode: "array" });
+        const catalog: unknown = await queryTenantRlsCatalog(db, {
+          rowMode: "array",
+        });
+
         const catalogRows = readRow(catalog).rows;
 
         if (!Array.isArray(catalogRows)) {

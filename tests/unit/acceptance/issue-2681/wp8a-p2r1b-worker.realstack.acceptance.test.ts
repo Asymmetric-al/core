@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Client } from "pg";
@@ -61,13 +61,22 @@ import type {
   ProviderOperationRpcArgs,
   RpcResponse,
 } from "../../../../packages/api/src/donate/provider-operations/run";
-import { readInteger, readRow, readText } from "./postgres-result";
+import { readBoolean, readInteger, readRow, readText } from "./postgres-result";
 import type { Json } from "@asym/database/types";
 
 const TEST_KEY = "sk_test_provider_fake";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const MIGRATIONS = join(ROOT, "supabase/migrations");
+
+async function settle<T>(pending: Promise<T>) {
+  try {
+    return { value: await pending };
+  } catch (error) {
+    return { error };
+  }
+}
+
+const MIGRATIONS = path.join(ROOT, "supabase/migrations");
 const MIGRATION_SUFFIX = "_wp8a2_r1b_repair_case_insert_rule.sql";
 
 const COMMITTED_CHECK =
@@ -133,7 +142,7 @@ const migrationFile = () => {
   const [migrationName] = names;
   assert.isDefined(migrationName);
 
-  return readFileSync(join(MIGRATIONS, migrationName), "utf-8");
+  return readFileSync(path.join(MIGRATIONS, migrationName), "utf-8");
 };
 
 const headerOf = (text: string) => {
@@ -240,11 +249,14 @@ describe.skipIf(!ADMIN_URL)(
           return { data: r.rows[0]?.r ?? null, error: null };
         } catch (error) {
           await s.query("ROLLBACK");
-          const e = error as { code?: string; message?: string };
+          const e = readRow(error);
 
           return {
             data: null,
-            error: { code: e.code, message: e.message ?? "" },
+            error: {
+              code: e.code === undefined ? undefined : readText(e.code),
+              message: readText(e.message ?? ""),
+            },
           };
         }
       };
@@ -480,15 +492,14 @@ describe.skipIf(!ADMIN_URL)(
 
         const log = vi.fn<(entry: unknown) => void>();
 
-        const firstSettled = work(intake, fake, {
-          log,
-          beforeReport: async () => {
-            reached();
-            await gate;
-          },
-        }).then(
-          (value) => ({ value }),
-          (error: unknown) => ({ error }),
+        const firstSettled = settle(
+          work(intake, fake, {
+            log,
+            beforeReport: async () => {
+              reached();
+              await gate;
+            },
+          }),
         );
 
         try {
@@ -567,13 +578,12 @@ describe.skipIf(!ADMIN_URL)(
         const { runProviderOperation } = await loadWorker();
         fake.script(hold());
 
-        const settling = runProviderOperation({
-          rpc: rpcCommitted(s1),
-          adapter: await adapterOver(fake),
-          operationId: intake.operationId,
-        }).then(
-          (value) => ({ value }),
-          (error: unknown) => ({ error }),
+        const settling = settle(
+          runProviderOperation({
+            rpc: rpcCommitted(s1),
+            adapter: await adapterOver(fake),
+            operationId: intake.operationId,
+          }),
         );
 
         firstSettled = settling;
@@ -796,7 +806,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const row = await rowOf(db, intake.operationId);
           got.push(
-            `${label}: ${results.join("; ")}; ${row.status} unknown=${row.outcome_unknown} cases=${(await casesOf(db, intake.operationId)).length}`,
+            `${label}: ${results.join("; ")}; ${readText(row.status)} unknown=${readBoolean(row.outcome_unknown)} cases=${(await casesOf(db, intake.operationId)).length}`,
           );
         }
 
@@ -1063,7 +1073,7 @@ describe.skipIf(!ADMIN_URL)(
           .join("\n");
 
         const r1aText = readFileSync(
-          join(
+          path.join(
             MIGRATIONS,
             "20261126020100_wp8a2_provider_operation_record.sql",
           ),

@@ -34,7 +34,7 @@ import {
 
 import type { EveNotificationRecord } from "../../../../packages/api/src/eve/notifications/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import { readInteger, readRow, readRowId } from "./postgres-result";
+import { readInteger, readRow, readRowId, readText } from "./postgres-result";
 
 const ENDED = {
   createdIn: -3 * 86_400,
@@ -83,6 +83,14 @@ describe.skipIf(!ADMIN_URL)(
       return claimed;
     };
 
+    function requireClaim(record: EveNotificationRecord | undefined) {
+      if (!record) {
+        throw new TypeError("Expected a claimed notification");
+      }
+
+      return record;
+    }
+
     function notificationIds(value: unknown) {
       if (!Array.isArray(value)) {
         throw new TypeError("Expected notification records");
@@ -111,15 +119,20 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         ...inner,
-        rpc: async (name: string, params: Record<string, unknown> = {}) => {
+        rpc: async (
+          name: string,
+          params: Parameters<typeof inner.rpc>[1] = {},
+        ) => {
           const answer = await inner.rpc(name, params);
 
           return name === list && Array.isArray(answer.data)
             ? {
                 ...answer,
-                data: (answer.data as { id: string }[]).filter((anchor) =>
-                  ids.includes(anchor.id),
-                ),
+                data: answer.data.filter((anchor: unknown) => {
+                  const { id } = readRow(anchor);
+
+                  return ids.some((candidate) => candidate === id);
+                }),
               }
             : answer;
         },
@@ -185,7 +198,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(claimDue(mine)).resolves.toEqual([]);
 
-        const delivered = first.find((r) => r.id === pending)!;
+        const delivered = requireClaim(first.find((r) => r.id === pending));
         await completeEveNotificationAttempt({
           providerMessageId: "msg-1",
           providerResponseClass: "accepted",
@@ -203,7 +216,7 @@ describe.skipIf(!ADMIN_URL)(
           { tenant_id: w.tenant, attempt_number: 1, status: "delivered" },
         ]);
 
-        const crashed = first.find((r) => r.id === retrying)!;
+        const crashed = requireClaim(first.find((r) => r.id === retrying));
         await move(retrying, "lease_expires_at", -1);
         const [retried] = await claimDue([retrying]);
         expect(retried?.leaseToken).toBeTruthy();
@@ -218,7 +231,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rejects.toThrow("stale_eve_notification_lease");
         await completeEveNotificationAttempt({
           providerResponseClass: "accepted",
-          record: retried!,
+          record: requireClaim(retried),
           status: "delivered",
           supabaseAdmin: supabaseAdmin(),
         });
@@ -239,7 +252,7 @@ describe.skipIf(!ADMIN_URL)(
         await deferEveNotificationAttempt({
           delaySeconds: 3600,
           providerResponseClass: "provider_call_in_window",
-          record: claimed!,
+          record: requireClaim(claimed),
           supabaseAdmin: supabaseAdmin(),
         });
         await expect(laneRow(db, id)).resolves.toMatchObject({
@@ -280,7 +293,7 @@ describe.skipIf(!ADMIN_URL)(
 
             await completeEveNotificationAttempt({
               providerResponseClass: "transient_provider_error",
-              record: first!,
+              record: requireClaim(first),
               retryDelaySeconds: 60,
               status: "retryable_failed",
               supabaseAdmin: supabaseAdmin(),
@@ -288,7 +301,7 @@ describe.skipIf(!ADMIN_URL)(
             await deferEveNotificationAttempt({
               delaySeconds: 900,
               providerResponseClass: "rate_limited",
-              record: second!,
+              record: requireClaim(second),
               supabaseAdmin: supabaseAdmin(),
             });
           } finally {
@@ -332,14 +345,14 @@ describe.skipIf(!ADMIN_URL)(
             deferEveNotificationAttempt({
               delaySeconds: delay,
               providerResponseClass: "rate_limited",
-              record: claimed!,
+              record: requireClaim(claimed),
               supabaseAdmin: supabaseAdmin(),
             }),
           ).rejects.toThrow("invalid_eve_notification_delay");
           await expect(
             completeEveNotificationAttempt({
               providerResponseClass: "transient_provider_error",
-              record: claimed!,
+              record: requireClaim(claimed),
               retryDelaySeconds: delay,
               status: "retryable_failed",
               supabaseAdmin: supabaseAdmin(),
@@ -451,7 +464,7 @@ describe.skipIf(!ADMIN_URL)(
         const [claimed] = await claimDue([id]);
         await completeEveNotificationAttempt({
           providerResponseClass: "transient_provider_error",
-          record: claimed!,
+          record: requireClaim(claimed),
           status: "retryable_failed",
           supabaseAdmin: supabaseAdmin(),
         });
@@ -485,7 +498,7 @@ describe.skipIf(!ADMIN_URL)(
         const id = await laneRecord(db, w.tenant);
         const [claimed] = await claimDue([id]);
         const before = await laneRow(db, id);
-        const named = { ...claimed!, tenantId: other.tenant };
+        const named = { ...requireClaim(claimed), tenantId: other.tenant };
 
         await expect(
           completeEveNotificationAttempt({
@@ -507,13 +520,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(before).toMatchObject({
           status: "sending",
           attempt_count: 0,
-          lease_token: claimed!.leaseToken,
+          lease_token: requireClaim(claimed).leaseToken,
         });
         await expect(laneAttempts(db, id)).resolves.toEqual([]);
 
         await completeEveNotificationAttempt({
           providerResponseClass: "accepted",
-          record: claimed!,
+          record: requireClaim(claimed),
           status: "delivered",
           supabaseAdmin: supabaseAdmin(),
         });
@@ -716,8 +729,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(ids).toHaveLength(100);
         expect(ids).toContain(waiting);
         expect(ids).toContain(backlog[1]);
-        expect(ids.indexOf(backlog[0]!)).toBeLessThan(ids.indexOf(backlog[1]!));
-        expect(ids.indexOf(waiting)).toBeLessThan(ids.indexOf(backlog[1]!));
+        expect(ids.indexOf(readText(backlog[0]))).toBeLessThan(
+          ids.indexOf(readText(backlog[1])),
+        );
+        expect(ids.indexOf(waiting)).toBeLessThan(
+          ids.indexOf(readText(backlog[1])),
+        );
       } finally {
         await pauseLaneOrgs(db, [a, b]);
       }
@@ -754,8 +771,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(ids).toHaveLength(2000);
         expect(ids).toContain(waiting);
         expect(ids).toContain(backlog[1]);
-        expect(ids.indexOf(backlog[0]!)).toBeLessThan(ids.indexOf(backlog[1]!));
-        expect(ids.indexOf(waiting)).toBeLessThan(ids.indexOf(backlog[1]!));
+        expect(ids.indexOf(readText(backlog[0]))).toBeLessThan(
+          ids.indexOf(readText(backlog[1])),
+        );
+        expect(ids.indexOf(waiting)).toBeLessThan(
+          ids.indexOf(readText(backlog[1])),
+        );
       } finally {
         await db.query(
           "DELETE FROM public.eve_notification_records WHERE tenant_id = ANY($1::uuid[])",
@@ -1041,17 +1062,27 @@ describe.skipIf(!ADMIN_URL)(
         expect(run.expired).toBe(2);
         expect(run.remaining).toBe(true);
         const gone = [];
+        const expired = [];
+        const retained = [];
 
         for (const id of mine) {
           const row = await laneRow(db, id);
           const attempts = await laneAttempts(db, id);
 
           if (row) {
-            expect(attempts).toHaveLength(1);
+            retained.push(attempts);
           } else {
-            expect(attempts).toEqual([]);
+            expired.push(attempts);
             gone.push(id);
           }
+        }
+
+        for (const attempts of retained) {
+          expect(attempts).toHaveLength(1);
+        }
+
+        for (const attempts of expired) {
+          expect(attempts).toEqual([]);
         }
 
         expect(gone).toEqual(mine.slice(0, 2));

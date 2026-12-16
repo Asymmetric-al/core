@@ -187,12 +187,10 @@ describe.skipIf(!ADMIN_URL)(
       id = (kind === "refund" ? "re_" : "dp_") +
         randomUUID().replaceAll("-", ""),
     ) {
-      const type =
-        kind === "dispute"
-          ? "charge.dispute.updated"
-          : status === "failed"
-            ? "refund.failed"
-            : "refund.updated";
+      const refundType =
+        status === "failed" ? "refund.failed" : "refund.updated";
+
+      const type = kind === "dispute" ? "charge.dispute.updated" : refundType;
 
       const event = await storeEvent(db, s.side, {
         type,

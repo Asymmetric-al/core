@@ -58,10 +58,13 @@ vi.mock("@asym/api/eve/governance", () => ({
 async function discord(input: RequestInfo | URL) {
   http.calls.push(String(input instanceof Request ? input.url : input));
 
-  return new Response(JSON.stringify({ id: `discord-${randomUUID()}` }), {
-    status: 200,
-    headers: { "content-type": "application/json" },
-  });
+  return Response.json(
+    { id: `discord-${randomUUID()}` },
+    {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    },
+  );
 }
 
 const OPEN_SWITCHES = {
@@ -85,7 +88,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
-    let saved: Record<string, unknown> | undefined;
+    let saved: ReturnType<typeof readRows>[number] | undefined;
 
     const spend = async (tenant: string, left: number) =>
       await db.query(

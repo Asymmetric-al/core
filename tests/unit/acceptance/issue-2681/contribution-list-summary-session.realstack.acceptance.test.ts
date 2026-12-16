@@ -136,11 +136,8 @@ const MIGRATION_PATH = path.resolve(
 );
 
 const downBody = () =>
-  readFileSync(MIGRATION_PATH, "utf-8")
-    .replaceAll("\r\n", "\n")
-    .match(
-      /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-    )?.[1]
+  /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+    .exec(readFileSync(MIGRATION_PATH, "utf-8").replaceAll("\r\n", "\n"))?.[1]
     ?.replaceAll(/^-- ?/gm, "");
 
 const SUMMARY_COLUMNS =
@@ -351,13 +348,20 @@ describe.skipIf(!ADMIN_URL)(
 
     it("(Q6) staff_contributions_summary() as staff equals admin_contributions_summary(organization) as service role in every figure but the pending pair, on the seed and on a two-organization fixture; (Q2) the pending pair differs by exactly the settled line-based gifts not yet posted", () =>
       inTx(db, async () => {
-        const compare = async (
-          tenant: string,
-          finance: Staff,
-        ): Promise<{
-          staffFigures: Record<string, string>;
-          adminFigures: Record<string, string>;
-        }> => {
+        const compare = async (tenant: string, finance: Staff) => {
+          function figures(row: unknown) {
+            const fields = readRow(row);
+
+            return {
+              total_received: readText(fields.total_received),
+              successful_count: readText(fields.successful_count),
+              pending_amount: readText(fields.pending_amount),
+              pending_count: readText(fields.pending_count),
+              average_gift: readText(fields.average_gift),
+              recurring_count: readText(fields.recurring_count),
+            };
+          }
+
           const asStaff = await asCaller(
             db,
             finance,
@@ -378,8 +382,8 @@ describe.skipIf(!ADMIN_URL)(
           expect(asAdmin.ok).toBe(true);
 
           return {
-            staffFigures: asStaff.rows[0] as Record<string, string>,
-            adminFigures: asAdmin.rows[0] as Record<string, string>,
+            staffFigures: figures(asStaff.rows[0]),
+            adminFigures: figures(asAdmin.rows[0]),
           };
         };
 
@@ -398,13 +402,16 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0]?.tenant_id;
 
-        if (seeded) {
-          const seedFinance = await staff(db, { tenant: seeded }, "finance");
-          const seed = await compare(seeded, seedFinance);
-
+        async function checkSeed(tenant: string) {
+          const seedFinance = await staff(db, { tenant }, "finance");
+          const seed = await compare(tenant, seedFinance);
           expect(unchanged(seed.staffFigures)).toEqual(
             unchanged(seed.adminFigures),
           );
+        }
+
+        if (seeded) {
+          await checkSeed(seeded);
         }
 
         const fx = await seedTwoTenants(db);

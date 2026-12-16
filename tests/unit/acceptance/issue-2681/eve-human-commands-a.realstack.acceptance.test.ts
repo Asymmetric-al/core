@@ -300,18 +300,19 @@ describe.skipIf(!ADMIN_URL)(
             setHold(adminA, "category", "audit_record"),
           ).resolves.toMatchObject({ ok: false, code: "23505" });
 
-          expect(answer(await clearHold(adminA, ids[1]!))).toEqual({
+          const categoryHold = readText(ids[1]);
+          expect(answer(await clearHold(adminA, categoryHold))).toEqual({
             holdId: ids[1],
             cleared: true,
           });
           await expect(
-            rowOf(db, "eve_retention_holds", ids[1]!),
+            rowOf(db, "eve_retention_holds", categoryHold),
           ).resolves.toMatchObject({
             status: "cleared",
             cleared_by_profile_id: adminA.user,
             cleared_reason: "Review finished",
           });
-          await expect(clearHold(adminA, ids[1]!)).resolves.toMatchObject({
+          await expect(clearHold(adminA, categoryHold)).resolves.toMatchObject({
             ok: false,
             message: "missing_eve_retention_hold",
           });

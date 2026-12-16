@@ -8,6 +8,7 @@ import {
   provider,
   serviceClient,
 } from "./wp8b-3-p3-harness";
+import { readRow, readText } from "./postgres-result";
 import { protectedLinkFixtures } from "../issue-2671/protected-links-fixtures";
 import { addressChangeNewMail } from "../../../../packages/api/src/auth/auth-mail";
 import { readEmail } from "../../../../packages/api/src/auth/sign-in-answers";
@@ -15,9 +16,14 @@ import { typedMailbox } from "../../../../packages/api/src/email/address";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { deliverAuthMail } from "../../../../packages/api/src/identity/auth-mail-store";
 
-const wiring = vi.hoisted(() => ({
-  client: null as unknown,
-  send: null as unknown as (...args: unknown[]) => Promise<unknown>,
+type Send = ReturnType<typeof provider>["send"];
+
+const wiring = vi.hoisted<{
+  client: ReturnType<typeof serviceClient> | null;
+  send: Send | null;
+}>(() => ({
+  client: null,
+  send: null,
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -26,7 +32,13 @@ vi.mock("@asym/database/supabase/admin", () => ({
 
 vi.mock("@asym/email", async (importActual) => ({
   ...(await importActual<typeof import("@asym/email")>()),
-  sendEmail: (...args: unknown[]) => wiring.send(...args),
+  sendEmail: (...args: Parameters<Send>) => {
+    if (!wiring.send) {
+      throw new TypeError("Expected a mail provider");
+    }
+
+    return wiring.send(...args);
+  },
 }));
 
 const LINK = "https://staff.example.test/auth/link/selector#v1.verifier";
@@ -112,7 +124,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0]?.new_email_normalized;
 
         const p = provider();
-        wiring.send = p.send as (...args: unknown[]) => Promise<unknown>;
+        wiring.send = p.send;
 
         const outcome = await deliverAuthMail(
           {
@@ -128,7 +140,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcome.status, spelling).toBe("sent");
         seen.push({
           spelling,
-          mailed: (p.calls[0]?.options.to as { email: string }).email,
+          mailed: readText(readRow(p.calls[0]?.options.to).email),
           stored: stored ?? null,
         });
       }

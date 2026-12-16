@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -280,10 +288,15 @@ describe.skipIf(!ADMIN_URL)(
         claimed: false,
       });
 
-      const clock = async () =>
-        new Date(
-          (await db.query("SELECT clock_timestamp() AS at")).rows[0].at,
-        ).getTime();
+      const clock = async () => {
+        const { at } = readRow(
+          (await db.query("SELECT clock_timestamp() AS at")).rows[0],
+        );
+
+        assert.instanceOf(at, Date);
+
+        return at.getTime();
+      };
 
       const before = await clock();
 

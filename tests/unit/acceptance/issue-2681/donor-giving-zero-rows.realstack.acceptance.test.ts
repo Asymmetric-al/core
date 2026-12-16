@@ -72,11 +72,10 @@ const upOf = (file: string) => {
 };
 
 const downOf = (file: string) => {
-  const body = read(file)
-    .match(
-      /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-    )?.[1]
-    ?.replaceAll(/^-- ?/gm, "");
+  const body =
+    /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+      .exec(read(file))?.[1]
+      ?.replaceAll(/^-- ?/gm, "");
 
   if (!body) {
     throw new Error(`${file} has no Down block`);
@@ -338,8 +337,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(adopted.ok, adopted.message).toBe(true);
 
-      return readStagedGift(await giftOf(db, gift.donationId))
-        .donor_id as string;
+      return readText(
+        readStagedGift(await giftOf(db, gift.donationId)).donor_id,
+      );
     }
 
     it("writes one ready row at zero in the organization's currency for a donor created by settlement as a guest or a linked giver, by parked-work adoption and by the owner, and none in the other organization", () =>
@@ -359,8 +359,9 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "applied",
         });
 
-        const guest = readStagedGift(await giftOf(db, guestIntake.donationId))
-          .donor_id as string;
+        const guest = readText(
+          readStagedGift(await giftOf(db, guestIntake.donationId)).donor_id,
+        );
 
         const login = await person(db, fx.A, { link: true });
 
@@ -371,8 +372,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await pay(db, linkedIntake);
 
-        const linked = readStagedGift(await giftOf(db, linkedIntake.donationId))
-          .donor_id as string;
+        const linked = readText(
+          readStagedGift(await giftOf(db, linkedIntake.donationId)).donor_id,
+        );
 
         const adopted = await parkedAdoption(fx.A);
         const owned = await donor(fx.A);

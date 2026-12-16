@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -55,7 +56,7 @@ import {
   readRows,
   readText,
 } from "./postgres-result";
-import type { Tables } from "@asym/database/types";
+import type { JsonObject, Tables } from "@asym/database/types";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -65,11 +66,22 @@ function must<T>(value: T | null | undefined): T {
   return value;
 }
 
+type MailFixture = {
+  client: ReturnType<typeof serviceClient> | null;
+  session: ReturnType<typeof sessionClient> | null;
+  send: ReturnType<typeof provider>["send"] | null;
+};
+
+const wiring = vi.hoisted((): MailFixture => ({
+  client: null,
+  session: null,
+  send: null,
+}));
+
 const {
   authContextMock,
   verifyMock,
   dispatchMock,
-  wiring,
   validateMock,
   listReceivedMock,
 } = vi.hoisted(() => ({
@@ -78,11 +90,6 @@ const {
   listReceivedMock: vi.fn(),
   verifyMock: vi.fn(),
   dispatchMock: vi.fn(),
-  wiring: {
-    client: null as unknown,
-    session: null as unknown,
-    send: null as unknown as (...args: unknown[]) => Promise<unknown>,
-  },
 }));
 
 vi.mock("@asym/auth/context", async (original) => ({
@@ -107,7 +114,13 @@ vi.mock(
 
 vi.mock("@asym/email", async (importActual) => ({
   ...(await importActual<typeof import("@asym/email")>()),
-  sendEmail: (...args: unknown[]) => wiring.send(...args),
+  sendEmail: (...args: Parameters<ReturnType<typeof provider>["send"]>) => {
+    if (!wiring.send) {
+      throw new TypeError("No mail provider configured");
+    }
+
+    return wiring.send(...args);
+  },
   validateResendApiKey: validateMock,
   listReceivedEmails: listReceivedMock,
   verifyResendWebhookSignature: verifyMock,
@@ -129,17 +142,33 @@ vi.mock("@asym/env", async (importActual) => {
   return {
     ...actual,
     serverEnv: new Proxy(actual.serverEnv, {
-      get: (target, key) =>
-        key === "RESEND_API_KEY"
-          ? "fixture-not-a-key"
-          : key === "RESEND_WEBHOOK_SECRET"
-            ? "fixture-not-a-secret"
-            : Reflect.get(target, key),
+      get(target, key) {
+        if (key === "RESEND_API_KEY") {
+          return "fixture-not-a-key";
+        }
+
+        if (key === "RESEND_WEBHOOK_SECRET") {
+          return "fixture-not-a-secret";
+        }
+
+        const value: unknown = Reflect.get(target, key);
+
+        return value;
+      },
     }),
   };
 });
 
-type Row = Record<string, unknown>;
+function compareEventIds(left: unknown, right: unknown) {
+  const a = String(left);
+  const b = String(right);
+
+  if (a === b) {
+    return 0;
+  }
+
+  return a < b ? -1 : 1;
+}
 
 const MARK = { asym_record: "1" };
 
@@ -272,9 +301,9 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       await signInAdministrator(owner);
 
       const response = await readConnection(
-        new Request(
+        new NextRequest(
           `https://example.test/api/email/connect?tenantId=${other}`,
-        ) as never,
+        ),
       );
 
       expect(response.status).toBe(200);
@@ -334,10 +363,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
 
     const separateAccount = [row(separate, domain)];
 
-    const rpc = vi.spyOn(
-      wiring.client as ReturnType<typeof serviceClient>,
-      "rpc",
-    );
+    const rpc = vi.spyOn(must(wiring.client), "rpc");
 
     listReceivedMock.mockImplementation(async (key: string) => {
       if (key === "fixture-shared") {
@@ -354,14 +380,19 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
     const sender = vi.fn(async () => ({
       dispatched: true,
       eventIds: ["fixture-dispatch"],
+      error: null,
     }));
 
     const ledger = await vi.importActual<
       typeof import("../../../../packages/api/src/workflows/ledger")
     >("../../../../packages/api/src/workflows/ledger");
 
-    dispatchMock.mockImplementation((deps, input) =>
-      ledger.requestWorkflowDispatch({ ...deps, dispatcher: sender }, input),
+    dispatchMock.mockImplementation(
+      (
+        deps: Parameters<typeof ledger.requestWorkflowDispatch>[0],
+        input: Parameters<typeof ledger.requestWorkflowDispatch>[1],
+      ) =>
+        ledger.requestWorkflowDispatch({ ...deps, dispatcher: sender }, input),
     );
     vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("base64url"));
 
@@ -380,7 +411,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       });
 
       const response = await connectProvider(
-        new Request("https://example.test/api/email/connect", {
+        new NextRequest("https://example.test/api/email/connect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -388,7 +419,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
             defaultFromEmail: `help@${senderDomain}`,
             defaultFromName: "Team",
           }),
-        }) as never,
+        }),
       );
 
       const answer = readRow(await response.json());
@@ -517,7 +548,10 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
             [[owner, other]],
           )
         ).rows,
-      ).toEqual(Array(2).fill({ status: "dispatched", dispatch_attempts: 1 }));
+      ).toEqual([
+        { status: "dispatched", dispatch_attempts: 1 },
+        { status: "dispatched", dispatch_attempts: 1 },
+      ]);
       listReceivedMock.mockRejectedValueOnce(
         new Error("provider temporarily unavailable"),
       );
@@ -527,7 +561,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       const incomplete = readRow(
         await (
           await readConnection(
-            new Request("https://example.test/api/email/connect") as never,
+            new NextRequest("https://example.test/api/email/connect"),
           )
         ).json(),
       );
@@ -679,16 +713,17 @@ test.runIf(ADMIN_URL)(
 
         const label = JSON.stringify(raw);
 
-        if (typeof raw === "string" && raw.includes("\0")) {
-          expect(result.error?.code, label).toBe("22P05");
-        } else {
-          expect(result.error, label).toBeNull();
-          expect(result.data, label).toMatchObject(
-            matched
-              ? { stored: true, tenant_id: owner }
-              : { held: true, cause: "inbound_no_organization" },
-          );
-        }
+        const invalidEncoding = typeof raw === "string" && raw.includes("\0");
+
+        const expectedData = matched
+          ? { stored: true, tenant_id: owner }
+          : { held: true, cause: "inbound_no_organization" };
+
+        expect(result, label).toMatchObject(
+          invalidEncoding
+            ? { error: { code: "22P05" } }
+            : { error: null, data: expectedData },
+        );
 
         const stored = await db.query(
           "SELECT tenant_id FROM public.email_inbound_messages WHERE resend_email_id=$1",
@@ -780,13 +815,14 @@ test.runIf(ADMIN_URL)(
           throw new TypeError("Missing suppression key comparison");
         }
 
-        if (address.includes("*")) {
-          const sameAddress =
-            stored.localeCompare(address, "en", { sensitivity: "accent" }) ===
-            0;
-
-          expect(answer.matched, label).toBe(answer.candidate && sameAddress);
+        if (!address.includes("*")) {
+          return answer;
         }
+
+        const sameAddress =
+          stored.localeCompare(address, "en", { sensitivity: "accent" }) === 0;
+
+        expect(answer.matched, label).toBe(answer.candidate && sameAddress);
 
         return answer;
       };
@@ -811,22 +847,25 @@ test.runIf(ADMIN_URL)(
         const before = await compare(original, address, label);
         expect(before.matched, label).toBe(matched);
 
-        if (!sendable || unreadable) {
-          expect(before.rewritten, label).toBeNull();
-        } else {
-          expect(before.rewritten, label).toEqual(expect.stringMatching(/\S/));
-        }
+        const nonBlankKey: unknown = expect.stringMatching(/\S/);
+        expect(before.rewritten, label).toEqual(
+          !sendable || unreadable ? null : nonBlankKey,
+        );
 
-        if (!matched && sendable) {
+        const verifyDistinctAddress = async () => {
           const key = await suppressionKey(reader as never, address);
 
           const canonicalAlias =
             label === "surrounding space" || label === "display name";
 
           expect(before.rewritten === key, label).toBe(canonicalAlias);
+        };
+
+        if (!matched && sendable) {
+          await verifyDistinctAddress();
         }
 
-        if (matched && sendable) {
+        const verifyMatchedAddress = async () => {
           const key = await suppressionKey(reader as never, address);
           expect.soft(before.rewritten, label).toBe(key);
           await expect(
@@ -835,6 +874,10 @@ test.runIf(ADMIN_URL)(
             matched: true,
             rewritten: key,
           });
+        };
+
+        if (matched && sendable) {
+          await verifyMatchedAddress();
         }
       }
     } finally {
@@ -879,7 +922,11 @@ describe.skipIf(!ADMIN_URL)(
       return id;
     };
 
-    const outbound = (type: string, emailId: string, data: Row = {}) => ({
+    const outbound = (
+      type: string,
+      emailId: string,
+      data: JsonObject = {},
+    ) => ({
       type,
       created_at: new Date().toISOString(),
       data: {
@@ -895,7 +942,7 @@ describe.skipIf(!ADMIN_URL)(
       verifyMock.mockReturnValueOnce({ success: true, event });
 
       const response = await POST(
-        new Request("https://example.test/api/email/webhooks/resend", {
+        new NextRequest("https://example.test/api/email/webhooks/resend", {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -904,7 +951,7 @@ describe.skipIf(!ADMIN_URL)(
             "svix-signature": "v1,fixture",
           },
           body: JSON.stringify(event),
-        }) as never,
+        }),
       );
 
       return {
@@ -936,7 +983,7 @@ describe.skipIf(!ADMIN_URL)(
       const verifier = `ver${randomUUID().replaceAll("-", "")}`;
       const link = `https://staff.example.test/auth/link/${selector}#v1.${verifier}`;
       const p = provider([accepted()]);
-      wiring.send = p.send as (...args: unknown[]) => Promise<unknown>;
+      wiring.send = p.send;
 
       const outcome = await deliverAuthMail(
         {
@@ -1030,7 +1077,9 @@ describe.skipIf(!ADMIN_URL)(
       throw new Error("The sweep did not reach a call with zero expired holds");
     };
 
-    const scrub = async (rows = 500): Promise<Row> => {
+    const scrub = async (
+      rows = 500,
+    ): Promise<ReturnType<typeof readCommand>> => {
       const totals = {
         events: 0,
         test_sends: 0,
@@ -1048,9 +1097,12 @@ describe.skipIf(!ADMIN_URL)(
 
         const step = readCommand(result.rows[0]);
 
-        for (const key of Object.keys(totals) as (keyof typeof totals)[]) {
-          totals[key] += Number(step[key]);
-        }
+        totals.events += Number(step.events);
+        totals.test_sends += Number(step.test_sends);
+        totals.event_errors += Number(step.event_errors);
+        totals.suppressions_rewritten += Number(step.suppressions_rewritten);
+        totals.suppressions_merged += Number(step.suppressions_merged);
+        totals.failed += Number(step.failed);
 
         if (step.timed_out === false) {
           return { ...step, ...totals };
@@ -1100,7 +1152,7 @@ describe.skipIf(!ADMIN_URL)(
         [s.tenant, `team@${domain}`, proven],
       );
 
-    const inbound = (domain: string, data: Row = {}) => {
+    const inbound = (domain: string, data: { email_id?: string } = {}) => {
       const emailId = `inb_${randomUUID()}`;
       messages.push(emailId);
 
@@ -1179,7 +1231,7 @@ describe.skipIf(!ADMIN_URL)(
         await c.query(`SET LOCAL ROLE ${role}`);
         rows = (await c.query(sql, params)).rows;
       } catch (error) {
-        return { rows: [], code: (error as { code?: string }).code ?? "?" };
+        return { rows: [], code: readRow(error).code ?? "?" };
       } finally {
         await c.query("ROLLBACK").catch(() => undefined);
         await c.end();
@@ -1271,7 +1323,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const noKey = {
         ...client,
-        rpc: (name: string, args: Record<string, unknown>) =>
+        rpc: (name: string, args: Parameters<typeof client.rpc>[1]) =>
           client.rpc(
             name,
             name === "mail_suppression_key" ? { raw: null } : args,
@@ -1429,9 +1481,9 @@ describe.skipIf(!ADMIN_URL)(
       expect(updated.error).toMatchObject({ code: "42501" });
 
       const rows = await eventRows(r.messageId);
-      expect(rows.map((row) => row.resend_event_id).sort()).toEqual(
-        [clickedId, olderId].sort(),
-      );
+      expect(
+        rows.map((row) => row.resend_event_id).sort(compareEventIds),
+      ).toEqual([clickedId, olderId].sort());
 
       for (const row of rows) {
         expect(row).toEqual({
@@ -2376,7 +2428,10 @@ describe.skipIf(!ADMIN_URL)(
         dispatchMock.mock.calls.map(
           ([, request]) => readRow(request).idempotencyKey,
         ),
-      ).toEqual(Array(2).fill(`inbound-email/${mail.emailId}`));
+      ).toEqual([
+        `inbound-email/${mail.emailId}`,
+        `inbound-email/${mail.emailId}`,
+      ]);
     });
 
     it("AL-2681 E1: a store racing an atomic domain handover sees one connected owner", async () => {
@@ -2409,7 +2464,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(stored.error).toBeNull();
         const data = readRow(stored.data);
 
-        if (data.held === true) {
+        const verifyHold = async () => {
           expect(data.cause).toBe("inbound_no_organization");
           await expect(inboundRows(email)).resolves.toEqual([]);
           await expect(holdsOf("message_id", email)).resolves.toEqual([
@@ -2417,6 +2472,10 @@ describe.skipIf(!ADMIN_URL)(
           ]);
 
           return null;
+        };
+
+        if (data.held === true) {
+          return await verifyHold();
         }
 
         expect(data).toMatchObject({ stored: true });
@@ -2859,7 +2918,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         (await eventRows(sent.messageId))
           .map((row) => row.resend_event_id)
-          .sort(),
+          .sort(compareEventIds),
       ).toEqual([first, second].sort());
 
       const lost = message();

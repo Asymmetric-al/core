@@ -101,27 +101,38 @@ const upBody = (file = MIGRATION) => {
 };
 
 const downBody = (file = MIGRATION) =>
-  migration(file)
-    .match(
-      /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-    )?.[1]
+  /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+    .exec(migration(file))?.[1]
     ?.replaceAll(/^-- ?/gm, "");
 
 const FIGURES = `id, total_given::text AS total_given, first_gift_date::text AS first_gift_date,
   pg_catalog.to_char(last_gift_date AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS last_gift_date,
   last_gift_amount::text AS last_gift_amount, gift_count, name, named_to_worker, donor_is_restricted_party`;
 
-type Figures = {
-  id: string;
-  total_given: string | null;
-  first_gift_date: string | null;
-  last_gift_date: string | null;
-  last_gift_amount: string | null;
-  gift_count: number | null;
-  name: string | null;
-  named_to_worker: boolean | null;
-  donor_is_restricted_party: boolean | null;
-};
+function partnerFigures(value: unknown) {
+  const row = readRow(value);
+
+  const nullableText = (field: unknown) =>
+    field === null ? null : readText(field);
+
+  const nullableBoolean = (field: unknown) =>
+    field === null ? null : readBoolean(field);
+
+  return {
+    ...row,
+    id: readText(row.id),
+    total_given: nullableText(row.total_given),
+    first_gift_date: nullableText(row.first_gift_date),
+    last_gift_date: nullableText(row.last_gift_date),
+    last_gift_amount: nullableText(row.last_gift_amount),
+    gift_count: row.gift_count === null ? null : readInteger(row.gift_count),
+    name: nullableText(row.name),
+    named_to_worker: nullableBoolean(row.named_to_worker),
+    donor_is_restricted_party: nullableBoolean(row.donor_is_restricted_party),
+  };
+}
+
+type Figures = ReturnType<typeof partnerFigures>;
 
 type Allocation = {
   fund?: string;
@@ -400,15 +411,21 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function figures(who: Staff, donorIds: string[] | null = null) {
-      const rows = (await readAs(
+      const rows = await readAs(
         who,
         donorIds
           ? `SELECT ${FIGURES} FROM public.missionary_own_partners($1::uuid[])`
           : `SELECT ${FIGURES} FROM public.missionary_own_partners()`,
         donorIds ? [donorIds] : [],
-      )) as Figures[];
+      );
 
-      return new Map(rows.map((row) => [row.id, row]));
+      return new Map(
+        rows.map((value) => {
+          const row = partnerFigures(value);
+
+          return [row.id, row];
+        }),
+      );
     }
 
     async function support(who: Staff) {
@@ -426,7 +443,7 @@ describe.skipIf(!ADMIN_URL)(
       const laterDown = downBody(LATER_MIGRATION);
       expect(laterDown).toBeTruthy();
       await db.query(readText(laterDown));
-      await db.query(downBody()!);
+      await db.query(readText(downBody()));
     }
 
     async function upFromBase() {
@@ -447,7 +464,7 @@ describe.skipIf(!ADMIN_URL)(
       return new Map(rows.map((row) => [readRowId(row), row]));
     }
 
-    const withoutId = (row: Record<string, unknown> | undefined) =>
+    const withoutId = (row: ReturnType<typeof readRow> | undefined) =>
       Object.fromEntries(
         Object.entries(row ?? {}).filter(([key]) => key !== "id"),
       );
@@ -685,7 +702,7 @@ describe.skipIf(!ADMIN_URL)(
           { day: 1 },
         );
 
-        await entry(A, split.id, split.lines[0]!, -700);
+        await entry(A, split.id, readText(split.lines[0]), -700);
         await post(A, unnamed, [{ fund: workerFund, amount: 2500 }], {
           day: 2,
         });
@@ -709,7 +726,7 @@ describe.skipIf(!ADMIN_URL)(
         await moveFund(
           A,
           moved.id,
-          moved.lines[0]!,
+          readText(moved.lines[0]),
           finance,
           otherFund,
           workerFund,
@@ -809,7 +826,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await expect(support(field)).resolves.toBe("20000");
 
-        await entry(A, feeGift.id, feeGift.lines[1]!, -100);
+        await entry(A, feeGift.id, readText(feeGift.lines[1]), -100);
         expect((await pick())[0]).toEqual([
           "10000",
           one,
@@ -817,7 +834,7 @@ describe.skipIf(!ADMIN_URL)(
           "10000",
         ]);
 
-        await entry(A, feeGift.id, feeGift.lines[0]!, -2500);
+        await entry(A, feeGift.id, readText(feeGift.lines[0]), -2500);
         expect((await pick())[0]).toEqual([
           "7500",
           one,
@@ -825,17 +842,17 @@ describe.skipIf(!ADMIN_URL)(
           "7500",
         ]);
 
-        await entry(A, feeGift.id, feeGift.lines[0]!, -7500);
-        await entry(A, feeGift.id, feeGift.lines[1]!, -200);
-        await entry(A, zeroGift.id, zeroGift.lines[0]!, -10_000);
+        await entry(A, feeGift.id, readText(feeGift.lines[0]), -7500);
+        await entry(A, feeGift.id, readText(feeGift.lines[1]), -200);
+        await entry(A, zeroGift.id, readText(zeroGift.lines[0]), -10_000);
         await expect(pick()).resolves.toEqual([
           ["0", null, null, null],
           ["0", null, null, null],
         ]);
         await expect(support(field)).resolves.toBe("0");
 
-        await entry(A, feeGift.id, feeGift.lines[0]!, 10_000);
-        await entry(A, feeGift.id, feeGift.lines[1]!, 300);
+        await entry(A, feeGift.id, readText(feeGift.lines[0]), 10_000);
+        await entry(A, feeGift.id, readText(feeGift.lines[1]), 300);
         expect((await pick())[0]).toEqual([
           "10000",
           one,
@@ -896,7 +913,7 @@ describe.skipIf(!ADMIN_URL)(
         await moveFund(
           A,
           moves.id,
-          moves.lines[0]!,
+          readText(moves.lines[0]),
           finance,
           workerFund,
           otherFund,
@@ -910,7 +927,7 @@ describe.skipIf(!ADMIN_URL)(
         await moveFund(
           A,
           moves.id,
-          moves.lines[0]!,
+          readText(moves.lines[0]),
           finance,
           otherFund,
           workerFund,
@@ -924,7 +941,7 @@ describe.skipIf(!ADMIN_URL)(
         await moveFund(
           A,
           comesIn.id,
-          comesIn.lines[0]!,
+          readText(comesIn.lines[0]),
           finance,
           otherFund,
           workerFund,

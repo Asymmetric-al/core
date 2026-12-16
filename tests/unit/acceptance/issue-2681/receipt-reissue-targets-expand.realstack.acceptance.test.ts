@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
+import type { Json } from "@asym/database/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
@@ -450,7 +451,7 @@ describe.skipIf(!ADMIN_URL)(
         key?: string;
         purpose?: string;
         status?: string;
-        metadata?: Record<string, unknown>;
+        metadata?: Record<string, Json | undefined>;
       },
     ) {
       await role(client, null);
@@ -1958,7 +1959,7 @@ describe.skipIf(!ADMIN_URL)(
             return inserted;
           };
 
-          if (order === "financial_first") {
+          const writeFinancialChangeFirst = async () => {
             const workerPid = await pidOf(s2);
             await s1.query("BEGIN");
             await s1.query("SET LOCAL lock_timeout = '5s'");
@@ -2012,7 +2013,9 @@ describe.skipIf(!ADMIN_URL)(
               workerResult.ok,
               workerResult.ok ? undefined : workerResult.message,
             ).toBe(true);
-          } else {
+          };
+
+          const processLabelFirst = async () => {
             const financialPid = await pidOf(s2);
             await s1.query("BEGIN");
             await s1.query("SET LOCAL lock_timeout = '5s'");
@@ -2074,7 +2077,11 @@ describe.skipIf(!ADMIN_URL)(
               financialResult.ok,
               financialResult.ok ? undefined : financialResult.message,
             ).toBe(true);
-          }
+          };
+
+          await (order === "financial_first"
+            ? writeFinancialChangeFirst()
+            : processLabelFirst());
 
           await db.query("SELECT private.process_receipt_reissues(25)");
 
@@ -2344,7 +2351,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-          if (scenario === "head_needs_reissue") {
+          const reissueHead = async () => {
             expect(headQueueRows).toHaveLength(1);
             expect(headQueueRows[0]).toMatchObject({
               previous_facts_id: v2Id,
@@ -2372,8 +2379,16 @@ describe.skipIf(!ADMIN_URL)(
               fact_reason: "worker_restricted",
               label: "Project",
             });
-          } else {
+          };
+
+          const verifyUnchangedHead = () => {
             expect(headQueueRows).toHaveLength(0);
+          };
+
+          if (scenario === "head_needs_reissue") {
+            await reissueHead();
+          } else {
+            verifyUnchangedHead();
           }
 
           const openRows = readInteger(

@@ -1,5 +1,11 @@
 import type pg from "pg";
-import { readInteger, readRow } from "./postgres-result";
+import {
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+  readBoolean,
+} from "./postgres-result";
 
 const TENANT_SCHEMAS = [
   "public",
@@ -62,9 +68,10 @@ export async function removeTenantsAndLogins(
     if (tenants.length > 0) {
       const tables = await tenantTables(db);
 
-      const guards = (
-        await db.query(
-          `SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) AS tbl,
+      const guards = readRows(
+        (
+          await db.query(
+            `SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) AS tbl,
                   pg_catalog.quote_ident(t.tgname) AS trigger
              FROM pg_catalog.pg_trigger AS t
              JOIN pg_catalog.pg_class AS c ON c.oid = t.tgrelid
@@ -73,9 +80,13 @@ export async function removeTenantsAndLogins(
               AND t.tgenabled = 'A'
               AND (t.tgtype & 8) <> 0
               AND pg_catalog.format('%I.%I', n.nspname, c.relname) = ANY($1::text[])`,
-          [tables],
-        )
-      ).rows as { tbl: string; trigger: string }[];
+            [tables],
+          )
+        ).rows,
+      ).map(({ tbl, trigger }) => ({
+        tbl: readText(tbl),
+        trigger: readText(trigger),
+      }));
 
       await db.query("SET LOCAL session_replication_role = replica");
 
@@ -90,13 +101,15 @@ export async function removeTenantsAndLogins(
         );
       }
 
-      if (
+      const storage = readRow(
         (
           await db.query(
             "SELECT to_regclass('storage.objects') IS NOT NULL AS present",
           )
-        ).rows[0].present
-      ) {
+        ).rows[0],
+      );
+
+      if (readBoolean(storage.present)) {
         await db.query(
           "DELETE FROM storage.objects WHERE pg_catalog.split_part(name, '/', 1) = ANY($1::text[])",
           [tenants],

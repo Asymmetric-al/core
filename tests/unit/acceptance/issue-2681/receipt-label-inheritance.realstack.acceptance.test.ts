@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import path, { resolve } from "node:path";
+import path from "node:path";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -107,7 +107,7 @@ const labelRow = (
 });
 
 function downSql(file: string) {
-  const sql = readFileSync(resolve("supabase/migrations", file), "utf-8");
+  const sql = readFileSync(path.resolve("supabase/migrations", file), "utf-8");
 
   const match =
     /^-- Down begins\r?\n-- BEGIN;\r?\n([\s\S]+?)\r?\n-- COMMIT;\r?\n-- Down ends$/m.exec(
@@ -130,7 +130,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
       "replay migrations, whose roles migration alters roles of the whole cluster, beside",
   });
 
-  const directory = resolve("supabase/migrations");
+  const directory = path.resolve("supabase/migrations");
 
   const files = readdirSync(directory)
     .filter((file) => /^\d{14}_.+\.sql$/.test(file))
@@ -200,7 +200,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
     runScript(
       [
         "SET synchronous_commit = off;",
-        include(resolve("scripts/sql/supabase-compat-bootstrap.sql")),
+        include(path.resolve("scripts/sql/supabase-compat-bootstrap.sql")),
         ...files
           .slice(0, foundation)
           .map((file) => include(path.join(directory, file))),
@@ -889,18 +889,20 @@ describe.skipIf(!ADMIN_URL)(
       client: Client,
       s: Stage,
       amount = 2000,
-      waits: { lock: string; statement?: string } = { lock: "10s" },
+      waits?: { lock: string; statement?: string },
     ) {
+      const timeout = waits ?? { lock: "10s" };
       await client.query("BEGIN");
+
       await client.query(
         "select pg_catalog.set_config('lock_timeout', $1, true)",
-        [waits.lock],
+        [timeout.lock],
       );
 
-      if (waits.statement !== undefined) {
+      if (timeout.statement !== undefined) {
         await client.query(
           "select pg_catalog.set_config('statement_timeout', $1, true)",
-          [waits.statement],
+          [timeout.statement],
         );
       }
 
@@ -940,7 +942,7 @@ describe.skipIf(!ADMIN_URL)(
           const { s, other } = pair;
           await restrict(pair.party);
 
-          if (order === "label pass first") {
+          const processLabelsThenWrite = async () => {
             await s1.query("BEGIN");
             await s1.query("SET LOCAL lock_timeout = '10s'");
 
@@ -963,7 +965,9 @@ describe.skipIf(!ADMIN_URL)(
               mailOnly(3, "refund", "money", "held"),
               labelRow(1, 2, "first"),
             ]);
-          } else {
+          };
+
+          const writeThenProcessLabels = async () => {
             const write = await startMoneyWrite(s2, s);
             expect(write.ok, write.ok ? undefined : write.message).toBe(true);
             await s1.query("BEGIN");
@@ -988,7 +992,11 @@ describe.skipIf(!ADMIN_URL)(
               labelRow(1, null),
               labelRow(2, 3, "money"),
             ]);
-          }
+          };
+
+          await (order === "label pass first"
+            ? processLabelsThenWrite()
+            : writeThenProcessLabels());
 
           await expect(corrections(fx.A.tenant, fx.B.tenant)).resolves.toBe(0);
           await expect(logsOf(fx.A.tenant, fx.B.tenant)).resolves.toBe(0);
@@ -1034,7 +1042,7 @@ describe.skipIf(!ADMIN_URL)(
               [log],
             );
 
-          if (order === "log holder first") {
+          const settleThenWrite = async () => {
             await s1.query("BEGIN");
             const held = await settle(s1);
             expect(held.ok, held.ok ? undefined : held.message).toBe(true);
@@ -1057,7 +1065,9 @@ describe.skipIf(!ADMIN_URL)(
               true,
             );
             await s2.query("COMMIT");
-          } else {
+          };
+
+          const writeThenSettle = async () => {
             const write = await startMoneyWrite(s2, s);
             expect(write.ok, write.ok ? undefined : write.message).toBe(true);
             await s1.query("BEGIN");
@@ -1069,7 +1079,11 @@ describe.skipIf(!ADMIN_URL)(
             const done = await pending;
             expect(done.ok, done.ok ? undefined : done.message).toBe(true);
             await s1.query("COMMIT");
-          }
+          };
+
+          await (order === "log holder first"
+            ? settleThenWrite()
+            : writeThenSettle());
 
           expect(
             (

@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -161,12 +169,12 @@ describe.skipIf(!ADMIN_URL)(
         for (const [label, reason] of [
           [
             "a blank reason",
-            `  \t${String.fromCharCode(160)}${String.fromCharCode(65_279)} `,
+            `  \t${String.fromCodePoint(160)}${String.fromCodePoint(65_279)} `,
           ],
           ["a reason of 2 characters", "ab"],
           [
             "a padded reason of 2 characters",
-            `${String.fromCharCode(12_288)}ab${String.fromCharCode(8239)}`,
+            `${String.fromCodePoint(12_288)}ab${String.fromCodePoint(8239)}`,
           ],
           ["a reason of 501 characters", "x".repeat(501)],
         ] as const) {
@@ -276,9 +284,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(claimed).toMatchObject({ outcome: "claimed", attempt: 1 });
         const sent = await rowOf(db, intake.operationId);
         expect(sent.first_sent_at).toBeInstanceOf(Date);
+        assert.instanceOf(sent.send_deadline, Date);
+        assert.instanceOf(sent.first_sent_at, Date);
         expect(
-          (sent.send_deadline as Date).getTime() -
-            (sent.first_sent_at as Date).getTime(),
+          sent.send_deadline.getTime() - sent.first_sent_at.getTime(),
         ).toBe(23 * 3600 * 1000);
         await expect(
           report(db, intake.operationId, 1, unknown),

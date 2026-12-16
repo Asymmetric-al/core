@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -86,68 +87,89 @@ const upBody = (file: string) =>
     .replace(/^[\s\S]*?^BEGIN;\n/m, "")
     .replace(/^COMMIT;\s*$/m, "");
 
-type Row = {
-  group_id: string;
-  currency: string | null;
-  label: string;
-  status: string | null;
-  fund_kind: string | null;
-  resolved: boolean;
-  amount_cents: number;
-  designated_cents: number;
-  fee_cover_cents: number;
-  given_cents: number;
-  gift_count: number;
-  donor_count: number;
-  last_gift_at: string;
-};
+type ReportFilters = { fundKind?: string; purpose?: string; search?: string };
 
-type SliceTotal = {
-  currency: string | null;
-  amount_cents: number;
-  distinct_gift_count: number;
-  distinct_donor_count: number;
-};
+type ReportInput =
+  | ReportFilters
+  | { dateFrom: string }
+  | { unknown: true }
+  | { search: number };
 
-type OrganizationTotal = {
-  currency: string | null;
-  designated_cents: number;
-  fee_cover_cents: number;
-  given_cents: number;
-  gift_count: number;
-};
+const reportRow = z.looseObject({
+  group_id: z.string(),
+  currency: z.string().nullable(),
+  label: z.string(),
+  status: z.string().nullable(),
+  fund_kind: z.string().nullable(),
+  resolved: z.boolean(),
+  amount_cents: z.number(),
+  designated_cents: z.number(),
+  fee_cover_cents: z.number(),
+  given_cents: z.number(),
+  gift_count: z.number(),
+  donor_count: z.number(),
+  last_gift_at: z.string(),
+});
 
-type Envelope = {
-  slice: string;
-  purpose: string;
-  rows: Row[];
-  next_key: string | null;
-  totals: { slice: SliceTotal[]; organization: OrganizationTotal[] };
-  completeness: {
-    complete: boolean;
-    population_gift_count: number;
-    unresolved_reference_count: number;
-  };
-};
+const exportRow = reportRow.extend({
+  group_id: z.string().nullable(),
+  label: z.string().nullable(),
+  identity_withheld: z.boolean(),
+});
+
+const reportEnvelope = z.looseObject({
+  slice: z.string(),
+  purpose: z.string(),
+  rows: z.array(reportRow),
+  next_key: z.string().nullable(),
+  totals: z.looseObject({
+    slice: z.array(
+      z.looseObject({
+        currency: z.string().nullable(),
+        amount_cents: z.number(),
+        distinct_gift_count: z.number(),
+        distinct_donor_count: z.number(),
+      }),
+    ),
+    organization: z.array(
+      z.looseObject({
+        currency: z.string().nullable(),
+        designated_cents: z.number(),
+        fee_cover_cents: z.number(),
+        given_cents: z.number(),
+        gift_count: z.number(),
+      }),
+    ),
+  }),
+  completeness: z.looseObject({
+    complete: z.boolean(),
+    population_gift_count: z.number(),
+    unresolved_reference_count: z.number(),
+  }),
+});
+
+const exportEnvelope = reportEnvelope.extend({ rows: z.array(exportRow) });
+
+const memberSchema = z.looseObject({
+  source: z.enum(["legacy", "posted"]),
+  gift_id: z.string(),
+  donation_id: z.string().nullable(),
+  canonical_date: z.string(),
+  currency: z.string().nullable(),
+  amount_cents: z.number(),
+});
+
+type Member = z.infer<typeof memberSchema>;
+
+type Row = z.infer<typeof reportRow>;
+
+type ExportRow = z.infer<typeof exportRow>;
+
+type Envelope = z.infer<typeof reportEnvelope>;
+
+type ExportEnvelope = z.infer<typeof exportEnvelope>;
 
 type Line = { amount: number; fund?: string; fee?: boolean };
-
-type Member = {
-  source: "legacy" | "posted";
-  gift_id: string;
-  donation_id: string | null;
-  canonical_date: string;
-  currency: string | null;
-  amount_cents: number;
-};
-
-type ExportRow = Omit<Row, "group_id" | "label"> & {
-  group_id: string | null;
-  label: string | null;
-  identity_withheld: boolean;
-};
-
-type ExportEnvelope = Omit<Envelope, "rows"> & { rows: ExportRow[] };
 
 type Posted = { id: string; lines: string[] };
 
@@ -218,6 +240,28 @@ type PlanNode = {
   Plans?: PlanNode[];
 };
 
+const planNode: z.ZodType<PlanNode> = z.lazy(() =>
+  z.looseObject({
+    "Node Type": z.string(),
+    "Relation Name": z.string().optional(),
+    "Index Name": z.string().optional(),
+    "Index Cond": z.string().optional(),
+    "Recheck Cond": z.string().optional(),
+    "Actual Rows": z.number(),
+    "Actual Loops": z.number(),
+    "Rows Removed by Filter": z.number().optional(),
+    "Shared Hit Blocks": z.number().optional(),
+    Filter: z.string().optional(),
+    Plans: z.array(planNode).optional(),
+  }),
+);
+
+function loggedPlan(message: string) {
+  const logged = readRow(JSON.parse(message.slice(message.indexOf("{"))));
+
+  return planNode.parse(logged.Plan);
+}
+
 const flattenPlan = (node: PlanNode): PlanNode[] => [
   node,
   ...(node.Plans ?? []).flatMap(flattenPlan),
@@ -235,12 +279,16 @@ const indexNodes = (node: PlanNode): PlanNode[] => {
     return [];
   }
 
-  const walk = (child: PlanNode): PlanNode[] =>
-    child["Node Type"] === "Bitmap Index Scan"
-      ? [child]
-      : child["Node Type"] === "BitmapAnd" || child["Node Type"] === "BitmapOr"
-        ? (child.Plans ?? []).flatMap(walk)
-        : [];
+  const walk = (child: PlanNode): PlanNode[] => {
+    if (child["Node Type"] === "Bitmap Index Scan") {
+      return [child];
+    }
+
+    return child["Node Type"] === "BitmapAnd" ||
+      child["Node Type"] === "BitmapOr"
+      ? (child.Plans ?? []).flatMap(walk)
+      : [];
+  };
 
   return (node.Plans ?? []).flatMap(walk);
 };
@@ -454,7 +502,7 @@ describe.skipIf(!ADMIN_URL)(
       who: Staff,
       slice: string,
       period: readonly [string | null, string | null],
-      filters: Record<string, unknown> = {},
+      filters: ReportInput = {},
       after: string | null = null,
       take = 1000,
     ) {
@@ -470,20 +518,23 @@ describe.skipIf(!ADMIN_URL)(
       who: Staff,
       slice: string,
       period: readonly [string | null, string | null] = MARCH,
-      filters: Record<string, unknown> = {},
+      filters: ReportFilters = {},
       after: string | null = null,
       take = 1000,
     ): Promise<Envelope> {
       const result = await call(who, slice, period, filters, after, take);
       expect(result.ok, result.message).toBe(true);
 
-      return must(result.rows[0]).e as Envelope;
+      return reportEnvelope.parse(must(result.rows[0]).e);
     }
 
     async function donor(
       side: Side,
       name: string,
-      preferences: Record<string, unknown> = {},
+      preferences: {
+        defaultAnonymousToPublic?: boolean;
+        defaultAnonymousToRecipient?: boolean;
+      } = {},
     ) {
       await role(db, null);
       const party = randomUUID();
@@ -604,7 +655,7 @@ describe.skipIf(!ADMIN_URL)(
     async function entry(
       side: Side,
       gift: string,
-      line: string | null,
+      line: string | null | undefined,
       cents: number,
       kind = cents < 0 ? "refund_reversal" : "refund_reinstatement",
       currency = "usd",
@@ -636,7 +687,7 @@ describe.skipIf(!ADMIN_URL)(
       side: Side,
       actor: Staff,
       gift: string,
-      line: string,
+      line: string | undefined,
       from: string,
       to: string,
       bookedAt?: string,
@@ -705,7 +756,14 @@ describe.skipIf(!ADMIN_URL)(
     async function correct(
       side: Side,
       donation: string,
-      values: Record<string, unknown>,
+      values: {
+        amountCents?: number;
+        currency?: string;
+        paymentStatus?: string;
+        fundId?: string;
+        missionaryId?: string;
+        designationLines?: { amountCents: number; fundId: string }[];
+      },
       status = "applied",
       bookedAt?: string,
     ) {
@@ -794,18 +852,22 @@ describe.skipIf(!ADMIN_URL)(
       who: Staff,
       slice: string,
       period: readonly [string | null, string | null] = MARCH,
-      filters: Record<string, unknown> = {},
+      filters: ReportFilters = {},
       after: string | null = null,
       take = 1000,
     ): Promise<ExportEnvelope> {
-      return (await report(
+      const result = await call(
         who,
         slice,
         period,
         { ...filters, purpose: "export" },
         after,
         take,
-      )) as unknown as ExportEnvelope;
+      );
+
+      expect(result.ok, result.message).toBe(true);
+
+      return exportEnvelope.parse(must(result.rows[0]).e);
     }
 
     async function callMembers(
@@ -814,7 +876,7 @@ describe.skipIf(!ADMIN_URL)(
       group: string | null,
       currency: string | null,
       period: readonly [string | null, string | null] = MARCH,
-      filters: Record<string, unknown> = {},
+      filters: ReportInput = {},
       after: readonly [string | null, string | null] = [null, null],
       take = 1000,
     ) {
@@ -844,7 +906,7 @@ describe.skipIf(!ADMIN_URL)(
       const result = await callMembers(...args);
       expect(result.ok, result.message).toBe(true);
 
-      return result.rows as Member[];
+      return z.array(memberSchema).parse(result.rows);
     }
 
     async function withCapability<T>(
@@ -892,7 +954,9 @@ describe.skipIf(!ADMIN_URL)(
       actor: Staff,
       gift: string,
       action: "fund_correction" | "anonymity_correction",
-      proposal: Record<string, unknown>,
+      proposal:
+        | { anonymous: boolean }
+        | { lineId: string | undefined; fundId: string },
     ) {
       await role(db, null);
 
@@ -1128,15 +1192,13 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const byMemberKey = (list: Member[]) =>
-      [...list].sort((x, y) =>
-        x.source === y.source
-          ? x.gift_id < y.gift_id
-            ? -1
-            : 1
-          : x.source < y.source
-            ? -1
-            : 1,
-      );
+      [...list].sort((x, y) => {
+        if (x.source === y.source) {
+          return x.gift_id < y.gift_id ? -1 : 1;
+        }
+
+        return x.source < y.source ? -1 : 1;
+      });
 
     const memberRow = (
       source: Member["source"],
@@ -1162,7 +1224,7 @@ describe.skipIf(!ADMIN_URL)(
     async function walkPages(
       who: Staff,
       slice: string,
-      filters: Record<string, unknown>,
+      filters: ReportFilters,
       take: number,
       whole: Envelope,
     ) {
@@ -1238,15 +1300,17 @@ describe.skipIf(!ADMIN_URL)(
               [],
             ],
           ] as const) {
+            let refused;
+
             if (name === "authenticated") {
-              const refused = await asCaller(db, finance, sql, [...params]);
-              expect(refused.code, `${name} ${sql}`).toBe("42501");
+              refused = await asCaller(db, finance, sql, [...params]);
             } else {
               await role(db, name);
-              const refused = await attempt(db, sql, [...params]);
+              refused = await attempt(db, sql, [...params]);
               await role(db, null);
-              expect(refused.code, `${name} ${sql}`).toBe("42501");
             }
+
+            expect(refused.code, `${name} ${sql}`).toBe("42501");
           }
         }
       }));
@@ -1297,32 +1361,37 @@ describe.skipIf(!ADMIN_URL)(
           ]);
 
           const funds = await report(finance, "funds");
-          expect(amounts(funds)).toEqual({
-            [A.fund]: 10_000,
-            ...(fundCents === null ? {} : { [workerFund]: fundCents }),
-          });
+
+          const expectedFunds =
+            fundCents === null
+              ? { [A.fund]: 10_000 }
+              : { [A.fund]: 10_000, [workerFund]: fundCents };
+
+          const expectedWorkers =
+            fundCents === null
+              ? { unassigned: 10_000 }
+              : { unassigned: 10_000, [workerId]: fundCents };
+
+          expect(amounts(funds)).toEqual(expectedFunds);
           expect(funds.rows.every((r) => r.fee_cover_cents === 0)).toBe(true);
 
           const workers = await report(finance, "missionaries");
           expect(workers.rows.every((r) => r.fee_cover_cents === 0)).toBe(true);
-          expect(amounts(workers)).toEqual({
-            unassigned: 10_000,
-            ...(fundCents === null ? {} : { [workerId]: fundCents }),
-          });
+          expect(amounts(workers)).toEqual(expectedWorkers);
         };
 
         await check([10_000, 300, 10_300], 10_000, [20_000, 300, 20_300, 2]);
 
-        await entry(A, gift.id, gift.lines[0]!, -3000);
+        await entry(A, gift.id, gift.lines[0], -3000);
         await check([7000, 300, 7300], 7000, [17_000, 300, 17_300, 2]);
 
-        await entry(A, gift.id, gift.lines[1]!, -100);
+        await entry(A, gift.id, gift.lines[1], -100);
         await check([7000, 200, 7200], 7000, [17_000, 200, 17_200, 2]);
 
-        await entry(A, gift.id, gift.lines[0]!, -7000);
+        await entry(A, gift.id, gift.lines[0], -7000);
         await check([0, 200, 200], null, [10_000, 200, 10_200, 2]);
 
-        await entry(A, gift.id, gift.lines[1]!, -200);
+        await entry(A, gift.id, gift.lines[1], -200);
         await check(null, null, [10_000, 0, 10_000, 1]);
 
         const disputed = await post(A, control, "2026-03-12", [
@@ -1332,7 +1401,7 @@ describe.skipIf(!ADMIN_URL)(
         await entry(
           A,
           disputed.id,
-          disputed.lines[0]!,
+          disputed.lines[0],
           -5000,
           "dispute_reversal",
         );
@@ -1343,7 +1412,7 @@ describe.skipIf(!ADMIN_URL)(
         await entry(
           A,
           disputed.id,
-          disputed.lines[0]!,
+          disputed.lines[0],
           5000,
           "dispute_reinstatement",
         );
@@ -1367,7 +1436,7 @@ describe.skipIf(!ADMIN_URL)(
         await entry(
           A,
           gift.id,
-          gift.lines[0]!,
+          gift.lines[0],
           -2000,
           "correction_delta",
           "usd",
@@ -1377,7 +1446,7 @@ describe.skipIf(!ADMIN_URL)(
           A,
           finance,
           gift.id,
-          gift.lines[0]!,
+          gift.lines[0],
           A.fund,
           moved,
           "2026-12-11T12:00:00Z",
@@ -1476,8 +1545,8 @@ describe.skipIf(!ADMIN_URL)(
           [null, 3000],
         ]);
 
-        const sums = [9000, 7000, 8000, 12_000];
-        expect(numbersIn(env).filter((n) => sums.includes(n))).toEqual([]);
+        const sums = new Set([9000, 7000, 8000, 12_000]);
+        expect(numbersIn(env).filter((n) => sums.has(n))).toEqual([]);
       }));
 
     it("counts a split gift once, its fee once on the donor, and splits a corrected legacy gift to the cent", () =>
@@ -1508,7 +1577,7 @@ describe.skipIf(!ADMIN_URL)(
           [giver, "usd", 10_000, 300, 10_300, 1, 1],
         ]);
 
-        const [x, y, z] = [
+        const [x, y, thirdFund] = [
           await fund(A, "Share x"),
           await fund(A, "Share y"),
           await fund(A, "Share z"),
@@ -1519,7 +1588,7 @@ describe.skipIf(!ADMIN_URL)(
           designationLines: [
             { amountCents: 3, fundId: x },
             { amountCents: 3, fundId: y },
-            { amountCents: 1, fundId: z },
+            { amountCents: 1, fundId: thirdFund },
           ],
         });
 
@@ -1528,7 +1597,7 @@ describe.skipIf(!ADMIN_URL)(
           [second]: 4000,
           [x]: 429,
           [y]: 429,
-          [z]: 142,
+          [thirdFund]: 142,
         });
       }));
 
@@ -1587,15 +1656,15 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const partial = await post(A, giver, "2026-03-01", [{ amount: 5000 }]);
-        await entry(A, partial.id, partial.lines[0]!, -2000);
+        await entry(A, partial.id, partial.lines[0], -2000);
 
         const full = await post(A, giver, "2026-04-01", [
           { amount: 4000 },
           { amount: 100, fee: true },
         ]);
 
-        await entry(A, full.id, full.lines[0]!, -4000);
-        await entry(A, full.id, full.lines[1]!, -100);
+        await entry(A, full.id, full.lines[0], -4000);
+        await entry(A, full.id, full.lines[1], -100);
 
         await role(db, null);
 
@@ -1627,7 +1696,7 @@ describe.skipIf(!ADMIN_URL)(
         await entry(
           euroSide,
           euro.id,
-          euro.lines[0]!,
+          euro.lines[0],
           -1000,
           "refund_reversal",
           "eur",
@@ -2829,9 +2898,9 @@ describe.skipIf(!ADMIN_URL)(
             allWorkers,
             searchedWorkers,
           ]) {
-            expect(env.rows.every((r) => r.identity_withheld === false)).toBe(
-              true,
-            );
+            expect(
+              env.rows.every((r) => Object.is(r.identity_withheld, false)),
+            ).toBe(true);
 
             for (const bId of [fundB, workerB, workerFundB, giverB]) {
               expect(JSON.stringify(env)).not.toContain(bId);
@@ -3103,7 +3172,7 @@ describe.skipIf(!ADMIN_URL)(
           { amount: 5000, fund: first },
         ]);
 
-        await entry(A, refunded.id, refunded.lines[0]!, -2000);
+        await entry(A, refunded.id, refunded.lines[0], -2000);
 
         const moved = await post(A, giver, day, [
           { amount: 7000, fund: first },
@@ -3115,7 +3184,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const gone = await post(A, giver, day, [{ amount: 1000, fund: first }]);
-        await entry(A, gone.id, gone.lines[0]!, -1000);
+        await entry(A, gone.id, gone.lines[0], -1000);
         await post(A, giver, day, [{ amount: 800, fund: project }]);
 
         const whole = await legacy(A, giver, 1500, { date: day, fund: first });
@@ -3149,17 +3218,6 @@ describe.skipIf(!ADMIN_URL)(
           [second, "usd", 11_250, 3],
         ]);
 
-        const byKey = (list: Member[]) =>
-          [...list].sort((x, y) =>
-            x.source === y.source
-              ? x.gift_id < y.gift_id
-                ? -1
-                : 1
-              : x.source < y.source
-                ? -1
-                : 1,
-          );
-
         const expectedMember = (
           source: Member["source"],
           gift: string,
@@ -3175,8 +3233,8 @@ describe.skipIf(!ADMIN_URL)(
           amount_cents: cents,
         });
 
-        const expected: Record<string, Member[]> = {
-          [`${first}:usd`]: byKey([
+        const expected = {
+          [`${first}:usd`]: byMemberKey([
             expectedMember("posted", split.id, split.donation, "usd", 6000),
             expectedMember("posted", unlinked.id, null, "usd", 2500),
             expectedMember("posted", refunded.id, null, "usd", 3000),
@@ -3184,7 +3242,7 @@ describe.skipIf(!ADMIN_URL)(
             expectedMember("legacy", shared, shared, "usd", 750),
           ]),
           [`${first}:eur`]: [expectedMember("legacy", euro, euro, "eur", 900)],
-          [`${second}:usd`]: byKey([
+          [`${second}:usd`]: byMemberKey([
             expectedMember("posted", split.id, split.donation, "usd", 4000),
             expectedMember("posted", moved.id, null, "usd", 7000),
             expectedMember("legacy", shared, shared, "usd", 250),
@@ -3285,7 +3343,7 @@ describe.skipIf(!ADMIN_URL)(
           { amount: 200, fee: true },
         ]);
 
-        await entry(A, feeOnly.id, feeOnly.lines[0]!, -5000);
+        await entry(A, feeOnly.id, feeOnly.lines[0], -5000);
 
         const legacyWorker = await legacy(A, giverA, 1500, {
           date: "2026-03-07",
@@ -3829,7 +3887,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         await refundThroughProduct(A, approver, split, 2000, {
-          [split.lines[0]!]: 2000,
+          [String(split.lines[0])]: 2000,
         });
 
         const afterPartial = await report(finance, "funds", period, filters);
@@ -3872,14 +3930,15 @@ describe.skipIf(!ADMIN_URL)(
         await refundThroughProduct(A, approver, fullGift, 3000);
 
         const afterFull = await report(finance, "funds", period, filters);
+
+        const remaining: [string, number, number][] = [
+          [first, 4000, 1],
+          [second, 4000, 1],
+        ];
+
         expect(
           afterFull.rows.map((r) => [r.group_id, r.amount_cents, r.gift_count]),
-        ).toEqual(
-          [
-            [first, 4000, 1],
-            [second, 4000, 1],
-          ].sort((x, y) => ((x[0] as string) < (y[0] as string) ? -1 : 1)),
-        );
+        ).toEqual(remaining.sort((x, y) => (x[0] < y[0] ? -1 : 1)));
         await expect(
           members(approver, "funds", first, "usd", period, filters),
         ).resolves.toEqual([
@@ -4189,7 +4248,7 @@ describe.skipIf(!ADMIN_URL)(
           { amount: 120, fee: true },
         ]);
 
-        await entry(A, gift.id, gift.lines[0]!, -500);
+        await entry(A, gift.id, gift.lines[0], -500);
         await legacy(A, giver, 900, { date: "2026-03-10" });
 
         async function seedOthers(count: number) {
@@ -4241,10 +4300,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const collect = ({ message }: { message?: string }) => {
             if (message?.includes('"Query Text"')) {
-              current.push(
-                JSON.parse(message.slice(message.indexOf("{")))
-                  .Plan as PlanNode,
-              );
+              current.push(loggedPlan(message));
             }
           };
 
@@ -4465,7 +4521,7 @@ describe.skipIf(!ADMIN_URL)(
           { amount: 120, fee: true },
         ]);
 
-        await entry(A, gift.id, gift.lines[0]!, -500);
+        await entry(A, gift.id, gift.lines[0], -500);
         await legacy(A, giver, 900, { date: "2026-03-10" });
 
         async function seedOthers(count: number) {
@@ -4516,10 +4572,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const collect = ({ message }: { message?: string }) => {
             if (message?.includes('"Query Text"')) {
-              current.push(
-                JSON.parse(message.slice(message.indexOf("{")))
-                  .Plan as PlanNode,
-              );
+              current.push(loggedPlan(message));
             }
           };
 

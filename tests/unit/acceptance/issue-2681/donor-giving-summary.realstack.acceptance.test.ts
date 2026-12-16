@@ -353,15 +353,15 @@ describe.skipIf(!ADMIN_URL)(
         { amount: 300, fee: true },
       ]);
 
-      await entry(A, dollars, split.id, split.lines[0]!, -1000);
+      await entry(A, dollars, split.id, readText(split.lines[0]), -1000);
 
       const refunded = await post(A, dollars, giver, "2026-05-30", [
         { amount: 3000 },
         { amount: 200, fee: true },
       ]);
 
-      await entry(A, dollars, refunded.id, refunded.lines[0]!, -3000);
-      await entry(A, dollars, refunded.id, refunded.lines[1]!, -200);
+      await entry(A, dollars, refunded.id, readText(refunded.lines[0]), -3000);
+      await entry(A, dollars, refunded.id, readText(refunded.lines[1]), -200);
 
       const hidden = await post(
         A,
@@ -410,7 +410,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await entry(A, dollars, historic.id, null, -1500);
-      await entry(A, dollars, historic.id, historic.lines[2]!, -50);
+      await entry(A, dollars, historic.id, readText(historic.lines[2]), -50);
 
       const voided = await post(
         A,
@@ -921,14 +921,14 @@ describe.skipIf(!ADMIN_URL)(
           f.A,
           f.dollars,
           f.gifts.hidden.id,
-          f.gifts.hidden.lines[0]!,
+          readText(f.gifts.hidden.lines[0]),
           -2500,
         );
         await entry(
           f.A,
           f.dollars,
           f.gifts.hidden.id,
-          f.gifts.hidden.lines[1]!,
+          readText(f.gifts.hidden.lines[1]),
           -100,
         );
 
@@ -1036,7 +1036,7 @@ describe.skipIf(!ADMIN_URL)(
             [tenant, size],
           );
 
-          expect(result, `${tenant} ${size}`).toMatchObject({
+          expect(result, `${String(tenant)} ${String(size)}`).toMatchObject({
             ok: false,
             code: "22023",
           });
@@ -1055,7 +1055,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const gift = randomUUID();
 
-        const cases: [string, Record<string, unknown>, string][] = [
+        const cases: [
+          string,
+          Record<string, string | number | null>,
+          string,
+        ][] = [
           ["23514", { designated_cents: -1 }, "donor_giving_designated_check"],
           ["23514", { fee_cover_cents: -1 }, "donor_giving_fee_cover_check"],
           ["23514", { gift_count: -1 }, "donor_giving_gift_count_check"],
@@ -1169,7 +1173,7 @@ describe.skipIf(!ADMIN_URL)(
         ];
 
         for (const [code, values, constraint] of cases) {
-          const row: Record<string, unknown> = {
+          const row = {
             tenant_id: A.tenant,
             donor_id: mine,
             currency: "usd",
@@ -1182,7 +1186,7 @@ describe.skipIf(!ADMIN_URL)(
             db,
             `INSERT INTO private.donor_giving (${names.join(", ")})
              VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")})`,
-            names.map((n) => row[n]),
+            Object.values(row),
           );
 
           expect(result, constraint).toMatchObject({
@@ -1225,13 +1229,25 @@ describe.skipIf(!ADMIN_URL)(
         type Node = {
           "Node Type": string;
           "Relation Name"?: string;
-          Plans?: Node[];
         };
 
-        const flat = (node: Node): Node[] => [
-          node,
-          ...(node.Plans ?? []).flatMap(flat),
-        ];
+        function flat(value: unknown): Node[] {
+          const row = readRow(value);
+          const children = row.Plans ?? [];
+
+          if (!Array.isArray(children)) {
+            throw new TypeError("Expected child plans");
+          }
+
+          const relation = row["Relation Name"];
+          const node: Node = { "Node Type": readText(row["Node Type"]) };
+
+          if (relation !== undefined) {
+            node["Relation Name"] = readText(relation);
+          }
+
+          return [node, ...children.flatMap(flat)];
+        }
 
         const collect = ({ message }: { message?: string }) => {
           if (message?.includes('"Query Text"')) {
@@ -1239,7 +1255,7 @@ describe.skipIf(!ADMIN_URL)(
               JSON.parse(message.slice(message.indexOf("{"))),
             );
 
-            const nodes = flat(parsed.Plan as Node);
+            const nodes = flat(parsed.Plan);
             logged.push({
               text: readText(parsed["Query Text"]),
               relations: nodes
@@ -1284,17 +1300,17 @@ describe.skipIf(!ADMIN_URL)(
           JSON.stringify(logged.map((s) => s.text)),
         ).toBeGreaterThanOrEqual(0);
 
-        const ledgerReads = logged
-          .map((s, i) => ({ ...s, i }))
-          .filter((s) =>
-            s.relations.some((r) =>
-              [
-                "posted_gift_lines",
-                "posted_gift_entries",
-                "posted_gift_successors",
-              ].includes(r),
-            ),
-          );
+        const ledgerReads = logged.flatMap((s, i) =>
+          s.relations.some((r) =>
+            [
+              "posted_gift_lines",
+              "posted_gift_entries",
+              "posted_gift_successors",
+            ].includes(r),
+          )
+            ? [{ ...s, i }]
+            : [],
+        );
 
         expect(ledgerReads.length).toBeGreaterThan(0);
         expect(ledgerReads.filter((s) => s.i < lock)).toEqual([]);

@@ -1,3 +1,4 @@
+import { readFailure } from "./wp8a-rest1-harness";
 import { createHash, randomUUID } from "node:crypto";
 
 import type pg from "pg";
@@ -167,7 +168,7 @@ export async function laneAttempts(db: pg.Client, id: string) {
 }
 
 export type RoleAnswer = {
-  rows: Record<string, unknown>[];
+  rows: ReturnType<typeof readRows>;
   error: { code?: string; message: string } | null;
 };
 
@@ -181,13 +182,13 @@ export async function asRole(
 
   try {
     await db.query(`SET LOCAL ROLE ${role}`);
-    const result = await db.query(sql, params);
+    const rows = readRows((await db.query(sql, params)).rows);
     await db.query("COMMIT");
 
-    return { rows: result.rows, error: null };
+    return { rows, error: null };
   } catch (error) {
     await db.query("ROLLBACK");
-    const e = error as { code?: string; message?: string };
+    const e = readFailure(error);
 
     return {
       rows: [],

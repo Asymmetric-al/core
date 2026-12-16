@@ -84,7 +84,7 @@ function downBody() {
       migrationText(),
     );
 
-  expect(match, "a Down block between -- BEGIN; and -- COMMIT;").not.toBe(null);
+  expect(match, "a Down block between -- BEGIN; and -- COMMIT;").not.toBeNull();
 
   return readText(match?.[1]).replaceAll(/^-- ?/gm, "");
 }

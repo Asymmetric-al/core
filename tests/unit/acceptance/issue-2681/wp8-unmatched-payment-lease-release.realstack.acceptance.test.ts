@@ -1,5 +1,13 @@
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -16,6 +24,7 @@ import {
   storeEvent,
   syncLease,
 } from "./wp8a-p2r2a-harness";
+import type { Json } from "@asym/database/types";
 import type { Side } from "./wp8a-p2r2a-harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -34,7 +43,7 @@ describe.skipIf(!ADMIN_URL)(
     async function fullEventRow(eventId: string) {
       await role(db, null);
 
-      return (
+      const [row] = (
         await db.query<{
           processing_status: string;
           process_attempts: number;
@@ -46,7 +55,7 @@ describe.skipIf(!ADMIN_URL)(
           backoff_seconds: number | null;
           last_error_code: string | null;
           last_error_message: string | null;
-          processing_outcome: Record<string, unknown>;
+          processing_outcome: Json;
           updated_at: Date;
         }>(
           `SELECT processing_status,
@@ -68,13 +77,17 @@ describe.skipIf(!ADMIN_URL)(
             WHERE id = $1`,
           [eventId],
         )
-      ).rows[0]!;
+      ).rows;
+
+      assert.isDefined(row);
+
+      return row;
     }
 
     async function accountLease(side: Side) {
       await role(db, null);
 
-      return (
+      const [row] = (
         await db.query<{
           sync_lease_event_id: string | null;
           sync_lease_expires_at: Date | null;
@@ -86,7 +99,11 @@ describe.skipIf(!ADMIN_URL)(
               AND livemode = false`,
           [side.tenant, side.account],
         )
-      ).rows[0]!;
+      ).rows;
+
+      assert.isDefined(row);
+
+      return row;
     }
 
     async function duePaymentEventIds(limit = 100) {

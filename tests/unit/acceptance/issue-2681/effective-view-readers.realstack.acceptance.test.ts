@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -117,6 +118,27 @@ type Plan = {
   Plans?: Plan[];
 };
 
+const planNode: z.ZodType<Plan> = z.lazy(() =>
+  z.looseObject({
+    "Node Type": z.string(),
+    "Relation Name": z.string().optional(),
+    "Actual Rows": z.number(),
+    "Actual Loops": z.number(),
+    "Rows Removed by Filter": z.number().optional(),
+    "Rows Removed by Index Recheck": z.number().optional(),
+    "Index Cond": z.string().optional(),
+    "Recheck Cond": z.string().optional(),
+    Filter: z.string().optional(),
+    Plans: z.array(planNode).optional(),
+  }),
+);
+
+function loggedPlan(message: string) {
+  const logged = readRow(JSON.parse(message.slice(message.indexOf("{"))));
+
+  return planNode.parse(logged.Plan);
+}
+
 function nodes(plan: Plan): Plan[] {
   return [plan, ...(plan.Plans ?? []).flatMap(nodes)];
 }
@@ -214,14 +236,12 @@ describe.skipIf(!ADMIN_URL)(
       return live;
     }
 
-    async function nestedPlans(run: () => Promise<unknown>) {
+    async function nestedPlans(run: () => Promise<void>) {
       const logged: Plan[][] = [];
 
       const collect = ({ message }: { message?: string }) => {
         if (message?.includes('"Query Text"')) {
-          logged.push(
-            nodes(JSON.parse(message.slice(message.indexOf("{"))).Plan),
-          );
+          logged.push(nodes(loggedPlan(message)));
         }
       };
 
@@ -414,7 +434,7 @@ describe.skipIf(!ADMIN_URL)(
     async function entry(
       side: Side,
       gift: string,
-      line: string | null,
+      line: string | null | undefined,
       cents: number,
       kind = cents < 0 ? "refund_reversal" : "refund_reinstatement",
     ) {
@@ -508,8 +528,8 @@ describe.skipIf(!ADMIN_URL)(
         2,
       );
 
-      await entry(side, split.id, split.lines[0]!, -1000);
-      await entry(side, split.id, split.lines[2]!, -100);
+      await entry(side, split.id, split.lines[0], -1000);
+      await entry(side, split.id, split.lines[2], -100);
 
       const refunded = await post(
         side,
@@ -522,8 +542,8 @@ describe.skipIf(!ADMIN_URL)(
         3,
       );
 
-      await entry(side, refunded.id, refunded.lines[0]!, -3000);
-      await entry(side, refunded.id, refunded.lines[1]!, -200);
+      await entry(side, refunded.id, refunded.lines[0], -3000);
+      await entry(side, refunded.id, refunded.lines[1], -200);
 
       const reinstated = await post(
         side,
@@ -533,8 +553,8 @@ describe.skipIf(!ADMIN_URL)(
         4,
       );
 
-      await entry(side, reinstated.id, reinstated.lines[0]!, -2500);
-      await entry(side, reinstated.id, reinstated.lines[0]!, 2500);
+      await entry(side, reinstated.id, reinstated.lines[0], -2500);
+      await entry(side, reinstated.id, reinstated.lines[0], 2500);
 
       const disputed = await post(
         side,
@@ -550,21 +570,21 @@ describe.skipIf(!ADMIN_URL)(
       await entry(
         side,
         disputed.id,
-        disputed.lines[1]!,
+        disputed.lines[1],
         -1000,
         "dispute_reversal",
       );
       await entry(
         side,
         disputed.id,
-        disputed.lines[1]!,
+        disputed.lines[1],
         1000,
         "dispute_reinstatement",
       );
       await entry(
         side,
         disputed.id,
-        disputed.lines[0]!,
+        disputed.lines[0],
         -4000,
         "dispute_reversal",
       );
@@ -585,14 +605,14 @@ describe.skipIf(!ADMIN_URL)(
       await entry(
         side,
         corrected.id,
-        corrected.lines[0]!,
+        corrected.lines[0],
         -700,
         "correction_delta",
       );
       await entry(
         side,
         corrected.id,
-        corrected.lines[1]!,
+        corrected.lines[1],
         -300,
         "correction_delta",
       );
@@ -610,8 +630,8 @@ describe.skipIf(!ADMIN_URL)(
         from: fund,
         fund: second,
       });
-      await entry(side, moved.id, moved.lines[0]!, -5000, "correction_delta");
-      await entry(side, moved.id, moved.lines[0]!, 5000, "correction_delta");
+      await entry(side, moved.id, moved.lines[0], -5000, "correction_delta");
+      await entry(side, moved.id, moved.lines[0], 5000, "correction_delta");
 
       const relabeled = await post(
         side,
@@ -665,9 +685,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await entry(side, historic.id, null, -1500);
-      await entry(side, historic.id, historic.lines[1]!, -500);
+      await entry(side, historic.id, historic.lines[1], -500);
       await entry(side, historic.id, null, 200, "correction_delta");
-      await entry(side, historic.id, historic.lines[2]!, -50);
+      await entry(side, historic.id, historic.lines[2], -50);
 
       const gifts = {
         ordinary,
@@ -707,7 +727,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await entry(side, historic.id, null, -700);
-      await entry(side, historic.id, historic.lines[0]!, -100);
+      await entry(side, historic.id, historic.lines[0], -100);
 
       return historic;
     }
@@ -925,9 +945,9 @@ describe.skipIf(!ADMIN_URL)(
           giftsA.length,
         );
 
-        const donations = [...giftsA, ...giftsB]
-          .map((g) => g.donation)
-          .filter(Boolean);
+        const donations = [...giftsA, ...giftsB].flatMap((g) =>
+          g.donation ? [g.donation] : [],
+        );
 
         const detail = await matchesPredecessor(
           service,
@@ -1012,8 +1032,8 @@ describe.skipIf(!ADMIN_URL)(
           2,
         );
 
-        await entry(A, split.id, split.lines[0]!, -1000);
-        await entry(A, split.id, split.lines[2]!, -100);
+        await entry(A, split.id, split.lines[0], -1000);
+        await entry(A, split.id, split.lines[2], -100);
         const marked = await history(A, must(others.donor), finance);
 
         const readers = {
@@ -1119,7 +1139,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const added = [
           await entry(A, gift.id, null, -1000, "correction_delta"),
-          await entry(A, gift.id, gift.lines[0]!, -400),
+          await entry(A, gift.id, gift.lines[0], -400),
         ];
 
         await expect(replay()).resolves.not.toEqual(before);

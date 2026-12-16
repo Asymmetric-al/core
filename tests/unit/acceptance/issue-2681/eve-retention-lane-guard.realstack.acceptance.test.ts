@@ -481,13 +481,21 @@ describe.skipIf(!ADMIN_URL)(
         artifact_id: artifactA,
         expired: true,
       });
-      await expect(
-        rowOf(db, "eve_replay_artifacts", artifactA),
-      ).resolves.toMatchObject({
+
+      const expiredArtifact = await rowOf(
+        db,
+        "eve_replay_artifacts",
+        artifactA,
+      );
+
+      expect(expiredArtifact).toMatchObject({
         status: "expired",
         deletion_started_at: null,
-        storage_deleted_at: expect.any(String),
       });
+      expect(expiredArtifact).toHaveProperty(
+        "storage_deleted_at",
+        expect.any(String),
+      );
 
       const claimedReleased = await claim(releasedA);
       expect(claimedReleased).toMatchObject({ claimed: true });
@@ -1165,10 +1173,8 @@ describe.skipIf(!ADMIN_URL)(
 
       const refused = await db
         .query("DELETE FROM public.tenants WHERE id = $1", [gone.tenant])
-        .then(
-          () => null,
-          (error: { code?: string; constraint?: string }) => error,
-        );
+        .then(() => null)
+        .catch((error: unknown) => error);
 
       expect(refused).toMatchObject({
         code: "23503",
@@ -1331,7 +1337,7 @@ describe.skipIf(!ADMIN_URL)(
       const d = await retentionOrg(db, "Retention waiting");
       orgs.push(c, d);
 
-      const olderC = [
+      const olderC: [string, string] = [
         await auditEvent(db, c.tenant, { expiresIn: -30 * 86_400 }),
         await auditEvent(db, c.tenant, { expiresIn: -29 * 86_400 }),
       ];
@@ -1343,12 +1349,12 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(records).toEqual(expect.arrayContaining([...olderC, newerD]));
-      expect(records.indexOf(olderC[0]!)).toBeLessThan(
-        records.indexOf(olderC[1]!),
+      expect(records.indexOf(olderC[0])).toBeLessThan(
+        records.indexOf(olderC[1]),
       );
-      expect(records.indexOf(newerD)).toBeLessThan(records.indexOf(olderC[1]!));
+      expect(records.indexOf(newerD)).toBeLessThan(records.indexOf(olderC[1]));
 
-      const olderArtifacts = [
+      const olderArtifacts: [string, string] = [
         await replayArtifact(db, c, { expiresIn: -30 * 86_400 }),
         await replayArtifact(db, c, { expiresIn: -29 * 86_400 }),
       ];
@@ -1363,7 +1369,7 @@ describe.skipIf(!ADMIN_URL)(
         expect.arrayContaining([...olderArtifacts, newerArtifact]),
       );
       expect(artifacts.indexOf(newerArtifact)).toBeLessThan(
-        artifacts.indexOf(olderArtifacts[1]!),
+        artifacts.indexOf(olderArtifacts[1]),
       );
     });
 
@@ -1625,7 +1631,18 @@ describe.skipIf(!ADMIN_URL)(
       ];
 
       expect(
-        calls.map(([call]) => /^SELECT ([\w.]+)\(/u.exec(call)?.[1]).sort(),
+        calls
+          .map(([call]) => /^SELECT ([\w.]+)\(/u.exec(call)?.[1])
+          .sort((left, right) => {
+            const leftText = String(left);
+            const rightText = String(right);
+
+            if (leftText === rightText) {
+              return 0;
+            }
+
+            return leftText < rightText ? -1 : 1;
+          }),
       ).toEqual(LANE.map((sig) => sig.slice(0, sig.indexOf("("))).sort());
 
       for (const role of ["anon", "authenticated"] as const) {

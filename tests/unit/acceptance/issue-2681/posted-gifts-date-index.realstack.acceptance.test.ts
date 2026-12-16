@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
   ADMIN_URL,
+  compareText,
+  explainPlan,
   IN_MIGRATE_JOB,
   inTx,
   person,
@@ -192,8 +194,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        const descending = (a: string, b: string) =>
-          a === b ? 0 : a < b ? 1 : -1;
+        const descending = (a: string, b: string) => compareText(b, a);
 
         const inWindow = (
           await seedGifts(A, donorA, 24, "DATE '2026-05-01' + (n % 12)")
@@ -228,11 +229,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const collect = ({ message }: { message?: string }) => {
             if (message?.includes('"Query Text"')) {
-              current.push(
-                ...nodes(
-                  JSON.parse(message.slice(message.indexOf("{"))).Plan as Plan,
-                ),
-              );
+              current.push(...nodes(explainPlan(message)));
             }
           };
 

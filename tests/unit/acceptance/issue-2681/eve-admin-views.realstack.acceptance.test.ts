@@ -15,7 +15,7 @@ import { loadEveGovernanceAdminView } from "../../../../packages/api/src/eve/gov
 import { loadEveRetentionAdminView } from "../../../../packages/api/src/eve/retention/store";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import { readRow } from "./postgres-result";
+import { readRow, readText } from "./postgres-result";
 
 const MONTH = 30 * 86_400;
 
@@ -148,9 +148,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(viewA.lifecycle.map((row) => row.id)).toEqual([expiredA, heldA]);
       expect(viewA.expiredRecords.count).toBe(2);
-      expect(new Date(viewA.expiredRecords.newestAt!).toISOString()).toBe(
-        await createdAt(newestRecordsA),
-      );
+      expect(
+        new Date(readText(viewA.expiredRecords.newestAt)).toISOString(),
+      ).toBe(await createdAt(newestRecordsA));
       expect(viewB.lifecycle.map((row) => row.id)).toEqual([heldB]);
       expect(viewB.expiredRecords.count).toBe(1);
     });

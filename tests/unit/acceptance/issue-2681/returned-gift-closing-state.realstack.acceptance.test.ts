@@ -4,6 +4,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { createProviderSession } from "../shared/provider-session";
 import {
   ADMIN_URL,
@@ -40,6 +41,10 @@ import {
 } from "./postgres-result";
 import type { Tables } from "@asym/database/types";
 
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
     throw new TypeError("Missing required fixture value");
@@ -74,7 +79,7 @@ const REASON = {
   both: "Full amount returned by refunds and a lost payment dispute before posting.",
 };
 
-const BASE_DEFINITIONS: Record<string, string> = {
+const BASE_DEFINITIONS = {
   "platform.set_tenant_status(uuid,text,text)":
     "fce5f82c0e18746b16af3b5179b2b482",
   "private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)":
@@ -174,12 +179,10 @@ describe.skipIf(!ADMIN_URL)(
       id = (kind === "refund" ? "re_" : "dp_") +
         randomUUID().replaceAll("-", ""),
     ) {
-      const type =
-        kind === "dispute"
-          ? "charge.dispute.updated"
-          : status === "failed"
-            ? "refund.failed"
-            : "refund.updated";
+      const refundType =
+        status === "failed" ? "refund.failed" : "refund.updated";
+
+      const type = kind === "dispute" ? "charge.dispute.updated" : refundType;
 
       const event = await storeEvent(db, s.side, {
         type,
@@ -251,6 +254,28 @@ describe.skipIf(!ADMIN_URL)(
       return rows;
     }
 
+    async function ledgerRows(tenant: string) {
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "select count(*)::int n from public.posted_gifts where tenant_id=$1",
+              [tenant],
+            )
+          ).rows[0],
+        ).n,
+      );
+    }
+
+    async function openHolds(s: Stage) {
+      return (
+        await db.query<{ id: string; reason: string }>(
+          "select id, reason from public.staged_gift_holds where tenant_id=$1 and staged_gift_id=$2 and resolved_at is null order by id",
+          [s.side.tenant, s.stageId],
+        )
+      ).rows;
+    }
+
     async function twin(side: Side, stuck: boolean) {
       const t = await stage(side, stuck ? "StuckTwin" : "ClosedTwin");
       await change(t, "refund", 6000, "succeeded");
@@ -282,28 +307,6 @@ describe.skipIf(!ADMIN_URL)(
         untouched: async () =>
           await expect(snapshot()).resolves.toEqual(before),
       };
-    }
-
-    async function ledgerRows(tenant: string) {
-      return readInteger(
-        readRow(
-          (
-            await db.query(
-              "select count(*)::int n from public.posted_gifts where tenant_id=$1",
-              [tenant],
-            )
-          ).rows[0],
-        ).n,
-      );
-    }
-
-    async function openHolds(s: Stage) {
-      return (
-        await db.query<{ id: string; reason: string }>(
-          "select id, reason from public.staged_gift_holds where tenant_id=$1 and staged_gift_id=$2 and resolved_at is null order by id",
-          [s.side.tenant, s.stageId],
-        )
-      ).rows;
     }
 
     async function approve(s: Stage) {
@@ -411,7 +414,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const answer = await approve(s);
 
-        return answer.ok ? "posted" : (answer.message as string);
+        return answer.ok ? "posted" : answer.message;
       } finally {
         await role(db, null);
         await db.query("rollback to savepoint posting_answer");
@@ -456,7 +459,9 @@ describe.skipIf(!ADMIN_URL)(
 
         return "closed";
       } catch (error) {
-        return (error as { message?: string }).message ?? String(error);
+        return isRecord(error) && isText(error.message)
+          ? error.message
+          : String(error);
       } finally {
         await db.query("rollback to savepoint close_tenant");
         await db.query("release savepoint close_tenant");
@@ -1119,7 +1124,12 @@ describe.skipIf(!ADMIN_URL)(
           ).rev,
         );
 
-        const namedCall = (fn: string, args: Record<string, unknown>) => ({
+        const namedCall = (
+          fn: string,
+          args:
+            | ReturnType<typeof approveStagedGiftArgs>
+            | ReturnType<typeof closeReturnedGiftArgs>,
+        ) => ({
           sql: `select public.${fn}(${Object.keys(args)
             .map((key, index) => `${key} => $${index + 1}`)
             .join(", ")}) r`,
@@ -1231,7 +1241,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const forward = await catalog();
         expect(forward.map((r) => r.def)).not.toEqual(
-          forward.map((r) => BASE_DEFINITIONS[r.fn]),
+          forward.map(
+            (r) =>
+              Object.entries(BASE_DEFINITIONS).find(([fn]) => fn === r.fn)?.[1],
+          ),
         );
 
         await db.query(migrationSql(FOLLOW_UP_ROLLBACK));

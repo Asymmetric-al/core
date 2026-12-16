@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -7,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
   ADMIN_URL,
+  requiredFixture,
+  explainPlan,
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
@@ -104,10 +107,8 @@ const upBody = () => {
 };
 
 const downBody = () =>
-  migration()
-    .match(
-      /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-    )?.[1]
+  /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+    .exec(migration())?.[1]
     ?.replaceAll(/^-- ?/gm, "");
 
 type Plan = {
@@ -193,23 +194,25 @@ type Allocation = {
 
 type Posted = { id: string; donation: string | null; lines: string[] };
 
-type PageRow = {
-  tenant_id: string;
-  posted_gift_id: string;
-  fund_id: string | null;
-  missionary_id: string | null;
-  legal_entity_id: string;
-  donor_id: string | null;
-  gift_date: string;
-  currency: string;
-  effective_amount_cents: string;
-  recorded_outside_asym: boolean;
-  posted_gift_line_id: string;
-  line_number: number;
-  designation: string | null;
-  is_anonymous: boolean;
-  is_void: boolean;
-};
+const pageRow = z.looseObject({
+  tenant_id: z.string(),
+  posted_gift_id: z.string(),
+  fund_id: z.string().nullable(),
+  missionary_id: z.string().nullable(),
+  legal_entity_id: z.string(),
+  donor_id: z.string().nullable(),
+  gift_date: z.string(),
+  currency: z.string(),
+  effective_amount_cents: z.string(),
+  recorded_outside_asym: z.boolean(),
+  posted_gift_line_id: z.string(),
+  line_number: z.number().int(),
+  designation: z.string().nullable(),
+  is_anonymous: z.boolean(),
+  is_void: z.boolean(),
+});
+
+type PageRow = z.infer<typeof pageRow>;
 
 type PageFilter = {
   donorId?: string | null;
@@ -511,24 +514,26 @@ describe.skipIf(!ADMIN_URL)(
       let afterLine: number | null = null;
 
       for (let guard = 0; guard < 200; guard += 1) {
-        const rows = (await read(
-          asMember(who),
-          `SELECT tenant_id, posted_gift_id, fund_id, missionary_id, legal_entity_id, donor_id,
+        const rows = z.array(pageRow).parse(
+          await read(
+            asMember(who),
+            `SELECT tenant_id, posted_gift_id, fund_id, missionary_id, legal_entity_id, donor_id,
                   gift_date::text AS gift_date, currency, effective_amount_cents::text AS effective_amount_cents,
                   recorded_outside_asym, posted_gift_line_id, line_number, designation, is_anonymous, is_void
              FROM public.staff_posted_lines_page($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-          [
-            filter.donorId ?? null,
-            filter.fundId ?? null,
-            filter.workerId ?? null,
-            filter.from ?? null,
-            filter.to ?? null,
-            afterDate,
-            afterGift,
-            afterLine,
-            take,
-          ],
-        )) as PageRow[];
+            [
+              filter.donorId ?? null,
+              filter.fundId ?? null,
+              filter.workerId ?? null,
+              filter.from ?? null,
+              filter.to ?? null,
+              afterDate,
+              afterGift,
+              afterLine,
+              take,
+            ],
+          ),
+        );
 
         pageSizes.push(rows.length);
         collected.push(...rows);
@@ -565,25 +570,27 @@ describe.skipIf(!ADMIN_URL)(
         expect(seen.has(key), `duplicate row ${key}`).toBe(false);
         seen.add(key);
 
-        if (i > 0) {
-          const prev = rows[i - 1];
-
-          if (!prev) {
-            throw new TypeError("Expected the previous ledger row");
-          }
-
-          const cmp =
-            prev.gift_date !== cur.gift_date
-              ? prev.gift_date > cur.gift_date
-              : prev.posted_gift_id !== cur.posted_gift_id
-                ? prev.posted_gift_id > cur.posted_gift_id
-                : prev.line_number > cur.line_number;
-
-          expect(
-            cmp,
-            `order violation at index ${i}: (${prev.gift_date}, ${prev.posted_gift_id}, ${prev.line_number}) before (${cur.gift_date}, ${cur.posted_gift_id}, ${cur.line_number})`,
-          ).toBe(true);
+        if (i === 0) {
+          continue;
         }
+
+        const prev = rows[i - 1];
+
+        if (!prev) {
+          throw new TypeError("Expected the previous ledger row");
+        }
+
+        const cmp =
+          prev.gift_date > cur.gift_date ||
+          (prev.gift_date === cur.gift_date &&
+            (prev.posted_gift_id > cur.posted_gift_id ||
+              (prev.posted_gift_id === cur.posted_gift_id &&
+                prev.line_number > cur.line_number)));
+
+        expect(
+          cmp,
+          `order violation at index ${i}: (${prev.gift_date}, ${prev.posted_gift_id}, ${prev.line_number}) before (${cur.gift_date}, ${cur.posted_gift_id}, ${cur.line_number})`,
+        ).toBe(true);
       }
     }
 
@@ -639,8 +646,8 @@ describe.skipIf(!ADMIN_URL)(
         { kind: "linked", day: 2 },
       );
 
-      await entry(side, split.id, split.lines[0]!, -1150);
-      await entry(side, split.id, split.lines[2]!, -105);
+      await entry(side, split.id, requiredFixture(split.lines[0]), -1150);
+      await entry(side, split.id, requiredFixture(split.lines[2]), -105);
 
       const sameDayFirst = await post(
         side,
@@ -678,8 +685,8 @@ describe.skipIf(!ADMIN_URL)(
         { kind: "linked", day: 4 },
       );
 
-      await entry(side, refunded.id, refunded.lines[0]!, -3320);
-      await entry(side, refunded.id, refunded.lines[1]!, -180);
+      await entry(side, refunded.id, requiredFixture(refunded.lines[0]), -3320);
+      await entry(side, refunded.id, requiredFixture(refunded.lines[1]), -180);
 
       const reinstated = await post(
         side,
@@ -688,8 +695,18 @@ describe.skipIf(!ADMIN_URL)(
         { kind: "linked", day: 5 },
       );
 
-      await entry(side, reinstated.id, reinstated.lines[0]!, -2640);
-      await entry(side, reinstated.id, reinstated.lines[0]!, 2640);
+      await entry(
+        side,
+        reinstated.id,
+        requiredFixture(reinstated.lines[0]),
+        -2640,
+      );
+      await entry(
+        side,
+        reinstated.id,
+        requiredFixture(reinstated.lines[0]),
+        2640,
+      );
 
       const disputed = await post(
         side,
@@ -704,26 +721,26 @@ describe.skipIf(!ADMIN_URL)(
       await entry(
         side,
         disputed.id,
-        disputed.lines[1]!,
+        requiredFixture(disputed.lines[1]),
         -1175,
         "dispute_reversal",
       );
       await entry(
         side,
         disputed.id,
-        disputed.lines[1]!,
+        requiredFixture(disputed.lines[1]),
         1175,
         "dispute_reinstatement",
       );
       await entry(
         side,
         disputed.id,
-        disputed.lines[0]!,
+        requiredFixture(disputed.lines[0]),
         -4125,
         "dispute_reversal",
       );
       const disputePi = paymentIntent();
-      await recordReference(db, disputed.donation!, disputePi);
+      await recordReference(db, requiredFixture(disputed.donation), disputePi);
 
       const disputeEvent = await storeEvent(db, side, {
         pi: disputePi,
@@ -761,14 +778,14 @@ describe.skipIf(!ADMIN_URL)(
       await entry(
         side,
         corrected.id,
-        corrected.lines[0]!,
+        requiredFixture(corrected.lines[0]),
         -740,
         "correction_delta",
       );
       await entry(
         side,
         corrected.id,
-        corrected.lines[1]!,
+        requiredFixture(corrected.lines[1]),
         -360,
         "correction_delta",
       );
@@ -933,9 +950,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await entry(side, historic.id, null, -1525);
-      await entry(side, historic.id, historic.lines[1]!, -485);
+      await entry(side, historic.id, requiredFixture(historic.lines[1]), -485);
       await entry(side, historic.id, null, 215, "correction_delta");
-      await entry(side, historic.id, historic.lines[2]!, -55);
+      await entry(side, historic.id, requiredFixture(historic.lines[2]), -55);
 
       return {
         giverA,
@@ -1744,7 +1761,7 @@ describe.skipIf(!ADMIN_URL)(
           { kind: "manual", day: 1 },
         );
 
-        await entry(A, tiny1.id, tiny1.lines[0]!, -125);
+        await entry(A, tiny1.id, requiredFixture(tiny1.lines[0]), -125);
 
         const tiny2 = await post(
           A,
@@ -1790,7 +1807,7 @@ describe.skipIf(!ADMIN_URL)(
             { kind: "manual", day: 5 + i },
           );
 
-          await entry(A, g.id, g.lines[0]!, -50);
+          await entry(A, g.id, requiredFixture(g.lines[0]), -50);
         }
 
         const decoyHistoric = await post(
@@ -1822,9 +1839,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const collect = ({ message }: { message?: string }) => {
             if (message?.includes('"Query Text"')) {
-              currentPlans.push(
-                nodes(JSON.parse(message.slice(message.indexOf("{"))).Plan),
-              );
+              currentPlans.push(nodes(explainPlan(message)));
             }
           };
 

@@ -1,3 +1,4 @@
+import { readFailure } from "./wp8a-rest1-harness";
 import { randomUUID } from "node:crypto";
 
 import { fixtureSessionId } from "../shared/provider-session";
@@ -9,7 +10,7 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 export type Answer = {
   ok: boolean;
-  rows: Record<string, unknown>[];
+  rows: ReturnType<typeof readRows>;
   code?: string;
   message?: string;
 };
@@ -41,13 +42,13 @@ export async function attempt(
   await db.query("SAVEPOINT eve_human_attempt");
 
   try {
-    const result = await db.query(sql, params);
+    const rows = readRows((await db.query(sql, params)).rows);
     await db.query("RELEASE SAVEPOINT eve_human_attempt");
 
-    return { ok: true, rows: result.rows };
+    return { ok: true, rows };
   } catch (error) {
     await db.query("ROLLBACK TO SAVEPOINT eve_human_attempt");
-    const e = error as { code?: string; message?: string };
+    const e = readFailure(error);
 
     return { ok: false, rows: [], code: e.code, message: e.message };
   }
@@ -153,12 +154,12 @@ export async function humanContext(
       session_id: sessionId,
       sub: who.user,
       role: "authenticated",
-      ...(who.aal ? { aal: who.aal } : {}),
+      aal: who.aal || undefined,
     }),
     headers: JSON.stringify(
       headers ?? {
         "x-asym-tenant": who.tenant,
-        ...(who.assignment ? { "x-asym-assignment": who.assignment } : {}),
+        "x-asym-assignment": who.assignment || undefined,
       },
     ),
   };

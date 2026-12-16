@@ -22,6 +22,8 @@ import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { readRow } from "./postgres-result";
 
+const expectedCount: unknown = expect.any(Number);
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -52,7 +54,7 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         ...service,
-        rpc: (name: string, params?: Record<string, unknown>) =>
+        rpc: (name: string, params?: Parameters<typeof service.rpc>[1]) =>
           name === "expired_eve_launch_manifests"
             ? Promise.resolve({ data: [], error: null })
             : service.rpc(name, params),
@@ -186,9 +188,9 @@ describe.skipIf(!ADMIN_URL)(
         },
         records: { failed: 0, remaining: false },
         unowned: {
-          auditEvents: expect.any(Number),
-          runSummaries: expect.any(Number),
-          referenced: expect.any(Number),
+          auditEvents: expectedCount,
+          runSummaries: expectedCount,
+          referenced: expectedCount,
         },
         failedSteps: ["artifacts"],
       });

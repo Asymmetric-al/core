@@ -1,11 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import path, { resolve } from "node:path";
+import path from "node:path";
 
+import { z } from "zod";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import {
   isLoopbackDatabaseUrl,
   psqlConnection,
@@ -57,24 +59,25 @@ const SENTENCE_KEYS = [
 
 const TODAY_KEYS = SENTENCE_KEYS.filter((k) => k !== "replaces_prior");
 
-type Claimed = {
-  id: string;
-  tenant_id: string;
-  template_version: number;
-  storage_key: string;
-  claim_token: string;
-  attempt: number;
-  stored: boolean;
-  replaces_prior?: boolean;
-  facts: Row;
-  lines: Row[];
-};
+const claimSchema = z.looseObject({
+  id: z.string(),
+  tenant_id: z.string(),
+  template_version: z.int(),
+  storage_key: z.string(),
+  claim_token: z.string(),
+  attempt: z.int(),
+  stored: z.boolean(),
+  replaces_prior: z.boolean().optional(),
+  facts: z.looseObject({}),
+  lines: z.array(z.looseObject({})),
+});
 
-const asClaimed = (value: unknown): Claimed[] =>
-  (value as { rows: Claimed[] }).rows;
+type Claimed = z.infer<typeof claimSchema>;
+
+const claimBatch = z.object({ rows: z.array(claimSchema) });
 
 function record(value: unknown): Row {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new Error("Expected a JSON object");
   }
 
@@ -104,7 +107,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
     throw new Error("A local database is required for migration replay");
   }
 
-  const directory = resolve("supabase/migrations");
+  const directory = path.resolve("supabase/migrations");
 
   const files = readdirSync(directory)
     .filter((file) => /^\d{14}_.+\.sql$/.test(file))
@@ -168,7 +171,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
     runScript(
       [
         "SET synchronous_commit = off;",
-        include(resolve("scripts/sql/supabase-compat-bootstrap.sql")),
+        include(path.resolve("scripts/sql/supabase-compat-bootstrap.sql")),
         ...files
           .slice(0, foundation)
           .map((file) => include(path.join(directory, file))),
@@ -195,7 +198,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
 }
 
 function transactionBody(file: string) {
-  const sql = readFileSync(resolve("supabase/migrations", file), "utf-8");
+  const sql = readFileSync(path.resolve("supabase/migrations", file), "utf-8");
   const body = /^BEGIN;\r?\n([\s\S]+)^COMMIT;\s*$/m.exec(sql);
 
   if (!body) {
@@ -399,11 +402,7 @@ function kit(c: Client) {
 
     const args = [missionary, name, alias, hidden];
 
-    if (legacy) {
-      await replica(c, sql, args);
-    } else {
-      await c.query(sql, args);
-    }
+    await (legacy ? replica(c, sql, args) : c.query(sql, args));
   }
 
   async function safeLines(g: Gift, version: number) {
@@ -427,12 +426,8 @@ function kit(c: Client) {
     status: string,
     id = (kind === "refund" ? "re_" : "dp_") + randomUUID().replaceAll("-", ""),
   ) {
-    const type =
-      kind === "dispute"
-        ? "charge.dispute.updated"
-        : status === "failed"
-          ? "refund.failed"
-          : "refund.updated";
+    const refundType = status === "failed" ? "refund.failed" : "refund.updated";
+    const type = kind === "dispute" ? "charge.dispute.updated" : refundType;
 
     const event = await storeEvent(c, s.side, {
       type,
@@ -507,14 +502,14 @@ function kit(c: Client) {
   }
 
   async function claim(limit: number, max?: number) {
-    return asClaimed(
+    return claimBatch.parse(
       max === undefined
         ? await rpc("select public.gift_receipt_file_claim($1) r", [limit])
         : await rpc("select public.gift_receipt_file_claim($1,$2) r", [
             limit,
             max,
           ]),
-    );
+    ).rows;
   }
 
   const finish = (id: string, token: string, size: number) =>
@@ -821,7 +816,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function counted(fn: () => Promise<unknown>) {
+    async function counted<T>(fn: () => Promise<T>) {
       const before = await calls();
       await fn();
       const after = await calls();
@@ -975,6 +970,11 @@ describe.skipIf(!ADMIN_URL)(
             attnotnull: false,
           },
         ]);
+
+        const expectedDefinition: unknown = expect.stringMatching(
+          /prior_delivery_event_id IS NULL.*prior_delivery_checked_at IS NOT NULL.*template_version < 2.*status = 'pending'/s,
+        );
+
         expect(
           (
             await db.query(
@@ -986,9 +986,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([
           {
             convalidated: true,
-            def: expect.stringMatching(
-              /prior_delivery_event_id IS NULL.*prior_delivery_checked_at IS NOT NULL.*template_version < 2.*status = 'pending'/s,
-            ),
+            def: expectedDefinition,
           },
         ]);
         expect(
@@ -1139,9 +1137,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(at(await k.files(delivered), 1).event).toBe(
           must(at(deliveredProof.eventIds, 1)),
         );
+        const checkedAt: unknown = expect.any(String);
+
         expect((await k.files(accepted))[1]).toMatchObject({
           event: null,
-          checked: expect.any(String),
+          checked: checkedAt,
         });
 
         const neutral = await claimedFor(accepted);
@@ -1349,20 +1349,16 @@ describe.skipIf(!ADMIN_URL)(
           const g = await k.post(await k.stage(A, `Order${order}`, missionary));
           await k.ready(await k.claimOne(A.tenant));
 
-          if (order === "restrict-first") {
-            await k.withhold(missionary);
-          } else {
-            await k.change(g, "refund", 3000, "succeeded");
-          }
+          await (order === "restrict-first"
+            ? k.withhold(missionary)
+            : k.change(g, "refund", 3000, "succeeded"));
 
           const between = await k.claimOne(A.tenant);
           expect(between.facts.facts_version).toBe(2);
 
-          if (order === "restrict-first") {
-            await k.change(g, "refund", 3000, "succeeded");
-          } else {
-            await k.withhold(missionary);
-          }
+          await (order === "restrict-first"
+            ? k.change(g, "refund", 3000, "succeeded")
+            : k.withhold(missionary));
 
           await k.first(A.tenant);
           const last = await k.claim(25, 2);
@@ -1576,11 +1572,13 @@ describe.skipIf(!ADMIN_URL)(
         await k.first(A.tenant);
         await expect(k.claim(25, 2)).resolves.toEqual([]);
         await expect(k.hold()).resolves.toEqual({ held: 0 });
+        const nextAttemptAt: unknown = expect.any(String);
+
         expect((await k.files(copied))[1]).toMatchObject({
           t: 2,
           status: "pending",
           pending_reason: "awaiting_render",
-          next_at: expect.any(String),
+          next_at: nextAttemptAt,
         });
 
         const census = (
@@ -1705,6 +1703,20 @@ describe.skipIf(!ADMIN_URL)(
         const rows = await k.claim(25, 2);
         expect(rows).toHaveLength(4);
 
+        const verifyHiddenIdentity = (
+          row: Claimed,
+          name: string,
+          alias: string | null,
+        ) => {
+          expect(JSON.stringify(row)).not.toContain(name);
+
+          if (!alias) {
+            return;
+          }
+
+          expect(JSON.stringify(row)).not.toContain(alias);
+        };
+
         for (const { n, g, name, alias } of gifts) {
           const row = must(
             rows.find(
@@ -1726,13 +1738,9 @@ describe.skipIf(!ADMIN_URL)(
             ]),
           ).toEqual(safe.map((l) => [l.line_number, l.label ?? null]));
           expect(
-            safe.filter((l) => l.missionary_id).map((l) => l.label),
+            safe.filter((l) => Boolean(l.missionary_id)).map((l) => l.label),
           ).toEqual(["Project"]);
-          expect(JSON.stringify(row)).not.toContain(name);
-
-          if (alias) {
-            expect(JSON.stringify(row)).not.toContain(alias);
-          }
+          verifyHiddenIdentity(row, name, alias);
 
           await k.ready(row);
           expect((await k.files(g)).map((r) => [r.v, r.t, r.status])).toEqual([
@@ -1774,8 +1782,8 @@ describe.skipIf(!ADMIN_URL)(
           await k.ready(row);
         }
 
-        const ordered = [...pool].sort((a, b) =>
-          a.gift < b.gift ? -1 : a.gift > b.gift ? 1 : 0,
+        const ordered = [...pool].sort(
+          (a, b) => Number(a.gift > b.gift) - Number(a.gift < b.gift),
         );
 
         const fillers = ordered.slice(0, 10);
@@ -2121,6 +2129,8 @@ describe.skipIf(!ADMIN_URL)(
             checked: null,
           });
           const staleBefore = await fileRow(String(staleRow.id));
+          const checkedAt: unknown = expect.any(String);
+
           expect(staleBefore).toMatchObject({
             t: 2,
             status: "rendering",
@@ -2128,9 +2138,11 @@ describe.skipIf(!ADMIN_URL)(
             claim_token: staleClaim.claim_token,
             attempts: 1,
             event: null,
-            checked: expect.any(String),
+            checked: checkedAt,
           });
           const exhaustedBefore = await fileRow(String(exhaustedRow.id));
+          const recheckedAt: unknown = expect.any(String);
+
           expect(exhaustedBefore).toMatchObject({
             t: 2,
             status: "rendering",
@@ -2138,7 +2150,7 @@ describe.skipIf(!ADMIN_URL)(
             claim_token: exhaustedClaim.claim_token,
             attempts: 3,
             event: null,
-            checked: expect.any(String),
+            checked: recheckedAt,
           });
           await expect(check()).resolves.toEqual([{ convalidated: true }]);
 
@@ -2239,11 +2251,13 @@ describe.skipIf(!ADMIN_URL)(
             [two.id, 2, 1, false],
             [staleRow.id, 2, 2, false],
           ]);
+          const finalCheckTime: unknown = expect.any(String);
+
           await expect(fileRow(String(two.id))).resolves.toMatchObject({
             status: "rendering",
             attempts: 1,
             event: null,
-            checked: expect.any(String),
+            checked: finalCheckTime,
           });
           await expect(fileRow(String(staleRow.id))).resolves.toMatchObject({
             status: "rendering",

@@ -1,8 +1,9 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import path from "node:path";
 
 import { Client } from "pg";
 import { sendLegacySnapshotReceiptFixture } from "./wp8b-3-legacy-receipt-fixture";
@@ -20,6 +21,7 @@ import {
 
 import {
   ADMIN_URL,
+  readFailure,
   GUARD_TEST_REVOKES,
   IN_MIGRATE_JOB,
   asCaller,
@@ -52,6 +54,18 @@ import {
 } from "./postgres-result";
 import type { Tables, Json } from "@asym/database/types";
 
+async function commandResult(
+  command: Promise<unknown>,
+): Promise<{ ok: true } | { ok: false; error: unknown }> {
+  try {
+    await command;
+
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
     throw new TypeError("Missing required fixture value");
@@ -60,7 +74,7 @@ function must<T>(value: T | null | undefined): T {
   return value;
 }
 
-const mail = vi.hoisted(() => vi.fn());
+const mail = vi.hoisted(() => vi.fn<typeof import("@asym/email").sendEmail>());
 
 vi.mock("@asym/email", () => ({ sendEmail: mail }));
 
@@ -70,16 +84,20 @@ vi.mock("../../../../packages/api/src/email/sender-secrets", () => ({
     tenant_id: tenantId,
     is_connected: true,
     domain_authenticated: true,
-    resend_api_key_encrypted: "fixture",
+    resend_api_key_encrypted: encryptResendApiKey("fixture"),
     default_from_email: "receipts@example.test",
     default_from_name: "Receipt fixture",
     reply_to_email: null,
   }),
 }));
 
-vi.mock("../../../../packages/api/src/email/crypto", () => ({
-  decryptResendApiKey: () => "fixture",
-}));
+beforeAll(() => {
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", randomUUID());
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -440,7 +458,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT 1 FROM public.posted_gift_effective_lines LIMIT 1",
             );
           } catch (error) {
-            code = (error as { code?: string }).code ?? null;
+            code = readFailure(error).code ?? null;
           }
 
           await db.query("ROLLBACK TO SAVEPOINT view_priv_check");
@@ -659,8 +677,10 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, sg.id],
         );
 
+        const holdId: unknown = expect.any(String);
+
         expect(holds.rows).toEqual([
-          { id: expect.any(String), reason: "restricted_worker" },
+          { id: holdId, reason: "restricted_worker" },
         ]);
 
         const resolution = await asCaller(
@@ -1765,7 +1785,7 @@ describe.skipIf(!ADMIN_URL)(
 
           return res.rows[0]?.r ?? null;
         } catch (error) {
-          const pgError = error as { code?: string; message?: string };
+          const pgError = readFailure(error);
 
           const described = describePostingCommandRefusal(
             { code: pgError.code, message: pgError.message ?? String(error) },
@@ -1817,8 +1837,8 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    for (const order of ["s1_first", "s2_first"] as const) {
-      it(`relink vs relink (${order}): stale page revision refuses 409 in plain words and preserves winner (D-18, AL-2681: the commands run as the route runs them on the caller\'s session, the six-argument relink, and the starting donor is read before the lead relink)`, () =>
+    function registerStalePageRaces(order: "s1_first" | "s2_first") {
+      it(`relink vs relink (${order}): stale page revision refuses 409 in plain words and preserves winner (D-18, AL-2681: the commands run as the route runs them on the caller's session, the six-argument relink, and the starting donor is read before the lead relink)`, () =>
         withTwoSessions(async (s1, s2, fx) => {
           const financeA = await staff(db, fx.A, "finance");
           const email1 = uniqueEmail("d1");
@@ -1870,18 +1890,15 @@ describe.skipIf(!ADMIN_URL)(
 
           await prepareCallerTx(follower, financeA);
 
-          const followerPromise = followerCommands
-            .relink({
+          const followerPromise = commandResult(
+            followerCommands.relink({
               tenantId: fx.A.tenant,
               stagedGiftId: gift.stagedGiftId,
               donorId: d3,
               expectedStagedGiftUpdatedAt: gift.rev,
               reason: "Reviewer A stale relink to D3",
-            })
-            .then(
-              () => ({ ok: true as const }),
-              (error: unknown) => ({ ok: false as const, error }),
-            );
+            }),
+          );
 
           const waited = await blockedBy(db, followerPid);
           await leader.query("COMMIT");
@@ -1889,13 +1906,16 @@ describe.skipIf(!ADMIN_URL)(
           await follower.query("ROLLBACK");
 
           expect(waited).toBe(true);
+
+          const staleRelink: unknown = expect.stringMatching(
+            /another person changed this gift/i,
+          );
+
           expect(followOutcome).toMatchObject({
             ok: false,
             error: {
               status: 409,
-              message: expect.stringMatching(
-                /another person changed this gift/i,
-              ),
+              message: staleRelink,
             },
           });
 
@@ -1914,28 +1934,27 @@ describe.skipIf(!ADMIN_URL)(
 
           await prepareCallerTx(follower, financeA);
 
-          const sequentialStale = await followerCommands
-            .relink({
+          const sequentialStale = await commandResult(
+            followerCommands.relink({
               tenantId: fx.A.tenant,
               stagedGiftId: gift.stagedGiftId,
               donorId: d3,
               expectedStagedGiftUpdatedAt: gift.rev,
               reason: "Stale page relinks after commit",
-            })
-            .then(
-              () => ({ ok: true as const }),
-              (error: unknown) => ({ ok: false as const, error }),
-            );
+            }),
+          );
 
           await follower.query("ROLLBACK");
+
+          const staleAfterCommit: unknown = expect.stringMatching(
+            /another person changed this gift/i,
+          );
 
           expect(sequentialStale).toMatchObject({
             ok: false,
             error: {
               status: 409,
-              message: expect.stringMatching(
-                /another person changed this gift/i,
-              ),
+              message: staleAfterCommit,
             },
           });
 
@@ -1987,28 +2006,27 @@ describe.skipIf(!ADMIN_URL)(
 
           await prepareCallerTx(follower, financeA);
 
-          const approveOutcome = await followerCommands
-            .approve({
+          const approveOutcome = await commandResult(
+            followerCommands.approve({
               tenantId: fx.A.tenant,
               stagedGiftId: gift.stagedGiftId,
               expectedStagedGiftUpdatedAt: gift.rev,
               note: "Approve from stale page",
               idempotencyKey: randomUUID(),
-            })
-            .then(
-              () => ({ ok: true as const }),
-              (error: unknown) => ({ ok: false as const, error }),
-            );
+            }),
+          );
 
           await follower.query("ROLLBACK");
+
+          const staleApproval: unknown = expect.stringMatching(
+            /another person changed this gift/i,
+          );
 
           expect(approveOutcome).toMatchObject({
             ok: false,
             error: {
               status: 409,
-              message: expect.stringMatching(
-                /another person changed this gift/i,
-              ),
+              message: staleApproval,
             },
           });
 
@@ -2054,18 +2072,15 @@ describe.skipIf(!ADMIN_URL)(
 
           await prepareCallerTx(follower, financeA);
 
-          const followerPromise = followerCommands
-            .approve({
+          const followerPromise = commandResult(
+            followerCommands.approve({
               tenantId: fx.A.tenant,
               stagedGiftId: gift.stagedGiftId,
               expectedStagedGiftUpdatedAt: gift.rev,
               note: "Follower stale approve",
               idempotencyKey: randomUUID(),
-            })
-            .then(
-              () => ({ ok: true as const }),
-              (error: unknown) => ({ ok: false as const, error }),
-            );
+            }),
+          );
 
           const waited = await blockedBy(db, followerPid);
           await leader.query("COMMIT");
@@ -2073,13 +2088,16 @@ describe.skipIf(!ADMIN_URL)(
           await follower.query("ROLLBACK");
 
           expect(waited).toBe(true);
+
+          const stalePosting: unknown = expect.stringMatching(
+            /another person (already posted|changed) this gift/i,
+          );
+
           expect(followOutcome).toMatchObject({
             ok: false,
             error: {
               status: 409,
-              message: expect.stringMatching(
-                /another person (already posted|changed) this gift/i,
-              ),
+              message: stalePosting,
             },
           });
 
@@ -2097,6 +2115,9 @@ describe.skipIf(!ADMIN_URL)(
           expect(postedCount).toBe(1);
         }));
     }
+
+    registerStalePageRaces("s1_first");
+    registerStalePageRaces("s2_first");
   },
 );
 
@@ -2204,7 +2225,7 @@ describe.skipIf(!ADMIN_URL)(
       return must(res.rows[0]);
     }
 
-    for (const order of ["s1_first", "s2_first"] as const) {
+    function registerAdjustmentRaces(order: "s1_first" | "s2_first") {
       it(`ordered adjustments (${order}): older adjustment is superseded and only newer adjustment proceeds`, () =>
         withTwoSessions(async (s1, s2, fx, donationId) => {
           const adjOlder = randomUUID();
@@ -2454,6 +2475,9 @@ describe.skipIf(!ADMIN_URL)(
         }));
     }
 
+    registerAdjustmentRaces("s1_first");
+    registerAdjustmentRaces("s2_first");
+
     it("A7: S1 claims A1, then S2 commits A2, claims and sends -> send-time check rejects A1 as superseded and keeps A2 current", () =>
       withTwoSessions(async (s1, s2, fx, donationId) => {
         const adj1 = randomUUID();
@@ -2564,21 +2588,19 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("BEGIN");
         await s1.query("SET LOCAL ROLE authenticated");
 
-        const authDenied = await s1
-          .query(
+        const authDenied = await commandResult(
+          s1.query(
             `SELECT public.check_correction_receipt_claim_current($1::uuid, $2::uuid, $3::uuid, $4::uuid)`,
             [fx.A.tenant, donationId, adj1, claim1.snapshot_id],
-          )
-          .then(
-            () => ({ ok: true as const }),
-            (error: { code?: string }) => ({
-              ok: false as const,
-              code: error.code,
-            }),
-          );
+          ),
+        );
 
         await s1.query("ROLLBACK");
-        expect(authDenied).toEqual({ ok: false, code: "42501" });
+        expect(
+          authDenied.ok
+            ? authDenied
+            : { ok: false, code: readFailure(authDenied.error).code },
+        ).toEqual({ ok: false, code: "42501" });
       }));
   },
 );
@@ -2740,7 +2762,7 @@ describe.skipIf(!ADMIN_URL)(
       sql: string,
       params: unknown[],
     ): Promise<
-      | { ok: true; rows: Record<string, unknown>[] }
+      | { ok: true; rows: ReturnType<typeof readRows> }
       | { ok: false; code?: string; message?: string }
     > {
       let rows: unknown[];
@@ -2748,7 +2770,7 @@ describe.skipIf(!ADMIN_URL)(
       try {
         rows = (await client.query(sql, params)).rows;
       } catch (error) {
-        const err = error as { code?: string; message?: string };
+        const err = readFailure(error);
 
         return { ok: false, code: err.code, message: err.message };
       }
@@ -3221,8 +3243,9 @@ describe.skipIf(!ADMIN_URL)(
         },
       ));
 
-    for (const winner of ["approve_first", "reject_first"] as const) {
-      it(`A3 (${winner}): approve and reject serialize on contribution_correction_requests FOR UPDATE and the loser writes nothing`, () =>
+    it.each(["approve_first", "reject_first"] as const)(
+      "A3 (%s): approve and reject serialize on contribution_correction_requests FOR UPDATE and the loser writes nothing",
+      (winner) =>
         withTwoSessionsLineGift(async ({ s1, s2, fx }) => {
           await role(db, null);
           const legacyDonationId = randomUUID();
@@ -3242,7 +3265,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const s2Pid = await pidOf(s2);
 
-          if (winner === "approve_first") {
+          async function approveFirst() {
             await beginServiceTx(s1);
 
             const approveRes = await runQueryCatching(
@@ -3276,9 +3299,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(waited).toBe(true);
             expect(rejectRes.ok).toBe(true);
 
-            if (rejectRes.ok) {
-              expect(rejectRes.rows).toHaveLength(0);
-            }
+            expect(rejectRes.ok && rejectRes.rows).toHaveLength(0);
 
             await role(db, null);
 
@@ -3305,7 +3326,9 @@ describe.skipIf(!ADMIN_URL)(
             expect(reqRow.status).toBe("approved");
             expect(reqRow.applied_adjustment_id).toBeTruthy();
             expect(adjCount).toBe(1);
-          } else {
+          }
+
+          async function rejectFirst() {
             await beginServiceTx(s1);
 
             const rejectRes = await runQueryCatching(
@@ -3319,9 +3342,7 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(rejectRes.ok).toBe(true);
 
-            if (rejectRes.ok) {
-              expect(rejectRes.rows).toHaveLength(1);
-            }
+            expect(rejectRes.ok && rejectRes.rows).toHaveLength(1);
 
             await beginServiceTx(s2);
 
@@ -3372,8 +3393,10 @@ describe.skipIf(!ADMIN_URL)(
             expect(reqRow.applied_adjustment_id).toBeNull();
             expect(adjCount).toBe(0);
           }
-        }));
-    }
+
+          await (winner === "approve_first" ? approveFirst() : rejectFirst());
+        }),
+    );
 
     it("K8: withTwoSessionsLineGift leaves no broad tenant_guard INSERT grants behind on success or failure", async () => {
       const readLeak = async () => {
@@ -3414,8 +3437,9 @@ describe.skipIf(!ADMIN_URL)(
       await expect(readLeak()).resolves.toEqual(clean);
     });
 
-    for (const order of ["pending_first", "reclaim_first"] as const) {
-      it(`K1 (${order}): concurrent same-key finalize never overwrites pending or a superseded claim with failed and keeps gift unpostable`, () =>
+    it.each(["pending_first", "reclaim_first"] as const)(
+      "K1 (%s): concurrent same-key finalize never overwrites pending or a superseded claim with failed and keeps gift unpostable",
+      (order) =>
         withTwoSessionsLineGift(
           async ({
             s1,
@@ -3514,8 +3538,8 @@ describe.skipIf(!ADMIN_URL)(
               message: "staged_gift_refund_reserved",
             });
           },
-        ));
-    }
+        ),
+    );
 
     it("F2: competing decisions for one gift serialize before a second key is admitted", () =>
       withTwoSessionsLineGift(async ({ s1, s2, fx, donationId }) => {
@@ -3631,10 +3655,6 @@ describe.skipIf(!ADMIN_URL)(
             status === "failed",
           );
 
-          if (status === "failed") {
-            expect(readRow(linked.rows[0]).reason).toContain("charge_disputed");
-          }
-
           expect(
             readRow(
               (
@@ -3645,6 +3665,12 @@ describe.skipIf(!ADMIN_URL)(
               ).rows[0],
             ).status,
           ).toBe("approved");
+
+          if (status !== "failed") {
+            return;
+          }
+
+          expect(readRow(linked.rows[0]).reason).toContain("charge_disputed");
         }),
     );
 
@@ -3832,8 +3858,9 @@ describe.skipIf(!ADMIN_URL)(
         },
       ));
 
-    for (const recoverFirst of [true, false]) {
-      it(`T2: dispatch permission and aged recovery serialize (recovery first = ${recoverFirst})`, () =>
+    it.each([true, false])(
+      "T2: dispatch permission and aged recovery serialize (recovery first = %s)",
+      (recoverFirst) =>
         withTwoSessionsLineGift(async ({ s1, s2, fx, donationId }) => {
           const requestId = randomUUID();
           const key = `correction-request-apply/${fx.A.tenant}/${requestId}`;
@@ -3899,20 +3926,23 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(readRow(wrong.rows[0]).applied).toBe(false);
 
-          if (recoverFirst) {
-            const release = await db.query(
-              "SELECT public.release_contribution_refund_claim_locked($1,$2,$3,$4) AS released",
-              [fx.A.tenant, key, revision, requestId],
-            );
-
-            expect(readRow(release.rows[0]).released).toBe(true);
-            expect(readRow((await claim()).rows[0]).id).not.toBe(id);
+          if (!recoverFirst) {
+            return;
           }
-        }));
-    }
 
-    for (const order of ["release_first", "approve_first"] as const) {
-      it(`K2 (${order}): releasing an unasked claim unlocks posting and reverts the correction request to pending, and the approval retry receives no live token`, () =>
+          const release = await db.query(
+            "SELECT public.release_contribution_refund_claim_locked($1,$2,$3,$4) AS released",
+            [fx.A.tenant, key, revision, requestId],
+          );
+
+          expect(readRow(release.rows[0]).released).toBe(true);
+          expect(readRow((await claim()).rows[0]).id).not.toBe(id);
+        }),
+    );
+
+    it.each(["release_first", "approve_first"] as const)(
+      "K2 (%s): releasing an unasked claim unlocks posting and reverts the correction request to pending, and the approval retry receives no live token",
+      (order) =>
         withTwoSessionsLineGift(
           async ({
             s1,
@@ -3973,7 +4003,7 @@ describe.skipIf(!ADMIN_URL)(
 
             const s2Pid = await pidOf(s2);
 
-            if (order === "release_first") {
+            async function releaseFirst() {
               await beginServiceTx(s1);
 
               const released = await runQueryCatching(
@@ -4007,7 +4037,9 @@ describe.skipIf(!ADMIN_URL)(
 
               expect(waited).toBe(true);
               expect(approveRes.ok).toBe(true);
-            } else {
+            }
+
+            async function approveFirst() {
               await beginStaffTx(s1, finance);
               await db.query("BEGIN");
               await db.query(
@@ -4071,6 +4103,8 @@ describe.skipIf(!ADMIN_URL)(
               expect(afterRelease.ok).toBe(true);
             }
 
+            await (order === "release_first" ? releaseFirst() : approveFirst());
+
             await role(db, null);
 
             const reqStatus = readText(
@@ -4099,11 +4133,12 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(attemptCount).toBe(0);
           },
-        ));
-    }
+        ),
+    );
 
-    for (const order of ["converge_first", "approve_first"] as const) {
-      it(`K3 (${order}): requires_action blocks posting as reserved and cancelling it via converge_contribution_refund_attempt_locked releases the gift`, () =>
+    it.each(["converge_first", "approve_first"] as const)(
+      "K3 (%s): requires_action blocks posting as reserved and cancelling it via converge_contribution_refund_attempt_locked releases the gift",
+      (order) =>
         withTwoSessionsLineGift(
           async ({
             s1,
@@ -4148,7 +4183,7 @@ describe.skipIf(!ADMIN_URL)(
 
             const s2Pid = await pidOf(s2);
 
-            if (order === "converge_first") {
+            async function convergeFirst() {
               await beginServiceTx(s1);
 
               const converged = await runQueryCatching(
@@ -4185,7 +4220,9 @@ describe.skipIf(!ADMIN_URL)(
 
               expect(waited).toBe(true);
               expect(approveRes.ok).toBe(true);
-            } else {
+            }
+
+            async function approveFirst() {
               await beginStaffTx(s1, finance);
               await db.query("BEGIN");
               await db.query(
@@ -4251,12 +4288,17 @@ describe.skipIf(!ADMIN_URL)(
               await s1.query("COMMIT");
               expect(afterCancel.ok).toBe(true);
             }
-          },
-        ));
-    }
 
-    for (const order of ["s1_first", "s2_first"] as const) {
-      it(`K7 (${order}): concurrent replays reuse the accepted receipt's provider key`, () =>
+            await (order === "converge_first"
+              ? convergeFirst()
+              : approveFirst());
+          },
+        ),
+    );
+
+    it.each(["s1_first", "s2_first"] as const)(
+      "K7 (%s): concurrent replays reuse the accepted receipt's provider key",
+      (order) =>
         withTwoSessionsLineGift(async ({ s1, s2, fx }) => {
           await role(db, null);
           const legacyDonationId = randomUUID();
@@ -4323,7 +4365,7 @@ describe.skipIf(!ADMIN_URL)(
             sendLegacySnapshotReceiptFixture({
               supabaseAdmin: receiptClient(state),
               tenantId: fx.A.tenant,
-              stagedGiftId: String(state.stagedGift.id),
+              stagedGiftId: readText(state.stagedGift.id),
               snapshotId,
               content: {
                 version: 1,
@@ -4427,8 +4469,8 @@ describe.skipIf(!ADMIN_URL)(
             "DELETE FROM public.contribution_receipt_snapshots WHERE tenant_id = $1",
             [fx.A.tenant],
           );
-        }));
-    }
+        }),
+    );
   },
 );
 
@@ -4480,7 +4522,7 @@ describe.skipIf(!ADMIN_URL)(
       "D-18, AL-2681: verify the live custom-planned staff and tenant effective-line readers, then unwind the staff ledger pages migration before checking the predecessor reader bodies.";
 
     const approveBody = (file: string) => {
-      const s = readFileSync(resolve(process.cwd(), file), "utf-8");
+      const s = readFileSync(path.resolve(process.cwd(), file), "utf-8");
 
       const open =
         s.indexOf(
@@ -4493,11 +4535,11 @@ describe.skipIf(!ADMIN_URL)(
       return s.slice(open, s.indexOf("\n$$;", open) + 1);
     };
 
-    const migrationPath = () => resolve(process.cwd(), MIGRATION_FILE);
-    const downPath = () => resolve(process.cwd(), DOWN_FILE);
+    const migrationPath = () => path.resolve(process.cwd(), MIGRATION_FILE);
+    const downPath = () => path.resolve(process.cwd(), DOWN_FILE);
 
     const receiptBody = (file: string, name: string) => {
-      const source = readFileSync(resolve(process.cwd(), file), "utf-8");
+      const source = readFileSync(path.resolve(process.cwd(), file), "utf-8");
 
       const declaration = new RegExp(
         `^CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`,
@@ -4797,23 +4839,23 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const successors = readFileSync(
-          resolve(
+          path.resolve(
             process.cwd(),
             "supabase/migrations/20261231020000_wp8c2_financial_successors.sql",
           ),
           "utf-8",
         );
 
-        const readers = Array.from(
-          successors.matchAll(
+        const readers = [
+          ...successors.matchAll(
             /^CREATE OR REPLACE FUNCTION (public\.\w+)\([\s\S]*?AS \$fn\$([\s\S]*?)\$fn\$;/gm,
           ),
-        );
+        ];
 
         expect(readers).toHaveLength(6);
 
         const laterBody = (file: string, qualifiedName: string) => {
-          const sql = readFileSync(resolve(process.cwd(), file), "utf-8");
+          const sql = readFileSync(path.resolve(process.cwd(), file), "utf-8");
 
           const declaration = `CREATE OR REPLACE FUNCTION ${qualifiedName}(`;
 
@@ -4846,7 +4888,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const reissueDown = must(
           readFileSync(
-            resolve(
+            path.resolve(
               process.cwd(),
               "supabase/migrations/20270121010000_wp8b_3_p6_receipt_reissue.sql",
             ),
@@ -4854,15 +4896,15 @@ describe.skipIf(!ADMIN_URL)(
           ).split("\n-- COMMIT;")[0],
         ).replaceAll(/^-- /gm, "");
 
-        const claimCheckDown = Array.from(
-          reissueDown.matchAll(/^DO \$edit\$[\s\S]*?^END \$edit\$;/gm),
-        )
-          .map(([sql]) => sql)
-          .filter((sql) =>
-            sql.includes(
-              "pg_get_functiondef('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)'::regprocedure)",
-            ),
-          );
+        const claimCheckDown = [
+          ...reissueDown.matchAll(/^DO \$edit\$[\s\S]*?^END \$edit\$;/gm),
+        ].flatMap(([sql]) =>
+          sql.includes(
+            "pg_get_functiondef('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)'::regprocedure)",
+          )
+            ? [sql]
+            : [],
+        );
 
         expect(claimCheckDown).toHaveLength(1);
         await db.query(must(claimCheckDown[0]));
@@ -4871,7 +4913,7 @@ describe.skipIf(!ADMIN_URL)(
           /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
             .exec(
               readFileSync(
-                resolve(process.cwd(), STAFF_LEDGER_PAGES_FILE),
+                path.resolve(process.cwd(), STAFF_LEDGER_PAGES_FILE),
                 "utf-8",
               ),
             )?.[1]
@@ -4903,7 +4945,7 @@ describe.skipIf(!ADMIN_URL)(
           /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
             .exec(
               readFileSync(
-                resolve(process.cwd(), EFFECTIVE_READERS_FILE),
+                path.resolve(process.cwd(), EFFECTIVE_READERS_FILE),
                 "utf-8",
               ),
             )?.[1]
@@ -4957,7 +4999,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        const g1 = readFileSync(resolve(process.cwd(), G1_FILE), "utf-8");
+        const g1 = readFileSync(path.resolve(process.cwd(), G1_FILE), "utf-8");
 
         const g1Down =
           /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
@@ -4999,14 +5041,12 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(original).toBeGreaterThanOrEqual(0);
           await db.query(
-            `${lines
-              .slice(original)
-              .join("\n")
-              .split("\n$fn$;")[0]!
-              .replace(
-                /^CREATE FUNCTION /,
-                "CREATE OR REPLACE FUNCTION ",
-              )}\n$fn$;`,
+            `${must(
+              lines.slice(original).join("\n").split("\n$fn$;")[0],
+            ).replace(
+              /^CREATE FUNCTION /,
+              "CREATE OR REPLACE FUNCTION ",
+            )}\n$fn$;`,
           );
         }
 
@@ -5092,7 +5132,7 @@ describe.skipIf(!ADMIN_URL)(
 
             return "ran";
           } catch (error) {
-            const err = error as { code?: string; message?: string };
+            const err = readFailure(error);
 
             return `${err.code} ${err.message}`;
           } finally {

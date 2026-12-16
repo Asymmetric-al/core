@@ -164,10 +164,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(editResult.ok).toBe(false);
 
-        if (!editResult.ok) {
-          expect(editResult.code).toBe("23514");
-          expect(editResult.message).toBe(R1_MESSAGE);
-        }
+        expect(readRow(editResult).code).toBe("23514");
+        expect(readRow(editResult).message).toBe(R1_MESSAGE);
 
         const fundB = readText(
           (
@@ -212,82 +210,84 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(giftResult.ok).toBe(true);
 
-        if (giftResult.ok) {
-          const begun = readCommand(giftResult.rows[0]);
+        if (!giftResult.ok) {
+          throw new Error(giftResult.message);
+        }
 
-          const intake = {
-            donation_id: readText(begun.donation_id),
-            operation_id: readText(begun.operation_id),
-          };
+        const begun = readCommand(giftResult.rows[0]);
 
-          let postedFactId = "";
-          await commitWork(async () => {
-            const pi = paymentIntent();
-            const cl = await claim(db, intake.operation_id);
-            await report(db, intake.operation_id, readInteger(cl.attempt), {
-              result: "succeeded",
-              provider_object_id: pi,
-            });
+        const intake = {
+          donation_id: readText(begun.donation_id),
+          operation_id: readText(begun.operation_id),
+        };
 
-            const ev = await storeEvent(db, fx.A, {
-              pi,
-              amount: 3500,
-              metadata: {
-                asym_operation: intake.operation_id,
-                asym_intake: intake.donation_id,
-              },
-            });
-
-            expect((await work(db, ev.id)).outcome).toBe("applied");
-            const staged = readStagedGift(await giftOf(db, intake.donation_id));
-            await role(db, null);
-
-            const upd = readText(
-              readRow(
-                (
-                  await db.query(
-                    "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
-                    [staged.id],
-                  )
-                ).rows[0],
-              ).u,
-            );
-
-            const posted = outcomeOf(
-              await asCaller(
-                db,
-                financeA,
-                "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
-                [
-                  fx.A.tenant,
-                  staged.id,
-                  upd,
-                  randomUUID(),
-                  "Post after R1 class edit committed first",
-                ],
-              ),
-            );
-
-            postedFactId = readText(posted.receipt_fact_id);
+        let postedFactId = "";
+        await commitWork(async () => {
+          const pi = paymentIntent();
+          const cl = await claim(db, intake.operation_id);
+          await report(db, intake.operation_id, readInteger(cl.attempt), {
+            result: "succeeded",
+            provider_object_id: pi,
           });
+
+          const ev = await storeEvent(db, fx.A, {
+            pi,
+            amount: 3500,
+            metadata: {
+              asym_operation: intake.operation_id,
+              asym_intake: intake.donation_id,
+            },
+          });
+
+          expect((await work(db, ev.id)).outcome).toBe("applied");
+          const staged = readStagedGift(await giftOf(db, intake.donation_id));
           await role(db, null);
 
-          const snap = readRows(
-            must(
+          const upd = readText(
+            readRow(
               (
-                await db.query<{ lines_snapshot: unknown[] }>(
-                  "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
-                  [postedFactId],
+                await db.query(
+                  "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+                  [staged.id],
                 )
               ).rows[0],
-            ).lines_snapshot,
+            ).u,
           );
 
-          expect(snap[0]).toMatchObject({
-            fund_id: fundB,
-            restriction_class: "purpose_restricted",
-          });
-        }
+          const posted = outcomeOf(
+            await asCaller(
+              db,
+              financeA,
+              "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+              [
+                fx.A.tenant,
+                staged.id,
+                upd,
+                randomUUID(),
+                "Post after R1 class edit committed first",
+              ],
+            ),
+          );
+
+          postedFactId = readText(posted.receipt_fact_id);
+        });
+        await role(db, null);
+
+        const snap = readRows(
+          must(
+            (
+              await db.query<{ lines_snapshot: unknown[] }>(
+                "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
+                [postedFactId],
+              )
+            ).rows[0],
+          ).lines_snapshot,
+        );
+
+        expect(snap[0]).toMatchObject({
+          fund_id: fundB,
+          restriction_class: "purpose_restricted",
+        });
       }));
 
     it("R2 race (R8b + R8c): gift vs close and gift vs hide in both orders (4 two-session sequences), with begun gifts posting strictly once", () =>
@@ -465,10 +465,8 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(racedGiftRes.ok, `${action}-first refuses gift`).toBe(false);
 
-          if (!racedGiftRes.ok) {
-            expect(racedGiftRes.code).toBe("22023");
-            expect(racedGiftRes.message).toBe("target_not_found");
-          }
+          expect(readRow(racedGiftRes).code).toBe("22023");
+          expect(readRow(racedGiftRes).message).toBe("target_not_found");
 
           const fundGiftFirst = readText(
             (
@@ -578,10 +576,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(res7.ok).toBe(false);
 
-        if (!res7.ok) {
-          expect(res7.code).toBe("23514");
-          expect(res7.message).toBe("fund_shortcut_cap_exceeded");
-        }
+        expect(readRow(res7).code).toBe("23514");
+        expect(readRow(res7).message).toBe("fund_shortcut_cap_exceeded");
 
         const rank6Row = (
           await db.query(
@@ -634,10 +630,10 @@ describe.skipIf(!ADMIN_URL)(
         await s2.query("ROLLBACK");
         expect(disjointPinRes.ok).toBe(false);
 
-        if (!disjointPinRes.ok) {
-          expect(disjointPinRes.code).toBe("23514");
-          expect(disjointPinRes.message).toBe("fund_shortcut_cap_exceeded");
-        }
+        expect(readRow(disjointPinRes).code).toBe("23514");
+        expect(readRow(disjointPinRes).message).toBe(
+          "fund_shortcut_cap_exceeded",
+        );
 
         const pinnedAfterOrder1 = readRows(
           (
@@ -751,10 +747,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(twoEntityRes.ok).toBe(false);
 
-        if (!twoEntityRes.ok) {
-          expect(twoEntityRes.code).toBe("22023");
-          expect(twoEntityRes.message).toBe("legal_entity_required");
-        }
+        expect(readRow(twoEntityRes).code).toBe("22023");
+        expect(readRow(twoEntityRes).message).toBe("legal_entity_required");
       }));
 
     it("A1 race: review_staged_gift_allocations locks hyphen-less destination fund_id before availability check so concurrent close refuses the allocation in close-first order and waits in review-first order, after which approval posts the reviewed line to the closed fund with that fund's class", () =>
@@ -891,12 +885,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(reviewAfterClose.ok).toBe(false);
 
-        if (!reviewAfterClose.ok) {
-          expect(reviewAfterClose.code).toBe("23514");
-          expect(reviewAfterClose.message).toBe(
-            "staged_gift_allocation_fund_unavailable",
-          );
-        }
+        expect(readRow(reviewAfterClose).code).toBe("23514");
+        expect(readRow(reviewAfterClose).message).toBe(
+          "staged_gift_allocation_fund_unavailable",
+        );
 
         const upd2 = await readUpd();
         await s1.query("BEGIN");
@@ -1167,10 +1159,8 @@ describe.skipIf(!ADMIN_URL)(
           await s2.query("ROLLBACK");
           expect(edit.ok).toBe(false);
 
-          if (!edit.ok) {
-            expect(edit.code).toBe("23514");
-            expect(edit.message).toBe(R1_MESSAGE);
-          }
+          expect(readRow(edit).code).toBe("23514");
+          expect(readRow(edit).message).toBe(R1_MESSAGE);
 
           await expect(storedFund(correctionFirst)).resolves.toMatchObject({
             restriction_class: "unrestricted",
@@ -1277,10 +1267,8 @@ describe.skipIf(!ADMIN_URL)(
           await s2.query("ROLLBACK");
           expect(rename.ok).toBe(false);
 
-          if (!rename.ok) {
-            expect(rename.code).toBe("23514");
-            expect(rename.message).toBe(A4_NAME_LOCK_MESSAGE);
-          }
+          expect(readRow(rename).code).toBe("23514");
+          expect(readRow(rename).message).toBe(A4_NAME_LOCK_MESSAGE);
 
           await expect(storedFund(correctionFirst)).resolves.toMatchObject({
             name: "T10 Clean water",

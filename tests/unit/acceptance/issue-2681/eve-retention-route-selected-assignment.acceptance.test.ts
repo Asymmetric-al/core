@@ -24,10 +24,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
   }),
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
-}));
-
 const SUPABASE_URL = "https://example.supabase.co";
 const ORG = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000e2e50";
@@ -47,30 +43,15 @@ const UNFLAGGED: E2EAuthMembership = {
   isTenantAdmin: false,
 };
 
-const ENV_KEYS = [
-  "E2E_AUTH_BYPASS",
-  "NODE_ENV",
-  "NEXT_PUBLIC_SUPABASE_URL",
-  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-  "E2E_AUTH_SECRET",
-  "E2E_AUTH_ALLOWED_SUPABASE_REFS",
-] as const;
-
-const savedEnv = Object.fromEntries(
-  ENV_KEYS.map((key) => [key, process.env[key]]),
-);
-
 const dataApi: { url: string; headers: Headers }[] = [];
 
 beforeEach(() => {
-  Object.assign(process.env, {
-    E2E_AUTH_BYPASS: "true",
-    NODE_ENV: "development",
-    NEXT_PUBLIC_SUPABASE_URL: SUPABASE_URL,
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
-    E2E_AUTH_SECRET: "eve-retention-selected-assignment-secret",
-    E2E_AUTH_ALLOWED_SUPABASE_REFS: "example",
-  });
+  vi.stubEnv("E2E_AUTH_BYPASS", "true");
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", SUPABASE_URL);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "example-anon-key");
+  vi.stubEnv("E2E_AUTH_SECRET", "eve-retention-selected-assignment-secret");
+  vi.stubEnv("E2E_AUTH_ALLOWED_SUPABASE_REFS", "example");
   dataApi.length = 0;
   vi.stubGlobal(
     "fetch",
@@ -134,13 +115,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetModules();
 
-  for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) {
-      delete process.env[key];
-    } else {
-      process.env[key] = savedEnv[key];
-    }
-  }
+  vi.unstubAllEnvs();
 });
 
 async function setHold(assignment: E2EAuthMembership) {
@@ -191,7 +166,13 @@ describe("the retention route asks about the selected assignment, as the command
     });
     const sent = commands();
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.headers.get("x-asym-tenant")).toBe(ORG);
-    expect(sent[0]!.headers.get("x-asym-assignment")).toBe(FLAGGED.id);
+    const [command] = sent;
+
+    if (!command) {
+      throw new TypeError("Expected a retention command");
+    }
+
+    expect(command.headers.get("x-asym-tenant")).toBe(ORG);
+    expect(command.headers.get("x-asym-assignment")).toBe(FLAGGED.id);
   });
 });

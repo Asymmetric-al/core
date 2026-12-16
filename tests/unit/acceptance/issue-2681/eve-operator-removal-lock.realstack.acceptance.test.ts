@@ -22,6 +22,10 @@ import {
 import type { Caller, HumanContext } from "./eve-human-commands-harness";
 import { backendPid, waitsOrSettles } from "../issue-2678/harness";
 
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
 type Outcome = { ok: boolean; code?: string; message?: string };
 
 type Fixture = { tenant: string; who: Caller; ctx: HumanContext };
@@ -39,8 +43,7 @@ function refusal(error: unknown): Outcome {
     return { ok: false, message: String(error) };
   }
 
-  const code =
-    "code" in error && typeof error.code === "string" ? error.code : undefined;
+  const code = "code" in error && isText(error.code) ? error.code : undefined;
 
   return { ok: false, code, message: error.message };
 }
@@ -425,8 +428,8 @@ describe.skipIf(!ADMIN_URL)(
     describe("item 3: a command behind a demotion or a removal that does not commit ends within the opening's own bound, whatever its session allows, refused and with nothing written", () => {
       const GUARD_MS = 12_000;
 
-      async function behindUncommitted(
-        hold: (client: Client) => Promise<unknown>,
+      async function behindUncommitted<T>(
+        hold: (client: Client) => Promise<T>,
         attempt: (client: Client) => Promise<Outcome>,
       ) {
         const a = await session();

@@ -151,11 +151,14 @@ describe.skipIf(!ADMIN_URL)(
         const lost = provider([noAnswer()]);
         await send(s, mailDeps(replay.url, lost.send, { sender }));
         const [record] = await recordsOf(db, s.tenant);
-        expect(record).toMatchObject({ status: "submitting" });
+        const current = build === "current";
+        expect(record).toMatchObject(
+          current
+            ? { status: "submitting", metadata: { address_format: 2 } }
+            : { status: "submitting" },
+        );
 
-        if (build === "current") {
-          expect(must(record).metadata).toMatchObject({ address_format: 2 });
-        } else {
+        if (!current) {
           await db.query(
             "UPDATE public.email_send_logs SET metadata=metadata-'address_format' WHERE id=$1",
             [must(record).id],
@@ -169,7 +172,7 @@ describe.skipIf(!ADMIN_URL)(
         const fetcher = vi
           .spyOn(globalThis, "fetch")
           .mockImplementation(async (_url, init) => {
-            const payload = readRow(JSON.parse(String(init?.body)));
+            const payload = readRow(JSON.parse(readText(init?.body)));
             keys.push(new Headers(init?.headers).get("Idempotency-Key"));
             from.push(payload.from);
 
@@ -194,10 +197,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(result.status).toBe("sent");
           expect(from.at(-1)).toBe(acceptedFrom);
 
-          if (build === "current") {
-            expect(from).toEqual([acceptedFrom]);
-          }
-
+          expect(current ? from : from.slice(-1)).toEqual([acceptedFrom]);
           expect(new Set(keys)).toEqual(
             new Set([must(record).idempotency_key]),
           );
@@ -661,7 +661,7 @@ describe.skipIf(!ADMIN_URL)(
         [[s.donor, first.donor]],
       );
       await send(first, mailDeps(replay.url, provider().send));
-      const audits: Record<string, unknown>[] = [];
+      const audits: NonNullable<Parameters<typeof mailDeps>[2]>["audits"] = [];
       const p = provider([accepted()]);
       await mailPart(mailDeps(replay.url, p.send, { audits }));
       expect(callsFor(p, s)).toHaveLength(0);

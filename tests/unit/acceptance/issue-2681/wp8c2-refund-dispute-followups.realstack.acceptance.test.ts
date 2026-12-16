@@ -1,3 +1,5 @@
+import { z } from "zod";
+import type { JsonObject } from "@asym/database/types";
 import { buildDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/model";
 import type {
   DonorPortalDonorRow,
@@ -47,6 +49,79 @@ function must<T>(value: T | null | undefined): T {
 
   return value;
 }
+
+const nullableText = z.string().nullable();
+
+const donationSchema: z.ZodType<DonorPortalDonationRow> = z.looseObject({
+  id: z.string(),
+  amount: z.number(),
+  refund_amount: z.number().nullable(),
+  currency: nullableText,
+  status: nullableText,
+  donation_type: nullableText,
+  payment_method: nullableText,
+  is_recurring: z.boolean().nullable(),
+  recurring_interval: nullableText,
+  gift_date: nullableText,
+  created_at: nullableText,
+  completed_at: nullableText,
+  processed_at: nullableText,
+  stripe_payment_intent_id: nullableText,
+  stripe_charge_id: nullableText,
+  intake_format: nullableText,
+  fund: z.looseObject({ id: z.string(), name: nullableText }).nullable(),
+  missionary: z
+    .looseObject({
+      id: z.string(),
+      worker_public_name: nullableText,
+      worker_public_profile: z
+        .looseObject({ photo_url: nullableText })
+        .nullable()
+        .optional(),
+    })
+    .nullable(),
+  staged_gift: z.looseObject({ status: nullableText }).nullable(),
+  lines: z.array(
+    z.looseObject({
+      donation_id: z.string(),
+      line_number: z.number(),
+      fund_id: nullableText,
+      fund_name: nullableText,
+      missionary_id: nullableText,
+      worker_public_name: nullableText,
+      is_fee_cover: z.boolean(),
+      amount: z.number(),
+    }),
+  ),
+});
+
+const postedLineSchema: z.ZodType<DonorPostedGiftLine> = z.looseObject({
+  tenant_id: z.string(),
+  posted_gift_id: z.string(),
+  donation_id: nullableText,
+  donor_id: z.string(),
+  legal_entity_id: z.string(),
+  gift_date: z.string(),
+  posted_at: z.string(),
+  currency: z.string(),
+  recorded_outside_asym: z.boolean(),
+  is_anonymous: z.boolean(),
+  effective_amount_cents: z.number(),
+  fee_cover_amount_cents: z.number(),
+  reversed_amount_cents: z.number(),
+  refundedAmountCents: z.number(),
+  fund_id: nullableText,
+  fund_name: nullableText,
+  missionary_id: nullableText,
+  worker_public_name: nullableText,
+});
+
+const snapshotRows = z.array(
+  z.looseObject({
+    donation: donationSchema,
+    posted_lines: z.array(postedLineSchema),
+  }),
+);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -148,7 +223,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
   async function queueEvent(
     f: { A: Side; pi: string },
     type: string,
-    object: Record<string, unknown>,
+    object: JsonObject,
     created?: number,
   ) {
     const e = await storeEvent(db, f.A, {
@@ -176,17 +251,6 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     return e.id;
   }
 
-  async function deliver(
-    f: { A: Side; pi: string },
-    type: string,
-    object: Record<string, unknown>,
-    created?: number,
-  ) {
-    const eventId = await queueEvent(f, type, object, created);
-
-    return await reduceQueued(eventId, type);
-  }
-
   async function reduceQueued(eventId: string, type: string) {
     const lane = type.startsWith("charge.dispute.") ? "dispute" : "refund";
 
@@ -204,6 +268,17 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     );
 
     return Object.assign(result, { eventId });
+  }
+
+  async function deliver(
+    f: { A: Side; pi: string },
+    type: string,
+    object: JsonObject,
+    created?: number,
+  ) {
+    const eventId = await queueEvent(f, type, object, created);
+
+    return await reduceQueued(eventId, type);
   }
 
   const dispute = (
@@ -457,10 +532,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         [f.beneficiary, f.A.tenant],
       );
 
-      const rows = (await portal(f.A.tenant, f.donor, login)) as {
-        donation: DonorPortalDonationRow;
-        posted_lines: DonorPostedGiftLine[];
-      }[];
+      const rows = snapshotRows.parse(await portal(f.A.tenant, f.donor, login));
 
       const donor = must(
         (
@@ -719,10 +791,9 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         const expected = hidden ? "Missionary support" : "Field partner";
 
         const check = async () => {
-          const rows = (await portal(f.A.tenant, f.donor, login)) as {
-            donation: DonorPortalDonationRow;
-            posted_lines: DonorPostedGiftLine[];
-          }[];
+          const rows = snapshotRows.parse(
+            await portal(f.A.tenant, f.donor, login),
+          );
 
           const result = buildDonorPortalSnapshot({
             profile: {
@@ -1195,24 +1266,32 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             amount: mode === "different amount" ? 7499 : 7500,
           });
 
-        if (mode !== "matching") {
-          expect((await incoming()).outcome).toBe("needs_review");
-          await expect(available(f)).resolves.toBe(0);
+        expect((await incoming()).outcome).toBe(
+          mode === "matching" ? "awaiting_staff_posting" : "needs_review",
+        );
 
+        async function confirmRefund() {
+          expect((await incoming()).outcome).toBe("applied");
+          expect(
+            (
+              await db.query(
+                "select state,amount::int from private.gift_refunds where tenant_id=$1 and donation_id=$2",
+                [f.A.tenant, f.id],
+              )
+            ).rows,
+          ).toEqual([{ state: "confirmed", amount: 7500 }]);
+        }
+
+        if (mode === "matching") {
+          await confirmRefund();
+        }
+
+        await expect(available(f)).resolves.toBe(0);
+
+        if (mode !== "matching") {
           return;
         }
 
-        expect((await incoming()).outcome).toBe("awaiting_staff_posting");
-        expect((await incoming()).outcome).toBe("applied");
-        expect(
-          (
-            await db.query(
-              "select state,amount::int from private.gift_refunds where tenant_id=$1 and donation_id=$2",
-              [f.A.tenant, f.id],
-            )
-          ).rows,
-        ).toEqual([{ state: "confirmed", amount: 7500 }]);
-        await expect(available(f)).resolves.toBe(0);
         expect((await dispute(f, dp, "prevented", 2500)).outcome).toBe(
           "applied",
         );
@@ -1228,6 +1307,16 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       }),
   );
 
+  async function placeLargeGiftHold(f: Awaited<ReturnType<typeof gift>>) {
+    await expect(
+      replica(
+        db,
+        "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,'large_gift','{}') returning id",
+        [f.A.tenant, f.stage, f.id, f.A.entity],
+      ),
+    ).resolves.toHaveLength(1);
+  }
+
   it.each(["eligible", "disabled", "held", "fully refunded"] as const)(
     "rechecks persisted partial refunds when the last evidence finishes: %s",
     (mode) =>
@@ -1235,13 +1324,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         const f = await gift(mode !== "disabled");
 
         if (mode === "held") {
-          await expect(
-            replica(
-              db,
-              "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,'large_gift','{}') returning id",
-              [f.A.tenant, f.stage, f.id, f.A.entity],
-            ),
-          ).resolves.toHaveLength(1);
+          await placeLargeGiftHold(f);
         }
 
         const total = mode === "fully refunded" ? 10_000 : 3000;
@@ -1279,21 +1362,16 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             )
           ).rows[0];
 
-        if (mode !== "eligible") {
-          await expect(booked()).resolves.toEqual({
-            gifts: 0,
-            entries: 0,
-            delta: 0,
-          });
+        await expect(booked()).resolves.toEqual(
+          mode === "eligible"
+            ? { gifts: 1, entries: 2, delta: -total }
+            : { gifts: 0, entries: 0, delta: 0 },
+        );
 
+        if (mode !== "eligible") {
           return;
         }
 
-        await expect(booked()).resolves.toEqual({
-          gifts: 1,
-          entries: 2,
-          delta: -total,
-        });
         await machine("select public.auto_post_staged_gift($1) r", [f.stage]);
         await expect(booked()).resolves.toEqual({
           gifts: 1,
@@ -1326,13 +1404,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         ).toBe("awaiting_staff_posting");
 
         if (held) {
-          await expect(
-            replica(
-              db,
-              "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,'large_gift','{}') returning id",
-              [f.A.tenant, f.stage, f.id, f.A.entity],
-            ),
-          ).resolves.toHaveLength(1);
+          await placeLargeGiftHold(f);
         }
 
         expect((await dispute(f, id, "prevented", 2500)).outcome).toBe(
@@ -1393,16 +1465,16 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           1_700_000_100,
         );
 
+        const pending =
+          mode === "pending member" || mode === "pending with other cash";
+
+        const earlierStatus = pending ? "pending" : "failed";
+
         const prior = {
           ...base,
           id: `re_${randomUUID().replaceAll("-", "")}`,
           amount: 400,
-          status:
-            mode === "earlier canceled"
-              ? "canceled"
-              : mode === "pending member" || mode === "pending with other cash"
-                ? "pending"
-                : "failed",
+          status: mode === "earlier canceled" ? "canceled" : earlierStatus,
         };
 
         const otherCash = mode.endsWith("with other cash");
@@ -1436,25 +1508,9 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           mode === "earlier failed" ||
           mode === "earlier canceled";
 
-        const data =
-          mode === "missing ID"
-            ? []
-            : mode === "duplicate ID"
-              ? [base, base]
-              : mixed
-                ? [prior, base]
-                : [base];
-
-        if (otherCash) {
-          expect(
-            (
-              await db.query(
-                "select sum(amount)::int as cents from private.gift_refunds where tenant_id=$1 and donation_id=$2 and state='confirmed'",
-                [f.A.tenant, f.id],
-              )
-            ).rows,
-          ).toEqual([{ cents: 2500 }]);
-        }
+        const history = mixed ? [prior, base] : [base];
+        const identified = mode === "duplicate ID" ? [base, base] : history;
+        const data = mode === "missing ID" ? [] : identified;
 
         const readCash = async () =>
           (
@@ -1464,11 +1520,19 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             )
           ).rows;
 
-        const cashBefore = await readCash();
+        const priorCash = otherCash
+          ? (
+              await db.query(
+                "select sum(amount)::int as cents from private.gift_refunds where tenant_id=$1 and donation_id=$2 and state='confirmed'",
+                [f.A.tenant, f.id],
+              )
+            ).rows
+          : await readCash();
 
-        if (!otherCash) {
-          expect(cashBefore).toEqual([{ cents: 0 }]);
-        }
+        expect(priorCash).toEqual([{ cents: otherCash ? 2500 : 0 }]);
+
+        const cashBefore = otherCash ? await readCash() : priorCash;
+        const reportedAmount = mode.startsWith("unmatched total") ? 1400 : 1000;
 
         const old = await deliver(
           f,
@@ -1476,12 +1540,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           {
             object: "charge",
             id: `ch_${randomUUID().replaceAll("-", "")}`,
-            amount_refunded:
-              mode === "duplicate ID"
-                ? 2000
-                : mode.startsWith("unmatched total")
-                  ? 1400
-                  : 1000,
+            amount_refunded: mode === "duplicate ID" ? 2000 : reportedAmount,
             refunds: {
               has_more:
                 mode === "truncated" || mode === "truncated with other cash",

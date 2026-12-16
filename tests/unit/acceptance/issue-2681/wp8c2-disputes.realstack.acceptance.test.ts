@@ -109,7 +109,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       anonymous: anonymousWorker,
       lines: [
         { amount: 6000 },
-        { amount: 3900, ...(missionary ? { missionary } : {}) },
+        missionary ? { amount: 3900, missionary } : { amount: 3900 },
         { amount: 100, fund: fee, fee: true },
       ],
       contact: { email, first: "Dispute", last: "Donor" },
@@ -118,10 +118,14 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     const { pi } = await pay(db, intake);
     const stage = readStagedGift(await giftOf(db, intake.donationId)).id;
 
-    if (post) {
+    async function postStage() {
       await expect(
         command(db, "select public.auto_post_staged_gift($1) r", [stage]),
       ).resolves.toMatchObject({ outcome: "posted" });
+    }
+
+    if (post) {
+      await postStage();
     }
 
     return {
@@ -482,7 +486,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const second = first === "refund" ? "dispute" : "refund";
       const right = new Client({ connectionString: ADMIN_URL });
       await right.connect();
-      let other: Promise<Record<string, unknown>> | undefined;
+      let other: ReturnType<typeof drain> | undefined;
 
       try {
         await db.query("begin");
@@ -679,11 +683,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           ),
         ).resolves.toMatchObject({ applied: true });
 
-        if (
-          evidence === "donation" ||
-          evidence === "unrelated" ||
-          evidence === "pending and recorded"
-        ) {
+        async function recordDonationRefund() {
           expect(
             (
               await db.query(
@@ -694,7 +694,15 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           ).toBe(1);
         }
 
-        if (evidence === "signed" || evidence === "pending and recorded") {
+        if (
+          evidence === "donation" ||
+          evidence === "unrelated" ||
+          evidence === "pending and recorded"
+        ) {
+          await recordDonationRefund();
+        }
+
+        async function applySignedEvidence() {
           const signed = await defer(
             f.A,
             f.pi,
@@ -708,6 +716,10 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
             outcome:
               evidence === "signed" ? "awaiting_staff_posting" : "applied",
           });
+        }
+
+        if (evidence === "signed" || evidence === "pending and recorded") {
+          await applySignedEvidence();
         }
 
         const available = evidence === "unrelated" ? 3000 : 6500;
@@ -895,7 +907,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         const change = async (id: string, status: string) =>
           await drain(db, (await defer(f.A, f.pi, id, status, 2000)).id);
 
-        if (held) {
+        async function checkLargeGiftHold() {
           outcomeOf(
             await asCaller(
               db,
@@ -914,6 +926,10 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           );
 
           expect(holds.rows).toContainEqual({ reason: "large_gift" });
+        }
+
+        if (held) {
+          await checkLargeGiftHold();
         }
 
         await change(one, "needs_response");
@@ -1002,12 +1018,12 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
       await files.readyFile(f.A.tenant, f.stage);
 
-      const resume = Promise.withResolvers<void>();
-      const called = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<undefined>();
+      const called = Promise.withResolvers<undefined>();
 
       const fake = provider([
         async () => {
-          called.resolve();
+          called.resolve(undefined);
           await resume.promise;
 
           return answer === "response lost" ? noAnswer() : accepted();
@@ -1030,7 +1046,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ]);
 
         if (answer === "sent") {
-          resume.resolve();
+          resume.resolve(undefined);
           await sending;
         }
 
@@ -1039,7 +1055,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         await committed(async () => {
           await drain(db, (await defer(f.A, f.pi, id, "lost", 3000)).id);
         });
-        resume.resolve();
+        resume.resolve(undefined);
         await sending.catch(() => undefined);
         await committed(async () => {
           await drain(db, (await defer(f.A, f.pi, id, "lost", 3000)).id);
@@ -1079,7 +1095,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ]);
         expect(fake.calls).toHaveLength(1);
       } finally {
-        resume.resolve();
+        resume.resolve(undefined);
         await sending.catch(() => undefined);
       }
     },
@@ -1344,8 +1360,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const client = mailClient();
       const fake = provider([accepted()]);
 
-      const opened = Promise.withResolvers<void>();
-      const resume = Promise.withResolvers<void>();
+      const opened = Promise.withResolvers<undefined>();
+      const resume = Promise.withResolvers<undefined>();
 
       const lose = () =>
         committed(
@@ -1356,7 +1372,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
             ),
         );
 
-      if (variant === "fresh") {
+      async function loseBeforeSend() {
         await lose();
 
         const ready = await db.query(
@@ -1367,15 +1383,19 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         expect(ready.rowCount).toBe(0);
       }
 
-      const sending = sendStagedGiftReceipt({
+      if (variant === "fresh") {
+        await loseBeforeSend();
+      }
+
+      const receipt = sendStagedGiftReceipt({
         supabaseAdmin: {
           ...client,
-          rpc: async (name: string, args: Record<string, unknown>) => {
+          rpc: async (name: string, args: Parameters<typeof client.rpc>[1]) => {
             if (
               name === "mail_delivery_claim_anchored" &&
               variant === "pending"
             ) {
-              opened.resolve();
+              opened.resolve(undefined);
               await resume.promise;
             }
 
@@ -1385,28 +1405,41 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         tenantId: f.A.tenant,
         stagedGiftId: f.stage,
         mail: mailDeps(ADMIN_URL, fake.send),
-      }).then(
-        () => null,
-        (error: unknown) => readRow(error).message,
-      );
+      });
+
+      async function receiptResult() {
+        try {
+          await receipt;
+
+          return null;
+        } catch (error) {
+          return readRow(error).message;
+        }
+      }
+
+      const sending = receiptResult();
+
+      async function loseWhilePending() {
+        await Promise.race([
+          opened.promise,
+          sending.then(() => {
+            throw new Error("Receipt did not reach claim");
+          }),
+        ]);
+        expect((await recordsOf(db, f.A.tenant))[0]?.status).toBe("pending");
+        await lose();
+        expect.soft((await recordsOf(db, f.A.tenant))[0]).toMatchObject({
+          status: "not_sent",
+          error_code: "receipt_superseded",
+        });
+      }
 
       try {
         if (variant === "pending") {
-          await Promise.race([
-            opened.promise,
-            sending.then(() => {
-              throw new Error("Receipt did not reach claim");
-            }),
-          ]);
-          expect((await recordsOf(db, f.A.tenant))[0]?.status).toBe("pending");
-          await lose();
-          expect.soft((await recordsOf(db, f.A.tenant))[0]).toMatchObject({
-            status: "not_sent",
-            error_code: "receipt_superseded",
-          });
+          await loseWhilePending();
         }
       } finally {
-        resume.resolve();
+        resume.resolve(undefined);
       }
 
       expect.soft(await sending).toMatch(/corrected receipt/i);

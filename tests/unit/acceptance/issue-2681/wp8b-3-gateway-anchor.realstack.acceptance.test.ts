@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { Json } from "@asym/database/types";
 import { Client, escapeIdentifier } from "pg";
 import {
   afterAll,
@@ -52,8 +53,6 @@ describe.skipIf(!ADMIN_URL)(
     let membershipB: string;
     beforeAll(() => db.connect());
 
-    afterAll(() => db.end());
-
     beforeEach(async () => {
       await db.query("BEGIN");
       a = await mailSide(db, "AnchorA");
@@ -87,9 +86,11 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("ROLLBACK");
     });
 
+    afterAll(() => db.end());
+
     async function rpc(
       fn: string,
-      parameters: unknown[] | Record<string, unknown>,
+      parameters: unknown[] | Record<string, Json | undefined>,
       expectedOrganization = a.tenant,
     ) {
       const args =
@@ -158,7 +159,7 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    const open = (s: MailSide, patch: Record<string, unknown> = {}) =>
+    const open = (s: MailSide, patch: Record<string, Json | undefined> = {}) =>
       call(
         "mail_delivery_open_anchored",
         [s.gift, { ...request(s), ...patch }],
@@ -231,7 +232,7 @@ describe.skipIf(!ADMIN_URL)(
               ])
             : null;
 
-        if (command === "repair") {
+        const settleAndResetReceipt = async () => {
           await call("mail_delivery_settle", [
             b.tenant,
             valid.id,
@@ -249,6 +250,10 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rowCount,
           ).toBe(1);
+        };
+
+        if (command === "repair") {
+          await settleAndResetReceipt();
         }
 
         const nonce = randomUUID();
@@ -313,6 +318,10 @@ describe.skipIf(!ADMIN_URL)(
                 [missing ? absent : b.gift, "receipt", b.gift],
                 expected,
               );
+            }
+
+            default: {
+              throw new Error(`Unexpected mail command ${String(command)}`);
             }
           }
         };
@@ -499,8 +508,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
       const first = await created();
+      const databaseStamp: unknown = expect.any(String);
+
       expect(first.rows).toEqual([
-        { stamp: expect.any(String), uses_database_time: true },
+        { stamp: databaseStamp, uses_database_time: true },
       ]);
 
       const aged = await db.query(
@@ -640,14 +651,16 @@ describe.skipIf(!ADMIN_URL)(
         [a.tenant, user, a.email, current, fresh],
       );
 
-      const stableKeys: Partial<Record<string, string>> = {
-        receipt: `donation-receipt/${a.tenant}/${a.donation}/${a.gift}`,
-        updated_receipt: `contribution-receipt-snapshot/${a.tenant}/${snapshot}/email`,
-        correction_notice: `correction-notification/${a.tenant}/${audit}/${a.donor}/amount/default`,
-        approval_notice: `approval-notification/${a.tenant}/approval`,
-        operator_notification: "notice",
-        auth_address_changed: `auth/${a.tenant}/${changed}/auth_address_changed`,
-      };
+      const stableKeys = new Map(
+        Object.entries({
+          receipt: `donation-receipt/${a.tenant}/${a.donation}/${a.gift}`,
+          updated_receipt: `contribution-receipt-snapshot/${a.tenant}/${snapshot}/email`,
+          correction_notice: `correction-notification/${a.tenant}/${audit}/${a.donor}/amount/default`,
+          approval_notice: `approval-notification/${a.tenant}/approval`,
+          operator_notification: "notice",
+          auth_address_changed: `auth/${a.tenant}/${changed}/auth_address_changed`,
+        }),
+      );
 
       await db.query("SET LOCAL ROLE service_role");
 
@@ -739,7 +752,8 @@ describe.skipIf(!ADMIN_URL)(
             purpose === "updated_receipt" || purpose === "receipt"
               ? a.gift
               : null,
-          submission_key: stableKeys[purpose] ?? `${purpose}/${randomUUID()}`,
+          submission_key:
+            stableKeys.get(purpose) ?? `${purpose}/${randomUUID()}`,
           follow_up: [
             "receipt",
             "updated_receipt",
@@ -816,7 +830,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(ledger()).resolves.toEqual(before);
         expect(recorder.calls).toHaveLength(0);
 
-        const prior = stableKeys[purpose]
+        const prior = stableKeys.get(purpose)
           ? await call("mail_delivery_open", [
               a.tenant,
               {
@@ -827,16 +841,22 @@ describe.skipIf(!ADMIN_URL)(
           : null;
 
         const sent = await deliver(a.tenant, source);
-        expect(sent, purpose).toMatchObject({
-          status: "sent",
-          called: true,
-          created: prior === null,
-        });
 
-        if (prior !== null) {
+        const verifyDelivery = () => {
+          expect(sent, purpose).toMatchObject({
+            status: "sent",
+            called: true,
+            created: prior === null,
+          });
+
+          if (prior === null) {
+            return;
+          }
+
           expect(sent.recordId).toBe(readRowId(prior));
-        }
+        };
 
+        verifyDelivery();
         await expect(deliver(a.tenant, source)).resolves.toMatchObject({
           status: "sent",
           called: false,
@@ -860,9 +880,9 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         ).rejects.toMatchObject(denied);
 
-        if (stableKeys[purpose]) {
+        const replayStableDelivery = async (tenantId: string) => {
           const pendingDelivery = await call("mail_delivery_open", [
-            a.tenant,
+            tenantId,
             req,
           ]);
 
@@ -884,28 +904,36 @@ describe.skipIf(!ADMIN_URL)(
             submission_key: pendingDelivery.submission_key,
           });
 
-          if (purpose === "receipt") {
-            const recovered = await call("mail_delivery_open_anchored", [
-              source,
-              {
-                ...req,
-                submission_key: pendingDelivery.submission_key,
-                follow_up: false,
-                resend_of: null,
-              },
-            ]);
-
-            expect(recovered).toMatchObject({
-              id: pendingDelivery.id,
-              created: false,
-              submission_key: pendingDelivery.submission_key,
-            });
+          if (purpose !== "receipt") {
+            return;
           }
-        } else {
+
+          const recovered = await call("mail_delivery_open_anchored", [
+            source,
+            {
+              ...req,
+              submission_key: pendingDelivery.submission_key,
+              follow_up: false,
+              resend_of: null,
+            },
+          ]);
+
+          expect(recovered).toMatchObject({
+            id: pendingDelivery.id,
+            created: false,
+            submission_key: pendingDelivery.submission_key,
+          });
+        };
+
+        const verifyNewDelivery = async () => {
           await expect(
             call("mail_delivery_open_anchored", [source, req]),
           ).resolves.toMatchObject({ created: true, status: "pending" });
-        }
+        };
+
+        await (stableKeys.get(purpose)
+          ? replayStableDelivery(a.tenant)
+          : verifyNewDelivery());
       }
 
       for (const [purpose, recipientKind] of [
@@ -936,7 +964,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect((await ledger()).map((r) => r.tenant_id)).toEqual(
-        Array(examples.length + 2).fill(a.tenant),
+        Array.from({ length: examples.length + 2 }, () => a.tenant),
       );
 
       const testDelivery = await db.query(
@@ -1290,15 +1318,23 @@ describe.skipIf(!ADMIN_URL)(
         await notice.query("BEGIN");
         await notice.query("SET LOCAL ROLE service_role");
         await notice.query("SET LOCAL statement_timeout='15s'");
-        opened = notice
-          .query(
-            "SELECT public.mail_delivery_open_anchored($1,$2,$3) AS result",
-            [side.tenant, eventId, req],
-          )
-          .then(
-            (r) => readRow(r.rows[0]).result,
-            (error: unknown) => error,
-          );
+
+        const openNotice = async (tenant: string) => {
+          let response;
+
+          try {
+            response = await notice.query(
+              "SELECT public.mail_delivery_open_anchored($1,$2,$3) AS result",
+              [tenant, eventId, req],
+            );
+          } catch (error) {
+            return error;
+          }
+
+          return readRow(response.rows[0]).result;
+        };
+
+        opened = openNotice(side.tenant);
         await vi.waitFor(
           async () => {
             const { rows } = await posting.query(
@@ -1447,14 +1483,16 @@ describe.skipIf(!ADMIN_URL)(
           { timeout: 5000 },
         );
         await blocker.query("COMMIT");
+
         await expect(pending).resolves.toEqual(
-          [0, 1].map(() => ({
-            status: "fulfilled",
-            value: expect.objectContaining({
+          [0, 1].map(() => {
+            const value: unknown = expect.objectContaining({
               created: true,
               status: "suppressed",
-            }),
-          })),
+            });
+
+            return { status: "fulfilled", value };
+          }),
         );
       } finally {
         await blocker.query("ROLLBACK");
@@ -1829,15 +1867,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(sent.success).toBe(true);
         const report = ["sent", sent.messageId, null, null, lease.claimed_at];
 
-        if (legacy) {
-          await call("mail_delivery_settle", [a.tenant, opened.id, ...report]);
-        } else {
-          await call("mail_delivery_settle_anchored", [
-            opened.id,
-            source,
-            ...report,
-          ]);
-        }
+        await (legacy
+          ? call("mail_delivery_settle", [a.tenant, opened.id, ...report])
+          : call("mail_delivery_settle_anchored", [
+              opened.id,
+              source,
+              ...report,
+            ]));
 
         expected.push({
           id: opened.id,
@@ -1934,12 +1970,14 @@ describe.skipIf(!ADMIN_URL)(
       await expect(ledger()).resolves.toEqual([]);
       expect(recorder.calls).toHaveLength(0);
       const id = await send(own.id);
+      const resendId: unknown = expect.any(String);
+
       await expect(ledger()).resolves.toEqual([
         {
           id,
           tenant_id: a.tenant,
           status: "sent",
-          resend_message_id: expect.any(String),
+          resend_message_id: resendId,
         },
       ]);
       expect(recorder.calls).toHaveLength(1);

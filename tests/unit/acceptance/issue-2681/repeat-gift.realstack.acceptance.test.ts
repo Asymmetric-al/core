@@ -1,3 +1,4 @@
+import type { JsonObject } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -6,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { attempt, claim } from "./wp8a-p2r1a-harness";
 import {
   ADMIN_URL,
+  compareText,
   IN_MIGRATE_JOB,
   accountClosedEvent,
   ageIntake,
@@ -113,7 +115,7 @@ describe.skipIf(!ADMIN_URL)(
       return a;
     }
 
-    const checkArgs = (r: GiftRequest, provider: unknown = {}) => [
+    const checkArgs = (r: GiftRequest, provider: JsonObject = {}) => [
       r.lines[0]?.fund ?? null,
       JSON.stringify(signedInRequest(r, { provider })),
     ];
@@ -152,7 +154,7 @@ describe.skipIf(!ADMIN_URL)(
     const check = async (
       client: Client,
       r: GiftRequest,
-      provider: unknown = {},
+      provider: JsonObject = {},
     ) => answer(await signedInStep(client, r, "check", { provider }));
 
     const checked = (client: Client, r: GiftRequest, decision: string) =>
@@ -202,17 +204,20 @@ describe.skipIf(!ADMIN_URL)(
     async function repeatAudits(client: Client, tenant: string) {
       await role(client, null);
 
-      return (
-        await client.query(
-          `SELECT resource_id, user_id, details FROM public.audit_logs
+      return readRows(
+        (
+          await client.query(
+            `SELECT resource_id, user_id, details FROM public.audit_logs
             WHERE tenant_id = $1 AND action = 'gift_repeat_checked' ORDER BY created_at, id`,
-          [tenant],
-        )
-      ).rows as {
-        resource_id: string;
-        user_id: string;
-        details: Record<string, unknown>;
-      }[];
+            [tenant],
+          )
+        ).rows,
+      ).map((row) => ({
+        ...row,
+        resource_id: readText(row.resource_id),
+        user_id: readText(row.user_id),
+        details: readRow(row.details),
+      }));
     }
 
     it("with no gift of this login the check is clear and stores nothing; a key that already began a gift answers existing", () =>
@@ -450,10 +455,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(pauseRow(db, w.A.tenant)).resolves.toEqual([]);
 
-        const reading = (
-          status: string,
-          over: Record<string, unknown> = {},
-        ) => ({
+        const reading = (status: string, over: JsonObject = {}) => ({
           [open.pi]: {
             id: open.pi,
             status,
@@ -658,10 +660,8 @@ describe.skipIf(!ADMIN_URL)(
           ["confirmed_unchecked", r, "22023 repeat_check_mismatch"],
           ["clear", r, "22023 repeat_check_stale"],
           ["anything", r, "22023 repeat_check_invalid"],
-        ] as const) {
-          expect(
-            refusal(await checked(db, request as GiftRequest, decision)),
-          ).toBe(expected);
+        ] satisfies [string, GiftRequest, string][]) {
+          expect(refusal(await checked(db, request, decision))).toBe(expected);
         }
 
         await expect(counts()).resolves.toEqual(before);
@@ -759,10 +759,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const outcomes = [first, answer2].map((a) =>
-          a.ok ? readCommand(a.rows[0]).outcome : "refused",
+          a.ok ? readText(readCommand(a.rows[0]).outcome) : "refused",
         );
 
-        expect(outcomes.sort()).toEqual(["created", "replayed"]);
+        expect(outcomes.sort(compareText)).toEqual(["created", "replayed"]);
         await expect(repeatAudits(db, fx.A.tenant)).resolves.toHaveLength(1);
       }));
 
@@ -851,7 +851,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function staffAbandon(
       client: Client,
-      tenant: string,
+      _tenant: string,
       donationId: string,
     ) {
       await role(client, null);
@@ -1434,18 +1434,16 @@ describe.skipIf(!ADMIN_URL)(
           expect([code(first), code(second)]).not.toContain("40P01");
           expect(code(first)).toBe("ok");
 
-          if (writer === "settlement") {
-            expect(waited).toBe(true);
-            expect(
-              second.ok ? "answered" : `${second.code} ${second.message}`,
-            ).toBe("22023 repeat_check_stale");
-          } else if (writer === "provider result") {
-            expect(waited).toBe(true);
-            expect(code(second)).toBe("ok");
-          } else {
-            expect(waited).toBe(false);
-            expect(code(second)).toBe("ok");
-          }
+          expect(waited).toBe(writer !== "sweep");
+
+          const result =
+            writer === "settlement" && !second.ok
+              ? [second.code, second.message].join(" ")
+              : code(second);
+
+          expect(result).toBe(
+            writer === "settlement" ? "22023 repeat_check_stale" : "ok",
+          );
         }),
     );
 
@@ -1533,12 +1531,12 @@ describe.skipIf(!ADMIN_URL)(
           const second = launch(s2, sql, params);
           const waited = await blockedBy(db, pid2);
           await s1.query("COMMIT");
-          const answer = await second;
+          const secondResult = await second;
           await s2.query("COMMIT");
           expect({
             waited,
             first: said(first),
-            second: said(answer),
+            second: said(secondResult),
           }).toEqual({ waited: true, first: "committed", second: "committed" });
         }),
     );

@@ -26,7 +26,7 @@ import {
   work,
 } from "./wp8a-p2r2a-harness";
 import type { Fixture, LineIntake, StoredEvent } from "./wp8a-p2r2a-harness";
-import { readRow } from "./postgres-result";
+import { readRow, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -201,7 +201,7 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           const e = await event(fx, c.pi, type, at, c.intake);
           const r = await work(db, e.id);
-          steps.push(`${r.outcome} ${r.status}`);
+          steps.push(`${readText(r.outcome)} ${readText(r.status)}`);
         }
 
         expect(steps).toEqual([
@@ -472,19 +472,19 @@ describe.skipIf(!ADMIN_URL)(
           intake,
         );
 
-        const outcomes: Record<string, unknown>[] = [];
+        const outcomes: ReturnType<typeof coreOutcome>[] = [];
 
         for (const e of [applied, stale, contradicted] as StoredEvent[]) {
           outcomes.push(coreOutcome(await core(db, fx.A.tenant, e.id)));
         }
 
-        expect(outcomes.map((o) => `${o.outcome} ${o.reason ?? ""}`)).toEqual([
-          "applied ",
-          "stale ",
-          "contradiction cancel_after_success",
-        ]);
+        expect(
+          outcomes.map(
+            (o) => `${readText(o.outcome)} ${readText(o.reason ?? "")}`,
+          ),
+        ).toEqual(["applied ", "stale ", "contradiction cancel_after_success"]);
         const before = digest(await moneyRows(db, fx.A.tenant));
-        const again: Record<string, unknown>[] = [];
+        const again: ReturnType<typeof coreOutcome>[] = [];
 
         for (const e of [applied, stale, contradicted] as StoredEvent[]) {
           again.push(coreOutcome(await core(db, fx.A.tenant, e.id)));

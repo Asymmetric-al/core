@@ -6,7 +6,7 @@ import {
 } from "./wp8b-3-legacy-receipt-fixture";
 import type { LegacyReceiptSnapshotFixtureContent } from "./wp8b-3-legacy-receipt-fixture";
 import { Client } from "pg";
-import type { DatabaseError, QueryResult } from "pg";
+import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
@@ -42,6 +42,14 @@ import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { readInteger, readRow, readRowId, readText } from "./postgres-result";
 import type { Tables, Json } from "@asym/database/types";
 
+type RpcParams = NonNullable<
+  Parameters<ReturnType<typeof serviceClient>["rpc"]>[1]
+>;
+
+function isStructured(value: unknown): value is object {
+  return value !== null && typeof value === "object";
+}
+
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
     throw new TypeError("Missing required fixture value");
@@ -49,6 +57,9 @@ function must<T>(value: T | null | undefined): T {
 
   return value;
 }
+
+const correctedReceiptMessage: unknown =
+  expect.stringMatching(/corrected receipt/i);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -85,7 +96,7 @@ describe.skipIf(!ADMIN_URL)(
         settles,
         client: {
           from: client.from,
-          rpc: async (name: string, params: Record<string, unknown> = {}) => {
+          rpc: async (name: string, params: RpcParams = {}) => {
             const result = await client.rpc(name, params);
 
             if (name === "mail_delivery_settle_anchored") {
@@ -125,12 +136,11 @@ describe.skipIf(!ADMIN_URL)(
     const mailPart = (
       deps: ReturnType<typeof mailDeps>,
       client = serviceClient(replay.url),
-    ) =>
-      runMailPart({
-        supabaseAdmin: { ...client, storage: files.storage } as never,
-        deps,
-        limit: 200,
-      });
+    ) => {
+      const supabaseAdmin = { ...client, storage: files.storage };
+
+      return runMailPart({ supabaseAdmin, deps, limit: 200 });
+    };
 
     const callsFor = (p: ReturnType<typeof provider>, s: MailSide) =>
       p.calls.filter((c) =>
@@ -183,11 +193,7 @@ describe.skipIf(!ADMIN_URL)(
       return c;
     };
 
-    const rpcIn = async (
-      c: Client,
-      name: string,
-      params: Record<string, unknown>,
-    ) => {
+    const rpcIn = async (c: Client, name: string, params: RpcParams) => {
       const entries = Object.entries(params);
 
       const args = entries
@@ -195,9 +201,7 @@ describe.skipIf(!ADMIN_URL)(
         .join(", ");
 
       const values = entries.map(([, value]) =>
-        value !== null && typeof value === "object"
-          ? JSON.stringify(value)
-          : value,
+        isStructured(value) ? JSON.stringify(value) : value,
       );
 
       return (
@@ -362,7 +366,7 @@ describe.skipIf(!ADMIN_URL)(
       const made = await snapshot(s, adjustment, "email");
       expect(made.outcome).toBe("proceed");
 
-      return { adjustment, snapshotId: made.snapshot_id! };
+      return { adjustment, snapshotId: must(made.snapshot_id) };
     };
 
     const correctedMail = async (
@@ -447,6 +451,17 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("replays a corrected gift with the retired receipt boundary without claiming legacy snapshots or sending mail", async () => {
+      async function bounceSnapshot(s: MailSide, snapshotId: string) {
+        expect(
+          (
+            await db.query(
+              "UPDATE public.email_send_logs SET status='bounced',error_code='email.bounced' WHERE tenant_id=$1 AND source_id=$2 RETURNING id",
+              [s.tenant, snapshotId],
+            )
+          ).rowCount,
+        ).toBe(1);
+      }
+
       for (const status of ["sent", "bounced"] as const) {
         const s = await side("TerminalReplay");
         const key = `replay-${s.gift}`;
@@ -459,7 +474,7 @@ describe.skipIf(!ADMIN_URL)(
         const adjustment = readText(readRow(rows[0]).adjustment_id);
         const claimed = await snapshot(s, adjustment, "email");
         expect(claimed.outcome).toBe("proceed");
-        const snapshotId = claimed.snapshot_id!;
+        const snapshotId = must(claimed.snapshot_id);
         const setup = await correctedMail(s, { adjustment, snapshotId });
         expect(setup.calls).toHaveLength(1);
         expect(setup.answer.status).toBe("sent");
@@ -470,14 +485,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         if (status === "bounced") {
-          expect(
-            (
-              await db.query(
-                "UPDATE public.email_send_logs SET status='bounced',error_code='email.bounced' WHERE tenant_id=$1 AND source_id=$2 RETURNING id",
-                [s.tenant, snapshotId],
-              )
-            ).rowCount,
-          ).toBe(1);
+          await bounceSnapshot(s, snapshotId);
         }
 
         const client = serviceClient(replay.url);
@@ -656,7 +664,7 @@ describe.skipIf(!ADMIN_URL)(
         priorBuildSend(s, mailDeps(replay.url, staff.send)),
       ).rejects.toMatchObject({
         status: 409,
-        message: expect.stringMatching(/corrected receipt/i),
+        message: correctedReceiptMessage,
       });
       expect(staff.calls).toHaveLength(0);
       await expect(firstReceipts(s)).resolves.toEqual([
@@ -683,33 +691,43 @@ describe.skipIf(!ADMIN_URL)(
         const recorder = provider();
         const client = serviceClient(replay.url);
 
+        async function unlinkDonor() {
+          expect(
+            (
+              await db.query(
+                "UPDATE public.staged_gifts SET donor_id=NULL WHERE tenant_id=$1 AND id=$2 RETURNING id",
+                [s.tenant, s.gift],
+              )
+            ).rowCount,
+          ).toBe(1);
+        }
+
         const run = priorBuildSend(s, mailDeps(replay.url, recorder.send), {
           ...client,
           rpc: async (name, args) => {
             if (name === boundary) {
-              expect(
-                (
-                  await db.query(
-                    "UPDATE public.staged_gifts SET donor_id=NULL WHERE tenant_id=$1 AND id=$2 RETURNING id",
-                    [s.tenant, s.gift],
-                  )
-                ).rowCount,
-              ).toBe(1);
+              await unlinkDonor();
             }
 
             return await client.rpc(name, args);
           },
         });
 
-        if (boundary === "mail_delivery_open_anchored") {
-          await expect(run).rejects.toMatchObject({ code: "42501" });
-          await expect(firstReceipts(s)).resolves.toEqual([]);
-        } else {
+        async function checkUnsent() {
           expect((await run).status).toBe("not_sent");
           await expect(firstReceipts(s)).resolves.toMatchObject([
             { status: "not_sent", error_code: "receipt_recipient_changed" },
           ]);
         }
+
+        async function checkOpenRefusal() {
+          await expect(run).rejects.toMatchObject({ code: "42501" });
+          await expect(firstReceipts(s)).resolves.toEqual([]);
+        }
+
+        await (boundary === "mail_delivery_open_anchored"
+          ? checkOpenRefusal()
+          : checkUnsent());
 
         expect(recorder.calls).toHaveLength(0);
       },
@@ -724,25 +742,27 @@ describe.skipIf(!ADMIN_URL)(
         const sql = serviceClient(replay.url);
         const p = provider();
 
+        async function recordRefund() {
+          const set =
+            signal === "status" ? "status='refunded'" : "refund_amount=amount";
+
+          expect(
+            (
+              await db.query(
+                `UPDATE public.donations SET ${
+                  set
+                } WHERE tenant_id=$1 AND id=$2 RETURNING id`,
+                [s.tenant, s.donation],
+              )
+            ).rowCount,
+          ).toBe(1);
+        }
+
         const reader = {
           ...sql,
-          rpc: async (name: string, args: Record<string, unknown>) => {
+          rpc: async (name: string, args?: RpcParams) => {
             if (name === "mail_delivery_claim_anchored") {
-              const set =
-                signal === "status"
-                  ? "status='refunded'"
-                  : "refund_amount=amount";
-
-              expect(
-                (
-                  await db.query(
-                    `UPDATE public.donations SET ${
-                      set
-                    } WHERE tenant_id=$1 AND id=$2 RETURNING id`,
-                    [s.tenant, s.donation],
-                  )
-                ).rowCount,
-              ).toBe(1);
+              await recordRefund();
             }
 
             return await sql.rpc(name, args);
@@ -782,7 +802,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const reader = {
         ...client,
-        rpc: async (name: string, args: Record<string, unknown>) => {
+        rpc: async (name: string, args?: RpcParams) => {
           if (name === "mail_delivery_claim_anchored") {
             await correct(s, 1780);
           }
@@ -859,7 +879,7 @@ describe.skipIf(!ADMIN_URL)(
         const deps = mailDeps(replay.url, p.send);
         const client = serviceClient(replay.url);
 
-        if (at === "claim") {
+        async function pauseAtClaim() {
           await expect(
             priorBuildSend(s, deps, {
               ...client,
@@ -872,6 +892,10 @@ describe.skipIf(!ADMIN_URL)(
               },
             }),
           ).rejects.toThrow("Paused before first claim");
+        }
+
+        if (at === "claim") {
+          await pauseAtClaim();
         }
 
         const content = { ...contentOf(s, "", 1900), adjustmentId: null };
@@ -963,7 +987,7 @@ describe.skipIf(!ADMIN_URL)(
       await deliverMail(
         mailClient(serviceClient(replay.url)),
         {
-          ...rebuilt.submission!,
+          ...must(rebuilt.submission),
           receiptPayload: undefined,
           followUp: false,
           takeUp: true,
@@ -1023,7 +1047,7 @@ describe.skipIf(!ADMIN_URL)(
       await deliverMail(
         mailClient(serviceClient(replay.url)),
         {
-          ...rebuilt.submission!,
+          ...must(rebuilt.submission),
           submissionKey: String(must(record).idempotency_key),
           receiptPayload: undefined,
           followUp: false,
@@ -1194,7 +1218,7 @@ describe.skipIf(!ADMIN_URL)(
             await sendCorrected(
               gift,
               adjustment,
-              made.snapshot_id!,
+              must(made.snapshot_id),
               mailDeps(replay.url, mail.send),
             )
           ).status,
@@ -1227,26 +1251,30 @@ describe.skipIf(!ADMIN_URL)(
         let passed = false;
         let changedBeforeClaim = false;
 
+        async function refundStagedGift() {
+          expect(
+            (
+              await db.query(
+                "UPDATE public.staged_gifts SET status='refunded' WHERE id=$1 AND tenant_id=$2 RETURNING id",
+                [gift.gift, gift.tenant],
+              )
+            ).rowCount,
+          ).toBe(1);
+        }
+
+        async function changeGiftBeforeClaim() {
+          expect(passed).toBe(true);
+          await (change === "refund"
+            ? refundStagedGift()
+            : correctWithReceipt(gift, 1500));
+          changedBeforeClaim = true;
+        }
+
         const interleaved = {
           ...sql,
-          rpc: async (name: string, args: Record<string, unknown>) => {
+          rpc: async (name: string, args?: RpcParams) => {
             if (name === "mail_delivery_claim_anchored") {
-              expect(passed).toBe(true);
-
-              if (change === "refund") {
-                expect(
-                  (
-                    await db.query(
-                      "UPDATE public.staged_gifts SET status='refunded' WHERE id=$1 AND tenant_id=$2 RETURNING id",
-                      [gift.gift, gift.tenant],
-                    )
-                  ).rowCount,
-                ).toBe(1);
-              } else {
-                await correctWithReceipt(gift, 1500);
-              }
-
-              changedBeforeClaim = true;
+              await changeGiftBeforeClaim();
             }
 
             return await sql.rpc(name, args);
@@ -1402,7 +1430,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
         {
           ...sql,
-          rpc: async (name: string, args: Record<string, unknown>) => {
+          rpc: async (name: string, args?: RpcParams) => {
             const answer = await sql.rpc(name, args);
 
             if (name === "mail_receipt_clock") {
@@ -1525,7 +1553,7 @@ describe.skipIf(!ADMIN_URL)(
             await sendCorrected(
               gift,
               last,
-              next.snapshot_id!,
+              must(next.snapshot_id),
               mailDeps(replay.url, recorder.send),
             )
           ).status,
@@ -1712,17 +1740,12 @@ describe.skipIf(!ADMIN_URL)(
       const first = await ended(s, 40);
       await age(first.id, "pending", null);
       const p = provider();
-      let release = () => undefined as void;
 
-      const released = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const { promise: released, resolve: release } =
+        Promise.withResolvers<undefined>();
 
-      let held = () => undefined as void;
-
-      const claimHeld = new Promise<void>((resolve) => {
-        held = resolve;
-      });
+      const { promise: claimHeld, resolve: held } =
+        Promise.withResolvers<undefined>();
 
       const claim = await serviceSession();
 
@@ -1735,13 +1758,13 @@ describe.skipIf(!ADMIN_URL)(
 
           const client = {
             from: base.from,
-            rpc: async (name: string, params: Record<string, unknown> = {}) => {
+            rpc: async (name: string, params: RpcParams = {}) => {
               if (name !== "mail_delivery_claim_anchored") {
                 return await base.rpc(name, params);
               }
 
               const res = await rpcIn(claim, name, params);
-              held();
+              held(undefined);
               await released;
               await claim.query("COMMIT");
 
@@ -1769,7 +1792,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(waitersOn(claim)).resolves.toBeGreaterThan(0);
           expect(applied).toBe(false);
           expect(callsFor(p, s)).toHaveLength(0);
-          release();
+          release(undefined);
           await correcting;
           await expect(waitersOn(correction)).resolves.toBeGreaterThan(0);
           expect(callsFor(p, s)).toHaveLength(1);
@@ -1782,7 +1805,7 @@ describe.skipIf(!ADMIN_URL)(
           await correction.query("COMMIT");
           await expect(sending).resolves.toMatchObject({ status: "sent" });
         } finally {
-          release();
+          release(undefined);
           await correction.query("ROLLBACK").catch(() => undefined);
           await correction.end();
           await sending?.catch(() => undefined);
@@ -1816,7 +1839,7 @@ describe.skipIf(!ADMIN_URL)(
           mailDeps(replay.url, unanswered.send, { now: () => olderAt }),
         );
 
-        const [olderMail] = (await recordsOf(db, s.tenant)).filter(
+        const olderMail = (await recordsOf(db, s.tenant)).find(
           (r) => r.purpose === "updated_receipt",
         );
 
@@ -1901,7 +1924,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const { calls } = await correctedMail(s, {
         adjustment: newer,
-        snapshotId: made.snapshot_id!,
+        snapshotId: must(made.snapshot_id),
       });
 
       const staff = provider();
@@ -2028,7 +2051,7 @@ describe.skipIf(!ADMIN_URL)(
                 } catch (error) {
                   await c.query("ROLLBACK");
 
-                  return (error as DatabaseError).code;
+                  return readRow(error).code;
                 }
               })(),
             );
@@ -2046,15 +2069,19 @@ describe.skipIf(!ADMIN_URL)(
             { interval: 10 },
           );
           await db.query("COMMIT");
-          await expect(Promise.all(claims)).resolves.toEqual(
-            ids.map((id) =>
+          const expectedClaims: unknown[] = [];
+
+          for (const id of ids) {
+            expectedClaims.push(
               expect.objectContaining({
                 id,
                 status: "suppressed",
                 refused: true,
               }),
-            ),
-          );
+            );
+          }
+
+          await expect(Promise.all(claims)).resolves.toEqual(expectedClaims);
           expect((await giftReceipt(db, s.gift)).receipt_status).toBe(
             "suppressed",
           );
@@ -2075,7 +2102,7 @@ describe.skipIf(!ADMIN_URL)(
         try {
           const client = {
             from: base.from,
-            rpc: async (name: string, args: Record<string, unknown>) => {
+            rpc: async (name: string, args?: RpcParams) => {
               if (name !== "mail_delivery_claim_anchored") {
                 return await base.rpc(name, args);
               }
@@ -2119,7 +2146,7 @@ describe.skipIf(!ADMIN_URL)(
       it.each(["accepted", "lost"] as const)(
         "when the answer is %s, a refund during the call leaves the same receipt as a later refund",
         async (answer) => {
-          for (const timing of ["after", "during"]) {
+          async function sendAt(timing: string) {
             const s = await side("RefundAfterClaim");
             const response = answer === "accepted" ? accepted() : noAnswer();
 
@@ -2170,6 +2197,10 @@ describe.skipIf(!ADMIN_URL)(
             ]);
             await expect(giftReceipt(db, s.gift)).resolves.toEqual(gift);
             expect(callsFor(p, s)).toHaveLength(1);
+          }
+
+          for (const timing of ["after", "during"]) {
+            await sendAt(timing);
           }
         },
       );
@@ -2249,12 +2280,12 @@ describe.skipIf(!ADMIN_URL)(
           const s = await files.side("LateSuccess");
           const first = accepted();
           const observed = observeSettles();
-          const entered = Promise.withResolvers<void>();
+          const entered = Promise.withResolvers<undefined>();
           const release = Promise.withResolvers<ReturnType<typeof accepted>>();
 
           const newer = provider([
             async () => {
-              entered.resolve();
+              entered.resolve(undefined);
 
               return await release.promise;
             },
@@ -2300,15 +2331,20 @@ describe.skipIf(!ADMIN_URL)(
               receipt_status: "sent",
               receipt_send_log_id: must(delivery[0]).id,
             });
-            release.resolve(
-              reply === "refusal"
-                ? refused()
-                : reply === "lost answer"
-                  ? noAnswer()
-                  : reply === "same message id"
-                    ? first
-                    : accepted(),
-            );
+
+            const lateReply = () => {
+              if (reply === "refusal") {
+                return refused();
+              }
+
+              if (reply === "lost answer") {
+                return noAnswer();
+              }
+
+              return reply === "same message id" ? first : accepted();
+            };
+
+            release.resolve(lateReply());
             await takeUp;
             expect(observed.settles).toEqual([
               expect.objectContaining({ current_claim: false, status: "sent" }),

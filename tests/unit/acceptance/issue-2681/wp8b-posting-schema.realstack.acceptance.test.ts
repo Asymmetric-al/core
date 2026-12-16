@@ -1,4 +1,4 @@
-import { readRow, readRows, readText } from "./postgres-result";
+import { readRow, readRows, readText, readStagedGift } from "./postgres-result";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -26,6 +26,10 @@ import {
   seedTwoTenants,
   uniqueEmail,
 } from "./wp8a-rest1-harness";
+
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
@@ -101,7 +105,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!;
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
       const postedGiftId = randomUUID();
       const postedLineId = randomUUID();
       const postedEntryId = randomUUID();
@@ -373,7 +377,11 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, heldIntake);
-        const heldGift = (await giftOf(db, heldIntake.donationId))!;
+
+        const heldGift = readStagedGift(
+          await giftOf(db, heldIntake.donationId),
+        );
+
         await role(db, null);
 
         const openHoldInsert = await attempt(
@@ -451,7 +459,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!;
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
         await role(db, null);
 
         const moveLineBased = await attempt(
@@ -507,20 +515,25 @@ describe.skipIf(!ADMIN_URL)(
           "55000 count gate block in 20261130051000",
         ).not.toBeNull();
 
-        const gateRun = await attempt(db, gateBlock![0]);
+        const gateRun = await attempt(db, readText(gateBlock?.[0]));
         expect(gateRun.ok).toBe(false);
         expect(gateRun.code).toBe("55000");
-        expect(gateRun.message).toMatch(/=1\b/);
-        expect(gateRun.message).not.toContain(String(gift.id));
+        expect(gateRun.message).toMatch(/[=]1\b/);
+        expect(gateRun.message).not.toContain(gift.id);
       }));
 
     it("A2 Part 1 (realstack): narrowed UPDATE OF amount trigger, WHEN trigger, and renamed posted table are caught by catalog check and every-column owner probe", () =>
       inTx(db, async () => {
         const readSnapshot = async () => {
-          const r = await queryTenantRlsCatalog(db);
-          const raw = Object.values(readRow(r.rows[0]))[0];
+          const { rows } = readRow(await queryTenantRlsCatalog(db));
 
-          return readRow(typeof raw === "string" ? JSON.parse(raw) : raw);
+          if (!Array.isArray(rows)) {
+            throw new TypeError("Expected catalog rows");
+          }
+
+          const raw = Object.values(readRow(rows[0]))[0];
+
+          return readRow(isText(raw) ? JSON.parse(raw) : raw);
         };
 
         const probeBody = buildPostedImmutabilityProbe()

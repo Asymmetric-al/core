@@ -163,12 +163,8 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     id = (kind === "refund" ? "re_" : "dp_") + randomUUID().replaceAll("-", ""),
     outcome = "applied",
   ) {
-    const type =
-      kind === "dispute"
-        ? "charge.dispute.updated"
-        : status === "failed"
-          ? "refund.failed"
-          : "refund.updated";
+    const refundType = status === "failed" ? "refund.failed" : "refund.updated";
+    const type = kind === "dispute" ? "charge.dispute.updated" : refundType;
 
     const event = await storeEvent(db, s.side, {
       type,
@@ -395,9 +391,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     inTx(db, async () => {
       const f = await fixture();
       const id = await change(f, "dispute", 3000, "lost");
-      await current(f, 2, "dispute", [4200, 2730, 70]);
+      const loss = await current(f, 2, "dispute", [4200, 2730, 70]);
       await change(f, "dispute", 3000, "won", id);
-      await current(f, 3, "dispute", gross);
+      const restored = await current(f, 3, "dispute", gross);
+      expect(restored).not.toBe(loss);
     }));
 
   it("08 requires the booked win and the exact void-to-successor evidence", () =>
@@ -441,7 +438,22 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       );
     }));
 
-  async function copyInitial(s: Gift, patch: Record<string, unknown>) {
+  async function copyInitial(
+    s: Gift,
+    patch: {
+      lines_snapshot?: (ReturnType<typeof readRow> | undefined)[];
+      facts_version?: number;
+      fact_reason?: string;
+      gift_date?: string;
+      currency?: string;
+      donor_id?: string;
+      legal_entity_id?: string;
+      issuer_tax_id?: string;
+      receipt_number?: number;
+      total_amount_cents?: number;
+      tax_deductible_amount_cents?: number;
+    },
+  ) {
     await replica(
       db,
       `insert into public.gift_receipt_facts
@@ -582,7 +594,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         });
         decisions.push(await source(A.tenant, f.gift));
 
-        if (version === 1) {
+        const checkInvalidLabels = async () => {
           const firstLine = readRow(fact.line);
           const { label: _label, ...unlabeled } = firstLine;
 
@@ -594,6 +606,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
             );
             await db.query("rollback to bad_label");
           }
+        };
+
+        if (version === 1) {
+          await checkInvalidLabels();
         }
       }
 
@@ -639,7 +655,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
           fact_reason: "void",
           total_amount_cents: 0,
           tax_deductible_amount_cents: 0,
-          lines_snapshot: original.map((line: object) => ({
+          lines_snapshot: original.map((line) => ({
             ...line,
             amount_cents: 0,
           })),

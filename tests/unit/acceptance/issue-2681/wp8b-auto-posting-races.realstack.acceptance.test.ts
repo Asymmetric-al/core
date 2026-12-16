@@ -223,9 +223,9 @@ describe.skipIf(!ADMIN_URL)(
     async function race(
       leader: Client,
       follower: Client,
-      lead: () => Promise<unknown>,
+      lead: () => Promise<void>,
       follow: () => Promise<Awaited<ReturnType<typeof launch>>>,
-      between: () => Promise<unknown> = async () => undefined,
+      between: () => Promise<void> = async () => undefined,
     ) {
       const followerPid = await pidOf(follower);
       await lead();
@@ -237,6 +237,20 @@ describe.skipIf(!ADMIN_URL)(
       await follower.query(followed.ok ? "COMMIT" : "ROLLBACK");
 
       return { waited, followed };
+    }
+
+    async function workerFund(side: Side, missionaryId: string) {
+      await role(db, null);
+
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+           VALUES ($1, $2, 'Field partner fund', $3, 'direct_link_only') RETURNING id`,
+            [side.tenant, side.entity, missionaryId],
+          )
+        ).rows[0],
+      );
     }
 
     it.each(["worker_first", "approval_first"] as const)(
@@ -251,7 +265,7 @@ describe.skipIf(!ADMIN_URL)(
             lines: [{ amount: 5000 }],
           });
 
-          if (order === "worker_first") {
+          const workerThenApproval = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -279,7 +293,9 @@ describe.skipIf(!ADMIN_URL)(
             await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
-          } else {
+          };
+
+          const approvalThenWorker = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -307,7 +323,11 @@ describe.skipIf(!ADMIN_URL)(
             await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "human" }),
             ]);
-          }
+          };
+
+          await (order === "worker_first"
+            ? workerThenApproval()
+            : approvalThenWorker());
         }),
     );
 
@@ -341,7 +361,7 @@ describe.skipIf(!ADMIN_URL)(
               ],
             );
 
-          if (order === "worker_first") {
+          const workerThenRelink = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -362,7 +382,9 @@ describe.skipIf(!ADMIN_URL)(
             expect(more).toEqual([]);
             expect(posted).toMatchObject({ posted_by_mode: "auto" });
             expect(must(posted).donor_id).not.toBe(target);
-          } else {
+          };
+
+          const relinkThenWorker = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -385,7 +407,11 @@ describe.skipIf(!ADMIN_URL)(
                 donor_id: target,
               }),
             ]);
-          }
+          };
+
+          await (order === "worker_first"
+            ? workerThenRelink()
+            : relinkThenWorker());
         }),
     );
 
@@ -531,13 +557,15 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(result.waited).toBe(true);
 
-            if (first === "restrict") {
+            const expectRestrictedGift = async () => {
               expect(result.followed.ok).toBe(false);
               await expect(holdReasons(gift.id)).resolves.toEqual([
                 "restricted_worker",
               ]);
               await expect(postedOf(gift.id)).resolves.toEqual([]);
-            } else {
+            };
+
+            const expectReissuedReceipt = async () => {
               expect(
                 result.followed.ok,
                 result.followed.ok ? undefined : result.followed.message,
@@ -551,7 +579,11 @@ describe.skipIf(!ADMIN_URL)(
                   )
                 ).rows[0],
               ).toEqual({ label: 1, first: 1, total: 2 });
-            }
+            };
+
+            await (first === "restrict"
+              ? expectRestrictedGift()
+              : expectReissuedReceipt());
           }));
       });
     });
@@ -606,7 +638,7 @@ describe.skipIf(!ADMIN_URL)(
             ).rows;
           };
 
-          if (order === "worker_first") {
+          const workerThenReview = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -626,7 +658,9 @@ describe.skipIf(!ADMIN_URL)(
             await expect(postedLines()).resolves.toEqual([
               { amount: 6000, missionary_id: null },
             ]);
-          } else {
+          };
+
+          const reviewThenWorker = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -647,25 +681,15 @@ describe.skipIf(!ADMIN_URL)(
               { amount: 3500, missionary_id: null },
               { amount: 2500, missionary_id: workerA },
             ]);
-          }
+          };
+
+          await (order === "worker_first"
+            ? workerThenReview()
+            : reviewThenWorker());
 
           await expect(postedOf(gift.id)).resolves.toHaveLength(1);
         }),
     );
-
-    async function workerFund(side: Side, missionaryId: string) {
-      await role(db, null);
-
-      return readRowId(
-        (
-          await db.query(
-            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
-           VALUES ($1, $2, 'Field partner fund', $3, 'direct_link_only') RETURNING id`,
-            [side.tenant, side.entity, missionaryId],
-          )
-        ).rows[0],
-      );
-    }
 
     describe.each([
       ["worker_line", "worker_first"],
@@ -705,7 +729,7 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, party],
             );
 
-          if (order === "restriction_first") {
+          const restrictThenPost = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -738,7 +762,9 @@ describe.skipIf(!ADMIN_URL)(
             await expect(holdReasons(gift.id)).resolves.toEqual([
               "restricted_worker",
             ]);
-          } else {
+          };
+
+          const postThenRestrict = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -761,7 +787,11 @@ describe.skipIf(!ADMIN_URL)(
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
             await expect(holdReasons(gift.id)).resolves.toEqual([]);
-          }
+          };
+
+          await (order === "restriction_first"
+            ? restrictThenPost()
+            : postThenRestrict());
         }));
     });
 
@@ -810,7 +840,7 @@ describe.skipIf(!ADMIN_URL)(
               claim.claimed.attempt,
             ]);
 
-          if (order === "defer_first") {
+          const deferThenPost = async () => {
             const claim = await storeAndClaimRefund();
 
             const { waited, followed } = await race(
@@ -834,7 +864,9 @@ describe.skipIf(!ADMIN_URL)(
             });
             await expect(postedOf(gift.id)).resolves.toEqual([]);
             await expect(holdReasons(gift.id)).resolves.toEqual([]);
-          } else {
+          };
+
+          const postThenDefer = async () => {
             let claim: Awaited<ReturnType<typeof storeAndClaimRefund>>;
 
             const { waited, followed } = await race(
@@ -861,7 +893,9 @@ describe.skipIf(!ADMIN_URL)(
             await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
-          }
+          };
+
+          await (order === "defer_first" ? deferThenPost() : postThenDefer());
         }),
     );
 
@@ -948,6 +982,13 @@ describe.skipIf(!ADMIN_URL)(
             );
           };
 
+          const expectFileOutcome = (
+            attempt: Awaited<ReturnType<typeof launch>>,
+            outcome: "ready" | "stale_claim",
+          ) => {
+            expect(answerOf(attempt)).toEqual({ outcome });
+          };
+
           const first = restrictionFirst ? receipt.restrict : finish;
           const second = restrictionFirst ? finish : receipt.restrict;
 
@@ -959,7 +1000,7 @@ describe.skipIf(!ADMIN_URL)(
               expect(a.ok, a.ok ? undefined : a.message).toBe(true);
 
               if (!restrictionFirst) {
-                expect(answerOf(a)).toEqual({ outcome: "ready" });
+                expectFileOutcome(a, "ready");
               }
             },
             () => second(s2),
@@ -972,9 +1013,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(true);
 
           if (restrictionFirst) {
-            expect(answerOf(result.followed)).toEqual({
-              outcome: "stale_claim",
-            });
+            expectFileOutcome(result.followed, "stale_claim");
           }
 
           expect(
@@ -1084,7 +1123,7 @@ describe.skipIf(!ADMIN_URL)(
             ).installed,
           );
 
-          if (installed) {
+          const verifyClaimPermissions = async () => {
             const proof = await db.query(
               `SELECT f.fact_reason,private.posted_receipt_claim_current($1,f.id) AS allowed,
               private.posted_receipt_claim_current($3,f.id) AS foreign_allowed
@@ -1104,6 +1143,10 @@ describe.skipIf(!ADMIN_URL)(
             expect(
               permissions.every((f) => !readBoolean(f.foreign_allowed)),
             ).toBe(true);
+          };
+
+          if (installed) {
+            await verifyClaimPermissions();
           }
         }),
     );
@@ -1127,7 +1170,7 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, "Every gift back to a person"],
             );
 
-          if (order === "off_first") {
+          const disableThenPost = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -1147,7 +1190,9 @@ describe.skipIf(!ADMIN_URL)(
               outcome: "auto_posting_off",
             });
             await expect(postedOf(gift.id)).resolves.toEqual([]);
-          } else {
+          };
+
+          const postThenDisable = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -1178,7 +1223,9 @@ describe.skipIf(!ADMIN_URL)(
                 auto_posting_policy_version: 2,
               }),
             ]);
-          }
+          };
+
+          await (order === "off_first" ? disableThenPost() : postThenDisable());
         }),
     );
   },

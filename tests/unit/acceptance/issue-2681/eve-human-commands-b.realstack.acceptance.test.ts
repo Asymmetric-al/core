@@ -42,6 +42,13 @@ type Options = {
   requestId?: string;
 };
 
+const auditOrder = (left: unknown[], right: unknown[]) => {
+  const x = left.join(",");
+  const y = right.join(",");
+
+  return Number(x > y) - Number(x < y);
+};
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -273,7 +280,9 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ]);
           expect(
-            after.audit.map((row) => [row.target, row.change_summary]).sort(),
+            after.audit
+              .map((row) => [row.target, row.change_summary])
+              .sort(auditOrder),
           ).toEqual(
             [
               [
@@ -288,7 +297,7 @@ describe.skipIf(!ADMIN_URL)(
                 "notification:discord",
                 '{"kind":"channel","channel":"discord","richDetailEnabled":true}',
               ],
-            ].sort(),
+            ].sort(auditOrder),
           );
         }));
 
@@ -325,13 +334,15 @@ describe.skipIf(!ADMIN_URL)(
                 [adminA.user, true, false],
                 [opA.user, true, false],
                 [adminA.user, false, true],
-              ].map(([profile, enabled, optedOut]) =>
-                expect.objectContaining({
+              ].map(([profile, enabled, optedOut]) => {
+                const expected: unknown = expect.objectContaining({
                   ...auditOf(opA, A, version),
                   target: `notification-recipient:${profile}`,
                   change_summary: `{"kind":"recipient","profileId":"${profile}","enabled":${enabled},"optedOut":${optedOut}}`,
-                }),
-              ),
+                });
+
+                return expected;
+              }),
             ),
           );
         }));
@@ -885,11 +896,13 @@ describe.skipIf(!ADMIN_URL)(
             artifact_id: id,
             expired: true,
           });
+          const deletionTime: unknown = expect.any(String);
+
           await expect(
             rowOf(db, "eve_replay_artifacts", id),
           ).resolves.toMatchObject({
             status: "expired",
-            storage_deleted_at: expect.any(String),
+            storage_deleted_at: deletionTime,
           });
         }));
     });

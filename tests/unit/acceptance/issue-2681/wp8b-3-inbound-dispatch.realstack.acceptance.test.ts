@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import {
@@ -38,18 +39,13 @@ vi.mock("@asym/email", async (original) => ({
   verifyResendWebhookSignature: wire.verify,
 }));
 
-vi.mock("@asym/env", async (original) => {
-  const actual = await original<typeof import("@asym/env")>();
+vi.hoisted(() => {
+  vi.stubEnv("RESEND_WEBHOOK_SECRET", "local-fixture");
+  vi.stubEnv("RESEND_API_KEY", "local-fixture");
+});
 
-  return {
-    ...actual,
-    serverEnv: new Proxy(actual.serverEnv, {
-      get: (target, k) =>
-        k === "RESEND_WEBHOOK_SECRET" || k === "RESEND_API_KEY"
-          ? "local-fixture"
-          : Reflect.get(target, k),
-    }),
-  };
+afterAll(() => {
+  vi.unstubAllEnvs();
 });
 
 vi.mock(
@@ -70,7 +66,7 @@ const tracked =
     const inFlight = call(...args);
     running.add(inFlight);
     const settle = () => running.delete(inFlight);
-    void inFlight.then(settle, settle);
+    void inFlight.then(settle).catch(settle);
 
     return inFlight;
   };
@@ -130,7 +126,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     caseEnded.resolve(undefined);
 
     while (running.size > 0) {
-      await Promise.allSettled([...running]);
+      await Promise.allSettled(running);
     }
   });
 
@@ -142,30 +138,30 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     }
   });
 
-  const storeMail = tracked(
-    async (owner: string, email: string = randomUUID()) => {
-      const event = randomUUID();
-      const recipient = `reply@${owner}.example`;
+  async function storeMailRecord(owner: string, email: string = randomUUID()) {
+    const event = randomUUID();
+    const recipient = `reply@${owner}.example`;
 
-      const result = await client.rpc("mail_inbound_store", {
-        p_message: {
-          event_id: event,
-          resend_email_id: email,
-          to_recipients: [recipient],
-        },
-      });
+    const result = await client.rpc("mail_inbound_store", {
+      p_message: {
+        event_id: event,
+        resend_email_id: email,
+        to_recipients: [recipient],
+      },
+    });
 
-      expect(result.error).toBeNull();
+    expect(result.error).toBeNull();
 
-      return {
-        data: readRow(result.data),
-        email,
-        event,
-        recipient,
-        tenant: owner,
-      };
-    },
-  );
+    return {
+      data: readRow(result.data),
+      email,
+      event,
+      recipient,
+      tenant: owner,
+    };
+  }
+
+  const storeMail = tracked(storeMailRecord);
 
   async function store(owner: string, email?: string) {
     const { data, ...mail } = await storeMail(owner, email);
@@ -184,7 +180,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     });
 
     return POST(
-      new Request("http://localhost/api/email/webhooks/resend", {
+      new NextRequest("http://localhost/api/email/webhooks/resend", {
         method: "POST",
         headers: {
           "svix-id": mail.event,
@@ -192,7 +188,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
           "svix-signature": "fixture",
         },
         body: "{}",
-      }) as never,
+      }),
     );
   });
 
@@ -231,7 +227,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
 
       const staleClient = {
         ...client,
-        rpc: async (name: string, args: Record<string, unknown>) => {
+        rpc: async (name: string, args: Parameters<typeof client.rpc>[1]) => {
           if (name === "acquire_workflow_work_claim") {
             waiting.resolve(undefined);
             await resume.promise;
@@ -331,27 +327,25 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       const mail = await store(owners[0]);
       const ended = caseEnded.promise;
       const atStore = Promise.withResolvers<undefined>();
-      wire.client = new Proxy(client, {
-        get: (target, key) =>
-          key === "rpc"
-            ? async (name: string, args: Record<string, unknown>) => {
-                if (name === "mail_inbound_store") {
-                  wire.client = client;
-                  atStore.resolve(undefined);
-                  await ended;
-                }
+      wire.client = {
+        ...client,
+        rpc: async (name: string, args: Parameters<typeof client.rpc>[1]) => {
+          if (name === "mail_inbound_store") {
+            wire.client = client;
+            atStore.resolve(undefined);
+            await ended;
+          }
 
-                return await target.rpc(name, args);
-              }
-            : Reflect.get(target, key),
-      });
+          return await client.rpc(name, args);
+        },
+      };
       let settled = false;
 
       const markSettled = () => {
         settled = true;
       };
 
-      void webhook(mail).then(markSettled, markSettled);
+      void webhook(mail).then(markSettled).catch(markSettled);
       await atStore.promise;
       expect(settled).toBe(false);
     }),
@@ -425,11 +419,23 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         dispatched: 2,
         failed: 0,
       });
-      expect(sent().sort()).toEqual(
+
+      function compareDispatches(first: string[], second: string[]) {
+        const left = String(first);
+        const right = String(second);
+
+        if (left === right) {
+          return 0;
+        }
+
+        return left < right ? -1 : 1;
+      }
+
+      expect(sent().sort(compareDispatches)).toEqual(
         [
           [a.tenant, a.id],
           [b.tenant, b.id],
-        ].sort(),
+        ].sort(compareDispatches),
       );
       expect(
         (await db.query("SELECT message_id FROM private.mail_event_holds"))

@@ -207,12 +207,12 @@ describe.skipIf(!ADMIN_URL)(
 
         return { code: null };
       } catch (error) {
-        const e = error as { code?: string; message?: string; detail?: string };
+        const e = readRow(error);
 
         return {
-          code: e.code ?? "error",
-          message: e.message,
-          detail: e.detail,
+          code: readText(e.code ?? "error"),
+          message: e.message === undefined ? undefined : readText(e.message),
+          detail: e.detail === undefined ? undefined : readText(e.detail),
         };
       } finally {
         await db.query("ROLLBACK");
@@ -486,7 +486,10 @@ describe.skipIf(!ADMIN_URL)(
            GRANT CREATE ON SCHEMA platform TO service_role;`,
         );
 
-        const catalog = await queryTenantRlsCatalog(db, { rowMode: "array" });
+        const catalog: unknown = await queryTenantRlsCatalog(db, {
+          rowMode: "array",
+        });
+
         const snapshot = catalogSnapshot(catalog);
 
         const evaluated = evaluateTenantRlsCatalog(
@@ -532,7 +535,10 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await db.query(plant);
 
-        const catalog = await queryTenantRlsCatalog(db, { rowMode: "array" });
+        const catalog: unknown = await queryTenantRlsCatalog(db, {
+          rowMode: "array",
+        });
+
         const snapshot = catalogSnapshot(catalog);
 
         const evaluated = evaluateTenantRlsCatalog(
@@ -561,7 +567,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const refused = await db
           .query(postAssert(MIGRATION, POST_ASSERT_TAG))
-          .then(() => null, describeRefusal);
+          .then(() => null)
+          .catch(describeRefusal);
 
         await db.query("ROLLBACK TO SAVEPOINT acc2841_assert");
         expect(refused).toBe(
@@ -582,7 +589,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const refused = await db
           .query(postAssert(MIGRATION, POST_ASSERT_TAG))
-          .then(() => null, describeRefusal);
+          .then(() => null)
+          .catch(describeRefusal);
 
         expect(refused).toBe(
           "P0001 AL-2681: service_role still holds CREATE on schema: authz",
@@ -638,7 +646,8 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const refused = await db
           .query(downStatements())
-          .then(() => null, describeRefusal);
+          .then(() => null)
+          .catch(describeRefusal);
 
         expect(refused).toBe(
           "55000 Down of 20261126190000 refused: a line-based row exists",
@@ -722,7 +731,8 @@ describe.skipIf(!ADMIN_URL)(
 
       const failure = await db
         .query(migrationText())
-        .then(() => null, describeRefusal);
+        .then(() => null)
+        .catch(describeRefusal);
 
       if (failure !== null) {
         await db.query("ROLLBACK").catch(() => undefined);
@@ -987,13 +997,14 @@ describe.skipIf(!ADMIN_URL)(
           detail: 'policy "planted" differs',
         }),
       ).toBe(false);
-      expect(
-        gate.failures
-          .filter((f) => reviewLater(f))
-          .map(reviewKey)
-          .sort(),
-      ).toEqual(REVIEW_LATER);
-      const remaining = gate.failures.filter((f) => !later(f));
+      expect(gate.failures.filter(reviewLater).map(reviewKey).sort()).toEqual(
+        REVIEW_LATER,
+      );
+
+      const remaining = gate.failures.filter(
+        (f: Parameters<typeof later>[0]) => !later(f),
+      );
+
       expect(remaining).toEqual([]);
       expect(gate.failures.filter(redeemReviewedLater)).toHaveLength(2);
       expect(gate.ok).toBe(gate.failures.length === 0);

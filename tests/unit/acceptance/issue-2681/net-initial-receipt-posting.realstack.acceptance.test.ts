@@ -138,11 +138,7 @@ describe.skipIf(!ADMIN_URL)(
         failed = true;
         throw error;
       } finally {
-        if (failed) {
-          await role(db, null).catch(() => undefined);
-        } else {
-          await role(db, null);
-        }
+        await (failed ? role(db, null).catch(() => undefined) : role(db, null));
       }
     }
 
@@ -242,12 +238,10 @@ describe.skipIf(!ADMIN_URL)(
         randomUUID().replaceAll("-", ""),
       expectedOutcome?: string,
     ) {
-      const type =
-        kind === "dispute"
-          ? "charge.dispute.updated"
-          : status === "failed"
-            ? "refund.failed"
-            : "refund.updated";
+      const refundType =
+        status === "failed" ? "refund.failed" : "refund.updated";
+
+      const type = kind === "dispute" ? "charge.dispute.updated" : refundType;
 
       const event = await storeEvent(db, s.side, {
         type,
@@ -286,9 +280,11 @@ describe.skipIf(!ADMIN_URL)(
         [event.id, claim.attempt],
       );
 
-      if (expectedOutcome) {
-        expect(reduced).toMatchObject({ outcome: expectedOutcome });
+      if (!expectedOutcome) {
+        return { id, eventId: event.id, reduced };
       }
+
+      expect(reduced).toMatchObject({ outcome: expectedOutcome });
 
       return { id, eventId: event.id, reduced };
     }
@@ -493,48 +489,50 @@ describe.skipIf(!ADMIN_URL)(
             "awaiting_staff_posting",
           );
 
-          let postedGiftId: string;
-          let returnedFactId: string;
-          let returnedNumber: number;
+          const post = {
+            auto_post: async () => {
+              outcomeOf(
+                await asCaller(
+                  db,
+                  s.admin,
+                  "select public.set_auto_posting_enabled($1,true,$2) r",
+                  [A.tenant, "Enable auto posting for net v1 check"],
+                ),
+              );
 
-          if (lane === "auto_post") {
-            outcomeOf(
-              await asCaller(
-                db,
-                s.admin,
-                "select public.set_auto_posting_enabled($1,true,$2) r",
-                [A.tenant, "Enable auto posting for net v1 check"],
-              ),
-            );
+              const autoRes = await rpc(
+                "select public.auto_post_staged_gift($1) r",
+                [s.stageId],
+              );
 
-            const autoRes = await rpc(
-              "select public.auto_post_staged_gift($1) r",
-              [s.stageId],
-            );
+              expect(autoRes).toMatchObject({
+                outcome: "posted",
+                tenant_id: A.tenant,
+                staged_gift_id: s.stageId,
+                receipt_eligibility: "eligible",
+              });
 
-            expect(autoRes).toMatchObject({
-              outcome: "posted",
-              tenant_id: A.tenant,
-              staged_gift_id: s.stageId,
-              receipt_eligibility: "eligible",
-            });
-            postedGiftId = readText(autoRes.posted_gift_id);
-            returnedFactId = readText(autoRes.receipt_fact_id);
-            returnedNumber = Number(autoRes.receipt_number);
-          } else {
-            const approved = await approvePost(s);
-            expect(approved.result.ok, approved.result.message).toBe(true);
-            const body = readCommand(approved.result.rows[0]);
-            expect(body).toMatchObject({
-              tenant_id: A.tenant,
-              staged_gift_id: s.stageId,
-              receipt_eligibility: "eligible",
-              duplicate: false,
-            });
-            postedGiftId = readText(body.posted_gift_id);
-            returnedFactId = readText(body.receipt_fact_id);
-            returnedNumber = Number(body.receipt_number);
-          }
+              return autoRes;
+            },
+            approve_and_post: async () => {
+              const approved = await approvePost(s);
+              expect(approved.result.ok, approved.result.message).toBe(true);
+              const body = readCommand(approved.result.rows[0]);
+              expect(body).toMatchObject({
+                tenant_id: A.tenant,
+                staged_gift_id: s.stageId,
+                receipt_eligibility: "eligible",
+                duplicate: false,
+              });
+
+              return body;
+            },
+          };
+
+          const result = await post[lane]();
+          const postedGiftId = readText(result.posted_gift_id);
+          const returnedFactId = readText(result.receipt_fact_id);
+          const returnedNumber = Number(result.receipt_number);
 
           const postedRow = readRows(
             (
@@ -1418,78 +1416,80 @@ describe.skipIf(!ADMIN_URL)(
             withheld(reason),
           );
 
-          if (reason === "issuer_tax_id_missing") {
-            const sAuto = await stage(A, "IneligAutoTax", await split(A), {
-              ...options,
-              autoPost: false,
-            });
-
-            const autoRef = await change(
-              sAuto,
-              "refund",
-              2500,
-              "succeeded",
-              undefined,
-              "awaiting_staff_posting",
-            );
-
-            outcomeOf(
-              await asCaller(
-                db,
-                sAuto.admin,
-                "select public.set_auto_posting_enabled($1,true,$2) r",
-                [A.tenant, "Enable auto post for ineligible check"],
-              ),
-            );
-
-            const autoPosted = await rpc(
-              "select public.auto_post_staged_gift($1) r",
-              [sAuto.stageId],
-            );
-
-            expect(autoPosted).toMatchObject({
-              outcome: "posted",
-              receipt_eligibility: "issuer_tax_id_missing",
-              receipt_fact_id: null,
-              receipt_number: null,
-            });
-            const autoGift = readText(autoPosted.posted_gift_id);
-            expect(
-              (await entriesOf(A.tenant, autoGift)).map((e) => [
-                e.line_number,
-                e.entry_kind,
-                e.cents,
-              ]),
-            ).toEqual([
-              [1, "refund_reversal", -1500],
-              [2, "refund_reversal", -975],
-              [3, "refund_reversal", -25],
-            ]);
-            expect(
-              (
-                await db.query(
-                  "select posted from private.gift_refunds where tenant_id=$1 and refund_id=$2",
-                  [A.tenant, autoRef.id],
-                )
-              ).rows,
-            ).toEqual([{ posted: true }]);
-            await expect(
-              nextReceiptNumber(A.tenant, A.entity),
-            ).resolves.toBeNull();
-            await expect(factsOf(A.tenant, autoGift)).resolves.toEqual([]);
-            expect(
-              readInteger(
-                readRow(
-                  (
-                    await db.query(
-                      "select count(*)::int n from public.gift_receipt_files where tenant_id=$1",
-                      [A.tenant],
-                    )
-                  ).rows[0],
-                ).n,
-              ),
-            ).toBe(0);
+          if (reason !== "issuer_tax_id_missing") {
+            return;
           }
+
+          const sAuto = await stage(A, "IneligAutoTax", await split(A), {
+            ...options,
+            autoPost: false,
+          });
+
+          const autoRef = await change(
+            sAuto,
+            "refund",
+            2500,
+            "succeeded",
+            undefined,
+            "awaiting_staff_posting",
+          );
+
+          outcomeOf(
+            await asCaller(
+              db,
+              sAuto.admin,
+              "select public.set_auto_posting_enabled($1,true,$2) r",
+              [A.tenant, "Enable auto post for ineligible check"],
+            ),
+          );
+
+          const autoPosted = await rpc(
+            "select public.auto_post_staged_gift($1) r",
+            [sAuto.stageId],
+          );
+
+          expect(autoPosted).toMatchObject({
+            outcome: "posted",
+            receipt_eligibility: "issuer_tax_id_missing",
+            receipt_fact_id: null,
+            receipt_number: null,
+          });
+          const autoGift = readText(autoPosted.posted_gift_id);
+          expect(
+            (await entriesOf(A.tenant, autoGift)).map((e) => [
+              e.line_number,
+              e.entry_kind,
+              e.cents,
+            ]),
+          ).toEqual([
+            [1, "refund_reversal", -1500],
+            [2, "refund_reversal", -975],
+            [3, "refund_reversal", -25],
+          ]);
+          expect(
+            (
+              await db.query(
+                "select posted from private.gift_refunds where tenant_id=$1 and refund_id=$2",
+                [A.tenant, autoRef.id],
+              )
+            ).rows,
+          ).toEqual([{ posted: true }]);
+          await expect(
+            nextReceiptNumber(A.tenant, A.entity),
+          ).resolves.toBeNull();
+          await expect(factsOf(A.tenant, autoGift)).resolves.toEqual([]);
+          expect(
+            readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "select count(*)::int n from public.gift_receipt_files where tenant_id=$1",
+                    [A.tenant],
+                  )
+                ).rows[0],
+              ).n,
+            ),
+          ).toBe(0);
         }),
     );
 

@@ -83,13 +83,19 @@ describe.skipIf(!ADMIN_URL)(
       return { request, donationId: started.donation_id, pi };
     }
 
-    const decline = (side: Side, pi: string, created?: number) =>
-      storeEvent(db, side, {
+    const decline = (side: Side, pi: string, created?: number) => {
+      const event = {
         type: "payment_intent.payment_failed",
         pi,
         amount: AMOUNT,
-        ...(created === undefined ? {} : { created }),
-      });
+      };
+
+      return storeEvent(
+        db,
+        side,
+        created === undefined ? event : { ...event, created },
+      );
+    };
 
     async function intakeState(client: Client, donationId: string) {
       await role(client, null);
@@ -392,15 +398,23 @@ describe.skipIf(!ADMIN_URL)(
               ? [own(first), own(answer)]
               : [own(answer), own(first)];
 
-          if (order === "decline first") {
+          const expectDeclineWon = () => {
             expect(declined).toMatchObject({
               outcome: "abandoned",
               reason: "fourth_decline",
             });
             expect(swept?.outcome).not.toBe("abandoned");
-          } else {
+          };
+
+          const expectSweepWon = () => {
             expect(swept).toMatchObject({ outcome: "abandoned" });
             expect(declined?.outcome).not.toBe("abandoned");
+          };
+
+          if (order === "decline first") {
+            expectDeclineWon();
+          } else {
+            expectSweepWon();
           }
 
           await expect(intakeState(db, gift.donationId)).resolves.toEqual({
@@ -460,7 +474,7 @@ describe.skipIf(!ADMIN_URL)(
               ? [own(first), own(answer)]
               : [own(answer), own(first)];
 
-          if (order === "decline first") {
+          const expectAbandonedCancel = async () => {
             expect(declined).toMatchObject({
               outcome: "abandoned",
               reason: "fourth_decline",
@@ -468,11 +482,17 @@ describe.skipIf(!ADMIN_URL)(
             expect(paid).toMatchObject({ effect: "succeeded" });
             const queued = await cancels(db, gift.donationId);
             expect(queued.map((c) => c.status)).toEqual(["abandoned"]);
-          } else {
+          };
+
+          const expectNoCancel = async () => {
             expect(paid).toMatchObject({ effect: "succeeded" });
             expect(declined?.outcome).not.toBe("abandoned");
             await expect(cancels(db, gift.donationId)).resolves.toEqual([]);
-          }
+          };
+
+          await (order === "decline first"
+            ? expectAbandonedCancel()
+            : expectNoCancel());
 
           expect((await intakeState(db, gift.donationId)).status).toBe(
             "completed",
@@ -916,7 +936,7 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           await db.query("COMMIT");
 
-          if (order === "decline first, success late") {
+          const declineThenAcceptLatePayment = async () => {
             const declined = await guardSession(s1, fx.A.tenant, CORE, [
               fourth.id,
             ]);
@@ -940,7 +960,9 @@ describe.skipIf(!ADMIN_URL)(
 
             await s1.query("COMMIT");
             expect(said(paid)).toBe("committed");
-          } else {
+          };
+
+          const payWhileDeclining = async () => {
             const pid2 = await pidOf(s2);
 
             const first = await guardSession(s1, fx.A.tenant, CORE, [
@@ -961,7 +983,11 @@ describe.skipIf(!ADMIN_URL)(
               first: "committed",
               second: "committed",
             });
-          }
+          };
+
+          await (order === "decline first, success late"
+            ? declineThenAcceptLatePayment()
+            : payWhileDeclining());
 
           await expect(replayIn(s2, gift.request)).resolves.toMatchObject({
             donation_id: gift.donationId,
@@ -1107,7 +1133,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(outcome).toBe("dead_letter");
 
-          if (!known) {
+          const verifyUnknownRefusal = async () => {
             await role(db, null);
             await db.query("SET LOCAL session_replication_role = replica");
 
@@ -1121,6 +1147,10 @@ describe.skipIf(!ADMIN_URL)(
               refused.ok ? "allowed" : `${refused.code} ${refused.message}`,
             ).toMatch(/^23514 .*donation_saga_outbox_unknown_check/);
             await db.query("SET LOCAL session_replication_role = origin");
+          };
+
+          if (!known) {
+            await verifyUnknownRefusal();
             continue;
           }
 

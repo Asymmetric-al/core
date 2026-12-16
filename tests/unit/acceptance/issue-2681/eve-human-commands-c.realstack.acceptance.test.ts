@@ -30,6 +30,7 @@ import {
   EVE_LAUNCH_COMPOSITION_CHECK_IDS,
   EVE_LAUNCH_REVERSAL_CHECK_IDS,
   EVE_LAUNCH_RUNBOOKS,
+  EVE_LAUNCH_RUNBOOK_IDS,
   EVE_LAUNCH_SLICE_IDS,
 } from "../../../../packages/api/src/eve/launch-readiness/types";
 import { Replay } from "../issue-2674/privileges-harness";
@@ -52,10 +53,13 @@ type Target = { stateVersion: number; policyVersion: number };
 
 type ManifestOptions = Options & { doc?: unknown; hash?: string };
 
-type ActivateOptions = Options & {
-  runtime?: Record<string, unknown>;
-  attestation?: string;
-};
+function evidenceItem<T>(item: T | undefined) {
+  if (item === undefined) {
+    throw new TypeError("Missing launch evidence item");
+  }
+
+  return item;
+}
 
 const POLICY_HASH = "d".repeat(64);
 const EVAL_REVISION = "c".repeat(64);
@@ -70,6 +74,10 @@ const CANARY = {
   notification_safe: true,
   non_destructive_canary: true,
 };
+
+const expectedLaunchId: unknown = expect.any(String);
+const platformMessage: unknown = expect.stringMatching(/^platform: /);
+const expectedVersion: unknown = expect.any(Number);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -158,15 +166,20 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     async function governance() {
-      return (
-        await db.query(
-          "SELECT state_version::int AS version, release_enabled, emergency_off, kill_switch_state FROM public.eve_governance_state WHERE id = 'global'",
-        )
-      ).rows[0] as {
-        version: number;
-        release_enabled: boolean;
-        emergency_off: boolean;
-        kill_switch_state: Record<string, boolean>;
+      const state = readRow(
+        (
+          await db.query(
+            "SELECT state_version::int AS version, release_enabled, emergency_off, kill_switch_state FROM public.eve_governance_state WHERE id = 'global'",
+          )
+        ).rows[0],
+      );
+
+      return {
+        ...state,
+        version: readInteger(state.version),
+        release_enabled: readBoolean(state.release_enabled),
+        emergency_off: readBoolean(state.emergency_off),
+        kill_switch_state: readRow(state.kill_switch_state),
       };
     }
 
@@ -253,11 +266,7 @@ describe.skipIf(!ADMIN_URL)(
           checkId,
           evidence: proof(`reversal/${checkId}`),
         })),
-        runbooks: (
-          Object.keys(
-            EVE_LAUNCH_RUNBOOKS,
-          ) as (keyof typeof EVE_LAUNCH_RUNBOOKS)[]
-        ).map((runbookId) => ({
+        runbooks: EVE_LAUNCH_RUNBOOK_IDS.map((runbookId) => ({
           evidence: proof(`runbook/${runbookId}`),
           owner: "Eve operations",
           path: EVE_LAUNCH_RUNBOOKS[runbookId],
@@ -291,7 +300,8 @@ describe.skipIf(!ADMIN_URL)(
         [
           randomUUID(),
           JSON.stringify(doc),
-          options.hash ?? hashEveLaunchManifest(doc),
+          options.hash ??
+            hashEveLaunchManifest(eveLaunchManifestDocumentSchema.parse(doc)),
         ],
         options.headers ?? null,
       );
@@ -343,10 +353,15 @@ describe.skipIf(!ADMIN_URL)(
         options,
       );
 
+    type ActivateOptions = Options & {
+      runtime?: ReturnType<typeof launchTarget>;
+      attestation?: string;
+    };
+
     async function attest(
       who: Caller,
       manifest: unknown,
-      runtime: Record<string, unknown>,
+      runtime: ReturnType<typeof launchTarget>,
     ) {
       const attested = await asService(
         "SELECT public.attest_eve_launch_runtime($1::uuid, $2::uuid, $3::uuid, $4::jsonb) AS r",
@@ -364,7 +379,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const activate = async (
       who: Caller,
-      manifest: Record<string, unknown>,
+      manifest: ReturnType<typeof readRow>,
       target: Target,
       options: ActivateOptions = {},
     ) => {
@@ -599,7 +614,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(ready.status).toBe("ready");
           const activated = answer(await activate(opA, ready, target));
           expect(activated).toEqual({
-            launchId: expect.any(String),
+            launchId: expectedLaunchId,
             stateVersion: target.stateVersion + 1,
           });
           await expect(governance()).resolves.toMatchObject({
@@ -677,7 +692,7 @@ describe.skipIf(!ADMIN_URL)(
             ).resolves.toMatchObject({
               ok: false,
               code: "42501",
-              message: expect.stringMatching(/^platform: /),
+              message: platformMessage,
             });
           }
 
@@ -686,7 +701,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(launchState(B)).resolves.toEqual(beforeB);
 
           expect(answer(await emergencyOff(opA))).toEqual({
-            stateVersion: expect.any(Number),
+            stateVersion: expectedVersion,
           });
           const stopped = await governance();
           expect(stopped).toMatchObject({
@@ -972,21 +987,21 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    async function readyManifest(world: {
+    async function readyManifest(actors: {
       A: string;
       adminA: Caller;
       opA: Caller;
       opA2: Caller;
     }) {
       const target = await readyGovernance();
-      const created = answer(await createManifest(world.adminA, target));
-      await grantRow(world.A, world.opA.user, "release.review");
-      await grantRow(world.A, world.opA2.user, "release.review");
-      await grantRow(world.A, world.opA.user, "release.activate");
-      await grantRow(world.A, world.opA2.user, "release.activate");
-      answer(await review(world.opA, readText(created.id), "release"));
-      answer(await review(world.opA2, readText(created.id), "security"));
-      const manifest = readRow((await launchState(world.A)).manifests[0]);
+      const created = answer(await createManifest(actors.adminA, target));
+      await grantRow(actors.A, actors.opA.user, "release.review");
+      await grantRow(actors.A, actors.opA2.user, "release.review");
+      await grantRow(actors.A, actors.opA.user, "release.activate");
+      await grantRow(actors.A, actors.opA2.user, "release.activate");
+      answer(await review(actors.opA, readText(created.id), "release"));
+      answer(await review(actors.opA2, readText(created.id), "security"));
+      const manifest = readRow((await launchState(actors.A)).manifests[0]);
       expect(manifest.status).toBe("ready");
 
       return { target, manifest };
@@ -1069,7 +1084,8 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           const tokenSummary = document(target);
-          tokenSummary.composition[0]!.evidence.summary = compactToken();
+          evidenceItem(tokenSummary.composition[0]).evidence.summary =
+            compactToken();
 
           for (const doc of [
             incomplete,
@@ -1104,9 +1120,9 @@ describe.skipIf(!ADMIN_URL)(
           const target = await readyGovernance();
           const wide = (count: number) => "\u{1F600}".repeat(count);
           const atLimit = document(target);
-          atLimit.composition[0]!.evidence.summary = wide(500);
-          atLimit.runbooks[0]!.owner = wide(500);
-          atLimit.runbooks[1]!.path = wide(300);
+          evidenceItem(atLimit.composition[0]).evidence.summary = wide(500);
+          evidenceItem(atLimit.runbooks[0]).owner = wide(500);
+          evidenceItem(atLimit.runbooks[1]).path = wide(300);
           expect(
             eveLaunchManifestDocumentSchema.safeParse(atLimit).success,
           ).toBe(true);
@@ -1121,13 +1137,14 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(true);
           const before = await launchState(A);
           const wideSummary = document(target);
-          wideSummary.composition[0]!.evidence.summary = wide(501);
+          evidenceItem(wideSummary.composition[0]).evidence.summary = wide(501);
           const wideOwner = document(target);
-          wideOwner.runbooks[0]!.owner = wide(501);
+          evidenceItem(wideOwner.runbooks[0]).owner = wide(501);
           const widePath = document(target);
-          widePath.runbooks[0]!.path = wide(301);
+          evidenceItem(widePath.runbooks[0]).path = wide(301);
           const tokenPath = document(target);
-          tokenPath.runbooks[0]!.path = `${tokenPath.runbooks[0]!.path}?t=${compactToken()}`;
+          evidenceItem(tokenPath.runbooks[0]).path =
+            `${evidenceItem(tokenPath.runbooks[0]).path}?t=${compactToken()}`;
 
           for (const doc of [wideSummary, wideOwner, widePath, tokenPath]) {
             expect(eveLaunchManifestDocumentSchema.safeParse(doc).success).toBe(
@@ -1156,7 +1173,7 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const path of ["\t", "\u00A0", " \t\u2003\uFEFF"]) {
             const doc = document(target);
-            doc.runbooks[0]!.path = path;
+            evidenceItem(doc.runbooks[0]).path = path;
             expect(eveLaunchManifestDocumentSchema.safeParse(doc).success).toBe(
               false,
             );
@@ -1191,9 +1208,9 @@ describe.skipIf(!ADMIN_URL)(
             (slice) => slice.sliceId !== "436",
           );
           const failed = document(target);
-          failed.reversal[0]!.evidence.result = "failed";
+          evidenceItem(failed.reversal[0]).evidence.result = "failed";
           const late = document(target);
-          late.runbooks[0]!.evidence.observedAt = new Date(
+          evidenceItem(late.runbooks[0]).evidence.observedAt = new Date(
             Date.now() - 30_000,
           ).toISOString();
 
@@ -1272,7 +1289,7 @@ describe.skipIf(!ADMIN_URL)(
               await activate(w.opA, manifest, target, { attestation: fresh }),
             ),
           ).toEqual({
-            launchId: expect.any(String),
+            launchId: expectedLaunchId,
             stateVersion: governed.version + 1,
           });
 
@@ -1547,8 +1564,12 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await world();
           const { target, manifest } = await readyManifest(w);
-          const lapsed = manifest.document as EveLaunchManifestDocument;
-          lapsed.composition[0]!.evidence.expiresAt = new Date(
+
+          const lapsed = eveLaunchStoredManifestDocumentSchema.parse(
+            manifest.document,
+          );
+
+          evidenceItem(lapsed.composition[0]).evidence.expiresAt = new Date(
             Date.now() - 60_000,
           ).toISOString();
           await db.query(
@@ -1623,15 +1644,17 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SET LOCAL ROLE authenticated");
           await db.query("SAVEPOINT ended_session");
 
-          const refusal = await db
-            .query(
+          let refusal: ReturnType<typeof readRow> | null;
+
+          try {
+            await db.query(
               "SELECT public.review_eve_launch_manifest($1::uuid, 'release', 'approved', 'Evidence verified.') AS r",
               [manifest.id],
-            )
-            .then(
-              () => null,
-              (error: { code?: string; hint?: string }) => error,
             );
+            refusal = null;
+          } catch (error) {
+            refusal = readRow(error);
+          }
 
           await db.query("ROLLBACK TO SAVEPOINT ended_session");
           await db.query("RESET ROLE");
@@ -2275,6 +2298,52 @@ describe.skipIf(!ADMIN_URL)(
         const conflictId = randomUUID();
         const retryId = randomUUID();
 
+        async function cleanup() {
+          await db.query("BEGIN");
+
+          try {
+            await db.query("SET LOCAL session_replication_role = replica");
+            await db.query(
+              "DELETE FROM public.eve_audit_events WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM public.eve_policy_decisions WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM public.eve_budget_emergency_overrides WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM public.eve_policy_permission_grants WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM authz.memberships WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM authz.platform_operators WHERE user_id = $1",
+              [adminA.user],
+            );
+            await db.query("DELETE FROM auth.sessions WHERE user_id = $1", [
+              adminA.user,
+            ]);
+            await db.query("DELETE FROM public.profiles WHERE id = $1", [
+              adminA.user,
+            ]);
+            await db.query("DELETE FROM auth.users WHERE id = $1", [
+              adminA.user,
+            ]);
+            await db.query("DELETE FROM public.tenants WHERE id = $1", [A]);
+            await db.query("COMMIT");
+          } catch (error) {
+            await db.query("ROLLBACK");
+            throw error;
+          }
+        }
+
         try {
           const firstPid = readInteger(
             readRow(
@@ -2375,49 +2444,7 @@ describe.skipIf(!ADMIN_URL)(
           await second.query("ROLLBACK").catch(() => undefined);
           await first.end();
           await second.end();
-          await db.query("BEGIN");
-
-          try {
-            await db.query("SET LOCAL session_replication_role = replica");
-            await db.query(
-              "DELETE FROM public.eve_audit_events WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM public.eve_policy_decisions WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM public.eve_budget_emergency_overrides WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM public.eve_policy_permission_grants WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM authz.memberships WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM authz.platform_operators WHERE user_id = $1",
-              [adminA.user],
-            );
-            await db.query("DELETE FROM auth.sessions WHERE user_id = $1", [
-              adminA.user,
-            ]);
-            await db.query("DELETE FROM public.profiles WHERE id = $1", [
-              adminA.user,
-            ]);
-            await db.query("DELETE FROM auth.users WHERE id = $1", [
-              adminA.user,
-            ]);
-            await db.query("DELETE FROM public.tenants WHERE id = $1", [A]);
-            await db.query("COMMIT");
-          } catch (error) {
-            await db.query("ROLLBACK");
-            throw error;
-          }
+          await cleanup();
         }
       }, 30_000);
     });

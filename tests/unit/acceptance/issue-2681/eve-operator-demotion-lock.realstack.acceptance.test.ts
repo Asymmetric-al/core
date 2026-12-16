@@ -13,7 +13,7 @@ import {
 } from "./eve-human-commands-harness";
 import type { Caller, HumanContext } from "./eve-human-commands-harness";
 import { backendPid, waitsOrSettles } from "../issue-2678/harness";
-import { readRows } from "./postgres-result";
+import { readRow, readRows, readText } from "./postgres-result";
 
 type Outcome = { ok: boolean; code?: string; message?: string };
 
@@ -31,9 +31,13 @@ async function settle(call: Promise<unknown>): Promise<Outcome> {
 
     return { ok: true };
   } catch (error) {
-    const e = error as { code?: string; message?: string };
+    const e = readRow(error);
 
-    return { ok: false, code: e.code, message: e.message };
+    return {
+      ok: false,
+      code: e.code === undefined ? undefined : readText(e.code),
+      message: e.message === undefined ? undefined : readText(e.message),
+    };
   }
 }
 

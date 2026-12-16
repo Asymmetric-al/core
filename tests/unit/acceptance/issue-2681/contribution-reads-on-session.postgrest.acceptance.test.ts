@@ -1,3 +1,6 @@
+import { viewerProjectedContributionDetailSchema } from "../../../../packages/api/src/admin/contribution-operations/answers";
+import { z } from "zod";
+import type { Database } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
@@ -7,6 +10,8 @@ import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   GUARD_TEST_REVOKES,
+  compareText,
+  requiredFixture,
   existingDonor,
   feeFund,
   giftIntake,
@@ -42,9 +47,13 @@ const anon = process.env.WP8A_REST_IT_ANON_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
 const ready = [url, database, service, anon].every(Boolean);
 
-const s = vi.hoisted(() => ({
-  auth: null as unknown,
-  session: null as unknown,
+const s = vi.hoisted<{
+  auth: AuthContext | null;
+  session: ReturnType<typeof createClient<Database>> | null;
+  adminClients: number;
+}>(() => ({
+  auth: null,
+  session: null,
   adminClients: 0,
 }));
 
@@ -144,7 +153,7 @@ describe.skipIf(!ready)(
       const created = await fetch(`${url}/auth/v1/admin/users`, {
         method: "POST",
         headers: {
-          apikey: service!,
+          apikey: requiredFixture(service),
           Authorization: `Bearer ${service}`,
           "content-type": "application/json",
         },
@@ -160,7 +169,10 @@ describe.skipIf(!ready)(
 
       const login = await fetch(`${url}/auth/v1/token?grant_type=password`, {
         method: "POST",
-        headers: { apikey: anon!, "content-type": "application/json" },
+        headers: {
+          apikey: requiredFixture(anon),
+          "content-type": "application/json",
+        },
         body: JSON.stringify(credentials),
       });
 
@@ -437,7 +449,7 @@ describe.skipIf(!ready)(
 
     afterAll(async () => {
       try {
-        if (fx) {
+        if (fx !== undefined) {
           await removeTwoTenants(db, fx);
         }
 
@@ -462,7 +474,7 @@ describe.skipIf(!ready)(
     });
 
     const sessionOf = (caller: Caller, tenant = caller.tenant) =>
-      createClient(url!, anon!, {
+      createClient<Database>(requiredFixture(url), requiredFixture(anon), {
         auth: { persistSession: false, autoRefreshToken: false },
         global: {
           headers: {
@@ -473,33 +485,32 @@ describe.skipIf(!ready)(
         },
       });
 
-    const authOf = (caller: Caller): AuthContext =>
-      ({
-        userId: caller.login.id,
-        email: null,
-        tenantId: caller.tenant,
-        role: caller.membershipRole,
-        profileId: caller.login.id,
-        isAuthenticated: true,
-        memberships: [
-          {
-            tenantId: caller.tenant,
-            role: caller.membershipRole,
-            staffRole: caller.membershipRole === "staff" ? "finance" : null,
-            isActive: true,
-            isTenantAdmin: false,
-          },
-        ],
-        assignment: {
-          assignmentId: caller.assignment,
-          userId: caller.login.id,
+    const authOf = (caller: Caller): AuthContext => ({
+      userId: caller.login.id,
+      email: null,
+      tenantId: caller.tenant,
+      role: caller.membershipRole,
+      profileId: caller.login.id,
+      isAuthenticated: true,
+      memberships: [
+        {
           tenantId: caller.tenant,
-          revision: "1",
-          membershipRole: caller.membershipRole,
+          role: caller.membershipRole,
           staffRole: caller.membershipRole === "staff" ? "finance" : null,
+          isActive: true,
           isTenantAdmin: false,
         },
-      }) as AuthContext;
+      ],
+      assignment: {
+        assignmentId: caller.assignment,
+        userId: caller.login.id,
+        tenantId: caller.tenant,
+        revision: "1",
+        membershipRole: caller.membershipRole,
+        staffRole: caller.membershipRole === "staff" ? "finance" : null,
+        isTenantAdmin: false,
+      },
+    });
 
     async function as<T>(
       caller: Caller,
@@ -584,20 +595,12 @@ describe.skipIf(!ready)(
         .toSorted();
     }
 
-    type DetailLine = { fundId: string | null; fundName: string };
+    const detailBody = z.looseObject({
+      error: z.string().optional(),
+      contribution: viewerProjectedContributionDetailSchema.optional(),
+    });
 
-    type DetailBody = {
-      error?: string;
-      contribution?: {
-        isPostedLineBasedGift: boolean;
-        stagedGift: { holds?: { id: string; reason: string }[] } | null;
-        designations: {
-          lines: DetailLine[];
-          issues: string[];
-          reconcilesToGiftAmount: boolean;
-        };
-      };
-    };
+    type DetailBody = z.infer<typeof detailBody>;
 
     async function detail(
       caller: Caller,
@@ -617,7 +620,7 @@ describe.skipIf(!ready)(
 
           return {
             status: response.status,
-            body: (await response.json()) as DetailBody,
+            body: detailBody.parse(await response.json()),
           };
         },
         sessionTenant,
@@ -638,7 +641,14 @@ describe.skipIf(!ready)(
     }
 
     const donorIdsOf = (rows: ReturnType<typeof contributionRows>) =>
-      [...new Set(rows.map((row) => row.donorId).filter(Boolean))].toSorted();
+      [
+        ...new Set(
+          rows
+            .map((row) => row.donorId)
+            .filter(Boolean)
+            .map(readText),
+        ),
+      ].toSorted(compareText);
 
     it("staff of organization A read A's list and summary on their session: A's rows and figures only, a corrected line-based gift at its effective amount, and never a service-role client", async () => {
       const listed = await list(callers.financeA);
@@ -697,7 +707,7 @@ describe.skipIf(!ready)(
       expect(donorSummary.error?.code).toBe("42501");
 
       const donorList = await listAdminContributions(
-        donor as never,
+        donor,
         fx.A.tenant,
         parseAdminContributionsParams(new URLSearchParams("limit=100")),
       );
@@ -727,16 +737,21 @@ describe.skipIf(!ready)(
       expect(donations.error).toBeNull();
       expect(staged.error).toBeNull();
       expect(staged.data).toHaveLength(1);
-      expect(staged.data![0]!.review_reason).toBe("held");
-      expect(staged.data![0]!.status).not.toBe("posted");
+      const stagedGift = requiredFixture(requiredFixture(staged.data)[0]);
 
-      const loaded = await loadSharedContributionRowInputs(session as never, {
+      expect(stagedGift.review_reason).toBe("held");
+      expect(stagedGift.status).not.toBe("posted");
+
+      const loaded = await loadSharedContributionRowInputs(session, {
         tenantId: fx.A.tenant,
-        donations: donations.data!,
-        stagedGifts: staged.data!,
+        donations: requiredFixture(donations.data),
+        stagedGifts: requiredFixture(staged.data),
       });
 
-      const set = loaded.designationSetByDonationId.get(ids.heldGift)!;
+      const set = requiredFixture(
+        loaded.designationSetByDonationId.get(ids.heldGift),
+      );
+
       const feeLine = set.lines.find((line) => line.fundId === ids.feeFund);
 
       expect(set.lines).toHaveLength(2);
@@ -766,7 +781,7 @@ describe.skipIf(!ready)(
       const allocationsB = await sessionOf(callers.financeB)
         .from("staged_gift_allocations")
         .select("id, is_fee_cover")
-        .eq("staged_gift_id", staged.data![0]!.id);
+        .eq("staged_gift_id", stagedGift.id);
 
       expect(allocationsB.error).toBeNull();
       expect(allocationsB.data).toEqual([]);
@@ -782,7 +797,7 @@ describe.skipIf(!ready)(
       expect(workerSummary.error?.code).toBe("42501");
 
       const workerList = await listAdminContributions(
-        workerSession as never,
+        workerSession,
         fx.A.tenant,
         parseAdminContributionsParams(new URLSearchParams("limit=100")),
       );
@@ -795,7 +810,7 @@ describe.skipIf(!ready)(
 
       for (const tenant of [fx.B.tenant, fx.A.tenant]) {
         const forgedList = await listAdminContributions(
-          forged as never,
+          forged,
           tenant,
           parseAdminContributionsParams(new URLSearchParams("limit=100")),
         );
@@ -964,7 +979,7 @@ describe.skipIf(!ready)(
         [75, "Credit Card", "refunded", null, "1 day", "Xpct"],
       ];
 
-      const named: Record<string, string> = {
+      const named = {
         underscore: `${tag} a_b`,
         percent: `${tag} a%b`,
         backslash: `${tag} a\\b`,
@@ -1077,11 +1092,10 @@ describe.skipIf(!ready)(
         },
       );
 
-      it.each(Object.keys(named))(
+      it.each(Object.entries(named))(
         "a search for the donor whose name holds a literal %s returns exactly that donor's gift with 200, and never the donor that would match only if _ or % were a wildcard; B's list is unchanged",
-        async (key) => {
+        async (_key, name) => {
           const before = await listOfB();
-          const name = named[key]!;
 
           const found = await listBody(
             callers.financeA,
@@ -1105,8 +1119,8 @@ describe.skipIf(!ready)(
         expect(found.status).toBe(200);
         expect(donorIdsOf(found.body.rows)).toEqual(
           [...Object.values(named), wildcardOnly]
-            .map((name) => donorByName[name])
-            .toSorted(),
+            .map((name) => requiredFixture(donorByName[name]))
+            .toSorted(compareText),
         );
         await expect(listOfB()).resolves.toEqual(before);
       });
@@ -1120,9 +1134,7 @@ describe.skipIf(!ready)(
         );
 
         expect(found.status).toBe(200);
-        expect(donorIdsOf(found.body.rows)).toEqual([
-          donorByName[named.quote!],
-        ]);
+        expect(donorIdsOf(found.body.rows)).toEqual([donorByName[named.quote]]);
         await expect(listOfB()).resolves.toEqual(before);
       });
 

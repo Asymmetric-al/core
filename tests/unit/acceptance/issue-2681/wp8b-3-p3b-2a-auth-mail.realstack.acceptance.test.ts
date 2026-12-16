@@ -67,10 +67,15 @@ function refuseIssuedMail({ anchor, ...request }: IssuerFixture) {
   return refuseAuthMail(request, anchor);
 }
 
-const wiring = vi.hoisted(() => ({
-  client: null as unknown,
-  send: null as unknown as (...args: unknown[]) => Promise<unknown>,
-}));
+type MailFixture = {
+  client:
+    | ReturnType<typeof serviceClient>
+    | ReturnType<typeof recording>["client"]
+    | null;
+  send: ReturnType<typeof provider>["send"] | null;
+};
+
+const wiring = vi.hoisted((): MailFixture => ({ client: null, send: null }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: wiring.client, error: null }),
@@ -78,7 +83,13 @@ vi.mock("@asym/database/supabase/admin", () => ({
 
 vi.mock("@asym/email", async (importActual) => ({
   ...(await importActual<typeof import("@asym/email")>()),
-  sendEmail: (...args: unknown[]) => wiring.send(...args),
+  sendEmail: (...args: Parameters<ReturnType<typeof provider>["send"]>) => {
+    if (!wiring.send) {
+      throw new TypeError("No mail provider configured");
+    }
+
+    return wiring.send(...args);
+  },
 }));
 
 type Read = { table: string; select: string; filters: unknown[][] };
@@ -105,35 +116,39 @@ const SELF_SERVICE: AuthMailPurpose[] = [
   "auth_account_claim",
 ];
 
+function isChainMethod(
+  value: unknown,
+): value is (...args: unknown[]) => unknown {
+  return typeof value === "function";
+}
+
 function recording(inner: ReturnType<typeof serviceClient>) {
-  const log = {
-    functions: [] as string[],
-    calls: [] as [string, Record<string, unknown>][],
-    reads: [] as Read[],
-    writes: [] as string[],
-  };
+  type Call = Parameters<typeof inner.rpc>;
+
+  const functions: string[] = [];
+  const calls: Call[] = [];
+  const reads: Read[] = [];
+  const writes: string[] = [];
+  const log = { functions, calls, reads, writes };
 
   const client = {
-    rpc: (name: string, args: Record<string, unknown>) => {
+    rpc: (name: string, args: Parameters<typeof inner.rpc>[1]) => {
       log.functions.push(name);
       log.calls.push([name, args]);
 
       return inner.rpc(name, args);
     },
     from: (table: string) => {
-      const target = inner.from(table) as unknown as Record<
-        string,
-        (...args: unknown[]) => unknown
-      >;
+      const target = inner.from(table);
 
       const read: Read = { table, select: "", filters: [] };
       log.reads.push(read);
 
-      const proxy: Record<string, unknown> = new Proxy(target, {
+      const proxy = new Proxy(target, {
         get(chain, prop: string) {
-          const value = chain[prop];
+          const value = readRow(chain)[prop];
 
-          if (typeof value !== "function") {
+          if (!isChainMethod(value)) {
             return value;
           }
 
@@ -206,7 +221,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const useProvider = (steps: Parameters<typeof provider>[0] = []) => {
       const p = provider(steps);
-      wiring.send = p.send as (...args: unknown[]) => Promise<unknown>;
+      wiring.send = p.send;
 
       return p;
     };
@@ -406,10 +421,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect((await requests()).rows).toEqual([]);
       const template = await submit();
-      await expect(template.json()).resolves.toMatchObject({
-        success: true,
-        messageId: expect.any(String),
-      });
+      const templateResult: unknown = await template.json();
+      expect(templateResult).toMatchObject({ success: true });
+      expect(templateResult).toHaveProperty("messageId", expect.any(String));
       expect(
         (
           await db.query(
@@ -432,10 +446,9 @@ describe.skipIf(!ADMIN_URL)(
       expect((await requests()).rows).toEqual(before);
       expect(recorder.calls).toHaveLength(1);
       const session = await submit(null);
-      await expect(session.json()).resolves.toMatchObject({
-        success: true,
-        messageId: expect.any(String),
-      });
+      const sessionResult: unknown = await session.json();
+      expect(sessionResult).toMatchObject({ success: true });
+      expect(sessionResult).toHaveProperty("messageId", expect.any(String));
       const stored = (await requests()).rows;
       expect(stored).toHaveLength(2);
       const records = await recordsOf(db, own.tenant);
@@ -447,9 +460,20 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      expect(records.map((r) => r.idempotency_key).sort()).toEqual(
-        recorder.calls.map((c) => c.options.idempotencyKey).sort(),
-      );
+      expect(
+        records
+          .map((r) => r.idempotency_key)
+          .sort((left, right) => {
+            const a = String(left);
+            const b = String(right);
+
+            if (a === b) {
+              return 0;
+            }
+
+            return a < b ? -1 : 1;
+          }),
+      ).toEqual(recorder.calls.map((c) => c.options.idempotencyKey).sort());
       expect(recorder.calls.map((c) => c.options.to)).toEqual([
         { email: chosenEmail },
         { email: chosenEmail },
@@ -707,14 +731,12 @@ describe.skipIf(!ADMIN_URL)(
       async (reason) => {
         const s = await side(`Invite${reason}`);
 
-        if (reason === "do_not_contact") {
-          await db.query(
-            "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
-            [s.donor],
-          );
-        } else {
-          await suppress(s, s.email, "bounce");
-        }
+        await (reason === "do_not_contact"
+          ? db.query(
+              "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
+              [s.donor],
+            )
+          : suppress(s, s.email, "bounce"));
 
         const inviter = await inviterLogin();
         const p = useProvider();
@@ -748,17 +770,15 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(p.calls).toHaveLength(0);
 
-        if (reason === "do_not_contact") {
-          await db.query(
-            "UPDATE public.donors SET do_not_contact = false WHERE id = $1",
-            [s.donor],
-          );
-        } else {
-          await db.query(
-            "DELETE FROM public.email_suppressions WHERE tenant_id = $1",
-            [s.tenant],
-          );
-        }
+        await (reason === "do_not_contact"
+          ? db.query(
+              "UPDATE public.donors SET do_not_contact = false WHERE id = $1",
+              [s.donor],
+            )
+          : db.query(
+              "DELETE FROM public.email_suppressions WHERE tenant_id = $1",
+              [s.tenant],
+            ));
 
         const again = await ask(s, "auth_invitation", {
           kind: "typed",
@@ -1167,9 +1187,7 @@ describe.skipIf(!ADMIN_URL)(
         limit: 200,
       });
       expect(
-        part.calls.filter((c) =>
-          String(c.options.idempotencyKey).includes(s.tenant),
-        ),
+        part.calls.filter((c) => c.options.idempotencyKey.includes(s.tenant)),
       ).toHaveLength(0);
       expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
         status: "submitting",

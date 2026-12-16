@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 
+import type { Json } from "@asym/database/types";
 import type pg from "pg";
 import {
   readBoolean,
+  readText,
   readCommand,
   readRow,
   readRowId,
@@ -11,9 +13,9 @@ import {
 
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
-export type Row = Record<string, unknown>;
+export type Row = ReturnType<typeof readRow>;
 
-export type Outcome = Record<string, unknown>;
+export type Outcome = ReturnType<typeof readCommand>;
 
 export type Attempt = {
   ok: boolean;
@@ -90,21 +92,24 @@ export async function attempt(
   await db.query("SAVEPOINT r1a_attempt");
 
   try {
-    const result = await db.query<Row>(sql, params);
+    const rows = readRows((await db.query(sql, params)).rows);
     await db.query("RELEASE SAVEPOINT r1a_attempt");
 
-    return { ok: true, rows: result.rows };
+    return { ok: true, rows };
   } catch (error) {
     await db.query("ROLLBACK TO SAVEPOINT r1a_attempt");
-    const e = error as pg.DatabaseError;
+    const e = readRow(error);
+
+    const optionalText = (value: unknown) =>
+      value === undefined ? undefined : readText(value);
 
     return {
       ok: false,
       rows: [],
-      code: e.code,
-      message: e.message,
-      constraint: e.constraint,
-      hint: e.hint,
+      code: optionalText(e.code),
+      message: optionalText(e.message),
+      constraint: optionalText(e.constraint),
+      hint: optionalText(e.hint),
     };
   }
 }
@@ -362,20 +367,22 @@ export function requestParams(
   currency = "usd",
   method?: Method,
 ) {
+  const ids = { asym_operation: operationId, asym_intake: donationId };
+
+  if (!method) {
+    return {
+      amount,
+      currency,
+      metadata: ids,
+      automatic_payment_methods: { enabled: true },
+    };
+  }
+
   return {
     amount,
     currency,
-    metadata: {
-      asym_operation: operationId,
-      asym_intake: donationId,
-      ...(method ? { payment_method: method } : {}),
-    },
-    ...(method
-      ? {
-          payment_method_types:
-            method === "ach" ? ["us_bank_account"] : ["card"],
-        }
-      : { automatic_payment_methods: { enabled: true } }),
+    metadata: { ...ids, payment_method: method },
+    payment_method_types: method === "ach" ? ["us_bank_account"] : ["card"],
   };
 }
 
@@ -389,7 +396,7 @@ export type Intake = {
 export type IntakeOptions = {
   amount?: number;
   maxAttempts?: number;
-  params?: (operationId: string, donationId: string, amount: number) => unknown;
+  params?: (operationId: string, donationId: string, amount: number) => Json;
 };
 
 export async function guardIntake(
@@ -453,7 +460,7 @@ export async function replica(
   await db.query("SET LOCAL session_replication_role = replica");
 
   try {
-    const rows = (await db.query<Row>(sql, params)).rows;
+    const rows = readRows((await db.query(sql, params)).rows);
     await db.query("SET LOCAL session_replication_role = origin");
     await db.query("RELEASE SAVEPOINT r1a_replica");
 
@@ -467,14 +474,16 @@ export async function replica(
 export async function rowOf(db: pg.Client, operationId: string) {
   await role(db, null);
 
-  return (
-    await db.query(
-      `SELECT kind, status, attempt_count, max_attempts, outcome_unknown, provider_object_id,
+  return readRow(
+    (
+      await db.query(
+        `SELECT kind, status, attempt_count, max_attempts, outcome_unknown, provider_object_id,
               last_error_code, first_sent_at, send_deadline, lease_expires_at, parked_at, next_attempt_at
          FROM public.donation_saga_outbox WHERE id = $1`,
-      [operationId],
-    )
-  ).rows[0] as Row;
+        [operationId],
+      )
+    ).rows[0],
+  );
 }
 
 export async function claim(
@@ -716,18 +725,28 @@ export function pgQueryClient(db: pg.Client, roleName: string) {
           const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
           const limit = limitTo === null ? "" : ` LIMIT ${limitTo}`;
 
-          const result = await db.query<Row>(
+          const result = await db.query(
             `SELECT ${columns} FROM public.${ident(table)}${where}${orderBy}${limit}`,
             params,
           );
 
-          return { data: result.rows, error: null };
+          return { data: readRows(result.rows), error: null };
         } catch (error) {
-          return { data: null, error: { message: (error as Error).message } };
+          return {
+            data: null,
+            error: { message: readText(readRow(error).message) },
+          };
         } finally {
           await db.query("RESET ROLE");
         }
       };
+
+      function execute() {
+        const next = queue.then(run);
+        queue = next.catch(() => undefined);
+
+        return next;
+      }
 
       const builder = {
         select(list: string) {
@@ -750,7 +769,7 @@ export function pgQueryClient(db: pg.Client, roleName: string) {
             `${ident(column)}::text = ANY($${params.length}::text[])`,
           );
 
-          return builder;
+          return execute();
         },
         lte(column: string, value: unknown) {
           params.push(value);
@@ -766,16 +785,7 @@ export function pgQueryClient(db: pg.Client, roleName: string) {
         limit(count: number) {
           limitTo = Math.trunc(count);
 
-          return builder;
-        },
-        then<T>(
-          resolve: (value: QueryResult) => T,
-          reject?: (reason: unknown) => T,
-        ) {
-          const next = queue.then(run);
-          queue = next.catch(() => undefined);
-
-          return next.then(resolve, reject);
+          return execute();
         },
       };
 

@@ -1,14 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { attempt, enterAs, paymentIntent, role } from "./wp8a-p2r1a-harness";
-import type { Attempt, Row, Side } from "./wp8a-p2r1a-harness";
+import type { Attempt, Side } from "./wp8a-p2r1a-harness";
 
 import type pg from "pg";
 import {
   readCommand,
+  readRow,
   readInteger,
   readRowId,
   readRows,
@@ -17,7 +18,7 @@ import {
 export * from "./wp8a-p2r1a-harness";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-export const MIGRATIONS = join(ROOT, "supabase/migrations");
+export const MIGRATIONS = path.join(ROOT, "supabase/migrations");
 
 export const R2A_FILES = [
   "fee_cover_key",
@@ -39,7 +40,7 @@ export function r2aMigration(name: (typeof R2A_FILES)[number]) {
 
   return {
     name: file,
-    text: readFileSync(join(MIGRATIONS, file), "utf-8"),
+    text: readFileSync(path.join(MIGRATIONS, file), "utf-8"),
   };
 }
 
@@ -197,7 +198,7 @@ export type PaymentEvent = {
   livemode?: boolean;
   account?: string;
   objectLivemode?: unknown;
-  payload?: (event: Record<string, unknown>) => Record<string, unknown>;
+  payload?: (event: ReturnType<typeof readRow>) => ReturnType<typeof readRow>;
   rawText?: (text: string) => string;
 };
 
@@ -235,13 +236,17 @@ export function eventPayload(side: Side, e: PaymentEvent, id: string) {
   return payload;
 }
 
+function decodeEvent(json: string) {
+  return readRow(JSON.parse(json));
+}
+
 export async function storeEvent(db: pg.Client, side: Side, e: PaymentEvent) {
   const stripeEventId = `evt_${randomUUID().replaceAll("-", "")}`;
   const base = eventPayload(side, e, stripeEventId);
   const created = base.created;
 
   const payload = e.payload
-    ? e.payload(JSON.parse(JSON.stringify(base)) as Record<string, unknown>)
+    ? e.payload(decodeEvent(JSON.stringify(base)))
     : base;
 
   const text = (e.rawText ?? ((t: string) => t))(JSON.stringify(payload));
@@ -431,13 +436,15 @@ export const digest = (rows: unknown) =>
 export async function eventRow(db: pg.Client, eventId: string) {
   await role(db, null);
 
-  return (
-    await db.query(
-      `SELECT processing_status, process_attempts, lease_expires_at, processing_outcome
+  return readRow(
+    (
+      await db.query(
+        `SELECT processing_status, process_attempts, lease_expires_at, processing_outcome
          FROM public.stripe_connect_events WHERE id = $1`,
-      [eventId],
-    )
-  ).rows[0] as Row;
+        [eventId],
+      )
+    ).rows[0],
+  );
 }
 
 export async function syncLease(db: pg.Client, side: Side) {

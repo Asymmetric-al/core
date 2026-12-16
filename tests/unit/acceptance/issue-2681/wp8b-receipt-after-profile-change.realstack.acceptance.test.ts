@@ -2,11 +2,21 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   ADMIN_URL,
+  requiredFixture,
   IN_MIGRATE_JOB,
   asCaller,
   giftIntake,
@@ -235,7 +245,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await pay(db, intake);
-      const staged = (await giftOf(db, intake.donationId))!;
+      const staged = requiredFixture(await giftOf(db, intake.donationId));
       await role(db, null);
 
       const revision = readText(
@@ -279,11 +289,13 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(posted).toHaveLength(1);
 
-      return posted[0] as {
-        posted: string;
-        file: string;
-        donor: string;
-        party: string;
+      const row = readRow(posted[0]);
+
+      return {
+        posted: readText(row.posted),
+        file: readText(row.file),
+        donor: readText(row.donor),
+        party: row.party,
       };
     }
 
@@ -318,8 +330,8 @@ describe.skipIf(!ADMIN_URL)(
         postedGiftId = mine.posted;
         fileId = mine.file;
         donorId = mine.donor;
-        partyId = mine.party;
-        expect(partyId).toEqual(expect.any(String));
+        partyId = readText(mine.party);
+        assert.isString(partyId);
         otherFileId = (
           await postedReceipt(fx.B, {
             email: `other-organization-${randomUUID()}@example.test`,
@@ -369,7 +381,7 @@ describe.skipIf(!ADMIN_URL)(
         if (fx) {
           const made = { tenants: [fx.A.tenant, fx.B.tenant], users };
           await removeTenantsAndLogins(db, made);
-          await expect(leftovers(db, made)).resolves.toEqual({});
+          assert.deepEqual(await leftovers(db, made), {});
         }
       } finally {
         await db.end();
@@ -389,12 +401,19 @@ describe.skipIf(!ADMIN_URL)(
           const answer = await service.rpc(fn, args);
 
           if (fn === "gift_receipt_file_claim") {
-            const rows = (answer.data as { rows?: { id: string }[] })?.rows;
+            const rows =
+              answer.data === null || answer.data === undefined
+                ? undefined
+                : readRow(answer.data).rows;
 
-            claimed.push(...(rows ?? []).map((row) => row.id));
+            if (rows !== null && rows !== undefined && !Array.isArray(rows)) {
+              throw new TypeError("Expected receipt claim rows");
+            }
+
+            claimed.push(...(rows ?? []).map(readRowId));
           }
 
-          return answer as Awaited<ReturnType<ReceiptFileJobClient["rpc"]>>;
+          return answer;
         },
       };
 
@@ -436,22 +455,30 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const issued = await receiptRows();
+      const factId: unknown = expect.any(String);
+
+      const originalAddress: unknown = expect.objectContaining({
+        line1: BEFORE.address.line1,
+      });
+
       expect(issued.facts).toEqual([
         {
-          id: expect.any(String),
+          id: factId,
           facts_version: 1,
           donor_legal_name: `${BEFORE.first} ${BEFORE.last}`,
-          donor_address: expect.objectContaining({
-            line1: BEFORE.address.line1,
-          }),
+          donor_address: originalAddress,
         },
       ]);
+      const digest: unknown = expect.stringMatching(/^[0-9a-f]{64}$/);
+
+      const size: unknown = expect.any(Number);
+
       expect(issued.files).toEqual([
         {
           id: fileId,
           status: "ready",
-          sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
-          byte_size: expect.any(Number),
+          sha256: digest,
+          byte_size: size,
           reissue_pending: false,
         },
       ]);

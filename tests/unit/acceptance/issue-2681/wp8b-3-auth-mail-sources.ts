@@ -35,7 +35,13 @@ export async function storedMailLink(
     ],
   );
 
-  return result.rows[0]!;
+  const [link] = result.rows;
+
+  if (link === undefined) {
+    throw new Error("Expected a stored mail link with id and selector");
+  }
+
+  return link;
 }
 
 export async function storedMailInvitation(
@@ -52,7 +58,13 @@ export async function storedMailInvitation(
     [tenant, email, randomUUID().replaceAll("-", ""), issuer],
   );
 
-  return result.rows[0]!;
+  const [link] = result.rows;
+
+  if (link === undefined) {
+    throw new Error("Expected a stored mail link with id and selector");
+  }
+
+  return link;
 }
 
 export async function storedMailChange(

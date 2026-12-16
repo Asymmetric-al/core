@@ -45,10 +45,30 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
+function compareKinds(left: unknown, right: unknown) {
+  const a = String(left);
+  const b = String(right);
+
+  if (a === b) {
+    return 0;
+  }
+
+  return a < b ? -1 : 1;
+}
+
 const DAY = 86_400;
 const now = () => Math.floor(Date.now() / 1000);
 
-type Listed = Record<string, unknown> & { id: string };
+type Listed = {
+  id: string;
+  object: string;
+  status: string;
+  amount: number;
+  currency: string;
+  payment_intent: string;
+  created: number;
+  livemode?: boolean;
+};
 
 const refundOf = (pi: string, over: Partial<Listed> = {}): Listed => ({
   id: `re_${randomUUID().replaceAll("-", "")}`,
@@ -92,7 +112,10 @@ const reversalPage = (
   starting_after: options.after ?? null,
 });
 
-const paymentOf = (pi: string, over: Record<string, unknown> = {}) => ({
+const paymentOf = (
+  pi: string,
+  over: { status?: string; paid_at?: number; amount_received?: number } = {},
+) => ({
   id: pi,
   object: "payment_intent",
   status: "succeeded",
@@ -112,7 +135,7 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    async function asService(sql: string, params: unknown[]) {
+    async function asService(sql: string, params: unknown[]): Promise<Outcome> {
       await role(db, null);
       await db.query(
         "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
@@ -121,15 +144,19 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SAVEPOINT reconciliation_service");
 
       try {
-        const r = (await db.query(sql, params)).rows[0].r as Outcome;
+        const result = readCommand((await db.query(sql, params)).rows[0]);
         await db.query("RELEASE SAVEPOINT reconciliation_service");
 
-        return r;
+        return result;
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT reconciliation_service");
-        const err = error as { code?: string; message?: string };
+        const err = readRow(error);
 
-        return { refusal: `${err.code} ${err.message}` } as Outcome;
+        if (!("code" in err)) {
+          throw error;
+        }
+
+        return { refusal: `${String(err.code)} ${String(err.message)}` };
       } finally {
         await role(db, null);
       }
@@ -316,7 +343,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const cases = await casesOf(A.tenant);
-        expect(cases.map((c) => c.kind).sort()).toEqual([
+        expect(cases.map((c) => c.kind).sort(compareKinds)).toEqual([
           "dispute_missing_in_core",
           "refund_missing_in_core",
         ]);
@@ -424,23 +451,22 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         });
-        expect((await casesOf(A.tenant)).map((c) => c.kind).sort()).toEqual([
-          "dispute_mismatch",
-          "refund_mismatch",
-        ]);
+        expect(
+          (await casesOf(A.tenant)).map((c) => c.kind).sort(compareKinds),
+        ).toEqual(["dispute_mismatch", "refund_mismatch"]);
         await expect(ledgerOf(A.tenant)).resolves.toBe(before);
         await expect(
           compareReversals(
             accountRow,
             reversalPage("dispute", [disputeOf(gift.pi, { livemode: true })]),
           ),
-        ).resolves.toMatchObject({ refusal: expect.stringMatching(/^22023/) });
+        ).resolves.toHaveProperty("refusal", expect.stringMatching(/^22023/));
         await expect(
           compareReversals(accountRow, {
             ...reversalPage("refund", [differs]),
             starting_after: "re_notheld",
           }),
-        ).resolves.toMatchObject({ refusal: expect.stringMatching(/^22023/) });
+        ).resolves.toHaveProperty("refusal", expect.stringMatching(/^22023/));
       }));
 
     it("keeps an unfinished reversal pass's cursor and window, and hands them back to the next tick", () =>
@@ -477,7 +503,7 @@ describe.skipIf(!ADMIN_URL)(
             accountRow,
             reversalPage("refund", [], { after: first.id, gte: gte + 5 }),
           ),
-        ).resolves.toMatchObject({ refusal: expect.stringMatching(/^22023/) });
+        ).resolves.toHaveProperty("refusal", expect.stringMatching(/^22023/));
         await expect(
           compareReversals(
             accountRow,

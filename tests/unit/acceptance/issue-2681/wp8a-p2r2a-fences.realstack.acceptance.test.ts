@@ -1,3 +1,4 @@
+import type { Row, PaymentEvent } from "./wp8a-p2r2a-harness";
 import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -25,7 +26,13 @@ import {
   work,
 } from "./wp8a-p2r2a-harness";
 import { runTenantRlsCatalogGate } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
-import { readCommand, readRow, readRowId, readText } from "./postgres-result";
+import {
+  readInteger,
+  readCommand,
+  readRow,
+  readRowId,
+  readText,
+} from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -145,18 +152,16 @@ describe.skipIf(!ADMIN_URL)(
         const { intake, pi } = await paid(fx);
         const base = { pi, amount: intake.amount };
 
-        type P = Record<string, unknown>;
+        const pio = (p: Row) => readRow(readRow(p.data).object);
 
-        const pio = (p: P) => (p.data as { object: P }).object;
-
-        const cases: [string, (p: P) => P][] = [
+        const cases: [string, NonNullable<PaymentEvent["payload"]>][] = [
           ["account", (p) => ({ ...p, account: "acct_Other0001" })],
           ["mode", (p) => ({ ...p, livemode: true })],
           ["mode as text", (p) => ({ ...p, livemode: "false" })],
           ["type", (p) => ({ ...p, type: "payment_intent.canceled" })],
           ["id", (p) => ({ ...p, id: "evt_Another0001" })],
           ["object", (p) => ({ ...p, object: "Event" })],
-          ["created", (p) => ({ ...p, created: (p.created as number) + 1 })],
+          ["created", (p) => ({ ...p, created: readInteger(p.created) + 1 })],
           ["created as text", (p) => ({ ...p, created: String(p.created) })],
           [
             "not a PaymentIntent",

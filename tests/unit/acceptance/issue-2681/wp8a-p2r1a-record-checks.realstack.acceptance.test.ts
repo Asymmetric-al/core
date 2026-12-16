@@ -1,3 +1,4 @@
+import type { Json, Tables } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -83,16 +84,16 @@ describe.skipIf(!ADMIN_URL)(
 
     async function guardInsertOutbox(
       intake: Intake,
-      columns: Record<string, unknown>,
-      paramsFor?: (operationId: string) => unknown,
+      columns: Partial<Tables<"donation_saga_outbox">>,
+      paramsFor?: (operationId: string) => Json,
     ) {
-      const operationId = (columns.id as string) ?? randomUUID();
+      const operationId = columns.id ?? randomUUID();
 
       const params = paramsFor
         ? paramsFor(operationId)
         : requestParams(operationId, intake.donationId, intake.amount);
 
-      const base: Record<string, unknown> = {
+      const base = {
         id: operationId,
         tenant_id: intake.side.tenant,
         donation_id: intake.donationId,
@@ -108,7 +109,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const merged = { ...base, ...columns };
       const names = Object.keys(merged);
-      const values = names.map((n) => merged[n]);
+      const values = Object.values(merged);
       await grant(db, GUARD_TEST_GRANTS);
       await enterAs(db, "tenant_guard", intake.side.tenant);
 
@@ -759,14 +760,12 @@ describe.skipIf(!ADMIN_URL)(
         "donation_saga_outbox_window_check",
       ]);
 
-      const provenByTheMatrix = [
+      const provenByTheMatrix = new Set([
         "donation_saga_outbox_attempts_check",
         "donation_saga_outbox_window_check",
-      ];
+      ]);
 
-      const sampled = defs.filter(
-        (d) => !provenByTheMatrix.includes(d.conname),
-      );
+      const sampled = defs.filter((d) => !provenByTheMatrix.has(d.conname));
 
       expect(sampled).toHaveLength(12);
 

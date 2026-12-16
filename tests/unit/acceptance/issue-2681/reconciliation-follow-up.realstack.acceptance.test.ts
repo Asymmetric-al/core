@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -8,6 +9,9 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { runMoneySchedule } from "../../../../packages/api/src/donate/money-schedule";
 import type {
   MoneyScheduleRpc,
+  ProviderRefund,
+  ProviderDispute,
+  ProviderPayment,
   PaymentReader,
 } from "../../../../packages/api/src/donate/money-schedule";
 import {
@@ -38,6 +42,13 @@ import {
   readText,
 } from "./postgres-result";
 
+const malformedPage: unknown = expect.stringMatching(
+  /^22023 comparison_page_malformed/,
+);
+
+const invalidInput: unknown = expect.stringMatching(/^22023/);
+const issueType: unknown = expect.any(String);
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
@@ -48,9 +59,31 @@ const now = () => Math.floor(Date.now() / 1000);
 const reversalId = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "")}`;
 
-type Listed = Record<string, unknown> & { id: string };
+type ListedRefund = Omit<ProviderRefund, "created"> & {
+  created: number | null;
+};
 
-const refundOf = (pi: string, over: Partial<Listed> = {}): Listed => ({
+type ListedDispute = Omit<ProviderDispute, "created"> & {
+  created: number | null;
+};
+
+type Listed = ListedRefund | ListedDispute;
+
+function compareStrings(a: unknown, b: unknown) {
+  const left = String(a);
+  const right = String(b);
+
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
+}
+
+const refundOf = (
+  pi: string,
+  over: Partial<ListedRefund> = {},
+): ListedRefund => ({
   id: reversalId("re"),
   object: "refund",
   status: "succeeded",
@@ -61,7 +94,10 @@ const refundOf = (pi: string, over: Partial<Listed> = {}): Listed => ({
   ...over,
 });
 
-const disputeOf = (pi: string, over: Partial<Listed> = {}): Listed => ({
+const disputeOf = (
+  pi: string,
+  over: Partial<ListedDispute> = {},
+): ListedDispute => ({
   id: reversalId("dp"),
   object: "dispute",
   status: "needs_response",
@@ -128,7 +164,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function asService(sql: string, params: unknown[]) {
+    async function asService(sql: string, params: unknown[]): Promise<Outcome> {
       await role(db, null);
       await db.query(
         "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
@@ -137,15 +173,15 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SAVEPOINT follow_up_service");
 
       try {
-        const r = (await db.query(sql, params)).rows[0].r as Outcome;
+        const r = readCommand((await db.query(sql, params)).rows[0]);
         await db.query("RELEASE SAVEPOINT follow_up_service");
 
         return r;
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT follow_up_service");
-        const err = error as { code?: string; message?: string };
+        const err = readRow(error);
 
-        return { refusal: `${err.code} ${err.message}` } as Outcome;
+        return { refusal: `${String(err.code)} ${String(err.message)}` };
       } finally {
         await role(db, null);
       }
@@ -282,7 +318,15 @@ describe.skipIf(!ADMIN_URL)(
     async function reversalEvent(
       side: Side,
       type: string,
-      object: Record<string, unknown>,
+      object:
+        | Listed
+        | {
+            id: string;
+            object: "charge";
+            payment_intent: string;
+            amount_refunded: number;
+            currency: string;
+          },
       status: { processing: string; spent?: boolean },
     ) {
       const stored = await storeEvent(db, side, {
@@ -356,7 +400,7 @@ describe.skipIf(!ADMIN_URL)(
                     .map((name, i) => `${name} => $${i + 1}`)
                     .join(", ")}) AS r`,
                   Object.values(args).map((v) =>
-                    v !== null && typeof v === "object" ? JSON.stringify(v) : v,
+                    Array.isArray(v) || isRecord(v) ? JSON.stringify(v) : v,
                   ),
                 );
 
@@ -365,11 +409,14 @@ describe.skipIf(!ADMIN_URL)(
           return { data: readRow(r.rows[0]).r, error: null };
         } catch (error) {
           await db.query("ROLLBACK TO SAVEPOINT follow_up_tick");
-          const err = error as { code?: string; message?: string };
+          const err = readRow(error);
 
           return {
             data: null,
-            error: { code: err.code, message: err.message ?? "" },
+            error: {
+              code: err.code === undefined ? undefined : readText(err.code),
+              message: readText(err.message ?? ""),
+            },
           };
         } finally {
           await role(db, null);
@@ -381,12 +428,16 @@ describe.skipIf(!ADMIN_URL)(
       accounts: string[],
       listings: Record<
         string,
-        { refunds?: Listed[]; disputes?: Listed[]; payments?: unknown[] }
+        {
+          refunds?: ListedRefund[];
+          disputes?: ProviderDispute[];
+          payments?: ProviderPayment[];
+        }
       >,
     ) {
       const reader: PaymentReader = {
         list: async (account) => ({
-          payments: (listings[account]?.payments ?? []) as never,
+          payments: listings[account]?.payments ?? [],
           hasMore: false,
         }),
         listRefunds: async (account) => ({
@@ -394,7 +445,7 @@ describe.skipIf(!ADMIN_URL)(
           hasMore: false,
         }),
         listDisputes: async (account) => ({
-          items: (listings[account]?.disputes ?? []) as never,
+          items: listings[account]?.disputes ?? [],
           hasMore: false,
         }),
       };
@@ -455,7 +506,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             compareReversals(rowA, reversalPage(kind, [item])),
           ).resolves.toMatchObject({
-            refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
+            refusal: malformedPage,
           });
           await expect(
             compareReversals(rowA, {
@@ -464,7 +515,7 @@ describe.skipIf(!ADMIN_URL)(
               next_cursor: item.id,
             }),
           ).resolves.toMatchObject({
-            refusal: expect.stringMatching(/^22023/),
+            refusal: invalidInput,
           });
         }
 
@@ -589,79 +640,9 @@ describe.skipIf(!ADMIN_URL)(
           compareReversals(rowA, reversalPage("dispute", [ownDispute])),
         ).resolves.toMatchObject({ opened: [] });
 
-        expect((await casesOf(A.tenant)).map((c) => c.kind).sort()).toEqual([
-          "dispute_missing_in_core",
-          "refund_missing_in_core",
-        ]);
-        await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
-        await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
-      }));
-
-    it("a local refund still pending after the provider finished it opens a mismatch, a released reservation no longer hides a succeeded refund, and a held reservation or a refund under an hour old opens nothing", () =>
-      inTx(async () => {
-        const { A, B } = await seedTwoTenants(db);
-        const rowA = await accountRowOf(A.tenant);
-        const succeededOn = await paidGift(A, 45);
-        const failedOn = await paidGift(A, 45);
-        const youngOn = await paidGift(A, 45);
-
-        const succeeded = refundOf(succeededOn.pi, { amount: 3000 });
-
-        const failed = refundOf(failedOn.pi, {
-          amount: 3000,
-          status: "failed",
-        });
-
-        const young = refundOf(youngOn.pi, {
-          amount: 3000,
-          created: now() - 60,
-        });
-
-        await db.query(
-          `INSERT INTO private.gift_refunds(tenant_id,donation_id,account,livemode,refund_id,amount,currency,state)
-           VALUES ($1,$2,$3,false,$4,3000,'usd','pending'),
-                  ($1,$5,$3,false,$6,3000,'usd','pending'),
-                  ($1,$7,$3,false,$8,3000,'usd','pending')`,
-          [
-            A.tenant,
-            succeededOn.donationId,
-            A.account,
-            succeeded.id,
-            failedOn.donationId,
-            failed.id,
-            youngOn.donationId,
-            young.id,
-          ],
-        );
-
-        const admin = await staff(db, A, "admin");
-        await refundsEnabled(A, admin);
-        const releasedGift = await postedGift(A, admin);
-        const heldGift = await postedGift(A, admin);
-        const released = refundOf(releasedGift.pi);
-        const held = refundOf(heldGift.pi);
-        await reservation(admin, releasedGift.gift, released.id, "released");
-        await reservation(admin, heldGift.gift, held.id, "held");
-
-        const moneyA = await moneyOf(A.tenant);
-        const stateB = await everythingOf(B.tenant);
-
-        const compared = await compareReversals(
-          rowA,
-          reversalPage("refund", [succeeded, failed, young, released, held]),
-        );
-
         expect(
-          (compared.opened as Record<string, unknown>[])
-            .map((c) => [c.kind, c.reversal_id])
-            .sort(),
-        ).toEqual(
-          [
-            ["refund_mismatch", succeeded.id],
-            ["refund_mismatch", failed.id],
-            ["refund_missing_in_core", released.id],
-          ].sort(),
-        );
+          (await casesOf(A.tenant)).map((c) => c.kind).sort(compareStrings),
+        ).toEqual(["dispute_missing_in_core", "refund_missing_in_core"]);
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
         await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
       }));
@@ -746,6 +727,81 @@ describe.skipIf(!ADMIN_URL)(
       expect(updated.rowCount).toBe(1);
     }
 
+    it("a local refund still pending after the provider finished it opens a mismatch, a released reservation no longer hides a succeeded refund, and a held reservation or a refund under an hour old opens nothing", () =>
+      inTx(async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const rowA = await accountRowOf(A.tenant);
+        const succeededOn = await paidGift(A, 45);
+        const failedOn = await paidGift(A, 45);
+        const youngOn = await paidGift(A, 45);
+
+        const succeeded = refundOf(succeededOn.pi, { amount: 3000 });
+
+        const failed = refundOf(failedOn.pi, {
+          amount: 3000,
+          status: "failed",
+        });
+
+        const young = refundOf(youngOn.pi, {
+          amount: 3000,
+          created: now() - 60,
+        });
+
+        await db.query(
+          `INSERT INTO private.gift_refunds(tenant_id,donation_id,account,livemode,refund_id,amount,currency,state)
+           VALUES ($1,$2,$3,false,$4,3000,'usd','pending'),
+                  ($1,$5,$3,false,$6,3000,'usd','pending'),
+                  ($1,$7,$3,false,$8,3000,'usd','pending')`,
+          [
+            A.tenant,
+            succeededOn.donationId,
+            A.account,
+            succeeded.id,
+            failedOn.donationId,
+            failed.id,
+            youngOn.donationId,
+            young.id,
+          ],
+        );
+
+        const admin = await staff(db, A, "admin");
+        await refundsEnabled(A, admin);
+        const releasedGift = await postedGift(A, admin);
+        const heldGift = await postedGift(A, admin);
+        const released = refundOf(releasedGift.pi);
+        const held = refundOf(heldGift.pi);
+        await reservation(admin, releasedGift.gift, released.id, "released");
+        await reservation(admin, heldGift.gift, held.id, "held");
+
+        const moneyA = await moneyOf(A.tenant);
+        const stateB = await everythingOf(B.tenant);
+
+        const compared = await compareReversals(
+          rowA,
+          reversalPage("refund", [succeeded, failed, young, released, held]),
+        );
+
+        const { opened } = compared;
+
+        if (!Array.isArray(opened)) {
+          throw new TypeError("Expected opened reconciliation cases");
+        }
+
+        expect(
+          readRows(opened)
+            .map((c) => [c.kind, c.reversal_id])
+            .sort(compareStrings),
+        ).toEqual(
+          [
+            ["refund_mismatch", succeeded.id],
+            ["refund_mismatch", failed.id],
+            ["refund_missing_in_core", released.id],
+          ].sort(compareStrings),
+        );
+        await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
+        await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
+      }));
+
     it("leaves out a gift adopted from parked work whose payment was created before the window, and still reports an ordinary paid gift a complete listing does not hold", () =>
       inTx(async () => {
         const { A, B } = await seedTwoTenants(db);
@@ -824,11 +880,13 @@ describe.skipIf(!ADMIN_URL)(
         await comparePayments(rowA, paymentPage([]));
 
         const caseFor = async (pi: string) =>
-          (await casesOf(A.tenant)).find(
-            (c) =>
-              c.kind === "effect_missing_at_provider" &&
-              c.payment_object_id === pi,
-          )!;
+          readRow(
+            (await casesOf(A.tenant)).find(
+              (c) =>
+                c.kind === "effect_missing_at_provider" &&
+                c.payment_object_id === pi,
+            ),
+          );
 
         const wrong = await caseFor(first.pi);
         const stateA = await everythingOf(A.tenant);
@@ -893,6 +951,19 @@ describe.skipIf(!ADMIN_URL)(
         await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
       }));
 
+    async function donationRow(id: string) {
+      await role(db, null);
+
+      return readRows(
+        (
+          await db.query(
+            "select status, amount, refund_amount, stripe_payment_intent_id from public.donations where id=$1",
+            [id],
+          )
+        ).rows,
+      )[0];
+    }
+
     async function snapshotAdopted(side: Side, admin: Staff) {
       const rowA = await accountRowOf(side.tenant);
 
@@ -924,7 +995,7 @@ describe.skipIf(!ADMIN_URL)(
       const inCore = (await casesOf(side.tenant)).find(
         (c) =>
           c.kind === "effect_missing_in_core" && c.payment_object_id === pi,
-      )!;
+      );
 
       const adopted = await resolve(
         admin,
@@ -984,7 +1055,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(link.rows).toEqual([
           {
             case_id: readRow(contradictions[0]).id,
-            issue_type: expect.any(String),
+            issue_type: issueType,
           },
         ]);
 
@@ -1003,19 +1074,6 @@ describe.skipIf(!ADMIN_URL)(
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
         await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
       }));
-
-    async function donationRow(id: string) {
-      await role(db, null);
-
-      return readRows(
-        (
-          await db.query(
-            "select status, amount, refund_amount, stripe_payment_intent_id from public.donations where id=$1",
-            [id],
-          )
-        ).rows,
-      )[0];
-    }
 
     it("a webhook-paid gift and a pending intake with no adoption meet a signed cancel exactly as before", () =>
       inTx(async () => {
@@ -1138,14 +1196,22 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const catalog = async () =>
-          (
-            await db.query(
-              `select p.oid::regprocedure::text fn, pg_get_functiondef(p.oid) def, p.proacl::text acl,
+          readRows(
+            (
+              await db.query(
+                `select p.oid::regprocedure::text fn, pg_get_functiondef(p.oid) def, p.proacl::text acl,
                       p.proowner::regrole::text owner
                  from pg_proc p where p.oid = any($1::regprocedure[]) order by 1`,
-              [[...REPLACED, ...PATCHED]],
-            )
-          ).rows as { fn: string; def: string; acl: string; owner: string }[];
+                [[...REPLACED, ...PATCHED]],
+              )
+            ).rows,
+          ).map((row) => ({
+            ...row,
+            fn: readText(row.fn),
+            def: readText(row.def),
+            acl: row.acl === null ? null : readText(row.acl),
+            owner: readText(row.owner),
+          }));
 
         const forward = await catalog();
         const cases = await casesOf(A.tenant);
@@ -1177,13 +1243,15 @@ describe.skipIf(!ADMIN_URL)(
           "compare_bound_reversal",
           "compare_payment_absences",
         ]) {
-          const body = new RegExp(
-            `FUNCTION private\\.${fn}\\([\\s\\S]*?AS \\$\\$([\\s\\S]*?)\\$\\$;`,
-          ).exec(base)![1]!;
+          const body = readText(
+            new RegExp(
+              `FUNCTION private\\.${fn}\\([\\s\\S]*?AS \\$\\$([\\s\\S]*?)\\$\\$;`,
+            ).exec(base)?.[1],
+          );
 
-          const def = restored.find((r) =>
-            r.fn.startsWith(`private.${fn}(`),
-          )!.def;
+          const def = readText(
+            restored.find((r) => r.fn.startsWith(`private.${fn}(`))?.def,
+          );
 
           expect(def).toContain(body);
         }

@@ -128,11 +128,7 @@ describe.skipIf(!ADMIN_URL)(
         failed = true;
         throw error;
       } finally {
-        if (failed) {
-          await role(db, null).catch(() => undefined);
-        } else {
-          await role(db, null);
-        }
+        await (failed ? role(db, null).catch(() => undefined) : role(db, null));
       }
     }
 
@@ -205,12 +201,10 @@ describe.skipIf(!ADMIN_URL)(
         randomUUID().replaceAll("-", ""),
       expectedOutcome?: string,
     ) {
-      const type =
-        kind === "dispute"
-          ? "charge.dispute.updated"
-          : status === "failed"
-            ? "refund.failed"
-            : "refund.updated";
+      const refundType =
+        status === "failed" ? "refund.failed" : "refund.updated";
+
+      const type = kind === "dispute" ? "charge.dispute.updated" : refundType;
 
       const event = await storeEvent(db, s.side, {
         type,
@@ -249,11 +243,15 @@ describe.skipIf(!ADMIN_URL)(
         [event.id, claim.attempt],
       );
 
-      if (expectedOutcome) {
-        expect(reduced).toMatchObject({ outcome: expectedOutcome });
+      const result = { id, eventId: event.id, reduced };
+
+      if (!expectedOutcome) {
+        return result;
       }
 
-      return { id, eventId: event.id, reduced };
+      expect(reduced).toMatchObject({ outcome: expectedOutcome });
+
+      return result;
     }
 
     async function postViaCommand(s: Stage) {

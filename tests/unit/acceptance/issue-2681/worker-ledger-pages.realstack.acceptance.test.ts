@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+import { z } from "zod";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -92,25 +93,27 @@ const upBody = (file = MIGRATION) => {
 };
 
 const downBody = (file = MIGRATION) =>
-  migration(file)
-    .match(
-      /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-    )?.[1]
+  /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+    .exec(migration(file))?.[1]
     ?.replaceAll(/^-- ?/gm, "");
 
-type Plan = {
-  "Node Type": string;
-  "Relation Name"?: string;
-  "Index Name"?: string;
-  "Actual Rows": number;
-  "Actual Loops": number;
-  "Rows Removed by Filter"?: number;
-  "Rows Removed by Index Recheck"?: number;
-  "Index Cond"?: string;
-  "Recheck Cond"?: string;
-  Filter?: string;
-  Plans?: Plan[];
-};
+const planSchema = z.looseObject({
+  "Node Type": z.string(),
+  "Relation Name": z.string().optional(),
+  "Index Name": z.string().optional(),
+  "Actual Rows": z.number(),
+  "Actual Loops": z.number(),
+  "Rows Removed by Filter": z.number().optional(),
+  "Rows Removed by Index Recheck": z.number().optional(),
+  "Index Cond": z.string().optional(),
+  "Recheck Cond": z.string().optional(),
+  Filter: z.string().optional(),
+  get Plans() {
+    return z.array(planSchema).optional();
+  },
+});
+
+type Plan = z.infer<typeof planSchema>;
 
 function nodes(plan: Plan): Plan[] {
   return [plan, ...(plan.Plans ?? []).flatMap(nodes)];
@@ -161,23 +164,25 @@ type Allocation = {
   amount: number;
 };
 
-type PageRow = {
-  tenant_id: string;
-  posted_gift_id: string;
-  fund_id: string | null;
-  missionary_id: string | null;
-  legal_entity_id: string;
-  donor_id: string | null;
-  gift_date: string;
-  currency: string;
-  effective_amount_cents: string;
-  recorded_outside_asym: boolean;
-  posted_gift_line_id: string;
-  line_number: number;
-  designation: string | null;
-  is_anonymous: boolean;
-  is_void: boolean;
-};
+const pageRow = z.looseObject({
+  tenant_id: z.string(),
+  posted_gift_id: z.string(),
+  fund_id: z.string().nullable(),
+  missionary_id: z.string().nullable(),
+  legal_entity_id: z.string(),
+  donor_id: z.string().nullable(),
+  gift_date: z.string(),
+  currency: z.string(),
+  effective_amount_cents: z.string(),
+  recorded_outside_asym: z.boolean(),
+  posted_gift_line_id: z.string(),
+  line_number: z.int(),
+  designation: z.string().nullable(),
+  is_anonymous: z.boolean(),
+  is_void: z.boolean(),
+});
+
+type PageRow = z.infer<typeof pageRow>;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -446,14 +451,16 @@ describe.skipIf(!ADMIN_URL)(
       let afterLine: number | null = null;
 
       for (let guard = 0; guard < 200; guard += 1) {
-        const rows = (await readAs(
-          who,
-          `SELECT tenant_id, posted_gift_id, fund_id, missionary_id, legal_entity_id, donor_id,
+        const rows = z.array(pageRow).parse(
+          await readAs(
+            who,
+            `SELECT tenant_id, posted_gift_id, fund_id, missionary_id, legal_entity_id, donor_id,
                   gift_date::text AS gift_date, currency, effective_amount_cents::text AS effective_amount_cents,
                   recorded_outside_asym, posted_gift_line_id, line_number, designation, is_anonymous, is_void
              FROM public.missionary_posted_lines_page($1,$2,$3,$4,$5)`,
-          [fromDate, afterDate, afterGift, afterLine, take],
-        )) as PageRow[];
+            [fromDate, afterDate, afterGift, afterLine, take],
+          ),
+        );
 
         pageSizes.push(rows.length);
         collected.push(...rows);
@@ -486,16 +493,19 @@ describe.skipIf(!ADMIN_URL)(
         expect(seen.has(key), `duplicate ${key}`).toBe(false);
         seen.add(key);
 
-        if (prev) {
-          const ordered =
-            prev.gift_date > cur.gift_date ||
-            (prev.gift_date === cur.gift_date &&
-              (prev.posted_gift_id > cur.posted_gift_id ||
-                (prev.posted_gift_id === cur.posted_gift_id &&
-                  prev.line_number > cur.line_number)));
-
-          expect(ordered, `order violation at ${i}`).toBe(true);
+        if (!prev) {
+          prev = cur;
+          continue;
         }
+
+        const ordered =
+          prev.gift_date > cur.gift_date ||
+          (prev.gift_date === cur.gift_date &&
+            (prev.posted_gift_id > cur.posted_gift_id ||
+              (prev.posted_gift_id === cur.posted_gift_id &&
+                prev.line_number > cur.line_number)));
+
+        expect(ordered, `order violation at ${i}`).toBe(true);
 
         prev = cur;
       }
@@ -696,8 +706,8 @@ describe.skipIf(!ADMIN_URL)(
           { kind: "linked", day: 1 },
         );
 
-        await entry(A, split.id, split.lines[1]!, -250);
-        await entry(A, split.id, split.lines[2]!, -105);
+        await entry(A, split.id, readText(split.lines[1]), -250);
+        await entry(A, split.id, readText(split.lines[2]), -105);
 
         const movedOutBetween1 = await post(
           A,
@@ -762,12 +772,12 @@ describe.skipIf(!ADMIN_URL)(
         await entry(
           A,
           disputed.id,
-          disputed.lines[0]!,
+          readText(disputed.lines[0]),
           -4125,
           "dispute_reversal",
         );
         const disputePi = paymentIntent();
-        await recordReference(db, disputed.donation!, disputePi);
+        await recordReference(db, readText(disputed.donation), disputePi);
 
         const disputeEvent = await storeEvent(db, A, {
           pi: disputePi,
@@ -1035,7 +1045,7 @@ describe.skipIf(!ADMIN_URL)(
           fee: 0,
         });
 
-        await entry(A, withFee.id, withFee.lines[1]!, -100);
+        await entry(A, withFee.id, readText(withFee.lines[1]), -100);
         s = await readSupport();
         expect(s.pageByGift.get(withFee.id)).toBe(10_000);
         expect(s.legacyByGift.get(withFee.id)).toEqual({
@@ -1043,7 +1053,7 @@ describe.skipIf(!ADMIN_URL)(
           fee: 200,
         });
 
-        await entry(A, withFee.id, withFee.lines[0]!, -2500);
+        await entry(A, withFee.id, readText(withFee.lines[0]), -2500);
         s = await readSupport();
         expect(s.pageByGift.get(withFee.id)).toBe(7500);
         expect(s.legacyByGift.get(withFee.id)).toEqual({
@@ -1051,17 +1061,17 @@ describe.skipIf(!ADMIN_URL)(
           fee: 200,
         });
 
-        await entry(A, withFee.id, withFee.lines[0]!, -7500);
-        await entry(A, withFee.id, withFee.lines[1]!, -200);
-        await entry(A, zeroFee.id, zeroFee.lines[0]!, -10_000);
+        await entry(A, withFee.id, readText(withFee.lines[0]), -7500);
+        await entry(A, withFee.id, readText(withFee.lines[1]), -200);
+        await entry(A, zeroFee.id, readText(zeroFee.lines[0]), -10_000);
         s = await readSupport();
         expect(s.pageByGift.get(withFee.id)).toBe(0);
         expect(s.pageByGift.get(zeroFee.id)).toBe(0);
         expect(s.legacyByGift.get(withFee.id)).toEqual({ eff: 0, fee: 0 });
         expect(s.legacyByGift.get(zeroFee.id)).toEqual({ eff: 0, fee: 0 });
 
-        await entry(A, withFee.id, withFee.lines[0]!, 10_000);
-        await entry(A, withFee.id, withFee.lines[1]!, 300);
+        await entry(A, withFee.id, readText(withFee.lines[0]), 10_000);
+        await entry(A, withFee.id, readText(withFee.lines[1]), 300);
         s = await readSupport();
         expect(s.pageByGift.get(withFee.id)).toBe(10_000);
         expect(s.legacyByGift.get(withFee.id)).toEqual({
@@ -1462,7 +1472,7 @@ describe.skipIf(!ADMIN_URL)(
           { kind: "manual", day: 1 },
         );
 
-        await entry(A, g1.id, g1.lines[0]!, -125);
+        await entry(A, g1.id, readText(g1.lines[0]), -125);
         await post(A, donor, [{ fund: workerFund, amount: 2450 }], {
           kind: "manual",
           day: 2,
@@ -1509,7 +1519,12 @@ describe.skipIf(!ADMIN_URL)(
           const collect = ({ message }: { message?: string }) => {
             if (message?.includes('"Query Text"')) {
               plans.push(
-                nodes(JSON.parse(message.slice(message.indexOf("{"))).Plan),
+                nodes(
+                  planSchema.parse(
+                    readRow(JSON.parse(message.slice(message.indexOf("{"))))
+                      .Plan,
+                  ),
+                ),
               );
             }
           };
@@ -1723,23 +1738,33 @@ describe.skipIf(!ADMIN_URL)(
           `SELECT ${columns} FROM public.missionary_posted_effective_lines()`,
         );
 
-        const nullsLast = (a: string | null, b: string | null) =>
-          a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? -1 : 1;
+        const nullsLast = (a: string | null, b: string | null) => {
+          if (a === b) {
+            return 0;
+          }
+
+          if (a === null) {
+            return 1;
+          }
+
+          if (b === null) {
+            return -1;
+          }
+
+          return a < b ? -1 : 1;
+        };
 
         const inReaderOrder = [...page].sort(
           (a, b) =>
-            (a.gift_date === b.gift_date
-              ? 0
-              : a.gift_date > b.gift_date
-                ? -1
-                : 1) ||
+            Number(a.gift_date < b.gift_date) -
+              Number(a.gift_date > b.gift_date) ||
             nullsLast(a.posted_gift_id, b.posted_gift_id) ||
             nullsLast(a.fund_id, b.fund_id) ||
             nullsLast(a.missionary_id, b.missionary_id) ||
             a.line_number - b.line_number,
         );
 
-        const shared = (row: Record<string, unknown>) => ({
+        const shared = (row: ReturnType<typeof readRow>) => ({
           tenant_id: row.tenant_id,
           posted_gift_id: row.posted_gift_id,
           fund_id: row.fund_id,

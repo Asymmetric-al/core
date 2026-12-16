@@ -355,7 +355,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const holds = await holdsOf(db, readStagedGift(gift).id);
 
-          if (order === "hold_blocks_then_resolve") {
+          const resolveAfterRefusal = async () => {
             await prepareCallerTx(s1, financeA);
 
             const blocked = await launch(
@@ -411,7 +411,9 @@ describe.skipIf(!ADMIN_URL)(
 
             await s1.query("COMMIT");
             expect(approved.ok).toBe(true);
-          } else {
+          };
+
+          const approveWhileResolving = async () => {
             const pid2 = await pidOf(s2);
             await prepareCallerTx(s1, financeA);
             await s1.query("SELECT public.resolve_gift_hold($1, $2, $3) AS r", [
@@ -439,7 +441,11 @@ describe.skipIf(!ADMIN_URL)(
             await s2.query(approved.ok ? "COMMIT" : "ROLLBACK");
             expect(waited).toBe(true);
             expect(approved.ok).toBe(true);
-          }
+          };
+
+          await (order === "hold_blocks_then_resolve"
+            ? resolveAfterRefusal()
+            : approveWhileResolving());
         }),
     );
 
@@ -487,7 +493,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const pid2 = await pidOf(s2);
 
-          if (order === "defer_first") {
+          const deferFirst = async () => {
             const { refundEv, claimed } = await storeAndClaimRefund();
             await s1.query("BEGIN");
             await s1.query("SET LOCAL ROLE service_role");
@@ -534,7 +540,9 @@ describe.skipIf(!ADMIN_URL)(
             );
 
             expect(postedCount).toBe(0);
-          } else {
+          };
+
+          const approveFirst = async () => {
             await prepareCallerTx(s1, financeA);
             await s1.query(
               "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
@@ -559,7 +567,9 @@ describe.skipIf(!ADMIN_URL)(
             expect(
               readCommand(res2.ok ? res2.rows[0] : undefined).outcome,
             ).toBe("deferred");
-          }
+          };
+
+          await (order === "defer_first" ? deferFirst() : approveFirst());
         }),
     );
 
@@ -763,7 +773,7 @@ describe.skipIf(!ADMIN_URL)(
             await client.query("COMMIT");
           };
 
-          if (order === "store_commits_first") {
+          const storeCommitsFirst = async () => {
             await insertReceivedEvent(s1);
             await prepareCallerTx(s2, financeA);
 
@@ -798,7 +808,9 @@ describe.skipIf(!ADMIN_URL)(
             );
 
             expect(postedCount).toBe(0);
-          } else if (order === "approve_commits_first") {
+          };
+
+          const approveCommitsFirst = async () => {
             await prepareCallerTx(s1, financeA);
 
             const leadRes = await s1.query(
@@ -840,7 +852,9 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(postedCount).toBe(1);
             expect(storedCount).toBe(1);
-          } else {
+          };
+
+          const approveBeforeStoreCommits = async () => {
             await prepareCallerTx(s1, financeA);
 
             const leadRes = await s1.query(
@@ -882,7 +896,15 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(postedCount).toBe(1);
             expect(storedCount).toBe(1);
-          }
+          };
+
+          const scenarios = {
+            store_commits_first: storeCommitsFirst,
+            approve_commits_first: approveCommitsFirst,
+            approve_reads_before_store: approveBeforeStoreCommits,
+          };
+
+          await scenarios[order]();
         }),
     );
   },

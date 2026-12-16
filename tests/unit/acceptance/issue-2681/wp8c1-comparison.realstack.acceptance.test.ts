@@ -117,7 +117,11 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    async function asService(sql: string, params: unknown[], label: string) {
+    async function asService(
+      sql: string,
+      params: unknown[],
+      label: string,
+    ): Promise<Outcome> {
       await role(db, null);
       await db.query(
         "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
@@ -132,9 +136,9 @@ describe.skipIf(!ADMIN_URL)(
         return r;
       } catch (error) {
         await db.query(`ROLLBACK TO SAVEPOINT ${label}`);
-        const err = error as { code?: string; message?: string };
+        const err = readRow(error);
 
-        return { refusal: `${err.code} ${err.message}` } as Outcome;
+        return { refusal: `${String(err.code)} ${String(err.message)}` };
       } finally {
         await role(db, null);
       }
@@ -476,10 +480,8 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.payment_provider_accounts SET payments_window_from = now() WHERE id = $1",
             [accountRow],
           )
-          .then(
-            () => "updated",
-            (error: unknown) => readRow(error).code,
-          );
+          .then(() => "updated")
+          .catch((error: unknown) => readRow(error).code);
 
         await db.query("ROLLBACK TO SAVEPOINT window_alone");
         expect(alone).toBe("23514");
@@ -975,10 +977,8 @@ describe.skipIf(!ADMIN_URL)(
                VALUES ($1, 'unmatched_payment', NULL, $2, 'reconciliation', $3, $4, $5::jsonb)`,
               [w.A.tenant, paymentIntent(), account, livemode, object],
             )
-            .then(
-              () => "inserted",
-              (error: unknown) => readRow(error).code,
-            );
+            .then(() => "inserted")
+            .catch((error: unknown) => readRow(error).code);
 
           await db.query("ROLLBACK TO SAVEPOINT a5");
           await role(db, null);
@@ -1079,9 +1079,10 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         );
 
-        expect(malformed).toMatchObject({
-          refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
-        });
+        expect(malformed).toHaveProperty(
+          "refusal",
+          expect.stringMatching(/^22023 comparison_page_malformed/),
+        );
         await expect(comparisonCases(w.A.tenant)).resolves.toEqual(before);
       }));
 
@@ -1118,9 +1119,10 @@ describe.skipIf(!ADMIN_URL)(
             page([{ ...payment(), ...broken }]),
           );
 
-          expect(refused, JSON.stringify(broken)).toMatchObject({
-            refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
-          });
+          expect(refused, JSON.stringify(broken)).toHaveProperty(
+            "refusal",
+            expect.stringMatching(/^22023 comparison_page_malformed/),
+          );
           await expect(comparisonCases(w.A.tenant)).resolves.toEqual(before);
         }
       }));

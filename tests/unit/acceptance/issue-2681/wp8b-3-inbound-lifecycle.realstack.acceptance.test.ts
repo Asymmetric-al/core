@@ -1,4 +1,8 @@
+import { NextRequest } from "next/server";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { requiredFixture } from "./wp8a-rest1-harness";
 import { randomUUID } from "node:crypto";
+import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { InngestTestEngine } from "@inngest/test";
 import { Client } from "pg";
 import {
@@ -46,7 +50,10 @@ const wire = vi.hoisted(() => ({
   body: vi.fn(),
   attachments: vi.fn(),
   list: vi.fn(),
-  route: vi.fn(),
+  route:
+    vi.fn<
+      typeof import("../../../../packages/api/src/admin/support-hub/inbound-router").routeInboundToSupportHub
+    >(),
   decide: vi.fn(),
   settings: vi.fn(),
 }));
@@ -63,18 +70,24 @@ vi.mock("@asym/email", async (original) => ({
   listReceivedEmails: wire.list,
 }));
 
-vi.mock("@asym/env", async (original) => {
-  const actual = await original<typeof import("@asym/env")>();
+vi.hoisted(() => {
+  vi.stubEnv("RESEND_API_KEY", "local-fixture");
+  vi.stubEnv("RESEND_WEBHOOK_SECRET", "local-fixture");
+});
 
+beforeAll(() => {
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", randomUUID());
+});
+
+function mailConnection() {
   return {
-    ...actual,
-    serverEnv: new Proxy(actual.serverEnv, {
-      get: (target, k) =>
-        k === "RESEND_WEBHOOK_SECRET" || k === "RESEND_API_KEY"
-          ? "local-fixture"
-          : Reflect.get(target, k),
-    }),
+    is_connected: true,
+    resend_api_key_encrypted: encryptResendApiKey("local-fixture"),
   };
+}
+
+afterAll(() => {
+  vi.unstubAllEnvs();
 });
 
 vi.mock(
@@ -86,13 +99,6 @@ vi.mock(
     readSystemTenantSender: wire.settings,
   }),
 );
-
-vi.mock("../../../../packages/api/src/email/crypto", async (original) => ({
-  ...(await original<
-    typeof import("../../../../packages/api/src/email/crypto")
-  >()),
-  decryptResendApiKey: () => "local-fixture",
-}));
 
 vi.mock(
   "../../../../packages/api/src/workflows/dispatch",
@@ -132,7 +138,7 @@ const tracked =
     const inFlight = call(...args);
     running.add(inFlight);
     const settle = () => running.delete(inFlight);
-    void inFlight.then(settle, settle);
+    void inFlight.then(settle).catch(settle);
 
     return inFlight;
   };
@@ -211,7 +217,7 @@ describe.skipIf(!ADMIN_URL)(
         inboxId: randomUUID(),
         source: "fixture",
       });
-      wire.settings.mockReset().mockResolvedValue(connection);
+      wire.settings.mockReset().mockResolvedValue(mailConnection());
       caseEnded.resolve(undefined);
       caseEnded = Promise.withResolvers<undefined>();
     });
@@ -219,7 +225,7 @@ describe.skipIf(!ADMIN_URL)(
       caseEnded.resolve(undefined);
 
       while (running.size > 0) {
-        await Promise.allSettled([...running]);
+        await Promise.allSettled(running);
       }
     });
 
@@ -230,11 +236,6 @@ describe.skipIf(!ADMIN_URL)(
         await replay?.close();
       }
     });
-
-    const connection = {
-      is_connected: true,
-      resend_api_key_encrypted: "local-fixture",
-    };
 
     const status = (tenant: string, value: string) =>
       db.query("UPDATE public.tenants SET status = $2 WHERE id = $1", [
@@ -273,7 +274,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const response = await POST(
-        new Request("http://localhost/api/email/webhooks/resend", {
+        new NextRequest("http://localhost/api/email/webhooks/resend", {
           method: "POST",
           headers: {
             "svix-id": mail.event,
@@ -281,7 +282,7 @@ describe.skipIf(!ADMIN_URL)(
             "svix-signature": "fixture",
           },
           body: "{}",
-        }) as never,
+        }),
       );
 
       const body: unknown = await response.json();
@@ -387,7 +388,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         const [envelope] = sent();
         await status(held, "suspended");
-        const { result } = await work(envelope!);
+        const { result } = await work(requiredFixture(envelope));
         expect(result).toEqual({ held: true });
         expect(provider()).toBe(0);
         expect(wire.route).not.toHaveBeenCalled();
@@ -410,7 +411,7 @@ describe.skipIf(!ADMIN_URL)(
             data: { text: "Hello", html: null, headers: null },
           };
         });
-        const { result } = await work(envelope!);
+        const { result } = await work(requiredFixture(envelope));
         expect(result).toEqual({ held: true });
         expect(wire.body).toHaveBeenCalledOnce();
         expect(wire.attachments).not.toHaveBeenCalled();
@@ -425,27 +426,25 @@ describe.skipIf(!ADMIN_URL)(
         const mail = await store(held);
         const ended = caseEnded.promise;
         const atStore = Promise.withResolvers<undefined>();
-        wire.client = new Proxy(client, {
-          get: (target, key) =>
-            key === "rpc"
-              ? async (name: string, args: Record<string, unknown>) => {
-                  if (name === "mail_inbound_store") {
-                    wire.client = client;
-                    atStore.resolve(undefined);
-                    await ended;
-                  }
+        wire.client = {
+          ...client,
+          async rpc(name: string, args: Parameters<typeof client.rpc>[1]) {
+            if (name === "mail_inbound_store") {
+              wire.client = client;
+              atStore.resolve(undefined);
+              await ended;
+            }
 
-                  return await target.rpc(name, args);
-                }
-              : Reflect.get(target, key),
-        });
+            return await client.rpc(name, args);
+          },
+        };
         let settled = false;
 
         const markSettled = () => {
           settled = true;
         };
 
-        void webhook(mail).then(markSettled, markSettled);
+        void webhook(mail).then(markSettled).catch(markSettled);
         await atStore.promise;
         expect(settled).toBe(false);
       }),
@@ -458,7 +457,7 @@ describe.skipIf(!ADMIN_URL)(
         await webhook(before);
         const [first] = sent();
         await status(held, "suspended");
-        await work(first!);
+        await work(requiredFixture(first));
         const quiet = await store(held);
         await webhook(quiet);
         expect(sent()).toHaveLength(1);
@@ -481,7 +480,7 @@ describe.skipIf(!ADMIN_URL)(
           `inbound-email/${quiet.email}`,
         ]);
 
-        const { result } = await work(sent()[1]!);
+        const { result } = await work(requiredFixture(sent()[1]));
         expect(result).toMatchObject({ routing: { status: "skipped" } });
         expect(wire.body).toHaveBeenCalledOnce();
         expect(wire.route).toHaveBeenCalledOnce();
@@ -495,7 +494,7 @@ describe.skipIf(!ADMIN_URL)(
         await webhook(mail);
         const [envelope] = sent();
         await status(held, "suspended");
-        await work(envelope!);
+        await work(requiredFixture(envelope));
         await status(held, "closed");
 
         for (let pass = 0; pass < 3; pass++) {
@@ -512,12 +511,16 @@ describe.skipIf(!ADMIN_URL)(
     it(
       "an active organization keeps processing beside a held one, even when the held mail is older",
       tracked(async () => {
-        const older = [await store(held), await store(held)];
+        const older: [
+          Awaited<ReturnType<typeof store>>,
+          Awaited<ReturnType<typeof store>>,
+        ] = [await store(held), await store(held)];
+
         await status(held, "suspended");
         const mine = await store(active);
         await scan(1);
         expect(subjects()).toEqual([[active, mine.id]]);
-        const { result } = await work(sent()[0]!);
+        const { result } = await work(requiredFixture(sent()[0]));
         expect(result).toMatchObject({ routing: { status: "skipped" } });
         expect(wire.body).toHaveBeenCalledOnce();
         expect(wire.route).toHaveBeenCalledOnce();
@@ -532,7 +535,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const held_ = async (mail: Awaited<ReturnType<typeof store>>) => {
       await webhook(mail);
-      const envelope = sent().at(-1)!;
+      const envelope = requiredFixture(sent().at(-1));
       await status(mail.owner, "suspended");
       await work(envelope);
       await status(mail.owner, "active");
@@ -565,7 +568,11 @@ describe.skipIf(!ADMIN_URL)(
     it(
       "the ledger scan neither retries nor dead-letters a suspended organization's failed handoffs, and they do not fill its limit",
       tracked(async () => {
-        const older = [await store(held), await store(held)];
+        const older: [
+          Awaited<ReturnType<typeof store>>,
+          Awaited<ReturnType<typeof store>>,
+        ] = [await store(held), await store(held)];
+
         wire.dispatch.mockResolvedValue(outage);
 
         for (const mail of older) {
@@ -578,7 +585,7 @@ describe.skipIf(!ADMIN_URL)(
           `UPDATE public.workflow_dispatch_requests
             SET next_attempt_at = now() - CASE WHEN tenant_id = $1 THEN interval '2 hours' ELSE interval '1 hour' END,
                 dispatch_attempts = CASE WHEN subject_id = $2 THEN 10 ELSE 1 END`,
-          [held, older[0]!.id],
+          [held, older[0].id],
         );
         await status(held, "suspended");
         wire.dispatch.mockReset().mockResolvedValue({
@@ -606,7 +613,7 @@ describe.skipIf(!ADMIN_URL)(
           subjects()
             .slice(1)
             .map(([, id]) => id),
-        ).toEqual([older[1]!.id]);
+        ).toEqual([older[1].id]);
       }),
     );
 
@@ -622,15 +629,15 @@ describe.skipIf(!ADMIN_URL)(
         const [envelope] = sent();
 
         if (step === "attachments") {
-          wire.settings.mockResolvedValueOnce(connection);
+          wire.settings.mockResolvedValueOnce(mailConnection());
         }
 
         wire.settings.mockImplementationOnce(async () => {
           await status(held, "suspended");
 
-          return connection;
+          return mailConnection();
         });
-        const { result } = await work(envelope!);
+        const { result } = await work(requiredFixture(envelope));
         expect(result).toEqual({ held: true });
         expect(wire.body).toHaveBeenCalledTimes(step === "body" ? 0 : 1);
         expect(wire.attachments).not.toHaveBeenCalled();
@@ -650,7 +657,7 @@ describe.skipIf(!ADMIN_URL)(
 
           return { kind: "inbox", inboxId: randomUUID(), source: "fixture" };
         });
-        const { result } = await work(envelope!);
+        const { result } = await work(requiredFixture(envelope));
         expect(result).toEqual({ held: true });
         expect(wire.route).not.toHaveBeenCalled();
         await expect(link(mail.id)).resolves.toBeNull();
@@ -683,7 +690,7 @@ describe.skipIf(!ADMIN_URL)(
 
           return await router.routeInboundToSupportHub(message);
         });
-        const { result } = await work(envelope!);
+        const { result } = await work(requiredFixture(envelope));
         expect(result).toEqual({ held: true });
 
         const written = await db.query(
@@ -754,7 +761,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         try {
-          const { result } = await work(envelope!);
+          const { result } = await work(requiredFixture(envelope));
           expect(result).toEqual({ held: true });
           await expect(supportRows(held)).resolves.toEqual({
             messages: 0,
@@ -778,28 +785,27 @@ describe.skipIf(!ADMIN_URL)(
         await webhook(mail);
         const [envelope] = sent();
 
-        const real = wire.client as {
-          from: (table: string) => unknown;
-        };
+        const real = wire.client;
 
-        const failing = new Proxy(real, {
-          get: (target, key) =>
-            key === "from"
-              ? (table: string) =>
-                  table === "tenants"
-                    ? {
-                        select: () => ({
-                          eq: () => ({
-                            maybeSingle: async () => ({
-                              data: null,
-                              error: { message: "fixture outage" },
-                            }),
-                          }),
-                        }),
-                      }
-                    : target.from(table)
-              : Reflect.get(target, key),
-        });
+        const failing = {
+          ...client,
+          from(table: string) {
+            if (table === "tenants") {
+              return {
+                select: () => ({
+                  eq: () => ({
+                    maybeSingle: async () => ({
+                      data: null,
+                      error: { message: "fixture outage" },
+                    }),
+                  }),
+                }),
+              };
+            }
+
+            return client.from(table);
+          },
+        };
 
         wire.route.mockImplementation(async (message) => {
           wire.client = failing;
@@ -812,19 +818,25 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         try {
-          const attempts = 1 + inboundEmailProcessing.opts.retries;
+          const attempts =
+            1 + requiredFixture(inboundEmailProcessing.opts.retries);
+
           let failure: Error | undefined;
 
+          const statusFailure: unknown = expect.stringContaining(
+            "inbound_tenant_status_failed",
+          );
+
           for (let attempt = 0; attempt < attempts; attempt++) {
-            const run = await work(envelope!);
+            const run = await work(requiredFixture(envelope));
             expect(run.error).toMatchObject({
-              message: expect.stringContaining("inbound_tenant_status_failed"),
+              message: statusFailure,
             });
             failure = new Error(readText(readRow(run.error).message));
           }
 
           expect(wire.route).toHaveBeenCalledTimes(attempts);
-          await inboundEmailProcessing.opts.onFailure({
+          await requiredFixture(inboundEmailProcessing.opts.onFailure)({
             event: {
               name: "inngest/function.failed",
               data: {
@@ -868,7 +880,9 @@ describe.skipIf(!ADMIN_URL)(
         await webhook(mail);
         const [old] = sent();
         await status(held, "suspended");
-        expect((await work(old!)).result).toEqual({ held: true });
+        expect((await work(requiredFixture(old))).result).toEqual({
+          held: true,
+        });
         await expect(link(mail.id)).resolves.toBeNull();
         await status(held, "active");
         await scan();
@@ -877,8 +891,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(ids).toHaveLength(2);
         expect(ids[1]).not.toBe(ids[0]);
         await expect(link(mail.id)).resolves.toBe(ids[1]);
-        expect((await work(old!)).result).toEqual({ superseded: true });
-        await work(sent()[1]!);
+        expect((await work(requiredFixture(old))).result).toEqual({
+          superseded: true,
+        });
+        await work(requiredFixture(sent()[1]));
         expect(wire.body).toHaveBeenCalledOnce();
       }),
     );
@@ -891,16 +907,20 @@ describe.skipIf(!ADMIN_URL)(
         await webhook(mail);
         const [initial] = sent();
         await status(held, "suspended");
-        expect((await work(initial!)).result).toEqual({ held: true });
+        expect((await work(requiredFixture(initial))).result).toEqual({
+          held: true,
+        });
         await status(held, "active");
         await scan(undefined, new Date(Date.now() + 120_000));
         expect(sent()).toHaveLength(2);
         expect(readRow(sent()[1]).dispatchRequestId).not.toBe(
           readRow(initial).dispatchRequestId,
         );
-        expect((await work(initial!)).result).toEqual({ superseded: true });
+        expect((await work(requiredFixture(initial))).result).toEqual({
+          superseded: true,
+        });
         expect(provider()).toBe(0);
-        await work(sent()[1]!);
+        await work(requiredFixture(sent()[1]));
         expect(wire.body).toHaveBeenCalledOnce();
       }),
     );
@@ -928,7 +948,9 @@ describe.skipIf(!ADMIN_URL)(
         async function suspendDuringRead() {
           await webhook(mail);
           await status(held, "suspended");
-          expect((await work(sent()[0]!)).result).toEqual({ held: true });
+          expect((await work(requiredFixture(sent()[0]))).result).toEqual({
+            held: true,
+          });
           await expect(link(mail.id)).resolves.toBeNull();
         }
 
@@ -947,8 +969,7 @@ describe.skipIf(!ADMIN_URL)(
 
               if (
                 !interleaved &&
-                previous.data &&
-                typeof previous.data === "object" &&
+                isRecord(previous.data) &&
                 "id" in previous.data &&
                 previous.data.id === priorId
               ) {
@@ -1003,7 +1024,9 @@ describe.skipIf(!ADMIN_URL)(
         await webhook(mail);
         const [winner] = sent();
         await status(held, "suspended");
-        expect((await work(winner!)).result).toEqual({ held: true });
+        expect((await work(requiredFixture(winner))).result).toEqual({
+          held: true,
+        });
         await expect(link(mail.id)).resolves.toBeNull();
         expect(sent()).toHaveLength(1);
       }),
@@ -1138,7 +1161,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const loserId = readRowId(loser.rows[0]);
-        await scan(undefined, loser.rows[0]!.next_attempt_at);
+        await scan(undefined, requiredFixture(loser.rows[0]).next_attempt_at);
         expect(sent().map((e) => e.dispatchRequestId)).toEqual([resumeId]);
 
         const retired = await db.query(
@@ -1153,7 +1176,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(sent().map((e) => e.dispatchRequestId)).toEqual([resumeId]);
 
         const stale = await work({
-          ...sent()[0]!,
+          ...requiredFixture(sent()[0]),
           dispatchRequestId: loserId,
         });
 
@@ -1169,7 +1192,7 @@ describe.skipIf(!ADMIN_URL)(
         wire.route.mockImplementation(router.routeInboundToSupportHub);
 
         try {
-          const { result } = await work(sent()[0]!);
+          const { result } = await work(requiredFixture(sent()[0]));
           expect(result).toMatchObject({ routing: { status: "routed" } });
           expect(wire.body).toHaveBeenCalledOnce();
           expect(wire.route).toHaveBeenCalledOnce();
@@ -1207,7 +1230,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const resumeId = readRowId(orphan.rows[0]);
         wire.dispatch.mockClear();
-        await scan(1, orphan.rows[0]!.next_attempt_at);
+        await scan(1, requiredFixture(orphan.rows[0]).next_attempt_at);
         expect(subjects()).toEqual([
           [active, first.id],
           [held, mail.id],
@@ -1234,7 +1257,7 @@ describe.skipIf(!ADMIN_URL)(
         wire.dispatch.mockClear().mockResolvedValueOnce(outage);
         await scan();
 
-        const [resume] = (await ledger(mail.id)).filter((r) =>
+        const resume = (await ledger(mail.id)).find((r) =>
           String(r.idempotency_key).startsWith("inbound-email-resume/"),
         );
 
@@ -1260,10 +1283,12 @@ describe.skipIf(!ADMIN_URL)(
 
           return { kind: "inbox", inboxId: randomUUID(), source: "fixture" };
         });
-        expect((await work(envelope!)).result).toEqual({ held: true });
+        expect((await work(requiredFixture(envelope))).result).toEqual({
+          held: true,
+        });
         await status(held, "active");
         await scan();
-        const { result } = await work(sent().at(-1)!);
+        const { result } = await work(requiredFixture(sent().at(-1)));
         expect(result).toMatchObject({ routing: { status: "skipped" } });
         expect(wire.attachments).toHaveBeenCalledOnce();
         expect(wire.body).toHaveBeenCalledOnce();
@@ -1342,7 +1367,7 @@ describe.skipIf(!ADMIN_URL)(
           tenantId: held,
           defaultFromEmail: `team@${held}.example`,
           defaultFromName: "Team",
-          encryptedApiKey: "local-fixture",
+          encryptedApiKey: encryptResendApiKey("local-fixture"),
           apiKeyHint: "fixture",
         });
 
@@ -1351,7 +1376,7 @@ describe.skipIf(!ADMIN_URL)(
         const proved = await recordVerifiedProviderFacts({
           membershipId: who.assignment,
           actorUserId: who.user,
-          connectionVerifiedAt: saved.connection_verified_at!,
+          connectionVerifiedAt: requiredFixture(saved.connection_verified_at),
           facts: {
             domainAuthenticated: true,
             dkimVerified: true,
@@ -1417,14 +1442,14 @@ describe.skipIf(!ADMIN_URL)(
           tenantId: active,
           defaultFromEmail: `team@${active}.example`,
           defaultFromName: "Team",
-          encryptedApiKey: "local-fixture",
+          encryptedApiKey: encryptResendApiKey("local-fixture"),
           apiKeyHint: "fixture",
         });
 
         const proved = await recordVerifiedProviderFacts({
           membershipId: who.assignment,
           actorUserId: who.user,
-          connectionVerifiedAt: saved.connection_verified_at!,
+          connectionVerifiedAt: requiredFixture(saved.connection_verified_at),
           facts: {
             domainAuthenticated: true,
             dkimVerified: true,

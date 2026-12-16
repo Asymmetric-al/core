@@ -1,3 +1,4 @@
+import type { JsonObject } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -51,14 +52,12 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       `${user}@example.test`,
     ]);
 
-    if (withProfile) {
-      await db.query(
-        "INSERT INTO public.profiles(id,email) VALUES($1,$2) ON CONFLICT(id) DO NOTHING",
-        [user, `${user}@example.test`],
-      );
-    } else {
-      await db.query("DELETE FROM public.profiles WHERE user_id=$1", [user]);
-    }
+    await (withProfile
+      ? db.query(
+          "INSERT INTO public.profiles(id,email) VALUES($1,$2) ON CONFLICT(id) DO NOTHING",
+          [user, `${user}@example.test`],
+        )
+      : db.query("DELETE FROM public.profiles WHERE user_id=$1", [user]));
 
     const assignment = readRowId(
       (
@@ -390,21 +389,27 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
   it("names the original fund before any correction", () =>
     inTx(db, async () => {
       const gift = await postedLine();
-      await gift.names("fund_name", "R1a fund");
+      await expect(gift.names("fund_name", "R1a fund")).resolves.toContain(
+        "R1a fund",
+      );
     }));
 
   it("names the corrected fund from giving history", () =>
     inTx(db, async () => {
       const gift = await postedLine();
       await gift.move(gift.newFund);
-      await gift.names("fund_name", "Field education");
+      await expect(
+        gift.names("fund_name", "Field education"),
+      ).resolves.toContain("Field education");
     }));
 
   it("names the public worker after a transfer to a worker fund", () =>
     inTx(db, async () => {
       const gift = await postedLine();
       await gift.move(gift.workerFund);
-      await gift.names("worker_public_name", "Field partner");
+      await expect(
+        gift.names("worker_public_name", "Field partner"),
+      ).resolves.toContain("Field partner");
     }));
 
   it("exports Project when a transfer targets a do-not-publish worker whose alias history can show", () =>
@@ -422,14 +427,18 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       const gift = await postedLine("worker");
       await gift.protectWorker(true);
       await gift.move(gift.newFund);
-      await gift.names("fund_name", "Field education");
+      await expect(
+        gift.names("fund_name", "Field education"),
+      ).resolves.toContain("Field education");
     }));
 
   it("names the current designation from giving history", () =>
     inTx(db, async () => {
       const gift = await postedLine();
       await gift.designate("Training places");
-      await gift.names("fund_name", "Training places");
+      await expect(
+        gift.names("fund_name", "Training places"),
+      ).resolves.toContain("Training places");
     }));
 
   it("drops a superseded designation when the next correction changes the fund", () =>
@@ -576,7 +585,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         giftId: string,
         revision: number,
         action: string,
-        proposal: Record<string, unknown>,
+        proposal: JsonObject,
       ) => {
         const res = await asCaller(
           db,
@@ -984,7 +993,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         giftId: string,
         revision: number,
         action: string,
-        proposal: Record<string, unknown>,
+        proposal: JsonObject,
       ) => {
         const res = await asCaller(
           db,

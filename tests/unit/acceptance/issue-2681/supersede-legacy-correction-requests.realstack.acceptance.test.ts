@@ -231,7 +231,7 @@ describe.skipIf(!ADMIN_URL)(
         const readTasks = async () => {
           const result = await db.query<{
             id: string;
-            row_json: Record<string, unknown>;
+            row_json: unknown;
           }>(
             `SELECT id, to_jsonb(t) AS row_json
                FROM public.mission_control_tasks AS t
@@ -247,7 +247,9 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
 
-          return new Map(result.rows.map((row) => [row.id, row.row_json]));
+          return new Map(
+            result.rows.map((row) => [row.id, readRow(row.row_json)]),
+          );
         };
 
         const tasksBefore = await readTasks();

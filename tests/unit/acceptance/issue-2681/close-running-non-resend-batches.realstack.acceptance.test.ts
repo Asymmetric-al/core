@@ -495,9 +495,9 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-          expect(queueA).toEqual([
-            { id: expect.any(String), name: "Finance Operations" },
-          ]);
+          const queueId: unknown = expect.any(String);
+
+          expect(queueA).toEqual([{ id: queueId, name: "Finance Operations" }]);
           expect(tasksA, "exactly one task, for the running item").toEqual([
             expect.objectContaining({
               id: running?.task_id,

@@ -4,6 +4,7 @@ import { Client } from "pg";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   describe,
   expect,
@@ -28,14 +29,18 @@ import {
 import type { LaneOrg } from "./notification-lane-harness";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { runEveNotificationSweep } from "../../../../packages/eve-runtime/src/notifications/sweep";
-import { readRow, readRows } from "./postgres-result";
+import { readRow, readRows, readText } from "./postgres-result";
+
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
 
 const WEBHOOK = "https://discord.com/api/webhooks/2681/lane-sweep-token";
 
 type Call = {
   url: string;
   authorization: string | null;
-  body: Record<string, unknown>;
+  body: ReturnType<typeof readRow>;
 };
 
 const http = vi.hoisted(() => ({
@@ -56,7 +61,10 @@ vi.mock("@asym/database/supabase/admin", async () => {
       return {
         client: {
           ...client,
-          rpc: async (name: string, params: Record<string, unknown> = {}) =>
+          rpc: async (
+            name: string,
+            params: NonNullable<Parameters<typeof client.rpc>[1]> = {},
+          ) =>
             name === "claim_eve_notification_record" &&
             http.faults.has(String(params.p_notification_id))
               ? {
@@ -132,10 +140,8 @@ async function provider(input: RequestInfo | URL, init?: RequestInit) {
   const url = String(input instanceof Request ? input.url : input);
   const headers = new Headers(init?.headers);
 
-  const body = JSON.parse(String(init?.body ?? "{}")) as Record<
-    string,
-    unknown
-  >;
+  const inputBody = init?.body ?? "{}";
+  const body = readRow(JSON.parse(readText(inputBody)));
 
   http.calls.push({
     url,
@@ -147,10 +153,13 @@ async function provider(input: RequestInfo | URL, init?: RequestInit) {
     ? `re_${randomUUID()}`
     : `discord-${randomUUID()}`;
 
-  return new Response(JSON.stringify({ id }), {
-    status: http.status,
-    headers: { "content-type": "application/json" },
-  });
+  return Response.json(
+    { id },
+    {
+      status: http.status,
+      headers: { "content-type": "application/json" },
+    },
+  );
 }
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -274,9 +283,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(discord).toHaveLength(1);
+        const discordMessageId: unknown = expect.stringMatching(/^discord-/u);
+
         await expect(laneRow(db, aRecord)).resolves.toMatchObject({
           status: "delivered",
-          provider_message_id: expect.stringMatching(/^discord-/u),
+          provider_message_id: discordMessageId,
         });
 
         const mails = http.calls.filter((call) =>
@@ -291,8 +302,15 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(sent).toHaveLength(1);
-          expect(String(sent[0]!.body.from)).toContain(side.fromEmail);
-          const to = sent[0]!.body.to as string[];
+          const [delivery] = sent;
+          assert.isDefined(delivery);
+          const { from, to } = delivery.body;
+          expect(String(from)).toContain(side.fromEmail);
+
+          if (!Array.isArray(to) || !to.every(isText)) {
+            throw new TypeError("Expected recipient addresses");
+          }
+
           expect(to).toHaveLength(1);
           expect(to[0]).toContain(side.admin.email);
         }
@@ -485,9 +503,11 @@ describe.skipIf(!ADMIN_URL)(
           [bRecord, b.tenant],
         ]);
 
-        const mine = consults.calls.filter((call) =>
-          owners.has(call.targetKey.split(":")[1]!),
-        );
+        const mine = consults.calls.filter((call) => {
+          const id = call.targetKey.split(":")[1];
+
+          return id !== undefined && owners.has(id);
+        });
 
         expect(mine.map((call) => call.targetKey).sort()).toEqual(
           [
@@ -497,7 +517,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         for (const call of mine) {
-          const id = call.targetKey.split(":")[1]!;
+          const id = readText(call.targetKey.split(":")[1]);
           expect(call.tenantId).toBe(owners.get(id));
           expect(call.sessionId).toBe(`notification:${id}:1`);
 

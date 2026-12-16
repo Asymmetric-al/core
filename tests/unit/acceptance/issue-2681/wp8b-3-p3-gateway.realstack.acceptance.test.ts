@@ -19,6 +19,7 @@ import {
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 
 import type { EmailSendResult } from "@asym/email/types";
+import type { SuppressionAuditEntry } from "../../../../packages/api/src/email/gateway";
 import { readRowId, readText } from "./postgres-result";
 
 function must<T>(value: T | null | undefined): T {
@@ -188,7 +189,7 @@ describe.skipIf(!ADMIN_URL)(
         [blocked.donor],
       );
       const p = provider();
-      const audits: Record<string, unknown>[] = [];
+      const audits: Pick<SuppressionAuditEntry, "recordId" | "details">[] = [];
       expect(
         (await send(blocked, mailDeps(replay.url, p.send, { audits }))).status,
       ).toBe("suppressed");

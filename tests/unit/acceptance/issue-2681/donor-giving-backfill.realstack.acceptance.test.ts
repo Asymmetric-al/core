@@ -264,7 +264,7 @@ describe.skipIf(!ADMIN_URL)(
       side: Side,
       books: Books,
       gift: string,
-      line: string | null,
+      line: string | null | undefined,
       cents: number,
     ) {
       await role(db, null);
@@ -494,7 +494,7 @@ describe.skipIf(!ADMIN_URL)(
         const first: Record<string, unknown[]> = {};
         const untouched = await figures(w.B.side.tenant);
 
-        for (const org of [w.A, w.B]) {
+        const runBackfill = async (org: Org) => {
           const run = cli(org.side.tenant);
           expect(run.status, run.stdout + run.stderr).toBe(0);
           expect(run.stdout).toContain(
@@ -508,15 +508,15 @@ describe.skipIf(!ADMIN_URL)(
             expected_keys: 6,
             stored_keys: 6,
           });
+        };
 
-          if (org === w.A) {
-            await expect(figures(w.B.side.tenant)).resolves.toEqual(untouched);
-            await expect(coverage(w.B.side.tenant)).resolves.toMatchObject({
-              complete: false,
-              missing_keys: 3,
-            });
-          }
-        }
+        await runBackfill(w.A);
+        await expect(figures(w.B.side.tenant)).resolves.toEqual(untouched);
+        await expect(coverage(w.B.side.tenant)).resolves.toMatchObject({
+          complete: false,
+          missing_keys: 3,
+        });
+        await runBackfill(w.B);
 
         for (const org of [w.A, w.B]) {
           await lateDonor(org.side);
@@ -581,7 +581,10 @@ describe.skipIf(!ADMIN_URL)(
           const t = org.side.tenant;
           const late = await lateDonor(org.side, behind());
           const secondDonor = must(org.donors[1]);
-          expect(late < secondDonor).toBe(true);
+          expect(late).toSatisfy(
+            (id: string) => id < secondDonor,
+            `late donor must sort before ${secondDonor}`,
+          );
           expect(gaps(await coverage(t))).toEqual({
             missing: 2,
             extra: 0,
@@ -971,7 +974,7 @@ describe.skipIf(!ADMIN_URL)(
                     fx.A,
                     A.books,
                     aheadGift.id,
-                    aheadGift.lines[0]!,
+                    aheadGift.lines[0],
                     -1500,
                   );
                   await kit.directCorrections(admin);
@@ -1139,7 +1142,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(blind).not.toBe(shipped);
 
-        const probe = () => entry(c.fx.A, c.A, c.old.id, c.old.lines[0]!, -100);
+        const probe = () => entry(c.fx.A, c.A, c.old.id, c.old.lines[0], -100);
 
         await db.query("SAVEPOINT calibrate");
         await db.query(blind);

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
+  requiredFixture,
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
@@ -17,7 +18,7 @@ import {
   staff,
   uniqueEmail,
 } from "./wp8a-rest1-harness";
-import type { Side, Staff } from "./wp8a-rest1-harness";
+import type { Row, Side, Staff } from "./wp8a-rest1-harness";
 import {
   readPostedLines,
   readRow,
@@ -115,10 +116,8 @@ const upBody = () => {
 };
 
 const downBody = () =>
-  migration()
-    .match(
-      /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-    )?.[1]
+  /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+    .exec(migration())?.[1]
     ?.replaceAll(/^-- ?/gm, "");
 
 type Allocation = {
@@ -127,8 +126,6 @@ type Allocation = {
   fee?: boolean;
   amount: number;
 };
-
-type Row = Record<string, unknown>;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -221,7 +218,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function workerForUser(
       side: Side,
-      userId: string,
+      userId: Staff["user"],
       label: string,
     ): Promise<Staff & { worker: string }> {
       await role(db, null);
@@ -491,7 +488,7 @@ describe.skipIf(!ADMIN_URL)(
       return new Map(
         (await followers(who)).map((row) => [
           readRowId(row),
-          row.donor_total_given as string,
+          readText(row.donor_total_given),
         ]),
       );
     }
@@ -540,7 +537,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function downToBase() {
       await role(db, null);
-      await db.query(downBody()!);
+      await db.query(requiredFixture(downBody()));
     }
 
     it("registers the figure helper owner-only with one overload, keeps every replaced function's signature, shape, marks, settings and grants, and leaves the line reader as it was", () =>
@@ -732,7 +729,7 @@ describe.skipIf(!ADMIN_URL)(
           [hidden, "Restricted donor label"],
           [secondGift, "Second worker label"],
         ] as const) {
-          await successor(A, gift.id, gift.lines[0]!, finance, {
+          await successor(A, gift.id, requiredFixture(gift.lines[0]), finance, {
             action: "designation_correction",
             designation: label,
           });
@@ -819,14 +816,20 @@ describe.skipIf(!ADMIN_URL)(
           { day: 1 },
         );
 
-        await successor(A, giftA.id, giftA.lines[0]!, finance, {
+        await successor(A, giftA.id, requiredFixture(giftA.lines[0]), finance, {
           action: "designation_correction",
           designation: "Label in A",
         });
-        await successor(B, giftB.id, giftB.lines[0]!, financeB, {
-          action: "designation_correction",
-          designation: "Label in B",
-        });
+        await successor(
+          B,
+          giftB.id,
+          requiredFixture(giftB.lines[0]),
+          financeB,
+          {
+            action: "designation_correction",
+            designation: "Label in B",
+          },
+        );
 
         expect(labels(await page(inA))).toEqual(
           new Map([[giftA.id, [partnerA, "Label in A"]]]),
@@ -1113,7 +1116,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(pick()).resolves.toEqual(["10000", "10000", "10000", "0"]);
 
         for (const gift of gifts) {
-          await entry(A, gift.id, gift.lines[1]!, -100);
+          await entry(A, gift.id, requiredFixture(gift.lines[1]), -100);
         }
 
         await expect(
@@ -1122,22 +1125,27 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual(["10000", "10000", "10000", "0"]);
 
         for (const gift of gifts) {
-          await entry(A, gift.id, gift.lines[0]!, -2500);
+          await entry(A, gift.id, requiredFixture(gift.lines[0]), -2500);
         }
 
         await expect(pick()).resolves.toEqual(["7500", "7500", "10000", "0"]);
 
         for (const gift of gifts) {
-          await entry(A, gift.id, gift.lines[0]!, -7500);
-          await entry(A, gift.id, gift.lines[1]!, -200);
+          await entry(A, gift.id, requiredFixture(gift.lines[0]), -7500);
+          await entry(A, gift.id, requiredFixture(gift.lines[1]), -200);
         }
 
-        await entry(A, zeroGift.id, zeroGift.lines[0]!, -10_000);
+        await entry(
+          A,
+          zeroGift.id,
+          requiredFixture(zeroGift.lines[0]),
+          -10_000,
+        );
         await expect(pick()).resolves.toEqual(["0", "0", "0", "0"]);
 
         for (const gift of gifts) {
-          await entry(A, gift.id, gift.lines[0]!, 10_000);
-          await entry(A, gift.id, gift.lines[1]!, 300);
+          await entry(A, gift.id, requiredFixture(gift.lines[0]), 10_000);
+          await entry(A, gift.id, requiredFixture(gift.lines[1]), 300);
         }
 
         await expect(pick()).resolves.toEqual(["10000", "10000", "0", "0"]);
@@ -1185,7 +1193,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(pick()).resolves.toEqual(["3700", "3700"]);
 
         for (const gift of moves) {
-          await successor(A, gift.id, gift.lines[0]!, finance, {
+          await successor(A, gift.id, requiredFixture(gift.lines[0]), finance, {
             action: "fund_correction",
             from: workerFund,
             to: otherFund,
@@ -1195,7 +1203,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(pick()).resolves.toEqual(["1500", "1500"]);
 
         for (const gift of moves) {
-          await successor(A, gift.id, gift.lines[0]!, finance, {
+          await successor(A, gift.id, requiredFixture(gift.lines[0]), finance, {
             action: "fund_correction",
             from: otherFund,
             to: workerFund,
@@ -1205,7 +1213,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(pick()).resolves.toEqual(["3700", "3700"]);
 
         for (const gift of comesIn) {
-          await successor(A, gift.id, gift.lines[0]!, finance, {
+          await successor(A, gift.id, requiredFixture(gift.lines[0]), finance, {
             action: "fund_correction",
             from: otherFund,
             to: workerFund,
@@ -1321,10 +1329,14 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const expectedOrder = [...rows]
-          .map((row) => [row.created_at as string, readRowId(row)] as const)
-          .sort(([a, x], [b, y]) =>
-            a === b ? (x < y ? -1 : 1) : a < b ? 1 : -1,
-          )
+          .map((row) => [readText(row.created_at), readRowId(row)] as const)
+          .sort(([a, x], [b, y]) => {
+            if (a === b) {
+              return x < y ? -1 : 1;
+            }
+
+            return a < b ? 1 : -1;
+          })
           .map(([, requestId]) => requestId);
 
         expect(rows.map((row) => row.id)).toEqual(expectedOrder);
@@ -1465,14 +1477,16 @@ describe.skipIf(!ADMIN_URL)(
             [FOLLOWERS, PARTNERS, PAGE],
           );
 
-          const helpers = (
-            await db.query(
-              "SELECT to_regprocedure($1) IS NOT NULL AS figures, to_regprocedure($2) IS NOT NULL AS visible",
-              [FIGURES_HELPER, VISIBLE_HELPER],
-            )
-          ).rows[0];
+          const helpers = readRow(
+            (
+              await db.query(
+                "SELECT to_regprocedure($1) IS NOT NULL AS figures, to_regprocedure($2) IS NOT NULL AS visible",
+                [FIGURES_HELPER, VISIBLE_HELPER],
+              )
+            ).rows[0],
+          );
 
-          return { functions: rows, helpers };
+          return { functions: readRows(rows), helpers };
         };
 
         await role(db, null);

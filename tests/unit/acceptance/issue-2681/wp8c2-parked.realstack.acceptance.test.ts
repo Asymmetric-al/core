@@ -125,7 +125,11 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       generation?: number;
       kind?: string;
       proof?: string;
-      lines?: unknown;
+      lines?: {
+        fund_id?: string;
+        missionary_id?: string | null;
+        amount: number;
+      }[];
     } = {},
   ) =>
     asCaller(
@@ -139,7 +143,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         action,
         "Reviewed payment evidence",
         opts.proof ?? null,
-        opts.lines ? JSON.stringify(opts.lines) : null,
+        opts.lines === undefined ? null : JSON.stringify(opts.lines),
       ],
     );
 
@@ -499,11 +503,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       ).toBe(false);
 
       for (const writer of ["tenant_guard", "service_role", "postgres"]) {
-        if (writer === "tenant_guard") {
-          await enterAs(db, writer, A.tenant);
-        } else {
-          await role(db, writer === "postgres" ? null : writer);
-        }
+        await (writer === "tenant_guard"
+          ? enterAs(db, writer, A.tenant)
+          : role(db, writer === "postgres" ? null : writer));
 
         for (const reference of [pi, paymentIntent()]) {
           await expect(

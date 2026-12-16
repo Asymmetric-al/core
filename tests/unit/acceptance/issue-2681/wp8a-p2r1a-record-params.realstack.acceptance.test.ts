@@ -1,3 +1,4 @@
+import type { Json, Tables } from "@asym/database/types";
 import { readText } from "./postgres-result";
 import { randomUUID } from "node:crypto";
 
@@ -54,16 +55,16 @@ describe.skipIf(!ADMIN_URL)(
 
     async function guardInsertOutbox(
       intake: Intake,
-      columns: Record<string, unknown>,
-      paramsFor?: (operationId: string) => unknown,
+      columns: Partial<Tables<"donation_saga_outbox">>,
+      paramsFor?: (operationId: string) => Json,
     ) {
-      const operationId = (columns.id as string) ?? randomUUID();
+      const operationId = columns.id ?? randomUUID();
 
       const params = paramsFor
         ? paramsFor(operationId)
         : requestParams(operationId, intake.donationId, intake.amount);
 
-      const base: Record<string, unknown> = {
+      const base = {
         id: operationId,
         tenant_id: intake.side.tenant,
         donation_id: intake.donationId,
@@ -79,7 +80,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const merged = { ...base, ...columns };
       const names = Object.keys(merged);
-      const values = names.map((n) => merged[n]);
+      const values = Object.values(merged);
       await grant(db, GUARD_TEST_GRANTS);
       await enterAs(db, "tenant_guard", intake.side.tenant);
 
@@ -124,16 +125,14 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await guardIntake(db, fx.A);
         const op = intake.operationId;
 
-        const base = () =>
-          requestParams(
-            op,
-            intake.donationId,
-            intake.amount,
-            "usd",
-            "card",
-          ) as Record<string, unknown> & { metadata: Record<string, unknown> };
+        const base = (): {
+          amount: number;
+          currency: string;
+          metadata: Record<string, string | number | boolean | null>;
+          payment_method_types?: string[];
+        } => requestParams(op, intake.donationId, intake.amount, "usd", "card");
 
-        const variants: [string, () => unknown][] = [
+        const variants: [string, () => Json][] = [
           ["an extra top-level key", () => ({ ...base(), description: "x" })],
           [
             "the amount as a string",
@@ -370,17 +369,19 @@ describe.skipIf(!ADMIN_URL)(
             estimated_fee_cents: "300",
           };
 
+          const { automatic_payment_methods: _automatic, ...defaults } =
+            requestParams(op, intake.donationId, intake.amount);
+
           const p = {
-            ...requestParams(op, intake.donationId, intake.amount),
+            ...defaults,
             metadata: {
               asym_operation: op,
               asym_intake: intake.donationId,
               ...fee,
             },
             payment_method_types: METHOD_TYPES[method],
-          } as Record<string, unknown>;
+          };
 
-          delete p.automatic_payment_methods;
           const r = await setParams(op, p);
           got.push(`${method}: ${r.ok ? "ok" : checkOf(r)}`);
         }
@@ -428,7 +429,7 @@ describe.skipIf(!ADMIN_URL)(
           [intake.operationId],
         );
 
-        const cases: [string, Record<string, unknown>][] = [
+        const cases: [string, Partial<Tables<"donation_saga_outbox">>][] = [
           ["sending", { status: "sending" }],
           ["the default status", { status: "pending" }],
           ["an attempt", { attempt_count: 1 }],

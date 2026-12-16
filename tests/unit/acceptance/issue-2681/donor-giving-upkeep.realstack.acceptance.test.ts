@@ -637,11 +637,7 @@ describe.skipIf(!ADMIN_URL)(
             lines: [{ amount: 2500 }],
           });
 
-          if (lane === "auto_post") {
-            await approve(second);
-          } else {
-            await autoPost(second);
-          }
+          await (lane === "auto_post" ? approve(second) : autoPost(second));
 
           await holds([w.A.tenant, w.B.tenant]);
 
@@ -736,9 +732,11 @@ describe.skipIf(!ADMIN_URL)(
         const dispute = `dp_${randomUUID().replaceAll("-", "")}`;
         await event(disputed, "dispute", "lost", 10_000, dispute);
         await holds([w.A.tenant, w.B.tenant]);
+        const updatedAt: unknown = expect.any(String);
+
         await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toMatchObject({
           ...before,
-          updated_at: expect.any(String),
+          updated_at: updatedAt,
           last_gift_id: gift,
         });
 
@@ -788,11 +786,11 @@ describe.skipIf(!ADMIN_URL)(
           db,
           w.other,
           "select public.decide_contribution_change_request($1,'approve',$2,true) r",
-          [resultOf<{ id: string }>(requested).id, "Reviewed decision"],
+          [readRowId(resultOf(requested)), "Reviewed decision"],
         );
 
         expect(decided.ok, decided.message).toBe(true);
-        expect(resultOf<{ status: string }>(decided).status).toBe("approved");
+        expect(resultOf(decided).status).toBe("approved");
         await holds([w.A.tenant, w.B.tenant]);
         await expect(rowOf(w.A.tenant, s.giver.id)).resolves.toMatchObject({
           designated_cents: "10600",
@@ -990,7 +988,13 @@ describe.skipIf(!ADMIN_URL)(
 
         expect((await rowOf(w.A.tenant, d))?.last_gift_id).toBe(ids[2]);
 
-        await entry(w.A, books, ids[2], must(gifts[ids[2]]).lines[0]!, -400);
+        await entry(
+          w.A,
+          books,
+          ids[2],
+          must(must(gifts[ids[2]]).lines[0]),
+          -400,
+        );
         await holds([w.A.tenant, w.B.tenant]);
         await expect(rowOf(w.A.tenant, d)).resolves.toMatchObject({
           last_gift_id: ids[2],
@@ -998,11 +1002,23 @@ describe.skipIf(!ADMIN_URL)(
           last_fee_cover_cents: "50",
         });
 
-        await entry(w.A, books, ids[0], must(gifts[ids[0]]).lines[0]!, -1);
+        await entry(w.A, books, ids[0], must(must(gifts[ids[0]]).lines[0]), -1);
         await holds([w.A.tenant, w.B.tenant]);
 
-        await entry(w.A, books, ids[2], must(gifts[ids[2]]).lines[0]!, -600);
-        await entry(w.A, books, ids[2], must(gifts[ids[2]]).lines[1]!, -50);
+        await entry(
+          w.A,
+          books,
+          ids[2],
+          must(must(gifts[ids[2]]).lines[0]),
+          -600,
+        );
+        await entry(
+          w.A,
+          books,
+          ids[2],
+          must(must(gifts[ids[2]]).lines[1]),
+          -50,
+        );
         await holds([w.A.tenant, w.B.tenant]);
         await expect(rowOf(w.A.tenant, d)).resolves.toMatchObject({
           gift_count: "2",
@@ -1276,8 +1292,8 @@ describe.skipIf(!ADMIN_URL)(
           ],
           [
             "a header counted twice",
-            `designated_cents = designated_cents + ${1790}, gift_count = gift_count + 1,
-             named_designated_cents = named_designated_cents + ${1790}, named_gift_count = named_gift_count + 1`,
+            `designated_cents = designated_cents + 1790, gift_count = gift_count + 1,
+             named_designated_cents = named_designated_cents + 1790, named_gift_count = named_gift_count + 1`,
           ],
         ];
 
@@ -1788,7 +1804,6 @@ describe.skipIf(!ADMIN_URL)(
         let found: { tenant_id: string; donor_id: string; currency: string }[] =
           [];
 
-        let passed = false;
         let restoreError: unknown;
         let monthCoverage: { tenant: string; complete: boolean }[] = [];
 
@@ -1883,7 +1898,6 @@ describe.skipIf(!ADMIN_URL)(
             ready: true,
           });
           await holds(fixture);
-          passed = true;
         } finally {
           await a.query("ROLLBACK").catch(() => undefined);
           await a.end().catch(() => undefined);
@@ -1960,20 +1974,18 @@ describe.skipIf(!ADMIN_URL)(
             [JSON.stringify(found)],
           );
           await cleanup(fx, []);
-
-          if (passed) {
-            expect(
-              restoreError === undefined ? undefined : String(restoreError),
-              "the month rebuild in finally ends without an error",
-            ).toBeUndefined();
-            expect(
-              monthCoverage,
-              "the month table is rebuilt and complete for both organizations of the fixture, read before the cleanup",
-            ).toEqual(
-              [...fixture].sort().map((tenant) => ({ tenant, complete: true })),
-            );
-          }
         }
+
+        expect(
+          restoreError,
+          "the month rebuild in finally ends without an error",
+        ).toBeUndefined();
+        expect(
+          monthCoverage,
+          "the month table is rebuilt and complete for both organizations of the fixture, read before the cleanup",
+        ).toEqual(
+          [...fixture].sort().map((tenant) => ({ tenant, complete: true })),
+        );
       });
 
       it("serializes two gifts of one donor without a lost update, lets an unrelated donor pass, and survives a failed first transaction (D-18, AL-2681: the unrelated donor is on another month shard than the first, so the same-month month bucket row cannot make it wait)", async () => {
@@ -2583,12 +2595,14 @@ describe.skipIf(!ADMIN_URL)(
           Plan: ReturnType<typeof readRow>;
         };
 
-        const COMMANDS = [
+        const COMMANDS = new Set([
           "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
           "select public.reduce_deferred_refund($1,$2) r",
-        ];
+        ]);
 
-        async function measure(run: () => Promise<unknown>) {
+        async function measure(
+          run: () => ReturnType<typeof approve> | ReturnType<typeof event>,
+        ) {
           const logged: Logged[] = [];
 
           const collect = ({ message }: { message?: string }) => {
@@ -2622,7 +2636,7 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           const command = logged.findIndex((l) =>
-            COMMANDS.includes(l["Query Text"].trim()),
+            COMMANDS.has(l["Query Text"].trim()),
           );
 
           expect(command).toBeGreaterThanOrEqual(0);

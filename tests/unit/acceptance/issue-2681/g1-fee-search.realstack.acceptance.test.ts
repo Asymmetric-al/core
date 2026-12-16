@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
+  compareText,
+  explainPlan,
   IN_MIGRATE_JOB,
   asCaller,
   existingDonor,
@@ -123,14 +125,12 @@ describe.skipIf(!ADMIN_URL)(
       return await read(who, sql, params);
     }
 
-    async function nestedPlans(run: () => Promise<unknown>) {
+    async function nestedPlans(run: () => Promise<void>) {
       const logged: Plan[][] = [];
 
       const collect = ({ message }: { message?: string }) => {
         if (message?.includes('"Query Text"')) {
-          logged.push(
-            nodes(JSON.parse(message.slice(message.indexOf("{"))).Plan),
-          );
+          logged.push(nodes(explainPlan(message)));
         }
       };
 
@@ -528,6 +528,12 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT * FROM public.donor_own_lifetime()",
           ),
         ).resolves.toEqual([{ given_cents: "10300", gift_count: "2" }]);
+
+        const donation: unknown = expect.objectContaining({
+          amount: 500,
+          refund_amount: 200,
+        });
+
         await expect(
           expectReaderParity(
             giver,
@@ -535,10 +541,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).resolves.toContainEqual(
           expect.objectContaining({
-            donation: expect.objectContaining({
-              amount: 500,
-              refund_amount: 200,
-            }),
+            donation,
             posted_lines: [],
           }),
         );
@@ -604,9 +607,10 @@ describe.skipIf(!ADMIN_URL)(
             term,
           ]);
 
-          expect(rows.map((r) => r.id).sort(), term ?? "null").toEqual(
-            expected,
-          );
+          expect(
+            rows.map((r) => readText(r.id)).sort(compareText),
+            term ?? "null",
+          ).toEqual(expected);
         }
 
         const visible = await expectReaderParity(finance, lookup, [

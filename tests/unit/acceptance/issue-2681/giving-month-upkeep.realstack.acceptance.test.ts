@@ -474,7 +474,7 @@ describe.skipIf(!ADMIN_URL)(
       books: Books,
       list: {
         gift: string;
-        line: string | null;
+        line: string | null | undefined;
         cents: number;
         kind?: string;
         at?: string;
@@ -773,11 +773,7 @@ describe.skipIf(!ADMIN_URL)(
             lines: [{ amount: 2500 }],
           });
 
-          if (lane === "auto_post") {
-            await approve(second);
-          } else {
-            await autoPost(second);
-          }
+          await (lane === "auto_post" ? approve(second) : autoPost(second));
 
           await holds([w.A.tenant, w.B.tenant]);
           await expect(
@@ -874,7 +870,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(february).toMatchObject({ d: "700", f: "0", n: "1" });
 
         await entries(w.A, books, [
-          { gift: jan.id, line: jan.lines[0]!, cents: -400, at: "2026-02-20" },
+          { gift: jan.id, line: jan.lines[0], cents: -400, at: "2026-02-20" },
         ]);
         await holds([w.A.tenant, w.B.tenant]);
         await expect(
@@ -889,7 +885,7 @@ describe.skipIf(!ADMIN_URL)(
         await entries(w.A, books, [
           {
             gift: feb.id,
-            line: feb.lines[0]!,
+            line: feb.lines[0],
             cents: -700,
             kind: "dispute_reversal",
             at: "2026-03-05",
@@ -908,12 +904,12 @@ describe.skipIf(!ADMIN_URL)(
         await entries(w.A, books, [
           {
             gift: feb.id,
-            line: feb.lines[0]!,
+            line: feb.lines[0],
             cents: 700,
             kind: "dispute_reinstatement",
             at: "2026-03-20",
           },
-          { gift: jan.id, line: jan.lines[0]!, cents: 400, at: "2026-03-21" },
+          { gift: jan.id, line: jan.lines[0], cents: 400, at: "2026-03-21" },
         ]);
         await holds([w.A.tenant, w.B.tenant]);
         await expect(
@@ -931,8 +927,8 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await entries(w.A, books, [
-          { gift: jan.id, line: jan.lines[0]!, cents: -1000 },
-          { gift: jan.id, line: jan.lines[1]!, cents: -50 },
+          { gift: jan.id, line: jan.lines[0], cents: -1000 },
+          { gift: jan.id, line: jan.lines[1], cents: -50 },
         ]);
         await holds([w.A.tenant, w.B.tenant]);
         await expect(
@@ -1216,7 +1212,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await late();
         await holds([w.A.tenant, w.B.tenant]);
-        await entries(w.A, books, [{ gift, line: first!, cents: -250 }]);
+        await entries(w.A, books, [{ gift, line: first, cents: -250 }]);
         await holds([w.A.tenant, w.B.tenant]);
         await expect(
           bucket(w.A.tenant, "2026-02-01", 9),
@@ -1247,7 +1243,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         await entries(w.A, books, [
-          { gift: emptied.id, line: emptied.lines[0]!, cents: -300 },
+          { gift: emptied.id, line: emptied.lines[0], cents: -300 },
         ]);
         await post(w.B, booksB, b, "2026-04-05", [{ amount: 400 }]);
         await holds([w.A.tenant, w.B.tenant]);
@@ -1532,10 +1528,10 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(original);
 
-        const restoredBody = live
-          .filter((x) => !x.startsWith(maintainer))
-          .concat(must(await catalog()).filter((x) => x.startsWith(maintainer)))
-          .sort();
+        const restoredBody = [
+          ...live.filter((x) => !x.startsWith(maintainer)),
+          ...must(await catalog()).filter((x) => x.startsWith(maintainer)),
+        ].sort();
 
         await db.query("ROLLBACK TO SAVEPOINT original_body");
 
@@ -1584,7 +1580,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await entries(w.A, books, [
-          { gift: missed.id, line: missed.lines[0]!, cents: -200 },
+          { gift: missed.id, line: missed.lines[0], cents: -200 },
         ]);
         await expect(
           bucket(w.A.tenant, "2026-07-01", 12),
@@ -1943,7 +1939,9 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("lets the donor giving rebuild run within a 1s lock wait while a month rebuild holds its buckets", async () => {
+        expect.hasAssertions();
         let seeded: Fixture | undefined;
+
         const clients: Client[] = [];
 
         try {
@@ -2001,7 +1999,7 @@ describe.skipIf(!ADMIN_URL)(
             await post(fx.A, books, d, "2027-02-04", [{ amount: 800 }]),
           ]);
 
-          if (!jan || !feb) {
+          if (jan === undefined || feb === undefined) {
             throw new Error("two gifts were not posted");
           }
 

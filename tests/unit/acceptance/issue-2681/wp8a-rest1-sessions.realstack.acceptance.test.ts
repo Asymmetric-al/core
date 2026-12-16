@@ -14,6 +14,7 @@ import {
 
 import {
   ADMIN_URL,
+  readFailure,
   GUARD_TEST_REVOKES,
   IN_MIGRATE_JOB,
   accountClosedEvent,
@@ -57,9 +58,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-type Settled =
-  | { value: unknown }
-  | { error: { code?: string; message?: string } };
+type Settled = { value: unknown } | { error: unknown };
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 1: two sessions at once (identity serialized, resolution against promotion, revocation, two sweeps, two reviewers, and the fix round's F3, F4 and F9: the sweep, the apply, the disconnect and the worker in one order, the first threshold audited; real stack; each test commits two tenants, closes its sessions, then removes the tenants in its finally)",
@@ -87,6 +86,12 @@ describe.skipIf(!ADMIN_URL)(
 
     const backend = new WeakMap<Client, number>();
 
+    async function pid(s: Client) {
+      return readInteger(
+        readRow((await s.query("SELECT pg_backend_pid() AS p")).rows[0]).p,
+      );
+    }
+
     async function opened() {
       const s = await openSession();
       backend.set(s, await pid(s));
@@ -100,12 +105,6 @@ describe.skipIf(!ADMIN_URL)(
 
       return backendPid;
     };
-
-    async function pid(s: Client) {
-      return readInteger(
-        readRow((await s.query("SELECT pg_backend_pid() AS p")).rows[0]).p,
-      );
-    }
 
     async function waitsOn(waiter: number, holder: number) {
       for (let i = 0; i < 400; i += 1) {
@@ -126,21 +125,34 @@ describe.skipIf(!ADMIN_URL)(
       throw new Error(`backend ${waiter} never waited on ${holder}`);
     }
 
-    function settle(p: Promise<unknown>): Promise<Settled> {
-      return p.then(
-        (value) => ({ value }),
-        (error: { code?: string; message?: string }) => ({ error }),
-      );
+    async function settle(p: Promise<unknown>): Promise<Settled> {
+      try {
+        return { value: await p };
+      } catch (error) {
+        return { error };
+      }
+    }
+
+    function refusalDetails(error: unknown) {
+      const { code, message } = readFailure(error);
+
+      return [code, message];
     }
 
     async function settledOrWaiting(p: Promise<Settled>, waiter: number) {
       let done = false;
-      void p.then(() => {
+
+      const observe = async () => {
+        await p;
         done = true;
-      });
+      };
+
+      const completion = observe();
 
       for (let i = 0; i < 400; i += 1) {
         if (done) {
+          await completion;
+
           return;
         }
 
@@ -581,18 +593,20 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("COMMIT");
         const refused = await promotion;
         await s2.query("ROLLBACK");
-        expect(
-          "error" in refused && [refused.error.code, refused.error.message],
-        ).toEqual(["23514", "staged_gift_held"]);
+        expect("error" in refused && refusalDetails(refused.error)).toEqual([
+          "23514",
+          "staged_gift_held",
+        ]);
         await resolveIn(s1, fx, finance, readRowId(holds[1]));
         const second = settle(promoteIn(s2, readStagedGift(gift).id));
         await waitsOn(await pid(s2), await pid(s1));
         await s1.query("ROLLBACK");
         const again = await second;
         await s2.query("ROLLBACK");
-        expect(
-          "error" in again && [again.error.code, again.error.message],
-        ).toEqual(["23514", "staged_gift_held"]);
+        expect("error" in again && refusalDetails(again.error)).toEqual([
+          "23514",
+          "staged_gift_held",
+        ]);
         expect(
           (await holdsOf(db, readStagedGift(gift).id)).filter(
             (h) => h.resolved_at === null,
@@ -619,7 +633,9 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("COMMIT");
         const refused = await resolution;
         await s2.query("ROLLBACK");
-        expect("error" in refused && refused.error.code).toBe("42501");
+        expect("error" in refused && readFailure(refused.error).code).toBe(
+          "42501",
+        );
       }));
 
     it("two sweeps at once abandon the intake once and write one cancel request", () =>
@@ -736,7 +752,9 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("COMMIT");
         const refused = await second;
         await s2.query("ROLLBACK");
-        expect("error" in refused && refused.error.code).toBe("40001");
+        expect("error" in refused && readFailure(refused.error).code).toBe(
+          "40001",
+        );
       }));
 
     async function cancelsOf(donationId: string) {
@@ -789,9 +807,16 @@ describe.skipIf(!ADMIN_URL)(
         await finish(sweeper, sweptResult);
         const appliedResult = await applied;
         await finish(applier, appliedResult);
+
+        const abandoned: unknown = expect.objectContaining({
+          outcome: "abandoned",
+        });
+
+        const appliedValue: unknown = expect.any(Object);
+
         expect([sweptResult, appliedResult]).toEqual([
-          { value: expect.objectContaining({ outcome: "abandoned" }) },
-          { value: expect.any(Object) },
+          { value: abandoned },
+          { value: appliedValue },
         ]);
       }));
 
@@ -818,11 +843,14 @@ describe.skipIf(!ADMIN_URL)(
         await claimer.query("COMMIT");
         const done = await swept;
         await finish(sweeper, done);
+
+        const inFlight: unknown = expect.objectContaining({
+          outcome: "in_flight",
+          donation_id: intake.donationId,
+        });
+
         expect(done).toEqual({
-          value: expect.objectContaining({
-            outcome: "in_flight",
-            donation_id: intake.donationId,
-          }),
+          value: inFlight,
         });
         await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject({
           status: "pending",
@@ -939,11 +967,14 @@ describe.skipIf(!ADMIN_URL)(
         await claimer.query("COMMIT");
         const done = await applied;
         await finish(applier, done);
+
+        const completed: unknown = expect.objectContaining({
+          outcome: "applied",
+          status: "completed",
+        });
+
         expect(done).toEqual({
-          value: expect.objectContaining({
-            outcome: "applied",
-            status: "completed",
-          }),
+          value: completed,
         });
         await expect(requestRow(db, cancel)).resolves.toMatchObject({
           status: "sending",
@@ -996,9 +1027,16 @@ describe.skipIf(!ADMIN_URL)(
         await recorder.query("COMMIT");
         const done = await applied;
         await finish(applier, done);
-        expect(recorded).toMatchObject({ outcome: expect.any(String) });
+        const recordedOutcome: unknown = expect.any(String);
+
+        expect(recorded).toMatchObject({ outcome: recordedOutcome });
+
+        const appliedOutcome: unknown = expect.objectContaining({
+          outcome: "applied",
+        });
+
         expect(done).toEqual({
-          value: expect.objectContaining({ outcome: "applied" }),
+          value: appliedOutcome,
         });
         await expect(giftOf(db, intake.donationId)).resolves.toBeDefined();
       }));
@@ -1049,14 +1087,22 @@ describe.skipIf(!ADMIN_URL)(
         await finish(closer, done);
         const claimed = await claiming;
         await claimer.query("COMMIT");
-        expect(done).toEqual({
-          value: expect.objectContaining({
-            outcome: "applied",
-            status: "disconnected",
-          }),
+
+        const disconnected: unknown = expect.objectContaining({
+          outcome: "applied",
+          status: "disconnected",
         });
+
+        expect(done).toEqual({
+          value: disconnected,
+        });
+
+        const inactiveBinding: unknown = expect.objectContaining({
+          outcome: "binding_inactive",
+        });
+
         expect(claimed).toEqual({
-          value: expect.objectContaining({ outcome: "binding_inactive" }),
+          value: inactiveBinding,
         });
         await expect(requestRow(db, queued)).resolves.toMatchObject({
           status: "parked",
@@ -1087,11 +1133,14 @@ describe.skipIf(!ADMIN_URL)(
         const done = await closing;
         await finish(closer, done);
         expect(swept).toMatchObject({ outcome: "abandoned" });
+
+        const disconnectedAfterSweep: unknown = expect.objectContaining({
+          outcome: "applied",
+          status: "disconnected",
+        });
+
         expect(done).toEqual({
-          value: expect.objectContaining({
-            outcome: "applied",
-            status: "disconnected",
-          }),
+          value: disconnectedAfterSweep,
         });
         const cancels = await cancelsOf(intake.donationId);
         expect(cancels).toEqual([
@@ -1151,18 +1200,19 @@ describe.skipIf(!ADMIN_URL)(
         await waitsOn(pidOf(enqueuer), pidOf(holder));
         await prober.query("BEGIN");
 
-        const probe = await prober
-          .query(
+        let probe: unknown;
+
+        try {
+          const res = await prober.query(
             "SELECT id FROM public.donations WHERE id = $1 FOR UPDATE NOWAIT",
             [intake.donationId],
-          )
-          .then(
-            (res) =>
-              readRows(res.rows)[0]?.id === intake.donationId
-                ? "free"
-                : "no row",
-            (error: unknown) => readRow(error).code,
           );
+
+          probe =
+            readRows(res.rows)[0]?.id === intake.donationId ? "free" : "no row";
+        } catch (error) {
+          probe = readRow(error).code;
+        }
 
         await prober.query("ROLLBACK");
         await holder.query("ROLLBACK");

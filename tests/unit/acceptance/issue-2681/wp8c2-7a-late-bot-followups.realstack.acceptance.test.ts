@@ -86,10 +86,9 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
       const request = (revision?: number) =>
         asCaller(db, f.admin, requestSql, [
           f.gift,
-          {
-            anonymous: false,
-            ...(revision === undefined ? {} : { reviewedRevision: revision }),
-          },
+          revision === undefined
+            ? { anonymous: false }
+            : { anonymous: false, reviewedRevision: revision },
           key,
         ]);
 
@@ -98,14 +97,16 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
       expect(saved.ok, saved.message).toBe(true);
       expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
       expect(
-        (
-          await asCaller(db, f.other, itemSql, [
-            f.gift,
-            randomUUID(),
-            { anonymous: true },
-            0,
-          ])
-        ).rows[0]?.r.status,
+        readCommand(
+          (
+            await asCaller(db, f.other, itemSql, [
+              f.gift,
+              randomUUID(),
+              { anonymous: true },
+              0,
+            ])
+          ).rows[0],
+        ).status,
       ).toBe("applied");
       expect((await request(0)).rows).toEqual(saved.rows);
       expect((await request(1)).code).toBe("23505");

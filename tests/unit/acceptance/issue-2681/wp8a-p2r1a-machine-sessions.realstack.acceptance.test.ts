@@ -117,19 +117,27 @@ describe.skipIf(!ADMIN_URL)(
       await s1.query("BEGIN");
       const out1 = await first(s1);
       await s2.query("BEGIN");
-      const early: { settled?: { value: B } | { error: unknown } } = {};
 
-      const pending = second(s2).then(
-        (value) => ({ value }),
-        (error: unknown) => ({ error }),
-      );
+      type Settlement = { value: B } | { error: unknown };
 
-      void pending.then((settled) => {
-        early.settled = settled;
+      let early: Settlement | undefined;
+
+      async function observe(): Promise<Settlement> {
+        try {
+          return { value: await second(s2) };
+        } catch (error) {
+          return { error };
+        }
+      }
+
+      const pending = observe().then((settled) => {
+        early = settled;
+
+        return settled;
       });
 
       for (let i = 0; i < 200; i += 1) {
-        const settledEarly = early.settled;
+        const settledEarly = early;
 
         if (settledEarly !== undefined) {
           if ("error" in settledEarly) {
@@ -181,7 +189,12 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
     const reportIn =
-      (operationId: string, n: number, result: object) => (s: Client) =>
+      (
+        operationId: string,
+        n: number,
+        result: ReturnType<typeof notPerformed>,
+      ) =>
+      (s: Client) =>
         asService(
           s,
           "SELECT public.record_provider_operation_result($1, $2, $3::jsonb) AS r",
@@ -216,17 +229,15 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const rejected = await race(quick, async (s) =>
           readInteger(readRow((await s.query("SELECT 1 / 0 AS r")).rows[0]).r),
-        ).then(
-          () => "no error",
-          (error: unknown) => readRow(error).code,
-        );
+        )
+          .then(() => "no error")
+          .catch((error: unknown) => readRow(error).code);
 
         expect(rejected).toBe("22012");
 
-        const succeededEarly = await race(quick, quick).then(
-          () => "no error",
-          (error: unknown) => readRow(error).message,
-        );
+        const succeededEarly = await race(quick, quick)
+          .then(() => "no error")
+          .catch((error: unknown) => readRow(error).message);
 
         expect(succeededEarly).toBe(
           "the second session finished before it waited on the row lock",
@@ -410,10 +421,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const timedOut = await reporter
           .query(call, [intake.operationId, JSON.stringify(succeeded(object))])
-          .then(
-            () => "no error",
-            (error: unknown) => readRow(error).code,
-          );
+          .then(() => "no error")
+          .catch((error: unknown) => readRow(error).code);
 
         await reporter.query("ROLLBACK");
         expect(timedOut).toBe("55P03");
@@ -427,16 +436,22 @@ describe.skipIf(!ADMIN_URL)(
         await reporter.query("BEGIN");
         await reporter.query("SET LOCAL ROLE service_role");
 
-        const pending = reporter
-          .query(call, [intake.operationId, JSON.stringify(succeeded(object))])
-          .then(
-            () => "no error",
-            (error: unknown) => {
-              const { code, message } = readRow(error);
+        const reportWhileLocked = async () => {
+          try {
+            await reporter.query(call, [
+              intake.operationId,
+              JSON.stringify(succeeded(object)),
+            ]);
 
-              return `${String(code)} ${String(message)}`;
-            },
-          );
+            return "no error";
+          } catch (error) {
+            const { code, message } = readRow(error);
+
+            return `${String(code)} ${String(message)}`;
+          }
+        };
+
+        const pending = reportWhileLocked();
 
         for (let i = 0; i < 200; i += 1) {
           const r = await watcher.query<{ wait_event_type: string | null }>(
@@ -462,10 +477,8 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT id FROM public.donation_saga_outbox WHERE id = $1 FOR UPDATE NOWAIT",
             [intake.operationId],
           )
-          .then(
-            () => "no error",
-            (error: unknown) => readRow(error).code,
-          );
+          .then(() => "no error")
+          .catch((error: unknown) => readRow(error).code);
 
         expect(requestRowLock).toBe("55P03");
         const other = paymentIntent();

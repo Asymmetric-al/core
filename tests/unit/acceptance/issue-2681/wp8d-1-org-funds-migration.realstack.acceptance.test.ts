@@ -14,6 +14,7 @@ import {
   test,
 } from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -308,7 +309,7 @@ describe.skipIf(!ADMIN_URL)(
           try {
             await db.query(sql, params);
           } catch (error) {
-            code = (error as { code?: string }).code ?? "";
+            code = readText((isRecord(error) ? error.code : undefined) ?? "");
           } finally {
             await db.query("ROLLBACK TO SAVEPOINT invalid_check");
           }
@@ -392,7 +393,9 @@ describe.skipIf(!ADMIN_URL)(
               "SET CONSTRAINTS public.funds_tenant_shortcut_rank_key IMMEDIATE",
             );
           } catch (error) {
-            dupCode = (error as { code?: string }).code ?? "";
+            dupCode = readText(
+              (isRecord(error) ? error.code : undefined) ?? "",
+            );
           }
         } finally {
           await db.query("ROLLBACK TO SAVEPOINT deferrable_dup");
@@ -574,7 +577,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
         } catch (error) {
-          failedMessage = (error as Error).message;
+          failedMessage = readText(readRow(error).message);
         } finally {
           await db.query("ROLLBACK TO SAVEPOINT atomic_fail");
         }
@@ -802,50 +805,52 @@ describe.skipIf(!ADMIN_URL)(
           restriction_class: "unrestricted",
         });
 
-        if (seededRows.length > 0) {
-          const seededStarters = seededRows.filter(
-            (r) => r.fund_kind === "organization",
-          );
+        if (seededRows.length === 0) {
+          return;
+        }
 
-          const seededMissionary = seededRows.filter(
-            (r) => r.missionary_id !== null,
-          );
+        const seededStarters = seededRows.filter(
+          (r) => r.fund_kind === "organization",
+        );
 
-          const seededFee = seededRows.filter(
-            (r) => r.system_purpose === "fee_cover",
-          );
+        const seededMissionary = seededRows.filter(
+          (r) => r.missionary_id !== null,
+        );
 
-          expect(seededStarters).toHaveLength(2);
-          expect(seededMissionary).toHaveLength(8);
-          expect(seededFee).toHaveLength(2);
+        const seededFee = seededRows.filter(
+          (r) => r.system_purpose === "fee_cover",
+        );
 
-          for (const s of seededStarters) {
-            expect(s).toMatchObject({
-              name: "General Fund",
-              fund_kind: "organization",
-              public_visibility: "hidden",
-              restriction_class: "unrestricted",
-              is_active: true,
-              shortcut_rank: null,
-              public_note: null,
-            });
-          }
+        expect(seededStarters).toHaveLength(2);
+        expect(seededMissionary).toHaveLength(8);
+        expect(seededFee).toHaveLength(2);
 
-          for (const m of seededMissionary) {
-            expect(m).toMatchObject({
-              fund_kind: "missionary",
-              public_visibility: "direct_link_only",
-              restriction_class: "unrestricted",
-            });
-          }
+        for (const s of seededStarters) {
+          expect(s).toMatchObject({
+            name: "General Fund",
+            fund_kind: "organization",
+            public_visibility: "hidden",
+            restriction_class: "unrestricted",
+            is_active: true,
+            shortcut_rank: null,
+            public_note: null,
+          });
+        }
 
-          for (const f of seededFee) {
-            expect(f).toMatchObject({
-              fund_kind: "system",
-              public_visibility: "hidden",
-              restriction_class: "unrestricted",
-            });
-          }
+        for (const m of seededMissionary) {
+          expect(m).toMatchObject({
+            fund_kind: "missionary",
+            public_visibility: "direct_link_only",
+            restriction_class: "unrestricted",
+          });
+        }
+
+        for (const f of seededFee) {
+          expect(f).toMatchObject({
+            fund_kind: "system",
+            public_visibility: "hidden",
+            restriction_class: "unrestricted",
+          });
         }
       }));
   },
@@ -2440,11 +2445,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const pid = child.pid;
 
-        if (pid) {
+        if (pid !== undefined && pid !== 0 && !Number.isNaN(pid)) {
           try {
             process.kill(pid, "SIGKILL");
           } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+            if ((isRecord(error) ? error.code : undefined) !== "ESRCH") {
               throw error;
             }
           }
