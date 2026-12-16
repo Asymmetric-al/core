@@ -1,3 +1,5 @@
+import type { Json, JsonObject } from "@asym/database/types";
+
 /**
  * Coercion helpers for untrusted JSON such as Supabase rows and webhook
  * payloads. Import these instead of redefining per file.
@@ -19,7 +21,9 @@ function isScalar(value: unknown): value is number | boolean {
 }
 
 /** Plain-object guard: rejects null, arrays, and primitives. */
-export function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: Json | undefined): value is JsonObject;
+export function isRecord(value: unknown): value is Record<string, unknown>;
+export function isRecord(value: unknown): value is object {
   return isObjectValue(value) && !Array.isArray(value);
 }
 
@@ -56,7 +60,7 @@ export function coerceString(value: unknown): string | null {
 
 /** First key whose value coerces (via `coerceString`) to a usable string. */
 export function findFirstString(
-  record: Record<string, unknown>,
+  record: JsonObject,
   keys: readonly string[],
 ): string | null {
   for (const key of keys) {
@@ -74,7 +78,7 @@ export function findFirstString(
  * Display name from a nested object: prefers name/displayName/fullName,
  * then falls back to joining firstName + lastName.
  */
-export function getNestedName(value: unknown): string | null {
+export function getNestedName(value: Json | undefined): string | null {
   if (!isRecord(value)) {
     return null;
   }

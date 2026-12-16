@@ -1,3 +1,8 @@
+import { nextWork } from "./next-request-store";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import type { PublicUseCacheStore } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { defaultConfig } from "next/dist/server/config-shared";
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -30,7 +35,7 @@ type ReleaseTestState = {
   tags: string[];
 };
 
-const state = vi.hoisted((): ReleaseTestState => ({
+const state: ReleaseTestState = {
   admitAnswer: { data: [], error: null },
   answer: { data: [], error: null },
   stalledRpc: null,
@@ -38,19 +43,62 @@ const state = vi.hoisted((): ReleaseTestState => ({
   signals: [],
   lives: [],
   tags: [],
-}));
+};
 
-vi.mock("next/cache", () => ({
-  cacheLife: (profile: unknown) => {
-    state.lives.push(profile);
-  },
-  cacheTag: (...tags: string[]) => {
-    state.tags.push(...tags);
-  },
-}));
+const {
+  readPublicRelease: read,
+  publicSiteGenerationTag,
+  isValidPublicCacheTag,
+} = await import("../../src/cms/public");
 
-const { readPublicRelease, publicSiteGenerationTag, isValidPublicCacheTag } =
-  await import("../../src/cms/public");
+function readPublicRelease(...args: Parameters<typeof read>) {
+  const store: PublicUseCacheStore = {
+    type: "cache",
+    phase: "render",
+    consumerWillServerCache: true,
+    implicitTags: undefined,
+    draftMode: undefined,
+    revalidate: Infinity,
+    expire: Infinity,
+    stale: Infinity,
+    tags: null,
+    explicitRevalidate: undefined,
+    explicitExpire: undefined,
+    explicitStale: undefined,
+    hmrRefreshHash: undefined,
+    isHmrRefresh: false,
+    serverComponentsHmrCache: undefined,
+    forceRevalidate: false,
+    outerOwnerStack: undefined,
+    pendingNestedCacheMetadata: new Set(),
+    fallbackRootParamsPrerender: null,
+    rootParams: undefined,
+    readRootParamNames: new Set(),
+    dynamicNestedCacheError: undefined,
+  };
+
+  return workAsyncStorage
+    .run(nextWork("/about-us/page"), () =>
+      workUnitAsyncStorage.run(store, () => read(...args)),
+    )
+    .finally(() => {
+      const {
+        explicitRevalidate: revalidate,
+        explicitExpire: expire,
+        explicitStale: stale,
+      } = store;
+
+      if (
+        revalidate !== undefined ||
+        expire !== undefined ||
+        stale !== undefined
+      ) {
+        state.lives.push({ revalidate, expire, stale });
+      }
+
+      state.tags.push(...(store.tags ?? []));
+    });
+}
 
 const BODY = {
   schemaVersion: 1,
@@ -68,6 +116,7 @@ const BODY = {
 };
 
 beforeEach(() => {
+  vi.stubEnv("__NEXT_USE_CACHE", "1");
   state.admitAnswer = {
     data: [
       {
@@ -161,7 +210,7 @@ describe("readPublicRelease", () => {
     const expectedTag = publicSiteGenerationTag(S1, GEN);
     expect(isValidPublicCacheTag(expectedTag)).toBe(true);
     expect(state.tags).toEqual([expectedTag]);
-    expect(state.lives).toEqual(["max"]);
+    expect(state.lives).toEqual([defaultConfig.cacheLife.max]);
   });
 
   it("refuses a row of another Site or another generation and keeps nothing", async () => {
@@ -240,7 +289,7 @@ describe("readPublicRelease", () => {
       readPublicRelease(HOST, "/about-us", R2, S2, 2),
     ).resolves.toEqual(expect.objectContaining({ title: "New Site About" }));
     expect(state.tags).toEqual([publicSiteGenerationTag(S2, 2)]);
-    expect(state.lives).toEqual(["max"]);
+    expect(state.lives).toEqual([defaultConfig.cacheLife.max]);
   });
 
   it("describes the page by its summary when it has no search description", async () => {

@@ -46,7 +46,7 @@ export interface GuardedClient {
    * outside the allow-list, or a caller-supplied `p_tenant_id` for another
    * tenant.
    */
-  rpc: (name: string, args?: Record<string, unknown>) => Promise<JsonObject>;
+  rpc: (name: string, args?: JsonObject) => Promise<JsonObject>;
 }
 
 const uuidSchema = z.string().regex(UUID_PATTERN);

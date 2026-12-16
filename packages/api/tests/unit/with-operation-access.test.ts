@@ -1,12 +1,9 @@
-/**
- * AL-2675 (WP2a sweep): `withOperation` gates on a registry capability, the
- * tenant-administrator flag or a membership class. The real gate functions
- * run; only the verified session and the admin client are stubbed.
- */
+import { sessionCookie, withRequestStore } from "./next-request-store";
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { offlineFetch } from "./offline-supabase";
 import { withOperation } from "../../src/shared/with-operation";
 
 import type * as AuthModule from "@asym/auth/context";
@@ -24,21 +21,6 @@ const h = vi.hoisted(() => ({ auth: vi.fn() }));
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: vi.fn(() => ({ client: {}, error: null })),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
-}));
-
-vi.mock("../../src/shared/request-session-client", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../src/shared/request-session-client")
-  >()),
-  createRequestSessionClient: vi.fn(async () => ({})),
 }));
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
@@ -84,7 +66,7 @@ function context(membership: Partial<AuthMembership> | null): AuthContext {
 
 const request = () =>
   new NextRequest("https://admin.example.test/api/x", {
-    headers: { cookie: "__Host-sb-127-auth-token=test-session" },
+    headers: { cookie: `__Host-sb-127-auth-token=${sessionCookie()}` },
   });
 
 const ok = vi.fn(async () => NextResponse.json({ ok: true }));
@@ -95,10 +77,21 @@ async function status(
 ) {
   h.auth.mockResolvedValue(auth);
 
-  return (await withOperation(ok, options)(request())).status;
+  const incoming = request();
+
+  const result = await withRequestStore(incoming, () =>
+    withOperation(ok, options)(incoming),
+  );
+
+  return result.status;
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  offlineFetch(() => {
+    throw new Error("An access probe must not reach the database");
+  });
+});
 
 describe("withOperation access options (AL-2675)", () => {
   it("does not run the caller handler without a resolved assignment", async () => {

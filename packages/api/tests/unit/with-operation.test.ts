@@ -1,22 +1,18 @@
-import { getAuthContext, requestScopeOf } from "@asym/auth/context";
+import { sessionCookie, withRequestStore } from "./next-request-store";
+import { offlineFetch } from "./offline-supabase";
+import { getAuthContext } from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import { createClient } from "@asym/database/supabase/server";
-import { createAuditLogger } from "@asym/lib/audit/logger";
 import { captureError } from "@asym/lib/monitoring/sentry";
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 
-import {
-  createFakeSupabaseClient,
-  postgrestRequestUrl,
-} from "../fixtures/fake-supabase-client";
-import { createRequestSessionClient } from "../../src/shared/request-session-client";
-import {
-  withOperation,
-  withPlatformOperation,
-} from "../../src/shared/with-operation";
+vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
+
+const { withOperation, withPlatformOperation } =
+  await import("../../src/shared/with-operation");
+
+vi.unstubAllEnvs();
 
 const errorBodySchema = z.looseObject({
   error: z.string(),
@@ -26,83 +22,18 @@ const errorBodySchema = z.looseObject({
 
 const okBodySchema = z.strictObject({ ok: z.boolean() });
 
-const scope = vi.hoisted(() => ({
-  tenantId: "tenant-1",
-  assignmentId: "assignment-1",
-}));
+const scope = { tenantId: "tenant-1", assignmentId: "assignment-1" };
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
-
-// The real session client (the operator check of AL-2675 WP2c reaches its
-// stubbed RPC through it), marked so the caller lane's handler can be shown
-// to receive exactly it (AL-2677).
-vi.mock("../../src/shared/request-session-client", async (importOriginal) => {
-  const original =
-    await importOriginal<
-      typeof import("../../src/shared/request-session-client")
-    >();
-
-  return {
-    ...original,
-    createRequestSessionClient: vi.fn(
-      async (...args: Parameters<typeof original.createRequestSessionClient>) =>
-        Object.assign(await original.createRequestSessionClient(...args), {
-          kind: "caller",
-        }),
-    ),
-  };
-});
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: vi.fn(),
-}));
-
-// AL-2675 (WP2c): the shared operator check runs on the caller's own session
-// client (`public.platform_operator_session()`); its answer is stubbed.
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: vi.fn(),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({
-    logExport: vi.fn(),
-    log: vi.fn(),
-    logDonation: vi.fn(),
-    logPost: vi.fn(),
-    logRoleChange: vi.fn(),
-  })),
-}));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: vi.fn(),
-  requestScopeOf: vi.fn(() => scope),
-  requireAuth: vi.fn(
-    (context: {
-      isAuthenticated?: boolean;
-      userId?: string | null;
-      tenantId?: string | null;
-      role?: string | null;
-      profileId?: string | null;
-    }) => {
-      if (
-        !context?.isAuthenticated ||
-        !context.userId ||
-        !context.tenantId ||
-        !context.role ||
-        !context.profileId
-      ) {
-        throw new Error("Unauthorized");
-      }
-    },
-  ),
 }));
 
-type TestAuthContext = AuthContext;
-
-const mockedGetAdminClient = vi.mocked(getAdminClient);
 const mockedGetAuthContext = vi.mocked(getAuthContext);
-const mockedCreateAuditLogger = vi.mocked(createAuditLogger);
+const auditWrites: unknown[] = [];
+const calls: string[] = [];
 
 const operatorRpc = vi.fn<
   (fn: string) => Promise<{
@@ -111,25 +42,35 @@ const operatorRpc = vi.fn<
   }>
 >();
 
-const fakeAdminClient = createFakeSupabaseClient(async () =>
-  Response.json(null),
-);
+async function database(url: URL, request: Request) {
+  const fn = url.pathname.replace("/rest/v1/rpc/", "");
+  calls.push(fn);
+  const headers = request.headers;
 
-function createFakeOperatorSessionClient() {
-  return createFakeSupabaseClient(async (input) => {
-    const fn = postgrestRequestUrl(input).pathname.replace(
-      /^\/rest\/v1\/rpc\//,
-      "",
-    );
+  if (fn === "record_export_audit") {
+    z.literal("Bearer offline-admin").parse(headers.get("authorization"));
+    auditWrites.push(await request.json());
 
-    const answer = await operatorRpc(fn);
+    return Response.json(null);
+  }
 
-    if (answer.error) {
-      return Response.json(answer.error, { status: 500 });
-    }
+  expect(["current_user_assignments", "platform_operator_session"]).toContain(
+    fn,
+  );
+  expect(headers.get("authorization")).toBe("Bearer offline-user");
+  expect(headers.get("apikey")).toBe("test-anon-key");
+  expect(headers.get("x-asym-tenant")).toBe(scope.tenantId);
+  expect(headers.get("x-asym-assignment")).toBe(scope.assignmentId);
 
-    return Response.json(answer.data);
-  });
+  if (fn === "current_user_assignments") {
+    return Response.json([]);
+  }
+
+  const answer = await operatorRpc(fn);
+
+  return answer.error
+    ? Response.json(answer.error, { status: 400 })
+    : Response.json(answer.data);
 }
 
 const AN_OPERATOR = { data: { operator_id: "user-1" }, error: null };
@@ -142,7 +83,15 @@ const NOT_AN_OPERATOR = {
   },
 };
 
-const authenticatedAdmin: TestAuthContext = {
+const authenticatedAdmin: AuthContext = {
+  assignment: {
+    ...scope,
+    userId: "user-1",
+    revision: "1",
+    membershipRole: "staff",
+    staffRole: "finance",
+    isTenantAdmin: true,
+  },
   userId: "user-1",
   email: "admin@example.com",
   tenantId: "tenant-1",
@@ -152,14 +101,28 @@ const authenticatedAdmin: TestAuthContext = {
   memberships: [],
 };
 
-/**
- * A signed-in request: it carries the Supabase session cookie, so the shared
- * operator check asks the database (review WC3).
- */
+async function callerOnlyOperation() {
+  vi.resetModules();
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "invalid-origin");
+
+  try {
+    const { withOperation: caller } =
+      await import("../../src/shared/with-operation");
+
+    const { getAdminClient } = await import("@asym/database/supabase/admin");
+    expect(getAdminClient).toThrow(/supabaseUrl/i);
+
+    return caller;
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}
+
 function createRequest(): NextRequest {
   return new NextRequest("http://localhost/api/test", {
     method: "POST",
-    headers: { cookie: "sb-127-auth-token=session" },
+    headers: { authorization: "Bearer offline-user" },
   });
 }
 
@@ -170,38 +133,43 @@ function expectBodyHasRequestId(body: { requestId: string }) {
 describe("withOperation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(createClient).mockResolvedValue(
-      createFakeOperatorSessionClient(),
-    );
+    calls.length = 0;
+    auditWrites.length = 0;
+    offlineFetch(database);
     operatorRpc.mockResolvedValue(AN_OPERATOR);
   });
 
   it("hands the caller only the session client for the resolved assignment", async () => {
-    mockedGetAdminClient.mockReturnValue({
-      client: null,
-      error: "not configured",
-    });
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
     const request = createRequest();
 
-    const response = await withOperation(async (ctx) => {
+    const caller = await callerOnlyOperation();
+
+    const response = await caller(async (ctx) => {
       expectTypeOf(ctx).not.toHaveProperty("supabaseAdmin");
       expect(ctx).not.toHaveProperty("supabaseAdmin");
-      expect(ctx.sessionClient).toMatchObject({ kind: "caller" });
+
+      const { data, error } = await ctx.sessionClient.rpc(
+        "current_user_assignments",
+      );
+
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
 
       return NextResponse.json({ ok: true });
     })(request);
 
     expect(response.status).toBe(200);
-    expect(createRequestSessionClient).toHaveBeenCalledWith(request, scope);
-    expect(mockedGetAdminClient).not.toHaveBeenCalled();
+    expect(calls).toEqual(["current_user_assignments"]);
   });
 
   it("marks a sessionless UI identity and refuses before constructing a client", async () => {
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
     const handler = vi.fn(async () => NextResponse.json({ ok: true }));
 
-    const response = await withOperation(handler)(
+    const caller = await callerOnlyOperation();
+
+    const response = await caller(handler)(
       new NextRequest("http://localhost/api/test"),
     );
 
@@ -214,13 +182,14 @@ describe("withOperation", () => {
     expectBodyHasRequestId(sessionBody);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(handler).not.toHaveBeenCalled();
-    expect(createRequestSessionClient).not.toHaveBeenCalled();
-    expect(mockedGetAdminClient).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
   });
 
   it("keeps a missing active assignment non-cacheable at the caller client boundary", async () => {
-    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
-    vi.mocked(requestScopeOf).mockReturnValueOnce(null);
+    mockedGetAuthContext.mockResolvedValue({
+      ...authenticatedAdmin,
+      assignment: null,
+    });
     const run = vi.fn();
     const response = await withOperation(run)(createRequest());
     expect(response.status).toBe(403);
@@ -282,22 +251,23 @@ describe("withOperation", () => {
 
   it("returns 503 with requestId when the platform client is unavailable", async () => {
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
-    mockedGetAdminClient.mockReturnValue({
-      client: null,
-      error: "Admin client unavailable",
-    });
 
-    const handler = withPlatformOperation(async () =>
-      NextResponse.json({ ok: true }),
-    );
+    vi.resetModules();
 
+    const { withPlatformOperation: withoutAdmin } =
+      await import("../../src/shared/with-operation");
+
+    const handler = withoutAdmin(async () => NextResponse.json({ ok: true }));
     const response = await handler(createRequest());
 
     expect(response.status).toBe(503);
     const body = errorBodySchema.parse(await response.json());
-    expect(body).toMatchObject({ error: "Admin client unavailable" });
+    expect(body).toMatchObject({
+      error:
+        "Admin endpoints are disabled because SUPABASE_SERVICE_ROLE_KEY is not configured.",
+    });
     expectBodyHasRequestId(body);
-    expect(createRequestSessionClient).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
   });
 
   it.each([
@@ -306,10 +276,6 @@ describe("withOperation", () => {
   ] as const)(
     "%s returns 401 with requestId when request is unauthenticated",
     async (_name, wrap) => {
-      mockedGetAdminClient.mockReturnValue({
-        client: fakeAdminClient,
-        error: null,
-      });
       mockedGetAuthContext.mockResolvedValue({
         userId: null,
         email: null,
@@ -336,10 +302,6 @@ describe("withOperation", () => {
   // Rewritten by AL-2675 (WP2c, part 1): the `roles` option (role names) is
   // gone; the one platform gate is the shared operator check in the database.
   it("returns 403 with requestId when the platform operator check refuses", async () => {
-    mockedGetAdminClient.mockReturnValue({
-      client: fakeAdminClient,
-      error: null,
-    });
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
     operatorRpc.mockResolvedValue(NOT_AN_OPERATOR);
     const run = vi.fn();
@@ -367,10 +329,6 @@ describe("withOperation", () => {
   });
 
   it("refuses when the check confirms someone else, and fails closed when the check itself fails", async () => {
-    mockedGetAdminClient.mockReturnValue({
-      client: fakeAdminClient,
-      error: null,
-    });
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
     const run = vi.fn();
 
@@ -423,10 +381,6 @@ describe("withOperation", () => {
     ] as const)(
       "%s refuses the platform gate with 403 and asks no database without a Supabase session",
       async (_name, wrap) => {
-        mockedGetAdminClient.mockReturnValue({
-          client: fakeAdminClient,
-          error: null,
-        });
         mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
         operatorRpc.mockResolvedValue({
           data: null,
@@ -459,27 +413,24 @@ describe("withOperation", () => {
         });
         expect(response.headers.get("cache-control")).toContain("no-store");
         expect(run).not.toHaveBeenCalled();
-        expect(createRequestSessionClient).not.toHaveBeenCalled();
-        expect(createClient).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
         expect(operatorRpc).not.toHaveBeenCalled();
       },
     );
   });
 
   it.each([
-    ["one cookie", "sb-127-auth-token=base64-session"],
-    [
-      "a chunked cookie",
-      "theme=dark; sb-127-auth-token.0=part; sb-127-auth-token.1=part",
-    ],
+    ["one cookie", false],
+    ["a chunked cookie", true],
   ])(
     "uses the caller's session for the operator check with %s",
-    async (_name, cookie) => {
-      mockedGetAdminClient.mockReturnValue({
-        client: fakeAdminClient,
-        error: null,
-      });
+    async (_name, chunked) => {
       mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+      const value = sessionCookie();
+
+      const cookie = chunked
+        ? `theme=dark; sb-127-auth-token.0=${value.slice(0, 30)}; sb-127-auth-token.1=${value.slice(30)}`
+        : `sb-127-auth-token=${value}`;
 
       const request = new NextRequest("http://localhost/api/test", {
         method: "POST",
@@ -491,12 +442,9 @@ describe("withOperation", () => {
         { platformOperator: true },
       );
 
-      expect((await handler(request)).status).toBe(200);
-      expect(createRequestSessionClient).toHaveBeenCalledExactlyOnceWith(
-        request,
-        scope,
-      );
-      expect(createClient).toHaveBeenCalledOnce();
+      const result = await withRequestStore(request, () => handler(request));
+      expect(result.status).toBe(200);
+      expect(calls).toEqual(["platform_operator_session"]);
       expect(operatorRpc).toHaveBeenCalledExactlyOnceWith(
         "platform_operator_session",
       );
@@ -504,10 +452,6 @@ describe("withOperation", () => {
   );
 
   it("runs the operator check at most once per request, and only when asked", async () => {
-    mockedGetAdminClient.mockReturnValue({
-      client: fakeAdminClient,
-      error: null,
-    });
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
 
     const unasked = withOperation(async () => NextResponse.json({ ok: true }));
@@ -529,14 +473,7 @@ describe("withOperation", () => {
   });
 
   it("adds requestId to handler-returned JSON error responses", async () => {
-    mockedGetAdminClient.mockReturnValue({
-      client: fakeAdminClient,
-      error: null,
-    });
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
-    mockedCreateAuditLogger.mockReturnValue({
-      logExport: vi.fn(),
-    });
 
     const handler = withOperation(
       async () =>
@@ -560,12 +497,7 @@ describe("withOperation", () => {
   ])(
     "preserves JSON refusals with an existing request ID or a different error format (%j)",
     async (body) => {
-      mockedGetAdminClient.mockReturnValue({
-        client: fakeAdminClient,
-        error: null,
-      });
       mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
-      mockedCreateAuditLogger.mockReturnValue({ logExport: vi.fn() });
 
       const handler = withOperation(
         async () => NextResponse.json(body, { status: 422 }),
@@ -580,17 +512,11 @@ describe("withOperation", () => {
   );
 
   it("passes through successful handler response when checks pass", async () => {
-    mockedGetAdminClient.mockReturnValue({
-      client: fakeAdminClient,
-      error: null,
-    });
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
-    mockedCreateAuditLogger.mockReturnValue({
-      logExport: vi.fn(),
-    });
 
     const handler = withOperation(
-      async ({ auth, requestId }) => {
+      async ({ auth, requestId, audit }) => {
+        await audit.logExport("crm_export_created", "report");
         expect(auth.userId).toBe("user-1");
         expect(requestId).toBeTypeOf("string");
 
@@ -604,15 +530,21 @@ describe("withOperation", () => {
     expect(response.status).toBe(200);
     const body = okBodySchema.parse(await response.json());
     expect(body).toEqual({ ok: true });
-    expect(mockedCreateAuditLogger).toHaveBeenCalledOnce();
+    expect(auditWrites).toEqual([
+      {
+        p_membership_id: scope.assignmentId,
+        p_actor_user_id: "user-1",
+        p_action: "crm_export_created",
+        p_resource_type: "report",
+        p_resource_id: null,
+        p_details: {},
+        p_ip_address: null,
+        p_user_agent: null,
+      },
+    ]);
   });
 
   it("rethrows Next.js prerender bailout errors instead of returning 500", async () => {
-    mockedGetAdminClient.mockReturnValue({
-      client: fakeAdminClient,
-      error: null,
-    });
-
     const prerenderError = Object.assign(
       new Error(
         "Route /api/admin/missionaries needs to bail out of prerendering at this point because it used request.headers.",
@@ -654,10 +586,6 @@ describe("withOperation", () => {
   // (Vitest formats stacks itself, so the native form is given here).
   it("keeps the frames of an error with an empty message", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    mockedGetAdminClient.mockReturnValue({
-      client: fakeAdminClient,
-      error: null,
-    });
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
 
     const handler = withOperation(async () => {
@@ -678,10 +606,6 @@ describe("withOperation", () => {
 
   it("normalizes async handler failures with requestId", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    mockedGetAdminClient.mockReturnValue({
-      client: fakeAdminClient,
-      error: null,
-    });
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
 
     const handler = withOperation(async () => {

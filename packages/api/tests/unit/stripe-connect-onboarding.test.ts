@@ -1,3 +1,9 @@
+import {
+  callerHeaders,
+  offlineCaller,
+  tenantId,
+  userId,
+} from "./offline-supabase";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -41,17 +47,7 @@ type SessionRpcResult = {
 };
 
 type FakeSessionClient = {
-  from: (table: string) => TableBuilder;
   rpc: (fn: string, args: SessionRpcArgs) => Promise<SessionRpcResult>;
-};
-
-type TableRow = Record<string, string | number | boolean | null>;
-
-type TableBuilder = Promise<{ data: TableRow[]; error: null }> & {
-  select: () => TableBuilder;
-  eq: (column: string, value: string | number | boolean | null) => TableBuilder;
-  order: () => TableBuilder;
-  maybeSingle: () => Promise<{ data: TableRow | null; error: null }>;
 };
 
 type PostBody = {
@@ -83,41 +79,55 @@ const getPaymentAccountsResponseSchema = z.object({
   ),
 });
 
-type OnboardingAuthState = {
-  tenantId: string;
-  userId: string;
-  sessionClient: FakeSessionClient | null;
-};
+const rpcArgsSchema = z.looseObject({
+  p_tenant_id: z.string().optional(),
+  p_legal_entity_id: z.string().optional(),
+  p_livemode: z.boolean().optional(),
+  p_reason: z.string().optional(),
+});
 
-const authState = vi.hoisted((): OnboardingAuthState => ({
-  tenantId: "00000000-0000-0000-0000-000000000001",
-  userId: "11111111-1111-1111-1111-111111111111",
-  sessionClient: null,
-}));
-
-vi.mock("../../src/shared/with-operation", () => ({
-  withOperation:
-    (
-      handler: (ctx: {
-        auth: { tenantId: string; userId: string };
-        request: NextRequest;
-        requestId: string;
-        sessionClient: FakeSessionClient | null;
-      }) => Promise<Response>,
-    ) =>
-    async (request: NextRequest) =>
-      await handler({
-        auth: { tenantId: authState.tenantId, userId: authState.userId },
-        request,
-        requestId: "req-connect-test",
-        sessionClient: authState.sessionClient,
-      }),
-}));
-
+let sessionClient: FakeSessionClient | undefined;
 const ORIGIN = "https://admin.asymmetric.al";
 
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_APP_URL", ORIGIN);
+  sessionClient = undefined;
+  offlineCaller(
+    async (url, request) => {
+      if (url.pathname === "/rest/v1/rpc/check_staff_session") {
+        z.strictObject({
+          p_tenant_id: z.literal(tenantId),
+          p_touch: z.literal(false),
+        }).parse(await request.json());
+
+        return Response.json({
+          state: "active",
+          user_id: userId,
+          session_id: "staff-session",
+          proof: "password",
+        });
+      }
+
+      if (
+        url.pathname === "/rest/v1/payment_account_bindings" ||
+        url.pathname === "/rest/v1/payment_onboarding_intents"
+      ) {
+        z.literal("eq.false").parse(url.searchParams.get("livemode"));
+
+        return Response.json([]);
+      }
+
+      const answer = await defined(sessionClient).rpc(
+        url.pathname.replace("/rest/v1/rpc/", ""),
+        rpcArgsSchema.parse(await request.json()),
+      );
+
+      return answer.error
+        ? Response.json(answer.error, { status: 400 })
+        : Response.json(answer.data);
+    },
+    { admin: true },
+  );
 });
 
 afterEach(() => {
@@ -302,53 +312,7 @@ function createFakeSession(
   const rpcCalls: { fn: string; args: SessionRpcArgs }[] = [];
   const intentId = "44444444-4444-4444-4444-444444444444";
 
-  const query = (rows: TableRow[]): TableBuilder => {
-    let filtered = [...rows];
-    let singleCalled = false;
-
-    const builder: TableBuilder = Object.assign(
-      new Promise<{ data: TableRow[]; error: null }>((resolve) => {
-        queueMicrotask(() => {
-          if (!singleCalled) {
-            resolve({ data: filtered, error: null });
-          }
-        });
-      }),
-      {
-        select: () => builder,
-        eq: (column: string, value: string | number | boolean | null) => {
-          filtered = filtered.filter((row) => row[column] === value);
-
-          return builder;
-        },
-        order: () => builder,
-        maybeSingle: async () => {
-          singleCalled = true;
-
-          return { data: filtered[0] ?? null, error: null };
-        },
-      },
-    );
-
-    return builder;
-  };
-
   const session: FakeSessionClient = {
-    from: (table: string) => {
-      if (table === "legal_entities") {
-        return query([ENTITY]);
-      }
-
-      if (table === "payment_account_bindings") {
-        return query([]);
-      }
-
-      if (table === "payment_onboarding_intents") {
-        return query([]);
-      }
-
-      throw new Error(`Unexpected table ${table}`);
-    },
     rpc: vi.fn(
       async (fn: string, args: SessionRpcArgs): Promise<SessionRpcResult> => {
         rpcCalls.push({ fn, args });
@@ -417,7 +381,11 @@ const post = (
   handlers.POST(
     new NextRequest("https://evil.example/api/admin/payment-accounts", {
       method: "POST",
-      headers: { "content-type": "application/json", ...headers },
+      headers: {
+        ...callerHeaders(),
+        "content-type": "application/json",
+        ...headers,
+      },
       body: JSON.stringify(body),
     }),
   );
@@ -682,7 +650,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
   it("refuses a live key before any provider client exists, and names no account to the database", async () => {
     const fake = createFakeStripe();
     const { session, rpcCalls } = createFakeSession();
-    authState.sessionClient = session;
+    sessionClient = session;
     const { handlers, createStripe } = handlersWith(fake, "sk_live_platform");
     const res = await post(handlers);
     expect(res.status).toBe(503);
@@ -694,7 +662,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
   it("records the intent first with no provider account id, and a caller's idempotency key never reaches Stripe", async () => {
     const fake = createFakeStripe();
     const { session, rpcCalls, intentId } = createFakeSession();
-    authState.sessionClient = session;
+    sessionClient = session;
     const { handlers } = handlersWith(fake);
 
     const first = await post(handlers, {
@@ -731,7 +699,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     );
 
     expect(begin?.args).toEqual({
-      p_tenant_id: authState.tenantId,
+      p_tenant_id: tenantId,
       p_legal_entity_id: ENTITY_ID,
       p_livemode: false,
       p_reason: "Initial setup",
@@ -748,7 +716,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
   it("a crash after Stripe created the account, then a retry, leaves one account", async () => {
     const fake = createFakeStripe();
     const { session } = createFakeSession();
-    authState.sessionClient = session;
+    sessionClient = session;
     const { handlers } = handlersWith(fake);
     fake.crashNextLink();
     const crashed = await post(handlers);
@@ -764,7 +732,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
   it("an unknown outcome is reconciled with the same key before anything else is created", async () => {
     const fake = createFakeStripe({ loseResponses: 1 });
     const { session, intentId } = createFakeSession();
-    authState.sessionClient = session;
+    sessionClient = session;
     const { handlers } = handlersWith(fake);
     const res = await post(handlers);
     expect(res.status).toBe(201);
@@ -785,7 +753,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     });
 
     const { session } = createFakeSession();
-    authState.sessionClient = session;
+    sessionClient = session;
     const { handlers } = handlersWith(fake);
     const res = await post(handlers);
     expect(res.status).toBeGreaterThanOrEqual(400);
@@ -799,7 +767,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
       const fake = createFakeStripe();
       const { session } = createFakeSession();
       const rpc = session.rpc;
-      authState.sessionClient = {
+      sessionClient = {
         ...session,
         rpc: async (fn: string, args: SessionRpcArgs) =>
           fn === "list_payment_legal_entities"
@@ -819,7 +787,9 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
         method === "POST"
           ? await post(handlers)
           : await handlers.GET(
-              new NextRequest(`${ORIGIN}/api/admin/payment-accounts`),
+              new NextRequest(`${ORIGIN}/api/admin/payment-accounts`, {
+                headers: callerHeaders(),
+              }),
             );
 
       expect(response.status).toBe(401);
@@ -838,7 +808,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
       refuseWith: { code: "42501", message: "no authority" },
     });
 
-    authState.sessionClient = session;
+    sessionClient = session;
     const { handlers, createStripe } = handlersWith(fake);
     const res = await post(handlers);
     expect(res.status).toBe(403);
@@ -870,7 +840,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
       },
     });
 
-    authState.sessionClient = createFakeSession({
+    sessionClient = createFakeSession({
       confirmed: { accountId: "acct_mine", bindingStatus: "restricted" },
     }).session;
     const ok = await post(handlersWith(fake).handlers);
@@ -882,7 +852,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
       use_case: { type: "account_update" },
     });
 
-    authState.sessionClient = createFakeSession({
+    sessionClient = createFakeSession({
       confirmed: { accountId: "acct_theirs", bindingStatus: "pending" },
     }).session;
     const linksBefore = fake.calls.links.length;
@@ -890,7 +860,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     expect(refused.status).toBe(409);
     expect(fake.calls.links).toHaveLength(linksBefore);
 
-    authState.sessionClient = createFakeSession({
+    sessionClient = createFakeSession({
       confirmed: { accountId: "acct_mine", bindingStatus: "active" },
     }).session;
     const callsBefore = fake.providerCallCount();
@@ -901,7 +871,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
 
   it("refuses to create for an open intent older than the provider's idempotency window", async () => {
     const fake = createFakeStripe();
-    authState.sessionClient = createFakeSession({
+    sessionClient = createFakeSession({
       openedAt: "2026-09-01T00:00:00Z",
     }).session;
     const res = await post(handlersWith(fake).handlers);
@@ -918,7 +888,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     async (origin) => {
       const fake = createFakeStripe();
       const { session, rpcCalls } = createFakeSession();
-      authState.sessionClient = session;
+      sessionClient = session;
 
       const handlers = createPaymentAccountsHandlers({
         getSecretKey: () => "sk_test_123",
@@ -935,7 +905,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
 
   it("ignores forged Host and x-forwarded-host headers and refuses when the configured origin is unset", async () => {
     const fake = createFakeStripe();
-    authState.sessionClient = createFakeSession().session;
+    sessionClient = createFakeSession().session;
 
     const unconfigured = createPaymentAccountsHandlers({
       getSecretKey: () => "sk_test_123",
@@ -970,11 +940,13 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
   it("GET reads entities through the capability-checked read and reports a refused live key as not configured", async () => {
     const fake = createFakeStripe();
     const { session, rpcCalls } = createFakeSession();
-    authState.sessionClient = session;
+    sessionClient = session;
     const { handlers, createStripe } = handlersWith(fake, "sk_live_platform");
 
     const res = await handlers.GET(
-      new NextRequest(`${ORIGIN}/api/admin/payment-accounts`),
+      new NextRequest(`${ORIGIN}/api/admin/payment-accounts`, {
+        headers: callerHeaders(),
+      }),
     );
 
     expect(res.status).toBe(200);
