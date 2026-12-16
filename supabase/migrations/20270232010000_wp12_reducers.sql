@@ -1238,6 +1238,7 @@ DECLARE
   v_at timestamptz;
   v_state text;
   v_terminal boolean;
+  v_task uuid;
   v_next text;
   v_ended text;
   v_ps timestamptz;
@@ -1319,24 +1320,22 @@ BEGIN
   IF l.last_event_at = v_at
      AND (l.p_status IS DISTINCT FROM v_state OR l.period_start <> v_ps OR l.period_end <> v_pe)
      AND (NOT v_terminal OR l.p_status IN ('canceled', 'unpaid', 'incomplete_expired')) THEN
-    WITH opened AS (
-      INSERT INTO public.mission_control_tasks
-        (tenant_id, title, description, status, urgency, source_module, issue_type, created_by_kind)
-      VALUES (p_tenant_id, 'Check conflicting monthly gift updates',
-        pg_catalog.format(
-          'Stripe reported conflicting updates for subscription %s on account %s in the same second. The stored status is %s and the new report says %s. Verify the current status and billing period in Stripe.',
-          v_obj ->> 'id', v_ev ->> 'account', l.p_status, v_state),
-        'open', 'high', 'payments', 'recurring_subscription_conflict', 'system')
-      RETURNING id
-    )
+    INSERT INTO public.mission_control_tasks
+      (tenant_id, title, description, status, urgency, source_module, issue_type, created_by_kind)
+    VALUES (p_tenant_id, 'Check conflicting monthly gift updates',
+      pg_catalog.format(
+        'Stripe reported conflicting updates for subscription %s on account %s in the same second. The stored status is %s and the new report says %s. Verify the current status and billing period in Stripe.',
+        v_obj ->> 'id', v_ev ->> 'account', l.p_status, v_state),
+      'open', 'high', 'payments', 'recurring_subscription_conflict', 'system')
+    RETURNING id INTO v_task;
+
     INSERT INTO public.mission_control_task_links
       (tenant_id, task_id, record_type, record_id, relationship, metadata)
-    SELECT p_tenant_id, opened.id, 'recurring_group', g.id::text, 'recurring_subscription_conflict',
-           pg_catalog.jsonb_build_object('event_id', p_event, 'provider_at', v_at,
-             'stored_status', l.p_status, 'reported_status', v_state,
-             'stored_period_start', l.period_start, 'stored_period_end', l.period_end,
-             'reported_period_start', v_ps, 'reported_period_end', v_pe)
-      FROM opened;
+    VALUES (p_tenant_id, v_task, 'recurring_group', g.id::text, 'recurring_subscription_conflict',
+      pg_catalog.jsonb_build_object('event_id', p_event, 'provider_at', v_at,
+        'stored_status', l.p_status, 'reported_status', v_state,
+        'stored_period_start', l.period_start, 'stored_period_end', l.period_end,
+        'reported_period_start', v_ps, 'reported_period_end', v_pe));
 
     RETURN private.recurring_event_close(p_tenant_id, p_event, p_attempt, pg_catalog.jsonb_build_object(
       'outcome', 'reconciliation', 'group_id', g.id, 'status', g.status, 'p_status', l.p_status));
